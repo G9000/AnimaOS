@@ -1,16 +1,18 @@
 /*
- * Onboarding. The stage behind the card is drawn in design pixels (a
- * 1408 x 868 canvas); --u is one design pixel at the current window size.
+ * Onboarding. One card on the left holds every decision; the stage beside it
+ * shows anima and what the choices so far add up to.
  */
 .onboarding {
   --ob-serif: 'Fraunces Variable', Georgia, serif;
   --ob-ink: #ece6da;
   --ob-hair: rgb(236 230 218 / 0.13);
-  --ob-muted: rgb(236 230 218 / 0.35);
+  --ob-muted: rgb(236 230 218 / 0.5);
+  --ob-faint: rgb(236 230 218 / 0.42);
   --ob-card: rgb(20 20 19 / 0.72);
-  --u: min(100cqw / 1408, 100cqh / 868);
-  /* Where the card's top edge sits on the stage, in design pixels. */
-  --ob-top: 96;
+  /* The card keeps one place on every step. */
+  --ob-left: max(24px, 6cqw);
+  --ob-top: clamp(76px, 11cqh, 124px);
+  --ob-panel: 440px;
   position: relative;
   display: flex;
   flex: 1;
@@ -22,12 +24,6 @@
   color: var(--color-ink);
 }
 
-.onboarding[data-step='welcome'],
-.onboarding[data-step='existing'],
-.onboarding[data-step='model'] {
-  --ob-top: 150;
-}
-
 /* The dock gives the card a definite box to sit and scroll within. */
 .onboarding__dock {
   position: absolute;
@@ -37,22 +33,11 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  padding-top: max(
-    56px,
-    calc(50cqh - 434 * var(--u) + var(--ob-top) * var(--u))
-  );
-  padding-bottom: 24px;
-  padding-left: max(16px, calc(50cqw - 528 * var(--u)));
+  padding: var(--ob-top) 24px 24px var(--ob-left);
   pointer-events: none;
 }
 
-.onboarding[data-step='voice'] .onboarding__dock {
-  align-items: flex-end;
-  padding-right: max(16px, calc(50cqw - 586 * var(--u)));
-  padding-left: 16px;
-}
-
-/* A floating card over a full-width stage: blurred, hairline, shadowed. */
+/* A floating card over the stage: blurred, hairline, shadowed. */
 .onboarding__panel {
   pointer-events: auto;
   position: relative;
@@ -61,10 +46,10 @@
   flex: 0 1 auto;
   flex-direction: column;
   box-sizing: border-box;
-  width: min(420px, calc(100% - 32px));
+  width: min(var(--ob-panel), 100%);
   min-height: 0;
   overflow: hidden;
-  padding: 28px 28px 24px;
+  padding: 28px 32px 24px;
   background: var(--ob-card);
   backdrop-filter: blur(24px);
   border: 1px solid rgb(236 230 218 / 0.12);
@@ -72,14 +57,10 @@
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
 }
 
-.onboarding[data-step='voice'] .onboarding__panel {
-  width: min(440px, calc(100% - 32px));
-}
-
 .onboarding__wordmark {
   position: absolute;
-  top: max(20px, calc(50cqh - 434 * var(--u) + 52 * var(--u)));
-  left: max(28px, calc(50cqw - 704 * var(--u) + 64 * var(--u)));
+  top: calc(var(--ob-top) - 54px);
+  left: var(--ob-left);
   z-index: 2;
   font-family: var(--font-sans);
   font-size: 20px;
@@ -99,10 +80,10 @@
   display: flex;
   gap: 8px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: rgb(236 230 218 / 0.25);
+  color: rgb(236 230 218 / 0.32);
 }
 
 .onboarding__trail i {
@@ -112,7 +93,7 @@
 }
 
 .onboarding__trail [data-state='complete'] {
-  color: rgb(236 230 218 / 0.6);
+  color: rgb(236 230 218 / 0.65);
 }
 
 .onboarding__trail [data-state='current'] {
@@ -122,20 +103,33 @@
 .onboarding__counter,
 .onboarding__kicker {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-faint);
 }
 
+/* Four segments under the trail: done, here, still to come. */
 .onboarding__progress {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
   list-style: none;
+}
+
+.onboarding__progress li {
+  flex: 1;
+  height: 2px;
+  background: var(--ob-hair);
+}
+
+.onboarding__progress li[data-state='complete'] {
+  background: rgb(236 230 218 / 0.55);
+}
+
+.onboarding__progress li[data-state='current'] {
+  background: var(--color-accent);
 }
 
 .onboarding__form {
@@ -149,21 +143,31 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   min-height: 0;
-  /* Only the middle scrolls; the way forward stays in view. The side room is
-   * for the handles on a chosen row. */
+  /* Only the middle scrolls; the way forward stays in view, and what runs on
+   * below fades out instead of being cut. The side room is for the handles on
+   * a chosen row. */
   margin: 0 -8px;
-  padding: 20px 8px 24px;
+  padding: 24px 8px 28px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(236 230 218 / 0.18) transparent;
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+
+/* The heading takes focus on each step for screen readers; it is not a
+ * control, so it shows no ring. */
+.onboarding__heading h1:focus {
+  outline: none;
 }
 
 .onboarding__heading h1 {
   margin: 0;
   font-family: var(--ob-serif);
-  font-size: 46px;
+  font-size: 36px;
   font-weight: 500;
-  line-height: 0.98;
+  line-height: 1.02;
   letter-spacing: -0.034em;
   color: var(--ob-ink);
 }
@@ -199,10 +203,21 @@
 /* Small mono captions: group names, field names inside an opened choice. */
 .onboarding__mono {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-faint);
+}
+
+.onboarding__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.onboarding__hint .onboarding__tag {
+  white-space: nowrap;
 }
 
 .onboarding__mono--lead {
@@ -218,7 +233,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-muted);
 }
 
 .onboarding__input {
@@ -232,6 +247,20 @@
   color: var(--ob-ink);
   font-size: 15px;
   outline: none;
+}
+
+select.onboarding__input {
+  appearance: none;
+  padding-right: 34px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, rgb(236 230 218 / 0.6) 50%),
+    linear-gradient(135deg, rgb(236 230 218 / 0.6) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) 19px,
+    calc(100% - 13px) 19px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
 }
 
 textarea.onboarding__input {
@@ -300,10 +329,10 @@ textarea.onboarding__input {
   padding: 14px 12px;
   border-bottom: 1px solid var(--ob-hair);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-faint);
 }
 
 .onboarding__group + .onboarding__group > .onboarding__group-label {
@@ -327,8 +356,38 @@ textarea.onboarding__input {
   cursor: pointer;
 }
 
-.onboarding__options--pair {
+.onboarding__options--pair,
+.onboarding__options--row {
   flex-direction: row;
+}
+
+/* A row of choices side by side, ruled between rather than under. */
+.onboarding__options--row > .onboarding__choice {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.onboarding__options--row > .onboarding__choice + .onboarding__choice {
+  border-top: 0;
+  border-left: 1px solid var(--ob-hair);
+}
+
+.onboarding__options--row .onboarding__option {
+  height: 100%;
+  box-sizing: border-box;
+  align-items: flex-start;
+}
+
+.onboarding__choice--compact .onboarding__option {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.onboarding__choice--compact .onboarding__option-text {
+  flex: none;
 }
 
 .onboarding__tag {
@@ -435,6 +494,10 @@ textarea.onboarding__input {
   flex-direction: column;
   gap: 10px;
   padding: 0 12px 14px 42px;
+}
+
+.onboarding__detail--flush {
+  padding: 4px 0 0;
 }
 
 .onboarding__mark {
@@ -573,6 +636,18 @@ textarea.onboarding__input {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ob-hair);
+}
+
+.onboarding__footer:empty {
+  display: none;
+}
+
+/* The welcome card has nothing above its footer to rule off. */
+.onboarding[data-step='welcome'] .onboarding__footer {
+  padding-top: 8px;
+  border-top: 0;
 }
 
 .onboarding__status {
@@ -635,7 +710,7 @@ textarea.onboarding__input {
   align-items: center;
   justify-content: space-between;
   box-sizing: border-box;
-  width: min(420px, calc(100% - 32px));
+  width: min(var(--ob-panel), 100%);
   padding: 14px 16px;
   border: 1px solid rgb(236 230 218 / 0.12);
   border-radius: 2px;
@@ -698,7 +773,17 @@ textarea.onboarding__input {
 .onboarding__alert {
   margin: 0;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--color-danger);
+}
+
+/* Errors sit between the body and the footer, always in view. */
+.onboarding__alert--slot {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgb(240 140 140 / 0.35);
+  border-radius: 2px;
+  background: rgb(240 140 140 / 0.06);
 }
 
 .onboarding__notice {
@@ -745,10 +830,10 @@ textarea.onboarding__input {
 
 .onboarding__detail label {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-faint);
 }
 
 /* Personality, opened: what it does and how it would answer. */
@@ -830,87 +915,92 @@ textarea.onboarding__input {
   inset: 0;
   overflow: hidden;
   background: #0b0b0a;
-  --orb: min(72%, 560px);
 }
 
+/* Everything right of the card: the orb, and beside it the cards. */
 .ob-stage {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(1408 * var(--u));
-  height: calc(868 * var(--u));
-  translate: -50% -50%;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--ob-left) + var(--ob-panel) + 56px);
+  right: max(24px, 5cqw);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
 }
 
-.ob-deco {
-  display: contents;
+.ob-stage:has(.ob-stage__side) {
+  grid-template-columns: minmax(0, 1fr) 320px;
 }
 
-/* Anything placed with --x/--y/--w/--h sits on the design canvas. */
-.ob-stage .ob-window,
-.ob-stage .ob-caption,
-.ob-stage .ob-mono,
-.ob-stage .ob-note,
-.ob-stage .ob-frame,
-.ob-stage .ob-float,
-.ob-stage .ob-stage__orb,
-.ob-stage .ob-stage__glow {
+.ob-stage__figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 36px;
+  min-width: 0;
+}
+
+.ob-orb {
+  position: relative;
+  width: min(100%, 66cqh, 600px);
+  aspect-ratio: 1;
+}
+
+.ob-orb__glow {
   position: absolute;
-  left: calc(var(--x) * var(--u));
-  top: calc(var(--y) * var(--u));
-  width: calc(var(--w) * var(--u));
-  height: calc(var(--h) * var(--u));
-}
-
-.ob-stage .ob-stage__glow {
+  inset: -22%;
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgb(233 77 171 / 0.19) 0%,
-    rgb(233 77 171 / 0) 70%
+    rgb(233 77 171 / 0.17) 0%,
+    rgb(233 77 171 / 0) 68%
   );
 }
 
-.ob-stage .ob-stage__orb {
+.ob-orb .ob-orb__halo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0.95;
+}
+
+/* One frame on the orb, with handles on its corners: a lens onto anima's
+ * face, placed in fractions of the orb's box. */
+.ob-lens {
+  position: absolute;
+  left: calc(var(--lx) * 100%);
+  top: calc(var(--ly) * 100%);
+  width: calc(var(--lw) * 100%);
+  height: calc(var(--lh) * 100%);
+  border: 1px solid #ece6da;
+}
+
+.ob-lens--accent {
+  border-color: var(--color-accent);
+}
+
+.ob-lens--boundary {
+  background: rgb(233 77 171 / 0.04);
 }
 
 .ob-lens__clip {
   position: absolute;
   inset: 0;
   overflow: hidden;
-}
-
-/* The orb thinking, in its own hairline frame. */
-.ob-stage .ob-frame {
-  border: 1px solid var(--ob-hair);
-}
-
-.ob-frame .ob-frame__orb {
-  position: absolute;
-  inset: 0;
-}
-
-/* Square windows onto anima, with handles on the corners. */
-.ob-window {
-  position: absolute;
-  border: 1px solid #ece6da;
   background: #0b0b0a;
 }
 
-.ob-window--accent {
-  border-color: var(--color-accent);
-}
-
-.ob-window--accent .ob-handle {
-  border-color: var(--color-accent);
-}
-
-.ob-window .ob-window__orb {
+/* The face is drawn at the orb's own size and place, then cropped, so the
+ * lens lines up with the orb behind it. */
+.ob-lens__clip .ob-lens__orb {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: calc(var(--lx) / var(--lw) * -100%);
+  top: calc(var(--ly) / var(--lh) * -100%);
+  width: calc(100% / var(--lw));
+  height: calc(100% / var(--lh));
 }
 
 .ob-handle {
@@ -920,6 +1010,9 @@ textarea.onboarding__input {
   box-sizing: border-box;
   border: 1px solid #ece6da;
   background: #0b0b0a;
+}
+.ob-lens--accent .ob-handle {
+  border-color: var(--color-accent);
 }
 .ob-handle[data-corner='tl'] {
   top: -4px;
@@ -939,8 +1032,7 @@ textarea.onboarding__input {
 }
 
 .ob-caption,
-.ob-mono,
-.ob-note .onboarding__kicker {
+.ob-mono {
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.12em;
@@ -948,9 +1040,13 @@ textarea.onboarding__input {
 }
 
 .ob-caption {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: -1px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  max-width: 100%;
   padding: 3px 6px;
   background: #0b0b0a;
   white-space: nowrap;
@@ -958,7 +1054,7 @@ textarea.onboarding__input {
 
 .ob-caption i {
   font-style: normal;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--ob-faint);
 }
 
 .ob-caption b {
@@ -970,64 +1066,105 @@ textarea.onboarding__input {
   color: var(--color-accent);
 }
 
-.ob-mono {
-  white-space: nowrap;
-  color: rgb(236 230 218 / 0.35);
-}
-
-.ob-tag {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-accent);
-}
-.ob-tag__path {
+.ob-caption__path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-transform: none;
   letter-spacing: 0.02em;
   color: rgb(236 230 218 / 0.7);
 }
-.ob-tag i {
-  width: 6px;
-  height: 6px;
-  background: var(--color-accent);
+
+.ob-mono {
+  color: var(--ob-faint);
 }
 
-.ob-stage .ob-note {
+.ob-stage__note {
+  margin: 0;
+  text-align: center;
+}
+
+/* Cards beside the orb: what the choices so far add up to. */
+.ob-stage__side {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
+  min-width: 0;
+  max-height: calc(100cqh - 48px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(236 230 218 / 0.18) transparent;
+}
+
+.ob-stage__side > .ob-card {
+  flex: none;
+}
+
+.ob-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   box-sizing: border-box;
-  height: auto;
-  padding: 14px;
-  border: 1px solid var(--ob-hair);
-  background: #0b0b0a;
-  font-size: 12px;
-  color: rgb(236 230 218 / 0.55);
+  padding: 16px;
+  border: 1px solid rgb(236 230 218 / 0.12);
+  border-radius: 2px;
+  background: var(--ob-card);
+  backdrop-filter: blur(24px);
 }
-.ob-note strong {
-  margin-top: 8px;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--ob-ink);
-}
-.ob-note .onboarding__kicker {
-  font-size: 9px;
+
+.ob-card > .onboarding__kicker {
   color: var(--color-accent);
 }
 
-/* Cards that sit on the stage and are part of the step. */
-.ob-stage .ob-float {
-  box-sizing: border-box;
-  height: auto;
-  border: 1px solid rgb(236 230 218 / 0.12);
-  background: var(--ob-card);
-  backdrop-filter: blur(24px);
+.ob-ledger dl {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 0;
+}
+
+.ob-ledger dl > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--ob-hair);
+}
+
+.ob-ledger dt {
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ob-faint);
+}
+
+.ob-ledger [data-state='current'] dt {
+  color: var(--color-accent);
+}
+
+.ob-ledger dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ob-muted);
+}
+
+.ob-ledger dd strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ob-ink);
+}
+
+.ob-ledger [data-state='upcoming'] dd {
+  color: rgb(236 230 218 / 0.25);
 }
 
 .ob-playing {
@@ -1191,47 +1328,8 @@ textarea.onboarding__input {
   color: rgb(236 230 218 / 0.55);
 }
 
-.ob-stage .ob-frame--accent {
-  border-color: var(--color-accent);
-  background: rgb(233 77 171 / 0.04);
-}
-
-.ob-frame--accent .ob-tag {
-  top: 14px;
-  left: 14px;
-  max-width: calc(100% - 28px);
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.ob-frame--accent .ob-handle {
-  border-color: var(--color-accent);
-}
-
-.ob-stage .ob-outside {
-  margin: 0;
-  line-height: 1.7;
-  white-space: normal;
-  width: auto;
-}
-
-.ob-approval {
-  padding: 20px;
-}
-
-.ob-approval .onboarding__option {
-  gap: 8px;
-  padding: 12px 10px;
-}
-
-.ob-approval .onboarding__detail {
-  padding-left: 10px;
-}
-
-.ob-frame--accent .ob-tag__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ob-means .onboarding__notice {
+  margin-top: 2px;
 }
 
 .ob-preview {
@@ -1244,6 +1342,16 @@ textarea.onboarding__input {
 .ob-preview__message {
   display: flex;
   gap: 12px;
+}
+
+.ob-preview__message strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ob-ink);
+}
+
+.ob-preview__message {
+  padding-bottom: 6px;
 }
 
 .ob-preview__message p {
@@ -1266,36 +1374,81 @@ textarea.onboarding__input {
   border-radius: 2px;
 }
 
+/* Short windows: the card starts higher and sets tighter, so more of each
+ * step is in view before it scrolls. */
+@media (max-height: 800px) and (min-width: 901px) {
+  .onboarding {
+    --ob-top: 64px;
+  }
+  .onboarding__wordmark {
+    top: 22px;
+  }
+  .onboarding__panel {
+    padding: 22px 32px 20px;
+  }
+  .onboarding__body {
+    gap: 16px;
+    padding-top: 18px;
+  }
+  .onboarding__heading h1 {
+    font-size: 32px;
+  }
+  .onboarding__heading--hero h1 {
+    font-size: 52px;
+  }
+  .onboarding__choice--compact .onboarding__option {
+    padding: 10px 8px;
+    gap: 6px;
+  }
+  .onboarding__footer {
+    padding-top: 14px;
+  }
+}
+
+/* No room for cards beside the orb: it has the stage to itself. */
+@media (max-width: 1179px) {
+  .ob-stage__side {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
-  .onboarding__dock,
-  .onboarding[data-step='voice'] .onboarding__dock {
+  /* The orb sits in a band above the card, which scrolls over it. */
+  .onboarding__dock {
     align-items: stretch;
-    padding: 56px 16px 16px;
+    padding: 168px 16px 16px;
     overflow-y: auto;
   }
   .onboarding__panel,
-  .onboarding[data-step='voice'] .onboarding__panel,
   .ob-import {
     width: auto;
   }
   .onboarding__panel {
     flex: none;
-    padding: 24px 20px 28px;
+    padding: 24px 20px 24px;
+  }
+  .onboarding__body {
+    overflow: visible;
+    mask-image: none;
   }
   .onboarding__wordmark {
     top: 20px;
     left: 20px;
   }
 
-  .onboarding__scene {
-    opacity: 0.35;
+  .ob-stage {
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: 168px;
+    display: block;
   }
-  .ob-window,
-  .ob-caption,
-  .ob-note,
-  .ob-mono,
-  .ob-outside,
-  .ob-float {
+  .ob-orb {
+    width: 190px;
+    margin: -8px auto 0;
+  }
+  .ob-lens,
+  .ob-stage__note {
     display: none;
   }
 
@@ -1340,6 +1493,7 @@ textarea.onboarding__input {
 
 .onboarding--embedded .onboarding__body {
   overflow: visible;
+  mask-image: none;
 }
 
 .onboarding--embedded .onboarding__heading h1 {
@@ -1422,10 +1576,6 @@ textarea.onboarding__input {
 .onboarding--embedded .onboarding__button--primary {
   background: var(--color-ink);
   color: var(--color-panel);
-}
-
-.onboarding__template {
-  margin: 0;
 }
 
 .coding-app-chips {

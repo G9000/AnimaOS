@@ -1220,3 +1220,66 @@ async function toVoiceFromModel(user: UserEvent) {
   await user.click(button('Continue'));
   await screen.findByRole('heading', { name: 'Give it a voice.' });
 }
+
+describe('CompanionSetup card and stage', () => {
+  beforeEach(() => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+  });
+
+  it('shows a step error above the footer, outside the scrolling body', async () => {
+    vi.spyOn(daemon, 'inspectWorkspace').mockRejectedValue(
+      new Error('Folder check failed'),
+    );
+    renderSetup();
+    const user = userEvent.setup();
+    await toAccess(user);
+    await user.click(button('Continue'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Folder check failed');
+    expect(alert.closest('.onboarding__body')).toBeNull();
+    expect(alert.closest('form')).not.toBeNull();
+  });
+
+  it('keeps every access decision in the card and explains it on the stage', async () => {
+    renderSetup();
+    const user = userEvent.setup();
+    await toAccess(user);
+    expect(
+      screen
+        .getByRole('radio', { name: /^Before every change/ })
+        .closest('form'),
+    ).not.toBeNull();
+    const meaning = screen.getByText(
+      'Create and edit files in its home folder',
+    );
+    expect(meaning.closest('.ob-stage__side')).not.toBeNull();
+    expect(meaning.closest('form')).toBeNull();
+  });
+
+  it('explains the chosen access inside the card when the stage has no room', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    renderSetup();
+    const user = userEvent.setup();
+    await toAccess(user);
+    const meaning = screen.getByText(
+      'Create and edit files in its home folder',
+    );
+    expect(meaning.closest('form')).not.toBeNull();
+    expect(document.querySelector('.ob-stage__side')).toBeNull();
+  });
+
+  it('adds each finished step to the setup summary', async () => {
+    renderSetup();
+    const user = userEvent.setup();
+    await toVoice(user);
+    const summary = document.querySelector('.ob-ledger');
+    expect(summary).toHaveTextContent('gpt-4o');
+    expect(summary).toHaveTextContent('Anima');
+    expect(summary).toHaveTextContent('Edit files');
+    expect(summary).toHaveTextContent('Checks with you on risky things');
+  });
+});

@@ -37,8 +37,6 @@ import {
   RocketIcon,
   ShieldCheckIcon,
   SlidersIcon,
-  SquareDotIcon,
-  SquareIcon,
   TerminalIcon,
   UserRoundIcon,
 } from '../icons';
@@ -72,6 +70,13 @@ const FLOW_LABEL: Record<string, string> = {
   access: 'Access',
   voice: 'Voice',
 };
+const MEMORY_SUMMARY = {
+  local: 'Keep its personality and memory in AnimaOS.',
+  mother:
+    'Pair your workspace, then review additive memory in Profile. Current pairing starts in legacy mode.',
+} as const;
+/** Windows wide enough for the stage to carry cards next to the orb. */
+const STAGE_CARDS = '(min-width: 1180px)';
 const ACCESS_ORDER: readonly AccessProfile[] = [
   'observe',
   'collaborate',
@@ -312,6 +317,7 @@ function Option({
   icon,
   mark,
   detail,
+  compact,
 }: {
   name: string;
   checked: boolean;
@@ -323,9 +329,15 @@ function Option({
   /** A square radio on the right; choices with an icon go without. */
   mark?: ReactNode;
   detail?: ReactNode;
+  /** One cell in a row of choices: icon over title, the summary read out
+   *  but not shown. */
+  compact?: boolean;
 }) {
   return (
-    <div className="onboarding__choice" data-checked={checked || undefined}>
+    <div
+      className={`onboarding__choice${compact ? ' onboarding__choice--compact' : ''}`}
+      data-checked={checked || undefined}
+    >
       <label className="onboarding__option">
         <input
           type="radio"
@@ -342,10 +354,13 @@ function Option({
         <span className="onboarding__option-text">
           <span className="onboarding__option-title">{title}</span>
           {summary ? (
-            <span className="onboarding__option-desc">{summary}</span>
+            <span className={compact ? 'sr-only' : 'onboarding__option-desc'}>
+              {summary}
+            </span>
           ) : null}
         </span>
-        {mark ?? (icon ? null : <span className="onboarding__mark" />)}
+        {mark ??
+          (icon || compact ? null : <span className="onboarding__mark" />)}
       </label>
       {detail ? <div className="onboarding__detail">{detail}</div> : null}
     </div>
@@ -392,20 +407,22 @@ export function CompanionSetup({
     note: string;
     agent: DaemonSnapshot;
   } | null>(null);
-  // Small windows have no stage, so the approval choice sits in the card.
-  const [narrow, setNarrow] = useState(
+  // The card holds every decision; what a choice means shows beside it on the
+  // stage. Without room for the stage's cards, that explanation opens in place.
+  const [wide, setWide] = useState(
     () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(max-width: 900px)').matches,
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia(STAGE_CARDS).matches,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(max-width: 900px)');
-    const update = () => setNarrow(query.matches);
+    const query = window.matchMedia(STAGE_CARDS);
+    const update = () => setWide(query.matches);
     query.addEventListener?.('change', update);
     return () => query.removeEventListener?.('change', update);
   }, []);
+  const inline = embedded || !wide;
   // Personality opens to show how it answers once the owner picks one.
   const [personalityOpen, setPersonalityOpen] = useState(false);
   const [browser, setBrowser] = useState<BrowserLevel>('read');
@@ -960,61 +977,54 @@ export function CompanionSetup({
     </button>
   );
 
+  const AUTONOMY = [
+    {
+      value: 'free',
+      icon: <BoltIcon size={16} />,
+      title: 'Only for risky things',
+      summary:
+        'Works on its own and tells you what it did. Risky things still ask.',
+      recommended: true,
+    },
+    {
+      value: 'strict',
+      icon: <ShieldCheckIcon size={16} />,
+      title: 'Before every change',
+      summary: 'Asks before it changes or runs anything.',
+      recommended: false,
+    },
+  ] as const;
   const autonomyChoice = (
     <div className="onboarding__section">
-      <span
-        id="onboarding-autonomy-label"
-        className="onboarding__mono onboarding__mono--lead"
-      >
+      <span id="onboarding-autonomy-label" className="onboarding__label">
         When it checks with you
       </span>
       <div
         role="radiogroup"
         aria-labelledby="onboarding-autonomy-label"
-        className="onboarding__options"
+        className="onboarding__options onboarding__options--row"
       >
-        {(
-          [
-            {
-              value: 'free',
-              icon: <BoltIcon size={16} />,
-              title: (
-                <>
-                  Only for risky things
-                  <span className="onboarding__tag">Recommended</span>
-                </>
-              ),
-              summary:
-                'Works on its own and tells you what it did. Risky things still ask.',
-            },
-            {
-              value: 'strict',
-              icon: <ShieldCheckIcon size={16} />,
-              title: 'Before every change',
-              summary: 'Asks before it changes or runs anything.',
-            },
-          ] as const
-        ).map((choice) => (
+        {AUTONOMY.map((choice) => (
           <Option
             key={choice.value}
+            compact
             name="onboarding-autonomy"
             checked={autonomy === choice.value}
             onChange={() => setAutonomy(choice.value)}
             title={choice.title}
             summary={choice.summary}
             icon={choice.icon}
-            mark={
-              <span className="onboarding__square" aria-hidden="true">
-                {autonomy === choice.value ? (
-                  <SquareDotIcon size={16} />
-                ) : (
-                  <SquareIcon size={16} />
-                )}
-              </span>
-            }
           />
         ))}
       </div>
+      {AUTONOMY.filter((choice) => choice.value === autonomy).map((choice) => (
+        <p key={choice.value} className="onboarding__hint">
+          {choice.summary}
+          {choice.recommended && (
+            <span className="onboarding__tag">Recommended</span>
+          )}
+        </p>
+      ))}
     </div>
   );
 
@@ -1130,6 +1140,78 @@ export function CompanionSetup({
       </>
     );
   };
+
+  /** What the choices so far add up to, one row per step. */
+  const ledger = [
+    {
+      label: FLOW_LABEL.model,
+      value: resolvedModel,
+      note: selectedProvider?.label,
+      empty: 'Pick a model',
+    },
+    {
+      label: FLOW_LABEL.you,
+      value: name.trim(),
+      note: PERSONALITIES[personality].label,
+      empty: 'Name your agent',
+    },
+    {
+      label: FLOW_LABEL.access,
+      value: ACCESS_LEVELS[access].title,
+      note:
+        autonomy === 'free'
+          ? 'Checks with you on risky things'
+          : 'Checks with you before every change',
+      empty: '',
+    },
+    {
+      label: FLOW_LABEL.voice,
+      value: speakingVoice ?? (voiceURI ? 'Chosen' : ''),
+      note: undefined,
+      empty: 'Typing only, until you pick one',
+    },
+  ];
+  const trait = PERSONALITIES[personality];
+  const personalityDetail = (
+    <>
+      <dl className="ob-traits">
+        {trait.traits.map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      <span className="onboarding__mono">Sample · you say</span>
+      <p className="ob-bubble">The deploy failed again.</p>
+      <span className="onboarding__mono">It answers</span>
+      <p className="ob-bubble ob-bubble--reply">{trait.reply}</p>
+      {personality === 'driven' && (
+        <p className="onboarding__hint">
+          Still only does what Access allows. Risky steps still ask.
+        </p>
+      )}
+    </>
+  );
+  const level = ACCESS_LEVELS[access];
+  const accessDetail = (
+    <>
+      <span className="onboarding__mono">Can</span>
+      <ul className="ob-list" data-kind="can">
+        {level.can.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <span className="onboarding__mono">Can’t</span>
+      <ul className="ob-list" data-kind="cannot">
+        {level.cannot.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {level.warning && <p className="onboarding__notice">{level.warning}</p>}
+      <p className="onboarding__hint">{ACCESS_NOTE}</p>
+    </>
+  );
 
   if (motherAgent?.state?.id) {
     body = (
@@ -1340,31 +1422,6 @@ export function CompanionSetup({
           'Introductions',
           'Defaults are fine. You can change all of this later.',
         )}
-        <p className="onboarding__hint onboarding__template">
-          {coder ? (
-            <>
-              Starting from Coder ·{' '}
-              <button
-                type="button"
-                className="onboarding__link"
-                onClick={startBlank}
-              >
-                Start blank
-              </button>
-            </>
-          ) : (
-            <>
-              Start from:{' '}
-              <button
-                type="button"
-                className="onboarding__link"
-                onClick={startFromCoder}
-              >
-                Coder
-              </button>
-            </>
-          )}
-        </p>
         <div className="onboarding__section">
           <label htmlFor="companion-owner" className="onboarding__label">
             Your name
@@ -1380,7 +1437,34 @@ export function CompanionSetup({
           />
         </div>
         <div className="onboarding__section">
-          <span className="onboarding__label">Your agent</span>
+          <div className="onboarding__label-row">
+            <span className="onboarding__label">Your agent</span>
+            <span className="onboarding__hint">
+              {coder ? (
+                <>
+                  Starting from Coder ·{' '}
+                  <button
+                    type="button"
+                    className="onboarding__link onboarding__link--small"
+                    onClick={startBlank}
+                  >
+                    Start blank
+                  </button>
+                </>
+              ) : (
+                <>
+                  Start from:{' '}
+                  <button
+                    type="button"
+                    className="onboarding__link onboarding__link--small"
+                    onClick={startFromCoder}
+                  >
+                    Coder
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
           <div className="onboarding__row onboarding__row--agent">
             <span className="onboarding__avatar">
               {avatar ? <img src={avatar.url} alt="" /> : null}
@@ -1442,38 +1526,6 @@ export function CompanionSetup({
           </div>
         )}
         <div className="onboarding__section">
-          <span id="onboarding-memory-label" className="onboarding__label">
-            Memory and context
-          </span>
-          <div
-            role="radiogroup"
-            aria-labelledby="onboarding-memory-label"
-            className="onboarding__options"
-          >
-            <Option
-              name="onboarding-memory"
-              checked={memoryProvider === 'local'}
-              onChange={() => setMemoryProvider('local')}
-              title="This companion"
-              summary="Keep its personality and memory in AnimaOS."
-            />
-            <Option
-              name="onboarding-memory"
-              checked={memoryProvider === 'mother'}
-              onChange={() => setMemoryProvider('mother')}
-              title="M.O.T.H.E.R"
-              summary="Pair your workspace, then review additive memory in Profile. Current pairing starts in legacy mode."
-            />
-          </div>
-          {memoryProvider === 'mother' && (
-            <p className="onboarding__hint">
-              After creating this companion, we’ll guide you through pairing it
-              in M.O.T.H.E.R. Choose its offline personality below; other agents
-              keep their own memory.
-            </p>
-          )}
-        </div>
-        <div className="onboarding__section">
           <span id="onboarding-personality-label" className="onboarding__label">
             {memoryProvider === 'mother'
               ? 'Offline personality'
@@ -1482,54 +1534,67 @@ export function CompanionSetup({
           <div
             role="radiogroup"
             aria-labelledby="onboarding-personality-label"
-            className="onboarding__options"
+            className="onboarding__options onboarding__options--row"
           >
-            {(Object.keys(PERSONALITIES) as Personality[]).map((value) => {
-              const trait = PERSONALITIES[value];
-              return (
-                <Option
-                  key={value}
-                  name="onboarding-personality"
-                  checked={personality === value}
-                  onChange={() => {
-                    setPersonality(value);
-                    setPersonalityOpen(true);
-                  }}
-                  title={trait.label}
-                  summary={trait.summary}
-                  icon={trait.icon}
-                  detail={
-                    personality === value && personalityOpen ? (
-                      <>
-                        <dl className="ob-traits">
-                          {trait.traits.map(([label, text]) => (
-                            <div key={label}>
-                              <dt>{label}</dt>
-                              <dd>{text}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                        <span className="onboarding__mono">
-                          Sample · you say
-                        </span>
-                        <p className="ob-bubble">The deploy failed again.</p>
-                        <span className="onboarding__mono">It answers</span>
-                        <p className="ob-bubble ob-bubble--reply">
-                          {trait.reply}
-                        </p>
-                        {value === 'driven' && (
-                          <p className="onboarding__hint">
-                            Still only does what Access allows. Risky steps
-                            still ask.
-                          </p>
-                        )}
-                      </>
-                    ) : null
-                  }
-                />
-              );
-            })}
+            {(Object.keys(PERSONALITIES) as Personality[]).map((value) => (
+              <Option
+                key={value}
+                compact
+                name="onboarding-personality"
+                checked={personality === value}
+                onChange={() => {
+                  setPersonality(value);
+                  setPersonalityOpen(true);
+                }}
+                title={PERSONALITIES[value].label}
+                summary={PERSONALITIES[value].summary}
+                icon={PERSONALITIES[value].icon}
+              />
+            ))}
           </div>
+          <p className="onboarding__hint">
+            {PERSONALITIES[personality].summary}
+          </p>
+          {inline && personalityOpen && (
+            <div className="onboarding__detail onboarding__detail--flush">
+              {personalityDetail}
+            </div>
+          )}
+        </div>
+        <div className="onboarding__section">
+          <span id="onboarding-memory-label" className="onboarding__label">
+            Memory and context
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="onboarding-memory-label"
+            className="onboarding__options onboarding__options--row"
+          >
+            <Option
+              compact
+              name="onboarding-memory"
+              checked={memoryProvider === 'local'}
+              onChange={() => setMemoryProvider('local')}
+              title="This companion"
+              summary={MEMORY_SUMMARY.local}
+            />
+            <Option
+              compact
+              name="onboarding-memory"
+              checked={memoryProvider === 'mother'}
+              onChange={() => setMemoryProvider('mother')}
+              title="M.O.T.H.E.R"
+              summary={MEMORY_SUMMARY.mother}
+            />
+          </div>
+          <p className="onboarding__hint">{MEMORY_SUMMARY[memoryProvider]}</p>
+          {memoryProvider === 'mother' && (
+            <p className="onboarding__hint">
+              After creating this companion, we’ll guide you through pairing it
+              in M.O.T.H.E.R. Choose its offline personality above; other agents
+              keep their own memory.
+            </p>
+          )}
         </div>
       </>
     );
@@ -1556,54 +1621,32 @@ export function CompanionSetup({
               <div
                 role="radiogroup"
                 aria-labelledby="onboarding-access-label"
-                className="onboarding__options"
+                className="onboarding__options onboarding__options--row"
               >
-                {ACCESS_ORDER.map((value) => {
-                  const level = ACCESS_LEVELS[value];
-                  return (
-                    <Option
-                      key={value}
-                      name="onboarding-access"
-                      checked={access === value}
-                      onChange={() => setAccess(value)}
-                      title={
-                        <>
-                          {level.title}
-                          {value === 'collaborate' && (
-                            <span className="onboarding__tag">Recommended</span>
-                          )}
-                        </>
-                      }
-                      summary={level.summary}
-                      icon={level.icon}
-                      detail={
-                        access === value ? (
-                          <>
-                            <span className="onboarding__mono">Can</span>
-                            <ul className="ob-list" data-kind="can">
-                              {level.can.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            <span className="onboarding__mono">Can’t</span>
-                            <ul className="ob-list" data-kind="cannot">
-                              {level.cannot.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            {level.warning && (
-                              <p className="onboarding__notice">
-                                {level.warning}
-                              </p>
-                            )}
-                            <p className="onboarding__hint">{ACCESS_NOTE}</p>
-                          </>
-                        ) : null
-                      }
-                    />
-                  );
-                })}
+                {ACCESS_ORDER.map((value) => (
+                  <Option
+                    key={value}
+                    compact
+                    name="onboarding-access"
+                    checked={access === value}
+                    onChange={() => setAccess(value)}
+                    title={ACCESS_LEVELS[value].title}
+                    summary={ACCESS_LEVELS[value].summary}
+                    icon={ACCESS_LEVELS[value].icon}
+                  />
+                ))}
               </div>
+              <p className="onboarding__hint">
+                {level.summary}
+                {access === 'collaborate' && (
+                  <span className="onboarding__tag">Recommended</span>
+                )}
+              </p>
+              {inline && (
+                <div className="onboarding__detail onboarding__detail--flush">
+                  {accessDetail}
+                </div>
+              )}
             </div>
             {coder && (
               <div className="onboarding__section">
@@ -1699,14 +1742,14 @@ export function CompanionSetup({
                       aria-labelledby="onboarding-browser-label"
                       className="onboarding__options onboarding__options--inner"
                     >
-                      {BROWSER_LEVELS.map((level) => (
+                      {BROWSER_LEVELS.map((option) => (
                         <Option
-                          key={level.value}
+                          key={option.value}
                           name="onboarding-browser"
-                          checked={browser === level.value}
-                          onChange={() => setBrowser(level.value)}
-                          title={level.title}
-                          summary={level.summary}
+                          checked={browser === option.value}
+                          onChange={() => setBrowser(option.value)}
+                          title={option.title}
+                          summary={option.summary}
                         />
                       ))}
                     </div>
@@ -1714,7 +1757,7 @@ export function CompanionSetup({
                 )}
               </div>
             </div>
-            {(narrow || embedded) && autonomyChoice}
+            {autonomyChoice}
           </>
         )}
       </>
@@ -1738,6 +1781,7 @@ export function CompanionSetup({
           sample={`Hi${ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is how I'll sound.`}
           onSpeakingChange={setSpeakingVoice}
         />
+        {!wide && !embedded && <MicCheck />}
       </>
     );
     footer = (
@@ -1783,12 +1827,16 @@ export function CompanionSetup({
                 ))}
               </span>
               <span className="onboarding__counter">
-                {String(Math.max(flowIndex + 1, 0)).padStart(2, '0')} /{' '}
-                {String(FLOW.length).padStart(2, '0')}
-                {flowIndex >= 0 && (
-                  <span className="sr-only">
-                    Step {flowIndex + 1} of {FLOW.length}
-                  </span>
+                {flowIndex >= 0 ? (
+                  <>
+                    {String(flowIndex + 1).padStart(2, '0')} /{' '}
+                    {String(FLOW.length).padStart(2, '0')}
+                    <span className="sr-only">
+                      Step {flowIndex + 1} of {FLOW.length}
+                    </span>
+                  </>
+                ) : (
+                  'Setup'
                 )}
               </span>
             </div>
@@ -1826,12 +1874,16 @@ export function CompanionSetup({
               style={{ border: 0, margin: 0, minWidth: 0 }}
             >
               {body}
-              {error && !preview && (
-                <p role="alert" className="onboarding__alert">
-                  {error}
-                </p>
-              )}
             </fieldset>
+            {/* Outside the scrolling body, so it is never under the footer. */}
+            {error && !preview && (
+              <p
+                role="alert"
+                className="onboarding__alert onboarding__alert--slot"
+              >
+                {error}
+              </p>
+            )}
             <div className="onboarding__footer">{footer}</div>
           </form>
         </section>
@@ -1840,71 +1892,94 @@ export function CompanionSetup({
       {!embedded && (
         <OnboardingScene
           step={step}
-          modelLabel={resolvedModel}
-          sourceLabel={selectedProvider?.label ?? ''}
           rootPath={rootPath}
+          lively={!!speakingVoice}
         >
-          {step === 'you' && (
-            <div
-              className="ob-float ob-preview"
-              style={{ '--x': 968, '--y': 610, '--w': 300 } as CSSProperties}
-            >
-              <span className="onboarding__kicker">Preview</span>
-              <div className="ob-preview__message">
-                <span className="onboarding__avatar">
-                  {avatar ? <img src={avatar.url} alt="" /> : null}
-                </span>
-                <div>
-                  <strong style={{ fontSize: 13 }}>
-                    {name.trim() || 'Anima'}
-                  </strong>
-                  <p>{greeting(ownerName.trim(), personality)}</p>
-                </div>
-              </div>
-            </div>
-          )}
-          {step === 'access' && !narrow && !preview && (
-            <div
-              className="ob-float ob-approval"
-              style={{ '--x': 938, '--y': 540, '--w': 340 } as CSSProperties}
-            >
-              {autonomyChoice}
-            </div>
-          )}
-          {step === 'voice' && (
+          {wide && flowIndex >= 0 ? (
             <>
-              {speakingVoice && (
-                <div
-                  className="ob-float ob-playing"
-                  style={
-                    { '--x': 242, '--y': 684, '--w': 330 } as CSSProperties
-                  }
-                >
-                  <div className="ob-playing__row">
-                    <span>✦ Speaking · {speakingVoice}</span>
+              <div className="ob-card ob-ledger">
+                <span className="onboarding__kicker">Your setup</span>
+                <dl>
+                  {ledger.map((row, index) => (
+                    <div
+                      key={row.label}
+                      data-state={
+                        index < flowIndex
+                          ? 'complete'
+                          : index === flowIndex
+                            ? 'current'
+                            : 'upcoming'
+                      }
+                    >
+                      <dt>{row.label}</dt>
+                      <dd>
+                        {index <= flowIndex && row.value ? (
+                          <>
+                            <strong>{row.value}</strong>
+                            {row.note && <span>{row.note}</span>}
+                          </>
+                        ) : (
+                          <span>{index <= flowIndex ? row.empty : '—'}</span>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              {step === 'you' && (
+                <div className="ob-card ob-preview">
+                  <span className="onboarding__kicker">How it greets you</span>
+                  <div className="ob-preview__message">
+                    <span className="onboarding__avatar">
+                      {avatar ? <img src={avatar.url} alt="" /> : null}
+                    </span>
+                    <div>
+                      <strong>{name.trim() || 'Anima'}</strong>
+                      <p>{greeting(ownerName.trim(), personality)}</p>
+                    </div>
                   </div>
-                  <span className="ob-wave" aria-hidden="true">
-                    {Array.from({ length: 70 }, (_, index) => (
-                      <i
-                        key={index}
-                        style={
-                          {
-                            '--i': index,
-                            '--h': 4 + ((index * 37) % 17),
-                          } as CSSProperties
-                        }
-                      />
-                    ))}
-                  </span>
-                  <p>
-                    “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is
-                    how I'll sound.”
-                  </p>
+                  {personalityDetail}
                 </div>
               )}
-              <MicCheck />
+              {step === 'access' && !preview && (
+                <div className="ob-card ob-means">
+                  <span className="onboarding__kicker">
+                    {level.title} · what that means
+                  </span>
+                  {accessDetail}
+                </div>
+              )}
+              {step === 'voice' && (
+                <>
+                  {speakingVoice && (
+                    <div className="ob-card ob-playing">
+                      <div className="ob-playing__row">
+                        <span>✦ Speaking · {speakingVoice}</span>
+                      </div>
+                      <span className="ob-wave" aria-hidden="true">
+                        {Array.from({ length: 70 }, (_, index) => (
+                          <i
+                            key={index}
+                            style={
+                              {
+                                '--i': index,
+                                '--h': 4 + ((index * 37) % 17),
+                              } as CSSProperties
+                            }
+                          />
+                        ))}
+                      </span>
+                      <p>
+                        “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}.
+                        This is how I'll sound.”
+                      </p>
+                    </div>
+                  )}
+                  <MicCheck />
+                </>
+              )}
             </>
-          )}
+          ) : null}
         </OnboardingScene>
       )}
     </main>
