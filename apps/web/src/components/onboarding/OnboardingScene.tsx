@@ -2,10 +2,16 @@ import type { CSSProperties, ReactNode } from 'react';
 import { HaloOrb, type HaloPortrait } from '../halo/HaloOrb';
 
 export type SceneStep =
-  'welcome' | 'existing' | 'model' | 'you' | 'access' | 'voice';
+  | 'welcome'
+  | 'existing'
+  | 'model'
+  | 'you'
+  | 'access'
+  | 'voice';
 
+const KEYART = '/anima-keyart.webp';
 const FACE: HaloPortrait = {
-  src: '/anima-keyart.webp',
+  src: KEYART,
   reveal: 1,
   zoom: 1,
   cx: 0.34,
@@ -13,72 +19,29 @@ const FACE: HaloPortrait = {
   contrast: 1.3,
   mask: 1,
 };
+const crop = (
+  zoom: number,
+  cx: number,
+  cy: number,
+  contrast = 1.3,
+): HaloPortrait => ({
+  src: KEYART,
+  reveal: 1,
+  zoom,
+  cx,
+  cy,
+  contrast,
+  mask: 0,
+});
 
-/** A rectangle on the orb, as fractions of the orb's box. */
-type Rect = readonly [x: number, y: number, w: number, h: number];
-
-/**
- * What each step frames: the face on arrival, the head while it thinks, the
- * eyes when you meet, a boundary around its home, the mouth when it speaks.
- */
-const FRAMES: Record<
-  SceneStep,
-  {
-    index: string;
-    label: string;
-    rect: Rect;
-    energy: number;
-    accent?: boolean;
-    /** A plain boundary rather than a lens onto the face. */
-    boundary?: boolean;
-    note?: string;
-  }
-> = {
-  welcome: {
-    index: '00',
-    label: '✦ Hello',
-    rect: [0.19, 0.36, 0.62, 0.25],
-    energy: 0.45,
-    note: 'Two minutes. No sign-up.',
-  },
-  existing: {
-    index: '00',
-    label: '✦ Welcome back',
-    rect: [0.19, 0.36, 0.62, 0.25],
-    energy: 0.45,
-    note: 'Nothing in the folder is changed.',
-  },
-  model: {
-    index: '01',
-    label: 'Brain',
-    rect: [0.27, 0.17, 0.46, 0.22],
-    energy: 0.8,
-    note: 'Keys stay on this computer.',
-  },
-  you: {
-    index: '02',
-    label: 'You',
-    rect: [0.24, 0.36, 0.52, 0.15],
-    energy: 0.6,
-    note: 'Change any of this later in Settings.',
-  },
-  access: {
-    index: '03',
-    label: 'Home folder',
-    rect: [0.2, 0.2, 0.6, 0.6],
-    energy: 0.6,
-    accent: true,
-    boundary: true,
-    note: 'Everything outside it stays closed unless you add it.',
-  },
-  voice: {
-    index: '04',
-    label: 'Voice',
-    rect: [0.36, 0.7, 0.3, 0.14],
-    energy: 0.75,
-    accent: true,
-  },
-};
+/** Places a node in the 1408 x 868 design stage, in design pixels. */
+const at = (x: number, y: number, w?: number, h?: number): CSSProperties =>
+  ({
+    '--x': x,
+    '--y': y,
+    ...(w === undefined ? {} : { '--w': w }),
+    ...(h === undefined ? {} : { '--h': h }),
+  }) as CSSProperties;
 
 /** Selection handles: square marks on the corners of the live item. */
 function Handles() {
@@ -91,66 +54,252 @@ function Handles() {
   );
 }
 
+/** A framed window onto anima: the orb dissolving into the portrait. */
+function Window({
+  portrait,
+  className = '',
+  style,
+  energy = 0.4,
+  pixel = 2,
+}: {
+  portrait: HaloPortrait;
+  className?: string;
+  style?: CSSProperties;
+  energy?: number;
+  pixel?: number;
+}) {
+  return (
+    <div className={`ob-window ${className}`} style={style}>
+      <HaloOrb
+        portrait={portrait}
+        energy={energy}
+        pixel={pixel}
+        mix={0.1}
+        className="ob-window__orb"
+      />
+      <Handles />
+    </div>
+  );
+}
+
 /**
- * The stage beside the setup card: anima's orb with one frame on it, and a
- * column of cards showing what the owner's choices add up to.
+ * A lens onto the orb's own face: the portrait is drawn at the orb's size and
+ * position, then cropped, so the lens lines up with the orb behind it.
+ */
+function Lens({
+  rect,
+  face,
+  energy,
+  accent = false,
+  className = '',
+}: {
+  rect: [x: number, y: number, w: number, h: number];
+  face: [x: number, y: number, size: number];
+  energy: number;
+  accent?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`ob-window ob-lens${accent ? ' ob-window--accent' : ''} ${className}`}
+      style={at(...rect)}
+    >
+      <div className="ob-lens__clip">
+        <HaloOrb
+          portrait={FACE}
+          energy={energy}
+          pixel={2}
+          mix={0.1}
+          className="ob-stage__orb"
+          style={at(face[0], face[1], face[2], face[2])}
+        />
+      </div>
+      <Handles />
+    </div>
+  );
+}
+
+function Caption({
+  x,
+  y,
+  index,
+  children,
+  hot = false,
+}: {
+  x: number;
+  y: number;
+  index: string;
+  children: ReactNode;
+  hot?: boolean;
+}) {
+  return (
+    <span className="ob-caption" style={at(x, y)}>
+      <i>{index}</i>
+      <b data-hot={hot || undefined}>{children}</b>
+    </span>
+  );
+}
+
+function Tag({ children }: { children: ReactNode }) {
+  return (
+    <span className="ob-tag">
+      <i aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+/**
+ * The full-width stage behind the setup card. Each step frames anima a
+ * little differently: the face on arrival, the orb while it thinks, a boundary
+ * around the home folder, the mouth when it speaks.
  */
 export function OnboardingScene({
   step,
+  modelLabel,
+  sourceLabel,
   rootPath,
-  lively = false,
   children,
 }: {
   step: SceneStep;
+  modelLabel: string;
+  sourceLabel: string;
   rootPath: string;
-  /** The orb picks up while anima is speaking. */
-  lively?: boolean;
   children?: ReactNode;
 }) {
-  const frame = FRAMES[step];
-  const [x, y, w, h] = frame.rect;
-  const energy = lively ? 1 : frame.energy;
-  const path = rootPath.replace(/^\\\\\?\\/, '');
+  const stageOrb = (
+    rect: [number, number, number],
+    energy: number,
+    extra = '',
+  ) => (
+    <HaloOrb
+      energy={energy}
+      mix={0.18}
+      className={`ob-stage__orb ${extra}`}
+      style={at(rect[0], rect[1], rect[2], rect[2])}
+    />
+  );
   return (
     <div className="onboarding__scene" data-step={step}>
-      <div className="ob-stage">
-        <div className="ob-stage__figure" aria-hidden="true">
-          <div className="ob-orb">
-            <i className="ob-orb__glow" />
-            <HaloOrb energy={energy} mix={0.18} className="ob-orb__halo" />
-            <div
-              className={`ob-lens${frame.accent ? ' ob-lens--accent' : ''}${frame.boundary ? ' ob-lens--boundary' : ''}`}
-              style={
-                { '--lx': x, '--ly': y, '--lw': w, '--lh': h } as CSSProperties
-              }
-            >
-              {!frame.boundary && (
-                <div className="ob-lens__clip">
-                  <HaloOrb
-                    portrait={FACE}
-                    energy={energy}
-                    pixel={2}
-                    mix={0.1}
-                    className="ob-lens__orb"
-                  />
-                </div>
-              )}
-              <Handles />
-              <span className="ob-caption">
-                <i>{frame.index}</i>
-                <b data-hot={frame.accent || step === 'welcome' || undefined}>
-                  {frame.label}
-                </b>
-                {step === 'access' && path && (
-                  <span className="ob-caption__path">{path}</span>
-                )}
-              </span>
-            </div>
-          </div>
-          {frame.note && <p className="ob-mono ob-stage__note">{frame.note}</p>}
+      {(step === 'welcome' || step === 'existing') && (
+        <div className="ob-stage" aria-hidden="true">
+          <i className="ob-stage__glow" style={at(350, -54, 940, 940)} />
+          {stageOrb([500, 96, 640], 0.45)}
+          <Lens
+            rect={[622, 324, 406, 160]}
+            face={[-122, -228, 640]}
+            energy={0.45}
+          />
+          <Caption x={622} y={496} index="01" hot>
+            ✦ HELLO
+          </Caption>
+          <Window
+            portrait={crop(3.6, 0.415, 0.42)}
+            className="ob-window--accent"
+            style={at(968, 174, 150, 170)}
+          />
+          <Caption x={1126} y={174} index="02">
+            4×
+          </Caption>
+          <span className="ob-mono" style={at(176, 812)}>
+            Two minutes. No sign-up.
+          </span>
         </div>
-        {children ? <div className="ob-stage__side">{children}</div> : null}
-      </div>
+      )}
+      {step === 'model' && (
+        <div className="ob-stage" aria-hidden="true">
+          <div className="ob-frame" style={at(589, 180, 500, 500)}>
+            <HaloOrb energy={0.8} mix={0.18} className="ob-frame__orb" />
+          </div>
+          <Window
+            portrait={crop(3.2, 0.41, 0.42)}
+            className="ob-window--accent"
+            style={at(1069, 140, 180, 140)}
+          />
+          {modelLabel && (
+            <div className="ob-note" style={at(968, 610, 220)}>
+              <span className="onboarding__kicker">Thinks with</span>
+              <strong>{modelLabel}</strong>
+              {sourceLabel && <span>{sourceLabel}</span>}
+            </div>
+          )}
+          <span className="ob-mono" style={at(96, 812)}>
+            Keys stay on this computer.
+          </span>
+        </div>
+      )}
+      {step === 'you' && (
+        <div className="ob-stage">
+          <div className="ob-deco" aria-hidden="true">
+            <div className="ob-frame" style={at(589, 180, 500, 500)}>
+              <HaloOrb energy={0.8} mix={0.18} className="ob-frame__orb" />
+            </div>
+            <Window
+              portrait={crop(1.8, 0.45, 0.43, 1.15)}
+              className="ob-window--accent"
+              style={at(1104, 164, 144, 224)}
+              energy={0.35}
+              pixel={1.5}
+            />
+          </div>
+          {children}
+        </div>
+      )}
+      {step === 'access' && (
+        <div className="ob-stage">
+          <div className="ob-deco" aria-hidden="true">
+            <div
+              className="ob-frame ob-frame--accent"
+              style={at(640, 200, 280, 420)}
+            >
+              <HaloOrb
+                energy={0.6}
+                mix={0.18}
+                zoom={0.7}
+                className="ob-frame__orb"
+              />
+              <Handles />
+              <Tag>
+                Home folder
+                {rootPath && (
+                  <span className="ob-tag__path">
+                    {' · '}
+                    {rootPath.replace(/^\\\\\?\\/, '')}
+                  </span>
+                )}
+              </Tag>
+            </div>
+            <Window
+              portrait={crop(4.6, 0.57, 0.65, 1.45)}
+              className="ob-window--accent"
+              style={at(936, 128, 300, 104)}
+              energy={0.6}
+              pixel={3}
+            />
+            <p className="ob-mono ob-outside" style={at(640, 632)}>
+              Everything else on this computer
+              <br />
+              can’t be opened unless you add it.
+            </p>
+          </div>
+          {children}
+        </div>
+      )}
+      {step === 'voice' && (
+        <div className="ob-stage">
+          <div className="ob-deco" aria-hidden="true">
+            <i className="ob-stage__glow" style={at(-90, 0, 900, 900)} />
+            {stageOrb([60, 150, 600], 0.75)}
+            <Lens
+              rect={[282, 576, 204, 84]}
+              face={[-222, -426, 600]}
+              energy={0.75}
+              accent
+            />
+          </div>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

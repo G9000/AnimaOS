@@ -233,7 +233,10 @@ export function MicCheck() {
   };
 
   return (
-    <div className="ob-card ob-mic">
+    <div
+      className="ob-float ob-mic"
+      style={{ '--x': 760, '--y': 640, '--w': 340 } as CSSProperties}
+    >
       <div className="ob-mic__row">
         <span className="ob-mic__device">
           <MicIcon size={14} aria-hidden="true" />
