@@ -1906,6 +1906,11 @@ impl ToolRegistry {
                             &["thread", "telegram", "discord"],
                         ),
                     ),
+                    optional_parameter("deliveryHours", object_parameter(vec![
+                            required_parameter("start", non_blank_string_parameter("Deliver reports from HH:MM")),
+                            required_parameter("end", non_blank_string_parameter("Deliver until HH:MM; earlier means overnight. The watch still runs outside this window.")),
+                            optional_parameter("days", array_parameter("Delivery weekdays, Sunday 0 through Saturday 6", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
+                        ])),
                     optional_parameter(
                         "activeHours",
                         object_parameter(vec![
@@ -1964,6 +1969,12 @@ impl ToolRegistry {
                     optional_parameter("days", array_parameter("Days 0 Sunday through 6 Saturday", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
                 ])),
                 optional_parameter("clearActiveHours", boolean_parameter("Remove active hours; cannot be combined with activeHours")),
+                optional_parameter("deliveryHours", object_parameter(vec![
+                            required_parameter("start", non_blank_string_parameter("Deliver reports from HH:MM")),
+                            required_parameter("end", non_blank_string_parameter("Deliver until HH:MM; earlier means overnight. The watch still runs outside this window.")),
+                            optional_parameter("days", array_parameter("Delivery weekdays, Sunday 0 through Saturday 6", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
+                        ])),
+                optional_parameter("clearDeliveryHours", boolean_parameter("Allow immediate delivery at any hour")),
                 optional_parameter("target", string_enum_parameter("Where the result is delivered: thread posts in the owner's main chat; telegram posts in the main chat and also sends a copy to the owner's Telegram private chat; discord posts to the configured Discord home channel (which must be configured) and leaves a one-line note in the main chat", &["thread", "telegram", "discord"])),
                 optional_parameter("enabled", boolean_parameter("Whether the automation is on")),
             ])), automations::update_automation,

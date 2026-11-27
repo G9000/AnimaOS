@@ -188,7 +188,8 @@ async fn a_cron_automation_with_a_name_and_active_hours_lists_its_new_fields() {
             "name": "Weekday brief",
             "prompt": "Summarize my day",
             "trigger": {"type": "cron", "expression": "0 9 * * 1-5", "timeZone": "Europe/London"},
-            "activeHours": {"start": "08:00", "end": "18:00", "days": [5, 1, 2, 3, 4], "timeZone": "Europe/London"}
+            "activeHours": {"start": "08:00", "end": "18:00", "days": [5, 1, 2, 3, 4], "timeZone": "Europe/London"},
+            "deliveryHours": {"start": "10:00", "end": "12:00", "days": [3, 2], "timeZone": "Asia/Kuala_Lumpur"}
         })),
     )
     .await;
@@ -201,6 +202,8 @@ async fn a_cron_automation_with_a_name_and_active_hours_lists_its_new_fields() {
         "the default target"
     );
     assert_eq!(schedule["activeHours"]["days"], json!([1, 2, 3, 4, 5]));
+    assert_eq!(schedule["deliveryHours"]["days"], json!([2, 3]));
+    assert_eq!(schedule["pendingReportCount"], 0);
     assert_eq!(schedule["createdBy"], json!({"kind": "owner"}));
     assert_eq!(schedule["preset"], Value::Null);
     assert_eq!(

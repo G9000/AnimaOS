@@ -125,6 +125,79 @@ async fn home_schedule_queues_and_restores(bot_wide: bool) {
 }
 
 #[tokio::test]
+async fn deferred_discord_report_uses_its_original_home_or_records_failed_delivery() {
+    use chrono::Datelike;
+    for retarget in [false, true] {
+        let daemon = DaemonState::with_model_adapter(ScriptedModel::new(vec![Step::Text(vec![
+            "Report ready",
+        ])]));
+        let (service, state, agent, _) = service_with_daemon(daemon);
+        let connector = connection(&agent, Some("42"));
+        state
+            .write()
+            .await
+            .discord_connectors
+            .insert(connector.id.clone(), connector.clone());
+        let record = schedule(&service, &agent).await;
+        let tomorrow = chrono::Utc::now().date_naive().succ_opt().unwrap();
+        let opening = tomorrow
+            .and_hms_opt(8, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis() as u64;
+        service
+            .automations()
+            .update(
+                &agent,
+                &record.id,
+                AutomationPatch {
+                    delivery_hours: Some(Some(ActiveHours {
+                        start: "08:00".into(),
+                        end: "18:00".into(),
+                        days: vec![tomorrow.weekday().num_days_from_sunday() as u8],
+                        time_zone: "UTC".into(),
+                    })),
+                    ..Default::default()
+                },
+                now_ms(),
+            )
+            .await
+            .unwrap();
+        service.run_now(&agent, &record.id).await.unwrap();
+        service.drain().await;
+        {
+            let mut state = state.write().await;
+            assert!(state.discord_outbound.is_empty());
+            assert_eq!(state.schedules[&record.id].pending_reports.len(), 1);
+            if retarget {
+                state
+                    .discord_connectors
+                    .get_mut(&connector.id)
+                    .unwrap()
+                    .configuration_revision += 1;
+            }
+        }
+        for _ in 0..2 {
+            deferred::flush_due(&service.inner, opening).await.unwrap();
+        }
+        let state = state.read().await;
+        let watch = &state.schedules[&record.id];
+        assert!(watch.pending_reports.is_empty());
+        let evidence = watch.delivery_events.last().unwrap();
+        if retarget {
+            assert!(state.discord_outbound.is_empty());
+            assert_eq!(evidence.result, delivery::DeliveryResult::Failed);
+        } else {
+            assert_eq!(state.discord_outbound.len(), 1);
+            assert_eq!(
+                state.discord_outbound[evidence.outbound_id.as_ref().unwrap()].text,
+                "Report ready"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn discord_home_schedule_keeps_silent_checkins_out_of_the_outbox() {
     let daemon = DaemonState::with_model_adapter(ScriptedModel::new(vec![Step::Text(vec![
         CHECKIN_SENTINEL,

@@ -178,6 +178,7 @@ impl DaemonState {
             schedule.last_safe_outcome = undo.previous.last_safe_outcome;
             schedule.counters = undo.previous.counters;
             schedule.delivery_events = undo.previous.delivery_events;
+            schedule.pending_reports = undo.previous.pending_reports;
         }
     }
 }

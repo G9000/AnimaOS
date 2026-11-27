@@ -278,10 +278,17 @@ fn describe(record: &ScheduledPromptRecord, zone: Tz) -> String {
         } => format!("cron \"{expression}\" ({time_zone})"),
         ScheduleTrigger::Once { at_ms } => format!("once at {} ({zone})", at(*at_ms, zone)),
     };
-    match &record.active_hours {
+    let schedule = match &record.active_hours {
         Some(hours) => format!(
             "{schedule}, within {}–{} ({})",
             hours.start, hours.end, hours.time_zone
+        ),
+        None => schedule,
+    };
+    match &record.delivery_hours {
+        Some(h) => format!(
+            "{schedule}, reports delivered {}-{} ({}) on weekdays {:?} (Sunday is 0)",
+            h.start, h.end, h.time_zone, h.days
         ),
         None => schedule,
     }
@@ -375,8 +382,12 @@ fn refusal(error: ScheduleError) -> String {
 
 /// `activeHours { start, end, days? }` in `time_zone`; every day without
 /// `days`.
-fn active_hours_arg(call: &ToolCall, time_zone: &str) -> Result<Option<ActiveHours>, &'static str> {
-    let fields = match call.args.get("activeHours") {
+fn hours_arg(
+    call: &ToolCall,
+    key: &str,
+    time_zone: &str,
+) -> Result<Option<ActiveHours>, &'static str> {
+    let fields = match call.args.get(key) {
         None | Some(DataValue::Null) => return Ok(None),
         Some(DataValue::Object(fields)) => fields,
         Some(_) => return Err(ACTIVE_HOURS_ARG_INVALID),
@@ -438,7 +449,7 @@ pub(super) fn create_automation(
             Ok(trigger) => trigger,
             Err(problem) => return TaskResult::error(problem, 0),
         };
-        let active_hours = match active_hours_arg(&call, time_zone) {
+        let active_hours = match hours_arg(&call, "activeHours", time_zone) {
             Ok(hours) => hours,
             Err(problem) => return TaskResult::error(problem, 0),
         };
@@ -469,6 +480,15 @@ pub(super) fn create_automation(
             .filter(|name| !name.trim().is_empty())
             .map(str::to_string);
         input.active_hours = active_hours;
+        input.delivery_hours = match hours_arg(&call, "deliveryHours", time_zone) {
+            Ok(hours) => hours,
+            Err(_) => {
+                return TaskResult::error(
+                    "deliveryHours must contain start, end and optional weekdays",
+                    0,
+                )
+            }
+        };
         input.created_by = AutomationCreator::Agent {
             agent_id: agent.id.clone(),
             session_id: link.session_id,

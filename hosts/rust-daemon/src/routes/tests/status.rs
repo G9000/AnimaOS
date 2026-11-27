@@ -120,6 +120,8 @@ fn schedule(
         updated_at_ms: 1,
         name: id.into(),
         active_hours: None,
+        delivery_hours: None,
+        pending_reports: Vec::new(),
         created_by: AutomationCreator::Owner,
         preset: None,
         counters,

@@ -888,6 +888,8 @@ async fn deletion_archives_completed_history_purges_pending_work_and_disables_sc
                 updated_at_ms: now,
                 name: "check in".into(),
                 active_hours: None,
+                delivery_hours: None,
+                pending_reports: Vec::new(),
                 created_by: crate::schedules::AutomationCreator::Owner,
                 preset: None,
                 counters: Default::default(),

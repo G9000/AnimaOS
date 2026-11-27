@@ -27,6 +27,7 @@ export interface AutomationDraft {
   /** Null while editing: the schedule stays as it is. */
   trigger: AutomationTrigger | null;
   activeHours: ActiveHours | null;
+  deliveryHours: ActiveHours | null;
   /** Null when the owner did not pick one, or picked Telegram with no
    *  connector to point at: an edit then keeps what is stored, and a new
    *  automation runs in its own thread. */
@@ -86,6 +87,9 @@ export function AutomationEditor({
   const [end, setEnd] = useState(automation?.activeHours?.end ?? '22:00');
   const [days, setDays] = useState<number[]>(
     automation?.activeHours?.days ?? EVERY_DAY,
+  );
+  const [deliveryHours, setDeliveryHours] = useState<ActiveHours | null>(
+    automation?.deliveryHours ?? null,
   );
   const initialTarget =
     automation?.target.type === 'connector'
@@ -180,6 +184,15 @@ export function AutomationEditor({
     !phraseProblem &&
     (trigger !== null ? previewed : keepsSchedule) &&
     (!hoursOn || days.length > 0) &&
+    (shown?.type === 'once' ||
+      !deliveryHours ||
+      (deliveryHours.days.length > 0 &&
+        Boolean(
+          deliveryHours.start &&
+          deliveryHours.end &&
+          deliveryHours.timeZone.trim(),
+        ) &&
+        deliveryHours.start !== deliveryHours.end)) &&
     !saving &&
     (Boolean(automation && target === initialTarget) ||
       target === 'workspace' ||
@@ -208,6 +221,7 @@ export function AutomationEditor({
       prompt,
       trigger,
       activeHours,
+      deliveryHours: shown?.type === 'once' ? null : deliveryHours,
       target: pickedTarget(),
     });
     if (!saved) setSaving(false);
@@ -403,6 +417,92 @@ export function AutomationEditor({
           </div>
         )}
       </fieldset>
+      {shown?.type !== 'once' && (
+        <fieldset className="automation-fieldset">
+          <legend>Report delivery</legend>
+          <label className="automation-check">
+            <input
+              type="checkbox"
+              checked={deliveryHours !== null}
+              onChange={(event) =>
+                setDeliveryHours(
+                  event.target.checked
+                    ? {
+                        start: '08:00',
+                        end: '22:00',
+                        days: EVERY_DAY,
+                        timeZone,
+                      }
+                    : null,
+                )
+              }
+            />
+            Hold reports outside delivery hours
+          </label>
+          {deliveryHours && (
+            <div className="automation-hours">
+              <p className="automation-help">
+                The watch keeps running. Completed reports wait for the next
+                delivery window.
+              </p>
+              <label className="automation-field">
+                Deliver from
+                <input
+                  type="time"
+                  value={deliveryHours.start}
+                  onChange={(e) =>
+                    setDeliveryHours({
+                      ...deliveryHours,
+                      start: e.target.value,
+                    })
+                  }
+                />
+              </label>
+              <label className="automation-field">
+                Deliver until
+                <input
+                  type="time"
+                  value={deliveryHours.end}
+                  onChange={(e) =>
+                    setDeliveryHours({ ...deliveryHours, end: e.target.value })
+                  }
+                />
+              </label>
+              <label className="automation-field">
+                Delivery time zone
+                <input
+                  value={deliveryHours.timeZone}
+                  onChange={(e) =>
+                    setDeliveryHours({
+                      ...deliveryHours,
+                      timeZone: e.target.value,
+                    })
+                  }
+                />
+              </label>
+              <div className="automation-days">
+                {DAY_NAMES.map((day, i) => (
+                  <label key={day} className="automation-check">
+                    <input
+                      type="checkbox"
+                      checked={deliveryHours.days.includes(i)}
+                      onChange={(e) =>
+                        setDeliveryHours({
+                          ...deliveryHours,
+                          days: e.target.checked
+                            ? [...deliveryHours.days, i].sort((a, b) => a - b)
+                            : deliveryHours.days.filter((value) => value !== i),
+                        })
+                      }
+                    />
+                    {day}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </fieldset>
+      )}
       <label className="automation-field">
         Runs in
         <select

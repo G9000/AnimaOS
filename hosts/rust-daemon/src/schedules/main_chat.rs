@@ -44,12 +44,12 @@ fn string(value: impl Into<String>) -> DataValue {
 pub(crate) fn main_chat_message(
     record: &ScheduledPromptRecord,
     room_id: &str,
-    run_id: &str,
-    reply_id: &str,
-    reply: &str,
+    report: &super::deferred::Report,
     delivery: &MainChatDelivery,
     now: u64,
 ) -> Message {
+    let reply = &report.body;
+    let reply_id = &report.reply_id;
     let name = display_name(record);
     let reminder = is_reminder(record);
     let mut metadata = BTreeMap::from([
@@ -57,8 +57,11 @@ pub(crate) fn main_chat_message(
         ("automationName".to_string(), string(&name)),
         ("reminder".to_string(), DataValue::Bool(reminder)),
         ("body".to_string(), string(reply)),
-        ("runId".to_string(), string(run_id)),
-        ("firedAtMs".to_string(), DataValue::Number(now as f64)),
+        ("runId".to_string(), string(&report.run_id)),
+        (
+            "firedAtMs".to_string(),
+            DataValue::Number(report.fired_at_ms as f64),
+        ),
     ]);
     let what = if reminder { "Reminder" } else { "Automation" };
     let text = match delivery {

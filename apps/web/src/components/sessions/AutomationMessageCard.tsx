@@ -67,6 +67,28 @@ function problemText(caught: unknown): string {
     : COMPANION_UNREACHABLE;
 }
 
+function EditWatchButton({
+  automationId,
+  actions,
+}: {
+  automationId: string;
+  actions?: AutomationCardActions;
+}) {
+  if (!actions?.loaded || !actions.onEditAutomation) return null;
+  const automation = actions.automations.find((item) => item.id === automationId);
+  if (!automation || automation.trigger.type === 'once') return null;
+  return (
+    <button
+      type="button"
+      className="studio-tool-button"
+      disabled={!actions.online}
+      onClick={() => actions.onEditAutomation?.(automation)}
+    >
+      Edit automation
+    </button>
+  );
+}
+
 function ReportCard({
   meta,
   actions,
@@ -103,6 +125,7 @@ function ReportCard({
       <div className="automation-card-body">
         <MarkdownMessage>{revealInvisible(meta.body).text}</MarkdownMessage>
       </div>
+      <EditWatchButton automationId={meta.automationId} actions={actions} />
       {meta.delivery === 'telegram' && (
         <footer className="automation-card-foot">
           <AlsoTelegram />
@@ -304,6 +327,7 @@ function DiscordNote({
       {open && (
         <div className="automation-note-body">
           <MarkdownMessage>{revealInvisible(meta.body).text}</MarkdownMessage>
+          <EditWatchButton automationId={meta.automationId} actions={actions} />
         </div>
       )}
     </div>

@@ -108,6 +108,7 @@ export function AutomationsPage({
         prompt: draft.prompt,
         ...(draft.target ? { target: draft.target } : {}),
         activeHours: draft.activeHours,
+        ...(current.deliveryHours || draft.deliveryHours ? { deliveryHours: draft.deliveryHours } : {}),
         ...(draft.trigger ? { trigger: draft.trigger } : {}),
       });
     } else if (draft.trigger) {
@@ -117,6 +118,7 @@ export function AutomationsPage({
         target: draft.target ?? { type: 'workspace' },
         ...(draft.name ? { name: draft.name } : {}),
         ...(draft.activeHours ? { activeHours: draft.activeHours } : {}),
+        ...(draft.deliveryHours ? { deliveryHours: draft.deliveryHours } : {}),
       });
     }
     if (saved) setEditing(null);
@@ -174,6 +176,8 @@ export function AutomationsPage({
             {automation.activeHours &&
               ` · ${describeActiveHours(automation.activeHours)}`}
           </p>
+          {automation.deliveryHours && <p className="automation-meta">Reports deliver {describeActiveHours(automation.deliveryHours)}</p>}
+          {Boolean(automation.pendingReportCount) && <p className="automation-meta">{automation.pendingReportCount} waiting for delivery</p>}
           <p className="automation-meta">
             {finished
               ? automation.doneAtMs != null

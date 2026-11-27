@@ -12,6 +12,7 @@ export interface AutomationCardActions {
   /** The list was read at least once: before that no state is known. */
   loaded: boolean;
   online: boolean;
+  onEditAutomation?: (automation: Automation) => void;
   /** Resolve true when the daemon took it; reject with its message when it
    *  refused. */
   onDone: (automation: Automation) => Promise<boolean>;

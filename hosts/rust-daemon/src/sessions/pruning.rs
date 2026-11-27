@@ -63,6 +63,11 @@ impl DaemonState {
                     .filter(|r| !r.delivery_state.is_settled())
                     .map(|r| r.assistant_message_id.as_str()),
             )
+            .chain(self.schedules.values().flat_map(|s| {
+                s.pending_reports
+                    .iter()
+                    .map(|report| report.reply_id.as_str())
+            }))
             .collect::<HashSet<_>>();
         let active_sessions = self.runs.active_sessions();
         let mut prunable_by_agent = Vec::new();

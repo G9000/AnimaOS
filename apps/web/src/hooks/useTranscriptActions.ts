@@ -73,6 +73,7 @@ export interface TranscriptActionOptions {
   automations?: readonly Automation[];
   /** Deletes an automation (the notice card's Undo). */
   undoAutomation?: (automation: Automation) => Promise<boolean>;
+  editAutomation?: (automation: Automation) => void;
   /** The automation list was read at least once: reminder cards know their
    *  state from then on. */
   automationsLoaded?: boolean;
@@ -116,6 +117,7 @@ export function useTranscriptActions({
   companionId,
   automations = NO_AUTOMATIONS,
   undoAutomation,
+  editAutomation,
   automationsLoaded = false,
   online = true,
   completeAutomation,
@@ -219,6 +221,7 @@ export function useTranscriptActions({
               automations,
               loaded: automationsLoaded,
               online,
+              onEditAutomation: editAutomation,
               onDone: (automation: Automation) =>
                 latestRef.current.completeAutomation?.(automation) ??
                 Promise.resolve(false),
@@ -245,6 +248,7 @@ export function useTranscriptActions({
       companionId,
       sessionAgentId,
       automations,
+      editAutomation,
       canUndo,
       canAnswerReminders,
       automationsLoaded,

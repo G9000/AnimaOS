@@ -21,6 +21,7 @@ pub(crate) mod cron;
 pub(crate) mod timing;
 pub(crate) use timing::ActiveHours;
 pub(crate) mod automations;
+mod deferred;
 pub(crate) mod delivery;
 #[cfg(test)]
 mod delivery_tests;
@@ -79,6 +80,10 @@ pub(crate) struct ScheduledPromptRecord {
     pub(crate) name: String,
     #[serde(default)]
     pub(crate) active_hours: Option<ActiveHours>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) delivery_hours: Option<ActiveHours>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pending_reports: Vec<deferred::Report>,
     #[serde(default)]
     pub(crate) created_by: AutomationCreator,
     #[serde(default)]
@@ -461,6 +466,7 @@ impl SchedulerService {
         if inner.runs.is_draining() {
             return Ok(0);
         }
+        deferred::flush_due(inner, now).await?;
         let due_ids = {
             let state = inner.state.read().await;
             let mut ids = state
@@ -621,6 +627,9 @@ async fn claim_manual(
             .ok_or(ScheduleError::NotFound)?;
         if unresolved_occurrence(&previous) {
             return Err(ScheduleError::Conflict(AUTOMATION_ALREADY_RUNNING));
+        }
+        if previous.pending_reports.len() >= deferred::MAX_PENDING {
+            return Err(ScheduleError::Busy("Reports are waiting for delivery"));
         }
         let mut claimed = previous.clone();
         claimed.last_fired = Some(ScheduleLastFired {
@@ -788,6 +797,9 @@ async fn claim_due(
             return Ok(None);
         };
         let mut claimed = previous.clone();
+        if previous.pending_reports.len() >= deferred::MAX_PENDING {
+            return Ok(None);
+        }
         let previous_events = state.automation_events.clone();
         let claim = if matches!(claimed.trigger, ScheduleTrigger::Event { .. }) {
             if active_window(claimed.active_hours.as_ref())?
@@ -884,22 +896,13 @@ async fn claim_due(
 fn stage_main_chat_posts(
     state: &mut crate::state::DaemonState,
     record: &ScheduledPromptRecord,
-    main_chat: Option<&(String, String)>,
+    report: &deferred::Report,
     discord_home: Option<&DiscordConnectorRecord>,
-    telegram_via_main: bool,
-    outcome: &RunOutcome,
+    now: u64,
 ) {
-    let (Some((main_session, main_room)), Some(reply_id), Some(reply)) = (
-        main_chat,
-        outcome.reply_message_id.as_ref(),
-        outcome.result.data.as_ref(),
-    ) else {
+    let Some((main_session, main_room)) = &report.main_chat else {
         return;
     };
-    if is_silent_checkin_reply(&reply.text) {
-        return;
-    }
-    let now = now_ms();
     let delivery = if let Some(home) = discord_home {
         let home_session = crate::sessions::session_id_for_room(&home.room_id);
         let copy = state
@@ -907,7 +910,13 @@ fn stage_main_chat_posts(
             .get(&record.agent_id, &home_session)
             .is_some()
             .then(|| {
-                main_chat::destination_copy(record, &home.room_id, reply_id, &reply.text, now)
+                main_chat::destination_copy(
+                    record,
+                    &home.room_id,
+                    &report.reply_id,
+                    &report.body,
+                    now,
+                )
             });
         let copy_id = copy.as_ref().map(|message| message.id.clone());
         let saved = copy
@@ -922,25 +931,18 @@ fn stage_main_chat_posts(
             session_id: saved.then_some(home_session),
             message_id: copy_id.filter(|_| saved),
         }
-    } else if telegram_via_main {
+    } else if report.telegram_via_main {
         main_chat::MainChatDelivery::Telegram
     } else if matches!(record.target, ScheduleTarget::Workspace) {
         main_chat::MainChatDelivery::Main
     } else {
         return;
     };
-    let message = main_chat::main_chat_message(
-        record,
-        main_room,
-        &outcome.run_id,
-        reply_id,
-        &reply.text,
-        &delivery,
-        now,
-    );
+    let message = main_chat::main_chat_message(record, main_room, report, &delivery, now);
     state.stage_side_post(&record.agent_id, main_session, message);
 }
 
+#[derive(Clone)]
 enum ScheduledOutbound {
     Telegram(TelegramOutboundRecord),
     Discord(DiscordOutboundRecord),
@@ -976,6 +978,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             .map(|session| (session.id.clone(), session.room_id().to_string()))
     };
     let mut telegram_via_main = false;
+    let mut telegram_chat = None;
     let discord_connection = match &record.target {
         ScheduleTarget::Connector { connector_id } => inner
             .state
@@ -1047,8 +1050,14 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 .approved_chat
                 .as_ref()
                 .is_some_and(|chat| chat.kind == crate::connectors::TelegramChatKind::Private);
+            telegram_chat = connector
+                .approved_chat
+                .as_ref()
+                .map(|chat| (connector.bot.id.clone(), chat.id.clone()));
             if private && main_chat.is_some() {
                 telegram_via_main = true;
+                RunRoom::Stable(crate::sessions::schedule_room_id(&record.id))
+            } else if record.delivery_hours.is_some() {
                 RunRoom::Stable(crate::sessions::schedule_room_id(&record.id))
             } else {
                 RunRoom::Stable(connector.room_id)
@@ -1124,100 +1133,59 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                         ));
                     }
                 }
+                let mut queued = None;
                 let mut outbound = None;
                 if status == ScheduleOutcomeStatus::Spoke {
-                    if let Some((_, home)) = &discord_destination {
-                        let (Some(reply_id), Some(reply)) =
-                            (outcome.reply_message_id.as_ref(), result.data.as_ref())
-                        else {
-                            return Err(ApiError::bad_request(
-                                "agent produced no assistant message",
-                            ));
+                    if let (Some(reply_id), Some(reply)) = (&outcome.reply_message_id, &result.data)
+                    {
+                        let report = deferred::Report {
+                            occurrence_id: card_record
+                                .last_fired
+                                .as_ref()
+                                .expect("claimed schedule")
+                                .run_idempotency_key
+                                .clone(),
+                            run_id: outcome.run_id.clone(),
+                            fired_at_ms: now,
+                            reply_id: reply_id.clone(),
+                            reply_in_watch_room: outcome.session_id
+                                == crate::sessions::schedule_room_id(&schedule_id),
+                            body: reply.text.clone(),
+                            target: card_record.target.clone(),
+                            main_chat: main_chat.clone(),
+                            telegram_via_main,
+                            telegram_chat: telegram_chat.clone(),
+                            discord_authority: discord_destination.as_ref().map(|(conn, home)| {
+                                (
+                                    conn.credential_generation,
+                                    conn.configuration_revision,
+                                    home.room_id.clone(),
+                                )
+                            }),
                         };
-                        if !is_silent_checkin_reply(&reply.text) {
-                            let item = outbound_for(home, reply_id, &reply.text, false);
-                            if let Some(previous) = state.discord_outbound.get(&item.id) {
-                                if previous.text != item.text || previous.room_id != item.room_id {
-                                    return Err(ApiError::conflict(
-                                        "Discord scheduled output changed",
-                                    ));
-                                }
-                            } else {
-                                if state
-                                    .discord_outbound
-                                    .values()
-                                    .filter(|item| {
-                                        item.connector_id == home.id
-                                            && !item.delivery_state.is_settled()
-                                    })
-                                    .count()
-                                    >= crate::connectors::discord::MAX_OUTBOUND
-                                {
-                                    return Err(ApiError::service_unavailable(
-                                        "Discord outbox capacity is exhausted",
-                                    ));
-                                }
-                                state.discord_outbound.insert(item.id.clone(), item.clone());
-                                outbound = Some(ScheduledOutbound::Discord(item));
+                        let current = &state.schedules[&schedule_id];
+                        let at = now_ms();
+                        if !deferred::open(current, at) || !current.pending_reports.is_empty() {
+                            if current.pending_reports.len() >= deferred::MAX_PENDING
+                                || report.body.len() > deferred::MAX_REPORT_BYTES
+                            {
+                                return Err(ApiError::service_unavailable(
+                                    "Deferred report capacity exceeded",
+                                ));
                             }
+                            queued = Some(report);
+                        } else {
+                            outbound = deferred::stage(
+                                state,
+                                &card_record,
+                                &report,
+                                discord_destination.as_ref().map(|(_, home)| home),
+                                at,
+                            )?;
                         }
-                    } else if let ScheduleTarget::Connector { connector_id } = &target {
-                        let connector = state
-                            .connectors
-                            .get(connector_id)
-                            .filter(|item| item.is_active() && item.approved_chat.is_some())
-                            .ok_or_else(ApiError::not_found)?;
-                        let (Some(reply_id), Some(reply)) =
-                            (outcome.reply_message_id.as_ref(), result.data.as_ref())
-                        else {
-                            return Err(ApiError::bad_request(
-                                "agent produced no assistant message",
-                            ));
-                        };
-                        if !is_silent_checkin_reply(&reply.text) {
-                            let item = TelegramOutboundRecord {
-                                id: format!(
-                                    "telegram:{}:schedule:{}:{}",
-                                    connector_id, schedule_id, reply_id
-                                ),
-                                connector_id: connector_id.clone(),
-                                agent_id: connector.agent_id.clone(),
-                                // Via the main chat, the copy is of its card.
-                                room_id: match (&main_chat, telegram_via_main) {
-                                    (Some((_, main_room)), true) => main_room.clone(),
-                                    _ => connector.room_id.clone(),
-                                },
-                                assistant_message_id: if telegram_via_main {
-                                    format!("automation:{schedule_id}:{reply_id}")
-                                } else {
-                                    reply_id.clone()
-                                },
-                                text: reply.text.clone(),
-                                created_at_ms: now,
-                                delivered_at_ms: None,
-                                attempts: 0,
-                                delivery_state: OutboundDeliveryState::Pending,
-                                message_pruned: false,
-                            };
-                            state
-                                .outbound
-                                .entry(item.id.clone())
-                                .or_insert_with(|| item.clone());
-                            outbound = Some(ScheduledOutbound::Telegram(item));
-                        }
+                    } else if matches!(target, ScheduleTarget::Connector { .. }) {
+                        return Err(ApiError::bad_request("agent produced no assistant message"));
                     }
-                }
-                // The main chat's card or note, last: nothing after it can
-                // fail, so a rejected commit never leaves one behind.
-                if status == ScheduleOutcomeStatus::Spoke {
-                    stage_main_chat_posts(
-                        state,
-                        &card_record,
-                        main_chat.as_ref(),
-                        discord_destination.as_ref().map(|(_, home)| home),
-                        telegram_via_main,
-                        outcome,
-                    );
                 }
                 // Spec §9.1: the outcome, the counters, and a fire record,
                 // in the commit's save.
@@ -1244,6 +1212,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                                 event.channel = delivery::DeliveryChannel::Discord;
                                 event.completed_at_ms = None;
                             }
+                            None if queued.is_some() => event.completed_at_ms = None,
                             None if matches!(target, ScheduleTarget::Workspace)
                                 && checkin_outcome_status(outcome)
                                     == ScheduleOutcomeStatus::Spoke
@@ -1255,6 +1224,14 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                             _ => {}
                         }
                     }
+                }
+                if let Some(report) = queued {
+                    state
+                        .schedules
+                        .get_mut(&schedule_id)
+                        .expect("recorded outcome")
+                        .pending_reports
+                        .push(report);
                 }
                 *commit_recorded.lock().unwrap_or_else(|p| p.into_inner()) = Some((undo, outbound));
                 Ok(())

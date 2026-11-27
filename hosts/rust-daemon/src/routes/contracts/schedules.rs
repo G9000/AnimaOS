@@ -140,6 +140,7 @@ pub(crate) struct ScheduleCreateRequest {
     pub(crate) import_idempotency_key: Option<String>,
     pub(crate) name: Option<String>,
     pub(crate) active_hours: Option<ActiveHoursBody>,
+    pub(crate) delivery_hours: Option<ActiveHoursBody>,
     pub(crate) preset: Option<PresetRequest>,
     /// The owner's IANA time zone; read only with a preset.
     pub(crate) time_zone: Option<String>,
@@ -157,6 +158,9 @@ pub(crate) struct ScheduleUpdateRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<ActiveHoursBody>)]
     pub(crate) active_hours: Option<Option<ActiveHoursBody>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<ActiveHoursBody>)]
+    pub(crate) delivery_hours: Option<Option<ActiveHoursBody>>,
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
@@ -292,6 +296,8 @@ pub(crate) struct ScheduleResponse {
     pub(crate) updated_at_ms: u64,
     pub(crate) name: String,
     pub(crate) active_hours: Option<ActiveHoursBody>,
+    pub(crate) delivery_hours: Option<ActiveHoursBody>,
+    pub(crate) pending_report_count: usize,
     pub(crate) created_by: AutomationCreatorResponse,
     /// `heartbeat` or null.
     pub(crate) preset: Option<String>,
@@ -368,6 +374,8 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
             updated_at_ms: value.updated_at_ms,
             name,
             active_hours: value.active_hours.map(Into::into),
+            delivery_hours: value.delivery_hours.map(Into::into),
+            pending_report_count: value.pending_reports.len(),
             created_by: value.created_by.into(),
             preset: value.preset.map(|preset| preset.as_str().to_string()),
             counters: AutomationCountersResponse {

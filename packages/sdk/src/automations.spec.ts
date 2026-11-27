@@ -93,7 +93,14 @@ describe('automations client', () => {
     });
 
     expect(await automations.list('agent/a')).toEqual([automation]);
+    const deliveryHours = {
+      start: '09:00',
+      end: '17:00',
+      days: [1, 2],
+      timeZone: 'Asia/Kuala_Lumpur',
+    };
     await automations.create('agent/a', {
+      deliveryHours,
       prompt: 'Remind me to stretch',
       trigger: { type: 'cron', expression: '0 9 * * 1-5', timeZone: 'UTC' },
       name: 'Stretch',
@@ -108,6 +115,7 @@ describe('automations client', () => {
     await automations.update('agent/a', 'schedule/1', {
       enabled: false,
       activeHours: null,
+      deliveryHours: null,
     });
     expect(await automations.runNow('agent/a', 'schedule/1')).toEqual(
       automation,
@@ -131,6 +139,7 @@ describe('automations client', () => {
             days: [1, 2],
             timeZone: 'UTC',
           },
+          deliveryHours,
         }),
       ],
       [
@@ -141,7 +150,11 @@ describe('automations client', () => {
       [
         'PATCH',
         '/api/agents/agent%2Fa/schedules/schedule%2F1',
-        JSON.stringify({ enabled: false, activeHours: null }),
+        JSON.stringify({
+          enabled: false,
+          activeHours: null,
+          deliveryHours: null,
+        }),
       ],
       ['POST', '/api/agents/agent%2Fa/schedules/schedule%2F1/run', undefined],
       ['DELETE', '/api/agents/agent%2Fa/schedules/schedule%2F1', undefined],
@@ -187,14 +200,24 @@ describe('automations client', () => {
 
   it('marks a reminder done and snoozes it by the minute, accepting either response shape', async () => {
     const bare = transport(() => Response.json({ ...automation, doneAtMs: 5 }));
-    expect((await bare.automations.complete('agent/a', 'schedule/1')).doneAtMs).toBe(5);
-    expect(bare.requests[0].url).toBe('/api/agents/agent%2Fa/schedules/schedule%2F1/done');
+    expect(
+      (await bare.automations.complete('agent/a', 'schedule/1')).doneAtMs,
+    ).toBe(5);
+    expect(bare.requests[0].url).toBe(
+      '/api/agents/agent%2Fa/schedules/schedule%2F1/done',
+    );
     expect(bare.requests[0].init?.method).toBe('POST');
     expect(bare.requests[0].init?.body).toBeUndefined();
 
     const wrapped = transport(() => Response.json({ schedule: automation }));
-    expect(await wrapped.automations.snooze('agent/a', 'schedule/1', 15)).toEqual(automation);
-    expect(wrapped.requests[0].url).toBe('/api/agents/agent%2Fa/schedules/schedule%2F1/snooze');
-    expect(JSON.parse(wrapped.requests[0].init?.body as string)).toEqual({ minutes: 15 });
+    expect(
+      await wrapped.automations.snooze('agent/a', 'schedule/1', 15),
+    ).toEqual(automation);
+    expect(wrapped.requests[0].url).toBe(
+      '/api/agents/agent%2Fa/schedules/schedule%2F1/snooze',
+    );
+    expect(JSON.parse(wrapped.requests[0].init?.body as string)).toEqual({
+      minutes: 15,
+    });
   });
 });

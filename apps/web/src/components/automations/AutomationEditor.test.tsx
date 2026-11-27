@@ -22,6 +22,14 @@ describe('Discord automation destinations', () => {
     await user.type(screen.getByLabelText('Prompt'), 'Summarize the event');
     await user.click(screen.getByLabelText('Run when an event arrives'));
     await user.type(screen.getByLabelText('Event topic'), 'files.changed');
+    await user.click(
+      screen.getByLabelText('Hold reports outside delivery hours'),
+    );
+    await user.clear(screen.getByLabelText('Delivery time zone'));
+    await user.type(
+      screen.getByLabelText('Delivery time zone'),
+      'Asia/Kuala_Lumpur',
+    );
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Create automation' }),
@@ -31,6 +39,13 @@ describe('Discord automation destinations', () => {
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({
         trigger: { type: 'event', topic: 'files.changed' },
+        activeHours: null,
+        deliveryHours: {
+          start: '08:00',
+          end: '22:00',
+          timeZone: 'Asia/Kuala_Lumpur',
+          days: [0, 1, 2, 3, 4, 5, 6],
+        },
       }),
     );
     expect(screen.getByText(/Waits for an authenticated event/)).toBeVisible();

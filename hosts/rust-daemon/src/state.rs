@@ -1233,6 +1233,8 @@ mod tests {
             updated_at_ms: 14,
             name: "Review the workspace".into(),
             active_hours: None,
+            delivery_hours: None,
+            pending_reports: Vec::new(),
             created_by: crate::schedules::AutomationCreator::Owner,
             preset: None,
             counters: crate::schedules::AutomationCounters {
@@ -3855,7 +3857,27 @@ impl DaemonState {
                     record.agent_id
                 ));
             }
-            if connector.agent_id != record.agent_id || connector.room_id != record.room_id {
+            // Scheduled Telegram copies can reference the owner's main-chat card
+            // or a watch-room reply. Match the generated delivery identity to
+            // that exact source before accepting a room outside this connector.
+            let scheduled = record
+                .id
+                .strip_prefix(&format!("telegram:{}:schedule:", connector.id));
+            let scheduled_source = scheduled.is_some_and(|key| {
+                if let Some(schedule) = crate::sessions::schedule_id_of_room(&record.room_id) {
+                    key == format!("{schedule}:{}", record.assistant_message_id)
+                } else {
+                    record.assistant_message_id.strip_prefix("automation:") == Some(key)
+                        && snapshot.sessions.iter().any(|s| {
+                            s.agent_id == record.agent_id
+                                && s.room_id() == record.room_id
+                                && s.has_main_chat_identity()
+                        })
+                }
+            });
+            if connector.agent_id != record.agent_id
+                || (connector.room_id != record.room_id && !scheduled_source)
+            {
                 return Err(format!(
                     "outbound delivery '{}' conflicts with connector room or agent ownership",
                     record.id
@@ -3882,7 +3904,7 @@ impl DaemonState {
                 let assistant_message_exists = agent.messages.iter().any(|message| {
                     message.id == record.assistant_message_id
                         && message.agent_id == record.agent_id
-                        && message.room_id == connector.room_id
+                        && message.room_id == record.room_id
                         && message.role == MessageRole::Assistant
                 });
                 if !assistant_message_exists && !record.message_pruned {

@@ -198,6 +198,23 @@ describe('a reminder card after it was answered', () => {
 });
 
 describe('a report card', () => {
+  it('opens the current event watch and hides the action after removal', async () => {
+    const user = userEvent.setup();
+    const watch = automationFixture(report.automationId, {
+      trigger: { type: 'event', topic: 'task.failed' },
+    });
+    const onEditAutomation = vi.fn();
+    const card = actions({ automations: [watch], onEditAutomation });
+    const { rerender } = render(
+      <AutomationMessageCard meta={report} actions={card} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Edit automation' }));
+    expect(onEditAutomation).toHaveBeenCalledWith(watch);
+    rerender(<AutomationMessageCard meta={report} actions={{ ...card, online: false }} />);
+    expect(screen.getByRole('button', { name: 'Edit automation' })).toBeDisabled();
+    rerender(<AutomationMessageCard meta={report} actions={{ ...card, automations: [] }} />);
+    expect(screen.queryByRole('button', { name: 'Edit automation' })).toBeNull();
+  });
   it('shows the name, its trigger, and the body', () => {
     const daily = automationFixture('brief', {
       trigger: { type: 'daily', hour: 9, minute: 0, timeZone: 'UTC' },
@@ -228,6 +245,18 @@ describe('a report card', () => {
 });
 
 describe('a Discord note', () => {
+  it('offers the same watch settings when the note is expanded', async () => {
+    const user = userEvent.setup();
+    const watch = automationFixture(note.automationId, {
+      trigger: { type: 'interval', intervalMs: 3_600_000 },
+    });
+    const onEditAutomation = vi.fn();
+    render(<AutomationMessageCard meta={note} actions={actions({ automations: [watch], onEditAutomation })} />);
+    expect(screen.queryByRole('button', { name: 'Edit automation' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Show what/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit automation' }));
+    expect(onEditAutomation).toHaveBeenCalledWith(watch);
+  });
   it('is one collapsed row that expands to the full text', async () => {
     const user = userEvent.setup();
     render(<AutomationMessageCard meta={note} actions={actions()} />);

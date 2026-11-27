@@ -74,6 +74,7 @@ fn patch(
     if zone.is_some()
         && !call.args.contains_key("schedule")
         && !matches!(call.args.get("activeHours"), Some(DataValue::Object(_)))
+        && !matches!(call.args.get("deliveryHours"), Some(DataValue::Object(_)))
     {
         return Err("timeZone requires schedule or activeHours".into());
     }
@@ -91,6 +92,10 @@ fn patch(
     if clear_hours && call.args.contains_key("activeHours") {
         return Err("Use activeHours or clearActiveHours, not both".into());
     }
+    let clear_delivery = optional_bool(call, "clearDeliveryHours")?.unwrap_or(false);
+    if clear_delivery && call.args.contains_key("deliveryHours") {
+        return Err("Choose deliveryHours or clearDeliveryHours".into());
+    }
     Ok(AutomationPatch {
         name: optional_text(call, "name")?.map(str::to_owned),
         prompt: optional_text(call, "prompt")?.map(str::to_owned),
@@ -101,7 +106,17 @@ fn patch(
         active_hours: if clear_hours {
             Some(None)
         } else if call.args.contains_key("activeHours") {
-            Some(active_hours_arg(call, zone).map_err(str::to_owned)?)
+            Some(hours_arg(call, "activeHours", zone).map_err(str::to_owned)?)
+        } else {
+            None
+        },
+        delivery_hours: if clear_delivery {
+            Some(None)
+        } else if call.args.contains_key("deliveryHours") {
+            let zone = optional_text(call, "timeZone")?
+                .or_else(|| record.delivery_hours.as_ref().map(|h| h.time_zone.as_str()))
+                .unwrap_or(zone);
+            Some(hours_arg(call, "deliveryHours", zone).map_err(|_| "Invalid deliveryHours")?)
         } else {
             None
         },
@@ -130,6 +145,8 @@ pub(crate) fn update_automation(
                     "timeZone",
                     "activeHours",
                     "clearActiveHours",
+                    "deliveryHours",
+                    "clearDeliveryHours",
                     "target",
                     "enabled",
                 ],

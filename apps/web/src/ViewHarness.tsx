@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   isTerminalRunStatus,
+  type Automation,
   type MemorySearchResult,
   type RunMode,
   type Session,
@@ -1574,6 +1575,10 @@ export function ViewHarness() {
       openSessionAt(meta.destinationSessionId, meta.destinationMessageId);
     else newChat();
   };
+  const editAutomation = useCallback((automation: Automation) => {
+    setAutomationFocus(automation.id);
+    navigate({ kind: 'page', page: 'automations' });
+  }, [navigate]);
   const transcriptActions = useTranscriptActions({
     session: activeSession,
     // A Telegram session's messages need its connector.
@@ -1601,6 +1606,7 @@ export function ViewHarness() {
     companionId: agentId,
     automations: automations.automations,
     undoAutomation: automations.undo,
+    editAutomation,
     automationsLoaded: automations.loaded,
     online: connection === 'online',
     completeAutomation: automations.complete,
@@ -1770,10 +1776,7 @@ export function ViewHarness() {
       runs={routeMessageId ? undefined : live.runs}
       actions={transcriptActions}
       automation={checkinAutomation}
-      onEditAutomation={(automation) => {
-        setAutomationFocus(automation.id);
-        navigate({ kind: 'page', page: 'automations' });
-      }}
+      onEditAutomation={editAutomation}
       delegatedBy={delegatedBy}
       announcement={live.announcement}
       hasOlder={history.hasOlder}

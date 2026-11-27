@@ -121,6 +121,7 @@ fn automation_input(
     if let Some(enabled) = request.enabled {
         input.enabled = enabled;
     }
+    input.delivery_hours = request.delivery_hours.map(Into::into);
     input.import_idempotency_key = request.import_idempotency_key;
     Ok(input)
 }
@@ -147,6 +148,7 @@ pub(super) async fn update_schedule(
         prompt: request.prompt,
         trigger: request.trigger.map(Into::into),
         active_hours: request.active_hours.map(|hours| hours.map(Into::into)),
+        delivery_hours: request.delivery_hours.map(|hours| hours.map(Into::into)),
         target: request.target.map(Into::into),
         enabled: request.enabled,
     };

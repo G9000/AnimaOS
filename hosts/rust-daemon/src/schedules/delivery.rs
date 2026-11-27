@@ -142,6 +142,9 @@ impl ReminderStatus {
                     _ => None,
                 });
         let (status, explanation) = match events.last() {
+            _ if fired.is_some_and(|f| record.pending_reports.iter().any(|r| r.occurrence_id == f.run_idempotency_key)) => (
+                "deferred", "The watch finished. Its report is saved and waiting for delivery.",
+            ),
             Some(event) if event.result == DeliveryResult::Sent => (
                 "sent",
                 if event.channel == DeliveryChannel::Workspace {

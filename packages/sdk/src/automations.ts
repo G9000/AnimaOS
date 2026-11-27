@@ -57,6 +57,8 @@ export interface Automation {
   prompt: string;
   trigger: AutomationTrigger;
   activeHours: ActiveHours | null;
+  deliveryHours?: ActiveHours | null;
+  pendingReportCount?: number;
   enabled: boolean;
   target: AutomationTarget;
   nextDueAtMs: number;
@@ -86,6 +88,7 @@ export interface AutomationInput {
   /** From the prompt's first line when absent. */
   name?: string;
   activeHours?: ActiveHours;
+  deliveryHours?: ActiveHours;
   enabled?: boolean;
 }
 
@@ -106,6 +109,7 @@ export interface AutomationPatch {
   name?: string;
   /** `null` clears them. */
   activeHours?: ActiveHours | null;
+  deliveryHours?: ActiveHours | null;
 }
 
 export type AutomationRunOutcome = 'silent' | 'spoke' | 'failed' | 'stopped';
@@ -155,6 +159,7 @@ const INPUT_KEYS = [
   'target',
   'name',
   'activeHours',
+  'deliveryHours',
   'enabled',
 ] as const;
 const PATCH_KEYS = [
@@ -164,6 +169,7 @@ const PATCH_KEYS = [
   'enabled',
   'name',
   'activeHours',
+  'deliveryHours',
 ] as const;
 
 export class AutomationsClient {

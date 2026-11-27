@@ -177,6 +177,93 @@ async fn a_silent_run_leaves_nothing_in_the_main_chat() {
 }
 
 #[tokio::test]
+async fn event_report_survives_restart_and_delivers_once_without_running_again() {
+    use crate::control_plane_store::{load_control_plane_snapshot, ControlPlaneStoreConfig};
+    use chrono::Datelike;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ControlPlaneStoreConfig::Json(tmp.path().join("watch.json"));
+    let mut daemon = DaemonState::with_model_adapter(Arc::new(Says("Changes detected.")));
+    daemon.set_control_plane_store(Some(store.clone()));
+    let (service, state, agent, _) = service_with_daemon(daemon);
+    designate_main_chat(&state, &agent).await;
+    let now = now_ms();
+    let tomorrow = chrono::Utc::now().date_naive().succ_opt().unwrap();
+    let opening = tomorrow
+        .and_hms_opt(8, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp_millis() as u64;
+    let mut input = AutomationInput::owner(
+        agent.clone(),
+        "Check changes".into(),
+        ScheduleTrigger::Event {
+            topic: "files.changed".into(),
+        },
+        ScheduleTarget::Workspace,
+    );
+    input.delivery_hours = Some(ActiveHours {
+        start: "08:00".into(),
+        end: "18:00".into(),
+        days: vec![tomorrow.weekday().num_days_from_sunday() as u8],
+        time_zone: "UTC".into(),
+    });
+    let (record, _) = service.automations().create(input, now).await.unwrap();
+    {
+        let mut guard = state.write().await;
+        let schedules = guard.schedules.clone();
+        guard
+            .automation_events
+            .enqueue(
+                &schedules,
+                &agent,
+                "change1",
+                "files.changed",
+                serde_json::json!({}),
+                now,
+            )
+            .unwrap();
+    }
+    assert_eq!(service.tick_at(now).await.unwrap(), 1);
+    assert!(messages_in(&state, &agent, MAIN_ROOM).await.is_empty());
+    let saved = load_control_plane_snapshot(&store).await.unwrap().unwrap();
+    assert_eq!(
+        saved
+            .schedules
+            .iter()
+            .find(|r| r.id == record.id)
+            .unwrap()
+            .pending_reports
+            .len(),
+        1
+    );
+    let mut daemon = DaemonState::with_model_adapter(Arc::new(Says("Unexpected second run.")));
+    daemon.set_control_plane_store(Some(store.clone()));
+    daemon.restore_control_plane_snapshot(saved).unwrap();
+    let (restored, state, _, _) = service_with_daemon(daemon);
+    for at in [opening - 1, opening, opening + 1] {
+        assert_eq!(restored.tick_at(at).await.unwrap(), 0);
+        let messages = messages_in(&state, &agent, MAIN_ROOM).await;
+        if at < opening {
+            assert!(messages.is_empty());
+        } else {
+            assert_eq!(messages.len(), 1);
+            assert_eq!(
+                meta(&messages[0], "body"),
+                Some(&DataValue::String("Changes detected.".into()))
+            );
+        }
+    }
+    let saved = load_control_plane_snapshot(&store).await.unwrap().unwrap();
+    let watch = saved.schedules.iter().find(|r| r.id == record.id).unwrap();
+    assert!(watch.pending_reports.is_empty());
+    assert_eq!(watch.counters.runs, 1);
+    assert_eq!(
+        watch.delivery_events.last().unwrap().result,
+        delivery::DeliveryResult::Sent
+    );
+}
+
+#[tokio::test]
 async fn a_reminder_can_be_marked_done_and_snoozed() {
     let (service, state, agent_id, _) =
         service_with_daemon(DaemonState::with_model_adapter(Arc::new(Says("Now."))));
@@ -507,6 +594,9 @@ async fn a_telegram_reminder_runs_aside_posts_its_card_in_the_main_chat_and_send
     assert_eq!(outbound.room_id, MAIN_ROOM);
     assert_eq!(outbound.assistant_message_id, card.id);
     assert_eq!(outbound.text, "Call the bank now.");
+    DaemonState::new()
+        .restore_control_plane_snapshot(guard.control_plane_snapshot())
+        .expect("the scheduled Telegram card remains a valid outbox source after restart");
     drop(guard);
     manager.shutdown().await;
 }

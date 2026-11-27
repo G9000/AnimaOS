@@ -149,6 +149,7 @@ pub(crate) fn display_name(record: &ScheduledPromptRecord) -> String {
 
 /// Restore validation of the M6 fields (the trigger has its own).
 pub(crate) fn validate_stored_automation(record: &ScheduledPromptRecord) -> Result<(), String> {
+    super::deferred::validate(record)?;
     if record.delivery_events.len() > 100 {
         return Err("has too many reminder delivery events".into());
     }
@@ -200,6 +201,7 @@ pub(crate) struct AutomationInput {
     pub(crate) prompt: String,
     pub(crate) trigger: ScheduleTrigger,
     pub(crate) active_hours: Option<ActiveHours>,
+    pub(crate) delivery_hours: Option<ActiveHours>,
     pub(crate) target: ScheduleTarget,
     pub(crate) enabled: bool,
     pub(crate) preset: Option<AutomationPreset>,
@@ -225,6 +227,7 @@ impl AutomationInput {
             prompt,
             trigger,
             active_hours: None,
+            delivery_hours: None,
             target,
             enabled: true,
             preset: None,
@@ -243,6 +246,7 @@ pub(crate) struct AutomationPatch {
     pub(crate) prompt: Option<String>,
     pub(crate) trigger: Option<ScheduleTrigger>,
     pub(crate) active_hours: Option<Option<ActiveHours>>,
+    pub(crate) delivery_hours: Option<Option<ActiveHours>>,
     pub(crate) target: Option<ScheduleTarget>,
     pub(crate) enabled: Option<bool>,
 }
@@ -253,6 +257,7 @@ impl AutomationPatch {
             && self.prompt.is_none()
             && self.trigger.is_none()
             && self.active_hours.is_none()
+            && self.delivery_hours.is_none()
             && self.target.is_none()
             && self.enabled.is_none()
     }
@@ -746,6 +751,7 @@ impl AutomationService {
         validate_trigger(&input.trigger)?;
         let trigger = normalized_trigger(input.trigger);
         let active_hours = checked_hours(input.active_hours, &trigger)?;
+        let delivery_hours = checked_hours(input.delivery_hours, &trigger)?;
         let created_at_ms = input.created_at_override_ms.unwrap_or(now_ms);
         if created_at_ms == 0 || created_at_ms > now_ms.saturating_add(300_000) {
             return Err(ScheduleError::Invalid("createdAtMs is invalid"));
@@ -780,6 +786,8 @@ impl AutomationService {
             updated_at_ms: now_ms.max(created_at_ms),
             name,
             active_hours,
+            delivery_hours,
+            pending_reports: Vec::new(),
             created_by: input.created_by,
             preset: input.preset,
             counters: AutomationCounters::default(),
@@ -1043,6 +1051,10 @@ impl AutomationService {
                 // Also catches a new one-time trigger on an automation that
                 // keeps its old active hours.
                 updated.active_hours = checked_hours(updated.active_hours, &updated.trigger)?;
+                if let Some(hours) = patch.delivery_hours {
+                    updated.delivery_hours = hours;
+                }
+                updated.delivery_hours = checked_hours(updated.delivery_hours, &updated.trigger)?;
                 if from_agent && retimed {
                     check_agent_gap(&updated.trigger, updated.active_hours.as_ref(), now_ms)?;
                 }
@@ -1386,6 +1398,8 @@ pub(crate) fn test_automation(agent_id: &str, id: &str) -> ScheduledPromptRecord
         updated_at_ms: 10_000,
         name: "Check status".into(),
         active_hours: None,
+        delivery_hours: None,
+        pending_reports: Vec::new(),
         created_by: AutomationCreator::Owner,
         preset: None,
         counters: AutomationCounters::default(),
