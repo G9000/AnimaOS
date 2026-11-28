@@ -67,6 +67,7 @@ import {
   type SessionReviseInput,
   type SessionQueuedRunPatch,
   type SkillDraftApproval,
+  type SkillEvaluationSuite,
   type SkillInput,
   type StartRunInput,
   type UsageQuery,
@@ -885,6 +886,12 @@ export const daemon = {
   approveSkillDraft: (id: string, approval: SkillDraftApproval = {}) =>
     setupClient.skills.approveDraft(id, approval),
   rejectSkillDraft: (id: string) => setupClient.skills.rejectDraft(id),
+  skillEvaluationSuite: (slug: string) => setupClient.skills.evaluationSuite(slug),
+  saveSkillComparisonExample: (slug: string, suite: SkillEvaluationSuite) =>
+    setupClient.skills.setEvaluationSuite(slug, suite, { onlyIfMissing: true }),
+  compareSkillDraft: (id: string) => setupClient.skills.evaluateDraft(id),
+  skillDraftComparison: (id: string, options: { signal?: AbortSignal } = {}) =>
+    setupClient.skills.draftEvaluation(id, options),
   importSkill: (file: File, files?: SkillSupportingFile[]) =>
     setupClient.skills.importFile(file, { filename: file.name, files }),
   /** Usage (spec §11, §15.4). */

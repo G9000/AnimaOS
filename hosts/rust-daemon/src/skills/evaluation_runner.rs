@@ -84,6 +84,11 @@ impl SkillService {
         force: bool,
     ) -> Result<EvaluationReport, SkillError> {
         let captured = self.capture_evaluation(id, &approval).await?;
+        if !force && !captured.suite.suite.enforced {
+            return Err(SkillError::conflict(
+                "The enforced evaluation suite changed before approval",
+            ));
+        }
         let id = id.to_owned();
         self.locked(move |service, _root| async move {
             let mut state = service.state.write().await;

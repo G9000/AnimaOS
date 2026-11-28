@@ -16,6 +16,7 @@ import {
 } from '../../lib/skills';
 import { SkillEditor } from './SkillEditor';
 import { SkillSupportingFiles } from './SkillSupportingFiles';
+import { SkillVersionComparison } from './SkillVersionComparison';
 
 const DIFF_PREFIX: Record<DiffLine['kind'], string> = {
   same: '  ',
@@ -325,6 +326,10 @@ export function SkillDraftCard({
                 </button>
               </div>
             </div>
+            <SkillVersionComparison
+              key={`${draft.id}:${draft.baseHash}:${draft.currentHash}`}
+              draft={draft}
+            />
         </>
       )}
     </section>

@@ -88,8 +88,7 @@ pub(super) fn identity_current(state: &DaemonState, identity: &EvaluationIdentit
     let Some(agent) = state.agents.get(&suite.suite.agent_id) else {
         return false;
     };
-    suite.suite.enforced
-        && suite.revision == identity.suite_revision
+    suite.revision == identity.suite_revision
         && suite.suite.digest() == identity.suite_digest
         && workspace_key(root) == identity.workspace
         && identity.grader == GRADER_VERSION
@@ -137,9 +136,12 @@ impl SkillService {
                 return Err(SkillError::NotFound);
             }
             let suite = current_suite(&state, &root, &slug)
-                .filter(|s| s.suite.enforced)
                 .cloned()
-                .ok_or_else(conflict)?;
+                .ok_or_else(|| {
+                    SkillError::conflict(
+                        "Save an evaluation example for this skill before comparing versions",
+                    )
+                })?;
             suite.suite.validate().map_err(SkillError::invalid)?;
             if draft
                 .as_ref()
@@ -173,6 +175,11 @@ impl SkillService {
             .await?
             .map_err(SkillError::Unavailable)?;
         let baseline_hash = record.as_ref().map(|r| r.approved_hash.clone());
+        if !suite.suite.enforced && baseline_hash.is_none() {
+            return Err(SkillError::conflict(
+                "An approved version is required to compare two skill versions",
+            ));
+        }
         if baseline_hash.is_some() && disk.as_ref().map(SkillPackage::hash) != baseline_hash {
             return Err(SkillError::conflict("The complete approved baseline is unavailable; evaluation cannot compare an unapproved or missing package"));
         }
@@ -293,6 +300,7 @@ impl SkillService {
         &self,
         slug: &str,
         suite: EvaluationSuite,
+        only_if_missing: bool,
     ) -> Result<SuiteRecord, SkillError> {
         if !super::is_valid_slug(slug) {
             return Err(SkillError::invalid(super::SKILL_SLUG_INVALID));
@@ -308,6 +316,11 @@ impl SkillService {
             }
             if !state.agents.contains_key(&suite.agent_id) {
                 return Err(SkillError::invalid("Choose an existing evaluation agent"));
+            }
+            if only_if_missing && current_suite(&state, &root, &slug).is_some() {
+                return Err(SkillError::conflict(
+                    "A saved evaluation suite already exists. Refresh to use its examples.",
+                ));
             }
             if !state.skill_evaluations.suites.contains_key(&slug)
                 && state.skill_evaluations.suites.len() >= super::MAX_SKILLS
@@ -359,7 +372,7 @@ impl SkillService {
         };
         if matches!(
             report.status,
-            EvaluationStatus::Passed | EvaluationStatus::Running
+            EvaluationStatus::Passed | EvaluationStatus::Failed | EvaluationStatus::Running
         ) {
             let (workspace, slug) = (root, report.identity.slug.clone());
             let disk = blocking(move || read_package(&workspace, &slug)).await;

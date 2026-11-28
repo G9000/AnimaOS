@@ -455,6 +455,79 @@ mod tests {
         assert!(state.read().await.skills.get("notes").is_some());
     }
     #[tokio::test]
+    async fn quality_skill_evaluation_saved_example_compares_without_enforcing_approval() {
+        let (state, skills, model, agent, root) = evaluated_daemon("evaluation-example").await;
+        state.write().await.skill_evaluations.suites.remove("notes");
+        let (approved, _) = skills.save("notes", content("Notes")).await.unwrap();
+        let draft = skills
+            .import(
+                skill_text("Notes")
+                    .replace("Do Notes.", "CANDIDATE_WORD")
+                    .into_bytes(),
+                None,
+            )
+            .await
+            .unwrap();
+        let mut example = suite(&agent);
+        example.enforced = false;
+        example.fixtures.truncate(1);
+        example.min_improvement = 0;
+        let saved = skills
+            .set_evaluation_suite("notes", example.clone(), true)
+            .await
+            .unwrap();
+        assert!(matches!(
+            skills.set_evaluation_suite("notes", example, true).await,
+            Err(SkillError::Conflict(_))
+        ));
+        let row = skills
+            .start_evaluation(&draft.id, DraftApproval::default())
+            .await
+            .unwrap();
+        let report = skills.wait_evaluation(&row.id).await.unwrap();
+        assert_eq!(report.status, EvaluationStatus::Passed);
+        assert_eq!(
+            report.identity.baseline_hash,
+            Some(approved.approved_hash.clone())
+        );
+        assert_eq!(report.trials.len(), 2);
+        assert_eq!(report.trials[0].response.as_deref(), Some("wrong"));
+        assert_eq!(report.trials[1].response.as_deref(), Some("correct"));
+        assert!(state
+            .read()
+            .await
+            .skills
+            .draft(&draft.id)
+            .unwrap()
+            .is_pending());
+        assert_eq!(
+            std::fs::read_to_string(root.join("skills/notes/SKILL.md")).unwrap(),
+            skill_text("Notes")
+        );
+        assert_eq!(skills.evaluation_suite("notes").await.unwrap(), Some(saved));
+
+        // A one-fixture suite cannot become an approval gate, and approving
+        // edited bytes with a preview-only suite makes no additional calls.
+        let mut invalid_gate = suite(&agent);
+        invalid_gate.fixtures.truncate(1);
+        assert!(skills
+            .set_evaluation_suite("notes", invalid_gate, false)
+            .await
+            .is_err());
+        skills
+            .approve_draft(
+                &draft.id,
+                DraftApproval {
+                    body: Some("Updated by owner".into()),
+                    ..DraftApproval::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(model.calls.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn quality_skill_evaluation_missing_approved_baseline_refuses_before_provider_work() {
         let (_state, skills, model, _agent, root) = evaluated_daemon("evaluation-baseline").await;
         skills.save("notes", content("Notes")).await.unwrap();

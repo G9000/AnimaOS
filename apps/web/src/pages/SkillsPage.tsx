@@ -153,7 +153,8 @@ export function SkillsPage({
       setNotice(error instanceof Error ? error.message : COMPANION_UNREACHABLE);
     }
   };
-  const maintenance = online ? skillReview(view.skills, Date.now()) : [];
+  const [openedAt] = useState(Date.now);
+  const maintenance = online ? skillReview(view.skills, openedAt) : [];
   const openReview = async (skill: Skill) => {
     const detail = await detailOf(skill);
     if (detail?.file) setReview({ skill, file: detail.file, note: null });

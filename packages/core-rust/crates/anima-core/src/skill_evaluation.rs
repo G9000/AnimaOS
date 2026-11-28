@@ -72,15 +72,19 @@ impl EvaluationSuite {
         let mut ids = std::collections::BTreeSet::new();
         if self.agent_id.is_empty()
             || self.agent_id.len() > 128
-            || !(2..=MAX_FIXTURES).contains(&self.fixtures.len())
+            || !(1..=MAX_FIXTURES).contains(&self.fixtures.len())
             || !(1..=3).contains(&self.trials_per_fixture)
             || !(1..=4096).contains(&self.max_output_tokens)
             || !(1000..=30_000).contains(&self.trial_timeout_ms)
             || self.min_improvement > self.fixtures.len() as u32 * self.trials_per_fixture
-            || !self.fixtures.iter().any(|f| f.heldout)
-            || !self.fixtures.iter().any(|f| !f.heldout)
         {
-            return Err("Evaluation needs bounded train and heldout fixtures, trials, tokens, and deadlines");
+            return Err("Evaluation needs bounded fixtures, trials, tokens, and deadlines");
+        }
+        if self.enforced
+            && (!self.fixtures.iter().any(|f| f.heldout)
+                || !self.fixtures.iter().any(|f| !f.heldout))
+        {
+            return Err("Enforced evaluation needs both train and heldout fixtures");
         }
         for fixture in &self.fixtures {
             if fixture.id.is_empty()
@@ -181,7 +185,8 @@ pub fn grade(suite: &EvaluationSuite, trials: &[EvaluationTrial]) -> EvaluationV
             }
             baseline_passes += u32::from(pass[0]);
             candidate_passes += u32::from(pass[1]);
-            regressed |= (fixture.required && pass[0] && !pass[1]) || (fixture.heldout && !pass[1]);
+            regressed |= (fixture.required && pass[0] && !pass[1])
+                || ((fixture.heldout || !suite.enforced) && !pass[1]);
         }
     }
     if regressed || candidate_passes < baseline_passes.saturating_add(suite.min_improvement) {

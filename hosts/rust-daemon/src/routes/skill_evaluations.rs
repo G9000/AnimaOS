@@ -7,7 +7,7 @@ use super::{
 use crate::skills::{DraftApproval, SkillSupportingFile};
 use anima_core::skill_evaluation::EvaluationSuite;
 use axum::{
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::StatusCode,
     response::Response,
 };
@@ -23,6 +23,12 @@ pub(super) struct EvaluationRequest {
     #[serde(default)]
     hash: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SaveSuiteQuery {
+    #[serde(default)]
+    only_if_missing: bool,
+}
 #[utoipa::path(get, path = "/api/skills/{slug}/evaluation-suite", tag = "skills", params(("slug" = String, Path)), responses((status = 200, description = "Owner configured response-only suite, or null", body = serde_json::Value)))]
 pub(super) async fn get_suite(
     State(state): State<AppState>,
@@ -37,7 +43,7 @@ pub(super) async fn get_suite(
         Err(error) => skill_error(error),
     }
 }
-#[utoipa::path(put, path = "/api/skills/{slug}/evaluation-suite", tag = "skills", params(("slug" = String, Path)), request_body = serde_json::Value, responses((status = 200, description = "Durably saved owner suite; enabling authorizes bounded model evaluation cost", body = serde_json::Value)))]
+#[utoipa::path(put, path = "/api/skills/{slug}/evaluation-suite", tag = "skills", params(("slug" = String, Path), ("onlyIfMissing" = Option<bool>, Query)), request_body = serde_json::Value, responses((status = 200, description = "Durably saved owner suite; enabling authorizes bounded model evaluation cost during draft approval", body = serde_json::Value)))]
 pub(super) async fn put_suite(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -46,6 +52,11 @@ pub(super) async fn put_suite(
     if let Err(response) = authorize(&state, &request, false) {
         return response;
     }
+    let Ok(Query(query)) = Query::<SaveSuiteQuery>::try_from_uri(request.uri()) else {
+        return skill_error(crate::skills::SkillError::Invalid(
+            "Invalid evaluation suite query".into(),
+        ));
+    };
     let suite: EvaluationSuite = match skill_body(&state, request).await {
         Ok(v) => v,
         Err(r) => return r,
@@ -53,7 +64,7 @@ pub(super) async fn put_suite(
     match state
         .agent_runs
         .skills()
-        .set_evaluation_suite(&slug, suite)
+        .set_evaluation_suite(&slug, suite, query.only_if_missing)
         .await
     {
         Ok(suite) => answer(StatusCode::OK, &serde_json::json!({"suite": suite})),

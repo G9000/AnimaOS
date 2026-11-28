@@ -287,10 +287,12 @@ export class SkillsClient {
   async setEvaluationSuite(
     slug: string,
     suite: SkillEvaluationSuite,
+    options: { onlyIfMissing?: boolean } = {},
   ): Promise<SkillEvaluationSuiteRecord> {
+    const suffix = options.onlyIfMissing ? '?onlyIfMissing=true' : '';
     const response = await this.client.requestJson<{
       suite: SkillEvaluationSuiteRecord;
-    }>(`${skillPath(slug)}/evaluation-suite`, { method: 'PUT', body: suite });
+    }>(`${skillPath(slug)}/evaluation-suite${suffix}`, { method: 'PUT', body: suite });
     return response.suite;
   }
 

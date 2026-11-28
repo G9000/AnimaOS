@@ -1,4 +1,4 @@
-/** Owner-authored fixtures. Enabling a suite authorizes bounded model calls. */
+/** Owner-authored fixtures. Enforcement allows draft approval to run the suite. */
 export interface SkillEvaluationSuite {
   enforced: boolean;
   agentId: string;
