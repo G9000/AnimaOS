@@ -71,6 +71,7 @@ import { AttachmentChips } from './attachments/AttachmentChips';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
+import { cleanDictation } from '../lib/dictation-cleanup';
 import type { NativeVoiceScope } from './voice/NativeTranscription';
 import { ReadAloud } from './voice/ReadAloud';
 import type { ReadAloudController } from '../hooks/useReadAloud';
@@ -1189,9 +1190,18 @@ export function Composer({
   }, []);
   const latestDraftRef = useLatest(draft);
   const spokenDraftRef = useRef(false);
+  const [cleanup, setCleanup] = useState<{
+    start: number;
+    original: string;
+    cleaned: string;
+    applied: boolean;
+  } | null>(null);
+  const cleanupDraft = cleanup?.applied ? cleanup.cleaned : cleanup?.original;
+  if (cleanup && cleanupDraft !== draft) setCleanup(null);
   const historyKey = conversationKey ?? agentName;
   const recallRef = useRef<Recall>({ cursor: -1, stash: '' });
   const changeDraft = (value: string) => {
+    setCleanup(null);
     latestDraftRef.current = value;
     setDraft(value);
   };
@@ -1204,10 +1214,26 @@ export function Composer({
   };
   const appendDictation = (text: string) => {
     spokenDraftRef.current = true;
-    const previous = latestDraftRef.current.trimEnd();
-    changeDraft(`${previous}${previous ? ' ' : ''}${text}`);
+    const previous = latestDraftRef.current;
+    const prefix = previous && !/\s$/.test(previous) ? previous + ' ' : previous;
+    const original = prefix + text;
+    latestDraftRef.current = original;
+    setDraft(original);
+    setCleanup((last) => {
+      // Recognition can finalize several phrases before React renders again.
+      const start = last && !last.applied && last.original === previous
+        ? last.start
+        : prefix.length;
+      return {
+        start,
+        original,
+        cleaned: original.slice(0, start) + cleanDictation(original.slice(start)),
+        applied: false,
+      };
+    });
   };
   const send = (text?: string) => {
+    setCleanup(null);
     if (spokenDraftRef.current) {
       markSpokenInput(conversationKey);
       spokenDraftRef.current = false;
@@ -1221,7 +1247,7 @@ export function Composer({
   // settle into it.
   const [heard, setHeard] = useState('');
   const shownDraft = heard
-    ? `${draft.trimEnd()}${draft.trim() ? ' ' : ''}${heard}`
+    ? `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${heard}`
     : draft;
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
@@ -1248,6 +1274,7 @@ export function Composer({
 
   useResetOnChange([draft], () => setActiveIndex(0));
   useResetOnChange([historyKey], () => {
+    setCleanup(null);
     recallRef.current = { cursor: -1, stash: '' };
   });
 
@@ -1356,6 +1383,23 @@ export function Composer({
           </p>
         )}
         {tools}
+        {cleanup && cleanup.original !== cleanup.cleaned && !heard && (
+          <button
+            type="button"
+            className="studio-tool-button mb-1"
+            disabled={!canPick}
+            onClick={() => {
+              if (latestDraftRef.current !== cleanupDraft) return;
+              const value = cleanup.applied ? cleanup.original : cleanup.cleaned;
+              latestDraftRef.current = value;
+              setDraft(value);
+              setCleanup({ ...cleanup, applied: !cleanup.applied });
+              taRef.current?.focus();
+            }}
+          >
+            {cleanup.applied ? 'Undo cleanup' : 'Clean up dictation'}
+          </button>
+        )}
         <AttachmentDropZone disabled={!canPick} onAdd={attachments?.onAdd}>
           <div className="studio-composer-box composer-bar glass-strong flex flex-col p-1.5 transition-[background-color,border-color,box-shadow] duration-200">
             <div className="composer-row">

@@ -2102,7 +2102,7 @@ describe('Composer mic and send', () => {
     }
   });
 
-  it('writes the words being heard into the input, after what was typed', async () => {
+  it('previews live speech and lets the owner clean and undo only the dictated text', async () => {
     class Recognition {
       static instance: Recognition;
       continuous = false;
@@ -2121,9 +2121,14 @@ describe('Composer mic and send', () => {
     }
     vi.stubGlobal('SpeechRecognition', Recognition);
     vi.stubGlobal('webkitSpeechRecognition', undefined);
-    const setDraft = vi.fn();
+    const prefix = 'Leave um in this typed text.\n';
+    const onSend = vi.fn();
+    function Draft({ conversationKey }: { conversationKey: string }) {
+      const [draft, setDraft] = useState(prefix);
+      return <Composer {...base} {...{ conversationKey, draft, setDraft, onSend }} />;
+    }
     try {
-      render(<Composer {...base} setDraft={setDraft} draft="typed first" />);
+      const view = render(<Draft conversationKey="one" />);
       await userEvent.click(
         screen.getByRole('button', { name: 'Dictate message' }),
       );
@@ -2135,7 +2140,7 @@ describe('Composer mic and send', () => {
         }),
       );
       const input = screen.getByRole('textbox', { name: 'Message Nova' });
-      expect(input).toHaveValue('typed first then the');
+      expect(input).toHaveValue(prefix + 'then the');
       expect(input).toHaveAttribute('readonly');
       expect(screen.getByRole('button', { name: 'Stop dictation' })).toBeVisible();
       expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -2143,11 +2148,27 @@ describe('Composer mic and send', () => {
       act(() =>
         Recognition.instance.onresult?.({
           resultIndex: 0,
-          results: [{ isFinal: true, 0: { transcript: 'then the launch' } }],
+          results: [{ isFinal: true, 0: { transcript: 'Um, I know,' } }],
         }),
       );
-      expect(setDraft).toHaveBeenLastCalledWith('typed first then the launch');
+      act(() => Recognition.instance.onresult?.({
+        resultIndex: 1,
+        results: [
+          { isFinal: true, 0: { transcript: 'Um, I know,' } },
+          { isFinal: true, 0: { transcript: 'I know we did this.' } },
+        ],
+      }));
+      act(() => Recognition.instance.onend?.());
+      const raw = prefix + 'Um, I know, I know we did this.';
+      expect(input).toHaveValue(raw);
       expect(input).not.toHaveAttribute('readonly');
+      await userEvent.click(screen.getByRole('button', { name: 'Clean up dictation' }));
+      expect(input).toHaveValue(prefix + 'I know we did this.');
+      await userEvent.click(screen.getByRole('button', { name: 'Undo cleanup' }));
+      expect(input).toHaveValue(raw);
+      expect(onSend).not.toHaveBeenCalled();
+      view.rerender(<Draft conversationKey="two" />);
+      expect(screen.queryByRole('button', { name: 'Clean up dictation' })).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
