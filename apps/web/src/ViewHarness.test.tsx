@@ -1445,7 +1445,7 @@ describe('ViewHarness workspace controller', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
-  it('renders a focused offline retry state with the rust host command and no onboarding or navigation', async () => {
+  it('renders a focused offline retry state with the desktop start command', async () => {
     const user = userEvent.setup();
     vi.spyOn(daemon, 'health').mockRejectedValue(new Error('offline'));
     const listAgents = vi
@@ -1457,7 +1457,7 @@ describe('ViewHarness workspace controller', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Offline');
-    expect(alert).toHaveTextContent('bun dev --host rust');
+    expect(alert).toHaveTextContent('anima start');
     const retry = screen.getByRole('button', { name: 'Retry connection' });
     expect(retry).toHaveFocus();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
@@ -1467,6 +1467,79 @@ describe('ViewHarness workspace controller', () => {
 
     await user.click(retry);
     expect(listAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers first-run setup with independent retries and keeps the chosen name and model', async () => {
+    const user = userEvent.setup();
+    const runPoll = capturePollTimer();
+    const health = vi.spyOn(daemon, 'health').mockRejectedValue(new Error('Offline'));
+    const agents = vi.spyOn(daemon, 'listAgents').mockRejectedValue(new Error('Offline'));
+    const workspace = vi.spyOn(daemon, 'getWorkspace').mockRejectedValue(new Error('Workspace unavailable'));
+    const catalog = vi.spyOn(daemon, 'listProviders').mockRejectedValue(new Error('Provider unavailable'));
+    const nova = snapshot('agent-nova', 'Nova', 1);
+    const create = vi.spyOn(daemon, 'createAgent').mockResolvedValue({ agent: nova });
+
+    render(<ViewHarness />);
+    const retryConnection = await screen.findByRole('button', { name: 'Retry connection' });
+    health.mockResolvedValue({ status: 'ok' });
+    agents.mockResolvedValue({ agents: [] });
+    await user.click(retryConnection);
+
+    const retryWorkspace = await screen.findByRole('button', { name: 'Retry workspace' });
+    expect(health).toHaveBeenCalledTimes(2);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    workspace.mockResolvedValue({
+      configured: true,
+      workspace: {
+        rootPath: '/saved',
+        companyName: 'Saved',
+        mission: 'Keep the workspace',
+        values: [],
+        hasAvatar: false,
+      },
+      defaultRoot: '/default',
+    });
+    await user.click(retryWorkspace);
+    await user.click(screen.getByRole('button', { name: 'Set it up' }));
+
+    const retryProviders = await screen.findByRole('button', { name: 'Retry providers' });
+    expect(health).toHaveBeenCalledTimes(2);
+    const workspaceChecks = workspace.mock.calls.length;
+    catalog.mockResolvedValue({ providers });
+    await user.click(retryProviders);
+    expect(workspace).toHaveBeenCalledTimes(workspaceChecks);
+    await user.selectOptions(screen.getByLabelText('Model'), '__custom__');
+    await user.type(screen.getByLabelText('Custom model'), 'gpt-custom');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const name = screen.getByRole('textbox', { name: 'Agent name' });
+    await user.clear(name);
+    await user.type(name, 'Nova');
+
+    agents.mockRejectedValue(new Error('Offline'));
+    await act(async () => runPoll());
+    expect(name).toHaveValue('Nova');
+    const reconnect = screen.getByRole('button', { name: 'Retry connection' });
+    agents.mockResolvedValue({ agents: [] });
+    await user.click(reconnect);
+    expect(name).toHaveValue('Nova');
+    expect(catalog).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: "Skip, I'll type" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Nova',
+      model: 'gpt-custom',
+    }));
+    await openChat();
+    await user.type(await screen.findByRole('textbox', { name: 'Message Nova' }), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(daemon.startRun).toHaveBeenCalledWith(
+      'agent-nova',
+      expect.any(String),
+      expect.objectContaining({ text: 'Hello' }),
+      expect.any(String),
+    );
   });
 
   it('renders only onboarding when the online daemon has zero agents', async () => {

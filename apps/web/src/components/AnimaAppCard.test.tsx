@@ -126,6 +126,38 @@ describe('AnimaAppCard', () => {
     expect(client.action).toHaveBeenCalledWith('check-update');
   });
 
+  it('reconnects after an update and reports a rollback with the restored version', async () => {
+    const client = mockClient(
+      supervised({ update: { available: '0.4.0', lastError: null } }),
+    );
+    const installing = supervised({
+      state: { kind: 'updating', stage: 'Installing' },
+      pending: 'update',
+      update: { available: '0.4.0', lastError: null },
+    });
+    client.action.mockResolvedValue(installing);
+    await renderCard(client);
+    client.status.mockResolvedValue(installing);
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole('button', { name: 'Update to v0.4.0' }));
+    expect(client.action).toHaveBeenCalledWith('update');
+
+    client.status.mockRejectedValue(new DaemonConnectionError('offline'));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText(/Waiting for Anima to come back/)).toBeVisible();
+    client.status.mockResolvedValue(supervised({
+      update: {
+        available: '0.4.0',
+        lastError: 'Update to v0.4.0 failed to start; rolled back',
+      },
+    }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('alert')).toHaveTextContent('failed to start; rolled back');
+    expect(screen.getByText('v0.3.0')).toBeVisible();
+    expect(screen.queryByText(/Waiting for Anima to come back/)).toBeNull();
+  });
+
   it('shows the drain with the work still going', async () => {
     await renderCard(mockClient(draining({ chatRuns: 2, jobs: 1 })));
 

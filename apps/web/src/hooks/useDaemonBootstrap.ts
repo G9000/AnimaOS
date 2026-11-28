@@ -21,12 +21,14 @@ export interface DaemonBootstrapOptions {
 
 export interface DaemonBootstrap {
   connection: DaemonConnection;
+  hasConnected: boolean;
   loaded: boolean;
   agents: DaemonSnapshot[];
   providers: DaemonProvider[] | null;
   providersError: string | null;
   workspace: DaemonWorkspaceState | null;
   refreshAgents(): Promise<void>;
+  retryConnection(): Promise<void>;
   /** Reads every agent's summary, keeping each one's last messages. */
   refreshSummaries(): Promise<void>;
   retryProviders(): Promise<void>;
@@ -67,6 +69,7 @@ export function useDaemonBootstrap(
 ): DaemonBootstrap {
   const live = options.live ?? false;
   const [connection, setConnection] = useState<DaemonConnection>('unknown');
+  const [hasConnected, setHasConnected] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [agents, setAgents] = useState<DaemonSnapshot[]>([]);
   const [providers, setProviders] = useState<DaemonProvider[] | null>(null);
@@ -78,12 +81,15 @@ export function useDaemonBootstrap(
   const providerRequestGenerationRef = useRef(0);
   const workspaceRequestGenerationRef = useRef(0);
 
-  const refreshAgents = useCallback(async () => {
+  const readAgents = useCallback(async (checkHealth: boolean) => {
     const requestGeneration = ++agentRequestGenerationRef.current;
     const mutationEpoch = collectionMutationEpochRef.current;
 
     try {
-      const response = await daemon.listAgents();
+      const [agentsResult, healthResult] = await Promise.allSettled([
+        daemon.listAgents(),
+        checkHealth ? daemon.health() : undefined,
+      ]);
       if (
         !mountedRef.current ||
         requestGeneration !== agentRequestGenerationRef.current
@@ -91,18 +97,16 @@ export function useDaemonBootstrap(
         return;
       }
 
-      if (mutationEpoch === collectionMutationEpochRef.current) {
-        setAgents(sortAgentSnapshots(response.agents));
-      }
-      setConnection('online');
-    } catch {
       if (
-        !mountedRef.current ||
-        requestGeneration !== agentRequestGenerationRef.current
+        agentsResult.status === 'fulfilled' &&
+        mutationEpoch === collectionMutationEpochRef.current
       ) {
-        return;
+        setAgents(sortAgentSnapshots(agentsResult.value.agents));
       }
-      setConnection('offline');
+      const online =
+        agentsResult.status === 'fulfilled' && healthResult.status === 'fulfilled';
+      setConnection(online ? 'online' : 'offline');
+      if (online) setHasConnected(true);
     } finally {
       if (
         mountedRef.current &&
@@ -112,6 +116,8 @@ export function useDaemonBootstrap(
       }
     }
   }, []);
+  const refreshAgents = useCallback(() => readAgents(false), [readAgents]);
+  const retryConnection = useCallback(() => readAgents(true), [readAgents]);
 
   /** Agent records without transcripts (`view=summary`); each keeps the
    *  messages of its last full snapshot. */
@@ -143,6 +149,7 @@ export function useDaemonBootstrap(
         );
       }
       setConnection('online');
+      setHasConnected(true);
     } catch {
       if (
         !mountedRef.current ||
@@ -249,34 +256,8 @@ export function useDaemonBootstrap(
 
   useEffect(() => {
     mountedRef.current = true;
-    let active = true;
-
-    const requestGeneration = ++agentRequestGenerationRef.current;
-    const mutationEpoch = collectionMutationEpochRef.current;
-    void Promise.allSettled([daemon.health(), daemon.listAgents()]).then(
-      ([healthResult, agentsResult]) => {
-        if (!active || !mountedRef.current) {
-          return;
-        }
-
-        if (requestGeneration === agentRequestGenerationRef.current) {
-          if (
-            agentsResult.status === 'fulfilled' &&
-            mutationEpoch === collectionMutationEpochRef.current
-          ) {
-            setAgents(sortAgentSnapshots(agentsResult.value.agents));
-          }
-
-          setConnection(
-            healthResult.status === 'fulfilled' &&
-              agentsResult.status === 'fulfilled'
-              ? 'online'
-              : 'offline',
-          );
-        }
-        setLoaded(true);
-      },
-    );
+    // eslint-disable-next-line react/set-state-in-effect
+    void retryConnection();
     // Both helpers publish only after their awaited daemon request settles.
     // eslint-disable-next-line react/set-state-in-effect
     void retryProviders();
@@ -284,13 +265,12 @@ export function useDaemonBootstrap(
     void refreshWorkspace();
 
     return () => {
-      active = false;
       mountedRef.current = false;
       agentRequestGenerationRef.current += 1;
       providerRequestGenerationRef.current += 1;
       workspaceRequestGenerationRef.current += 1;
     };
-  }, [retryProviders, refreshWorkspace]);
+  }, [retryConnection, retryProviders, refreshWorkspace]);
 
   // Polling starts once the first read settled and waits for each poll to
   // settle; with the stream open it reads summaries every 30 s instead.
@@ -327,12 +307,14 @@ export function useDaemonBootstrap(
 
   return {
     connection,
+    hasConnected,
     loaded,
     agents,
     providers,
     providersError,
     workspace,
     refreshAgents,
+    retryConnection,
     refreshSummaries,
     retryProviders,
     refreshWorkspace,

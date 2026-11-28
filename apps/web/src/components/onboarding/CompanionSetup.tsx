@@ -58,6 +58,7 @@ export interface CompanionSetupProps {
   providers: DaemonProvider[] | null;
   providersError: string | null;
   retryProviders(): void | Promise<void>;
+  retryConnection?(): Promise<void>;
   onCreated(snapshot: DaemonSnapshot): void;
 }
 
@@ -366,6 +367,7 @@ export function CompanionSetup({
   providers,
   providersError,
   retryProviders,
+  retryConnection,
   onCreated,
 }: CompanionSetupProps) {
   const [step, setStep] = useState<Step>(embedded ? 'model' : 'welcome');
@@ -673,7 +675,8 @@ export function CompanionSetup({
     !browsing &&
     !inspecting &&
     !changingWorkspace;
-  const ready = workspaceReady && modelReady && youReady && accessReady;
+  const ready =
+    !retryConnection && workspaceReady && modelReady && youReady && accessReady;
 
   const goTo = (next: Step) => {
     setError(null);
@@ -1766,6 +1769,21 @@ export function CompanionSetup({
       <div className="onboarding__dock">
         <section className="onboarding__panel">
           <header>
+            {retryConnection && (
+              <div className="onboarding__section">
+                <p role="alert" className="onboarding__alert">
+                  Anima is offline. Start it to continue setup. Your choices
+                  are still here.
+                </p>
+                <button
+                  type="button"
+                  className="onboarding__link"
+                  onClick={() => void retryConnection()}
+                >
+                  Retry connection
+                </button>
+              </div>
+            )}
             {flowIndex >= 0 && (
               <p className="onboarding__step">
                 Step {flowIndex + 1} of {FLOW.length}

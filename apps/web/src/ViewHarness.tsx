@@ -266,12 +266,9 @@ function OfflineRetry({ retry }: { retry: () => Promise<void> }) {
           Offline
         </h1>
         <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-ink-2">
-          The workspace cannot reach anima-daemon yet. Start the Rust host, then
-          retry this connection.
+          Start Anima from the desktop app or run anima start, then retry this
+          connection.
         </p>
-        <code className="mt-4 inline-block rounded-xl border border-line bg-abyss/60 px-3 py-2 font-mono text-xs text-mint">
-          bun dev --host rust
-        </code>
         <div className="mt-5">
           <button
             type="button"
@@ -293,12 +290,14 @@ export function ViewHarness() {
   const [streamOpen, setStreamOpen] = useState(false);
   const {
     connection,
+    hasConnected,
     loaded,
     agents: agentSnapshots,
     providers,
     providersError,
     workspace,
     refreshAgents,
+    retryConnection,
     refreshSummaries,
     retryProviders,
     refreshWorkspace,
@@ -1630,14 +1629,15 @@ export function ViewHarness() {
     return <ConnectingState />;
   }
 
-  if (!agent && connection === 'offline') {
-    return <OfflineRetry retry={refreshAgents} />;
+  if (!agent && connection === 'offline' && !hasConnected) {
+    return <OfflineRetry retry={retryConnection} />;
   }
 
   const onboardingLifecycleGeneration = agentLifecycleGenerationRef.current;
   if (!agent) {
     return (
       <CompanionSetup
+        retryConnection={connection === 'offline' ? retryConnection : undefined}
         providers={providers}
         providersError={providersError}
         retryProviders={retryProviders}
