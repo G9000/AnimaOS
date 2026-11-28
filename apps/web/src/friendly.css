@@ -830,8 +830,7 @@
   text-transform: none;
 }
 
-/* M.O.T.H.E.R reads as one row in Identity: status, one sentence, and its
- * two small actions on the right. */
+/* Garden connection status and sharing controls in the Profile panel. */
 :root .scenic-shell.friendly-shell .settings-window .workspace-context-row {
   align-items: flex-start;
 }

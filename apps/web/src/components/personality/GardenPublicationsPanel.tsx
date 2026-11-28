@@ -114,7 +114,7 @@ function Publications({ agentId, disabled = false, load = daemon.memoryPublicati
         </ul>
         {view.omitted > 0 && <p>{view.omitted} older shares are not shown.</p>}
       </>}
-      <button type="button" className="settings-item-action" aria-label="Refresh selected shares" disabled={busy || loading} onClick={() => { setLoading(true); setRefresh(value => value + 1); }}>Refresh</button>
+      <button type="button" className="settings-item-action" aria-label="Refresh selected shares" disabled={busy || loading} onClick={() => { setLoading(true); setRefresh(value => value + 1); }}>Refresh selected shares</button>
     </>}
   </div>;
 }

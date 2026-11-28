@@ -3835,6 +3835,32 @@ button.scenic-thread[aria-expanded='true'] {
   min-width: 0;
 }
 
+.settings-item.workspace-context-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  align-items: start;
+}
+
+.workspace-context-row > .settings-item-text,
+.workspace-context-row > .workspace-context-publications {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-context-row > .workspace-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.workspace-context-row .workspace-context-publications {
+  border-top: 1px solid var(--control-line);
+  padding-top: 12px;
+}
+
 .settings-item-icon {
   display: grid;
   flex: none;

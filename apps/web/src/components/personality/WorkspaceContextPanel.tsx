@@ -5,7 +5,6 @@ import type {
   WorkspaceContextView,
 } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
-import { PenIcon } from '../PenIcon';
 import { GardenPublicationsPanel } from './GardenPublicationsPanel';
 
 type Props = {
@@ -156,9 +155,6 @@ function WorkspaceContextSettings({
       aria-labelledby={titleId}
       aria-busy={busy || (!view && !error)}
     >
-      <span className="settings-item-icon" aria-hidden="true">
-        <PenIcon name="plugs-connected-fill" size={16} />
-      </span>
       <div className="settings-item-text">
         <h3 id={titleId}>M.O.T.H.E.R</h3>
         {!view && !error && <p role="status">Loading workspace connection…</p>}
@@ -182,14 +178,14 @@ function WorkspaceContextSettings({
             </p>
             <p>
               {invalidBinding
-                ? 'This saved connection could not be read. Clear it here or reconnect from M.O.T.H.E.R; the same chat keeps its saved local personality.'
+                ? 'This saved connection could not be read. Check the server in connection settings.'
                 : provider
                   ? 'Anima keeps its own memory, capture and learning. M.O.T.H.E.R adds the shared context its key allows, when available.'
                   : binding?.mode === 'companion'
                     ? 'Uses your M.O.T.H.E.R personality. Primary memory stays there; if it is unreachable, the same chat continues on this agent’s saved personality.'
                     : binding?.mode === 'shared'
                       ? 'Keeps its own personality and reads only the records its M.O.T.H.E.R key allows.'
-                      : 'Uses its own personality and memory. To link it, choose Connect AnimaOS in M.O.T.H.E.R.'}
+                      : 'This agent uses its own memory. Open connection settings to check its M.O.T.H.E.R server.'}
             </p>
             {provider && (
               <>
@@ -310,6 +306,9 @@ function WorkspaceContextSettings({
         )}
       </div>
       <div className="workspace-context-actions">
+        <a className="settings-item-action" href="#/capabilities">
+          Open connection settings
+        </a>
         {view && linked && (
           <button
             type="button"
@@ -334,7 +333,7 @@ function WorkspaceContextSettings({
           onClick={onReload}
           aria-label="Reload connection"
         >
-          Reload
+          Reload connection
         </button>
       </div>
       {view && <GardenPublicationsPanel agentId={agentId} disabled={disabled || busy} />}

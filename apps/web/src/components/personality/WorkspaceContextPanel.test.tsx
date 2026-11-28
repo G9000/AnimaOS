@@ -52,6 +52,13 @@ const additive: WorkspaceContextView = {
 };
 
 describe('per-agent workspace context settings', () => {
+  it('links an independent agent to the tool settings from Profile', async () => {
+    render(<WorkspaceContextPanel agentId="a" load={async () => independent} />);
+    expect(await screen.findByText('Independent agent')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open connection settings' }))
+      .toHaveAttribute('href', '#/capabilities');
+  });
+
   it.each(['companion', 'shared'] as const)(
     'previews %s conversion before one revision-checked save',
     async (mode) => {
