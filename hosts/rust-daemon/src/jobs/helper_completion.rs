@@ -178,6 +178,7 @@ pub(crate) fn commit_pending(
     };
     refs.validate().map_err(ApiError::service_unavailable)?;
     let uncertain = has_uncertain_effects(state, &outcome.run_id);
+    let artifacts = origin_artifacts(state, &state.jobs[id], Some(&outcome.run_id));
     let job = state
         .jobs
         .get_mut(id)
@@ -194,6 +195,7 @@ pub(crate) fn commit_pending(
         || outcome.result.status != TaskStatus::Success
     {
         settle_uncertain(job,"Origin source did not commit a certain successful turn; inspect effects before retrying");
+        attach_artifacts(job, artifacts);
     } else {
         job.status = AgentJobStatus::PendingDelegations;
         job.finished_at_ms = None;
@@ -231,13 +233,15 @@ pub(crate) fn finish_origin(
     output: Option<(String, crate::runs::DelegationFinalOutput)>,
     reason: &str,
 ) -> Result<bool, String> {
-    let job = state.jobs.get_mut(id).filter(|job| {
+    let job = state.jobs.get(id).filter(|job| {
         job.status == AgentJobStatus::PendingDelegations
             && job.pending_delegations.as_ref() == Some(refs)
     });
     let Some(job) = job else {
         return Ok(false);
     };
+    let artifacts = origin_artifacts(state, job, Some(&refs.launch_run_id));
+    let job = state.jobs.get_mut(id).unwrap();
     if let Some((text, output)) = output {
         job.status = AgentJobStatus::Completed;
         job.pending_delegations = None;
@@ -263,6 +267,7 @@ pub(crate) fn finish_origin(
             }
         }
     }
+    attach_artifacts(state.jobs.get_mut(id).unwrap(), artifacts);
     state.jobs[id].validate()?;
     Ok(true)
 }

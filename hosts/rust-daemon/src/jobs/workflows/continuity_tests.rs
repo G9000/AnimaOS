@@ -206,6 +206,7 @@ async fn continuity_attempt_inspection_reads_only_the_exact_job_run() {
             arguments_truncated: false,
             result_preview: None,
             result_truncated: false,
+            job_artifact: None,
             durability: ActionDurability::Persistent,
         });
         state.runs.insert(run);

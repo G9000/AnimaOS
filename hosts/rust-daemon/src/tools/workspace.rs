@@ -156,6 +156,14 @@ pub(crate) fn resolve_workspace_write_path(
     file_path: &str,
     tool_name: &str,
 ) -> Result<PathBuf, String> {
+    resolve_workspace_write_target(workspace_root, file_path, tool_name).map(|(_, target)| target)
+}
+
+fn resolve_workspace_write_target(
+    workspace_root: &Path,
+    file_path: &str,
+    tool_name: &str,
+) -> Result<(PathBuf, PathBuf), String> {
     reject_disallowed_components(file_path, tool_name)?;
     super::credential_paths::check_path(workspace_root, file_path)?;
     let canonical_root = canonical_workspace_root(workspace_root, tool_name)?;
@@ -163,7 +171,7 @@ pub(crate) fn resolve_workspace_write_path(
     reject_workspace_root_target(&canonical_root, &resolved, tool_name, file_path)?;
     ensure_write_path_within_workspace(&canonical_root, &resolved, tool_name, file_path)?;
     ensure_symlink_target_within_workspace(&canonical_root, &resolved, tool_name, file_path)?;
-    Ok(resolved)
+    Ok((canonical_root, resolved))
 }
 
 /// Writes bytes to a workspace path with the same checks as `write_file`,
@@ -179,20 +187,32 @@ pub(crate) fn write_workspace_bytes(
     bytes: &[u8],
     tool_name: &str,
 ) -> Result<PathBuf, String> {
-    let target = resolve_workspace_write_path(workspace_root, file_path, tool_name)?;
+    write_workspace_bytes_with_witness(workspace_root, file_path, bytes, tool_name, |_, _| ())
+        .map(|(target, ())| target)
+}
+
+pub(super) fn write_workspace_bytes_with_witness<T>(
+    workspace_root: &Path,
+    file_path: &str,
+    bytes: &[u8],
+    tool_name: &str,
+    witness: impl FnOnce(&Path, &Path) -> T,
+) -> Result<(PathBuf, T), String> {
+    let (canonical_root, target) =
+        resolve_workspace_write_target(workspace_root, file_path, tool_name)?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| {
             format!("{tool_name} failed to create directories for {file_path}: {error}")
         })?;
-        let canonical_root = canonical_workspace_root(workspace_root, tool_name)?;
         let canonical_parent = parent.canonicalize().map_err(|error| {
             format!("{tool_name} path could not be resolved: {file_path} ({error})")
         })?;
         ensure_path_within_workspace(&canonical_root, &canonical_parent, tool_name, file_path)?;
     }
+    let evidence = witness(&canonical_root, &target);
     fs::write(&target, bytes)
         .map_err(|error| format!("{tool_name} failed to write {file_path}: {error}"))?;
-    Ok(target)
+    Ok((target, evidence))
 }
 
 /// Rejects a write target that resolves to the workspace root itself (`.`, an empty

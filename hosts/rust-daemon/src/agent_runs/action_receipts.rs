@@ -19,6 +19,13 @@ pub(crate) const RECEIPT_NOT_SAVED: &str = "Native action evidence could not be 
 const ACTION_ADMISSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const MAX_ACTION_SNAPSHOT_ATTEMPTS: usize = 8;
 
+struct SettledAction {
+    succeeded: bool,
+    text: String,
+    duration_ms: u64,
+    artifact: Option<crate::jobs::JobArtifactFile>,
+}
+
 #[derive(Clone)]
 pub(crate) struct RunActionJournal {
     state: Weak<RwLock<DaemonState>>,
@@ -536,11 +543,7 @@ impl RunActionJournal {
         }
     }
 
-    async fn save(
-        &self,
-        call: ToolCall,
-        outcome: Option<(bool, String, u64)>,
-    ) -> Result<(), String> {
+    async fn save(&self, call: ToolCall, outcome: Option<SettledAction>) -> Result<(), String> {
         self.pending.count.fetch_add(1, Ordering::SeqCst);
         let mut work = SaveWork {
             journal: self.clone(),
@@ -654,15 +657,35 @@ impl RunActionJournal {
                 .map(|data| data.text.clone())
                 .unwrap_or_default()
         });
-        self.save(call.clone(), Some((succeeded, text, duration_ms)))
-            .await
+        let artifact = if succeeded && call.name == "write_file" {
+            result
+                .data
+                .as_ref()
+                .and_then(|data| data.metadata.as_ref())
+                .and_then(|metadata| metadata.get(crate::jobs::JOB_ARTIFACT_METADATA))
+                .and_then(|value| match value {
+                    DataValue::String(json) => {
+                        serde_json::from_str::<crate::jobs::JobArtifactFile>(json).ok()
+                    }
+                    _ => None,
+                })
+                .filter(crate::jobs::JobArtifactFile::valid)
+        } else {
+            None
+        };
+        self.save(
+            call.clone(),
+            Some(SettledAction {
+                succeeded,
+                text,
+                duration_ms,
+                artifact,
+            }),
+        )
+        .await
     }
 
-    async fn update(
-        &self,
-        call: ToolCall,
-        outcome: Option<(bool, String, u64)>,
-    ) -> Result<(), String> {
+    async fn update(&self, call: ToolCall, outcome: Option<SettledAction>) -> Result<(), String> {
         let _transaction = tokio::time::timeout(
             ACTION_ADMISSION_TIMEOUT,
             Arc::clone(&self.transactions).lock_owned(),
@@ -692,7 +715,7 @@ impl RunActionJournal {
                 let record = guard.runs.get(&self.run.run_id).unwrap();
                 let mut candidate = record.clone();
                 let now = anima_core::primitives::now_millis();
-                if let Some((succeeded, text, duration)) = &outcome {
+                if let Some(outcome) = &outcome {
                     let receipt = candidate
                         .action_receipts
                         .iter_mut()
@@ -701,16 +724,19 @@ impl RunActionJournal {
                         })
                         .filter(|receipt| receipt.status == ActionStatus::Started)
                         .ok_or("Native action intent is missing or already settled")?;
-                    let (text, truncated) = preview(text);
-                    receipt.status = if *succeeded {
+                    let (text, truncated) = preview(&outcome.text);
+                    receipt.status = if outcome.succeeded {
                         ActionStatus::Succeeded
                     } else {
                         ActionStatus::Failed
                     };
                     receipt.finished_at_ms = Some(now.max(receipt.started_at_ms));
-                    receipt.duration_ms = Some(*duration);
+                    receipt.duration_ms = Some(outcome.duration_ms);
                     receipt.result_preview = Some(text);
                     receipt.result_truncated = truncated;
+                    if record.source == crate::runs::RunSource::Job {
+                        receipt.job_artifact.clone_from(&outcome.artifact);
+                    }
                 } else {
                     if call.id.trim().is_empty()
                         || call.name.trim().is_empty()
@@ -760,6 +786,7 @@ impl RunActionJournal {
                         arguments_truncated,
                         result_preview: None,
                         result_truncated: false,
+                        job_artifact: None,
                         durability: if guard.control_plane_store.is_some() {
                             ActionDurability::Persistent
                         } else {

@@ -82,6 +82,30 @@ pub(super) fn authorize(state: &AppState, request: &Request, read: bool) -> Resu
     })
 }
 
+#[utoipa::path(get, path = "/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}",
+    tag = "jobs",
+    params(("agent_id" = String, Path), ("job_id" = String, Path), ("attempt" = u32, Path), ("index" = usize, Path)),
+    responses((status = 200, description = "Integrity checked job output", content_type = "application/octet-stream"),
+        (status = 403, description = "Local owner required"), (status = 404, description = "Unknown job artifact"),
+        (status = 409, description = "Saved output is missing, changed or belongs to another workspace")))]
+pub(super) async fn download_artifact(
+    State(state): State<AppState>,
+    Path((agent, job, attempt, index)): Path<(String, String, u32, usize)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    let file = match state.jobs.artifact_file(&agent, &job, attempt, index).await {
+        Ok(file) => file,
+        Err(error) => return error_response(error),
+    };
+    match super::workspace_files::download_job_artifact(&state.daemon, file).await {
+        Ok(response) => response,
+        Err(error) => no_store(error.into_response()),
+    }
+}
+
 pub(super) fn error_response(error: JobError) -> Response {
     let error = match error {
         JobError::NotFound => ApiError::not_found(),

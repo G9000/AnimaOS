@@ -6,6 +6,7 @@ import {
   type AgentJobAttempt,
   type GoalView,
 } from '@animaos/sdk';
+import { FileDownloadButton } from './WorkspaceFileDownload';
 import { daemon } from '../lib/daemon-api';
 import {
   currentJobReview,
@@ -494,6 +495,24 @@ function AgentRuns({
                           Output was truncated to the saved text limit.
                         </p>
                       )}
+                      {attempt.artifacts?.map(({ runId, file }, index) => (
+                        <p key={JSON.stringify([runId, file.path, file.sha256])}>
+                          <FileDownloadButton
+                            path={file.path}
+                            fetchFile={(signal) =>
+                              daemon.downloadJobArtifact(
+                                agentId,
+                                job.id,
+                                attempt.attempt,
+                                index,
+                                signal,
+                              )
+                            }
+                          >
+                            Open {file.path}
+                          </FileDownloadButton>
+                        </p>
+                      ))}
                       {attempt.error && (
                         <p className="whitespace-pre-wrap break-words text-sm text-danger">
                           {attempt.error}

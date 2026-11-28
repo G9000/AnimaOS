@@ -283,6 +283,58 @@ async fn fp05_origin_runtime_startup_closes_pending_work_with_visible_reference_
     let pending = pending_job(&owner, "job_interrupted_origin");
     let refs = serde_json::to_value(pending.pending_delegations.as_ref().unwrap()).unwrap();
     save_job(&service, pending.clone()).await;
+    let expected_file = JobArtifactFile {
+        path: "reports/origin.txt".into(),
+        sha256: hash("Origin report"),
+        workspace_key: hash("Workspace witness"),
+    };
+    {
+        let mut state = service.state.write().await;
+        let mut origin = crate::runs::RunRecord::running(
+            crate::runs::RunStart {
+                agent_id: owner.clone(),
+                session_id: crate::sessions::session_id_for_room(&format!("job:{}", pending.id)),
+                source: RunSource::Job,
+                source_ref: Some(format!("{}:1", pending.id)),
+                idempotency_key: None,
+                text: "Generate report".into(),
+                model: "test".into(),
+                provider: None,
+                parent_run_id: None,
+            },
+            2,
+        );
+        origin.id = pending
+            .pending_delegations
+            .as_ref()
+            .unwrap()
+            .launch_run_id
+            .clone();
+        origin.action_receipts.push(crate::runs::ActionReceipt {
+            tool_call_id: "origin-write".into(),
+            name: "write_file".into(),
+            status: crate::runs::ActionStatus::Succeeded,
+            started_at_ms: 2,
+            finished_at_ms: Some(3),
+            duration_ms: Some(1),
+            arguments_preview: String::new(),
+            arguments_truncated: false,
+            result_preview: Some("Wrote report".into()),
+            result_truncated: false,
+            job_artifact: Some(expected_file.clone()),
+            durability: crate::runs::ActionDurability::Persistent,
+        });
+        let mut unrelated = origin.clone();
+        unrelated.id = "unrelated-run".into();
+        unrelated.source_ref = Some("other-job:1".into());
+        unrelated.action_receipts[0]
+            .job_artifact
+            .as_mut()
+            .unwrap()
+            .path = "other.txt".into();
+        state.runs.insert(origin);
+        state.runs.insert(unrelated);
+    }
     service.start().await.unwrap();
     let after = service
         .list(&owner)
@@ -300,6 +352,18 @@ async fn fp05_origin_runtime_startup_closes_pending_work_with_visible_reference_
     assert_eq!(after.attempt, 1);
     assert!(after.pending_delegations.is_none());
     assert_eq!(after.attempts.len(), 1);
+    assert_eq!(
+        after.attempts[0].artifacts,
+        vec![JobArtifact {
+            run_id: pending
+                .pending_delegations
+                .as_ref()
+                .unwrap()
+                .launch_run_id
+                .clone(),
+            file: expected_file,
+        }]
+    );
     let written = serde_json::to_value(&after).unwrap();
     let evidence = &written["delegationEvidence"];
     assert_eq!(evidence["launchRunId"], refs["launchRunId"]);
@@ -541,6 +605,7 @@ async fn fp05_origin_authority_restored_final_output_rejects_parent_or_child_unk
                 arguments_truncated: false,
                 result_preview: None,
                 result_truncated: false,
+                job_artifact: None,
                 durability: crate::runs::ActionDurability::Persistent,
             }),
             "failed" => {

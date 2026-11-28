@@ -26,8 +26,10 @@ mod records;
 pub(crate) mod workflow_templates;
 pub(crate) mod workflows;
 pub(crate) use records::{
-    AgentJobAttempt, AgentJobRecord, AgentJobStatus, JobOutputReview, JobReviewDecision,
+    AgentJobAttempt, AgentJobRecord, AgentJobStatus, JobArtifact, JobArtifactFile, JobOutputReview,
+    JobReviewDecision,
 };
+pub(crate) const JOB_ARTIFACT_METADATA: &str = "nativeJobArtifact";
 
 #[derive(Debug)]
 pub(crate) enum JobError {
@@ -158,6 +160,25 @@ impl JobService {
                 .then_with(|| a.id.cmp(&b.id))
         });
         Ok(jobs)
+    }
+
+    pub(crate) async fn artifact_file(
+        &self,
+        agent_id: &str,
+        job_id: &str,
+        attempt: u32,
+        index: usize,
+    ) -> Result<JobArtifactFile, JobError> {
+        let _transaction = self.runs.control_plane_transaction().await;
+        let state = self.state.read().await;
+        state
+            .jobs
+            .get(job_id)
+            .filter(|job| job.agent_id == agent_id)
+            .and_then(|job| job.attempts.iter().find(|saved| saved.attempt == attempt))
+            .and_then(|saved| saved.artifacts.get(index))
+            .map(|artifact| artifact.file.clone())
+            .ok_or(JobError::NotFound)
     }
 
     pub(crate) async fn create(
@@ -503,7 +524,10 @@ impl JobService {
             for id in interrupted {
                 let message =
                     "Daemon restarted during this attempt; inspect effects before retrying";
-                settle_uncertain(state.jobs.get_mut(&id).unwrap(), message);
+                let artifacts = origin_artifacts(state, &state.jobs[&id], None);
+                let job = state.jobs.get_mut(&id).unwrap();
+                settle_uncertain(job, message);
+                attach_artifacts(job, artifacts);
             }
             Ok(())
         })
@@ -706,6 +730,9 @@ impl JobService {
                         return Ok(());
                     }
                     let uncertain=helper_completion::has_uncertain_effects(state,&outcome.run_id);
+                    let artifacts = state.jobs.get(&commit_id)
+                        .map(|job| origin_artifacts(state, job, Some(&outcome.run_id)))
+                        .unwrap_or_default();
                     let current = state
                         .jobs
                         .get_mut(&commit_id)
@@ -716,10 +743,12 @@ impl JobService {
                         || outcome.status == RunStatus::Cancelled
                     {
                         record_stop(current);
+                        attach_artifacts(current, artifacts);
                         return Ok(());
                     }
                     if uncertain {
                         settle_uncertain(current,"A native effect has no proven terminal receipt; inspect effects before retrying");
+                        attach_artifacts(current, artifacts);
                         return Ok(());
                     }
                     current.status = if result.status == TaskStatus::Success {
@@ -733,6 +762,7 @@ impl JobService {
                     current.finished_at_ms = Some(current.updated_at_ms);
                     current.preserve_legacy_attempt();
                     if let Some(attempt) = current.attempts.last_mut() {
+                        attempt.artifacts = artifacts;
                         attempt.result_truncated = result.data.as_ref().is_some_and(|content| {
                             content.text.len() > 65536
                                 || content.metadata.as_ref().is_some_and(|metadata| {
@@ -760,6 +790,11 @@ impl JobService {
             let result = self
                 .mutate(move |state| {
                     helper_completion::attach_failed_source(state, &id);
+                    let artifacts = state
+                        .jobs
+                        .get(&id)
+                        .map(|job| origin_artifacts(state, job, None))
+                        .unwrap_or_default();
                     if let Some(current) = state
                         .jobs
                         .get_mut(&id)
@@ -769,6 +804,7 @@ impl JobService {
                             current,
                             "Run did not commit a durable result; inspect effects before retrying",
                         );
+                        attach_artifacts(current, artifacts);
                     }
                     Ok(())
                 })
@@ -777,11 +813,10 @@ impl JobService {
                 // Persistence is unavailable. Preserve uncertainty in RAM, and the saved
                 // running claim becomes needs_review on restart; neither can replay.
                 let _transaction = self.runs.control_plane_transaction().await;
-                helper_completion::attach_failed_source(&mut *self.state.write().await, &job.id);
-                if let Some(current) = self
-                    .state
-                    .write()
-                    .await
+                let mut state = self.state.write().await;
+                helper_completion::attach_failed_source(&mut state, &job.id);
+                let artifacts = origin_artifacts(&state, &job, None);
+                if let Some(current) = state
                     .jobs
                     .get_mut(&job.id)
                     .filter(|j| j.status == AgentJobStatus::Running && j.revision == revision)
@@ -790,6 +825,7 @@ impl JobService {
                         current,
                         "Result persistence failed; inspect effects before retrying",
                     );
+                    attach_artifacts(current, artifacts);
                 }
             }
         }
@@ -863,6 +899,59 @@ fn advance(job: &mut AgentJobRecord) {
     // Clock corrections must not make a saved lifecycle invalid on restart.
     job.updated_at_ms = job.updated_at_ms.max(now_ms());
 }
+
+fn origin_artifacts(
+    state: &DaemonState,
+    job: &AgentJobRecord,
+    run_id: Option<&str>,
+) -> Vec<JobArtifact> {
+    let source = format!("{}:{}", job.id, job.attempt);
+    let run_id = run_id.or_else(|| {
+        job.pending_delegations
+            .as_ref()
+            .map(|refs| refs.launch_run_id.as_str())
+    });
+    let mut runs = state
+        .runs
+        .for_agent(&job.agent_id)
+        .into_iter()
+        .filter(|run| {
+            run.source == RunSource::Job
+                && run.source_ref.as_deref() == Some(source.as_str())
+                && run_id.is_none_or(|id| id == run.id)
+        });
+    let Some(run) = runs.next() else {
+        return Vec::new();
+    };
+    if runs.next().is_some() {
+        return Vec::new();
+    }
+    let mut seen = std::collections::HashSet::new();
+    run.action_receipts
+        .iter()
+        .rev()
+        .filter(|receipt| receipt.status == crate::runs::ActionStatus::Succeeded)
+        .filter_map(|receipt| receipt.job_artifact.as_ref())
+        .filter(|file| seen.insert((&file.workspace_key, &file.path)))
+        .take(records::MAX_JOB_ARTIFACTS)
+        .map(|file| JobArtifact {
+            run_id: run.id.clone(),
+            file: file.clone(),
+        })
+        .collect()
+}
+
+fn attach_artifacts(job: &mut AgentJobRecord, artifacts: Vec<JobArtifact>) {
+    if !artifacts.is_empty() {
+        if let Some(attempt) = job
+            .attempts
+            .last_mut()
+            .filter(|attempt| attempt.attempt == job.attempt)
+        {
+            attempt.artifacts = artifacts;
+        }
+    }
+}
 fn review(job: &mut AgentJobRecord, error: &str) {
     job.status = AgentJobStatus::NeedsReview;
     job.error = Some(error.into());
@@ -894,6 +983,7 @@ fn record_stop(job: &mut AgentJobRecord) {
                 review: None,
                 final_output: None,
                 delegation_evidence: job.delegation_evidence.clone(),
+                artifacts: Vec::new(),
             });
         }
     }

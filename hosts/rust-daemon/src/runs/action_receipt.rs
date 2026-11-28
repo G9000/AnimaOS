@@ -32,6 +32,8 @@ pub(crate) struct ActionReceipt {
     pub(crate) arguments_truncated: bool,
     pub(crate) result_preview: Option<String>,
     pub(crate) result_truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) job_artifact: Option<crate::jobs::JobArtifactFile>,
     pub(crate) durability: ActionDurability,
 }
 
@@ -60,6 +62,11 @@ pub(crate) fn validate_receipts(receipts: &[ActionReceipt]) -> Result<(), String
             || terminal != receipt.duration_ms.is_some()
             || terminal != receipt.result_preview.is_some()
             || (!terminal && receipt.result_truncated)
+            || receipt.job_artifact.as_ref().is_some_and(|file| {
+                receipt.name != "write_file"
+                    || receipt.status != ActionStatus::Succeeded
+                    || !file.valid()
+            })
             || receipt
                 .finished_at_ms
                 .is_some_and(|at| at < receipt.started_at_ms)

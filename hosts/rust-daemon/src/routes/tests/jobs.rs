@@ -1,6 +1,160 @@
 use super::*;
 
 #[tokio::test]
+async fn native_job_artifacts_keep_their_exact_paths_after_restart() {
+    use crate::agent_runs::test_support::{companion_config, ScriptedModel, Step};
+    use crate::control_plane_store::{load_control_plane_snapshot, ControlPlaneStoreConfig};
+    use crate::skills::test_support::with_workspace;
+    use anima_core::{DataValue, ToolCall};
+    use std::{collections::BTreeMap, time::Duration};
+
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let store = ControlPlaneStoreConfig::Json(temp.path().join("control-plane.json"));
+    let outputs = [
+        ("alpha/report.txt", "First result"),
+        ("beta/report.txt", "Second result"),
+    ];
+    let model = ScriptedModel::new(
+        outputs
+            .into_iter()
+            .flat_map(|(path, text)| {
+                [
+                    Step::Tools(vec![ToolCall {
+                        id: "write-report".into(),
+                        name: "write_file".into(),
+                        args: BTreeMap::from([
+                            ("file_path".into(), DataValue::String(path.into())),
+                            ("content".into(), DataValue::String(text.into())),
+                        ]),
+                    }]),
+                    Step::Text(vec!["Report complete."]),
+                ]
+            })
+            .collect(),
+    );
+    let mut daemon = with_workspace(DaemonState::with_model_adapter(model), &workspace);
+    daemon.set_control_plane_store(Some(store.clone()));
+    let mut config = companion_config("Report producer");
+    config.tools = Some(
+        daemon
+            .tool_registry
+            .resolve_descriptors(["write_file"])
+            .unwrap(),
+    );
+    let agent = daemon.create_agent(config).unwrap().state.id;
+    let state = Arc::new(RwLock::new(daemon));
+    let runs = crate::agent_runs::AgentRunCoordinator::new(
+        state.clone(),
+        Arc::new(tokio::sync::Semaphore::new(2)),
+    );
+    let service = crate::jobs::JobService::new(state.clone(), runs);
+    service.start().await.unwrap();
+    let mut job_ids = Vec::new();
+    for (path, _) in outputs {
+        let job = service
+            .create(&agent, "Report", "Write report", path)
+            .await
+            .unwrap();
+        let saved = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let current = state.read().await.jobs[&job.id].clone();
+                if !matches!(
+                    current.status,
+                    crate::jobs::AgentJobStatus::Queued | crate::jobs::AgentJobStatus::Running
+                ) {
+                    break current;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            saved.status,
+            crate::jobs::AgentJobStatus::Completed,
+            "{saved:?}"
+        );
+        let artifact = &saved.attempts[0].artifacts[0];
+        assert_eq!(artifact.file.path, path);
+        assert_eq!(
+            state
+                .read()
+                .await
+                .runs
+                .get(&artifact.run_id)
+                .unwrap()
+                .source_ref,
+            Some(format!("{}:1", job.id))
+        );
+        job_ids.push(job.id);
+    }
+    service.shutdown().await;
+    let snapshot = load_control_plane_snapshot(&store).await.unwrap().unwrap();
+    let mut restarted = DaemonState::new();
+    restarted.restore_control_plane_snapshot(snapshot).unwrap();
+    restarted.workspace_download_read_slots = Some(Arc::new(tokio::sync::Semaphore::new(2)));
+    let app = router(Arc::new(RwLock::new(restarted)), DaemonConfig::default());
+    let request = |owner: &str, job: &str, authorized: bool| {
+        let builder = Request::builder()
+            .uri(format!(
+                "/api/agents/{owner}/jobs/{job}/attempts/1/artifacts/0"
+            ))
+            .header("host", "127.0.0.1:8080")
+            .header("origin", "http://localhost:4200");
+        let builder = if authorized {
+            crate::routes::owner_test_support::authenticate(builder)
+        } else {
+            builder
+        };
+        builder.body(Body::empty()).unwrap()
+    };
+    for (id, (_, text)) in job_ids.iter().zip(outputs) {
+        let response = app
+            .clone()
+            .oneshot(request(&agent, id, true))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let bytes = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(bytes.as_ref(), text.as_bytes());
+    }
+    for (owner, authorized, status) in [
+        (agent.as_str(), false, StatusCode::FORBIDDEN),
+        ("another-agent", true, StatusCode::NOT_FOUND),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request(owner, &job_ids[0], authorized))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    std::fs::remove_file(workspace.join(outputs[0].0)).unwrap();
+    std::fs::write(workspace.join(outputs[1].0), "Changed result").unwrap();
+    for (id, explanation) in job_ids
+        .iter()
+        .zip(["missing from the workspace", "changed since this attempt"])
+    {
+        let response = app
+            .clone()
+            .oneshot(request(&agent, id, true))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert!(std::str::from_utf8(&body).unwrap().contains(explanation));
+    }
+}
+
+#[tokio::test]
 async fn fp05_origin_runtime_http_review_binds_exact_displayed_output_pair() {
     use crate::control_plane_store::ControlPlaneStoreConfig;
     use sha2::{Digest, Sha256};

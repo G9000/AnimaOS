@@ -3,6 +3,7 @@ pub(super) mod search;
 
 use anima_core::{AgentState, Content, DataValue, Message, TaskResult, ToolCall};
 use futures::future::BoxFuture;
+use std::path::Path;
 
 use self::{
     edit::{edit_workspace_file, multi_edit_workspace_file, write_workspace_file},
@@ -187,29 +188,87 @@ pub(super) fn execute_write_file(
             _ => return TaskResult::error("write_file content must be a string", 0),
         };
 
+        let workspace = ctx_workspace_root(&context);
+        let checkpoint_scope = if context.checkpoint_root.is_some() {
+            workspace.and_then(|root| crate::tool_results::workspace_key(root).ok())
+        } else {
+            None
+        };
         match context.checkpoint_mutate(&tool_call, &file_path, |_| Ok(content.as_bytes().to_vec()))
         {
             Ok(Some(receipt)) => {
-                return super::checkpoints::mutation_success(
+                let artifact = checkpoint_scope.and_then(|workspace_key| {
+                    artifact_from_write(
+                        workspace_key,
+                        Path::new(&receipt.path),
+                        receipt.observed_sha256.clone(),
+                        &content,
+                    )
+                });
+                let mut result = super::checkpoints::mutation_success(
                     format!("Wrote {} chars to {}", content.chars().count(), file_path),
                     Some(receipt),
-                )
+                );
+                attach_write_artifact(&mut result, artifact);
+                return result;
             }
             Err(error) => return TaskResult::error(error, 0),
             Ok(None) => {}
         }
-        match write_workspace_file(ctx_workspace_root(&context), &file_path, &content) {
-            Ok(text) => TaskResult::success(
-                Content {
-                    text,
-                    attachments: None,
-                    metadata: None,
-                },
-                0,
-            ),
+        match write_workspace_file(workspace, &file_path, &content) {
+            Ok((text, artifact)) => {
+                let mut result = TaskResult::success(
+                    Content {
+                        text,
+                        ..Content::default()
+                    },
+                    0,
+                );
+                attach_write_artifact(&mut result, artifact);
+                result
+            }
             Err(error) => TaskResult::error(error, 0),
         }
     })
+}
+
+fn artifact_from_write(
+    workspace_key: String,
+    relative: &Path,
+    sha256: String,
+    content: &str,
+) -> Option<crate::jobs::JobArtifactFile> {
+    let path = relative
+        .components()
+        .map(|component| component.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()?
+        .join("/");
+    if !crate::routes::workspace_report_download_allowed(&path, content) {
+        return None;
+    }
+    let file = crate::jobs::JobArtifactFile {
+        path,
+        sha256,
+        workspace_key,
+    };
+    file.valid().then_some(file)
+}
+
+fn attach_write_artifact(
+    result: &mut TaskResult<Content>,
+    artifact: Option<crate::jobs::JobArtifactFile>,
+) {
+    if let Some((content, artifact)) = result.data.as_mut().zip(artifact) {
+        if let Ok(json) = serde_json::to_string(&artifact) {
+            content
+                .metadata
+                .get_or_insert_with(Default::default)
+                .insert(
+                    crate::jobs::JOB_ARTIFACT_METADATA.into(),
+                    DataValue::String(json),
+                );
+        }
+    }
 }
 
 pub(super) fn execute_edit_file(

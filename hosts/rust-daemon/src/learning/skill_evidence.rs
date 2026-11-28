@@ -253,6 +253,7 @@ mod tests {
             arguments_truncated: false,
             result_preview: Some("PRIVATE FILE BODY".into()),
             result_truncated: false,
+            job_artifact: None,
             durability: crate::runs::ActionDurability::Persistent,
         }
     }

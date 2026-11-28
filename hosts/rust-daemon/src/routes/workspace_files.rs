@@ -126,6 +126,21 @@ pub(super) async fn download(
     state: &SharedDaemonState,
     path: String,
 ) -> Result<axum::response::Response, ApiError> {
+    download_snapshot(state, path, None).await
+}
+
+pub(super) async fn download_job_artifact(
+    state: &SharedDaemonState,
+    artifact: crate::jobs::JobArtifactFile,
+) -> Result<axum::response::Response, ApiError> {
+    download_snapshot(state, artifact.path.clone(), Some(artifact)).await
+}
+
+async fn download_snapshot(
+    state: &SharedDaemonState,
+    path: String,
+    artifact: Option<crate::jobs::JobArtifactFile>,
+) -> Result<axum::response::Response, ApiError> {
     use crate::attachments::documents::source_read::{read_retained_with_slots, shared_read_slots};
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
     validate_download_path(&path)?;
@@ -151,8 +166,9 @@ pub(super) async fn download(
     let cancel = anima_core::CancelSignal::new();
     let capture_root = root.clone();
     let capture_path = path.clone();
+    let expected_workspace = artifact.as_ref().map(|file| file.workspace_key.clone());
     let captured = read_retained_with_slots(
-        move || capture_download(&capture_root, &capture_path),
+        move || capture_download(&capture_root, &capture_path, expected_workspace.as_deref()),
         &cancel,
         deadline,
         slots,
@@ -161,6 +177,13 @@ pub(super) async fn download(
     .map_err(|_| ApiError::service_unavailable("Workspace download is unavailable"))?;
     let bytes = match captured {
         Ok(bytes) => bytes,
+        Err(original) if artifact.is_some() => {
+            return Err(if original.status == axum::http::StatusCode::NOT_FOUND {
+                ApiError::conflict("The file saved by this attempt is missing from the workspace")
+            } else {
+                original
+            });
+        }
         Err(original) => {
             let service = state
                 .read()
@@ -180,6 +203,14 @@ pub(super) async fn download(
                 .ok_or(original)?
         }
     };
+    if let Some(artifact) = artifact {
+        use sha2::{Digest, Sha256};
+        if hex::encode(Sha256::digest(&bytes)) != artifact.sha256 {
+            return Err(ApiError::conflict(
+                "The file has changed since this attempt saved it",
+            ));
+        }
+    }
     if tokio::time::Instant::now() >= deadline {
         return Err(ApiError::service_unavailable(
             "Workspace download timed out",
@@ -195,7 +226,7 @@ pub(super) async fn download(
         .map_err(|_| ApiError::service_unavailable("Workspace download is unavailable"))
 }
 
-fn validate_download_path(path: &str) -> Result<(), ApiError> {
+pub(super) fn validate_download_path(path: &str) -> Result<(), ApiError> {
     if path.is_empty()
         || path.len() > 1024
         || path.contains(['\\', ':'])
@@ -221,12 +252,23 @@ fn validate_download_path(path: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn capture_download(root: &Path, relative: &str) -> Result<Vec<u8>, ApiError> {
+fn capture_download(
+    root: &Path,
+    relative: &str,
+    expected_workspace: Option<&str>,
+) -> Result<Vec<u8>, ApiError> {
     use crate::tools::workspace_bytes::{InstructionReadError, WorkspaceBytes};
-    if crate::tools::generated_documents::format_from_path(relative).is_some() {
-        return capture_generated(root, relative).map(|(bytes, _)| bytes);
-    }
     let workspace = WorkspaceBytes::open(root).map_err(io_error)?;
+    if expected_workspace.is_some_and(|expected| {
+        crate::tool_results::canonical_workspace_key(&workspace.canonical_root) != expected
+    }) {
+        return Err(ApiError::conflict(
+            "This output belongs to another workspace",
+        ));
+    }
+    if crate::tools::generated_documents::format_from_path(relative).is_some() {
+        return capture_generated(&workspace, relative).map(|(bytes, _)| bytes);
+    }
     let bytes = workspace
         .read_file_snapshot_with_policy(
             relative,
@@ -242,6 +284,11 @@ fn capture_download(root: &Path, relative: &str) -> Result<Vec<u8>, ApiError> {
         })?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| ApiError::bad_request_static("Only UTF-8 reports can be downloaded"))?;
+    validate_report_text(text)?;
+    Ok(bytes)
+}
+
+pub(super) fn validate_report_text(text: &str) -> Result<(), ApiError> {
     if text
         .chars()
         .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
@@ -255,22 +302,18 @@ fn capture_download(root: &Path, relative: &str) -> Result<Vec<u8>, ApiError> {
             "Files containing credential fields cannot be downloaded",
         ));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 fn capture_generated(
-    root: &Path,
+    workspace: &crate::tools::workspace_bytes::WorkspaceBytes,
     relative: &str,
 ) -> Result<(Vec<u8>, anima_document_content::DocumentSpec), ApiError> {
-    use crate::tools::{
-        generated_documents,
-        workspace_bytes::{InstructionReadError, WorkspaceBytes},
-    };
+    use crate::tools::{generated_documents, workspace_bytes::InstructionReadError};
     use anima_document_content::{inspect_generated_document, MAX_GENERATED_DOCUMENT_BYTES};
     validate_download_path(relative)?;
     let format = generated_documents::format_from_path(relative)
         .ok_or_else(|| ApiError::bad_request_static("Unsupported generated document format"))?;
-    let workspace = WorkspaceBytes::open(root).map_err(io_error)?;
     let bytes = workspace
         .read_file_snapshot_with_policy(relative, MAX_GENERATED_DOCUMENT_BYTES, |name, metadata| {
             !excluded(name) && !hidden(metadata)

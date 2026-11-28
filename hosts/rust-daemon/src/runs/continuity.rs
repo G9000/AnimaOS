@@ -126,6 +126,7 @@ mod tests {
             arguments_truncated: false,
             result_preview: None,
             result_truncated: false,
+            job_artifact: None,
             durability: ActionDurability::Memory,
         });
         let evidence = serde_json::to_value(project(&run)).unwrap();

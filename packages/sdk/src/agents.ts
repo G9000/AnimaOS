@@ -107,6 +107,10 @@ export interface AgentJobAttempt {
   error: string | null;
   resultTruncated: boolean;
   finalOutput?: DelegatedFinalOutput;
+  artifacts?: {
+    runId: string;
+    file: { path: string; sha256: string; workspaceKey: string };
+  }[];
   review: {
     decision: 'accepted' | 'changes_requested';
     note: string;
@@ -308,6 +312,24 @@ export class AgentsClient {
       options,
     );
     return result.jobs;
+  }
+
+  downloadJobArtifact(
+    agentId: string,
+    jobId: string,
+    attempt: number,
+    index: number,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<Blob> {
+    return this.client.requestBoundedBlob(
+      `/api/agents/${encodeURIComponent(agentId)}/jobs/${encodeURIComponent(jobId)}/attempts/${attempt}/artifacts/${index}`,
+      { method: 'GET', signal: options.signal },
+      {
+        maxBytes: 4 * 1024 * 1024,
+        contentType: 'application/octet-stream',
+        allowEmpty: true,
+      },
+    );
   }
 
   /** Explicitly queues execution; requires daemon control-plane persistence. */

@@ -60,7 +60,11 @@ fn hash(bytes: &[u8]) -> String {
 pub(crate) fn workspace_key(path: &Path) -> Result<String, String> {
     let root =
         crate::tools::workspace_bytes::WorkspaceBytes::open(path).map_err(|_| UNAVAILABLE)?;
-    Ok(hash(root.canonical_root.to_string_lossy().as_bytes()))
+    Ok(canonical_workspace_key(&root.canonical_root))
+}
+
+pub(crate) fn canonical_workspace_key(root: &Path) -> String {
+    hash(root.to_string_lossy().as_bytes())
 }
 fn valid_id(id: &str) -> bool {
     id.len() == 67

@@ -232,6 +232,7 @@ impl Fixture {
             arguments_truncated: false,
             result_preview: Some("4".into()),
             result_truncated: false,
+            job_artifact: None,
             durability: ActionDurability::Persistent,
         });
         daemon.runs.insert(source.clone());

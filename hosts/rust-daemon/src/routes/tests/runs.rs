@@ -31,6 +31,7 @@ async fn learning_review_of_a_completed_own_task_is_admitted() {
         arguments_truncated: false,
         result_preview: Some("4".into()),
         result_truncated: false,
+        job_artifact: None,
         durability: ActionDurability::Persistent,
     });
     let baseline = run.clone();

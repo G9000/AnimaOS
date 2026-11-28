@@ -92,6 +92,17 @@ mod workspace_agent_yaml;
 mod workspace_context;
 mod workspace_files;
 
+pub(crate) fn workspace_artifact_path_allowed(path: &str) -> bool {
+    workspace_files::validate_download_path(path).is_ok()
+}
+
+pub(crate) fn workspace_report_download_allowed(path: &str, text: &str) -> bool {
+    workspace_files::validate_download_path(path).is_ok()
+        && crate::tools::generated_documents::format_from_path(path).is_none()
+        && text.len() <= crate::attachments::MAX_TEXT_BYTES
+        && workspace_files::validate_report_text(text).is_ok()
+}
+
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, Request as AxumRequest, State};
@@ -162,6 +173,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         jobs::retry_job,
         jobs::approve_job,
         jobs::review_job,
+        jobs::download_artifact,
         workflows::list, workflows::create, workflows::get, workflows::inspect_attempt, workflows::resume, workflows::cancel,
         projects::list, projects::manage, projects::create, projects::get, projects::patch,
         projects::members, projects::remove, projects::add_resource, projects::patch_resource,
@@ -1240,6 +1252,10 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/agents/{agent_id}/jobs/{job_id}/review",
             axum::routing::post(jobs::review_job),
+        )
+        .route(
+            "/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}",
+            get(jobs::download_artifact),
         )
         .route(
             "/api/agents/{agent_id}/main-chat",

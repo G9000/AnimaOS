@@ -1,6 +1,37 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+pub(crate) const MAX_JOB_ARTIFACTS: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct JobArtifactFile {
+    pub(crate) path: String,
+    pub(crate) sha256: String,
+    pub(crate) workspace_key: String,
+}
+
+impl JobArtifactFile {
+    pub(crate) fn valid(&self) -> bool {
+        let digest = |value: &str| {
+            value.len() == 64
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        };
+        crate::routes::workspace_artifact_path_allowed(&self.path)
+            && digest(&self.sha256)
+            && digest(&self.workspace_key)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct JobArtifact {
+    pub(crate) run_id: String,
+    pub(crate) file: JobArtifactFile,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AgentJobStatus {
@@ -104,6 +135,8 @@ pub(crate) struct AgentJobAttempt {
     pub(crate) final_output: Option<crate::runs::DelegationFinalOutput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) delegation_evidence: Option<crate::runs::DelegationEvidence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) artifacts: Vec<JobArtifact>,
 }
 
 impl AgentJobRecord {
@@ -126,6 +159,7 @@ impl AgentJobRecord {
                     review: None,
                     final_output: self.final_output.clone(),
                     delegation_evidence: self.delegation_evidence.clone(),
+                    artifacts: Vec::new(),
                 });
             }
         }
@@ -185,6 +219,15 @@ impl AgentJobRecord {
         }
         let mut previous = 0;
         for attempt in &self.attempts {
+            if attempt.artifacts.len() > MAX_JOB_ARTIFACTS
+                || attempt.artifacts.iter().any(|artifact| {
+                    artifact.run_id.is_empty()
+                        || artifact.run_id.len() > 128
+                        || !artifact.file.valid()
+                })
+            {
+                return Err("Invalid job artifact evidence".into());
+            }
             validate_evidence(attempt.status, attempt.delegation_evidence.as_ref())?;
             validate_output_pair(
                 attempt.final_output.as_ref(),

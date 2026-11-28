@@ -1646,6 +1646,7 @@ mod tests {
                 review: None,
                 final_output: None,
                 delegation_evidence: None,
+                artifacts: Vec::new(),
             }],
             goal_id: None,
             stop_requested_at_ms: Some(20),

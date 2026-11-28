@@ -4,6 +4,7 @@ import {
   screen,
   waitFor,
   act,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DaemonHttpError, type AgentJob } from '@animaos/sdk';
@@ -66,6 +67,68 @@ it('retains approval and attempt choices while migrating legacy drafts', async (
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it('opens each saved report through its own job attempt and explains missing output', async () => {
+  const reports: AgentJob[] = ['alpha', 'beta'].map((folder) => ({
+    ...job,
+    id: folder,
+    status: 'completed',
+    result: 'Report complete.',
+    finishedAtMs: 2,
+    attempts: [
+      {
+        attempt: 1,
+        status: 'completed',
+        startedAtMs: 1,
+        finishedAtMs: 2,
+        result: 'Report complete.',
+        error: null,
+        resultTruncated: false,
+        review: null,
+        artifacts: [
+          {
+            runId: `run-${folder}`,
+            file: {
+              path: `${folder}/report.txt`,
+              sha256: 'a'.repeat(64),
+              workspaceKey: 'b'.repeat(64),
+            },
+          },
+        ],
+      },
+    ],
+  }));
+  vi.spyOn(daemon, 'agentJobs').mockResolvedValue(reports);
+  const download = vi
+    .spyOn(daemon, 'downloadJobArtifact')
+    .mockRejectedValue(
+      new Error('The file saved by this attempt is missing from the workspace'),
+    );
+  await act(async () => {
+    render(<AgentRunsView agentId="a" />);
+  });
+  for (const [index, folder] of ['alpha', 'beta'].entries()) {
+    const button = screen.getByRole('button', {
+      name: `Open ${folder}/report.txt`,
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(download).toHaveBeenNthCalledWith(
+      index + 1,
+      'a',
+      folder,
+      1,
+      0,
+      expect.any(AbortSignal),
+    );
+    expect(
+      within(button.closest('details')!).getByRole('alert'),
+    ).toHaveTextContent(
+      'The file saved by this attempt is missing from the workspace',
+    );
+  }
 });
 
 function delegatedOutput(generation = 1) {

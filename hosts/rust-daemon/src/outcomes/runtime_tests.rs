@@ -817,6 +817,7 @@ async fn outcome_restart_retains_unknown_action_evidence_and_never_replays_it() 
         arguments_truncated: false,
         result_preview: None,
         result_truncated: false,
+        job_artifact: None,
         durability: ActionDurability::Persistent,
     });
     let receipts = record.action_receipts.clone();

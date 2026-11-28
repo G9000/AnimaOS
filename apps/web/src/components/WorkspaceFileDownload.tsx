@@ -37,11 +37,33 @@ export function WorkspaceFileDownload({
 }) {
   const scope = useContext(ChatExportScope);
   const path = workspaceFileTarget(url);
+  if (!scope || !path)
+    return <span>{children ?? 'File download unavailable'}</span>;
+  return (
+    <FileDownloadButton
+      key={JSON.stringify([url, scope.agentId, scope.sessionId])}
+      path={path}
+      fetchFile={(signal) => daemon.downloadWorkspaceFile(path, signal)}
+    >
+      {children}
+    </FileDownloadButton>
+  );
+}
+
+export function FileDownloadButton({
+  path,
+  children,
+  fetchFile,
+}: {
+  path: string;
+  children?: ReactNode;
+  fetchFile: (signal: AbortSignal) => Promise<Blob>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const urls = useRef(new Map<string, number>());
-  const contextKey = JSON.stringify([url, scope?.agentId, scope?.sessionId]);
+  const contextKey = path;
   const boundContext = useRef(contextKey);
   useResetOnChange([contextKey], () => {
     setBusy(false);
@@ -61,8 +83,6 @@ export function WorkspaceFileDownload({
     };
   }, [contextKey]);
 
-  if (!scope || !path)
-    return <span>{children ?? 'File download unavailable'}</span>;
   const download = async () => {
     if (controller.current) return;
     const operation = new AbortController();
@@ -74,7 +94,7 @@ export function WorkspaceFileDownload({
       controller.current === operation &&
       !operation.signal.aborted;
     try {
-      const blob = await daemon.downloadWorkspaceFile(path, operation.signal);
+      const blob = await fetchFile(operation.signal);
       if (!active()) return;
       const blobUrl = URL.createObjectURL(blob);
       const timer = window.setTimeout(() => {

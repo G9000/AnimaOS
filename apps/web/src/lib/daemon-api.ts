@@ -626,6 +626,16 @@ export const daemon = {
     request<AgentTasks>(`/agents/${encodeURIComponent(id)}/tasks`),
   agentJobs: (id: string, options?: { signal?: AbortSignal }) =>
     setupClient.agents.jobs(id, options),
+  downloadJobArtifact: (
+    agentId: string,
+    jobId: string,
+    attempt: number,
+    index: number,
+    signal: AbortSignal,
+  ) =>
+    setupClient.agents.downloadJobArtifact(agentId, jobId, attempt, index, {
+      signal,
+    }),
   createAgentJob: (id: string, input: AgentJobInput) =>
     setupClient.agents.createJob(id, input),
   listWorkflows: (agentId: string, options: { signal?: AbortSignal } = {}) =>

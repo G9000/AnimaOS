@@ -43,7 +43,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         .collect();
     let actual = inventory();
     // Includes four owner-only durable selected-sharing operations.
-    assert_eq!(actual.len(), 388, "complete registered operation count");
+    assert_eq!(actual.len(), 389, "complete registered operation count");
     let task_verification_additions = [
         ("GET", "/api/agents/{agent_id}/runs/{run_id}/outcome"),
         (
@@ -439,6 +439,10 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         );
     }
     let workflow_additions = [
+        (
+            "GET",
+            "/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}",
+        ),
         ("GET", "/api/agents/{agent_id}/workflows"),
         ("POST", "/api/agents/{agent_id}/workflows"),
         ("GET", "/api/agents/{agent_id}/workflows/{workflow_id}"),
@@ -906,6 +910,7 @@ fn owner_console_path(path: &str) -> bool {
         || path.starts_with("/api/settings")
         || path.starts_with("/api/skills")
         || path.starts_with("/api/voice/local/")
+        || path == "/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}"
         || (path.starts_with("/api/agents/")
             && [
                 "/sessions",
@@ -936,7 +941,11 @@ async fn docs_contracts_console_operations_are_mounted_behind_owner_boundary() {
     {
         let mut concrete = String::new();
         let mut placeholder = false;
-        for character in path.chars() {
+        for character in path
+            .replace("{attempt}", "1")
+            .replace("{index}", "0")
+            .chars()
+        {
             match character {
                 '{' => {
                     placeholder = true;

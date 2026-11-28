@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::super::workspace::{
-    resolve_existing_workspace_file, workspace_root_path, write_workspace_bytes,
+    resolve_existing_workspace_file, workspace_root_path, write_workspace_bytes_with_witness,
 };
 use super::FileEditOperation;
 
@@ -10,22 +10,99 @@ pub(in super::super) fn write_workspace_file(
     configured_root: Option<&Path>,
     file_path: &str,
     content: &str,
-) -> Result<String, String> {
+) -> Result<(String, Option<crate::jobs::JobArtifactFile>), String> {
     let workspace_root = workspace_root_path("write_file", configured_root)?;
-    write_workspace_file_from_root(&workspace_root, file_path, content)
+    write_file_with_evidence(
+        &workspace_root,
+        file_path,
+        content,
+        configured_root.is_some(),
+    )
 }
 
+#[cfg(test)]
 pub(in super::super) fn write_workspace_file_from_root(
     workspace_root: &Path,
     file_path: &str,
     content: &str,
 ) -> Result<String, String> {
-    write_workspace_bytes(workspace_root, file_path, content.as_bytes(), "write_file")?;
-    Ok(format!(
-        "Wrote {} chars to {}",
-        content.chars().count(),
-        file_path
+    write_file_with_evidence(workspace_root, file_path, content, false).map(|(text, _)| text)
+}
+
+fn write_file_with_evidence(
+    workspace_root: &Path,
+    file_path: &str,
+    content: &str,
+    capture: bool,
+) -> Result<(String, Option<crate::jobs::JobArtifactFile>), String> {
+    let (_, evidence) = write_workspace_bytes_with_witness(
+        workspace_root,
+        file_path,
+        content.as_bytes(),
+        "write_file",
+        |canonical_root, target| {
+            if !capture {
+                return None;
+            }
+            // Preserve the logical name chosen by the write. Resolving it
+            // afterward could attribute the action to an unrelated alias.
+            let relative = target
+                .strip_prefix(canonical_root)
+                .or_else(|_| target.strip_prefix(workspace_root))
+                .ok()?;
+            super::artifact_from_write(
+                crate::tool_results::canonical_workspace_key(canonical_root),
+                relative,
+                anima_core::filesystem_checkpoints::checkpoint_digest(content.as_bytes()),
+                content,
+            )
+        },
+    )?;
+    Ok((
+        format!("Wrote {} chars to {}", content.chars().count(), file_path),
+        evidence,
     ))
+}
+
+#[cfg(test)]
+#[test]
+fn raw_file_writes_only_advertise_downloadable_reports() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("placeholder.DOCX", "Plain text"),
+        ("placeholder.pdf", "Plain text"),
+        ("unsupported.csv", "name,value\nhello,\0"),
+        (
+            "large.txt",
+            &"x".repeat(crate::attachments::MAX_TEXT_BYTES + 1),
+        ),
+    ] {
+        let (_, evidence) = write_workspace_file(Some(root.path()), name, text).unwrap();
+        assert!(evidence.is_none(), "{name}");
+        assert_eq!(
+            std::fs::read(root.path().join(name)).unwrap(),
+            text.as_bytes()
+        );
+    }
+    let (_, evidence) = write_workspace_file(Some(root.path()), "report.csv", "a,b\n1,2").unwrap();
+    assert_eq!(evidence.unwrap().path, "report.csv");
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn write_evidence_keeps_the_selected_name_when_an_alias_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("actual.txt"), "previous").unwrap();
+    std::os::unix::fs::symlink("actual.txt", root.path().join("alias.txt")).unwrap();
+
+    let (_, evidence) = write_workspace_file(Some(root.path()), "alias.txt", "new bytes").unwrap();
+
+    let evidence = evidence.unwrap();
+    assert_eq!(evidence.path, "alias.txt");
+    assert_eq!(
+        std::fs::read(root.path().join("actual.txt")).unwrap(),
+        b"new bytes"
+    );
 }
 
 pub(in super::super) fn edit_workspace_file(
