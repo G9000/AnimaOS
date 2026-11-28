@@ -897,7 +897,16 @@ export function WorkspaceShell({
                           </div>
                         </div>
                       ) : page === 'connectors' ? (
-                        connectorContent
+                        <>
+                          <button
+                            type="button"
+                            className="ui-button"
+                            onClick={() => navigate({ kind: 'page', page: 'capabilities' })}
+                          >
+                            Manage external tools (MCP)
+                          </button>
+                          {connectorContent}
+                        </>
                       ) : page === 'files' ? (
                         <WorkspaceFiles online={connection === 'online'} />
                       ) : page === 'capabilities' ? (

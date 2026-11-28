@@ -658,13 +658,17 @@ export function McpConnectionsPanel({
   );
 }
 
-function Descriptor({ tool }: { tool: McpToolDescriptor }) {
+function Descriptor({ tool, alias }: { tool: McpToolDescriptor; alias?: string }) {
   return (
     <div className="mcp-tool-text">
       <p className="mcp-tool-name">{tool.remoteName}</p>
-      <p className="mcp-tool-description">{tool.description}</p>
+      {tool.description.length <= 240 && (
+        <p className="mcp-tool-description">{tool.description}</p>
+      )}
       <details className="mcp-tool-details">
         <summary>Inspect tool details</summary>
+        {tool.description.length > 240 && <p className="mcp-tool-description">{tool.description}</p>}
+        {alias && <p className="mcp-tool-alias">Saved tool: {alias}</p>}
         <p>Descriptor: {tool.descriptorDigest}</p>
         <pre>
           {JSON.stringify(
@@ -753,6 +757,33 @@ function ConnectionCard({
     row.state === 'connecting' ||
     row.physicalCallsActive;
   const connected = row.state === 'ready' || row.state === 'needs_review';
+  const manual = (row.toolAccess ?? 'review') === 'review';
+  const savedByDigest = new Map(row.reviewedTools.map((tool) => [tool.descriptorDigest, tool]));
+  const offered = new Set(row.candidates.map((tool) => tool.descriptorDigest));
+  const previous = row.reviewedTools.filter((tool) => !offered.has(tool.descriptorDigest));
+  const live = !stale && row.enabled && connected;
+
+  function permissionRow(tool: McpConnection['reviewedTools'][number], current: boolean) {
+    const granted = toolNames?.includes(tool.alias) ?? false;
+    return (
+      <div key={tool.descriptorDigest} className="mcp-tool">
+        <Descriptor tool={tool} alias={tool.alias} />
+        <p className="mcp-tool-state">
+          {toolNames === null ? 'Permission unknown' : granted ? 'Permission granted' : 'Permission not granted'}
+          {' · '}
+          {current && live ? 'Available on this connection' : 'Currently unavailable; saved permission is retained'}
+        </p>
+        <button
+          className={granted ? button : primaryButton}
+          disabled={blocked || toolNames === null || (!granted && !(current && live))}
+          onClick={() => grant(tool.alias, tool.descriptorDigest, !granted)}
+        >
+          {granted ? 'Revoke' : 'Grant'} {tool.remoteName}
+        </button>
+      </div>
+    );
+  }
+
   const tone = stale ? 'off' : statusTone(row);
   return (
     <article
@@ -774,6 +805,11 @@ function ConnectionCard({
           {stale ? 'Status unavailable — refresh to verify' : statusText(row)}
         </span>
         <div className="mcp-server-actions">
+          {connected && (
+            <button className={button} disabled={blocked || wireBusy} onClick={discover}>
+              Refresh available tools
+            </button>
+          )}
           {!row.enabled ? (
             <button
               className={button}
@@ -841,36 +877,39 @@ function ConnectionCard({
         <div className="mcp-tools">
           <h4>Available tools</h4>
           {row.candidates.map((tool) => {
-            const reviewed = row.reviewedTools.some(
-              (saved) => saved.descriptorDigest === tool.descriptorDigest,
-            );
+            const saved = savedByDigest.get(tool.descriptorDigest);
+            if (manual && saved) return permissionRow(saved, true);
+            const changed =
+              live && !saved && previous.some((prior) => prior.remoteName === tool.remoteName);
+            const updateReview = row.toolAccess === 'automatic' && changed;
             return (
               <div key={tool.descriptorDigest} className="mcp-tool">
                 <Descriptor tool={tool} />
                 <p className="mcp-tool-state">
-                  {row.toolAccess === 'automatic'
+                  {updateReview
+                    ? 'This tool changed. Update its saved review for features that require an exact match.'
+                    : row.toolAccess === 'automatic'
                     ? !stale && row.enabled && connected
                       ? 'Available automatically under the agent’s permissions.'
                       : 'Currently unavailable — enable and connect to use automatically.'
                     : row.toolAccess === 'denied'
                       ? 'Blocked by the agent’s execution policy.'
-                      : reviewed
-                        ? 'Reviewed — permission is chosen separately.'
+                      : changed
+                        ? 'This tool changed. Review the current version, then grant it to this agent.'
                         : 'Not reviewed — not available to the agent.'}
                 </p>
-                {(row.toolAccess ?? 'review') === 'review' && (
+                {(manual || updateReview) && (
                   <button
                     className={button}
                     disabled={
                       blocked ||
                       wireBusy ||
                       !connected ||
-                      !row.discoveryId ||
-                      reviewed
+                      !row.discoveryId
                     }
                     onClick={() => review(tool)}
                   >
-                    Review {tool.remoteName}
+                    {updateReview ? 'Review updated' : 'Review'} {tool.remoteName}
                   </button>
                 )}
               </div>
@@ -878,52 +917,12 @@ function ConnectionCard({
           })}
         </div>
       )}
-      {showSavedTools &&
-        (row.toolAccess ?? 'review') === 'review' &&
-        row.reviewedTools.length > 0 && (
-          <div className="mcp-tools">
-            <h4>Reviewed permissions</h4>
-            {row.reviewedTools.map((tool) => {
-              const granted = toolNames?.includes(tool.alias) ?? false;
-              const usable =
-                !stale &&
-                row.enabled &&
-                connected &&
-                row.candidates.some(
-                  (candidate) =>
-                    candidate.descriptorDigest === tool.descriptorDigest,
-                );
-              return (
-                <div key={tool.alias} className="mcp-tool">
-                  <div className="mcp-tool-text">
-                    <Descriptor tool={tool} />
-                    <p className="mcp-tool-alias">Saved tool: {tool.alias}</p>
-                  </div>
-                  <p className="mcp-tool-state">
-                    {toolNames === null
-                      ? 'Permission unknown'
-                      : granted
-                        ? 'Permission granted'
-                        : 'Permission not granted'}{' '}
-                    ·{' '}
-                    {usable
-                      ? 'Available on this connection'
-                      : 'Currently unavailable; saved permission is retained'}
-                  </p>
-                  <button
-                    className={granted ? button : primaryButton}
-                    disabled={blocked || toolNames === null}
-                    onClick={() =>
-                      grant(tool.alias, tool.descriptorDigest, !granted)
-                    }
-                  >
-                    {granted ? 'Revoke' : 'Grant'} {tool.remoteName}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
+      {showSavedTools && manual && previous.length > 0 && (
+        <div className="mcp-tools">
+          <h4>{live ? 'Previously reviewed tools' : 'Saved permissions'}</h4>
+          {previous.map((tool) => permissionRow(tool, false))}
+        </div>
+      )}
       <details className="mcp-manage">
         <summary>Manage</summary>
         <div className="mcp-manage-body">
@@ -1035,13 +1034,6 @@ function ConnectionCard({
             )}
           </details>
           <div className="mcp-manage-actions">
-            <button
-              className={button}
-              disabled={blocked || wireBusy || !connected}
-              onClick={discover}
-            >
-              Refresh available tools
-            </button>
             {row.enabled && (
               <button
                 className={button}

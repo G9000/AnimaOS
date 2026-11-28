@@ -37,7 +37,7 @@
 .mcp-status[data-tone='ok'] { border-color: rgb(111 214 154 / 0.4); color: var(--color-mint); }
 .mcp-status[data-tone='wait'] { border-color: rgb(227 187 112 / 0.4); color: var(--color-amber); }
 .mcp-status[data-tone='bad'] { border-color: rgb(240 140 140 / 0.4); color: var(--color-danger); }
-.mcp-server-actions { display: flex; gap: 8px; }
+.mcp-server-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mcp-server-args { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--control-muted); overflow-wrap: anywhere; }
 
 /* Tools on a server */

@@ -100,6 +100,62 @@ async function loaded() {
 }
 
 describe('owner external tools', () => {
+  it('reviews a changed tool and grants the current version from the same row', async () => {
+    const current = { ...tool, descriptorDigest: 'b'.repeat(64) };
+    const currentAlias = alias.replace(/a{16}$/, 'b'.repeat(16));
+    const oldReview = { ...tool, alias };
+    const row = ready({ state: 'needs_review', candidates: [current] });
+    const mock = api([row], [alias]);
+    vi.mocked(mock.discover).mockResolvedValue(row);
+    const reviewed = ready({
+      version: 2,
+      candidates: [current],
+      reviewedTools: [oldReview, { ...current, alias: currentAlias }],
+    });
+    vi.mocked(mock.review).mockResolvedValue(reviewed);
+    vi.mocked(mock.setGrant).mockResolvedValue({
+      connection: reviewed, toolNames: [alias, currentAlias],
+    });
+    render(<McpConnectionsPanel agentId="main" api={mock} />);
+    const refresh = await screen.findByRole('button', { name: 'Refresh available tools' });
+    expect(refresh.closest('details')).toBeNull();
+    await userEvent.click(refresh);
+    expect(mock.discover).toHaveBeenCalledWith('main', row.id, { expectedVersion: 1 });
+    expect(await screen.findByText(/This tool changed/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Review lookup' }));
+    expect(mock.review).toHaveBeenCalledWith('main', row.id, {
+      expectedVersion: 1, discoveryId: row.discoveryId, descriptorDigest: current.descriptorDigest,
+    });
+    expect(mock.setGrant).not.toHaveBeenCalled();
+    const grant = await screen.findByRole('button', { name: 'Grant lookup' });
+    const currentRow = grant.closest('.mcp-tool')!;
+    expect(within(currentRow as HTMLElement).getByText('lookup')).toBeVisible();
+    await userEvent.click(grant);
+    expect(mock.setGrant).toHaveBeenCalledWith('main', row.id, currentAlias, {
+      expectedVersion: 2, descriptorDigest: current.descriptorDigest, granted: true,
+    });
+    expect(await within(currentRow as HTMLElement).findByRole('button', { name: 'Revoke lookup' })).toBeVisible();
+  });
+
+  it('can renew a saved workspace reader review in automatic mode without changing grants', async () => {
+    const prior = { ...tool, remoteName: 'mother_get_context', alias };
+    const current = { ...tool, remoteName: prior.remoteName, descriptorDigest: 'b'.repeat(64) };
+    const row = ready({ toolAccess: 'automatic', reviewedTools: [prior], candidates: [current] });
+    const mock = api([row], [alias]);
+    vi.mocked(mock.review).mockResolvedValue({
+      ...row, version: 2, reviewedTools: [prior, { ...current, alias: 'current-reader' }],
+    });
+    render(<McpConnectionsPanel agentId="main" api={mock} />);
+    const action = { name: 'Review updated mother_get_context' };
+    await userEvent.click(await screen.findByRole('button', action));
+    expect(mock.review).toHaveBeenCalledWith('main', row.id, {
+      expectedVersion: 1, discoveryId: row.discoveryId, descriptorDigest: current.descriptorDigest,
+    });
+    await waitFor(() => expect(screen.queryByRole('button', action)).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /^(Grant|Revoke) / })).not.toBeInTheDocument();
+    expect(mock.setGrant).not.toHaveBeenCalled();
+  });
+
   it('shows automatic access without manual review or grant controls', async () => {
     const mock = api([ready({ toolAccess: 'automatic', reviewedTools: [] })]);
     render(<McpConnectionsPanel agentId="main" api={mock} />);

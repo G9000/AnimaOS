@@ -1038,7 +1038,7 @@ describe('WorkspaceShell', () => {
     expect(picker).toHaveValue('appearance');
   });
 
-  it('opens Connections as a page', () => {
+  it('opens Connections and links to external tool settings', async () => {
     render(
       <Shell
         connectors={<div>Manage connections</div>}
@@ -1046,6 +1046,8 @@ describe('WorkspaceShell', () => {
       />,
     );
     expect(screen.getByText('Manage connections')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Manage external tools (MCP)' }));
+    expect(screen.getByText('Registered tools and runtime details')).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Telegram' }),
     ).not.toBeInTheDocument();
