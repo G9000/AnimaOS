@@ -4,8 +4,10 @@ import { RunRecovery } from './RunRecovery';
 const recovery = vi.fn();
 const continueRecovery = vi.fn();
 const getRun = vi.fn();
+const readWorkspaceFile = vi.fn();
 vi.mock('../../lib/daemon-api', () => ({
   daemon: {
+    readWorkspaceFile: (...args: unknown[]) => readWorkspaceFile(...args),
     runs: {
       recovery: (...args: unknown[]) => recovery(...args),
       continueRecovery: (...args: unknown[]) => continueRecovery(...args),
@@ -130,6 +132,91 @@ describe('RunRecovery', () => {
     expect(await screen.findByText(/Running/)).toBeVisible();
     expect(getRun).toHaveBeenCalledWith('a', 'child', expect.any(Object));
     expect(continueRecovery).toHaveBeenCalledTimes(1);
+  });
+
+  it('previews an interrupted write, inspects current contents and closes without continuing', async () => {
+    const receipt = {
+      startedAtMs: 1,
+      finishedAtMs: null,
+      durationMs: null,
+      argumentsPreview: '{"file_path":"report.md","content":"Draft report"}',
+      argumentsTruncated: false,
+      resultPreview: null,
+      resultTruncated: false,
+      durability: 'persistent',
+    };
+    recovery.mockResolvedValue({
+      sourceRunId: 'source',
+      fingerprint: 'a'.repeat(64),
+      eligible: true,
+      reviewRequired: true,
+      unknownActionCount: 1,
+      remainingAttempts: 2,
+      continuationRunId: null,
+      evidence: {
+        actionReceipts: [
+          {
+            ...receipt,
+            toolCallId: 'read',
+            name: 'read_file',
+            status: 'succeeded',
+          },
+          {
+            ...receipt,
+            toolCallId: 'write',
+            name: 'write_file',
+            status: 'started',
+          },
+        ],
+        unreceiptedTools: [],
+        omittedUnreceiptedToolCount: 0,
+        checkpoint: {
+          sequence: 3,
+          phase: 'model_responded',
+          modelCalls: 2,
+          excerpts: [],
+          intendedTools: [
+            { callId: 'write', name: 'write_file' },
+            { callId: 'verify', name: 'search_files' },
+          ],
+        },
+      },
+    });
+    readWorkspaceFile.mockResolvedValue({
+      path: 'report.md',
+      content: 'Draft report',
+      truncated: false,
+    });
+    render(<RunRecovery agentId="a" runId="source" />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Review interrupted work' }),
+    );
+    expect(
+      await screen.findByRole('region', { name: 'Recovery preview' }),
+    ).toBeVisible();
+    expect(screen.getByText(/Read file reported success/)).toBeVisible();
+    expect(
+      screen.getByText(/saved checkpoint requested Search files/),
+    ).toBeVisible();
+    expect(screen.getByText(/Write file reported no outcome/)).toBeVisible();
+    expect(readWorkspaceFile).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Continue remaining work' }),
+    ).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Inspect file report.md in current workspace',
+      }),
+    );
+    expect(await screen.findByText('Draft report')).toBeVisible();
+    expect(readWorkspaceFile).toHaveBeenCalledWith('report.md', {
+      signal: expect.any(AbortSignal),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Leave interrupted' }));
+    expect(
+      screen.queryByRole('region', { name: 'Recovery preview' }),
+    ).not.toBeInTheDocument();
+    expect(continueRecovery).not.toHaveBeenCalled();
   });
 
   it('finds a saved continuation after a lost response without resubmitting it', async () => {

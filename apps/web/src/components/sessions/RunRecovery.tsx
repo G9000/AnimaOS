@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RunRecoverySummary } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import { RecoveryEvidence } from './RecoveryEvidence';
+import { RecoveryPreview } from './RecoveryPreview';
 import { ContinuationStatus } from './ContinuationStatus';
 
 export function RunRecovery(props: {
@@ -96,10 +97,10 @@ function Recovery({
       ) : (
         <>
           <p className="outcome-note">
-            Continuing starts a new attempt from the saved progress, with your
-            current permissions. Some actions may run again, so check them
-            first. {view.remainingAttempts} recovery attempts remaining.
+            Continuing starts a new attempt with your current permissions.{' '}
+            {view.remainingAttempts} recovery attempts remaining.
           </p>
+          <RecoveryPreview key={view.fingerprint} view={view} />
           {view.evidence && (
             <RecoveryEvidence
               evidence={view.evidence}
