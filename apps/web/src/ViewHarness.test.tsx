@@ -1609,10 +1609,11 @@ describe('ViewHarness workspace controller', () => {
     render(<ViewHarness />);
     await openChat();
 
+    const input = await readyComposer('Message Alpha…');
     expect(
-      await screen.findByRole('heading', { name: 'Say something to Alpha' }),
+      screen.getByRole('heading', { name: 'Say something to Alpha' }),
     ).toBeVisible();
-    await user.type(screen.getByPlaceholderText('Message Alpha…'), 'Hello');
+    await user.type(input, 'Hello');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() =>
       expect(startRun).toHaveBeenCalledWith(
@@ -1997,14 +1998,13 @@ describe('ViewHarness workspace controller', () => {
     mockProviders();
     vi.spyOn(daemon, 'updateAgent').mockResolvedValue({ agent: updated });
     const run = deferred<Awaited<ReturnType<typeof daemon.startRun>>>();
-    vi.mocked(daemon.startRun).mockReturnValue(run.promise);
+    const send = vi.mocked(daemon.startRun).mockReturnValue(run.promise);
     render(<ViewHarness />);
     await openChat();
-    await user.type(
-      await screen.findByPlaceholderText('Message Nova…'),
-      'Keep this request',
-    );
+    const input = await readyComposer('Message Nova…');
+    await user.type(input, 'Keep this request');
     await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     await openSettings(user);
     const nameField = screen.getByDisplayValue('Nova');
     await user.clear(nameField);
