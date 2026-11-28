@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useBrowserDictation } from '../../hooks/useBrowserDictation';
 import { revealInvisible } from '../../lib/skills';
 import { useVoiceSettings } from '../../lib/voice-settings';
@@ -23,66 +23,39 @@ export function DictationControl({
   onPushToTalkStop,
 }: DictationControlProps) {
   const { pushToTalk } = useVoiceSettings();
-  const pushToTalkRef = useRef(false);
-  const transcriptRef = useRef(false);
-  const wasStopping = useRef(false);
-  const dictation = useBrowserDictation((text) => {
-    if (pushToTalk && pushToTalkRef.current) transcriptRef.current = true;
-    onTranscript(text);
-  }, {
-    conversationKey,
-    disabled,
-  });
-  const startDictation = dictation.start;
-  const stopDictation = dictation.stop;
+  const heldBy = useRef<number | 'keyboard' | null>(null);
+  const dictation = useBrowserDictation(onTranscript, { conversationKey, disabled });
   const active = dictation.state !== 'idle';
-  const beginPushToTalk = useCallback(() => {
-    if (!pushToTalk || disabled || pushToTalkRef.current) return;
-    transcriptRef.current = false;
-    pushToTalkRef.current = true;
-    startDictation();
-  }, [pushToTalk, disabled, startDictation]);
-  const finishPushToTalk = useCallback(() => {
-    if (!pushToTalkRef.current) return;
-    stopDictation();
-  }, [stopDictation]);
+
+  function beginHold(input: number | 'keyboard') {
+    if (!dictation.start()) return false;
+    heldBy.current = input;
+    return true;
+  }
+
+  function releaseHold(input: number | 'keyboard') {
+    if (heldBy.current !== input) return;
+    heldBy.current = null;
+    dictation.stop(onPushToTalkStop);
+  }
+
+  function interruptHold(input: number | 'keyboard') {
+    if (heldBy.current !== input) return;
+    heldBy.current = null;
+    dictation.cancel();
+  }
+
+  const cancel = dictation.cancel;
   useEffect(() => {
-    if (dictation.state === 'stopping') wasStopping.current = true;
-    if (dictation.state !== 'idle' || !wasStopping.current) return;
-    wasStopping.current = false;
-    if (pushToTalkRef.current && transcriptRef.current)
-      onPushToTalkStop?.();
-    pushToTalkRef.current = false;
-    transcriptRef.current = false;
-  }, [dictation.state, onPushToTalkStop]);
-  useEffect(() => {
-    if (!pushToTalk || !compact) return;
-    const inComposer = (target: EventTarget | null) =>
-      target instanceof Element &&
-      target.closest('[data-workspace-composer]') !== null;
-    const down = (event: KeyboardEvent) => {
-      if (
-        event.code !== 'Space' ||
-        event.repeat ||
-        !inComposer(event.target) ||
-        (event.target instanceof HTMLElement && event.target.closest('button'))
-      )
-        return;
-      event.preventDefault();
-      beginPushToTalk();
+    if (!pushToTalk || !active) return;
+    const interrupt = () => {
+      if (heldBy.current === null) return;
+      heldBy.current = null;
+      cancel();
     };
-    const up = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || !pushToTalkRef.current) return;
-      event.preventDefault();
-      finishPushToTalk();
-    };
-    document.addEventListener('keydown', down);
-    document.addEventListener('keyup', up);
-    return () => {
-      document.removeEventListener('keydown', down);
-      document.removeEventListener('keyup', up);
-    };
-  }, [pushToTalk, compact, disabled, beginPushToTalk, finishPushToTalk]);
+    window.addEventListener('blur', interrupt);
+    return () => window.removeEventListener('blur', interrupt);
+  }, [pushToTalk, active, cancel]);
   // The composer shows the words being heard in the input itself.
   const interim = active ? dictation.interim : '';
   useEffect(() => {
@@ -107,25 +80,34 @@ export function DictationControl({
         aria-pressed={active}
         aria-label={compact ? label : undefined}
         title={compact ? label : undefined}
-        onClick={pushToTalk ? (event) => event.preventDefault() : active ? dictation.stop : dictation.start}
+        onClick={pushToTalk ? undefined : () => {
+          if (active) dictation.stop();
+          else dictation.start();
+        }}
         onPointerDown={pushToTalk ? (event) => {
+          if (event.button !== 0 || !beginHold(event.pointerId)) return;
           event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          beginPushToTalk();
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // The browser may have already canceled this pointer.
+            interruptHold(event.pointerId);
+          }
         } : undefined}
-        onPointerUp={pushToTalk ? finishPushToTalk : undefined}
-        onPointerCancel={pushToTalk ? finishPushToTalk : undefined}
-        onLostPointerCapture={pushToTalk ? finishPushToTalk : undefined}
+        onPointerUp={pushToTalk ? (event) => releaseHold(event.pointerId) : undefined}
+        onPointerCancel={pushToTalk ? (event) => interruptHold(event.pointerId) : undefined}
+        onLostPointerCapture={pushToTalk ? (event) => interruptHold(event.pointerId) : undefined}
+        onBlur={pushToTalk ? () => interruptHold('keyboard') : undefined}
         onKeyDown={pushToTalk ? (event) => {
-          if ((event.code === 'Space' || event.key === ' ') && !event.repeat) {
+          if (event.code === 'Space' || event.key === ' ') {
             event.preventDefault();
-            beginPushToTalk();
+            if (!event.repeat) beginHold('keyboard');
           }
         } : undefined}
         onKeyUp={pushToTalk ? (event) => {
           if (event.code === 'Space' || event.key === ' ') {
             event.preventDefault();
-            finishPushToTalk();
+            releaseHold('keyboard');
           }
         } : undefined}
         className={`studio-dictation-button${compact ? ' composer-icon' : ''}`}
@@ -135,7 +117,7 @@ export function DictationControl({
       {active && (!compact || pushToTalk) && (
         <div role="status" className="mt-2 text-xs text-ink-3">
           {pushToTalk
-            ? 'Hold Space or the microphone to talk. Releasing sends the transcript.'
+            ? 'Hold the microphone or focus it and hold Space. Release to send.'
             : dictation.state === 'starting'
             ? 'Waiting for microphone access…'
             : dictation.state === 'stopping'

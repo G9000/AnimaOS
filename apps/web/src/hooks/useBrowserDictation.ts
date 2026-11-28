@@ -25,6 +25,11 @@ interface Recognition {
   abort(): void;
 }
 type RecognitionConstructor = new () => Recognition;
+interface DictationSession {
+  recognition: Recognition;
+  listening: boolean;
+  afterStop?: () => void;
+}
 
 function browserRecognition(): RecognitionConstructor | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -83,7 +88,7 @@ export function useBrowserDictation(
   >('idle');
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const current = useRef<Recognition | null>(null);
+  const current = useRef<DictationSession | null>(null);
   const mounted = useRef(true);
   const scope = useRenderScope(conversationKey, disabled);
   const { generation } = scope;
@@ -101,17 +106,17 @@ export function useBrowserDictation(
     mounted.current = true;
     return () => {
       mounted.current = false;
-      const recognition = current.current;
+      const session = current.current;
       current.current = null;
-      if (recognition) abort(recognition);
+      if (session) abort(session.recognition);
     };
   }, [conversationKey, disabled]);
 
   const cancel = () => {
     if (!mounted.current || boundary.current.generation !== generation) return;
-    const recognition = current.current;
+    const session = current.current;
     current.current = null;
-    if (recognition) abort(recognition);
+    if (session) abort(session.recognition);
     if (!mounted.current) return;
     setState('idle');
     setInterim('');
@@ -127,23 +132,27 @@ export function useBrowserDictation(
       boundary.current.disabled ||
       boundary.current.generation !== generation
     )
-      return;
+      return false;
     setError(null);
     setInterim('');
     try {
       const recognition = new Constructor();
-      current.current = recognition;
+      const session: DictationSession = { recognition, listening: false };
+      current.current = session;
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = navigator.language || 'en-US';
       const committed = new Set<number>();
+      let hasTranscript = false;
       const active = () =>
         mounted.current &&
         !boundary.current.disabled &&
         boundary.current.generation === generation &&
-        current.current === recognition;
+        current.current === session;
       recognition.onstart = () => {
-        if (active()) setState('listening');
+        if (!active()) return;
+        session.listening = true;
+        setState('listening');
       };
       recognition.onresult = (event) => {
         if (!active()) return;
@@ -159,7 +168,10 @@ export function useBrowserDictation(
             }
           } else if (text) preview.push(text);
         }
-        if (final.length) onTranscriptRef.current(final.join(' '));
+        if (final.length) {
+          hasTranscript = true;
+          onTranscriptRef.current(final.join(' '));
+        }
         setInterim(preview.join(' '));
       };
       recognition.onend = () => {
@@ -168,6 +180,7 @@ export function useBrowserDictation(
         detach(recognition);
         setState('idle');
         setInterim('');
+        if (hasTranscript) session.afterStop?.();
       };
       recognition.onerror = (event) => {
         if (!active()) return;
@@ -179,31 +192,34 @@ export function useBrowserDictation(
       };
       setState('starting');
       recognition.start();
+      return true;
     } catch {
-      const recognition = current.current;
+      const session = current.current;
       current.current = null;
-      if (recognition) abort(recognition);
+      if (session) abort(session.recognition);
       setState('idle');
       setError(
         'Dictation could not start. Check microphone access and try again.',
       );
+      return false;
     }
   };
 
-  const stop = () => {
+  const stop = (afterStop?: () => void) => {
     if (!mounted.current || boundary.current.generation !== generation) return;
-    const recognition = current.current;
-    if (!recognition) return;
-    if (state === 'starting') {
+    const session = current.current;
+    if (!session) return;
+    if (!session.listening) {
       cancel();
       return;
     }
+    session.afterStop = afterStop;
     setState('stopping');
     try {
-      recognition.stop();
+      session.recognition.stop();
     } catch {
       current.current = null;
-      abort(recognition);
+      abort(session.recognition);
       setState('idle');
       setInterim('');
     }

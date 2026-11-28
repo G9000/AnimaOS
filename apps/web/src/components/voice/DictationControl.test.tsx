@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DictationControl } from './DictationControl';
+import { saveVoiceSettings } from '../../lib/voice-settings';
 
 class Recognition {
   static instance: Recognition;
@@ -28,7 +29,10 @@ beforeEach(() => {
   vi.stubGlobal('SpeechRecognition', Recognition);
   vi.stubGlobal('webkitSpeechRecognition', undefined);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  localStorage.removeItem('anima.voiceSettings');
+  vi.unstubAllGlobals();
+});
 
 it('hides unsupported dictation and does not create a microphone request', () => {
   vi.stubGlobal('SpeechRecognition', undefined);
@@ -125,4 +129,95 @@ it('hands the words being heard to the input, with no status panel and nothing o
   expect(getPresenceSnapshotForTest()).toEqual({ speaking: false });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   view.unmount();
+});
+
+function renderPushToTalk() {
+  saveVoiceSettings({ pushToTalk: true });
+  const onTranscript = vi.fn();
+  const send = vi.fn();
+  render(<>
+    <textarea data-workspace-composer aria-label="Message" />
+    <DictationControl compact onTranscript={onTranscript} onPushToTalkStop={send} />
+  </>);
+  const mic = screen.getByRole('button', { name: 'Hold to talk' });
+  Object.defineProperty(mic, 'setPointerCapture', { value: vi.fn() });
+  return { mic, send, onTranscript };
+}
+
+function finalWords(text: string) {
+  act(() => Recognition.instance.onresult?.({
+    resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }],
+  }));
+}
+
+it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+  'keeps finalized words in the draft after %s and allows a new hold', (event) => {
+    const { mic, send, onTranscript } = renderPushToTalk();
+    const pointer = { pointerId: 1, button: 0 };
+    fireEvent.pointerDown(mic, pointer);
+    const first = Recognition.instance;
+    act(() => first.onstart?.());
+    finalWords('unfinished thought');
+    const lateEnd = first.onend;
+    fireEvent[event](mic, pointer);
+    fireEvent.pointerUp(mic, pointer);
+    act(() => lateEnd?.());
+    expect(onTranscript).toHaveBeenCalledWith('unfinished thought');
+    expect(first.abort).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.pointerDown(mic, pointer);
+    expect(Recognition.instance).not.toBe(first);
+  },
+);
+
+it('leaves spaces in typed text and sends final speech once on focused Space release', async () => {
+  const user = userEvent.setup();
+  const { mic, send, onTranscript } = renderPushToTalk();
+  const input = screen.getByRole('textbox');
+  await user.type(input, 'two words');
+  expect(input).toHaveValue('two words');
+  expect(mic).toHaveAttribute('aria-pressed', 'false');
+  mic.focus();
+  await user.keyboard('[Space>]');
+  act(() => Recognition.instance.onstart?.());
+  await user.keyboard('[/Space]');
+  expect(Recognition.instance.stop).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  finalWords('last words');
+  const end = Recognition.instance.onend;
+  act(() => { end?.(); end?.(); });
+  expect(onTranscript).toHaveBeenCalledWith('last words');
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('keeps the draft when recognition fails while finishing a deliberate release', () => {
+  const { mic, send, onTranscript } = renderPushToTalk();
+  const pointer = { pointerId: 1, button: 0 };
+  fireEvent.pointerDown(mic, pointer);
+  act(() => Recognition.instance.onstart?.());
+  finalWords('keep my draft');
+  fireEvent.pointerUp(mic, pointer);
+  const lateEnd = Recognition.instance.onend;
+  act(() => Recognition.instance.onerror?.({ error: 'network' }));
+  act(() => lateEnd?.());
+  expect(onTranscript).toHaveBeenCalledWith('keep my draft');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('retries after a quick tap and ignores normal capture loss following a release', () => {
+  const { mic, send } = renderPushToTalk();
+  const pointer = { pointerId: 1, button: 0 };
+  fireEvent.pointerDown(mic, pointer);
+  const first = Recognition.instance;
+  fireEvent.pointerUp(mic, pointer);
+  expect(first.abort).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.pointerDown(mic, pointer);
+  expect(Recognition.instance).not.toBe(first);
+  act(() => Recognition.instance.onstart?.());
+  finalWords('send this');
+  fireEvent.pointerUp(mic, pointer);
+  fireEvent.lostPointerCapture(mic, pointer);
+  act(() => Recognition.instance.onend?.());
+  expect(send).toHaveBeenCalledOnce();
 });
