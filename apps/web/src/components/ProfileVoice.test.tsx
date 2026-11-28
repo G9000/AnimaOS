@@ -42,7 +42,7 @@ describe('ProfileVoice', () => {
     stubSpeech();
     const user = userEvent.setup();
     render(<ProfileVoice agentName="Nova" />);
-    expect(screen.getByText('This computer’s default voice')).toBeVisible();
+    expect(screen.getByText("This computer's default voice")).toBeVisible();
     await user.selectOptions(screen.getByLabelText('Voice'), 'lumen');
     expect(readPreferredVoice()).toBe('lumen');
     expect(screen.getByText('Lumen · en-GB')).toBeVisible();

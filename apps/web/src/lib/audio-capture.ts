@@ -26,7 +26,7 @@ export const captureErrorMessages: Record<CaptureError, string> = {
 export type CaptureState =
   | { status: 'idle' }
   | { status: 'requesting' }
-  | { status: 'recording'; startedAt: number }
+  | { status: 'recording'; startedAt: number; deviceLabel?: string }
   | { status: 'stopping' }
   | {
       status: 'ready';
@@ -419,7 +419,8 @@ export function createMicrophoneCapture(
       owner.watchdog = setTimeout(() => {
         if (live(owner)) stop();
       }, WALL_LIMIT_MS);
-      publish({ status: 'recording', startedAt: Date.now() });
+      const deviceLabel = owner.tracks.keys().next().value?.label;
+      publish({ status: 'recording', startedAt: Date.now(), ...(deviceLabel ? { deviceLabel } : {}) });
     } catch {
       fail(owner, 'capture_failed');
     }

@@ -327,6 +327,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         status::get_status,
         attachments::upload, attachments::serve, attachments::page,
         voice::capabilities, voice::transcribe, voice::dictate, voice::cancel,
+        voice::preview_local, voice::cancel_preview, voice::check_local,
         speech::capabilities, speech::generate, speech::cancel,
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
@@ -1797,6 +1798,14 @@ fn router_with_services_with_policies_and_integrations(
     // Bound every voice request stage, including slow bodies and scope locks,
     // while preserving the inner45s operation deadline and ordinary30s bypass.
     let voice_routes = Router::new()
+        .route(
+            "/api/voice/local/preview/{operation_id}",
+            axum::routing::post(voice::preview_local).delete(voice::cancel_preview),
+        )
+        .route(
+            "/api/voice/local/preview/{operation_id}/check",
+            axum::routing::post(voice::check_local),
+        )
         .route(
             "/api/agents/{agent_id}/sessions/{session_id}/voice",
             get(voice::capabilities),

@@ -28,12 +28,7 @@ pub struct LocalTranscriptionAdapter {
 
 impl LocalTranscriptionAdapter {
     pub fn new(python: PathBuf, model: PathBuf) -> Result<Self, TranscriptionError> {
-        if !python.is_absolute()
-            || !python.is_file()
-            || !model.is_absolute()
-            || !model.join("model.bin").is_file()
-            || !model.join("tokenizer.json").is_file()
-        {
+        if !python.is_absolute() || !model.is_absolute() {
             return Err(TranscriptionError::Unavailable);
         }
         Ok(Self {
@@ -43,37 +38,75 @@ impl LocalTranscriptionAdapter {
         })
     }
 
-    async fn request(&self, audio: WavAudio) -> Result<String, TranscriptionError> {
-        let mut slot = self.idle.try_lock().map_err(|_| TranscriptionError::Busy)?;
-        let mut child = match slot.take() {
-            Some((_, child)) => child,
-            None => Command::new(&self.python)
-                .args(["-I", "-B", "-u", "-c", include_str!("whisper_worker.py")])
-                .arg(&self.model)
-                .env("HF_HUB_OFFLINE", "1")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
-                .spawn()
-                .map_err(|_| TranscriptionError::Unavailable)?,
-        };
-        let bytes = audio.into_bytes();
-        let stdin = child.stdin.as_mut().ok_or(TranscriptionError::Failed)?;
-        let io_error = |_| TranscriptionError::Failed;
-        stdin
-            .write_u32_le(bytes.len() as u32)
-            .await
-            .map_err(io_error)?;
-        stdin.write_all(&bytes).await.map_err(io_error)?;
-        stdin.flush().await.map_err(io_error)?;
-        let stdout = child.stdout.as_mut().ok_or(TranscriptionError::Failed)?;
-        let len = stdout.read_u32_le().await.map_err(io_error)? as usize;
-        if len > MAX_TRANSCRIPT_BYTES {
-            return Err(TranscriptionError::InvalidResponse);
+    pub async fn check_ready(
+        &self,
+        cancel: CancelSignal,
+        deadline: Instant,
+    ) -> Result<(), TranscriptionError> {
+        tokio::select! { biased;
+            _ = cancel.cancelled() => Err(TranscriptionError::Cancelled),
+            _ = tokio::time::sleep_until(deadline.into()) => Err(TranscriptionError::TimedOut),
+            result = self.request(None) => result.map(|_| ()),
         }
-        let mut text = vec![0; len];
-        stdout.read_exact(&mut text).await.map_err(io_error)?;
+    }
+
+    async fn request(&self, audio: Option<WavAudio>) -> Result<String, TranscriptionError> {
+        if self.availability() != TranscriptionAvailability::Available {
+            return Err(TranscriptionError::Unavailable);
+        }
+        let mut slot = self.idle.try_lock().map_err(|_| TranscriptionError::Busy)?;
+        let cached = match slot.take() {
+            Some((_, mut child)) => child
+                .try_wait()
+                .map_err(|_| TranscriptionError::Failed)?
+                .is_none()
+                .then_some(child),
+            None => None,
+        };
+        let mut child = match cached {
+            Some(child) => child,
+            None => {
+                let mut child = Command::new(&self.python)
+                    .args(["-I", "-B", "-u", "-c", include_str!("whisper_worker.py")])
+                    .arg(&self.model)
+                    .env("HF_HUB_OFFLINE", "1")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .kill_on_drop(true)
+                    .spawn()
+                    .map_err(|_| TranscriptionError::Unavailable)?;
+                let stdout = child.stdout.as_mut().ok_or(TranscriptionError::Failed)?;
+                if stdout
+                    .read_u32_le()
+                    .await
+                    .map_err(|_| TranscriptionError::Failed)?
+                    != 0
+                {
+                    return Err(TranscriptionError::InvalidResponse);
+                }
+                child
+            }
+        };
+        let mut text = Vec::new();
+        if let Some(audio) = audio {
+            let bytes = audio.into_bytes();
+            let stdin = child.stdin.as_mut().ok_or(TranscriptionError::Failed)?;
+            let io_error = |_| TranscriptionError::Failed;
+            stdin
+                .write_u32_le(bytes.len() as u32)
+                .await
+                .map_err(io_error)?;
+            stdin.write_all(&bytes).await.map_err(io_error)?;
+            stdin.flush().await.map_err(io_error)?;
+            let stdout = child.stdout.as_mut().ok_or(TranscriptionError::Failed)?;
+            let len = stdout.read_u32_le().await.map_err(io_error)? as usize;
+            if len > MAX_TRANSCRIPT_BYTES {
+                return Err(TranscriptionError::InvalidResponse);
+            }
+            text.resize(len, 0);
+            stdout.read_exact(&mut text).await.map_err(io_error)?;
+        }
         let stamp = Instant::now();
         *slot = Some((stamp, child));
         let idle = Arc::downgrade(&self.idle);
@@ -86,16 +119,21 @@ impl LocalTranscriptionAdapter {
                 }
             }
         });
-        validate_transcript_text(
-            std::str::from_utf8(&text).map_err(|_| TranscriptionError::InvalidResponse)?,
-        )
+        Ok(String::from_utf8(text).map_err(|_| TranscriptionError::InvalidResponse)?)
     }
 }
 
 #[async_trait]
 impl TranscriptionPort for LocalTranscriptionAdapter {
     fn availability(&self) -> TranscriptionAvailability {
-        TranscriptionAvailability::Available
+        if self.python.is_file()
+            && self.model.join("model.bin").is_file()
+            && self.model.join("tokenizer.json").is_file()
+        {
+            TranscriptionAvailability::Available
+        } else {
+            TranscriptionAvailability::UnsupportedConfiguration
+        }
     }
 
     async fn transcribe(
@@ -107,7 +145,7 @@ impl TranscriptionPort for LocalTranscriptionAdapter {
         tokio::select! { biased;
             _ = cancel.cancelled() => Err(TranscriptionError::Cancelled),
             _ = tokio::time::sleep_until(deadline.into()) => Err(TranscriptionError::TimedOut),
-            result = self.request(audio) => result,
+            result = self.request(Some(audio)) => validate_transcript_text(&result?),
         }
     }
 }

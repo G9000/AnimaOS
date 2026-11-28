@@ -3,7 +3,8 @@ use crate::{
     app::SharedDaemonState,
     attachments::{
         documents::{
-            admission::{read_source, SourceReader},
+            admission::{read_source_with_slots, SourceReader},
+            source_read::shared_read_slots,
             worker::WorkerFailure,
         },
         files::read_attachment_bytes,
@@ -49,9 +50,11 @@ pub(crate) enum VoiceSource {
 pub(crate) struct VoiceService {
     pub(crate) local: bool,
     port: Option<Arc<dyn TranscriptionPort>>,
+    local_adapter: Option<Arc<anima_model_adapters::LocalTranscriptionAdapter>>,
     availability: TranscriptionAvailability,
     operations: Operations,
     reader: SourceReader,
+    read_slots: Arc<tokio::sync::Semaphore>,
     budget: Duration,
 }
 
@@ -131,11 +134,43 @@ impl VoiceService {
         Self {
             local: false,
             port,
+            local_adapter: None,
             availability,
             operations: Arc::new(Mutex::new(HashMap::new())),
             reader: Arc::new(read_attachment_bytes),
+            read_slots: shared_read_slots(),
             budget: OPERATION_BUDGET,
         }
+    }
+    pub(crate) fn configured_local(
+        adapter: Option<anima_model_adapters::LocalTranscriptionAdapter>,
+    ) -> Self {
+        let adapter = adapter.map(Arc::new);
+        let mut service = Self::configured(
+            TranscriptionAvailability::UnsupportedConfiguration,
+            adapter
+                .clone()
+                .map(|adapter| adapter as Arc<dyn TranscriptionPort>),
+        );
+        service.local = true;
+        service.local_adapter = adapter;
+        service
+    }
+
+    pub(crate) async fn check_local(&self, operation: uuid::Uuid) -> Result<(), VoiceError> {
+        let adapter = self.local_adapter.clone().ok_or(VoiceError::Unavailable)?;
+        self.run_operation(
+            Self::key("", "", operation),
+            move |cancel, deadline| async move {
+                adapter
+                    .check_ready(cancel, deadline)
+                    .await
+                    .map_err(transcription_error)?;
+                Ok(String::new())
+            },
+        )
+        .await
+        .map(|_| ())
     }
     pub(crate) fn availability(&self) -> TranscriptionAvailability {
         self.port
@@ -230,31 +265,60 @@ impl VoiceService {
         operation: uuid::Uuid,
         source: VoiceSource,
     ) -> Result<String, VoiceError> {
+        let key = Self::key(&agent, &session, operation);
+        let service = self.clone();
+        self.run_operation(key, move |cancel, deadline| async move {
+            match source {
+                VoiceSource::Attachment(id) => {
+                    service
+                        .perform(&state, &agent, &session, &id, &cancel, deadline)
+                        .await
+                }
+                VoiceSource::Microphone(body) => {
+                    service
+                        .dictate(&state, &agent, &session, body, &cancel, deadline)
+                        .await
+                }
+            }
+        })
+        .await
+    }
+
+    pub(crate) async fn preview(
+        &self,
+        operation: uuid::Uuid,
+        body: axum::body::Body,
+    ) -> Result<String, VoiceError> {
+        let service = self.clone();
+        // Empty identifiers are outside the valid chat scope namespace.
+        self.run_operation(
+            Self::key("", "", operation),
+            move |cancel, deadline| async move {
+                service.transcribe_microphone(body, &cancel, deadline).await
+            },
+        )
+        .await
+    }
+
+    pub(crate) fn cancel_preview(&self, operation: uuid::Uuid) -> Result<(), VoiceError> {
+        self.cancel("", "", operation)
+    }
+
+    async fn run_operation<F, Work>(&self, key: OperationKey, work: F) -> Result<String, VoiceError>
+    where
+        F: FnOnce(CancelSignal, Instant) -> Work + Send + 'static,
+        Work: std::future::Future<Output = Result<String, VoiceError>> + Send,
+    {
         let deadline = Instant::now() + self.budget;
         // Admission precedes every file or provider await and survives lost clients.
-        let active = self.admit(Self::key(&agent, &session, operation))?;
+        let active = self.admit(key)?;
         let await_owner = AwaitOwner(active.cancel.clone());
-        let service = self.clone();
         let task = tokio::spawn(async move {
             let cancel = active.cancel.clone();
-            let work = async {
-                match source {
-                    VoiceSource::Attachment(id) => {
-                        service
-                            .perform(&state, &agent, &session, &id, &cancel, deadline)
-                            .await
-                    }
-                    VoiceSource::Microphone(body) => {
-                        service
-                            .dictate(&state, &agent, &session, body, &cancel, deadline)
-                            .await
-                    }
-                }
-            };
             let result = tokio::select! { biased;
                 () = cancel.cancelled() => Err(VoiceError::Cancelled),
                 () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => Err(VoiceError::TimedOut),
-                result = work => result,
+                result = work(cancel.clone(), deadline) => result,
             };
             // Linearize known cancellation against publication under the same map lock.
             let mut map = active.operations.lock().unwrap_or_else(|e| e.into_inner());
@@ -285,10 +349,6 @@ impl VoiceService {
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<String, VoiceError> {
-        if !self.local || self.availability() != TranscriptionAvailability::Available {
-            return Err(VoiceError::Unavailable);
-        }
-        let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
         let scope = |guard: &crate::state::DaemonState| {
             check_scope(guard, agent, session)?;
             let chat = guard
@@ -302,6 +362,23 @@ impl VoiceService {
             ))
         };
         let initial = scope(&*state.read().await)?;
+        let text = self.transcribe_microphone(body, cancel, deadline).await?;
+        if scope(&*state.read().await)? != initial {
+            return Err(VoiceError::NotFound);
+        }
+        Ok(text)
+    }
+
+    async fn transcribe_microphone(
+        &self,
+        body: axum::body::Body,
+        cancel: &CancelSignal,
+        deadline: Instant,
+    ) -> Result<String, VoiceError> {
+        if !self.local || self.availability() != TranscriptionAvailability::Available {
+            return Err(VoiceError::Unavailable);
+        }
+        let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
         let bytes = axum::body::to_bytes(
             body,
             anima_service_adapters::audio_content::MAX_AUDIO_INPUT_BYTES,
@@ -313,9 +390,6 @@ impl VoiceService {
             .transcribe(audio, cancel.clone(), deadline)
             .await
             .map_err(transcription_error)?;
-        if scope(&*state.read().await)? != initial {
-            return Err(VoiceError::NotFound);
-        }
         validate_transcript_text(&text).map_err(transcription_error)
     }
 
@@ -436,12 +510,13 @@ impl VoiceService {
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<Vec<u8>, VoiceError> {
-        read_source(
+        read_source_with_slots(
             root,
             record,
             Arc::clone(&self.reader),
             cancel,
             tokio::time::Instant::from_std(deadline),
+            Arc::clone(&self.read_slots),
         )
         .await
         .map_err(|error| match error {

@@ -6,6 +6,7 @@ import {
 import { saveVoiceSettings, useVoiceSettings } from '../lib/voice-settings';
 import { PenIcon } from './PenIcon';
 import { StopIcon } from './icons';
+import { LocalVoicePreview } from './voice/LocalVoicePreview';
 
 function synthesisOrNull(): SpeechSynthesis | null {
   if (
@@ -54,7 +55,7 @@ export function ProfileVoice({
     ? `${voice.name} · ${voice.lang}`
     : defaultVoice
       ? `${defaultVoice.name} · ${defaultVoice.lang}`
-      : 'This computer’s default voice';
+      : "This computer's default voice";
 
   const preview = () => {
     if (!synthesis) return;
@@ -100,7 +101,7 @@ export function ProfileVoice({
               <option value="">
                 {defaultVoice
                   ? `${defaultVoice.name} · ${defaultVoice.lang}`
-                  : 'This computer’s default voice'}
+                  : "This computer's default voice"}
               </option>
               {voices.map((item) => (
                 <option key={item.voiceURI} value={item.voiceURI}>
@@ -111,7 +112,7 @@ export function ProfileVoice({
           ) : (
             <small>
               {synthesis
-                ? 'This computer’s default voice'
+                ? "This computer's default voice"
                 : 'Speech playback is unavailable in this browser'}
             </small>
           )}
@@ -145,6 +146,7 @@ export function ProfileVoice({
           </select>
         </label>
       )}
+      {!inheritedFrom && voiceSettings.dictationEngine === 'local' && <LocalVoicePreview />}
       {!inheritedFrom && (
         <div className="settings-item settings-preference-row profile-setting-row">
           <span className="settings-item-icon" aria-hidden="true">

@@ -79,10 +79,29 @@ export class VoiceClient {
   }
 
   async dictate(agentId: string, sessionId: string, operationId: string, wav: Blob, options: VoiceRequestOptions = {}): Promise<string> {
-    if (!UUID_V4.test(operationId) || wav.type !== 'audio/wav' || wav.size > 4 * 1024 * 1024 || !wav.size)
+    assertOperationId(operationId);
+    return this.microphoneTranscript(`${voicePath(agentId, sessionId)}/dictation/${operationId}`, wav, options);
+  }
+
+  async previewLocal(operationId: string, wav: Blob, options: VoiceRequestOptions = {}): Promise<string> {
+    return this.microphoneTranscript(localPreviewPath(operationId), wav, options);
+  }
+
+  async checkLocal(operationId: string, options: VoiceRequestOptions = {}): Promise<void> {
+    await this.client.requestJson<unknown>(`${localPreviewPath(operationId)}/check`, {
+      method: 'POST', signal: options.signal,
+    });
+  }
+
+  async cancelPreview(operationId: string): Promise<void> {
+    await this.client.requestJson<unknown>(localPreviewPath(operationId), { method: 'DELETE' });
+  }
+
+  private async microphoneTranscript(path: string, wav: Blob, options: VoiceRequestOptions): Promise<string> {
+    if (wav.type !== 'audio/wav' || wav.size > 4 * 1024 * 1024 || !wav.size)
       throw new Error('Invalid microphone recording');
     const text = await this.client.requestJson<unknown>(
-      `${voicePath(agentId, sessionId)}/dictation/${operationId}`,
+      path,
       { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: options.signal },
     );
     if (typeof text !== 'string' || !text.trim() || text.includes('\0') || new TextEncoder().encode(text).length > 16 * 1024)
@@ -163,6 +182,15 @@ export class VoiceClient {
       { method: 'DELETE', signal: options.signal },
     );
   }
+}
+
+function assertOperationId(id: string): void {
+  if (!UUID_V4.test(id)) throw new Error('Invalid voice operation');
+}
+
+function localPreviewPath(id: string): string {
+  assertOperationId(id);
+  return `/api/voice/local/preview/${id}`;
 }
 
 function voicePath(agentId: string, sessionId: string): string {

@@ -71,6 +71,26 @@ describe('explicit native voice client', () => {
     expect(fetch.mock.calls[0][1].body).toBe(wav);
   });
 
+  it('checks, previews, and cancels Local Whisper without using a chat route', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json('hello'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const client = createDaemonClient({ baseUrl: '', fetch });
+    const signal = new AbortController().signal;
+    const wav = new Blob(['test'], { type: 'audio/wav' });
+    await client.voice.checkLocal(operationId, { signal });
+    await expect(client.voice.previewLocal(operationId, wav, { signal })).resolves.toBe('hello');
+    await client.voice.cancelPreview(operationId);
+    const path = `/api/voice/local/preview/${operationId}`;
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
+      [`${path}/check`, 'POST', undefined],
+      [path, 'POST', wav],
+      [path, 'DELETE', undefined],
+    ]);
+    expect(fetch.mock.calls[0][1].signal).toBe(signal);
+  });
+
   it('binds local consent and rejects a cloud response to a local operation', async () => {
     const local = { ...input, provider: 'local' as const };
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...transcript, provider: 'local', model: 'faster-whisper' }))

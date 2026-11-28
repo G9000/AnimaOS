@@ -71,6 +71,14 @@ fn operation_id(id: &str) -> Option<uuid::Uuid> {
     (id.get_version_num() == 4 && id.get_variant() == uuid::Variant::RFC4122).then_some(id)
 }
 
+fn is_wav(request: &Request) -> bool {
+    request
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|header| header.to_str().ok())
+        == Some("audio/wav")
+}
+
 #[utoipa::path(get, path="/api/agents/{agent_id}/sessions/{session_id}/voice", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path)), responses((status=200, description="Safe configured voice capability; no provider request",body=VoiceCapabilities),(status=403,description="Owner required"),(status=404,description="Own Web Chat scope not found")))]
 pub(super) async fn capabilities(
     State(state): State<AppState>,
@@ -178,12 +186,7 @@ pub(super) async fn dictate(
     if !valid_scope(&agent, &session) {
         return invalid();
     }
-    if request
-        .headers()
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|h| h.to_str().ok())
-        != Some("audio/wav")
-    {
+    if !is_wav(&request) {
         return error(VoiceError::InvalidSource);
     }
     if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
@@ -201,6 +204,63 @@ pub(super) async fn dictate(
         .await
     {
         Ok(text) => no_store(json_response(StatusCode::OK, &text)),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(post, path="/api/voice/local/preview/{operation_id}", tag="voice", params(("operation_id"=String,Path)), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Ephemeral Local Whisper preview",body=String),(status=403,description="Owner required"),(status=503,description="Local Whisper unavailable")))]
+pub(super) async fn preview_local(
+    State(state): State<AppState>,
+    Path(operation): Path<String>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Some(operation) = operation_id(&operation) else {
+        return invalid();
+    };
+    if !is_wav(&request) {
+        return error(VoiceError::InvalidSource);
+    }
+    match state.voice.preview(operation, request.into_body()).await {
+        Ok(text) => no_store(json_response(StatusCode::OK, &text)),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(delete, path="/api/voice/local/preview/{operation_id}", tag="voice", params(("operation_id"=String,Path)), responses((status=204,description="Local preview cancellation acknowledged"),(status=403,description="Owner required")))]
+pub(super) async fn cancel_preview(
+    State(state): State<AppState>,
+    Path(operation): Path<String>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Some(operation) = operation_id(&operation) else {
+        return invalid();
+    };
+    match state.voice.cancel_preview(operation) {
+        Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(post, path="/api/voice/local/preview/{operation_id}/check", tag="voice", params(("operation_id"=String,Path)), responses((status=204,description="Local Whisper loaded successfully"),(status=403,description="Owner required"),(status=503,description="Local Whisper configuration or model files unavailable")))]
+pub(super) async fn check_local(
+    State(state): State<AppState>,
+    Path(operation): Path<String>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Some(operation) = operation_id(&operation) else {
+        return invalid();
+    };
+    match state.voice.check_local(operation).await {
+        Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
         Err(e) => error(e),
     }
 }

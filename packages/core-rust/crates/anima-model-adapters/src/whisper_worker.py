@@ -22,6 +22,8 @@ def pcm_samples(audio):
 model = WhisperModel(sys.argv[1], device="cpu", compute_type="int8", local_files_only=True)
 source = sys.stdin.buffer
 sink = sys.stdout.buffer
+sink.write(struct.pack("<I", 0))
+sink.flush()
 while header := source.read(4):
     size, = struct.unpack("<I", header)
     audio = source.read(size)

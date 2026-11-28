@@ -15,6 +15,12 @@ the draft. You can edit it before sending. The daemon processes the WAV in memor
 with its configured local provider. This path requires a microphone-capable
 browser and a daemon configured for local Whisper.
 
+In the same preferences, choose **Check local model** to verify that the daemon
+can load Whisper. **Record sample** uses the browser's default microphone for up
+to six seconds. After recording, Whisper transcribes the sample locally and
+shows editable text in preferences. The preview creates no chat, message, or
+attachment. Microphone errors appear separately from model errors.
+
 ## Speak a selected reply
 
 In your own existing Web Chat, choose an eligible assistant reply and review the

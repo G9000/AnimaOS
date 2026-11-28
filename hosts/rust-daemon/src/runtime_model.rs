@@ -114,18 +114,12 @@ pub(crate) fn transcription_service_from_env() -> crate::voice::VoiceService {
     match std::env::var("ANIMAOS_STT_PROVIDER").as_deref() {
         Ok("local") => {
             use anima_model_adapters::LocalTranscriptionAdapter;
-            use anima_service_adapters::TranscriptionAvailability;
             let local = std::env::var_os("ANIMAOS_STT_PYTHON")
                 .zip(std::env::var_os("ANIMAOS_STT_MODEL_DIR"))
                 .and_then(|(python, model)| {
                     LocalTranscriptionAdapter::new(python.into(), model.into()).ok()
                 });
-            let mut service = crate::voice::VoiceService::configured(
-                TranscriptionAvailability::UnsupportedConfiguration,
-                local.map(|port| std::sync::Arc::new(port) as _),
-            );
-            service.local = true;
-            return service;
+            return crate::voice::VoiceService::configured_local(local);
         }
         Err(std::env::VarError::NotPresent) | Ok("openai") => {}
         _ => {

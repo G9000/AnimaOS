@@ -31,24 +31,6 @@ use crate::{
 pub(crate) type SourceReader =
     Arc<dyn Fn(&Path, &AttachmentRecord) -> Result<Vec<u8>, AttachmentError> + Send + Sync>;
 
-pub(crate) async fn read_source(
-    root: PathBuf,
-    record: AttachmentRecord,
-    reader: SourceReader,
-    cancel: &CancelSignal,
-    deadline: tokio::time::Instant,
-) -> Result<Vec<u8>, WorkerFailure> {
-    read_source_with_slots(
-        root,
-        record,
-        reader,
-        cancel,
-        deadline,
-        super::source_read::shared_read_slots(),
-    )
-    .await
-}
-
 /// Cancellation drops only the await; the blocking task retains its read lease.
 pub(crate) async fn read_source_with_slots(
     root: PathBuf,

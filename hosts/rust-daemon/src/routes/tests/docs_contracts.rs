@@ -43,7 +43,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         .collect();
     let actual = inventory();
     // Includes four owner-only durable selected-sharing operations.
-    assert_eq!(actual.len(), 385, "complete registered operation count");
+    assert_eq!(actual.len(), 388, "complete registered operation count");
     let task_verification_additions = [
         ("GET", "/api/agents/{agent_id}/runs/{run_id}/outcome"),
         (
@@ -570,6 +570,9 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         );
     }
     let speech_additions = [
+        ("POST", "/api/voice/local/preview/{operation_id}"),
+        ("DELETE", "/api/voice/local/preview/{operation_id}"),
+        ("POST", "/api/voice/local/preview/{operation_id}/check"),
         (
             "POST",
             "/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}",
@@ -902,6 +905,7 @@ fn owner_console_path(path: &str) -> bool {
         || path.starts_with("/api/pricing")
         || path.starts_with("/api/settings")
         || path.starts_with("/api/skills")
+        || path.starts_with("/api/voice/local/")
         || (path.starts_with("/api/agents/")
             && [
                 "/sessions",

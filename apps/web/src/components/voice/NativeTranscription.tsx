@@ -188,7 +188,7 @@ export function NativeTranscription({
         )
           setNotice({
             boundary: current,
-            text: local ? 'Local transcription failed. Check the daemon’s Whisper model and Python installation.' : 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
+            text: local ? "Local transcription failed. Check the daemon's Whisper model and Python installation." : 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
           });
       } finally {
         if (operation.current === op) {

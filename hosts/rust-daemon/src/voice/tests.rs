@@ -127,7 +127,10 @@ async fn fixture() -> (Temp, SharedDaemonState, String, AttachmentRecord) {
     (temp, Arc::new(RwLock::new(daemon)), agent, record)
 }
 fn service(port: Arc<FakePort>) -> VoiceService {
-    VoiceService::configured(TranscriptionAvailability::Available, Some(port))
+    VoiceService {
+        read_slots: Arc::new(tokio::sync::Semaphore::new(4)),
+        ..VoiceService::configured(TranscriptionAvailability::Available, Some(port))
+    }
 }
 #[tokio::test]
 async fn microphone_dictation_requires_local_provider_and_returns_draft_text() {
@@ -168,6 +171,54 @@ async fn microphone_dictation_requires_local_provider_and_returns_draft_text() {
             );
         } else {
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+    assert_eq!(port.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn settings_preview_is_owner_only_and_never_uses_the_cloud_port() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    let (_temp, state, _, _) = fixture().await;
+    let port = FakePort::new(1);
+    for (authenticated, local, expected) in [
+        (false, true, StatusCode::FORBIDDEN),
+        (true, false, StatusCode::SERVICE_UNAVAILABLE),
+        (true, true, StatusCode::OK),
+    ] {
+        let mut voice = service(port.clone());
+        voice.local = local;
+        let app = crate::app::app_with_state_and_voice(state.clone(), Default::default(), voice);
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/voice/local/preview/{}", uuid::Uuid::new_v4()))
+            .header("host", "127.0.0.1:8080")
+            .header("origin", "http://localhost:4200")
+            .header("content-type", "audio/wav");
+        let request = if authenticated {
+            crate::routes::owner_test_support::authenticate(request)
+        } else {
+            request
+        };
+        let response = app
+            .oneshot(request.body(Body::from(WAV)).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let bytes = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<String>(&bytes).unwrap(),
+                "a private draft"
+            );
         }
     }
     assert_eq!(port.calls.load(Ordering::SeqCst), 1);
