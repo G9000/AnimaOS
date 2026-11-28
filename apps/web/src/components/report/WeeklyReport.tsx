@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentMemory, Session } from '@animaos/sdk';
 
-import { daemon } from '../../lib/daemon-api';
+import { daemon, type TelegramConnector } from '../../lib/daemon-api';
 import {
   buildWeeklyReport,
   formatMicros,
@@ -10,12 +10,14 @@ import {
 } from '../../lib/weekly-report';
 import { XIcon } from '../icons';
 import { useLatest } from '../../hooks/useLatest';
+import { ProjectReportPreview } from './ProjectReportPreview';
 
 /** Sessions read for the report: the most recently active ones. */
 const MAX_REPORT_SESSIONS = 40;
 /** The daemon's largest page of runs (`MAX_RUN_PAGE`): each session's
  *  latest runs, which covers a week for all but the busiest chats. */
 const RUN_PAGE = 50;
+const NO_CONNECTORS: readonly TelegramConnector[] = [];
 
 type Load =
   | { state: 'loading' }
@@ -34,16 +36,19 @@ export function WeeklyReport({
   agentId,
   agentName,
   sessions,
+  connectors = NO_CONNECTORS,
   openSession,
   onClose,
 }: {
   agentId: string;
   agentName: string;
   sessions: readonly Session[];
+  connectors?: readonly TelegramConnector[];
   openSession: (sessionId: string) => void;
   onClose: () => void;
 }) {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const [projectPreview, setProjectPreview] = useState(false);
   const [forgotten, setForgotten] = useState<ReadonlySet<string>>(new Set());
   const [forgetError, setForgetError] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -128,11 +133,13 @@ export function WeeklyReport({
           <div>
             <p className="weekly-report-kicker">
               Weekly report
-              {load.state === 'ready' &&
+              {!projectPreview && load.state === 'ready' &&
                 ` · ${range(load.report.from, load.report.to)}`}
             </p>
             <h2>
-              {load.state === 'ready'
+              {projectPreview
+                ? 'Project report preview'
+                : load.state === 'ready'
                 ? headline(load.report, agentName)
                 : `${agentName}’s week`}
             </h2>
@@ -147,7 +154,16 @@ export function WeeklyReport({
           </button>
         </header>
 
-        {load.state === 'loading' ? (
+        <button
+          type="button"
+          className="ui-button is-quiet self-start mx-6 mt-3"
+          onClick={() => setProjectPreview((shown) => !shown)}
+        >
+          {projectPreview ? 'Back to agent activity' : 'Preview a project report'}
+        </button>
+        {projectPreview ? (
+          <ProjectReportPreview key={agentId} agentId={agentId} connectors={connectors} />
+        ) : load.state === 'loading' ? (
           <p className="weekly-report-empty" role="status">
             Reading this week’s activity…
           </p>
@@ -271,9 +287,11 @@ export function WeeklyReport({
             </aside>
           </div>
         )}
-        <p className="weekly-report-foot">
-          From {agentName}’s own records: runs, actions, model usage and memory.
-        </p>
+        {!projectPreview && (
+          <p className="weekly-report-foot">
+            From {agentName}'s own records: runs, actions, model usage and memory.
+          </p>
+        )}
       </div>
     </div>
   );

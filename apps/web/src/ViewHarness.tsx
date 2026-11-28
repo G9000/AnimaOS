@@ -2425,6 +2425,7 @@ export function ViewHarness() {
           agentId={agent.id}
           agentName={agent.name}
           sessions={sessions.sessions}
+          connectors={integrations.connectors}
           openSession={(sessionId) =>
             commands.openTarget({ agentId: agent.id, sessionId })
           }
