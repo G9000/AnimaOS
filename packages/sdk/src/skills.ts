@@ -21,6 +21,9 @@ export const MAX_SKILL_PACKAGE_BYTES = 32 * 1024 * 1024;
 
 /** A registered skill, pinned to the hash the owner approved. */
 export interface Skill {
+  instructionsHash?: string;
+  agentCreated?: boolean;
+  lastUsedAtMs?: number | null;
   slug: string;
   /** The approved front matter's, never a changed file's. */
   name: string;
@@ -133,6 +136,8 @@ export interface SkillDraft {
 }
 
 export interface SkillInput {
+  /** Reject a reviewed merge if the approved target changed. */
+  expectedHash?: string;
   /** Absent keeps existing supporting files; [] removes them. */
   files?: SkillSupportingFile[];
   name: string;
@@ -198,6 +203,7 @@ export class SkillsClient {
       description: input.description,
       body: input.body,
     };
+    if (input.expectedHash !== undefined) body.expectedHash = input.expectedHash;
     if (input.enabled !== undefined) body.enabled = input.enabled;
     if (input.files !== undefined) body.files = input.files;
     const response = await this.client.requestJson<{ skill: Skill }>(

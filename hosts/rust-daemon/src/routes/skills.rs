@@ -61,6 +61,7 @@ pub(super) fn answer<T: Serialize>(status: StatusCode, body: &T) -> Response {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct SkillContentRequest {
+    expected_hash: Option<String>,
     #[serde(default)]
     #[schema(value_type = Option<Vec<super::contracts::SkillSupportingFileSchema>>)]
     files: Option<Vec<crate::skills::SkillSupportingFile>>,
@@ -99,12 +100,33 @@ pub(super) async fn list_skills(State(state): State<AppState>, request: Request)
         return response;
     }
     match state.agent_runs.skills().list().await {
-        Ok(skills) => answer(
-            StatusCode::OK,
-            &SkillsEnvelope {
-                skills: skills.iter().map(SkillResponse::from).collect(),
-            },
-        ),
+        Ok(skills) => {
+            let state = state.daemon.read().await;
+            let skills = skills
+                .iter()
+                .map(|record| {
+                    let mut response = SkillResponse::from(record);
+                    if let Some(file) = state
+                        .skills
+                        .scanned(&record.slug)
+                        .filter(|f| f.hash.as_ref() == Some(&record.approved_hash))
+                    {
+                        if let Ok(parsed) = &file.parsed {
+                            let normalized = parsed
+                                .body
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                                .to_lowercase();
+                            response.instructions_hash =
+                                Some(crate::skills::skill_hash(normalized.as_bytes()));
+                        }
+                    }
+                    response
+                })
+                .collect();
+            answer(StatusCode::OK, &SkillsEnvelope { skills })
+        }
         Err(error) => skill_error(error),
     }
 }
@@ -211,7 +233,12 @@ pub(super) async fn put_skill(
         body: input.body,
         enabled: input.enabled,
     };
-    match state.agent_runs.skills().save(&slug, content).await {
+    match state
+        .agent_runs
+        .skills()
+        .save_reviewed(&slug, content, input.expected_hash)
+        .await
+    {
         Ok((record, created)) => answer(
             if created {
                 StatusCode::CREATED

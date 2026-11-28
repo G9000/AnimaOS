@@ -135,6 +135,7 @@ export function NativeTranscription({
   }, [current, disabled, selectedAttachmentId, scopeRef, live, cancel]);
 
   const activeCapability = capability?.boundary === current ? capability : null;
+  const local = activeCapability?.value.provider === 'local';
   const activePreview = preview?.boundary === current ? preview : null;
   const activeNotice = notice?.boundary === current ? notice.text : null;
   const busy = pending === current;
@@ -168,7 +169,7 @@ export function NativeTranscription({
           {
             operationId: op.operationId,
             attachmentId: op.attachmentId,
-            provider: 'openai',
+            provider: activeCapability.value.provider,
             consent: true,
           },
           { signal: op.controller.signal },
@@ -187,7 +188,7 @@ export function NativeTranscription({
         )
           setNotice({
             boundary: current,
-            text: 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
+            text: local ? 'Local transcription failed. Check the daemon’s Whisper model and Python installation.' : 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
           });
       } finally {
         if (operation.current === op) {
@@ -224,16 +225,16 @@ export function NativeTranscription({
       </select>
       {selected && (
         <>
-          <p className="mt-2">
-            The selected audio will be sent to OpenAI for transcription. OpenAI
+          {activeCapability && <p className="mt-2">
+            {local ? 'Whisper processes this recording on the daemon machine. Review the transcript before adding it to your draft.' : <>The selected audio will be sent to OpenAI for transcription. OpenAI
             API charges may apply. This uses the daemon’s configured OpenAI API
-            account. Review the transcript before adding it to your draft.
-          </p>
+            account. Review the transcript before adding it to your draft.</>}
+          </p>}
           {!activeCapability && !activeNotice && !disabled && (
             <p role="status">Checking transcription availability…</p>
           )}
           {activeCapability && !activeCapability.value.available && (
-            <p role="status">{UNAVAILABLE[activeCapability.value.reason]}</p>
+            <p role="status">{local && activeCapability.value.reason === 'unsupported_configuration' ? 'Configure the local Whisper model directory and Python executable on the daemon.' : UNAVAILABLE[activeCapability.value.reason]}</p>
           )}
           {activeCapability?.value.available &&
             !busy &&
@@ -244,7 +245,7 @@ export function NativeTranscription({
                 className="studio-tool-button mt-2"
                 onClick={start}
               >
-                Transcribe with OpenAI API
+                {local ? 'Transcribe locally' : 'Transcribe with OpenAI API'}
               </button>
             )}
           {busy && (
@@ -259,7 +260,7 @@ export function NativeTranscription({
                   setPreview(null);
                   setNotice({
                     boundary: current,
-                    text: 'Stopped waiting locally. Remote processing and API charges may still occur.',
+                    text: local ? 'Local transcription stopped.' : 'Stopped waiting locally. Remote processing and API charges may still occur.',
                   });
                 }}
               >

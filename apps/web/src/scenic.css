@@ -6598,8 +6598,47 @@ details.settings-item > :not(summary) {
   letter-spacing: 0.08em;
 }
 
+@media (max-width: 560px) {
+  .appearance-settings .appearance-theme-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .appearance-theme-card {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 52px;
+  }
+
+  .appearance-theme-preview {
+    align-self: stretch;
+    height: auto;
+    padding: 6px;
+    gap: 3px;
+  }
+
+  .appearance-theme-card .appearance-choice-copy {
+    padding: 8px 10px;
+  }
+
+  .appearance-theme-card .appearance-choice-copy strong {
+    font-size: 13px;
+  }
+
+  .appearance-theme-card .appearance-choice-copy small {
+    font-size: 12px;
+  }
+
+  .appearance-theme-card .appearance-current {
+    position: static;
+    margin-right: 8px;
+  }
+}
+
 .appearance-accent-options {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 32px;
@@ -8615,10 +8654,6 @@ details.settings-item > :not(summary) {
 @media (max-width: 767px) {
   .settings-window .appearance-settings {
     padding: 16px 16px 24px;
-  }
-
-  .appearance-theme-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 
   .appearance-display-group {

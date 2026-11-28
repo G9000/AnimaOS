@@ -2055,6 +2055,15 @@ fn read_workspace_file_returns_numbered_slice() {
         read_workspace_file_from_root(&workspace, "notes.txt", 1, 2).expect("read workspace file");
 
     assert_eq!(result, "     2| beta\n     3| gamma");
+    let tail = |offset, limit| {
+        read_workspace_file_from_root(&workspace, "notes.txt", offset, limit).unwrap()
+    };
+    assert_eq!(tail(-1, 10), "     3| gamma");
+    assert_eq!(tail(-9, 1), "     1| alpha");
+    fs::write(&file_path, "alpha\n\nbeta").unwrap();
+    assert_eq!(tail(-2, 2), "     2| \n     3| beta");
+    fs::write(&file_path, "").unwrap();
+    assert!(tail(-1, 5).is_empty());
 
     fs::remove_dir_all(workspace).expect("remove workspace");
 }

@@ -3467,9 +3467,20 @@ impl DaemonState {
         self.approvals
             .retain_decided(|approval| sessions.contains(&approval.agent_id, &approval.session_id));
         // Spec §8.1: statuses as saved until the first scan.
+        let mut records = snapshot.skills;
+        for record in &mut records {
+            // Older records can still prove their origin from an intact creation entry.
+            record.agent_created |= self.skill_ledger.iter().any(|entry| {
+                entry.skill_slug == record.slug
+                    && entry.action == crate::skills::ledger::SkillLedgerAction::Created
+                    && entry.content_hash == record.approved_hash
+                    && entry.reverted_at.is_none()
+                    && entry.superseded_at.is_none()
+            });
+        }
         self.skills = crate::skills::SkillRegistry::restored(
             crate::skills::SkillSnapshot {
-                skills: snapshot.skills,
+                skills: records,
                 drafts: snapshot.skill_drafts,
             },
             anima_core::primitives::now_millis(),

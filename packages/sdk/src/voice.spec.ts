@@ -61,6 +61,26 @@ describe('explicit native voice client', () => {
     expect(calls[2][1].signal).toBeUndefined();
   });
 
+  it('posts microphone audio to the local draft endpoint without creating an attachment', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(' draft text '));
+    const client = createDaemonClient({ fetch });
+    const wav = new Blob(['test'], { type: 'audio/wav' });
+    expect(await client.voice.dictate('a/b', 'chat:x', operationId, wav)).toBe('draft text');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toContain('/a%2Fb/sessions/chat%3Ax/voice/dictation/' + operationId);
+    expect(fetch.mock.calls[0][1].body).toBe(wav);
+  });
+
+  it('binds local consent and rejects a cloud response to a local operation', async () => {
+    const local = { ...input, provider: 'local' as const };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...transcript, provider: 'local', model: 'faster-whisper' }))
+      .mockResolvedValueOnce(Response.json(transcript));
+    const client = createDaemonClient({ fetch });
+    expect((await client.voice.transcribe('a', 's', local)).provider).toBe('local');
+    expect(JSON.parse(fetch.mock.calls[0][1].body).provider).toBe('local');
+    await expect(client.voice.transcribe('a', 's', local)).rejects.toThrow('Invalid voice response');
+  });
+
   it.each([
     { operationId: '12345678-1234-1234-9234-123456789abc' },
     { provider: 'other' },

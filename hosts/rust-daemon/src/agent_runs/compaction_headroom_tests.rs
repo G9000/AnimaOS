@@ -3,6 +3,96 @@
 use super::*;
 
 #[tokio::test]
+async fn idle_compaction_only_summarizes_a_current_near_full_session() {
+    use crate::sessions::context::conversation_context_usage;
+    let model = ScriptedModel::with_secondary(
+        vec![Step::Text(vec!["Booked"])],
+        vec![Step::Text(vec!["Stale."]), Step::Text(vec!["Trip."])],
+    );
+    let (coordinator, agent) = session(model.clone(), 5000.0, true).await;
+    coordinator
+        .run(chat_request(&agent, "chat:long", "book one"))
+        .await
+        .unwrap();
+    let run_id = coordinator
+        .state
+        .read()
+        .await
+        .runs
+        .for_session(&agent, "chat:long")[0]
+        .id
+        .clone();
+    coordinator
+        .compact_if_idle(&agent, "chat:long", &run_id)
+        .await;
+    assert!(model.secondary_requests().is_empty(), "ample headroom");
+    {
+        let mut state = coordinator.state.write().await;
+        let mut config = state.agents[&agent].config().clone();
+        let record = state.sessions.get(&agent, "chat:long").unwrap();
+        let history = state.model_visible_history(&agent, record.room_id());
+        let usage = conversation_context_usage(&config, record, &history);
+        config.settings.as_mut().unwrap().additional.insert(
+            "contextBudgetTokens".into(),
+            DataValue::Number((usage.estimated_tokens + 50) as f64),
+        );
+        state.agents.get_mut(&agent).unwrap().replace_config(config);
+    }
+    coordinator
+        .compact_if_idle(&agent, "chat:long", "previous-run")
+        .await;
+    assert!(model.secondary_requests().is_empty(), "superseded timer");
+    let room = coordinator.try_reserve_room(&agent, "chat:long").unwrap();
+    coordinator
+        .compact_if_idle(&agent, "chat:long", &run_id)
+        .await;
+    assert!(
+        model.secondary_requests().is_empty(),
+        "foreground owns room"
+    );
+    drop(room);
+
+    let gate = crate::agent_runs::test_support::Gate::new();
+    *model.next_secondary_gate.lock().unwrap() = Some(gate.clone());
+    let worker = {
+        let coordinator = coordinator.clone();
+        let agent = agent.clone();
+        let run_id = run_id.clone();
+        tokio::spawn(async move {
+            coordinator
+                .compact_if_idle(&agent, "chat:long", &run_id)
+                .await
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(5), gate.entered.acquire())
+        .await
+        .unwrap()
+        .unwrap()
+        .forget();
+    let foreground = coordinator
+        .try_reserve_room(&agent, "chat:long")
+        .expect("background inference leaves the room free");
+    gate.release.add_permits(1);
+    worker.await.unwrap();
+    assert!(coordinator
+        .state
+        .read()
+        .await
+        .sessions
+        .get(&agent, "chat:long")
+        .unwrap()
+        .summary
+        .is_none());
+    drop(foreground);
+    coordinator
+        .compact_if_idle(&agent, "chat:long", &run_id)
+        .await;
+    let guard = coordinator.state.read().await;
+    let record = guard.sessions.get(&agent, "chat:long").unwrap();
+    assert_eq!(record.summary.as_ref().unwrap().through_message_id, "a1");
+}
+
+#[tokio::test]
 async fn expanded_compaction_hashes_original_images_before_prompt_image_trimming() {
     use sha2::{Digest, Sha256};
     let model = ScriptedModel::new(vec![]);

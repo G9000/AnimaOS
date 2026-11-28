@@ -86,6 +86,7 @@ pub(super) async fn capabilities(
     if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
         return error(e);
     }
+    let provider = VoiceProvider::configured(state.voice.local);
     let availability = state.voice.availability();
     let reason = match availability {
         TranscriptionAvailability::Available => VoiceReason::Available,
@@ -100,8 +101,8 @@ pub(super) async fn capabilities(
         StatusCode::OK,
         &VoiceCapabilities {
             version: 1,
-            provider: VoiceProvider::Openai,
-            model: "whisper-1".into(),
+            provider,
+            model: provider.model().into(),
             available: availability == TranscriptionAvailability::Available,
             reason,
         },
@@ -130,7 +131,10 @@ pub(super) async fn transcribe(
     let Some(operation) = operation_id(&input.operation_id) else {
         return invalid();
     };
-    if !input.consent || !valid_attachment_id(&input.attachment_id) {
+    if input.provider != VoiceProvider::configured(state.voice.local)
+        || !input.consent
+        || !valid_attachment_id(&input.attachment_id)
+    {
         return invalid();
     }
     match state
@@ -151,10 +155,52 @@ pub(super) async fn transcribe(
                 operation_id: input.operation_id,
                 attachment_id: input.attachment_id,
                 provider: input.provider,
-                model: "whisper-1".into(),
+                model: input.provider.model().into(),
                 text,
             },
         )),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path)), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Local microphone draft",body=String),(status=503,description="Local Whisper unavailable")))]
+pub(super) async fn dictate(
+    State(state): State<AppState>,
+    Path((agent, session, operation)): Path<(String, String, String)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Some(operation) = operation_id(&operation) else {
+        return invalid();
+    };
+    if !valid_scope(&agent, &session) {
+        return invalid();
+    }
+    if request
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        != Some("audio/wav")
+    {
+        return error(VoiceError::InvalidSource);
+    }
+    if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
+        return error(e);
+    }
+    match state
+        .voice
+        .run(
+            state.daemon.clone(),
+            agent,
+            session,
+            operation,
+            crate::voice::VoiceSource::Microphone(request.into_body()),
+        )
+        .await
+    {
+        Ok(text) => no_store(json_response(StatusCode::OK, &text)),
         Err(e) => error(e),
     }
 }

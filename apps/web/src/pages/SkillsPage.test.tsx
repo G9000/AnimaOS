@@ -847,3 +847,29 @@ describe('SkillsPage', () => {
     ).not.toBeInTheDocument();
   });
 });
+
+it('reviews a learned skill merge before saving and restores an archived skill', async () => {
+  const source = skillFixture('minutes', { name: 'Minutes', agentCreated: true, instructionsHash: 'same' });
+  const target = skillFixture('notes', { name: 'Notes', instructionsHash: 'same' });
+  vi.mocked(daemon.listSkills).mockImplementation(async () => [source, target]);
+  vi.mocked(daemon.skill).mockImplementation(async slug => {
+    const skill = slug === source.slug ? source : target;
+    return { skill, file: { hash: skill.approvedHash, name: skill.name, description: skill.description,
+      body: 'Write meeting notes.', problem: null, files: [] } };
+  });
+  const save = vi.spyOn(daemon, 'saveSkill').mockResolvedValue(target);
+  const setEnabled = vi.spyOn(daemon, 'setSkillEnabled').mockImplementation(async (_slug, enabled) => {
+    source.enabled = enabled;
+    return { ...source };
+  });
+  renderPage();
+  const review = await screen.findByRole('region', { name: 'Skill maintenance' });
+  expect(review).toHaveTextContent('No recorded use');
+  await userEvent.click(within(review).getByRole('button', { name: 'Review merge into Notes' }));
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: 'Save skill' }));
+  expect(save).toHaveBeenCalledWith('notes', expect.objectContaining({ expectedHash: target.approvedHash }));
+  await userEvent.click(within(review).getByRole('button', { name: 'Archive' }));
+  await userEvent.click(await within(review).findByRole('button', { name: 'Restore' }));
+  expect(setEnabled.mock.calls).toEqual([['minutes', false], ['minutes', true]]);
+});

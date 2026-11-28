@@ -19,13 +19,15 @@
 
 .sk-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
 }
 
 .sk-section-text {
   display: flex;
+  flex: 1 1 260px;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
@@ -162,10 +164,27 @@
 }
 
 @media (max-width: 560px) {
-  .sk-section-head,
   .sk-row-main {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
+  }
+
+  .sk-choice .sk-row-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+
+  .sk-choice .sk-badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .sk-row-main:has(> .sk-row-control input[type='checkbox']) {
+    flex-direction: row;
+    align-items: center;
   }
 
   .sk-row-control {
@@ -1446,16 +1465,6 @@
  * its control stay one glance apart. */
 :root {
   --settings-content-max: 860px;
-}
-
-/* A section's actions move under its description when the page is too
- * narrow for both. */
-.sk-section-head {
-  flex-wrap: wrap;
-}
-
-.sk-section-text {
-  flex: 1 1 260px;
 }
 
 .settings-model-columns,

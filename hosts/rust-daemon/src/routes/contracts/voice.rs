@@ -9,10 +9,26 @@ pub(crate) struct TranscriptionRequest {
     pub(crate) provider: VoiceProvider,
     pub(crate) consent: bool,
 }
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum VoiceProvider {
     Openai,
+    Local,
+}
+impl VoiceProvider {
+    pub(crate) fn configured(local: bool) -> Self {
+        if local {
+            Self::Local
+        } else {
+            Self::Openai
+        }
+    }
+    pub(crate) fn model(self) -> &'static str {
+        match self {
+            Self::Local => "faster-whisper",
+            Self::Openai => "whisper-1",
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

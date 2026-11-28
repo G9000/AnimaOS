@@ -66,7 +66,118 @@ fn compaction_error(message: &str, at_ms: u64) -> SessionCompactionError {
     }
 }
 
+/// Optimistic background work never holds the room across a provider call.
+struct IdleSnapshot {
+    session: SessionRecord,
+    run_id: String,
+    config: AgentConfig,
+}
+
+impl IdleSnapshot {
+    fn current(&self, state: &crate::state::DaemonState) -> bool {
+        let agent = &self.session.agent_id;
+        let session = &self.session.id;
+        state.sessions.get(agent, session) == Some(&self.session)
+            && state.runs.active_count_for_session(agent, session) == 0
+            && state
+                .runs
+                .for_session(agent, session)
+                .first()
+                .is_some_and(|r| r.id == self.run_id && r.terminal_published)
+            && state.agents.get(agent).is_some_and(|runtime| {
+                crate::chat_models::primary_config(state, agent, session, runtime.config())
+                    == self.config
+            })
+    }
+}
+
 impl AgentRunCoordinator {
+    pub(super) fn schedule_idle_compaction(&self, finished: &RunRecord) {
+        use crate::runs::RunSource;
+        if !matches!(
+            finished.source,
+            RunSource::Web
+                | RunSource::Api
+                | RunSource::Telegram
+                | RunSource::Discord
+                | RunSource::Email
+        ) {
+            return;
+        }
+        let coordinator = self.clone();
+        let (agent, session, run) = (
+            finished.agent_id.clone(),
+            finished.session_id.clone(),
+            finished.id.clone(),
+        );
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = coordinator.accepted_runs.closed() => return,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(90)) => {}
+            }
+            coordinator.compact_if_idle(&agent, &session, &run).await;
+        });
+    }
+
+    pub(super) async fn compact_if_idle(&self, agent: &str, session: &str, run: &str) {
+        use crate::sessions::{
+            compaction::manual_compaction_input_with_keep, context::conversation_context_usage,
+        };
+        if self.is_draining() || self.is_shutting_down() {
+            return;
+        }
+        let _slot = tokio::select! {
+            _ = self.accepted_runs.closed() => return,
+            permit = self.idle_compaction_slot.acquire() => match permit {
+                Ok(permit) => permit,
+                Err(_) => return,
+            }
+        };
+        let (idle, input) = {
+            let state = self.state.read().await;
+            let Some(record) = state.sessions.get(agent, session) else {
+                return;
+            };
+            let Some(runtime) = state.agents.get(agent) else {
+                return;
+            };
+            let config =
+                crate::chat_models::primary_config(&state, agent, session, runtime.config());
+            if record.archived
+                || record.pending_clear_run_id.is_some()
+                || !auto_compact_enabled(&config)
+                || record.compaction_error.as_ref().is_some_and(|e| {
+                    now_millis().saturating_sub(e.at_ms) < AUTO_COMPACTION_RETRY_MS
+                })
+            {
+                return;
+            }
+            let idle = IdleSnapshot {
+                session: record.clone(),
+                run_id: run.into(),
+                config,
+            };
+            if !idle.current(&state) {
+                return;
+            }
+            let Some(_room) = self.try_reserve_room(agent, record.room_id()) else {
+                return;
+            };
+            let history = state.model_visible_history(agent, record.room_id());
+            let usage = conversation_context_usage(&idle.config, record, &history);
+            let input = manual_compaction_input_with_keep(&history, record.summary.as_ref(), 2);
+            if input.is_empty()
+                || usage.estimated_tokens
+                    < usage.budget_tokens.saturating_sub(usage.budget_tokens / 5)
+            {
+                return;
+            }
+            (idle, input)
+        };
+        self.compact(agent, session, &input, None, None, None, None, Some(&idle))
+            .await;
+    }
+
     /// Folds `dropped` and the session's pruned turns no summary covers into
     /// its summary, through the newest of them, and saves it with
     /// `contextTrimmed` and `compactionError` cleared; when the call or the
@@ -80,7 +191,7 @@ impl AgentRunCoordinator {
         dropped: &[Message],
     ) -> Result<(), String> {
         match self
-            .compact(agent_id, session_id, dropped, None, None, None, None)
+            .compact(agent_id, session_id, dropped, None, None, None, None, None)
             .await
         {
             Compacted::Failed(error) => Err(error),
@@ -108,6 +219,7 @@ impl AgentRunCoordinator {
                 cancel,
                 options.focus.as_deref(),
                 owner,
+                None,
             )
             .await
         {
@@ -167,6 +279,7 @@ impl AgentRunCoordinator {
                 &dropped,
                 Some(&run),
                 Some(cancel.clone()),
+                None,
                 None,
                 None,
             )
@@ -242,6 +355,7 @@ impl AgentRunCoordinator {
         cancel: Option<CancelSignal>,
         focus: Option<&str>,
         owner: Option<&crate::runs::RunLink>,
+        idle: Option<&IdleSnapshot>,
     ) -> Compacted {
         let (
             adapter,
@@ -257,6 +371,9 @@ impl AgentRunCoordinator {
             workspace,
         ) = {
             let guard = self.state.read().await;
+            if idle.is_some_and(|snapshot| !snapshot.current(&guard)) {
+                return Compacted::Stopped;
+            }
             if let Some(owner) = owner {
                 if let Err(error) = super::chat_controls::validate_owner_chat(&guard, owner) {
                     return Compacted::Failed(error);
@@ -284,7 +401,10 @@ impl AgentRunCoordinator {
             };
             (
                 guard.profile_model_adapter(),
-                run.map_or_else(|| runtime.config().clone(), |run| run.config.clone()),
+                idle.map(|snapshot| snapshot.config.clone())
+                    .unwrap_or_else(|| {
+                        run.map_or_else(|| runtime.config().clone(), |run| run.config.clone())
+                    }),
                 session.summary.clone(),
                 session.checkpoint.clone(),
                 (session.created_at_ms, session.room_id().to_string()),
@@ -417,7 +537,9 @@ impl AgentRunCoordinator {
                 }
             })
             .await?;
-            if run.is_some() && !automatic_summary_is_effective(source_tokens, &output.text) {
+            if (run.is_some() || idle.is_some())
+                && !automatic_summary_is_effective(source_tokens, &output.text)
+            {
                 return Err(
                     "The summary did not free enough context; automatic retry is delayed"
                         .to_string(),
@@ -439,6 +561,7 @@ impl AgentRunCoordinator {
             outcome = work => Some(outcome),
             () = tokio::time::sleep_until(deadline) => Some(Err(COMPACTION_TIMED_OUT.to_string())),
             () = stopped => None,
+            () = self.accepted_runs.closed(), if idle.is_some() => None,
         };
         // A call that completed before a stop or the deadline still counts
         // (spec §11); a dropped one records nothing.
@@ -455,8 +578,22 @@ impl AgentRunCoordinator {
 
         let now_ms = now_millis();
         let transaction = self.control_plane_transaction().await;
+        let _idle_room = if let Some(snapshot) = idle {
+            if self.is_draining() || self.is_shutting_down() {
+                return Compacted::Stopped;
+            }
+            let Some(room) = self.try_reserve_room(agent_id, snapshot.session.room_id()) else {
+                return Compacted::Stopped;
+            };
+            Some(room)
+        } else {
+            None
+        };
         let (before, rebuilt, persist) = {
             let mut guard = self.state.write().await;
+            if idle.is_some_and(|snapshot| !snapshot.current(&guard)) {
+                return Compacted::Stopped;
+            }
             if let Some(owner) = owner {
                 if let Err(error) = super::chat_controls::validate_owner_chat(&guard, owner) {
                     return Compacted::Failed(error);

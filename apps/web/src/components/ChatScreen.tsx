@@ -72,7 +72,8 @@ import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
 import { cleanDictation } from '../lib/dictation-cleanup';
-import type { NativeVoiceScope } from './voice/NativeTranscription';
+import { NativeTranscription, type NativeVoiceScope } from './voice/NativeTranscription';
+import { MicrophoneCapture } from './voice/MicrophoneCapture';
 import { ReadAloud } from './voice/ReadAloud';
 import type { ReadAloudController } from '../hooks/useReadAloud';
 import { revealInvisible } from '../lib/skills';
@@ -1115,6 +1116,7 @@ export function Composer({
   onSteer,
   attachments,
   conversationKey,
+  nativeVoice,
   savedAttachmentCount = 0,
   voiceDisabled = false,
   tools,
@@ -1199,6 +1201,7 @@ export function Composer({
   const cleanupDraft = cleanup?.applied ? cleanup.cleaned : cleanup?.original;
   if (cleanup && cleanupDraft !== draft) setCleanup(null);
   const historyKey = conversationKey ?? agentName;
+  const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const recallRef = useRef<Recall>({ cursor: -1, stash: '' });
   const changeDraft = (value: string) => {
     setCleanup(null);
@@ -1274,6 +1277,7 @@ export function Composer({
 
   useResetOnChange([draft], () => setActiveIndex(0));
   useResetOnChange([historyKey], () => {
+    setTranscriptionOpen(false);
     setCleanup(null);
     recallRef.current = { cursor: -1, stash: '' };
   });
@@ -1382,6 +1386,14 @@ export function Composer({
             {attachments.error}
           </p>
         )}
+        {transcriptionOpen && nativeVoice && attachments && (
+          <section aria-label="Transcribe audio" className="mb-2">
+            <MicrophoneCapture conversationKey={historyKey} disabled={!canPick || voiceDisabled} onAdd={attachments.onAdd} />
+            <NativeTranscription scope={nativeVoice} conversationKey={historyKey} items={attachments.items}
+              disabled={!canPick || voiceDisabled} onUse={appendDictation} />
+            <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>Close transcription</button>
+          </section>
+        )}
         {tools}
         {cleanup && cleanup.original !== cleanup.cleaned && !heard && (
           <button
@@ -1404,6 +1416,7 @@ export function Composer({
           <div className="studio-composer-box composer-bar glass-strong flex flex-col p-1.5 transition-[background-color,border-color,box-shadow] duration-200">
             <div className="composer-row">
               <ComposerAdd
+                onTranscription={nativeVoice && attachments && !voiceDisabled ? () => setTranscriptionOpen(true) : undefined}
                 attachments={
                   attachments && { disabled: !canPick, onAdd: attachments.onAdd }
                 }
@@ -1515,6 +1528,7 @@ export function Composer({
               <div className="composer-controls">
                 <ComposerMode mode={mode} model={model} />
                 <DictationControl
+                  scope={nativeVoice}
                   compact
                   disabled={!canPick || voiceDisabled}
                   conversationKey={conversationKey}

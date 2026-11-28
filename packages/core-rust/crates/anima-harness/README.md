@@ -29,6 +29,10 @@ Unknown usage stays charged. Started effects remain polled through Stop until
 they retire. Hosts remain responsible for retaining the top-level runner when an
 HTTP caller disconnects; dropping a future is not an effect-recovery protocol.
 
+`DurableControl::stop()` is terminal for every clone of that control. To stop
+a run paused by its owner, set Stop and run the same durable binding again.
+The engine records cancellation directly, and later calls return `Cancelled`.
+
 Product profiles use `admit_persistent` and `run_persistent`, with a
 `PersistentAgentMemory` bound to the exact individual. A host implements
 `MemoryProjectionReadiness` over its accepted-event outbox. Pending required

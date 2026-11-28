@@ -663,6 +663,8 @@ impl SkillService {
                         let previous_record = skills.get(&slug).cloned();
                         let mut record =
                             SkillRecord::approved(&slug, &file, package.hash(), now_ms);
+                        record.agent_created = previous_record.is_none()
+                            && previous_draft.source == DraftSource::Agent;
                         if let Some(previous) = &previous_record {
                             record.enabled = previous.enabled;
                         }
@@ -1237,6 +1239,7 @@ mod tests {
         assert_eq!(approved.skill.approved_hash, skill_hash(&written));
         assert_eq!(approved.skill.status, SkillStatus::Active);
         assert!(approved.skill.enabled);
+        assert!(approved.skill.agent_created);
         assert_eq!(approved.draft.status, DraftStatus::Approved);
         assert_eq!(skills.load("notes").await.unwrap().body, "Do Notes.");
         assert_eq!(

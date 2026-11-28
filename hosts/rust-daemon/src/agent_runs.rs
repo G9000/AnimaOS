@@ -401,6 +401,7 @@ pub(crate) struct AgentRunCoordinator {
     web_search: Option<Arc<crate::tools::web_search::SearchExecutor>>,
     /// How long a compaction's store read and model call may take.
     compaction_timeout: std::time::Duration,
+    idle_compaction_slot: Arc<Semaphore>,
     /// How long a title call may take before it is treated like a failed
     /// call (controller ruling, M3 pre-flight audit): the model adapter has
     /// no request timeout of its own.
@@ -934,6 +935,7 @@ impl AgentRunCoordinator {
             document_extractor: Arc::new(crate::attachments::documents::worker::DocumentWorker),
             #[cfg(test)]
             web_search: None,
+            idle_compaction_slot: Arc::new(Semaphore::new(1)),
             compaction_timeout: std::time::Duration::from_millis(
                 crate::sessions::compaction::COMPACTION_TIMEOUT_MS,
             ),
@@ -3119,6 +3121,7 @@ impl AgentRunCoordinator {
                     record.status.is_terminal() && record.status == finished.status;
             }
             if finished.status == RunStatus::Completed {
+                self.schedule_idle_compaction(finished);
                 self.title_after_first_reply(
                     &agent_id,
                     &session_id,

@@ -91,6 +91,7 @@ impl Gate {
 pub(crate) struct ScriptedModel {
     steps: StdMutex<VecDeque<Step>>,
     secondary: StdMutex<VecDeque<Step>>,
+    pub(crate) next_secondary_gate: StdMutex<Option<Gate>>,
     gate: Option<Gate>,
     requests: StdMutex<Vec<ModelGenerateRequest>>,
     configs: StdMutex<Vec<AgentConfig>>,
@@ -117,6 +118,7 @@ impl ScriptedModel {
         Arc::new(Self {
             steps: StdMutex::new(steps.into()),
             secondary: StdMutex::new(secondary.into()),
+            next_secondary_gate: StdMutex::new(None),
             gate,
             requests: StdMutex::new(Vec::new()),
             configs: StdMutex::new(Vec::new()),
@@ -254,6 +256,11 @@ impl ModelAdapter for ScriptedModel {
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
         self.secondary_configs.lock().unwrap().push(config.clone());
+        let gate = self.next_secondary_gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.entered.add_permits(1);
+            gate.release.acquire().await.unwrap().forget();
+        }
         match self.next_secondary(request) {
             Step::Text(chunks) => Ok(response(chunks.concat(), None)),
             Step::Tools(calls) => Ok(response(String::new(), Some(calls))),

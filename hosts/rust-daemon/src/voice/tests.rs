@@ -129,6 +129,50 @@ async fn fixture() -> (Temp, SharedDaemonState, String, AttachmentRecord) {
 fn service(port: Arc<FakePort>) -> VoiceService {
     VoiceService::configured(TranscriptionAvailability::Available, Some(port))
 }
+#[tokio::test]
+async fn microphone_dictation_requires_local_provider_and_returns_draft_text() {
+    let (_temp, state, agent, _) = fixture().await;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+    let port = FakePort::new(1);
+    for local in [false, true] {
+        let mut voice = service(port.clone());
+        voice.local = local;
+        let app = crate::app::app_with_state_and_voice(state.clone(), Default::default(), voice);
+        let path = format!(
+            "/api/agents/{agent}/sessions/chat%3Avoice/voice/dictation/{}",
+            uuid::Uuid::new_v4()
+        );
+        let request = crate::routes::owner_test_support::authenticate(
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("host", "127.0.0.1:8080")
+                .header("origin", "http://localhost:4200")
+                .header("content-type", "audio/wav"),
+        )
+        .body(Body::from(WAV))
+        .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        if local {
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<String>(&bytes).unwrap(),
+                "a private draft"
+            );
+        } else {
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+    assert_eq!(port.calls.load(Ordering::SeqCst), 1);
+}
+
 fn spawn(
     service: &VoiceService,
     state: &SharedDaemonState,
@@ -567,16 +611,18 @@ async fn owner_routes_validate_consent_closed_body_scope_and_expose_only_safe_ca
             .status(),
         StatusCode::FORBIDDEN
     );
-    let mut wrong_provider = valid.clone();
-    wrong_provider["provider"] = serde_json::json!("chatgpt");
-    assert_eq!(
-        app.clone()
-            .oneshot(request("POST", &post, wrong_provider.to_string(), true))
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::BAD_REQUEST
-    );
+    for provider in ["chatgpt", "local"] {
+        let mut wrong_provider = valid.clone();
+        wrong_provider["provider"] = serde_json::json!(provider);
+        assert_eq!(
+            app.clone()
+                .oneshot(request("POST", &post, wrong_provider.to_string(), true))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
     assert_eq!(port.calls.load(Ordering::SeqCst), 0);
     let response = app
         .clone()

@@ -21,7 +21,8 @@ const captureMock = vi.hoisted(() => {
   };
 });
 
-vi.mock('../../lib/audio-capture', () => ({
+vi.mock('../../lib/audio-capture', async (original) => ({
+  ...await original<typeof import('../../lib/audio-capture')>(),
   createMicrophoneCapture: (listener: (state: any) => void) => {
     const controller = captureMock.makeController();
     captureMock.stateListener = listener;

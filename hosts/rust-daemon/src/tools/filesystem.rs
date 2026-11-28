@@ -29,13 +29,11 @@ pub(super) fn execute_read_file(
         };
 
         let offset = match tool_call.args.get("offset") {
-            Some(DataValue::Number(value))
-                if value.is_finite() && *value >= 0.0 && value.fract() == 0.0 =>
-            {
-                *value as usize
+            Some(DataValue::Number(value)) if value.is_finite() && value.fract() == 0.0 => {
+                *value as isize
             }
             Some(DataValue::Number(_)) | Some(_) => {
-                return TaskResult::error("read_file offset must be a non-negative integer", 0);
+                return TaskResult::error("read_file offset must be an integer", 0);
             }
             None => 0,
         };

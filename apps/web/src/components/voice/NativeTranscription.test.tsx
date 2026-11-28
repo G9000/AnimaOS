@@ -113,6 +113,21 @@ it('keeps the simplified composer attachment-only and makes zero transcription r
   expect(api.capabilities).not.toHaveBeenCalled();
 });
 
+it('transcribes locally through the composer Add menu', async () => {
+  api.capabilities.mockResolvedValue({ ...capabilities, provider: 'local', model: 'faster-whisper' });
+  const setDraft = vi.fn();
+  render(<Composer agentName="Nova" draft="" setDraft={setDraft} disabled={false} sending={false}
+    onSend={vi.fn()} error={null} onDismissError={vi.fn()} conversationKey="chat-a" nativeVoice={scope}
+    attachments={{ items: [audio], onAdd: vi.fn(), onRemove: vi.fn() }} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Transcribe audio' }));
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Audio to transcribe' }), 'att-a');
+  await userEvent.click(await screen.findByRole('button', { name: 'Transcribe locally' }));
+  expect(api.transcribe.mock.calls[0][2].provider).toBe('local');
+  await userEvent.click(await screen.findByRole('button', { name: 'Use transcript' }));
+  expect(setDraft).toHaveBeenCalledWith('Hello from audio');
+});
+
 it('requires exact consent and delivers edited text to the current draft only on explicit Use in a component harness', async () => {
   const pending = deferred<VoiceTranscription>();
   api.transcribe.mockReturnValue(pending.promise);

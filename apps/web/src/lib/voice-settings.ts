@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export interface VoiceSettings {
+  dictationEngine: 'browser' | 'local';
   pushToTalk: boolean;
   readRepliesAfterSpeech: boolean;
 }
@@ -9,6 +10,7 @@ const STORAGE_KEY = 'anima.voiceSettings';
 const SPOKEN_PREFIX = 'anima.spoken-input:';
 const CHANGE_EVENT = 'anima:voice-settings-changed';
 const DEFAULTS: VoiceSettings = {
+  dictationEngine: 'browser',
   pushToTalk: false,
   readRepliesAfterSpeech: false,
 };
@@ -19,6 +21,7 @@ export function readVoiceSettings(): VoiceSettings {
     if (typeof value !== 'object' || value === null) return DEFAULTS;
     const settings = value as Partial<VoiceSettings>;
     return {
+      dictationEngine: settings.dictationEngine === 'local' ? 'local' : 'browser',
       pushToTalk: settings.pushToTalk === true,
       readRepliesAfterSpeech: settings.readRepliesAfterSpeech === true,
     };

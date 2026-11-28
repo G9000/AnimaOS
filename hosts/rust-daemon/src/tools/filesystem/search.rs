@@ -12,7 +12,7 @@ use super::super::workspace::{
 pub(in super::super) fn read_workspace_file(
     configured_root: Option<&Path>,
     file_path: &str,
-    offset: usize,
+    offset: isize,
     limit: usize,
 ) -> Result<String, String> {
     let workspace_root = workspace_root_path("read_file", configured_root)?;
@@ -22,7 +22,7 @@ pub(in super::super) fn read_workspace_file(
 pub(in super::super) fn read_workspace_file_from_root(
     workspace_root: &Path,
     file_path: &str,
-    offset: usize,
+    offset: isize,
     limit: usize,
 ) -> Result<String, String> {
     super::super::credential_paths::check_path(workspace_root, file_path)?;
@@ -47,6 +47,17 @@ pub(in super::super) fn read_workspace_file_from_root(
     let content = fs::read_to_string(&canonical)
         .map_err(|error| format!("read_file failed to read {file_path}: {error}"))?;
     let lines = content.split('\n').collect::<Vec<_>>();
+    // A trailing newline terminates the last line. Preserve forward slices.
+    let (offset, lines) = if offset < 0 {
+        let count = if content.is_empty() {
+            0
+        } else {
+            lines.len() - usize::from(content.ends_with('\n'))
+        };
+        (count.saturating_sub(offset.unsigned_abs()), &lines[..count])
+    } else {
+        (offset as usize, lines.as_slice())
+    };
     let numbered = lines
         .iter()
         .skip(offset)

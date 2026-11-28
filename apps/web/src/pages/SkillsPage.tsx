@@ -21,6 +21,7 @@ import {
   skillExistsProblem,
   splitFileDrafts,
 } from '../lib/skills';
+import { mergedSkill, skillReview } from '../lib/skill-review';
 import { useSkills } from '../hooks/useSkills';
 
 export interface SkillsPageProps {
@@ -40,6 +41,7 @@ export interface SkillsPageProps {
 type Editing = {
   skill: Skill | null;
   initial?: SkillEditorValue;
+  expectedHash?: string;
   note?: string;
 };
 type Review = { skill: Skill; file: SkillFile; note: string | null };
@@ -140,6 +142,18 @@ export function SkillsPage({
       },
     });
   };
+  const merge = async (source: Skill, target: Skill) => {
+    begin();
+    try {
+      const [from, into] = await Promise.all([daemon.skill(source.slug), daemon.skill(target.slug)]);
+      const initial = mergedSkill(source, target, from, into);
+      setEditing({ skill: target, expectedHash: target.approvedHash, initial,
+        note: 'Review the combined instructions for ' + target.name + '. After saving, you can archive ' + source.name + ' separately.' });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : COMPANION_UNREACHABLE);
+    }
+  };
+  const maintenance = online ? skillReview(view.skills, Date.now()) : [];
   const openReview = async (skill: Skill) => {
     const detail = await detailOf(skill);
     if (detail?.file) setReview({ skill, file: detail.file, note: null });
@@ -201,6 +215,28 @@ export function SkillsPage({
             />
           ))}
           {moreFiles && <p className="skills-empty">{moreFiles}</p>}
+        </section>
+      )}
+      {maintenance.length > 0 && (
+        <section className="sk-section skills-section" aria-label="Skill maintenance">
+          <h2 className="sk-section-title">Review learned skills</h2>
+          {maintenance.map(({ skill, stale, match, identical }) => (
+            <div key={skill.slug} className="settings-item">
+              <div className="settings-item-text">
+                <strong>{revealInvisible(skill.name).text}</strong>
+                <small>{skill.lastUsedAtMs ? 'Last used ' + new Date(skill.lastUsedAtMs).toLocaleDateString() : 'No recorded use'}
+                  {stale && ' · Inactive for over 30 days'}
+                  {match && ' · ' + (identical ? 'Matching instructions in ' : 'Similar description to ') + revealInvisible(match.name).text}
+                  {!skill.enabled && ' · Disabled'}</small>
+              </div>
+              {match && <button type="button" className="studio-tool-button" onClick={() => void merge(skill, match)}>
+                Review merge into {revealInvisible(match.name).text}
+              </button>}
+              <button type="button" className="studio-tool-button" onClick={() => void view.setEnabled(skill, !skill.enabled)}>
+                {skill.enabled ? 'Archive' : 'Restore'}
+              </button>
+            </div>
+          ))}
         </section>
       )}
       <section className="sk-section skills-section" aria-labelledby="skills-list">
@@ -268,6 +304,7 @@ export function SkillsPage({
               </p>
             )}
             <SkillEditor
+              key={JSON.stringify([editing.skill?.slug, editing.note])}
               initial={editing.initial}
               slugLocked={editing.skill !== null}
               saveLabel="Save skill"
@@ -283,6 +320,7 @@ export function SkillsPage({
                 begin();
                 setSavedSlug(value.slug);
                 const kept = await view.save(value.slug, {
+                  ...(editing.expectedHash ? { expectedHash: editing.expectedHash } : {}),
                   name: value.name,
                   description: value.description,
                   body: value.body,

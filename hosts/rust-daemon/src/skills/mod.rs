@@ -331,6 +331,8 @@ impl SkillStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SkillRecord {
+    #[serde(default)]
+    pub(crate) agent_created: bool,
     /// Observations are independent of approved package content and survive edits.
     #[serde(default)]
     pub(crate) experiences: Vec<anima_core::skill_learning::SkillExperience>,
@@ -351,6 +353,7 @@ impl SkillRecord {
     /// Content the owner just approved: enabled and active.
     pub(crate) fn approved(slug: &str, file: &SkillFile, hash: String, now_ms: u64) -> Self {
         Self {
+            agent_created: false,
             experiences: Vec::new(),
             slug: slug.to_string(),
             name: file.name.clone(),

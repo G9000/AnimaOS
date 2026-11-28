@@ -976,20 +976,18 @@ describe('persistent main conversation', () => {
           events.streams[0].push(sessionEvent('session.cleared', main.id, 1)),
         );
       }
-      await waitFor(() =>
-        expect(vi.mocked(daemon.clearSession).mock.calls).toEqual(
-          source === 'slash' ? [['agent-main', main.id]] : [],
-        ),
+      await waitFor(() => {
+        expect(window.location.hash).toBe('#/s/chat%3Aprimary');
+        expect(
+          screen.queryByText('Private old anchored reply'),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('button', { name: 'Return to latest messages' }),
+        ).not.toBeInTheDocument();
+      });
+      expect(vi.mocked(daemon.clearSession).mock.calls).toEqual(
+        source === 'slash' ? [['agent-main', main.id]] : [],
       );
-      await waitFor(() =>
-        expect(window.location.hash).toBe('#/s/chat%3Aprimary'),
-      );
-      expect(
-        screen.queryByText('Private old anchored reply'),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: 'Return to latest messages' }),
-      ).not.toBeInTheDocument();
       expect(daemon.startRun).not.toHaveBeenCalled();
     },
   );

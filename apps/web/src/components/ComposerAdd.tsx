@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PaperclipIcon, PlusIcon, TerminalIcon } from './icons';
+import { MicIcon, PaperclipIcon, PlusIcon, TerminalIcon } from './icons';
 
 /**
  * The + at the start of the composer: attach files, or start a command.
@@ -9,8 +9,10 @@ import { PaperclipIcon, PlusIcon, TerminalIcon } from './icons';
 export function ComposerAdd({
   attachments,
   commands,
+  onTranscription,
 }: {
   attachments?: { disabled: boolean; onAdd(files: readonly File[]): void };
+  onTranscription?: () => void;
   commands?: { disabled: boolean; onStart(): void };
 }) {
   const [open, setOpen] = useState(false);
@@ -73,6 +75,13 @@ export function ComposerAdd({
                 <strong>Attach files</strong>
                 <small>Images, PDFs and documents</small>
               </span>
+            </button>
+          )}
+          {onTranscription && (
+            <button type="button" role="menuitem" className="composer-menu-item"
+              disabled={attachments?.disabled}
+              onClick={() => { setOpen(false); onTranscription(); }}>
+              <MicIcon size={14} /><strong>Transcribe audio</strong>
             </button>
           )}
           {commands && (

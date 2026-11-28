@@ -627,7 +627,7 @@ impl Run {
     pub fn cancel_at_boundary(&self) -> Result<Self, ExecutionError> {
         match self.state {
             RunState::Running => self.transition(RunState::Cancelled, None),
-            RunState::WaitingForApproval => Self::from_parts(
+            RunState::WaitingForApproval | RunState::Paused => Self::from_parts(
                 self.id,
                 self.session_id,
                 self.definition_id.clone(),
@@ -641,19 +641,6 @@ impl Run {
             RunState::RecoveryRequired => self
                 .resolve_recovery_terminal(RecoveryTerminalResolution::Cancel)
                 .map(|outcome| outcome.run().clone()),
-            RunState::Paused if self.pause_reason == Some(RunPauseReason::PolicyDenied) => {
-                Self::from_parts(
-                    self.id,
-                    self.session_id,
-                    self.definition_id.clone(),
-                    self.definition_version,
-                    RunState::Cancelled,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            }
             _ => Err(ExecutionError::new(ExecutionErrorCode::IllegalTransition)),
         }
     }

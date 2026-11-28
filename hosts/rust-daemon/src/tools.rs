@@ -2030,7 +2030,7 @@ impl ToolRegistry {
                         "file_path",
                         non_blank_string_parameter("Workspace-relative path of the file to read"),
                     ),
-                    optional_parameter("offset", integer_parameter("Zero-based line offset", 0)),
+                    optional_parameter("offset", DataValue::Object(typed_parameter_schema("integer", "Zero-based line offset; negative values count from the end (-1 is the final line)"))),
                     optional_parameter(
                         "limit",
                         integer_parameter("Maximum number of lines to return", 0),

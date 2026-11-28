@@ -18,6 +18,10 @@ pub(crate) struct SkillSupportingFileSchema {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SkillResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) instructions_hash: Option<String>,
+    pub(crate) agent_created: bool,
+    pub(crate) last_used_at_ms: Option<u64>,
     pub(crate) slug: String,
     /// The approved front matter's name, never a changed file's.
     pub(crate) name: String,
@@ -34,6 +38,9 @@ pub(crate) struct SkillResponse {
 impl From<&SkillRecord> for SkillResponse {
     fn from(record: &SkillRecord) -> Self {
         Self {
+            instructions_hash: None,
+            agent_created: record.agent_created,
+            last_used_at_ms: record.experiences.iter().map(|e| e.loaded_at_ms).max(),
             slug: record.slug.clone(),
             name: record.name.clone(),
             description: record.description.clone(),

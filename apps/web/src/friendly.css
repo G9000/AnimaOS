@@ -412,7 +412,7 @@
   --color-ink: var(--friendly-ink);
   --color-ink-2: var(--friendly-muted);
   --color-ink-3: var(--friendly-muted);
-  --settings-gutter: 40px;
+  --settings-gutter: clamp(20px, 3vw, 36px);
   --settings-radius: 6px;
   --settings-control-radius: 4px;
   inset: 8px 0 24px;
@@ -428,7 +428,7 @@
 
 /* Sidebar: title, agent, search stay put; only the list scrolls. */
 :root .scenic-shell.friendly-shell .settings-window-nav.studio-sidebar {
-  width: 248px;
+  width: clamp(192px, 20vw, 236px);
   gap: 10px;
   padding: 22px 12px 12px;
   overflow: hidden;
@@ -463,7 +463,7 @@
 
 :root .scenic-shell.friendly-shell .settings-window-nav .studio-nav-group {
   margin: 0;
-  padding: 18px 10px 6px;
+  padding: 14px 10px 6px;
   font: 500 10.5px/1.4 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -620,15 +620,16 @@
  * from the scrolling page below. */
 :root .scenic-shell.friendly-shell .settings-window-head {
   gap: 16px;
-  padding: 26px var(--settings-gutter) 22px;
+  padding: 20px var(--settings-gutter);
   border-bottom: 1px solid var(--friendly-border);
 }
 
 :root .scenic-shell.friendly-shell .settings-window-head .studio-tool-button {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  margin: -4px -8px 0 0;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
   justify-content: center;
   border-radius: var(--settings-control-radius);
   color: var(--friendly-muted);
@@ -662,6 +663,22 @@
   color: var(--friendly-ink);
 }
 
+:root .scenic-shell.friendly-shell .settings-window-head > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root .scenic-shell.friendly-shell .settings-window-head .settings-scope {
+  margin-bottom: 0;
+  max-width: 100%;
+}
+
+:root .scenic-shell.friendly-shell .settings-scope strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 :root .scenic-shell.friendly-shell .settings-page-title {
   margin-top: 6px;
   font: 400 32px/1.15 var(--font-serif);
@@ -676,7 +693,7 @@
 }
 
 :root .scenic-shell.friendly-shell .settings-window-page {
-  padding: 28px var(--settings-gutter) 48px;
+  padding: 22px var(--settings-gutter) 36px;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--friendly-border) transparent;
@@ -882,7 +899,9 @@
 
 :root .scenic-shell.friendly-shell .settings-window .workspace-context-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
 }
 
@@ -947,7 +966,8 @@
 
 :root .scenic-shell.friendly-shell .settings-mobile-navigation {
   flex: none;
-  padding: 0 20px 16px;
+  padding: 0 var(--settings-gutter) 12px;
+  border-bottom: 1px solid var(--friendly-border);
 }
 
 :root .scenic-shell.friendly-shell .settings-mobile-navigation select {
@@ -999,6 +1019,8 @@
   }
 
   :root .scenic-shell.friendly-shell .settings-window {
+    --settings-gutter: clamp(14px, 4vw, 20px);
+    inset: 0;
     width: 100%;
     height: 100%;
     margin: 0;
@@ -1007,12 +1029,14 @@
     box-shadow: none;
   }
 
-  :root .scenic-shell.friendly-shell .settings-window {
-    inset: 0;
+  :root .scenic-shell.friendly-shell .settings-window-head {
+    padding: 12px var(--settings-gutter);
+    border-bottom: 0;
   }
 
-  :root .scenic-shell.friendly-shell .settings-window-head {
-    padding: 20px;
+  :root .scenic-shell.friendly-shell .settings-window-head .studio-tool-button {
+    width: 44px;
+    height: 44px;
   }
 
   :root .scenic-shell.friendly-shell .settings-page-title {
@@ -1020,7 +1044,8 @@
   }
 
   :root .scenic-shell.friendly-shell .settings-window-page {
-    padding: 20px 20px 32px;
+    padding: 16px var(--settings-gutter) max(24px, var(--safe-area-bottom));
+    scrollbar-gutter: auto;
   }
 }
 

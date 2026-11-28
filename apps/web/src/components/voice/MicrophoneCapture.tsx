@@ -8,7 +8,7 @@ import {
 import {
   createMicrophoneCapture,
   isMicrophoneCaptureSupported,
-  type CaptureError,
+  captureErrorMessages,
   type CaptureState,
   type MicrophoneCaptureController,
 } from '../../lib/audio-capture';
@@ -16,17 +16,7 @@ import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { MicIcon } from '../icons';
 
-const messages: Record<CaptureError, string> = {
-  unsupported: 'Audio recording is unavailable in this browser.',
-  busy: 'Another recording is still being cleaned up. Try again shortly.',
-  permission_denied: 'Microphone access was denied.',
-  device_unavailable: 'No microphone is available.',
-  device_lost: 'The microphone became unavailable.',
-  invalid_audio: 'The recording could not be read safely.',
-  empty: 'No audio was captured.',
-  capture_failed: 'Recording could not be completed.',
-  cleanup_pending: 'Recording cleanup is still in progress.',
-};
+
 
 function formatDuration(durationMs: number): string {
   const seconds = Math.floor(durationMs / 1000);
@@ -215,7 +205,7 @@ export function MicrophoneCapture({
       )}
       {state.status === 'error' && (
         <p role="alert" className="text-xs text-danger">
-          {messages[state.reason]}
+          {captureErrorMessages[state.reason]}
         </p>
       )}
     </section>

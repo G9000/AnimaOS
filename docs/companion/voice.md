@@ -1,10 +1,19 @@
 # Voice input and selected reply speech
 
 Anima can upload a selected WAV file and, when the server is explicitly
-configured, transcribe it through the OpenAI Platform API. The console can also
+configured, transcribe it with local Whisper or the OpenAI Platform API. The console can also
 record a short WAV locally for that same attachment flow. Browser dictation and
 browser read-aloud remain separate controls. Native speech output can generate
 audio for one selected saved assistant reply with its own server opt-in.
+
+## Dictate into a chat draft
+
+Choose **Local Whisper** under **Chat microphone** in voice preferences. Click the
+chat mic to record, then click again to transcribe. With **Push to talk** enabled,
+hold the mic button or focus it and hold Space. Release to add the transcript to
+the draft. You can edit it before sending. The daemon processes the WAV in memory
+with its configured local provider. This path requires a microphone-capable
+browser and a daemon configured for local Whisper.
 
 ## Speak a selected reply
 
@@ -18,7 +27,7 @@ as a separate action, including for replies beyond the native input limit.
 
 ## Record locally
 
-In an attach-capable Web Chat composer, choose **Record audio** to request
+In an attach-capable Web Chat composer, open **Add → Transcribe audio**, then choose **Record audio** to request
 microphone permission. **Stop recording** finishes a local candidate; **Cancel
 recording** discards it. Review its filename, duration and size, then choose
 **Add recording** to upload it through the ordinary attachment controls, or
@@ -73,7 +82,23 @@ retention and download rules.
 
 ## Server configuration
 
-Native transcription is disabled by default. On the server, set
+Native transcription is disabled by default. Set the following variables for the
+daemon and restart it to use local Whisper.
+
+| Variable | Value |
+| --- | --- |
+| `ANIMAOS_STT_ENABLED` | `true` |
+| `ANIMAOS_STT_PROVIDER` | `local` |
+| `ANIMAOS_STT_PYTHON` | Absolute path to a Python executable with `faster-whisper` installed |
+| `ANIMAOS_STT_MODEL_DIR` | Absolute path to a downloaded CTranslate2 Whisper model directory containing `model.bin` and its tokenizer |
+
+Open **Add → Transcribe audio**, record and add a WAV or select an uploaded
+one, then choose **Transcribe locally**. The daemon runs one CPU int8 worker,
+reuses it between recordings, and releases it after five idle minutes. The
+local worker reads the model from disk. A failed local operation stays local.
+Remove the audio attachment before sending if you want to send only the text.
+
+For OpenAI transcription, set
 `ANIMAOS_STT_ENABLED=true` and configure an OpenAI Platform API key using the
 existing provider environment configuration, normally `OPENAI_API_KEY`. Restart
 the daemon through your normal workflow after changing startup configuration.

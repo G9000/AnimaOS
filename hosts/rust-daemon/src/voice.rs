@@ -40,8 +40,14 @@ struct Entry {
 }
 type Operations = Arc<Mutex<HashMap<OperationKey, Entry>>>;
 
+pub(crate) enum VoiceSource {
+    Attachment(String),
+    Microphone(axum::body::Body),
+}
+
 #[derive(Clone)]
 pub(crate) struct VoiceService {
+    pub(crate) local: bool,
     port: Option<Arc<dyn TranscriptionPort>>,
     availability: TranscriptionAvailability,
     operations: Operations,
@@ -123,6 +129,7 @@ impl VoiceService {
         port: Option<Arc<dyn TranscriptionPort>>,
     ) -> Self {
         Self {
+            local: false,
             port,
             availability,
             operations: Arc::new(Mutex::new(HashMap::new())),
@@ -205,6 +212,24 @@ impl VoiceService {
         operation: uuid::Uuid,
         attachment: String,
     ) -> Result<String, VoiceError> {
+        self.run(
+            state,
+            agent,
+            session,
+            operation,
+            VoiceSource::Attachment(attachment),
+        )
+        .await
+    }
+
+    pub(crate) async fn run(
+        &self,
+        state: SharedDaemonState,
+        agent: String,
+        session: String,
+        operation: uuid::Uuid,
+        source: VoiceSource,
+    ) -> Result<String, VoiceError> {
         let deadline = Instant::now() + self.budget;
         // Admission precedes every file or provider await and survives lost clients.
         let active = self.admit(Self::key(&agent, &session, operation))?;
@@ -212,7 +237,20 @@ impl VoiceService {
         let service = self.clone();
         let task = tokio::spawn(async move {
             let cancel = active.cancel.clone();
-            let work = service.perform(&state, &agent, &session, &attachment, &cancel, deadline);
+            let work = async {
+                match source {
+                    VoiceSource::Attachment(id) => {
+                        service
+                            .perform(&state, &agent, &session, &id, &cancel, deadline)
+                            .await
+                    }
+                    VoiceSource::Microphone(body) => {
+                        service
+                            .dictate(&state, &agent, &session, body, &cancel, deadline)
+                            .await
+                    }
+                }
+            };
             let result = tokio::select! { biased;
                 () = cancel.cancelled() => Err(VoiceError::Cancelled),
                 () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => Err(VoiceError::TimedOut),
@@ -238,6 +276,49 @@ impl VoiceService {
         drop(await_owner);
         result
     }
+    async fn dictate(
+        &self,
+        state: &SharedDaemonState,
+        agent: &str,
+        session: &str,
+        body: axum::body::Body,
+        cancel: &CancelSignal,
+        deadline: Instant,
+    ) -> Result<String, VoiceError> {
+        if !self.local || self.availability() != TranscriptionAvailability::Available {
+            return Err(VoiceError::Unavailable);
+        }
+        let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
+        let scope = |guard: &crate::state::DaemonState| {
+            check_scope(guard, agent, session)?;
+            let chat = guard
+                .sessions
+                .get(agent, session)
+                .ok_or(VoiceError::NotFound)?;
+            Ok((
+                chat.created_at_ms,
+                chat.clear_generation,
+                guard.workspace.as_ref().map(|w| w.root_path.clone()),
+            ))
+        };
+        let initial = scope(&*state.read().await)?;
+        let bytes = axum::body::to_bytes(
+            body,
+            anima_service_adapters::audio_content::MAX_AUDIO_INPUT_BYTES,
+        )
+        .await
+        .map_err(|_| VoiceError::AudioTooLarge)?;
+        let audio = parse_wav(bytes.to_vec())?;
+        let text = port
+            .transcribe(audio, cancel.clone(), deadline)
+            .await
+            .map_err(transcription_error)?;
+        if scope(&*state.read().await)? != initial {
+            return Err(VoiceError::NotFound);
+        }
+        validate_transcript_text(&text).map_err(transcription_error)
+    }
+
     async fn perform(
         &self,
         state: &SharedDaemonState,
@@ -282,13 +363,7 @@ impl VoiceService {
         let bytes = self
             .read(root.clone(), record.clone(), cancel, deadline)
             .await?;
-        let audio = WavAudio::parse(bytes).map_err(|error| match error {
-            AudioValidationError::Unsupported => VoiceError::InvalidSource,
-            AudioValidationError::TooLarge => VoiceError::AudioTooLarge,
-            AudioValidationError::Malformed | AudioValidationError::TooLong => {
-                VoiceError::InvalidAudio
-            }
-        })?;
+        let audio = parse_wav(bytes)?;
         if store
             .get_attachment(agent, attachment)
             .await
@@ -398,6 +473,14 @@ pub(crate) fn check_scope(
     }
     Ok(())
 }
+fn parse_wav(bytes: Vec<u8>) -> Result<WavAudio, VoiceError> {
+    WavAudio::parse(bytes).map_err(|error| match error {
+        AudioValidationError::Unsupported => VoiceError::InvalidSource,
+        AudioValidationError::TooLarge => VoiceError::AudioTooLarge,
+        AudioValidationError::Malformed | AudioValidationError::TooLong => VoiceError::InvalidAudio,
+    })
+}
+
 fn transcription_error(error: TranscriptionError) -> VoiceError {
     match error {
         TranscriptionError::Busy => VoiceError::Busy,

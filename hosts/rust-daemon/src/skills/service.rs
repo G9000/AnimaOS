@@ -665,6 +665,15 @@ impl SkillService {
         slug: &str,
         content: SkillContent,
     ) -> Result<(SkillRecord, bool), SkillError> {
+        self.save_reviewed(slug, content, None).await
+    }
+
+    pub(crate) async fn save_reviewed(
+        &self,
+        slug: &str,
+        content: SkillContent,
+        expected_hash: Option<String>,
+    ) -> Result<(SkillRecord, bool), SkillError> {
         if !is_valid_slug(slug) {
             return Err(SkillError::invalid(SKILL_SLUG_INVALID));
         }
@@ -677,6 +686,17 @@ impl SkillService {
         let (slug, enabled) = (slug.to_string(), content.enabled);
         let review = self.review_file(&slug).await?;
         self.locked(move |service, root| async move {
+            if let Some(expected) = expected_hash.as_deref() {
+                let (workspace, target) = (root.clone(), slug.clone());
+                let actual = blocking(move || super::package::read_package(&workspace, &target))
+                    .await?
+                    .map_err(SkillError::Unavailable)?;
+                if actual.map(|package| package.hash()).as_deref() != Some(expected) {
+                    return Err(SkillError::conflict(
+                        "The merge target changed. Review both skills again.",
+                    ));
+                }
+            }
             let bytes = compose_skill_file(&file.name, &file.description, &file.body).into_bytes();
             let files = match content.files {
                 Some(files) => files,
@@ -748,6 +768,16 @@ impl SkillService {
                     move |skills, now_ms| {
                         review.check(skills, &written_root, &target)?;
                         let previous = skills.get(&target).cloned();
+                        if let Some(expected) = expected_hash.as_deref() {
+                            if previous.as_ref().is_none_or(|r| {
+                                r.approved_hash != expected
+                                    || r.status != super::SkillStatus::Active
+                            }) {
+                                return Err(SkillError::conflict(
+                                    "The merge target changed. Review both skills again.",
+                                ));
+                            }
+                        }
                         let mut record = SkillRecord::approved(&target, &file, hash, now_ms);
                         record.enabled = enabled
                             .unwrap_or_else(|| previous.as_ref().is_none_or(|known| known.enabled));
@@ -1194,6 +1224,30 @@ mod tests {
             .state
             .id;
         (Arc::new(RwLock::new(state)), root, agent_id)
+    }
+
+    #[tokio::test]
+    async fn reviewed_merge_cannot_overwrite_a_newer_target() {
+        let (state, root, _) = daemon("reviewed-merge").await;
+        let skills = service(&state);
+        let (first, _) = skills.save("notes", content("First")).await.unwrap();
+        skills.save("notes", content("Newer")).await.unwrap();
+        let result = skills
+            .save_reviewed("notes", content("Merged"), Some(first.approved_hash))
+            .await;
+        assert!(matches!(result, Err(SkillError::Conflict(_))));
+        let current = skills.record("notes").await.unwrap();
+        assert_eq!(current.name, "Newer");
+        let edited = skill_text("Edited on disk");
+        std::fs::write(root.join("skills/notes/SKILL.md"), &edited).unwrap();
+        let result = skills
+            .save_reviewed("notes", content("Merged"), Some(current.approved_hash))
+            .await;
+        assert!(matches!(result, Err(SkillError::Conflict(_))));
+        assert_eq!(
+            std::fs::read_to_string(root.join("skills/notes/SKILL.md")).unwrap(),
+            edited
+        );
     }
 
     #[tokio::test]

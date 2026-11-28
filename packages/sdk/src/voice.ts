@@ -8,27 +8,32 @@ export type VoiceAvailabilityReason =
   | 'unavailable';
 export interface VoiceCapabilities {
   version: 1;
-  provider: 'openai';
-  model: 'whisper-1';
+  provider: 'openai' | 'local';
+  model: 'whisper-1' | 'faster-whisper';
   available: boolean;
   reason: VoiceAvailabilityReason;
 }
 export interface VoiceTranscriptionInput {
   operationId: string;
   attachmentId: string;
-  provider: 'openai';
+  provider: 'openai' | 'local';
   consent: true;
 }
 export interface VoiceTranscription {
   version: 1;
   operationId: string;
   attachmentId: string;
-  provider: 'openai';
-  model: 'whisper-1';
+  provider: 'openai' | 'local';
+  model: 'whisper-1' | 'faster-whisper';
   text: string;
 }
 export interface VoiceRequestOptions {
   signal?: AbortSignal;
+}
+
+function validModel(provider: unknown, model: unknown): boolean {
+  return (provider === 'openai' && model === 'whisper-1') ||
+    (provider === 'local' && model === 'faster-whisper');
 }
 
 const UUID_V4 =
@@ -64,14 +69,25 @@ export class VoiceClient {
     if (
       !item ||
       item.version !== 1 ||
-      item.provider !== 'openai' ||
-      item.model !== 'whisper-1' ||
+      !validModel(item.provider, item.model) ||
       typeof item.available !== 'boolean' ||
       !REASONS.includes(item.reason as VoiceAvailabilityReason) ||
       item.available !== (item.reason === 'available')
     )
       throw new Error('Invalid voice response');
     return item as unknown as VoiceCapabilities;
+  }
+
+  async dictate(agentId: string, sessionId: string, operationId: string, wav: Blob, options: VoiceRequestOptions = {}): Promise<string> {
+    if (!UUID_V4.test(operationId) || wav.type !== 'audio/wav' || wav.size > 4 * 1024 * 1024 || !wav.size)
+      throw new Error('Invalid microphone recording');
+    const text = await this.client.requestJson<unknown>(
+      `${voicePath(agentId, sessionId)}/dictation/${operationId}`,
+      { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: options.signal },
+    );
+    if (typeof text !== 'string' || !text.trim() || text.includes('\0') || new TextEncoder().encode(text).length > 16 * 1024)
+      throw new Error('Invalid dictation response');
+    return text.trim();
   }
 
   async transcribe(
@@ -86,7 +102,7 @@ export class VoiceClient {
       !input.attachmentId ||
       input.attachmentId.length > 128 ||
       /[\s\p{Cf}\p{Cc}]/u.test(input.attachmentId) ||
-      input.provider !== 'openai' ||
+      (input.provider !== 'openai' && input.provider !== 'local') ||
       input.consent !== true
     )
       throw new Error('Invalid voice operation');
@@ -98,7 +114,7 @@ export class VoiceClient {
         body: {
           operationId: input.operationId,
           attachmentId: input.attachmentId,
-          provider: 'openai',
+          provider: input.provider,
           consent: true,
         },
       },
@@ -116,8 +132,8 @@ export class VoiceClient {
       item.version !== 1 ||
       item.operationId !== input.operationId ||
       item.attachmentId !== input.attachmentId ||
-      item.provider !== 'openai' ||
-      item.model !== 'whisper-1' ||
+      item.provider !== input.provider ||
+      !validModel(item.provider, item.model) ||
       typeof item.text !== 'string' ||
       !item.text.trim() ||
       item.text.includes('\0') ||
@@ -128,8 +144,8 @@ export class VoiceClient {
       version: 1,
       operationId: input.operationId,
       attachmentId: input.attachmentId,
-      provider: 'openai',
-      model: 'whisper-1',
+      provider: input.provider,
+      model: input.provider === 'local' ? 'faster-whisper' : 'whisper-1',
       text: item.text.trim(),
     };
   }

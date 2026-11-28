@@ -5,6 +5,10 @@ use std::sync::{
 };
 use uuid::Uuid;
 
+const PAUSED: u8 = 1;
+const STOPPED: u8 = 2;
+const RESUMED: u8 = 3;
+
 #[derive(Clone, Default)]
 pub struct DurableControl {
     action: Arc<AtomicU8>,
@@ -15,14 +19,21 @@ impl DurableControl {
         Self::default()
     }
     pub fn stop(&self) {
-        self.action.store(2, Ordering::SeqCst);
+        self.action.store(STOPPED, Ordering::SeqCst);
         self.cancel.cancel();
     }
     pub fn pause(&self) {
-        self.action.store(1, Ordering::SeqCst);
+        self.update_before_stop(PAUSED);
     }
     pub fn resume(&self) {
-        self.action.store(3, Ordering::SeqCst);
+        self.update_before_stop(RESUMED);
+    }
+    fn update_before_stop(&self, action: u8) {
+        let _ = self
+            .action
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                (current != STOPPED).then_some(action)
+            });
     }
     /// Restores the existing scope/deadline. Never creates replacement allowance.
     pub fn execution_context(
@@ -51,9 +62,9 @@ impl DurableControl {
 impl EngineControlSignal for DurableControl {
     fn at_boundary(&self) -> EngineBoundaryAction {
         match self.action.load(Ordering::SeqCst) {
-            1 => EngineBoundaryAction::Pause,
-            2 => EngineBoundaryAction::Cancel,
-            3 => EngineBoundaryAction::Resume,
+            PAUSED => EngineBoundaryAction::Pause,
+            STOPPED => EngineBoundaryAction::Cancel,
+            RESUMED => EngineBoundaryAction::Resume,
             _ => EngineBoundaryAction::Continue,
         }
     }

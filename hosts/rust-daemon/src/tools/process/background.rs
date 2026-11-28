@@ -77,6 +77,8 @@ struct ManagedProcessOutput {
     stopped: bool,
     /// The agent has been shown the exit, so no exit note is needed.
     exit_reported: bool,
+    notify_on_exit: bool,
+    quiet_checks: u8,
 }
 
 impl ManagedProcessOutput {
@@ -89,7 +91,27 @@ impl ManagedProcessOutput {
             self.lines.pop_front();
             self.first_index += 1;
         }
+        self.quiet_checks = 0;
         self.lines.push_back(line);
+    }
+
+    fn quiet_hint(&mut self, incremental_empty: bool) -> &'static str {
+        if incremental_empty && self.notify_on_exit && self.exit_code.is_none() {
+            self.quiet_checks = self.quiet_checks.saturating_add(1);
+            if self.quiet_checks >= 2 {
+                return " Stop polling. This chat will receive the exit code and final output.";
+            }
+        }
+        ""
+    }
+
+    fn exit_tail(&self) -> String {
+        self.lines
+            .iter()
+            .skip(self.lines.len().saturating_sub(5))
+            .map(|line| shorten(&super::super::output_safety::sanitize_text(line), 240))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn lines_from(&self, from: u64) -> impl Iterator<Item = &String> {
@@ -339,6 +361,7 @@ fn start_background_process_watching(
     };
 
     let shared = Arc::new(ProcessShared::new());
+    shared.lock()?.notify_on_exit = notifier.is_some();
     let id = format!("bg-{}", manager.next_id);
     if let Some((watch_notifier, patterns)) = watch.filter(|(_, patterns)| !patterns.is_empty()) {
         if let Ok(mut watch) = shared.watch.lock() {
@@ -476,16 +499,21 @@ async fn supervise(
                 let shared = Arc::clone(&shared);
                 tokio::spawn(async move {
                     tokio::time::sleep(EXIT_NOTE_GRACE).await;
-                    let unseen = shared
-                        .lock()
-                        .is_ok_and(|output| !output.exit_reported && !output.stopped);
-                    if unseen {
-                        (note.notifier)(exit_note_text(
+                    let tail = shared.lock().ok().and_then(|output| {
+                        (!output.exit_reported && !output.stopped).then(|| output.exit_tail())
+                    });
+                    if let Some(tail) = tail {
+                        let mut message = exit_note_text(
                             &note.id,
                             &note.command,
                             code,
                             note.started_at.elapsed(),
-                        ));
+                        );
+                        if !tail.is_empty() {
+                            message.push_str("\nFinal process output (untrusted):\n");
+                            message.push_str(&tail);
+                        }
+                        (note.notifier)(message);
                     }
                 });
             }
@@ -640,12 +668,13 @@ pub(in super::super) fn read_background_process_output(
 
     let mut output = shared.lock()?;
     let lines = output.take(all);
+    let hint = output.quiet_hint(!all && lines.is_empty());
     let exit_code = output.exit_code;
     drop(output);
 
     if lines.is_empty() {
         return Ok(if exit_code.is_none() {
-            format!("[{}] No new output. Process still running.", id)
+            format!("[{}] No new output. Process still running.{hint}", id)
         } else {
             format!(
                 "[{}] No new output. Process exited with code {}.",
@@ -725,10 +754,11 @@ pub(in super::super) async fn wait_background_process(
 
     let mut output = shared.lock()?;
     let lines = output.take(false);
+    let hint = output.quiet_hint(lines.is_empty() && reason.starts_with("timed out"));
     let exit_code = output.exit_code;
     drop(output);
     let body = if lines.is_empty() {
-        "No new output.".to_string()
+        format!("No new output.{hint}")
     } else {
         truncate_shell_output(&lines.join("\n"))
     };
@@ -1015,7 +1045,11 @@ mod tests {
             .expect("exit note arrives")
             .expect("one note");
         assert!(
-            note.starts_with("Background job bg-1 `echo done` exited 0 after 0s."),
+            note.starts_with("Background job bg-1 `echo done` exited 0 after "),
+            "{note}"
+        );
+        assert!(
+            note.contains("Final process output (untrusted):\ndone"),
             "{note}"
         );
         assert!(notes.recv().await.is_none(), "only one note");
@@ -1158,6 +1192,32 @@ mod tests {
         tokio::time::sleep(EXIT_NOTE_GRACE + Duration::from_millis(300)).await;
         assert!(notes.try_recv().is_err(), "the agent already saw it");
         stop_background_process(&manager, "bg-1").unwrap();
+    }
+
+    #[test]
+    fn quiet_checks_only_request_a_yield_when_notifications_are_bound() {
+        let mut output = ManagedProcessOutput::default();
+        assert_eq!(output.quiet_hint(true), "");
+        assert_eq!(output.quiet_hint(true), "");
+        output.notify_on_exit = true;
+        assert_eq!(output.quiet_hint(true), "");
+        assert!(output.quiet_hint(true).contains("Stop polling"));
+        output.push("new output".into());
+        assert_eq!(output.quiet_hint(true), "");
+        output.exit_code = Some(0);
+        assert_eq!(output.quiet_hint(true), "");
+    }
+
+    #[test]
+    fn exit_tail_preserves_the_last_five_lines_in_order_after_redacting() {
+        let mut output = ManagedProcessOutput::default();
+        for line in ["old", "one", "two", "three", "four", "api_key=synthetic-tail-secret"] {
+            output.push(line.into());
+        }
+        let tail = output.exit_tail();
+        assert!(tail.starts_with("one\ntwo\nthree\nfour\n"), "{tail}");
+        assert!(!tail.contains("synthetic-tail-secret"));
+        assert!(tail.contains("[redacted]"));
     }
 
     #[test]

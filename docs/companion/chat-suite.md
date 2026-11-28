@@ -64,3 +64,12 @@ Viewer-only GET routes are `/api/shared/conversations/{share_id}` and `/api/shar
 The TypeScript SDK exports `ChatModels`, `ChatCapabilitiesClient`, `ChatResultsClient`, `ConversationSharesClient` and the separate `SharedConversationClient`.
 
 Snapshot version 29 stores conversation preferences, results, reviews and viewer grants. Upgrading version 28 preserves the exact prior snapshot as `.pre-chat-suite.bak`. Older daemons refuse the newer format. Restore procedures must use the corresponding backup rather than rewriting its version field.
+
+## Idle chat compaction
+
+After a completed chat turn, the daemon checks the session after 90 seconds.
+If estimated conversation usage reaches 80% of its history budget, the daemon
+can summarize older turns in the background. It preserves the latest two
+exchanges. The existing auto-compaction setting, provider choice and usage
+accounting apply. One idle summary runs at a time. An incoming run can start
+during summarization and supersede the pending result.

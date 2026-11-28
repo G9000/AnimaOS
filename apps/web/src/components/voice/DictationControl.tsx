@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import type { NativeVoiceScope } from './NativeTranscription';
+import { useLocalDictation } from '../../hooks/useLocalDictation';
 import { useBrowserDictation } from '../../hooks/useBrowserDictation';
 import { revealInvisible } from '../../lib/skills';
 import { useVoiceSettings } from '../../lib/voice-settings';
@@ -6,6 +8,7 @@ import { MicIcon } from '../icons';
 
 export interface DictationControlProps {
   /** An icon button for the composer bar; its status floats above the bar. */
+  scope?: NativeVoiceScope;
   compact?: boolean;
   disabled?: boolean;
   conversationKey?: string | null;
@@ -14,17 +17,26 @@ export interface DictationControlProps {
   onInterim?(text: string): void;
   onPushToTalkStop?: () => void;
 }
-export function DictationControl({
+export function DictationControl(props: DictationControlProps) {
+  const { dictationEngine, pushToTalk } = useVoiceSettings();
+  const key = JSON.stringify([dictationEngine, pushToTalk, props.disabled, props.conversationKey, props.scope?.agentId, props.scope?.sessionId]);
+  return <MicrophoneButton key={key} {...props} local={dictationEngine === 'local'} pushToTalk={pushToTalk} />;
+}
+function MicrophoneButton({
+  scope,
+  local,
+  pushToTalk,
   compact = false,
   disabled = false,
   conversationKey,
   onTranscript,
   onInterim,
   onPushToTalkStop,
-}: DictationControlProps) {
-  const { pushToTalk } = useVoiceSettings();
+}: DictationControlProps & { local: boolean; pushToTalk: boolean }) {
   const heldBy = useRef<number | 'keyboard' | null>(null);
-  const dictation = useBrowserDictation(onTranscript, { conversationKey, disabled });
+  const browser = useBrowserDictation(onTranscript, { conversationKey, disabled: disabled || local });
+  const whisper = useLocalDictation(scope, onTranscript);
+  const dictation = local ? whisper : browser;
   const active = dictation.state !== 'idle';
 
   function beginHold(input: number | 'keyboard') {
@@ -36,7 +48,8 @@ export function DictationControl({
   function releaseHold(input: number | 'keyboard') {
     if (heldBy.current !== input) return;
     heldBy.current = null;
-    dictation.stop(onPushToTalkStop);
+    if (local) whisper.stop();
+    else browser.stop(onPushToTalkStop);
   }
 
   function interruptHold(input: number | 'keyboard') {
@@ -61,7 +74,10 @@ export function DictationControl({
   useEffect(() => {
     onInterim?.(interim);
   }, [onInterim, interim]);
-  if (!dictation.supported) return null;
+  if (!dictation.supported) {
+    if (local && scope) return <span role="status" className="text-xs text-ink-3">Microphone capture unavailable</span>;
+    return null;
+  }
   const label =
     pushToTalk && !active
       ? 'Hold to talk'
@@ -114,10 +130,10 @@ export function DictationControl({
       >
         {compact ? <MicIcon size={16} /> : label}
       </button>
-      {active && (!compact || pushToTalk) && (
+      {active && (!compact || pushToTalk || local) && (
         <div role="status" className="mt-2 text-xs text-ink-3">
-          {pushToTalk
-            ? 'Hold the microphone or focus it and hold Space. Release to send.'
+          {local && dictation.state === 'stopping' ? 'Transcribing locally.' : pushToTalk
+            ? (local ? 'Release to transcribe into your draft.' : 'Hold the microphone or focus it and hold Space. Release to send.')
             : dictation.state === 'starting'
             ? 'Waiting for microphone access…'
             : dictation.state === 'stopping'

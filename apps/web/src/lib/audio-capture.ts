@@ -11,6 +11,18 @@ export type CaptureError =
   | 'capture_failed'
   | 'cleanup_pending';
 
+export const captureErrorMessages: Record<CaptureError, string> = {
+  unsupported: 'Audio recording is unavailable in this browser.',
+  busy: 'Another recording is still being cleaned up. Try again shortly.',
+  permission_denied: 'Microphone access was denied.',
+  device_unavailable: 'No microphone is available.',
+  device_lost: 'The microphone became unavailable.',
+  invalid_audio: 'The recording could not be read safely.',
+  empty: 'No audio was captured.',
+  capture_failed: 'Recording could not be completed.',
+  cleanup_pending: 'Recording cleanup is still in progress.',
+};
+
 export type CaptureState =
   | { status: 'idle' }
   | { status: 'requesting' }

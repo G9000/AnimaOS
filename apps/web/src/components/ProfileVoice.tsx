@@ -133,13 +133,26 @@ export function ProfileVoice({
         )}
       </div>
       {!inheritedFrom && (
+        <label className="settings-item settings-preference-row profile-setting-row">
+          <span className="settings-item-icon" aria-hidden="true">
+            <PenIcon name="microphone-fill" size={16} />
+          </span>
+          <strong className="settings-item-text">Chat microphone</strong>
+          <select value={voiceSettings.dictationEngine} onChange={(event) =>
+            saveVoiceSettings({ dictationEngine: event.target.value === 'local' ? 'local' : 'browser' })}>
+            <option value="browser">Browser dictation</option>
+            <option value="local">Local Whisper</option>
+          </select>
+        </label>
+      )}
+      {!inheritedFrom && (
         <div className="settings-item settings-preference-row profile-setting-row">
           <span className="settings-item-icon" aria-hidden="true">
             <PenIcon name="microphone-fill" size={16} />
           </span>
           <span className="settings-item-text">
             <strong>Push to talk</strong>
-            <small>Hold to talk, let go to send</small>
+            <small>{voiceSettings.dictationEngine === 'local' ? 'Release to add words to the draft' : 'Hold to talk, let go to send'}</small>
           </span>
           <button
             type="button"

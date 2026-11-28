@@ -247,6 +247,7 @@ async fn scenario(wrong_scope: bool, wrong_actor: bool, stop_during_effect: bool
         let (result, ()) = tokio::join!(harness.run(&binding, &control, &execution), async {
             started.notified().await;
             control.stop();
+            control.resume();
             finish.notify_one();
         });
         result

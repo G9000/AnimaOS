@@ -111,6 +111,30 @@ pub(crate) fn transcription_service_from_env() -> crate::voice::VoiceService {
     if !std::env::var("ANIMAOS_STT_ENABLED").is_ok_and(|value| value == "true" || value == "1") {
         return crate::voice::VoiceService::disabled();
     }
+    match std::env::var("ANIMAOS_STT_PROVIDER").as_deref() {
+        Ok("local") => {
+            use anima_model_adapters::LocalTranscriptionAdapter;
+            use anima_service_adapters::TranscriptionAvailability;
+            let local = std::env::var_os("ANIMAOS_STT_PYTHON")
+                .zip(std::env::var_os("ANIMAOS_STT_MODEL_DIR"))
+                .and_then(|(python, model)| {
+                    LocalTranscriptionAdapter::new(python.into(), model.into()).ok()
+                });
+            let mut service = crate::voice::VoiceService::configured(
+                TranscriptionAvailability::UnsupportedConfiguration,
+                local.map(|port| std::sync::Arc::new(port) as _),
+            );
+            service.local = true;
+            return service;
+        }
+        Err(std::env::VarError::NotPresent) | Ok("openai") => {}
+        _ => {
+            return crate::voice::VoiceService::configured(
+                anima_service_adapters::TranscriptionAvailability::UnsupportedConfiguration,
+                None,
+            )
+        }
+    }
     let Some(definition) = provider_definitions().iter().find(|d| d.id == "openai") else {
         return crate::voice::VoiceService::configured(
             anima_service_adapters::audio_content::TranscriptionAvailability::Unavailable,

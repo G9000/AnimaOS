@@ -326,7 +326,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         system::status, system::action, system::open_console_session,
         status::get_status,
         attachments::upload, attachments::serve, attachments::page,
-        voice::capabilities, voice::transcribe, voice::cancel,
+        voice::capabilities, voice::transcribe, voice::dictate, voice::cancel,
         speech::capabilities, speech::generate, speech::cancel,
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
@@ -1804,6 +1804,10 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/agents/{agent_id}/sessions/{session_id}/voice/transcriptions",
             axum::routing::post(voice::transcribe),
+        )
+        .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}",
+            axum::routing::post(voice::dictate),
         )
         .route(
             "/api/agents/{agent_id}/sessions/{session_id}/voice/transcriptions/{operation_id}",

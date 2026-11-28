@@ -36,6 +36,8 @@ pub use models::{
 pub use reasoning::supported_reasoning_efforts;
 pub use speech::OpenAiSpeechAdapter;
 pub use stream::DeterministicModelAdapter;
+mod local_transcription;
+pub use local_transcription::LocalTranscriptionAdapter;
 pub use transcription::OpenAiTranscriptionAdapter;
 
 #[derive(Clone)]

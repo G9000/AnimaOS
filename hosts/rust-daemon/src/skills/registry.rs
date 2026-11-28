@@ -228,8 +228,9 @@ impl SkillRegistry {
             return Err(TOO_MANY_SKILLS);
         }
         record.status = self.status_now(&record);
-        if record.experiences.is_empty() {
-            if let Some(previous) = self.records.get(&record.slug) {
+        if let Some(previous) = self.records.get(&record.slug) {
+            record.agent_created |= previous.agent_created;
+            if record.experiences.is_empty() {
                 record.experiences.clone_from(&previous.experiences);
             }
         }

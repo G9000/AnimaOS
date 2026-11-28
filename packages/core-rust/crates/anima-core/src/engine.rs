@@ -568,8 +568,30 @@ where
             return Err(EngineError::new(EngineErrorCode::ManifestUnavailable));
         }
         if current.run().state() == RunState::Paused {
-            if signal.at_boundary() != EngineBoundaryAction::Resume || !checkpoint_was_loaded {
+            if !checkpoint_was_loaded {
                 return Err(EngineError::new(EngineErrorCode::InvalidState));
+            }
+            match signal.at_boundary() {
+                EngineBoundaryAction::Cancel => {
+                    let command_id = signal.command_id(
+                        EngineBoundaryAction::Cancel,
+                        owner_id,
+                        current.run().session_id(),
+                        current.run().id(),
+                    );
+                    return self
+                        .cancel(
+                            owner_id,
+                            current,
+                            lease,
+                            checkpoint_version,
+                            &checkpoint,
+                            command_id,
+                        )
+                        .await;
+                }
+                EngineBoundaryAction::Resume => {}
+                _ => return Err(EngineError::new(EngineErrorCode::InvalidState)),
             }
             let running = current
                 .run()
