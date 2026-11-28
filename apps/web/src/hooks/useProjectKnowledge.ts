@@ -97,11 +97,24 @@ export function useProjectKnowledge(agentId: string, project: Project | null, vi
   const readStatusLatest = useLatest(readStatus);
   useEffect(() => { if (scope) void readStatusLatest.current(); }, [scope, api, readStatusLatest]);
   const indexing = status?.sources.some((row) => row.status === 'indexing') ?? false;
+  const watchStatus = indexing || citation !== null;
   useEffect(() => {
-    if (!scope || !indexing) return;
-    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void readStatusLatest.current(); }, KNOWLEDGE_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [scope, indexing, readStatusLatest]);
+    if (!scope || !watchStatus) return;
+    // A ready source can be disconnected while its passage is on screen.
+    let checking = false;
+    const checkVisible = async () => {
+      if (checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      try { await readStatusLatest.current(); }
+      finally { checking = false; }
+    };
+    const timer = window.setInterval(checkVisible, KNOWLEDGE_POLL_MS);
+    document.addEventListener('visibilitychange', checkVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkVisible);
+    };
+  }, [scope, watchStatus, readStatusLatest]);
 
   const search = useCallback(async (query: string) => {
     clearReads(); setError(null);

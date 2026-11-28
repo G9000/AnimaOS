@@ -65,6 +65,21 @@ describe('project citation in a chat', () => {
     expect(api.openKnowledgeCitation).toHaveBeenCalledTimes(1);
   });
 
+  it('removes an open passage when a ready source becomes unavailable', async () => {
+    vi.useFakeTimers();
+    const source = { resourceId: 'r', status: 'ready' as const, documentCount: 1, indexedAtMs: 1, generation: 1, omittedCount: 0 };
+    const api = fixtures.view.api as ProjectsClient;
+    api.knowledgeStatus = vi.fn().mockResolvedValueOnce({ ...binding, sources: [source] })
+      .mockResolvedValue({ ...binding, sources: [{ ...source, status: 'unavailable' }] });
+    render(chat());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open passage' })); });
+    expect(screen.getByText('Verified current passage')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(KNOWLEDGE_POLL_MS); });
+    expect(screen.queryByText('Verified current passage')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer current');
+    expect(api.openKnowledgeCitation).toHaveBeenCalledTimes(1);
+  });
+
   it('clears old text and verifies the same citation again after an index generation changes', async () => {
     vi.useFakeTimers();
     const source = { resourceId: 'r', status: 'indexing', documentCount: 1, indexedAtMs: null, generation: 0, omittedCount: 0 };
