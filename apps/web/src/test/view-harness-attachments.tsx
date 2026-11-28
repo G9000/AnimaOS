@@ -232,7 +232,9 @@ export function registerAttachmentJourneys({
       }),
     );
     render(<ViewHarness />);
-    await screen.findByPlaceholderText('Message Alpha…');
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('Message Alpha…')).toBeEnabled(),
+    );
     await user.upload(
       screen.getByLabelText('Choose attachments'),
       new File(['txt'], 'brief.txt'),

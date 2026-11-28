@@ -1211,7 +1211,14 @@ mod tests {
     #[test]
     fn exit_tail_preserves_the_last_five_lines_in_order_after_redacting() {
         let mut output = ManagedProcessOutput::default();
-        for line in ["old", "one", "two", "three", "four", "api_key=synthetic-tail-secret"] {
+        for line in [
+            "old",
+            "one",
+            "two",
+            "three",
+            "four",
+            "api_key=synthetic-tail-secret",
+        ] {
             output.push(line.into());
         }
         let tail = output.exit_tail();
