@@ -54,18 +54,19 @@ test('first-run recovery completes one real daemon run and persists its reply', 
   await writeFile(keyFile, ownerToken, { flag: 'wx', mode: 0o600 });
 
   let providerReady = false;
-  let providerCalls = 0;
+  const providerRequests: Array<'turn' | 'title' | 'unexpected'> = [];
   const provider = createServer(async (req, res) => {
     if (
       req.method !== 'POST' ||
       req.url !== '/v1/chat/completions' ||
       req.headers.authorization !== `Bearer ${providerKey}`
     ) {
+      providerRequests.push('unexpected');
       res.writeHead(403).end();
       return;
     }
     if (!providerReady) {
-      providerCalls += 1;
+      providerRequests.push('unexpected');
       res.writeHead(503).end();
       return;
     }
@@ -76,38 +77,48 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         if (text.length > 128_000)
           throw new Error('Provider fixture request too large');
       }
-      const { model, stream, messages } = JSON.parse(text);
-      const conversation = JSON.stringify(messages);
-      if (model !== MODEL || !conversation?.includes(PROMPT)) {
+      const { model, stream, messages } = JSON.parse(text) as {
+        model?: string;
+        stream?: boolean;
+        messages?: Array<{ role: string; content: string }>;
+      };
+      if (model !== MODEL || stream !== true || !Array.isArray(messages)) {
+        providerRequests.push('unexpected');
         res.writeHead(422).end();
         return;
       }
-      if (stream !== true && conversation.includes('You name conversations.')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
-          JSON.stringify({
-            choices: [
-              {
-                message: { content: 'Recovered companion greeting' },
-                finish_reason: 'stop',
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      providerCalls += 1;
-      if (stream !== true) {
+      // Metered title generation uses the same streaming transport as the turn.
+      const isTitle =
+        messages[0]?.role === 'system' &&
+        messages[0].content.startsWith('You name conversations.') &&
+        messages[1]?.role === 'user' &&
+        messages[1].content === `First message:\n${PROMPT}\n\nReply:\n${REPLY}`;
+      if (
+        !isTitle &&
+        !messages.some(
+          ({ role, content }) => role === 'user' && content === PROMPT,
+        )
+      ) {
+        providerRequests.push('unexpected');
         res.writeHead(422).end();
         return;
       }
+      providerRequests.push(isTitle ? 'title' : 'turn');
       const frame = JSON.stringify({
         choices: [
-          { index: 0, delta: { content: REPLY }, finish_reason: 'stop' },
+          {
+            index: 0,
+            delta: {
+              content: isTitle ? 'Recovered companion greeting' : REPLY,
+            },
+            finish_reason: 'stop',
+          },
         ],
       });
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end(`data: ${frame}\n\ndata: [DONE]\n\n`);
     } catch {
+      providerRequests.push('unexpected');
       res.writeHead(400).end();
     }
   });
@@ -308,7 +319,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     });
     await expect(retryProviders).toBeVisible();
     expect(catalogFailures).toBeGreaterThan(0);
-    expect(providerCalls).toBe(0);
+    expect(providerRequests).toEqual([]);
     providerReady = true;
     providerCatalogUnavailable = false;
     await retryProviders.click();
@@ -365,14 +376,21 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
     expect(runSubmissions).toBe(1);
-    expect(providerCalls).toBe(1);
+    expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
   } finally {
-    try {
-      await stopDaemon();
-    } finally {
-      if (web.listening) await close(web);
-      if (provider.listening) await close(provider);
+    const cleanup = await Promise.allSettled([
+      stopDaemon(),
+      ...[web, provider].filter((server) => server.listening).map(close),
+    ]);
+    if (!child) {
+      cleanup.push(
+        ...(await Promise.allSettled([rm(root, { recursive: true })])),
+      );
     }
-    await rm(root, { recursive: true });
+    const failures = cleanup.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    );
+    if (failures.length)
+      throw new AggregateError(failures, 'Acceptance cleanup failed');
   }
 });
