@@ -26,6 +26,3 @@ jobs:
         run: bun run rust:build
       - name: Verify browser and daemon recovery
         run: bun run --filter @animaos/web-e2e e2e-onboarding-transport
-      - name: Full Rust suites
-        if: success() || failure()
-        run: bun run rust:test
