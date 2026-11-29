@@ -1,0 +1,29 @@
+name: ANI-34 Rust verification
+on:
+  push:
+    branches: [ani-34-first-reply-recovery]
+    paths: ['.github/workflows/ani34-verification.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      RUST_TEST_THREADS: '4'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.93.0'
+      - run: bun install --frozen-lockfile
+      - name: Full Rust suites
+        run: bun run rust:test
