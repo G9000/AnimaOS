@@ -583,7 +583,8 @@ export async function installConsoleFixture(
     }
     const get = method === 'GET';
     if (get && path === '/api/capabilities') return json(route, {});
-    if (get && (path === '/api/projects' || path === '/api/projects/manage')) return json(route, { projects: [] });
+    if (get && (path === '/api/projects' || path === '/api/projects/manage'))
+      return json(route, { projects: [] });
     if (options.chatSuite && get && path === '/api/skill-drafts')
       return json(route, { drafts: [] });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/workflows`)
@@ -617,7 +618,8 @@ export async function installConsoleFixture(
       const currentSession = state.sessions.find((s) => s.id === id);
       const generation = currentSession?.clearGeneration ?? 0;
       if (get && resource === 'images' && !child) {
-        if (!currentSession) return json(route, { error: 'Unknown session' }, 404);
+        if (!currentSession)
+          return json(route, { error: 'Unknown session' }, 404);
         return json(route, {
           clearGeneration: generation,
           provider: 'openai',
@@ -770,6 +772,9 @@ export async function installConsoleFixture(
       return json(route, dormant);
     }
     if (get && path === '/api/status') return json(route, state.status);
+    if (get && path === '/api/settings/look') return json(route, null);
+    if (method === 'PUT' && path === '/api/settings/look')
+      return json(route, body);
     if (get && path === '/api/providers')
       return json(route, {
         providers: [
@@ -796,12 +801,35 @@ export async function installConsoleFixture(
           : null,
         defaultRoot: '/workspace',
       });
+    if (get && path === '/api/workspace/inspect')
+      return json(route, { found: false });
     if (method === 'POST' && path === '/api/workspace/bootstrap') {
       expect(body).not.toHaveProperty('workers');
-      state.agents = [createState().agents[0]];
+      const companion = createState().agents[0];
+      const { name, provider, model } = body.agent as {
+        name: string;
+        provider: string;
+        model: string;
+      };
+      companion.state.name = name;
+      Object.assign(companion.state.config, { name, provider, model });
+      state.agents = [companion];
       state.configured = true;
       return json(route, { agent: state.agents[0] });
     }
+    if (method === 'PUT' && path === `/api/agents/${AGENT}/autonomy`)
+      return json(route, {
+        mode: body.mode,
+        smartCheck: true,
+        denyPatterns: [],
+        smartPolicy: '',
+        policy: {
+          write: 'allow',
+          exec: 'ask',
+          network: 'allow',
+          delegate: 'allow',
+        },
+      });
     if (get && path === '/api/agents')
       return json(route, {
         agents:
@@ -870,7 +898,16 @@ export async function installConsoleFixture(
         expect(['queue', 'steer']).toContain(body.mode);
         expect(
           Object.keys(body).every((k) =>
-            ['text', 'attachmentIds', 'skill', 'mode', 'plan', 'timeZone', 'browserSelection', 'documentEditContext'].includes(k),
+            [
+              'text',
+              'attachmentIds',
+              'skill',
+              'mode',
+              'plan',
+              'timeZone',
+              'browserSelection',
+              'documentEditContext',
+            ].includes(k),
           ),
         ).toBe(true);
         const attachments = (body.attachmentIds ?? []) as string[];
