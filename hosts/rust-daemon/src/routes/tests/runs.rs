@@ -451,6 +451,146 @@ async fn a_message_is_accepted_as_a_queued_run_that_then_completes() {
 }
 
 #[tokio::test]
+async fn first_companion_reply_is_reopened_once_from_persisted_history() {
+    use crate::control_plane_store::{load_control_plane_snapshot, ControlPlaneStoreConfig};
+    use crate::history::{HistoryService, SqliteHistoryStore};
+    use crate::routes::router_with_runs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = ControlPlaneStoreConfig::Json(directory.path().join("profile.json"));
+    let history_path = directory.path().join("history.sqlite");
+    let prompt = "Hello, Nova";
+    let reply = "Hello, I am ready.";
+    let (agent, session, run) = {
+        let model = ScriptedModel::new(vec![Step::Text(vec![reply])]);
+        let mut daemon = DaemonState::with_model_adapter(model.clone());
+        daemon.set_control_plane_store(Some(store.clone()));
+        let history = HistoryService::new(Arc::new(
+            SqliteHistoryStore::open(history_path.clone())
+                .await
+                .unwrap(),
+        ));
+        daemon.set_history(history.clone());
+        let state = Arc::new(RwLock::new(daemon));
+        let mut transactions = None;
+        let app = router_with_runs(state.clone(), DaemonConfig::default(), |runs| {
+            transactions = Some(runs.control_plane_transactions());
+            runs
+        });
+        let post = |path: &str, body: serde_json::Value| {
+            crate::routes::owner_test_support::authenticate(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("host", "127.0.0.1:8080")
+                    .header("origin", OWNER_ORIGIN),
+            )
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+        };
+        let created = app
+            .clone()
+            .oneshot(post(
+                "/api/workspace/bootstrap",
+                json!({
+                    "workspace": {
+                        "rootPath": directory.path().join("workspace"),
+                        "companyName": "First-run test",
+                        "mission": "Verify first-run recovery"
+                    },
+                    "agent": {
+                        "name": "Nova",
+                        "presetId": "chief-of-staff",
+                        "bio": "A local companion.",
+                        "system": "You are Nova, a local companion.",
+                        "provider": "deterministic",
+                        "model": "custom-test-model",
+                        "tools": ["get_current_time"]
+                    }
+                }),
+            ))
+            .await
+            .unwrap();
+        let status = created.status();
+        let created = json_body(created).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let agent = created["agent"]["state"]["id"].as_str().unwrap().to_owned();
+        let main_chat = app
+            .clone()
+            .oneshot(post(&format!("/api/agents/{agent}/main-chat"), json!({})))
+            .await
+            .unwrap();
+        assert_eq!(main_chat.status(), StatusCode::CREATED);
+        let main_chat = json_body(main_chat).await;
+        let session = main_chat["session"]["id"].as_str().unwrap().to_owned();
+        let accepted = app
+            .oneshot(start_request(
+                &agent,
+                &session,
+                Some("first-message"),
+                json!({"text":prompt}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+        let accepted = json_body(accepted).await;
+        let run_id = accepted["run"]["id"].as_str().unwrap();
+        let run = wait_for(&state, run_id, RunStatus::Completed).await;
+        assert_eq!(model.requests().len(), 1);
+        history
+            .flush_once(
+                &state,
+                &transactions.unwrap(),
+                anima_core::primitives::now_millis(),
+            )
+            .await
+            .unwrap();
+        (agent, session, run)
+    };
+
+    let mut reopened = DaemonState::with_model_adapter(ScriptedModel::new(vec![]));
+    reopened.set_history(HistoryService::new(Arc::new(
+        SqliteHistoryStore::open(history_path).await.unwrap(),
+    )));
+    reopened
+        .restore_control_plane_snapshot(load_control_plane_snapshot(&store).await.unwrap().unwrap())
+        .unwrap();
+    let app = router(Arc::new(RwLock::new(reopened)), DaemonConfig::default());
+    let reopened = app
+        .clone()
+        .oneshot(get_request(&format!("/api/agents/{agent}"), OWNER_ORIGIN))
+        .await
+        .unwrap();
+    assert_eq!(reopened.status(), StatusCode::OK);
+    let reopened = json_body(reopened).await;
+    assert_eq!(reopened["agent"]["state"]["name"], "Nova");
+    assert_eq!(
+        reopened["agent"]["state"]["config"]["model"],
+        "custom-test-model"
+    );
+    let transcript = app
+        .oneshot(get_request(
+            &format!(
+                "/api/agents/{agent}/sessions/{}/messages",
+                session.replace(':', "%3A")
+            ),
+            OWNER_ORIGIN,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(transcript.status(), StatusCode::OK);
+    let transcript = json_body(transcript).await;
+    let messages = transcript["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["text"], prompt);
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[1]["text"], reply);
+    assert_eq!(messages[1]["id"], run.reply_message_id.unwrap());
+}
+
+#[tokio::test]
 async fn a_reused_key_returns_the_original_run_and_a_different_text_conflicts() {
     let gate = Gate::new();
     let (app, state, agent) = app_with_chat(ScriptedModel::gated(vec![], gate.clone())).await;

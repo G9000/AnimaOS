@@ -10,6 +10,7 @@
     "e2e": "bun run build-deps && bun ../../tools/workspace-dev/scripts/run-task.ts -- bun x playwright test",
     "e2e-ci": "bun run build-deps && CI=1 bun ../../tools/workspace-dev/scripts/run-task.ts -- bun x playwright test",
     "e2e-console": "bun run build-deps && bun ../../tools/workspace-dev/scripts/run-task.ts -- bun x playwright test --config=playwright.console.config.ts",
+    "e2e-onboarding-transport": "bun run build-deps && bun ../../tools/workspace-dev/scripts/run-task.ts -- bun x playwright test --config=playwright.onboarding-transport.config.ts",
     "e2e-companion": "bun run build-deps && bun ../../tools/workspace-dev/scripts/run-task.ts -- bun x playwright test --config=playwright.companion.config.ts",
     "deployment-contracts": "bun ../../tools/workspace-dev/scripts/run-task.ts -- bun test ../../deploy/vps/contracts.test.ts",
     "typecheck": "tsc --build --emitDeclarationOnly",

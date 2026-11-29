@@ -1,0 +1,402 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { createServer, request, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { consoleLaunchUrl } from '../../../../tools/workspace-dev/src/owner-console';
+import { staticAsset } from './fixtures/static';
+
+const LOOPBACK = '127.0.0.1';
+const MODEL = 'ani34-local';
+const PROMPT = 'Hello from the isolated onboarding case.';
+const REPLY = 'Hello from your recovered companion.';
+
+async function listen(server: Server) {
+  await new Promise<void>((ready, reject) => {
+    server.once('error', reject);
+    server.listen(0, LOOPBACK, ready);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('No fixture port');
+  return `http://${LOOPBACK}:${address.port}`;
+}
+
+async function close(server: Server) {
+  await new Promise<void>((closed, reject) => {
+    server.close((error) => (error ? reject(error) : closed()));
+    server.closeAllConnections();
+  });
+}
+
+test('first-run recovery completes one real daemon run and persists its reply', async ({
+  page,
+}) => {
+  const binary = resolve(
+    process.env['ANIMA_ANI34_DAEMON_BINARY'] ??
+      join(
+        __dirname,
+        '../../../../target/cargo/debug',
+        process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
+      ),
+  );
+  const root = await mkdtemp(join(tmpdir(), 'ani34-'));
+  const profile = join(root, 'profile');
+  const ownerToken = randomBytes(32).toString('hex');
+  const providerKey = randomBytes(24).toString('hex');
+  const keychainNamespace = `ani34-${randomBytes(8).toString('hex')}`;
+  const keyFile = join(profile, 'owner-token');
+  const workspace = join(root, 'workspace');
+  await mkdir(profile, { mode: 0o700 });
+  await mkdir(workspace);
+  await writeFile(keyFile, ownerToken, { flag: 'wx', mode: 0o600 });
+
+  let providerReady = false;
+  const providerRequests: Array<'turn' | 'title' | 'unexpected'> = [];
+  const provider = createServer(async (req, res) => {
+    if (
+      req.method !== 'POST' ||
+      req.url !== '/v1/chat/completions' ||
+      req.headers.authorization !== `Bearer ${providerKey}`
+    ) {
+      providerRequests.push('unexpected');
+      res.writeHead(403).end();
+      return;
+    }
+    if (!providerReady) {
+      providerRequests.push('unexpected');
+      res.writeHead(503).end();
+      return;
+    }
+    let text = '';
+    try {
+      for await (const chunk of req) {
+        text += String(chunk);
+        if (text.length > 128_000)
+          throw new Error('Provider fixture request too large');
+      }
+      const { model, stream, messages } = JSON.parse(text) as {
+        model?: string;
+        stream?: boolean;
+        messages?: Array<{ role: string; content: string }>;
+      };
+      if (model !== MODEL || stream !== true || !Array.isArray(messages)) {
+        providerRequests.push('unexpected');
+        res.writeHead(422).end();
+        return;
+      }
+      // Metered title generation uses the same streaming transport as the turn.
+      const isTitle =
+        messages[0]?.role === 'system' &&
+        messages[0].content.startsWith('You name conversations.') &&
+        messages[1]?.role === 'user' &&
+        messages[1].content === `First message:\n${PROMPT}\n\nReply:\n${REPLY}`;
+      if (
+        !isTitle &&
+        !messages.some(
+          ({ role, content }) => role === 'user' && content === PROMPT,
+        )
+      ) {
+        providerRequests.push('unexpected');
+        res.writeHead(422).end();
+        return;
+      }
+      providerRequests.push(isTitle ? 'title' : 'turn');
+      const frame = JSON.stringify({
+        choices: [
+          {
+            index: 0,
+            delta: {
+              content: isTitle ? 'Recovered companion greeting' : REPLY,
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end(`data: ${frame}\n\ndata: [DONE]\n\n`);
+    } catch {
+      providerRequests.push('unexpected');
+      res.writeHead(400).end();
+    }
+  });
+
+  let child: ChildProcess | undefined;
+  let daemonOrigin: URL | undefined;
+  let providerCatalogUnavailable = false;
+  let catalogFailures = 0;
+  let runSubmissions = 0;
+  let consoleHost: string;
+  const web = createServer(async (req, res) => {
+    if (
+      req.headers.host !== consoleHost ||
+      !req.url?.startsWith('/') ||
+      req.url.startsWith('//')
+    ) {
+      res.writeHead(403).end();
+      return;
+    }
+    const { pathname } = new URL(req.url, `http://${consoleHost}`);
+    if (!pathname.startsWith('/api/')) {
+      try {
+        const asset = await staticAsset(pathname);
+        res
+          .writeHead(200, { 'Content-Type': asset.contentType })
+          .end(asset.body);
+      } catch {
+        res.writeHead(404).end();
+      }
+      return;
+    }
+    const unavailable = () => {
+      if (!res.headersSent)
+        res
+          .writeHead(503, { 'Content-Type': 'application/json' })
+          .end('{"error":"Service unavailable"}');
+      else res.destroy();
+    };
+    if (
+      providerCatalogUnavailable &&
+      req.method === 'GET' &&
+      pathname === '/api/providers'
+    ) {
+      catalogFailures += 1;
+      unavailable();
+      return;
+    }
+    if (!daemonOrigin) {
+      unavailable();
+      return;
+    }
+    if (req.method === 'POST' && pathname.endsWith('/runs'))
+      runSubmissions += 1;
+    const upstream = request(
+      {
+        hostname: LOOPBACK,
+        port: daemonOrigin.port,
+        path: req.url,
+        method: req.method,
+        headers: req.headers,
+      },
+      (response) => {
+        res.writeHead(response.statusCode ?? 502, response.headers);
+        response.pipe(res);
+        response.on('error', () => res.destroy());
+      },
+    );
+    upstream.on('error', unavailable);
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+
+  async function stopDaemon() {
+    daemonOrigin = undefined;
+    const owned = child;
+    if (
+      !owned ||
+      owned.exitCode !== null ||
+      owned.signalCode !== null ||
+      !owned.pid
+    ) {
+      child = undefined;
+      return;
+    }
+    await new Promise<void>((exited, reject) => {
+      const force = setTimeout(() => owned.kill('SIGKILL'), 3000);
+      const deadline = setTimeout(
+        () => reject(new Error('Isolated daemon did not exit')),
+        6000,
+      );
+      owned.once('exit', () => {
+        clearTimeout(force);
+        clearTimeout(deadline);
+        exited();
+      });
+      owned.kill('SIGTERM');
+    });
+    child = undefined;
+  }
+
+  const failures: unknown[] = [];
+  try {
+    const providerOrigin = await listen(provider);
+    const consoleOrigin = await listen(web);
+    consoleHost = new URL(consoleOrigin).host;
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === consoleOrigin
+        ? route.continue()
+        : route.abort(),
+    );
+
+    async function startDaemon() {
+      // Child inherits OS launch requirements only. All runtime stores and keychain
+      // credentials belong to the new fixture, and the model authority is loopback.
+      const env = Object.fromEntries(
+        ['SystemRoot', 'PATH', 'TEMP', 'TMP'].map((key) => [
+          key,
+          process.env[key],
+        ]),
+      );
+      const processChild = spawn(binary, [], {
+        cwd: profile,
+        env: {
+          ...env,
+          NO_COLOR: '1',
+          RUST_LOG: 'info',
+          ANIMA_HOME: profile,
+          ANIMA_ALLOWED_UI_ORIGINS: consoleOrigin,
+          ANIMA_LOCAL_ADMIN_TOKEN_FILE: keyFile,
+          ANIMAOS_WORKSPACE_ROOT: workspace,
+          ANIMAOS_RS_HOST: LOOPBACK,
+          ANIMAOS_RS_PORT: '0',
+          ANIMAOS_RS_PERSISTENCE_MODE: 'memory',
+          ANIMAOS_RS_CONTROL_PLANE_FILE: join(profile, 'control-plane.json'),
+          ANIMAOS_RS_HISTORY_SQLITE_FILE: join(profile, 'history.sqlite'),
+          ANIMAOS_RS_MEMORY_FILE: join(profile, 'memory.json'),
+          ANIMAOS_RS_MEMORY_EMBEDDINGS: 'off',
+          ANIMAOS_RS_KEYCHAIN_NAMESPACE: keychainNamespace,
+          OPENAI_API_KEY: providerKey,
+          OPENAI_BASE_URL: `${providerOrigin}/v1`,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+      child = processChild;
+      let startupError: Error | undefined;
+      let logs = '';
+      processChild.on('error', (error) => {
+        startupError = error;
+      });
+      for (const output of [processChild.stdout, processChild.stderr]) {
+        output.on('data', (data) => {
+          logs = (logs + String(data)).slice(-16_000);
+        });
+      }
+      await expect
+        .poll(
+          async () => {
+            if (startupError) throw startupError;
+            if (processChild.exitCode !== null)
+              throw new Error(
+                `Isolated daemon exited (${processChild.exitCode}): ${logs}`,
+              );
+            const port =
+              /anima-daemon listening[^\r\n]*address=127\.0\.0\.1:(\d+)/.exec(
+                logs,
+              )?.[1];
+            if (!port) return false;
+            const origin = new URL(`http://${LOOPBACK}:${port}`);
+            const response = await fetch(new URL('/ready', origin), {
+              signal: AbortSignal.timeout(800),
+              redirect: 'error',
+            }).catch(() => null);
+            if (!response?.ok) return false;
+            daemonOrigin = origin;
+            return true;
+          },
+          { timeout: 15_000, message: 'Isolated daemon readiness' },
+        )
+        .toBe(true);
+    }
+
+    await startDaemon();
+    await page.goto(consoleLaunchUrl(consoleOrigin, ownerToken));
+    const setup = page.getByRole('button', { name: 'Set it up' });
+    await expect(setup).toBeEnabled();
+    await stopDaemon();
+    providerCatalogUnavailable = true;
+    await page.reload();
+    const retryConnection = page.getByRole('button', {
+      name: 'Retry connection',
+    });
+    await expect(retryConnection).toBeVisible();
+    await startDaemon();
+    await retryConnection.click();
+    await setup.click();
+    const retryProviders = page.getByRole('button', {
+      name: 'Retry providers',
+    });
+    await expect(retryProviders).toBeVisible();
+    expect(catalogFailures).toBeGreaterThan(0);
+    expect(providerRequests).toEqual([]);
+    providerReady = true;
+    providerCatalogUnavailable = false;
+    await retryProviders.click();
+    await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
+    await page.getByLabel('Custom model').fill(MODEL);
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await next.click();
+    await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
+    await next.click();
+    await next.click();
+    await page.getByRole('button', { name: "Skip, I'll type" }).click();
+    await expect(page).toHaveURL(/#\/s\//);
+    await page.getByRole('textbox', { name: 'Message Nova' }).fill(PROMPT);
+    const accepted = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/runs') &&
+        response.status() === 202,
+    );
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const { run } = await (await accepted).json();
+    expect(run).toMatchObject({ model: MODEL, provider: 'openai' });
+    const runPath = `/api/agents/${run.agentId}/runs/${run.id}`;
+    await expect
+      .poll(async () => {
+        const response = await fetch(new URL(runPath, daemonOrigin), {
+          headers: { Authorization: `Bearer ${ownerToken}` },
+          redirect: 'error',
+          signal: AbortSignal.timeout(1000),
+        });
+        return response.ok
+          ? (await response.json()).run.status
+          : response.status;
+      })
+      .toBe('completed');
+
+    const reply = page.getByText(REPLY, { exact: true });
+    await expect(reply).toHaveCount(1);
+    await expect(reply).toBeVisible();
+    await stopDaemon();
+    await startDaemon();
+    const historyPath = `/api/agents/${run.agentId}/sessions/${encodeURIComponent(run.sessionId)}/messages`;
+    const reopened = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === historyPath && response.ok(),
+    );
+    await page.reload();
+    const { messages } = await (await reopened).json();
+    expect(
+      messages.filter(
+        (message: { role: string }) => message.role === 'assistant',
+      ),
+    ).toEqual([expect.objectContaining({ text: REPLY })]);
+    await expect(reply).toHaveCount(1);
+    await expect(reply).toBeVisible();
+    expect(runSubmissions).toBe(1);
+    expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    const cleanup = await Promise.allSettled([
+      stopDaemon(),
+      ...[web, provider].filter((server) => server.listening).map(close),
+    ]);
+    if (!child) {
+      cleanup.push(
+        ...(await Promise.allSettled([rm(root, { recursive: true })])),
+      );
+    }
+    failures.push(
+      ...cleanup.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason] : [],
+      ),
+    );
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(failures, 'Acceptance and cleanup failures');
+});

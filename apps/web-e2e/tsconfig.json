@@ -20,6 +20,9 @@
   "references": [
     {
       "path": "../../packages/sdk"
+    },
+    {
+      "path": "../../tools/workspace-dev/tsconfig.lib.json"
     }
   ]
 }
