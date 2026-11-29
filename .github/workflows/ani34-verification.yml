@@ -1,4 +1,5 @@
 name: ANI-34 Windows verification
+# Final reviewed transport fixture; Rust suites run separately on unchanged Rust sources.
 on:
   push:
     branches: [ani-34-first-reply-recovery]
