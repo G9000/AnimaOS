@@ -1291,7 +1291,17 @@ async fn task_regressions_last_trial_save_failure_retains_all_actual_usage_for_e
         .start(request.clone())
         .await
         .expect("comparison admission");
-    last_call.entered().await;
+    // This gate follows 23 model calls and their durable accounting writes.
+    tokio::time::timeout(Duration::from_secs(10), last_call.entered.acquire())
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "last trial did not reach its final model call after {} calls",
+                harness.model.call_count()
+            )
+        })
+        .expect("the model gate stays open")
+        .forget();
     assert_eq!(harness.model.call_count(), 24);
     let failed_save = harness
         .state
