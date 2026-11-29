@@ -219,6 +219,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     child = undefined;
   }
 
+  const failures: unknown[] = [];
   try {
     const providerOrigin = await listen(provider);
     const consoleOrigin = await listen(web);
@@ -377,6 +378,8 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toBeVisible();
     expect(runSubmissions).toBe(1);
     expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
+  } catch (error) {
+    failures.push(error);
   } finally {
     const cleanup = await Promise.allSettled([
       stopDaemon(),
@@ -387,10 +390,13 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         ...(await Promise.allSettled([rm(root, { recursive: true })])),
       );
     }
-    const failures = cleanup.flatMap((result) =>
-      result.status === 'rejected' ? [result.reason] : [],
+    failures.push(
+      ...cleanup.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason] : [],
+      ),
     );
-    if (failures.length)
-      throw new AggregateError(failures, 'Acceptance cleanup failed');
   }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(failures, 'Acceptance and cleanup failures');
 });
