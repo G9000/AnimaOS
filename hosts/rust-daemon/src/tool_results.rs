@@ -1,4 +1,5 @@
 //! Private, immutable retained tool output. This store never executes saved data.
+pub(crate) mod file_page;
 use anima_core::{Content, TaskResult};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::fs::{Dir, OpenOptions};
@@ -34,6 +35,20 @@ pub(crate) struct ToolResultArtifact {
     pub(crate) sha256: String,
     pub(crate) capture_complete: bool,
     pub(crate) created_at_ms: u64,
+}
+impl ToolResultArtifact {
+    fn reference(&self) -> anima_core::DataValue {
+        use anima_core::DataValue;
+        DataValue::Object(std::collections::BTreeMap::from([
+            ("id".into(), DataValue::String(self.id.clone())),
+            ("bytes".into(), DataValue::Number(self.bytes as f64)),
+            ("sha256".into(), DataValue::String(self.sha256.clone())),
+            (
+                "captureComplete".into(),
+                DataValue::Bool(self.capture_complete),
+            ),
+        ]))
+    }
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -646,13 +661,27 @@ pub(crate) fn project_result(
             }
         }
     }
+    let first_file_read =
+        file_page::native_range(call, &result) && !call.args.contains_key("cursor");
+    let line_note = result
+        .data
+        .as_ref()
+        .filter(|_| first_file_read)
+        .and_then(file_page::next_range);
+    // Brackets, escaped newline, and the note text are all ASCII.
+    let range_note_budget = line_note.as_ref().map_or(0, |note| note.len() + 4);
     if call.name == "read_tool_result"
-        || serde_json::to_vec(&result).is_ok_and(|bytes| bytes.len() <= INLINE_LIMIT)
+        || serde_json::to_vec(&result)
+            .is_ok_and(|bytes| bytes.len() + range_note_budget <= INLINE_LIMIT)
         || bounded_helper_management(call, &result)
         || bounded_web_search(call, &result)
         || crate::tools::connected_search::bounded_result(call, &result)
         || crate::tools::generated_documents::bounded_source_result(call, &result)
     {
+        if let Some(note) = line_note {
+            let data = result.data.as_mut().unwrap();
+            data.text = format!("[{note}]\n{}", data.text);
+        }
         return result;
     }
     let text = result
@@ -671,6 +700,30 @@ pub(crate) fn project_result(
         }
         _ => Err("Durable output storage or original run/workspace scope is unavailable".into()),
     };
+    if first_file_read {
+        let data = result.data.as_mut().unwrap();
+        let metadata = data.metadata.get_or_insert_with(Default::default);
+        // The full scope remains in the original payload. Bound the first page
+        // independently of optional dispatch metadata, just like other previews.
+        metadata.retain(|key, _| key == "readFileNextLine" || key == "outputIncomplete");
+        let incomplete = retained
+            .as_ref()
+            .map_or(true, |artifact| !artifact.capture_complete);
+        metadata.insert(
+            "outputIncomplete".into(),
+            anima_core::DataValue::Bool(incomplete),
+        );
+        let note = match retained {
+            Ok(artifact) => {
+                metadata.insert("toolResultArtifact".into(), artifact.reference());
+                format!("Saved original returned range: {} (read_tool_result requires separate permission).\n", artifact.id)
+            }
+            Err(reason) => format!("Original returned range was not saved: {reason}.\n"),
+        };
+        metadata.insert("inlineTruncated".into(), anima_core::DataValue::Bool(true));
+        file_page::page(call, data, "start", &note).expect("start is always a valid boundary");
+        return result;
+    }
     let (projection, artifact) = match retained {
         Ok(artifact) => {
             let complete = if artifact.capture_complete {"complete"} else {"incomplete"};
@@ -697,24 +750,7 @@ pub(crate) fn project_result(
                 .metadata
                 .as_mut()
                 .expect("metadata initialized")
-                .insert(
-                    "toolResultArtifact".into(),
-                    anima_core::DataValue::Object(std::collections::BTreeMap::from([
-                        ("id".into(), anima_core::DataValue::String(artifact.id)),
-                        (
-                            "bytes".into(),
-                            anima_core::DataValue::Number(artifact.bytes as f64),
-                        ),
-                        (
-                            "sha256".into(),
-                            anima_core::DataValue::String(artifact.sha256),
-                        ),
-                        (
-                            "captureComplete".into(),
-                            anima_core::DataValue::Bool(artifact.capture_complete),
-                        ),
-                    ])),
-                );
+                .insert("toolResultArtifact".into(), artifact.reference());
         }
     }
     if result.error.is_some() {

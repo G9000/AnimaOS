@@ -1114,7 +1114,11 @@ fn registry_defines_every_registered_tool_schema() {
         ("trigger_automation", &["id"][..], &[][..]),
         ("complete_reminder", &["id"][..], &[][..]),
         ("snooze_reminder", &["id", "minutes"][..], &[][..]),
-        ("read_file", &["file_path"][..], &["offset", "limit"][..]),
+        (
+            "read_file",
+            &["file_path"][..],
+            &["offset", "limit", "cursor"][..],
+        ),
         ("read_document", &["file_path"][..], &["pages"][..]),
         ("read_document_source", &["file_path"][..], &[][..]),
         ("generate_image", &["prompt"][..], &[][..]),
@@ -2053,9 +2057,11 @@ fn read_workspace_file_returns_numbered_slice() {
     let result =
         read_workspace_file_from_root(&workspace, "notes.txt", 1, 2).expect("read workspace file");
 
-    assert_eq!(result, "     2| beta\n     3| gamma");
+    assert_eq!(result.text, "     2| beta\n     3| gamma");
     let tail = |offset, limit| {
-        read_workspace_file_from_root(&workspace, "notes.txt", offset, limit).unwrap()
+        read_workspace_file_from_root(&workspace, "notes.txt", offset, limit)
+            .unwrap()
+            .text
     };
     assert_eq!(tail(-1, 10), "     3| gamma");
     assert_eq!(tail(-9, 1), "     1| alpha");
@@ -2065,6 +2071,119 @@ fn read_workspace_file_returns_numbered_slice() {
     assert!(tail(-1, 5).is_empty());
 
     fs::remove_dir_all(workspace).expect("remove workspace");
+}
+
+#[tokio::test]
+async fn read_file_pages_round_trip_through_native_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let store_root = tempfile::tempdir().unwrap();
+    let store = crate::tool_results::ToolResultStore::new(store_root.path().join("results"));
+    let (mut context, mut agent, message) = memory_correction_fixture(None);
+    context.workspace_root = Some(root.path().into());
+    agent.config.tools = Some(
+        context
+            .tool_registry
+            .resolve_descriptors(["read_file"])
+            .unwrap(),
+    );
+    context = context
+        .with_tool_results(Some(store.clone()))
+        .with_run_link(Some(crate::runs::RunLink {
+            agent_id: agent.id.clone(),
+            run_id: "run".into(),
+            session_id: "session".into(),
+        }));
+    let read = |file: &str, cursor: Option<String>| {
+        let mut args = BTreeMap::from([("file_path".into(), DataValue::String(file.into()))]);
+        if let Some(cursor) = cursor {
+            args.insert("cursor".into(), DataValue::String(cursor));
+        }
+        context.clone().execute_tool(
+            agent.clone(),
+            message.clone(),
+            ToolCall {
+                id: "read".into(),
+                name: "read_file".into(),
+                args,
+            },
+        )
+    };
+    let path = root.path().join("notes.md");
+    // The four-byte scalar straddles the first page boundary. Quotes, backslashes
+    // and control bytes cost more on the wire than in the numbered text.
+    let line = format!("{}🦊{}", "a".repeat(8182), "`字`\t\"\\\u{1} ".repeat(3500));
+    fs::write(&path, format!("{line}\r\n## Fin\n")).unwrap();
+    let expected = format!("     1| {line}\r\n     2| ## Fin\n     3| ");
+    let mut cursor = None;
+    let mut first_cursor = None;
+    let mut joined = String::new();
+    for index in 0..32 {
+        let result = read("notes.md", cursor.take()).await;
+        assert_eq!(result.status, TaskStatus::Success, "{:?}", result.error);
+        assert!(serde_json::to_vec(&result).unwrap().len() <= crate::tool_results::INLINE_LIMIT);
+        let data = result.data.unwrap();
+        let (header, mut body) = data.text.split_once('\n').unwrap();
+        let meta = data.metadata.unwrap();
+        if index == 0 {
+            assert!(header.contains("Partial range."));
+            assert!(body.starts_with("Saved original returned range:"));
+            body = body.split_once('\n').unwrap().1;
+            assert_eq!(body.len(), 8190);
+            let DataValue::Object(artifact) = &meta["toolResultArtifact"] else {
+                panic!("missing retained artifact")
+            };
+            let DataValue::String(id) = &artifact["id"] else {
+                panic!("missing id")
+            };
+            let (_, bytes) = store.download(&agent.id, root.path(), id).unwrap();
+            let saved: TaskResult<Content> = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(saved.data.unwrap().text, expected);
+        }
+        joined.push_str(body);
+        match &meta["readFileNextCursor"] {
+            DataValue::String(value) => {
+                first_cursor.get_or_insert(value.clone());
+                cursor = Some(value.clone());
+            }
+            DataValue::Null => {
+                assert!(header.contains("End of file."));
+                break;
+            }
+            other => panic!("unexpected cursor {other:?}"),
+        }
+    }
+    assert_eq!(joined, expected);
+    fs::write(path, "").unwrap();
+    let empty = read("notes.md", Some("start".into())).await.data.unwrap();
+    assert!(empty.text.contains("bytes 0..0 of 0. End of file."));
+    assert_eq!(
+        empty.metadata.unwrap()["readFileNextCursor"],
+        DataValue::Null
+    );
+    assert!(read("notes.md", first_cursor.clone())
+        .await
+        .error
+        .unwrap()
+        .contains("changed"));
+    assert!(read(".env", first_cursor)
+        .await
+        .error
+        .unwrap()
+        .contains("Credential"));
+}
+
+#[test]
+fn read_file_line_cursor_resumes_at_capture_boundary_even_inside_utf8_lookahead() {
+    let root = tempfile::tempdir().unwrap();
+    let max = crate::tool_results::MAX_ARTIFACT_BYTES;
+    let first = "a".repeat(max - 10);
+    fs::write(root.path().join("long.md"), format!("{first}\n🦊tail")).unwrap();
+    let first_page = read_workspace_file_from_root(root.path(), "long.md", 0, 2).unwrap();
+    assert_eq!(first_page.next_line, Some(1));
+    assert!(first_page.text.ends_with(&first));
+    let last = read_workspace_file_from_root(root.path(), "long.md", 1, 1).unwrap();
+    assert_eq!(last.text, "     2| 🦊tail");
+    assert_eq!(last.next_line, None);
 }
 
 #[test]

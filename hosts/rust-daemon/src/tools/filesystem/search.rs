@@ -9,12 +9,18 @@ use super::super::workspace::{
     walk_search_tree, workspace_root_path,
 };
 
+#[derive(Debug, PartialEq)]
+pub(in super::super) struct FileRange {
+    pub text: String,
+    pub next_line: Option<usize>,
+}
+
 pub(in super::super) fn read_workspace_file(
     configured_root: Option<&Path>,
     file_path: &str,
     offset: isize,
     limit: usize,
-) -> Result<String, String> {
+) -> Result<FileRange, String> {
     let workspace_root = workspace_root_path("read_file", configured_root)?;
     read_workspace_file_from_root(&workspace_root, file_path, offset, limit)
 }
@@ -24,49 +30,81 @@ pub(in super::super) fn read_workspace_file_from_root(
     file_path: &str,
     offset: isize,
     limit: usize,
-) -> Result<String, String> {
+) -> Result<FileRange, String> {
+    use std::io::{BufRead, BufReader, Read, Seek};
     super::super::credential_paths::check_path(workspace_root, file_path)?;
-    let canonical_root = canonical_workspace_root(workspace_root, "read_file")?;
-    let resolved = resolve_input_path(&canonical_root, file_path);
-    if !resolved.exists() {
-        return Err(format!("File not found: {file_path}"));
-    }
-
-    let canonical = resolved
-        .canonicalize()
-        .map_err(|error| format!("read_file path could not be resolved: {file_path} ({error})"))?;
-    ensure_path_within_workspace(&canonical_root, &canonical, "read_file", file_path)?;
-
-    if !fs::metadata(&canonical)
-        .map_err(|error| format!("read_file failed to inspect {file_path}: {error}"))?
-        .is_file()
-    {
-        return Err(format!("File not found: {file_path}"));
-    }
-
-    let content = fs::read_to_string(&canonical)
-        .map_err(|error| format!("read_file failed to read {file_path}: {error}"))?;
-    let lines = content.split('\n').collect::<Vec<_>>();
-    // A trailing newline terminates the last line. Preserve forward slices.
-    let (offset, lines) = if offset < 0 {
-        let count = if content.is_empty() {
-            0
-        } else {
-            lines.len() - usize::from(content.ends_with('\n'))
-        };
-        (count.saturating_sub(offset.unsigned_abs()), &lines[..count])
+    let path = super::super::workspace::resolve_existing_workspace_file(
+        workspace_root,
+        file_path,
+        "read_file",
+    )?;
+    let read_error = |err| format!("read_file failed to read {file_path}: {err}");
+    let mut input = BufReader::new(fs::File::open(path).map_err(read_error)?);
+    let start = if offset < 0 {
+        let mut count = 0usize;
+        while input.skip_until(b'\n').map_err(read_error)? != 0 {
+            count += 1;
+        }
+        input.rewind().map_err(read_error)?;
+        count.saturating_sub(offset.unsigned_abs())
     } else {
-        (offset as usize, lines.as_slice())
+        offset as usize
     };
-    let numbered = lines
-        .iter()
-        .skip(offset)
-        .take(limit)
-        .enumerate()
-        .map(|(index, line)| format!("{:>6}| {}", offset + index + 1, line))
-        .collect::<Vec<_>>();
+    for _ in 0..start {
+        if input.skip_until(b'\n').map_err(read_error)? == 0 {
+            break;
+        }
+    }
 
-    Ok(numbered.join("\n"))
+    let mut text = String::new();
+    let mut line = Vec::new();
+    let mut next_line = start;
+    // Bound both the selected range and a single unterminated line before allocating.
+    let max = crate::tool_results::MAX_ARTIFACT_BYTES;
+    while next_line - start < limit && !input.fill_buf().map_err(read_error)?.is_empty() {
+        line.clear();
+        let remaining = max - text.len();
+        let n = (&mut input)
+            .take((remaining + 1) as u64)
+            .read_until(b'\n', &mut line)
+            .map_err(read_error)?;
+        let body = line.strip_suffix(b"\n").unwrap_or(&line);
+        let prefix = format!("{:>6}| ", next_line + 1);
+        if n > remaining || body.len() + prefix.len() + usize::from(!text.is_empty()) > remaining {
+            if text.is_empty() {
+                return Err(format!(
+                    "read_file line {} exceeds the 4 MiB capture limit",
+                    next_line + 1
+                ));
+            }
+            return Ok(FileRange {
+                text,
+                next_line: Some(next_line),
+            });
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&prefix);
+        text.push_str(
+            std::str::from_utf8(body)
+                .map_err(|_| format!("read_file invalid UTF-8 on line {}", next_line + 1))?,
+        );
+        next_line += 1;
+    }
+    let more = !input.fill_buf().map_err(read_error)?.is_empty();
+    // Forward numbered reads historically include the final empty line when
+    // it fits in the requested range. A terminal newline needs no extra page.
+    if !more && offset >= 0 && next_line - start < limit && line.ends_with(b"\n") {
+        let terminator = format!("\n{:>6}| ", next_line + 1);
+        if text.len() + terminator.len() <= max {
+            text.push_str(&terminator);
+        }
+    }
+    Ok(FileRange {
+        text,
+        next_line: more.then_some(next_line),
+    })
 }
 
 pub(in super::super) fn list_workspace_dir(

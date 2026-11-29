@@ -690,14 +690,15 @@ impl ToolExecutionContext {
                 ))
                 .await;
         }
+        let (store, agent, workspace, run, call) = projection;
         output_safety::sanitize_result(&mut result);
+        crate::tool_results::file_page::explicit_page(&call, &mut result);
         // execute_tool_inner acknowledges the action journal before returning.
         // An actual effect with an uncertain outcome save is an error here and
         // cannot be converted into successful completion evidence.
         if let Some((review, prepared, call)) = completion {
             review.settle(prepared, &call, &result);
         }
-        let (store, agent, workspace, run, call) = projection;
         let result = crate::tool_results::project_result(
             store.as_ref(),
             &agent,
@@ -2024,13 +2025,14 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "read_file",
-                "Read a workspace file with line numbers",
+                "Read a UTF-8 workspace file with line numbers. Large results return one plain text page. Follow its cursor with the same file_path, offset and limit. After the last page of a line range, follow the indicated line offset if more lines are needed.",
                 object_parameters(vec![
                     required_parameter(
                         "file_path",
                         non_blank_string_parameter("Workspace-relative path of the file to read"),
                     ),
                     optional_parameter("offset", DataValue::Object(typed_parameter_schema("integer", "Zero-based line offset; negative values count from the end (-1 is the final line)"))),
+                    optional_parameter("cursor", non_blank_string_parameter("Use 'start' for an explicit bounded text page, or copy the continuation cursor from a previous read_file page of the same range")),
                     optional_parameter(
                         "limit",
                         integer_parameter("Maximum number of lines to return", 0),

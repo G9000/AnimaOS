@@ -52,11 +52,16 @@ pub(super) fn execute_read_file(
         };
 
         match read_workspace_file(ctx_workspace_root(&context), &file_path, offset, limit) {
-            Ok(text) => TaskResult::success(
+            Ok(range) => TaskResult::success(
                 Content {
-                    text,
+                    text: range.text,
                     attachments: None,
-                    metadata: None,
+                    metadata: Some(std::collections::BTreeMap::from([(
+                        "readFileNextLine".into(),
+                        range
+                            .next_line
+                            .map_or(DataValue::Null, |line| DataValue::Number(line as f64)),
+                    )])),
                 },
                 0,
             ),
