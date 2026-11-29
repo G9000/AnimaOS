@@ -1371,9 +1371,8 @@ fn registry_encodes_parameter_constraints() {
     ] {
         assert_property_schema(&registry, tool, property, "integer", Some(1.0), None);
     }
-    for property in ["offset", "limit"] {
-        assert_property_schema(&registry, "read_file", property, "integer", Some(0.0), None);
-    }
+    assert_property_schema(&registry, "read_file", "offset", "integer", None, None);
+    assert_property_schema(&registry, "read_file", "limit", "integer", Some(0.0), None);
     // Final fix wave S2-L (deferred T14): the schema says what the tool enforces.
     assert_property_schema(
         &registry,
