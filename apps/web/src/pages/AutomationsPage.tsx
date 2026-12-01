@@ -48,6 +48,7 @@ const CHIP_LABELS: Record<
   string
 > = {
   main: 'Main chat',
+  origin: 'Originating chat',
   telegram: 'Telegram',
   note: '+ note in main chat',
   connector: 'Connected channel',
@@ -83,7 +84,8 @@ export function AutomationsPage({
   useResetOnChange([focusId, view.automations, onFocusHandled], () => {
     if (!focusId) return;
     const focused = view.automations.find((item) => item.id === focusId);
-    if (focused) setEditing({ automation: focused });
+    if (focused?.goalCheck) setHistoryId(focused.id);
+    else if (focused) setEditing({ automation: focused });
   });
   useEffect(() => {
     if (focusId && view.automations.some((item) => item.id === focusId))
@@ -179,7 +181,9 @@ export function AutomationsPage({
           {automation.deliveryHours && <p className="automation-meta">Reports deliver {describeActiveHours(automation.deliveryHours)}</p>}
           {Boolean(automation.pendingReportCount) && <p className="automation-meta">{automation.pendingReportCount} waiting for delivery</p>}
           <p className="automation-meta">
-            {finished
+            {automation.goalCheck && !automation.enabled
+              ? (automation.running ? 'Checking now' : 'Follow-up ended')
+              : finished
               ? automation.doneAtMs != null
                 ? `Done at ${formatWhen(automation.doneAtMs)}${automation.removesAtMs != null ? ` · clears ${formatWhen(automation.removesAtMs)}` : ''}`
                 : automation.enabled
@@ -207,7 +211,7 @@ export function AutomationsPage({
             </p>
           )}
           <div className="automation-actions">
-            {!finished && (
+            {!finished && !automation.goalCheck && (
               <>
                 <button
                   type="button"
@@ -253,7 +257,7 @@ export function AutomationsPage({
                 Review interrupted run
               </button>
             )}
-            {finished && (
+            {(finished || automation.goalCheck) && (
               <button
                 type="button"
                 className="studio-tool-button"
@@ -265,7 +269,7 @@ export function AutomationsPage({
             {confirming === automation.id ? (
               <>
                 <span className="automations-empty">
-                  Delete it? Its cards stay in the main chat.
+                  {automation.goalCheck ? 'Cancel this follow-up? Its replies stay in the originating chat.' : 'Delete it? Its cards stay in the main chat.'}
                 </span>
                 <button
                   type="button"

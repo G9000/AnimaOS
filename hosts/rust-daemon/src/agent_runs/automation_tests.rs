@@ -1,5 +1,8 @@
 //! The companion's automation tools in runs (spec §9.3).
 
+#[path = "goal_check_tests.rs"]
+mod goal_check_tests;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

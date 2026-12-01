@@ -173,6 +173,7 @@ impl RunToolCatalog {
                     _ if matches!(
                         descriptor.name.as_str(),
                         "rename_chat"
+                            | "manage_chat_goal"
                             | "compact_chat"
                             | "export_chat"
                             | "change_look"
@@ -710,6 +711,7 @@ impl RunToolCatalog {
         }
         for name in [
             "rename_chat",
+            "manage_chat_goal",
             "rename_discord_thread",
             "send_discord_file",
             "read_discord_thread",

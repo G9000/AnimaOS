@@ -183,6 +183,21 @@ export interface SessionPage {
   nextCursor: string | null;
 }
 
+export interface ChatGoal {
+  id: string;
+  revision: number;
+  status: 'foreground' | 'waiting' | 'needs_attention' | 'completed' | 'cancelled';
+  objective: string;
+  nextStep: string;
+  updatedByRunId: string;
+  updatedAtMs: number;
+}
+
+export type ChatGoalPatch = { clearGeneration: number; expectedRevision: number } & (
+  | { status?: 'foreground' | 'waiting'; objective?: string; nextStep?: string }
+  | { status: 'completed' | 'cancelled' }
+);
+
 export interface SessionListOptions {
   /** A shared project ID, or 'none' for unassigned chats. */
   projectId?: string;
@@ -436,6 +451,20 @@ export class SessionsClient {
       { signal: options.signal },
     );
     return response.session;
+  }
+
+  async goals(agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}) {
+    return this.client.requestJson<{ clearGeneration: number; goals: ChatGoal[] }>(
+      `${sessionPath(agentId, sessionId)}/goals`, options,
+    );
+  }
+
+  async updateGoal(agentId: string, sessionId: string, goalId: string, patch: ChatGoalPatch) {
+    const result = await this.client.requestJson<{ goal: ChatGoal }>(
+      `${sessionPath(agentId, sessionId)}/goals/${encodeURIComponent(goalId)}`,
+      { method: 'PATCH', body: patch },
+    );
+    return result.goal;
   }
 
   async messages(

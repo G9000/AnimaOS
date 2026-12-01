@@ -758,6 +758,7 @@ mod tests {
                 "spawn_helper",
                 "dissolve_helpers",
                 "rename_chat",
+                "manage_chat_goal",
                 "import_github_skill",
                 "manage_skill_runtime",
                 "inspect_skill_source",

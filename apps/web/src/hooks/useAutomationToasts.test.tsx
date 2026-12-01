@@ -91,6 +91,19 @@ afterEach(() => {
 });
 
 describe('useAutomationToasts', () => {
+  it('announces a goal result once with its originating chat when another chat is open', async () => {
+    const id = 'automation:watch:answer';
+    const origin = 'chat:shopping';
+    vi.mocked(daemon.sessionMessages).mockResolvedValue({
+      messages: [message(id, { ...reminder.metadata, reminder: false, goalId: 'price' })],
+      nextBefore: null,
+    });
+    const { result, notify } = mount(away);
+    act(() => { emit(created(id, { sessionId: origin })); emit(created(id, { sessionId: origin })); });
+    await waitFor(() => expect(result.current.toasts).toHaveLength(1));
+    expect(result.current.toasts[0]).toMatchObject({ originSessionId: origin, id });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
   it('toasts a live automation card in the main chat while the owner is elsewhere', async () => {
     const { result, notify } = mount(away);
 

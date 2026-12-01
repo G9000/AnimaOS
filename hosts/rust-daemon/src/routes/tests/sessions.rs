@@ -7,6 +7,69 @@ use crate::sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource};
 
 const OWNER_ORIGIN: &str = "http://localhost:4200";
 
+#[tokio::test]
+async fn chat_goal_routes_require_owner_and_the_originating_conversation() {
+    use serde_json::json;
+    let (app, state, agent) = app_with_session().await;
+    let dir = tempfile::tempdir().unwrap();
+    state.write().await.set_control_plane_store(Some(
+        crate::control_plane_store::ControlPlaneStoreConfig::Json(dir.path().join("goals.json")),
+    ));
+    let coordinator = crate::agent_runs::AgentRunCoordinator::new(
+        state.clone(),
+        Arc::new(tokio::sync::Semaphore::new(1)),
+    );
+    crate::agent_runs::test_support::add_chat(&coordinator, &agent, "chat:other-goals").await;
+    let goal = coordinator
+        .change_owner_goal(
+            &agent,
+            "chat:plans",
+            0,
+            serde_json::from_value(json!({"action":"start","objective":"Prepare venue shortlist"}))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let path = format!("/api/agents/{agent}/sessions/chat:plans/goals");
+    let id = goal["id"].as_str().unwrap();
+    let target = format!("{path}/{id}");
+    let request =
+        |method, uri, origin, value| app.clone().oneshot(send(method, uri, origin, value));
+    let list = request("GET", &path, OWNER_ORIGIN, json!(null))
+        .await
+        .unwrap();
+    assert_eq!(list.status(), StatusCode::OK);
+    assert_eq!(json(list).await["goals"][0]["id"], id);
+    let cancel = json!({"clearGeneration":0,"expectedRevision":1,"status":"cancelled"});
+    let wrong = format!("/api/agents/{agent}/sessions/chat:other-goals/goals/{id}");
+    assert_eq!(
+        request("PATCH", &wrong, OWNER_ORIGIN, cancel.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request("PATCH", &target, "https://untrusted.example", json!(null))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let changed = request("PATCH", &target, OWNER_ORIGIN, cancel.clone())
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_eq!(json(changed).await["goal"]["status"], "cancelled");
+    assert_eq!(
+        request("PATCH", &target, OWNER_ORIGIN, cancel)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+}
+
 fn conversation_meter_fields(usage: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({"estimatedTokens":usage["estimatedTokens"],"budgetTokens":usage["budgetTokens"],"replyReserveTokens":usage["replyReserveTokens"]})
 }

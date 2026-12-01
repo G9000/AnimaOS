@@ -74,6 +74,7 @@ const READ_TOOLS: &[&str] = &[
 const WRITE_TOOLS: &[&str] = &[
     "clear_main_chat",
     "rename_chat",
+    "manage_chat_goal",
     "change_look",
     "set_agent_talk",
     "rename_discord_thread",

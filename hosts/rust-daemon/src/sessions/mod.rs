@@ -6,6 +6,8 @@
 pub(crate) mod checkpoint;
 pub(crate) mod compaction;
 pub(crate) mod context;
+pub(crate) mod failed_attempts;
+pub(crate) mod goals;
 pub(crate) mod history_read;
 pub(crate) mod interactions;
 mod list_snapshot;
@@ -312,6 +314,11 @@ pub(crate) struct SessionRecord {
     /// Historical continuity data, never Fact memory or execution authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) checkpoint: Option<checkpoint::SessionCheckpoint>,
+    /// Last admitted plain owner input. Queued and terminal inputs can both end continuity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_owner_attempt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) chat_goals: Vec<goals::ChatGoal>,
     #[serde(default)]
     pub(crate) context_trimmed: Option<SessionContextTrimmed>,
     /// The last run's reported prompt tokens over its estimate, in permille
@@ -379,6 +386,8 @@ impl SessionRecord {
             parent_agent_id: None,
             summary: None,
             checkpoint: None,
+            last_owner_attempt_id: None,
+            chat_goals: Vec::new(),
             context_trimmed: None,
             context_calibration_permille: None,
             compaction_error: None,
@@ -899,7 +908,15 @@ impl SessionRegistry {
             if let Some(checkpoint) = &record.checkpoint {
                 checkpoint.validate_for(&record.agent_id, &record.id, record.room_id())?;
             }
+            if record
+                .last_owner_attempt_id
+                .as_ref()
+                .is_some_and(|id| id.len() > 128 || id.is_empty())
+            {
+                return Err("Invalid session owner attempt references".into());
+            }
             crate::chat_results::validate_session(record)?;
+            goals::validate(record)?;
             crate::images::validate_session(record)?;
         }
         Ok(())

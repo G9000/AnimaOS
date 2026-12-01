@@ -61,6 +61,16 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         ),
         execute,
     );
+    let mut schema = object_parameters(vec![
+        required_parameter("action", string_enum_parameter("Goal lifecycle operation", &["list","start","update","complete","cancel"])),
+        optional_parameter("id", string_parameter("Current goal ID required for update, complete or cancel")),
+        optional_parameter("expectedRevision", bounded_integer_parameter("Current saved revision required for update, complete or cancel", 1, 9_007_199_254_740_991)),
+        optional_parameter("objective", string_parameter("Owner's desired outcome, up to 800 characters. Required for start")),
+        optional_parameter("nextStep", string_parameter("Next action, waiting condition or blocker, up to 800 characters")),
+        optional_parameter("status", string_enum_parameter("Open state for start/update. One foreground goal and multiple waiting goals per conversation", &["foreground","waiting"])),
+    ]);
+    schema.insert("additionalProperties".into(), DataValue::Bool(false));
+    registry.register(tool_descriptor("manage_chat_goal", "Track work in this owner conversation when it spans steps or turns. Start with the requested objective, update the same ID when resuming it or accepting a correction, and complete only after the outcome is delivered. Cancel obsolete work. For a real wait, save its next step and condition. Saving a goal never schedules a check or authorizes an external action. Leave simple one-off questions alone. List shows current revisions before editing.", schema), execute);
 }
 
 fn options(call: &ToolCall) -> Result<crate::sessions::compaction::CompactionOptions, String> {
@@ -119,6 +129,16 @@ pub(super) fn execute(
                     serde_json::to_string(&coordinator.export_owner_chat(run).await?).map_err(|error| error.to_string())
                 }
                 "change_look" => Ok(coordinator.change_owner_look(run, call.args.clone()).await?.to_string()),
+                "manage_chat_goal" => {
+                    let mut arguments = super::mcp::arguments(&call)?;
+                    if let Some(revision) = arguments.get_mut("expectedRevision") {
+                        let value = revision.as_f64().filter(|number| number.fract() == 0.0 && (1.0..=9_007_199_254_740_991.0).contains(number))
+                            .ok_or("expectedRevision must be a positive safe integer")?;
+                        *revision = serde_json::json!(value as u64);
+                    }
+                    let request = serde_json::from_value(arguments).map_err(|e|format!("Invalid goal request: {e}"))?;
+                    Ok(coordinator.change_goal_from_run(run, &call.id, request).await?.to_string())
+                }
                 _ => Err("Unknown chat control".into()),
             }
         }.await;

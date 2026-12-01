@@ -153,9 +153,12 @@ impl DaemonState {
         config: Option<&AgentConfig>,
         files: &RenderedAgentFiles,
     ) -> Option<RunBuild> {
-        self.build_run_runtime_with_files_and_project(agent_id, room_id, input, config, files, None)
+        self.build_run_runtime_with_files_and_project(
+            agent_id, room_id, input, config, files, None, None,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn build_run_runtime_with_files_and_project(
         &self,
         agent_id: &str,
@@ -164,6 +167,7 @@ impl DaemonState {
         config: Option<&AgentConfig>,
         files: &RenderedAgentFiles,
         project: Option<Arc<crate::projects::AdmittedProjectContext>>,
+        run_id: Option<&str>,
     ) -> Option<RunBuild> {
         let lease = project.as_ref().map(|context| context.lease().clone());
         self.build_run_runtime_with_project_bindings(
@@ -181,6 +185,7 @@ impl DaemonState {
             },
             project,
             true,
+            run_id,
         )
     }
 
@@ -213,8 +218,20 @@ impl DaemonState {
         adapter: Arc<dyn anima_core::ModelAdapter>,
         project: Option<Arc<crate::projects::AdmittedProjectContext>>,
     ) -> Option<RunBuild> {
+        let run_id = tools
+            .execution_budget()
+            .map(|context| context.run_id.clone());
         self.build_run_runtime_with_project_bindings(
-            agent_id, room_id, input, config, files, tools, adapter, project, false,
+            agent_id,
+            room_id,
+            input,
+            config,
+            files,
+            tools,
+            adapter,
+            project,
+            false,
+            run_id.as_deref(),
         )
     }
 
@@ -230,6 +247,7 @@ impl DaemonState {
         adapter: Arc<dyn anima_core::ModelAdapter>,
         project: Option<Arc<crate::projects::AdmittedProjectContext>>,
         select_project_history: bool,
+        run_id: Option<&str>,
     ) -> Option<RunBuild> {
         let canonical = self.agents.get(agent_id)?;
         let resolved_config;
@@ -290,6 +308,26 @@ impl DaemonState {
                     .as_ref()
                     .map_or(0, |context| context.estimated_tokens()),
             );
+        let failed_attempts = run_id.and_then(|id| {
+            let link = crate::runs::RunLink {
+                agent_id: agent_id.into(),
+                session_id: session?.id.clone(),
+                run_id: id.into(),
+            };
+            let remaining = history_budget_tokens.saturating_sub(
+                summary
+                    .as_ref()
+                    .map_or(0, |summary| estimator.text_tokens(&summary.text)),
+            );
+            crate::sessions::failed_attempts::FailedAttemptsProvider::for_run(
+                self, &link, &estimator, remaining,
+            )
+        });
+        let history_budget_tokens = history_budget_tokens.saturating_sub(
+            failed_attempts
+                .as_ref()
+                .map_or(0, |context| context.tokens(&estimator)),
+        );
         let selection = select_context(
             &history,
             summary.as_ref(),
@@ -312,6 +350,9 @@ impl DaemonState {
             .map(TokenEstimator::raw_message_tokens)
             .sum::<u64>()
             + raw.content_tokens(input)
+            + failed_attempts
+                .as_ref()
+                .map_or(0, |context| context.tokens(&raw))
             + summary
                 .as_ref()
                 .map_or(0, |summary| raw.text_tokens(&summary.text))
@@ -363,6 +404,7 @@ impl DaemonState {
         runtime.set_agent_files(files.clone());
         self.wire_runtime(&mut runtime);
         if summary.is_some()
+            || failed_attempts.is_some()
             || checkpoint.is_some()
             || agent_conversations.is_some()
             || project.is_some()
@@ -380,6 +422,9 @@ impl DaemonState {
             if let Some(checkpoint) = checkpoint {
                 providers
                     .push(Arc::new(SessionCheckpointProvider { checkpoint }) as Arc<dyn Provider>);
+            }
+            if let Some(context) = failed_attempts {
+                providers.push(Arc::new(context) as Arc<dyn Provider>);
             }
             if let Some(text) = agent_conversations {
                 providers.push(

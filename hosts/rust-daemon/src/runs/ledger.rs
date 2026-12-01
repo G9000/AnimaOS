@@ -258,6 +258,9 @@ pub(crate) struct RunRecord {
     /// Missing only in legacy records, whose adapter classifies it on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) system_followup: Option<bool>,
+    /// Bounded, oldest-first references to failed owner inputs, captured at admission.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) prior_owner_attempt_ids: Vec<String>,
     pub(crate) status: RunStatus,
     #[serde(default)]
     pub(crate) idempotency_key: Option<String>,
@@ -369,6 +372,7 @@ impl RunRecord {
             source: start.source,
             source_ref: start.source_ref,
             system_followup: Some(false),
+            prior_owner_attempt_ids: Vec::new(),
             status: RunStatus::Running,
             idempotency_key: start.idempotency_key,
             input: RunInput {
@@ -1139,6 +1143,15 @@ impl RunLedger {
         let mut ids = HashSet::new();
         for record in records {
             super::turn::validate(record)?;
+            if record.prior_owner_attempt_ids.len()
+                > crate::sessions::failed_attempts::MAX_PRIOR_REQUESTS
+                || record
+                    .prior_owner_attempt_ids
+                    .iter()
+                    .any(|id| id == &record.id || id.is_empty() || id.len() > 128)
+            {
+                return Err("Invalid failed owner attempt references".into());
+            }
             if let Some(context) = &record.input.document_edit_context {
                 context.validate()?;
                 if record.source != RunSource::Web

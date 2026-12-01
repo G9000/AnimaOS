@@ -80,7 +80,7 @@ impl AgentRunCoordinator {
         }
         let _transaction = self.control_plane_transaction().await;
         let key = (agent_id.to_owned(), session_id.to_owned());
-        let (before, changed, persist) = {
+        let (before, changed, previous_attempt, persist) = {
             let mut state = self.state.write().await;
             let runtime = state.agents.get(agent_id).ok_or_else(ApiError::not_found)?;
             let session = state
@@ -142,6 +142,9 @@ impl AgentRunCoordinator {
                     ));
                 }
                 let mut input = original.effective_input().clone();
+                if input.text != text {
+                    next.prior_owner_attempt_ids.clear();
+                }
                 input.text = text;
                 next.edited_input = Some(input.clone());
                 let turn = next.turn.as_mut().expect("editable checked turn");
@@ -151,6 +154,7 @@ impl AgentRunCoordinator {
                 next.mirrored = false;
             }
             let mut changed = HashMap::from([(run_id.to_owned(), next)]);
+            let mut previous_attempt = None;
             if let Some(target) = patch.before_run_id {
                 if waiting
                     .iter()
@@ -185,11 +189,20 @@ impl AgentRunCoordinator {
                         .and_then(|target| ordered.iter().position(|id| id == target))
                         .unwrap_or(ordered.len());
                     ordered.insert(index, run_id.to_owned());
+                    if ordered != waiting {
+                        previous_attempt = state
+                            .sessions
+                            .get_mut(agent_id, session_id)
+                            .and_then(|session| session.last_owner_attempt_id.take());
+                    }
                     for (index, id) in ordered.into_iter().enumerate() {
                         let Some(record) = state.runs.get(&id) else {
                             continue;
                         };
                         let record = changed.entry(id).or_insert_with(|| record.clone());
+                        if waiting[index] != record.id {
+                            record.prior_owner_attempt_ids.clear();
+                        }
                         record.queue_position = Some(positions[index]);
                         record.mirrored = false;
                     }
@@ -203,12 +216,24 @@ impl AgentRunCoordinator {
             for run in &changed {
                 state.runs.insert(run.clone());
             }
-            (before, changed, state.control_plane_persist_request())
+            (
+                before,
+                changed,
+                previous_attempt,
+                state.control_plane_persist_request(),
+            )
         };
         if let Err(error) = persist.save().await {
             let mut state = self.state.write().await;
             for run in before {
                 state.runs.insert(run);
+            }
+            if !crate::control_plane_store::is_durability_uncertain(&error) {
+                if let Some(previous) = previous_attempt {
+                    if let Some(session) = state.sessions.get_mut(agent_id, session_id) {
+                        session.last_owner_attempt_id = Some(previous);
+                    }
+                }
             }
             return Err(ApiError::service_unavailable(error.to_string()));
         }

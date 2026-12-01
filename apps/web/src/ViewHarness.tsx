@@ -821,14 +821,13 @@ export function ViewHarness() {
   mainSessionIdRef.current = mainChat.session?.id ?? null;
   const agentIdRef = useRef(agentId);
   agentIdRef.current = agentId;
-  const chatAttention = useCallback((): ChatAttention => {
+  const chatAttention = useCallback((destinationId: string): ChatAttention => {
     const current = routeRef.current;
     const mainId = mainSessionIdRef.current;
     const viewingMainChat =
-      current.kind === 'home' ||
+      (current.kind === 'home' && mainId === destinationId) ||
       (current.kind === 'session' &&
-        mainId !== null &&
-        current.sessionId === mainId &&
+        current.sessionId === destinationId &&
         (!current.agentId || current.agentId === agentIdRef.current));
     return {
       viewingMainChat,
@@ -1555,22 +1554,24 @@ export function ViewHarness() {
     automationId: string;
     runId?: string | null;
   }) => {
-    const mainId = mainChat.session?.id ?? null;
-    if (!mainId) {
+    const automation = automations.automations.find((item) => item.id === target.automationId);
+    const destinationId = automation?.goalCheck?.sessionId ?? mainChat.session?.id;
+    if (!destinationId) {
       navigate({ kind: 'home' });
       return;
     }
     const loaded =
       conversationRoute.kind === 'session' &&
-      conversationRoute.sessionId === mainId
+      conversationRoute.sessionId === destinationId
         ? history.messages
         : [];
-    openSessionAt(mainId, findAutomationMessage(loaded, target) ?? undefined);
+    openSessionAt(destinationId, findAutomationMessage(loaded, target) ?? undefined);
   };
   const openToast = (toast: AutomationToast) => {
     automationToasts.dismiss(toast.id);
     const { meta } = toast;
-    if (meta.kind === 'automationNote' && meta.destinationSessionId)
+    if (toast.originSessionId) openSessionAt(toast.originSessionId, toast.id);
+    else if (meta.kind === 'automationNote' && meta.destinationSessionId)
       openSessionAt(meta.destinationSessionId, meta.destinationMessageId);
     else newChat();
   };

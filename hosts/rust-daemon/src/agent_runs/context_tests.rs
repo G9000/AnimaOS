@@ -30,6 +30,88 @@ fn message(agent_id: &str, room_id: &str, id: &str, role: MessageRole, text: &st
     }
 }
 
+#[tokio::test]
+async fn chat_goal_refreshes_after_tool_and_survives_control_plane_restore() {
+    let objective = "Read the venue's reply when it arrives";
+    let start = anima_core::ToolCall {
+        id: "start-venue-goal".into(),
+        name: "manage_chat_goal".into(),
+        args: [
+            ("action", "start"),
+            ("objective", objective),
+            ("status", "waiting"),
+            ("nextStep", "Await the venue's reply"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), DataValue::String(value.into())))
+        .collect(),
+    };
+    let model = ScriptedModel::with_secondary(
+        vec![
+            Step::Tools(vec![start]),
+            Step::Text(vec!["Waiting for the venue."]),
+        ],
+        vec![Step::Text(vec!["Earlier discussion."])],
+    );
+    let (coordinator, agent) = budgeted(4_000.0, model.clone()).await;
+    let directory = tempfile::tempdir().unwrap();
+    let store = crate::control_plane_store::ControlPlaneStoreConfig::Json(
+        directory.path().join("goal.json"),
+    );
+    coordinator
+        .state
+        .write()
+        .await
+        .set_control_plane_store(Some(store.clone()));
+    coordinator
+        .run(chat_request(&agent, "chat:ctx", "Keep track of the venue."))
+        .await
+        .unwrap();
+    assert!(
+        model.requests().last().unwrap().system.contains(objective),
+        "the next model round sees the newly saved waiting goal in host context"
+    );
+    let history = coordinator
+        .state
+        .read()
+        .await
+        .model_visible_history(&agent, "chat:ctx");
+    coordinator
+        .compact_session(&agent, "chat:ctx", &history)
+        .await
+        .unwrap();
+    assert_eq!(
+        coordinator
+            .state
+            .read()
+            .await
+            .sessions
+            .get(&agent, "chat:ctx")
+            .unwrap()
+            .summary
+            .as_ref()
+            .unwrap()
+            .text,
+        "Earlier discussion."
+    );
+    let snapshot = crate::control_plane_store::load_control_plane_snapshot(&store)
+        .await
+        .unwrap()
+        .unwrap();
+    let restored_model = ScriptedModel::new(vec![Step::Text(vec!["Still waiting."])]);
+    let mut restored = DaemonState::with_model_adapter(restored_model.clone());
+    restored.restore_control_plane_snapshot(snapshot).unwrap();
+    let restored = AgentRunCoordinator::new(
+        Arc::new(tokio::sync::RwLock::new(restored)),
+        Arc::new(tokio::sync::Semaphore::new(1)),
+    );
+    restored
+        .run(chat_request(&agent, "chat:ctx", "What's outstanding?"))
+        .await
+        .unwrap();
+    assert!(restored_model.requests()[0].system.contains(objective));
+}
+
 fn seed(state: &mut DaemonState, agent_id: &str, messages: Vec<Message>) {
     state
         .agents
@@ -77,6 +159,202 @@ async fn budgeted(budget: f64, model: Arc<ScriptedModel>) -> (AgentRunCoordinato
         ),
         agent_id,
     )
+}
+
+#[tokio::test]
+async fn failed_chat_attempts_keep_the_owner_request_through_restart_until_a_reply() {
+    use super::test_support::{accept_web, Gate};
+    let original = "Compare the two quotes for the studio piano.";
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(vec![Step::Text(vec!["unused"])], gate.clone());
+    let (coordinator, agent) = budgeted(2_000.0, model).await;
+    let room = "chat:ctx";
+    let interrupted = accept_web(&coordinator, &agent, room, original).await;
+    gate.entered().await;
+    let snapshot = {
+        let state = coordinator.state.read().await;
+        assert_eq!(
+            state.runs.for_session(&agent, room)[0].status,
+            crate::runs::RunStatus::Running
+        );
+        state.control_plane_snapshot()
+    };
+    gate.release();
+
+    let model = ScriptedModel::new(vec![
+        Step::Fail("provider still unavailable"),
+        Step::Fail("provider still unavailable"),
+        Step::Text(vec!["La première offre est moins chère."]),
+        Step::Text(vec!["Of course."]),
+    ]);
+    let mut state = DaemonState::with_model_adapter(model.clone());
+    state.restore_control_plane_snapshot(snapshot).unwrap();
+    assert_eq!(
+        state.runs.get(&interrupted).unwrap().status,
+        crate::runs::RunStatus::Interrupted
+    );
+    let coordinator = AgentRunCoordinator::new(
+        Arc::new(tokio::sync::RwLock::new(state)),
+        Arc::new(tokio::sync::Semaphore::new(4)),
+    );
+    let new_request = "Price the rehearsal rooms instead.";
+    let _ = coordinator
+        .run(chat_request(&agent, room, new_request))
+        .await;
+    let _ = coordinator
+        .run(chat_request(&agent, room, "Essaie encore."))
+        .await;
+    coordinator
+        .run(chat_request(&agent, room, "もう一度お願いします"))
+        .await
+        .unwrap();
+    coordinator
+        .run(chat_request(&agent, room, "Another question."))
+        .await
+        .unwrap();
+    let requests = model.requests();
+    for request in &requests[..3] {
+        assert!(
+            request.system.contains(original),
+            "an ordinary owner retry needs the original failed request"
+        );
+    }
+    assert!(requests[2].system.contains(new_request));
+    assert!(requests[2].system.contains("Essaie encore."));
+    assert_eq!(
+        requests[2].messages.last().unwrap().content.text,
+        "もう一度お願いします"
+    );
+    assert!(!requests[3].system.contains(original));
+}
+
+#[tokio::test]
+async fn failed_chat_attempts_use_the_web_admission_boundary_and_stop_at_a_queued_cancellation() {
+    use super::test_support::{accept_web, wait_for};
+    use crate::runs::RunStatus;
+
+    let model = ScriptedModel::new(vec![
+        Step::Fail("temporarily unavailable"),
+        Step::Fail("still unavailable"),
+        Step::Text(vec!["Ready"]),
+    ]);
+    let (coordinator, agent) = budgeted(2_000.0, model.clone()).await;
+    let room = "chat:ctx";
+    let original = "Check the revised studio quote";
+    let a = accept_web(&coordinator, &agent, room, original).await;
+    wait_for(&coordinator, &a, RunStatus::Failed).await;
+    let b = accept_web(&coordinator, &agent, room, "Noch einmal").await;
+    wait_for(&coordinator, &b, RunStatus::Failed).await;
+    assert!(model.requests()[1].system.contains(original));
+
+    let reservation = coordinator
+        .admit(&agent, room, super::AdmitMode::Wait)
+        .await
+        .unwrap();
+    let stopped = accept_web(&coordinator, &agent, room, "Discard this task").await;
+    coordinator.stop_run(&agent, &stopped).await.unwrap();
+    drop(reservation);
+    wait_for(&coordinator, &stopped, RunStatus::Cancelled).await;
+    let c = accept_web(&coordinator, &agent, room, "Another question").await;
+    wait_for(&coordinator, &c, RunStatus::Completed).await;
+    assert!(!model.requests()[2].system.contains(original));
+}
+
+#[tokio::test]
+async fn failed_chat_attempts_ignore_a_failure_that_was_in_flight_when_queued() {
+    use super::test_support::{accept_web, wait_for, Gate};
+    use crate::runs::RunStatus;
+
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(
+        vec![Step::Fail("unavailable"), Step::Text(vec!["ok"])],
+        gate.clone(),
+    );
+    let (coordinator, agent) = budgeted(2_000.0, model.clone()).await;
+    let room = "chat:ctx";
+    let original = "Compare the studio quote";
+    let first = accept_web(&coordinator, &agent, room, original).await;
+    gate.entered().await;
+    let second = accept_web(&coordinator, &agent, room, "Book titles").await;
+    gate.release();
+    wait_for(&coordinator, &first, RunStatus::Failed).await;
+    gate.entered().await;
+    gate.release();
+    wait_for(&coordinator, &second, RunStatus::Completed).await;
+    assert!(!model.requests()[1].system.contains(original));
+}
+
+#[tokio::test]
+async fn failed_chat_attempts_do_not_follow_a_reordered_web_retry() {
+    use super::test_support::{accept_web, wait_for};
+    use crate::runs::RunStatus;
+    let model = ScriptedModel::new(vec![
+        Step::Fail("provider failure"),
+        Step::Fail("newer request failed"),
+    ]);
+    let (coordinator, agent) = budgeted(2_000.0, model.clone()).await;
+    let room = "chat:ctx";
+    let original = "Compare quotes for our rehearsal space";
+    let a = accept_web(&coordinator, &agent, room, original).await;
+    wait_for(&coordinator, &a, RunStatus::Failed).await;
+    let reservation = coordinator
+        .admit(&agent, room, super::AdmitMode::Wait)
+        .await
+        .unwrap();
+    let b = accept_web(&coordinator, &agent, room, "Try again").await;
+    let c = accept_web(&coordinator, &agent, room, "Finished with that").await;
+    coordinator
+        .update_queued_run(
+            &agent,
+            room,
+            &c,
+            super::QueuedRunPatch {
+                text: None,
+                before_run_id: Some(Some(b.clone())),
+            },
+        )
+        .await
+        .unwrap();
+    drop(reservation);
+    wait_for(&coordinator, &b, RunStatus::Completed).await;
+    let d = accept_web(&coordinator, &agent, room, "Next question").await;
+    wait_for(&coordinator, &d, RunStatus::Completed).await;
+    let requests = model.requests();
+    assert_eq!(
+        requests[1].messages.last().unwrap().content.text,
+        "Finished with that"
+    );
+    assert!(!requests[2].system.contains(original));
+    assert!(!requests[3].system.contains("Finished with that"));
+}
+
+#[tokio::test]
+async fn failed_chat_attempts_exclude_effects_and_fit_the_available_budget() {
+    let original = "Pick up the piano at 4pm.";
+    for (budget, had_tool) in [(2_000.0, true), (1.0, false)] {
+        let model = ScriptedModel::new(vec![
+            Step::Fail("fixture failure"),
+            Step::Text(vec!["Ready"]),
+        ]);
+        let (coordinator, agent) = budgeted(budget, model.clone()).await;
+        let _ = coordinator
+            .run(chat_request(&agent, "chat:ctx", original))
+            .await;
+        if had_tool {
+            let mut state = coordinator.state.write().await;
+            let id = state.runs.for_session(&agent, "chat:ctx")[0].id.clone();
+            state
+                .runs
+                .get_mut(&id)
+                .unwrap()
+                .note_tool_started("send_email");
+        }
+        coordinator
+            .run(chat_request(&agent, "chat:ctx", "Try again"))
+            .await
+            .unwrap();
+        assert!(!model.requests().last().unwrap().system.contains(original));
+    }
 }
 
 #[tokio::test]

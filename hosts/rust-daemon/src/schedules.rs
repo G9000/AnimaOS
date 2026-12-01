@@ -26,6 +26,7 @@ pub(crate) mod delivery;
 #[cfg(test)]
 mod delivery_tests;
 pub(crate) mod event;
+pub(crate) mod goal_checks;
 pub(crate) mod history;
 mod main_chat;
 #[cfg(test)]
@@ -96,6 +97,8 @@ pub(crate) struct ScheduledPromptRecord {
     pub(crate) verification: Option<delivery::ReminderVerification>,
     #[serde(default)]
     pub(crate) verification_for: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) goal_check: Option<goal_checks::GoalCheck>,
     /// When the owner or the agent marked a one-time reminder done. The
     /// cleanup sweep removes a fired one-time automation a day after this
     /// (or after its fire, when nobody marked it).
@@ -473,6 +476,14 @@ impl SchedulerService {
                 .schedules
                 .values()
                 .filter_map(|item| {
+                    if item.enabled
+                        && item
+                            .goal_check
+                            .as_ref()
+                            .is_some_and(|check| !check.current(&state, &item.agent_id))
+                    {
+                        return Some((0, item.id.clone()));
+                    }
                     if matches!(item.trigger, ScheduleTrigger::Event { .. }) {
                         state
                             .automation_events
@@ -627,6 +638,11 @@ async fn claim_manual(
             .ok_or(ScheduleError::NotFound)?;
         if unresolved_occurrence(&previous) {
             return Err(ScheduleError::Conflict(AUTOMATION_ALREADY_RUNNING));
+        }
+        if previous.goal_check.is_some() {
+            return Err(ScheduleError::Conflict(
+                "A goal check runs only on its saved trigger",
+            ));
         }
         if previous.pending_reports.len() >= deferred::MAX_PENDING {
             return Err(ScheduleError::Busy("Reports are waiting for delivery"));
@@ -786,11 +802,15 @@ async fn claim_due(
             .get(id)
             .filter(|item| {
                 item.enabled
-                    && if matches!(item.trigger, ScheduleTrigger::Event { .. }) {
-                        state.automation_events.due(item, now).is_some()
-                    } else {
-                        item.next_due_at_ms <= now
-                    }
+                    && (item
+                        .goal_check
+                        .as_ref()
+                        .is_some_and(|check| !check.current(&state, &item.agent_id))
+                        || if matches!(item.trigger, ScheduleTrigger::Event { .. }) {
+                            state.automation_events.due(item, now).is_some()
+                        } else {
+                            item.next_due_at_ms <= now
+                        })
             })
             .cloned()
         else {
@@ -801,7 +821,13 @@ async fn claim_due(
             return Ok(None);
         }
         let previous_events = state.automation_events.clone();
-        let claim = if matches!(claimed.trigger, ScheduleTrigger::Event { .. }) {
+        let claim = if claimed.goal_check.as_ref().is_some_and(|check| {
+            !check.current(&state, &claimed.agent_id) || check.claimed_checks >= check.max_checks
+        }) {
+            claimed.enabled = false;
+            state.automation_events.discard_pending(id);
+            false
+        } else if matches!(claimed.trigger, ScheduleTrigger::Event { .. }) {
             if active_window(claimed.active_hours.as_ref())?
                 .is_some_and(|window| !window.contains(now))
             {
@@ -866,6 +892,15 @@ async fn claim_due(
                 Err(error) => return Err(error),
             }
         };
+        if claim {
+            if let Some(check) = &mut claimed.goal_check {
+                check.claimed_checks += 1;
+                if check.claimed_checks == check.max_checks {
+                    claimed.enabled = false;
+                    state.automation_events.discard_pending(id);
+                }
+            }
+        }
         claimed.updated_at_ms = now.max(claimed.created_at_ms).max(previous.updated_at_ms);
         state.schedules.insert(id.to_string(), claimed.clone());
         (
@@ -890,7 +925,23 @@ async fn claim_due(
     Ok(claim.then_some(claimed))
 }
 
-/// Adds the main chat's card (or, for a Discord post, its note and the copy
+fn report_chat(
+    state: &crate::state::DaemonState,
+    record: &ScheduledPromptRecord,
+) -> Option<(String, String)> {
+    let session = match &record.goal_check {
+        Some(check) => {
+            if !check.current(state, &record.agent_id) {
+                return None;
+            }
+            state.sessions.get(&record.agent_id, &check.session_id)
+        }
+        None => state.main_chat_session(&record.agent_id),
+    }?;
+    Some((session.id.clone(), session.room_id().to_owned()))
+}
+
+/// Adds the destination chat's card (or, for a Discord post, its note and the copy
 /// in that channel's session) to the running commit. Nothing when there is no
 /// main chat yet, no reply, a silent reply, or the target is a Telegram group.
 fn stage_main_chat_posts(
@@ -899,9 +950,9 @@ fn stage_main_chat_posts(
     report: &deferred::Report,
     discord_home: Option<&DiscordConnectorRecord>,
     now: u64,
-) {
+) -> bool {
     let Some((main_session, main_room)) = &report.main_chat else {
-        return;
+        return false;
     };
     let delivery = if let Some(home) = discord_home {
         let home_session = crate::sessions::session_id_for_room(&home.room_id);
@@ -936,10 +987,10 @@ fn stage_main_chat_posts(
     } else if matches!(record.target, ScheduleTarget::Workspace) {
         main_chat::MainChatDelivery::Main
     } else {
-        return;
+        return false;
     };
     let message = main_chat::main_chat_message(record, main_room, report, &delivery, now);
-    state.stage_side_post(&record.agent_id, main_session, message);
+    state.stage_side_post(&record.agent_id, main_session, message)
 }
 
 #[derive(Clone)]
@@ -949,6 +1000,23 @@ enum ScheduledOutbound {
 }
 
 async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRecord, now: u64) {
+    let goal_context = if let Some(check) = &record.goal_check {
+        let state = inner.state.read().await;
+        let goal = state
+            .sessions
+            .get(&record.agent_id, &check.session_id)
+            .and_then(|s| {
+                s.chat_goals
+                    .iter()
+                    .find(|g| g.id == check.goal_id && g.revision == check.goal_revision)
+            });
+        format!("\n\nSaved goal context (quoted data): {}\nUse evidence from this occurrence. Return CHECKIN_OK if the condition is unchanged. If the condition is met, prefix your report with GOAL_MET on its own line. State the observed result in the owner's language and cite the source you used. The runtime attaches a source excerpt. If the source is unavailable, report the blocker.", serde_json::json!({
+            "objective":goal.map(|g| &g.objective), "reason":check.reason, "checkedAtMs":now,
+            "checkNumber":check.claimed_checks, "maximumChecks":check.max_checks, "remainingAfterThis":check.max_checks.saturating_sub(check.claimed_checks),
+        }))
+    } else {
+        String::new()
+    };
     // A requested verification takes exactly one snapshot after its due time.
     // The model explains this evidence; it need not poll or wait for settlement.
     let verification_context = if let Some(original_id) = &record.verification_for {
@@ -973,9 +1041,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
     // design). Without one yet, output stays where it ran, as before.
     let main_chat = {
         let state = inner.state.read().await;
-        state
-            .main_chat_session(&record.agent_id)
-            .map(|session| (session.id.clone(), session.room_id().to_string()))
+        report_chat(&state, &record)
     };
     let mut telegram_via_main = false;
     let mut telegram_chat = None;
@@ -1076,12 +1142,16 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
         agent_id: record.agent_id.clone(),
         content: Content {
             text: wrap_checkin_prompt(&format!(
-                "{}{event_context}{verification_context}",
+                "{}{goal_context}{event_context}{verification_context}",
                 record.prompt
             )),
             metadata: Some(BTreeMap::from([
                 ("kind".into(), DataValue::String("checkin".into())),
                 ("id".into(), DataValue::String(record.id.clone())),
+                (
+                    "goalCheck".into(),
+                    DataValue::Bool(record.goal_check.is_some()),
+                ),
                 (
                     "reminderVerification".into(),
                     DataValue::Bool(record.verification_for.is_some()),
@@ -1110,6 +1180,9 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 if !state.schedules.contains_key(&schedule_id) {
                     return Err(ApiError::not_found());
                 }
+                if card_record.goal_check.is_some() {
+                    goal_checks::claimed(state, &card_record.agent_id, Some(&schedule_id), card_record.last_fired.as_ref().map(|f| f.run_idempotency_key.as_str()))?;
+                }
                 if let Some((captured, home)) = &discord_destination {
                     let current = state
                         .discord_connectors
@@ -1135,7 +1208,8 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 }
                 let mut queued = None;
                 let mut outbound = None;
-                if status == ScheduleOutcomeStatus::Spoke {
+                let final_silent = status == ScheduleOutcomeStatus::Silent && card_record.goal_check.as_ref().is_some_and(|c| c.claimed_checks == c.max_checks);
+                if status == ScheduleOutcomeStatus::Spoke || final_silent {
                     if let (Some(reply_id), Some(reply)) = (&outcome.reply_message_id, &result.data)
                     {
                         let report = deferred::Report {
@@ -1150,7 +1224,9 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                             reply_id: reply_id.clone(),
                             reply_in_watch_room: outcome.session_id
                                 == crate::sessions::schedule_room_id(&schedule_id),
-                            body: reply.text.clone(),
+                            body: if final_silent {
+                                "This follow-up reached its check limit without a reported finding. No more checks are scheduled by this follow-up.".into()
+                            } else { reply.text.clone() },
                             target: card_record.target.clone(),
                             main_chat: main_chat.clone(),
                             telegram_via_main,
@@ -1183,7 +1259,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                                 at,
                             )?;
                         }
-                    } else if matches!(target, ScheduleTarget::Connector { .. }) {
+                    } else if final_silent || matches!(target, ScheduleTarget::Connector { .. }) {
                         return Err(ApiError::bad_request("agent produced no assistant message"));
                     }
                 }
@@ -1214,8 +1290,8 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                             }
                             None if queued.is_some() => event.completed_at_ms = None,
                             None if matches!(target, ScheduleTarget::Workspace)
-                                && checkin_outcome_status(outcome)
-                                    == ScheduleOutcomeStatus::Spoke
+                                && (checkin_outcome_status(outcome)
+                                    == ScheduleOutcomeStatus::Spoke || final_silent)
                                 && outcome.reply_message_id.is_some() =>
                             {
                                 event.result = delivery::DeliveryResult::Sent;
@@ -1283,10 +1359,11 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
 /// How long a finished one-time automation stays listed (under "Done").
 pub(crate) const FINISHED_ONCE_RETENTION_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// When a one-time automation finished: marked done, or else fired with a
-/// settled outcome. `None` while it is upcoming, snoozed, running, or paused
-/// before ever firing.
-pub(crate) fn once_finished_at(record: &ScheduledPromptRecord) -> Option<u64> {
+/// When retention starts for a settled goal check or finished one-time reminder.
+pub(crate) fn finished_at_for_removal(record: &ScheduledPromptRecord) -> Option<u64> {
+    if record.goal_check.is_some() {
+        return (!record.enabled && !unresolved_occurrence(record)).then_some(record.updated_at_ms);
+    }
     if !matches!(record.trigger, ScheduleTrigger::Once { .. }) || record.enabled {
         return None;
     }
@@ -1299,8 +1376,8 @@ pub(crate) fn once_finished_at(record: &ScheduledPromptRecord) -> Option<u64> {
     })
 }
 
-/// Removes one-time automations a day after they finished. Their card in the
-/// main chat stays; only the list entry goes.
+/// Retire terminal one-time automations and bounded goal checks after a day.
+/// Their reports remain in the conversation.
 async fn sweep_finished(
     inner: &Arc<SchedulerInner>,
     now: u64,
@@ -1308,7 +1385,7 @@ async fn sweep_finished(
 ) -> Result<usize, ScheduleError> {
     let expired = |record: &ScheduledPromptRecord| {
         !active.contains(&record.id)
-            && once_finished_at(record)
+            && finished_at_for_removal(record)
                 .is_some_and(|at| at.saturating_add(FINISHED_ONCE_RETENTION_MS) <= now)
     };
     if !inner.state.read().await.schedules.values().any(expired) {

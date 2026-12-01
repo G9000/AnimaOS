@@ -27,7 +27,7 @@ export interface AutomationToastsOptions {
   mainSessionId: string | null;
   enabled: boolean;
   /** What the owner is looking at, read when a message arrives. */
-  attention: () => ChatAttention;
+  attention: (sessionId: string) => ChatAttention;
   /** Called for each toast shown (a system notification by default). */
   notify?: (toast: AutomationToast) => void;
 }
@@ -78,32 +78,35 @@ export function useAutomationToasts({
   }, [agentId, mainSessionId]);
 
   const announce = useCallback(
-    function announceMessage(messageId: string, attempt = 0) {
-      const { agentId: agent, mainSessionId: session } = latestRef.current;
-      if (!agent || !session) return;
+    function announceMessage(agent: string, session: string, messageId: string, attempt = 0) {
+      const initialMain = latestRef.current.mainSessionId;
+      if (!latestRef.current.enabled || latestRef.current.agentId !== agent) return;
       void daemon
         .sessionMessages(agent, session, { limit: NEWEST_MESSAGES })
         .then((page) => page.messages.find((item) => item.id === messageId))
         .catch(() => undefined)
         .then((message) => {
           const current = latestRef.current;
-          if (current.agentId !== agent || current.mainSessionId !== session)
+          if (!current.enabled || current.agentId !== agent || current.mainSessionId !== initialMain)
             return;
           if (!message) {
             const wait = TOAST_READ_RETRY_MS[attempt + 1];
             if (wait === undefined) return;
             const timer = window.setTimeout(() => {
               timers.current.delete(timer);
-              announceMessage(messageId, attempt + 1);
+              announceMessage(agent, session, messageId, attempt + 1);
             }, wait);
             timers.current.add(timer);
             return;
           }
           const meta = automationMessageMeta(message);
           if (!meta || seen.current.has(message.id)) return;
+          const goalReport = meta.kind === 'automation' && Boolean(meta.goalId);
+          if (session !== current.mainSessionId && !goalReport) return;
           seen.current.add(message.id);
-          if (!shouldToast(current.attention())) return;
+          if (!shouldToast(current.attention(session))) return;
           const toast = makeToast(message.id, meta);
+          if (goalReport) toast.originSessionId = session;
           setToasts((existing) => pushToast(existing, toast));
           current.notify(toast);
         });
@@ -120,8 +123,9 @@ export function useAutomationToasts({
         mainSessionId: session,
         enabled: on,
       } = latestRef.current;
-      if (!on || event.agentId !== agent || event.sessionId !== session) return;
-      announce(event.messageId);
+      if (!on || event.agentId !== agent || !event.sessionId) return;
+      if (event.sessionId !== session && !event.messageId.startsWith('automation:')) return;
+      announce(event.agentId, event.sessionId, event.messageId);
     },
     [announce, latestRef],
   );

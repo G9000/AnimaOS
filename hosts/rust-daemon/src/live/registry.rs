@@ -157,6 +157,13 @@ impl LiveRuns {
             .and_then(|run| run.tool_scope.clone())
     }
 
+    pub(crate) fn has_scoped_tool(&self, run_id: &str, name: &str) -> bool {
+        self.lock()
+            .get(run_id)
+            .and_then(|run| run.tool_scope.as_ref())
+            .is_some_and(|tools| tools.iter().any(|tool| tool.name == name))
+    }
+
     /// Forgets a finished run; false when it was not registered.
     pub(crate) fn remove(&self, run_id: &str) -> bool {
         self.lock().remove(run_id).is_some()

@@ -68,6 +68,12 @@ const EVENT_TRIM_SLACK: usize = 64;
 const MAX_EVALUATOR_RETRIES: usize = 2;
 const BUDGET_WRAPUP_METADATA_KEY: &str = "budgetWrapup";
 const UNCONFIGURED_TOOL_REFUSAL: &str = "This tool is not configured for this agent. Continue only with configured tools, or explain the limitation.";
+const TOOL_FOLLOW_THROUGH_GUIDANCE: &str = "\
+Compare the tool results with the outcome the user requested, including their latest corrections. \
+If work remains and an available, authorized action can advance it, take that action in this run. \
+For a quick test, finish the requested check and report what it established. \
+When you have enough evidence, deliver the requested answer or artifact using the actual findings. \
+If blocked, explain what remains and what would unblock it. Only report a future follow-up as scheduled when a tool result confirms it.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive fresh calls with the same tool, arguments and exact error have failed. No more tools are available in this run. Give one final answer using the settled results: explain the blocker and unfinished work honestly. Do not claim that failed calls had no effects, or repeat uncertain actions.";
 
@@ -796,6 +802,9 @@ impl AgentRuntime {
             } else if failure_wrapup {
                 system.push_str("\n\n");
                 system.push_str(FAILURE_WRAPUP_GUIDANCE);
+            } else if iterations > 0 {
+                system.push_str("\n\n");
+                system.push_str(TOOL_FOLLOW_THROUGH_GUIDANCE);
             }
             if failure_hint_pending {
                 system.push_str("\n\n");
@@ -1083,10 +1092,23 @@ impl AgentRuntime {
                             exact_failures.reset();
                             successful_results.reset();
                             successful_cycle.reset_history();
-                            let evaluation = match self
+                            let evaluation = self
                                 .run_evaluators(&user_message, &response.content, !wrapup)
-                                .await
+                                .await;
+                            // A completion review can reopen the tool loop. A
+                            // terminal validator in a helper's timeout grace
+                            // may still deliver its already-produced answer.
+                            if self.stop_requested()
+                                && !wrapup
+                                && self
+                                    .evaluators
+                                    .iter()
+                                    .any(|review| review.requires_tool_budget())
                             {
+                                self.record_stopped_model_response(&room_id, &step_id, &response);
+                                return self.finish_stopped(start);
+                            }
+                            let evaluation = match evaluation {
                                 Ok(decision) => decision,
                                 Err(error) => {
                                     return self.fail_step(

@@ -5,9 +5,28 @@ import { DaemonHttpError } from '@animaos/sdk';
 
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { automationFixture } from '../../test/automations';
-import { AutomationNoticeCard } from './AutomationNoticeCard';
+import { AutomationNoticeCard, PendingGoalChecks } from './AutomationNoticeCard';
 
 const made = automationFixture('schedule-1', { name: 'Stretch' });
+
+it('lists and cancels only pending follow-ups belonging to this chat and project binding', async () => {
+  const user = userEvent.setup();
+  const session = { id: 'chat:shopping', agentId: 'agent-main', archived: false, clearGeneration: 1, projectId: null, projectBindingRevision: 2 };
+  const goalCheck = { goalId: 'watch', sessionId: session.id, clearGeneration: 1, projectId: null,
+    projectBindingRevision: 2, reason: 'Look for the newly published price', completesGoal: true, maxChecks: 3, claimedChecks: 1 };
+  const watch = automationFixture('price', { name: 'Check the price', goalCheck });
+  const onCancel = vi.fn().mockResolvedValue(true);
+  render(<PendingGoalChecks session={session} automations={[
+    watch, made, { ...watch, id: 'other', goalCheck: { ...goalCheck, sessionId: 'chat:other' } },
+    { ...watch, id: 'cleared', goalCheck: { ...goalCheck, clearGeneration: 0 } },
+    { ...watch, id: 'moved', goalCheck: { ...goalCheck, projectBindingRevision: 1 } },
+    { ...watch, id: 'finished', enabled: false },
+  ]} onCancel={onCancel} />);
+  await user.click(screen.getByText('Pending follow-ups (1)'));
+  expect(screen.getByText(/newly published price/)).toHaveTextContent('1 of 3 checks started');
+  await user.click(screen.getByRole('button', { name: 'Cancel follow-up' }));
+  expect(onCancel).toHaveBeenCalledWith(watch);
+});
 
 describe('AutomationNoticeCard', () => {
   it("shows the daemon's message when Undo is refused, and allows another try", async () => {

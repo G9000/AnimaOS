@@ -59,6 +59,17 @@ export interface Automation {
   activeHours: ActiveHours | null;
   deliveryHours?: ActiveHours | null;
   pendingReportCount?: number;
+  goalCheck?: {
+    goalId: string;
+    sessionId: string;
+    clearGeneration: number;
+    projectId: string | null;
+    projectBindingRevision: number;
+    reason: string;
+    completesGoal: boolean;
+    maxChecks: number;
+    claimedChecks: number;
+  };
   enabled: boolean;
   target: AutomationTarget;
   nextDueAtMs: number;

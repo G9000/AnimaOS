@@ -102,6 +102,8 @@ export type {
   SessionImportedFrom,
   SessionOrigin,
   SessionPage,
+  ChatGoal,
+  ChatGoalPatch,
   SessionSummary,
   SessionTitleSource,
   SessionUpdateInput,

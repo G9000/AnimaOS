@@ -33,7 +33,7 @@ pub(crate) enum MainChatDelivery {
 
 /// Whether this automation is a one-time reminder.
 pub(crate) fn is_reminder(record: &ScheduledPromptRecord) -> bool {
-    matches!(record.trigger, ScheduleTrigger::Once { .. })
+    record.goal_check.is_none() && matches!(record.trigger, ScheduleTrigger::Once { .. })
 }
 
 fn string(value: impl Into<String>) -> DataValue {
@@ -63,7 +63,14 @@ pub(crate) fn main_chat_message(
             DataValue::Number(report.fired_at_ms as f64),
         ),
     ]);
-    let what = if reminder { "Reminder" } else { "Automation" };
+    let what = if let Some(check) = &record.goal_check {
+        metadata.insert("goalId".into(), string(&check.goal_id));
+        "Follow-up"
+    } else if reminder {
+        "Reminder"
+    } else {
+        "Automation"
+    };
     let text = match delivery {
         MainChatDelivery::Main | MainChatDelivery::Telegram => {
             metadata.insert("kind".into(), string("automation"));

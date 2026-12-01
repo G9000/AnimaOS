@@ -96,6 +96,9 @@ impl ClarificationRegistry {
             .cloned()
             .collect()
     }
+    pub(crate) fn has_for_run(&self, run: &str) -> bool {
+        self.records.values().any(|record| record.run_id == run)
+    }
     pub(crate) fn cancel_run(&mut self, run: &str, _now_ms: u64) {
         for record in self
             .records

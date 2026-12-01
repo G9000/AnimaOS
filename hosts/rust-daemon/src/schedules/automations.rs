@@ -149,6 +149,13 @@ pub(crate) fn display_name(record: &ScheduledPromptRecord) -> String {
 
 /// Restore validation of the M6 fields (the trigger has its own).
 pub(crate) fn validate_stored_automation(record: &ScheduledPromptRecord) -> Result<(), String> {
+    if record
+        .goal_check
+        .as_ref()
+        .is_some_and(|c| !c.valid_stored(record))
+    {
+        return Err("invalid stored goal check".into());
+    }
     super::deferred::validate(record)?;
     if record.delivery_events.len() > 100 {
         return Err("has too many reminder delivery events".into());
@@ -330,7 +337,9 @@ impl AutomationRunAuthority {
             .filter(|run| run.source == crate::runs::RunSource::Schedule)
             .and_then(|run| run.source_ref.as_ref())
             .and_then(|id| state.schedules.get(id))
-            .is_some_and(|schedule| schedule.verification_for.is_some())
+            .is_some_and(|schedule| {
+                schedule.verification_for.is_some() || schedule.goal_check.is_some()
+            })
         {
             return Err(ScheduleError::Rejected(
                 "A one-time reminder status check cannot create, change, or trigger automations"
@@ -384,6 +393,21 @@ impl AutomationRunAuthority {
 
     pub(crate) fn link(&self) -> &crate::runs::RunLink {
         &self.link
+    }
+
+    fn validate_goal_origin(
+        &self,
+        state: &crate::state::DaemonState,
+        record: &ScheduledPromptRecord,
+    ) -> Result<(), ScheduleError> {
+        if let Some(check) = &record.goal_check {
+            if self.link.session_id != check.session_id
+                || crate::agent_runs::chat_controls::validate_owner_chat(state, &self.link).is_err()
+            {
+                return Err(ScheduleError::NotFound);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -794,6 +818,7 @@ impl AutomationService {
             delivery_events: Vec::new(),
             verification: None,
             verification_for: None,
+            goal_check: None,
             done_at_ms: None,
         };
         self.locked(move |service| async move { service.insert(record, now_ms, authority).await })
@@ -829,10 +854,38 @@ impl AutomationService {
             ));
         }
         let mut verification = None;
+        let mut parked_goal = None;
         let persist = {
             let mut state = self.state.write().await;
             if let Some(authority) = &authority {
                 authority.validate(&state, &record.agent_id)?;
+                record.goal_check = super::goal_checks::GoalCheck::capture(
+                    &state,
+                    &authority.link,
+                    &authority.call,
+                    &record,
+                )?;
+                if let Some(binding) = &record.goal_check {
+                    if let Some(existing) = state.schedules.values().find(|s| {
+                        s.agent_id == record.agent_id
+                            && s.goal_check.as_ref().is_some_and(|c| {
+                                c.goal_id == binding.goal_id
+                                    && c.goal_revision == binding.goal_revision
+                                    && c.session_id == binding.session_id
+                            })
+                            && s.trigger == record.trigger
+                            && s.prompt == record.prompt
+                            && s.active_hours == record.active_hours
+                    }) {
+                        if existing.goal_check.as_ref().is_some_and(|c| {
+                            c.max_checks == binding.max_checks && c.reason == binding.reason
+                        }) && existing.enabled
+                        {
+                            return Ok((existing.clone(), false));
+                        }
+                        return Err(ScheduleError::Conflict("A check already exists for this goal revision and trigger; inspect its saved receipt"));
+                    }
+                }
                 if verify_once
                     && !state.runs.get(&authority.link.run_id).is_some_and(|run| {
                         matches!(
@@ -922,12 +975,28 @@ impl AutomationService {
                 state.schedules.insert(check.id.clone(), check.clone());
                 verification = Some(check);
             }
+            if let (Some(check), Some(source)) = (&mut record.goal_check, &authority) {
+                parked_goal = super::goal_checks::GoalSettlement::park(
+                    &mut state,
+                    &record.agent_id,
+                    check,
+                    &source.link.run_id,
+                )?;
+            }
             state.schedules.insert(record.id.clone(), record.clone());
             state.control_plane_persist_request()
         };
-        if persist.save().await.is_err() {
+        if let Err(error) = persist.save().await {
+            if record.goal_check.is_some()
+                && crate::control_plane_store::is_durability_uncertain(&error)
+            {
+                return Err(ScheduleError::Persistence);
+            }
             let mut state = self.state.write().await;
             state.schedules.remove(&record.id);
+            if let Some(goal) = parked_goal {
+                goal.rollback(&mut state);
+            }
             if let Some(check) = verification {
                 state.schedules.remove(&check.id);
             }
@@ -1006,7 +1075,7 @@ impl AutomationService {
         }
         let (agent_id, schedule_id) = (agent_id.to_string(), schedule_id.to_string());
         self.locked(move |service| async move {
-            let (updated, previous, previous_events, previous_check, persist) = {
+            let (updated, previous, previous_events, previous_check, goal, persist) = {
                 let mut state = service.state.write().await;
                 if let Some(authority) = &authority {
                     authority.validate(&state, &agent_id)?;
@@ -1018,6 +1087,14 @@ impl AutomationService {
                     .cloned()
                     .ok_or(ScheduleError::NotFound)?;
                 let mut updated = previous.clone();
+                if let Some(check) = &mut updated.goal_check {
+                    if let Some(authority) = &authority { authority.validate_goal_origin(&state, &previous)?; }
+                    if patch.enabled == Some(true) || patch.trigger.is_some() || patch.prompt.is_some()
+                        || patch.active_hours.is_some() || patch.delivery_hours.is_some() || patch.target.is_some() {
+                        return Err(ScheduleError::Conflict("Goal checks keep their original scope; cancel the check and save a new one for a revised goal"));
+                    }
+                    if patch.enabled == Some(false) { check.cancelled = true; }
+                }
                 let retargeted = patch.target.is_some();
                 if let Some(name) = name {
                     updated.name = name;
@@ -1067,7 +1144,7 @@ impl AutomationService {
                     .max(updated.created_at_ms)
                     .max(previous.updated_at_ms);
                 let previous_events = state.automation_events.clone();
-                if updated.trigger != previous.trigger {
+                if updated.trigger != previous.trigger || updated.goal_check.as_ref().is_some_and(|c| c.cancelled) {
                     state.automation_events.discard_pending(&schedule_id);
                 }
                 let mut previous_check = None;
@@ -1107,22 +1184,30 @@ impl AutomationService {
                     }
                 }
                 state.schedules.insert(schedule_id.clone(), updated.clone());
+                let goal = if updated.goal_check.as_ref().is_some_and(|c| c.cancelled) {
+                    super::goal_checks::GoalSettlement::cancelled(&mut state, &previous, authority.as_ref().map_or("owner", |a| a.link.run_id.as_str()))
+                } else { None };
                 (
                     updated,
                     previous,
                     previous_events,
                     previous_check,
+                    goal,
                     state.control_plane_persist_request(),
                 )
             };
             if persist.save().await.is_err() {
                 let mut state = service.state.write().await;
+                if let Some(goal) = goal { goal.rollback(&mut state); }
                 state.schedules.insert(schedule_id, previous);
                 state.automation_events = previous_events;
                 if let Some(check) = previous_check {
                     state.schedules.insert(check.id.clone(), check);
                 }
                 return Err(ScheduleError::Persistence);
+            }
+            if updated.goal_check.as_ref().is_some_and(|c| c.cancelled) {
+                super::goal_checks::stop_claimed(&*service.state.read().await, &updated);
             }
             service.state.read().await.publish_automation_updated(
                 &updated.agent_id,
@@ -1150,7 +1235,7 @@ impl AutomationService {
     ) -> Result<(ScheduledPromptRecord, bool), ScheduleError> {
         let (agent_id, schedule_id) = (agent_id.to_owned(), schedule_id.to_owned());
         self.locked(move |service| async move {
-            let (previous, updated, persist) = {
+            let (previous, updated, previous_events, goal, persist) = {
                 let mut state = service.state.write().await;
                 authority.validate(&state, &agent_id)?;
                 let previous = state
@@ -1159,26 +1244,51 @@ impl AutomationService {
                     .filter(|record| record.agent_id == agent_id)
                     .cloned()
                     .ok_or(ScheduleError::NotFound)?;
-                if !previous.enabled {
+                authority.validate_goal_origin(&state, &previous)?;
+                if !previous.enabled && previous.goal_check.as_ref().is_none_or(|c| c.cancelled) {
                     return Ok((previous, false));
                 }
                 let mut updated = previous.clone();
+                if let Some(check) = &mut updated.goal_check {
+                    check.cancelled = true;
+                }
                 updated.enabled = false;
                 updated.updated_at_ms = now_ms
                     .max(updated.created_at_ms)
                     .max(previous.updated_at_ms);
                 state.schedules.insert(schedule_id.clone(), updated.clone());
-                (previous, updated, state.control_plane_persist_request())
+                let previous_events = if updated.goal_check.is_some() {
+                    let events = state.automation_events.clone();
+                    state.automation_events.discard_pending(&schedule_id);
+                    Some(events)
+                } else {
+                    None
+                };
+                let goal = super::goal_checks::GoalSettlement::cancelled(
+                    &mut state,
+                    &previous,
+                    &authority.link.run_id,
+                );
+                (
+                    previous,
+                    updated,
+                    previous_events,
+                    goal,
+                    state.control_plane_persist_request(),
+                )
             };
             if persist.save().await.is_err() {
-                service
-                    .state
-                    .write()
-                    .await
-                    .schedules
-                    .insert(schedule_id, previous);
+                let mut state = service.state.write().await;
+                if let Some(goal) = goal {
+                    goal.rollback(&mut state);
+                }
+                if let Some(events) = previous_events {
+                    state.automation_events = events;
+                }
+                state.schedules.insert(schedule_id, previous);
                 return Err(ScheduleError::Persistence);
             }
+            super::goal_checks::stop_claimed(&*service.state.read().await, &updated);
             service.state.read().await.publish_automation_updated(
                 &updated.agent_id,
                 &updated.id,
@@ -1256,6 +1366,11 @@ impl AutomationService {
                     .filter(|record| record.agent_id == agent_id)
                     .cloned()
                     .ok_or(ScheduleError::NotFound)?;
+                if previous.goal_check.is_some() {
+                    return Err(ScheduleError::Conflict(
+                        "Use pause or delete to cancel a goal check",
+                    ));
+                }
                 if !matches!(previous.trigger, ScheduleTrigger::Once { .. }) {
                     return Err(ScheduleError::Conflict(ONLY_ONE_TIME_REMINDERS));
                 }
@@ -1300,7 +1415,7 @@ impl AutomationService {
                 ScheduleError::AgentNotFound => ScheduleError::NotFound,
                 other => other,
             })?;
-        if !current.enabled {
+        if !current.enabled && current.goal_check.as_ref().is_none_or(|c| c.cancelled) {
             return Ok((current, false));
         }
         let patch = AutomationPatch {
@@ -1339,7 +1454,7 @@ impl AutomationService {
     ) -> Result<(), ScheduleError> {
         let (agent_id, schedule_id) = (agent_id.to_string(), schedule_id.to_string());
         self.locked(move |service| async move {
-            let (removed, previous_events, persist) = {
+            let (removed, previous_events, goal, persist) = {
                 let mut state = service.state.write().await;
                 if let Some(authority) = &authority {
                     authority.validate(&state, &agent_id)?;
@@ -1351,21 +1466,36 @@ impl AutomationService {
                 {
                     return Err(ScheduleError::NotFound);
                 }
+                if let Some(authority) = &authority {
+                    authority.validate_goal_origin(&state, &state.schedules[&schedule_id])?;
+                }
                 let removed = state.schedules.remove(&schedule_id).expect("checked");
                 let previous_events = state.automation_events.clone();
                 state.automation_events.remove_schedule(&schedule_id);
+                let goal = super::goal_checks::GoalSettlement::cancelled(
+                    &mut state,
+                    &removed,
+                    authority
+                        .as_ref()
+                        .map_or("owner", |a| a.link.run_id.as_str()),
+                );
                 (
                     removed,
                     previous_events,
+                    goal,
                     state.control_plane_persist_request(),
                 )
             };
             if persist.save().await.is_err() {
                 let mut state = service.state.write().await;
+                if let Some(goal) = goal {
+                    goal.rollback(&mut state);
+                }
                 state.schedules.insert(schedule_id, removed);
                 state.automation_events = previous_events;
                 return Err(ScheduleError::Persistence);
             }
+            super::goal_checks::stop_claimed(&*service.state.read().await, &removed);
             service
                 .state
                 .read()
@@ -1406,6 +1536,7 @@ pub(crate) fn test_automation(agent_id: &str, id: &str) -> ScheduledPromptRecord
         delivery_events: Vec::new(),
         verification: None,
         verification_for: None,
+        goal_check: None,
         done_at_ms: None,
     }
 }

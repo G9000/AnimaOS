@@ -20,6 +20,7 @@ pub(crate) struct DeliveryUndo {
 pub(crate) struct OutcomeUndo {
     previous: ScheduledPromptRecord,
     fire: Option<FireUndo>,
+    goal: Option<crate::schedules::goal_checks::GoalSettlement>,
 }
 
 impl DaemonState {
@@ -125,6 +126,17 @@ impl DaemonState {
             })?;
         let schedule = self.schedules.get_mut(schedule_id)?;
         let previous = schedule.clone();
+        let actor = run.as_ref().map(|(id, _)| id.clone());
+        let goal_note = schedule.goal_check.as_ref().filter(|c| !c.cancelled).and_then(|c| match outcome.status {
+            crate::schedules::ScheduleOutcomeStatus::Spoke => Some("Review the goal check's report in this conversation and decide the next step."),
+            crate::schedules::ScheduleOutcomeStatus::Silent if c.claimed_checks >= c.max_checks => Some("The final check produced no finding. Review whether to revise the goal or request another check."),
+            crate::schedules::ScheduleOutcomeStatus::Failed => Some("The goal check failed. Review its outcome and decide whether to try a new check."),
+            crate::schedules::ScheduleOutcomeStatus::Stopped => Some("The check was stopped. Review the goal before scheduling more work."),
+            _ => None,
+        });
+        if goal_note.is_some() {
+            schedule.enabled = false;
+        }
         schedule.counters.record(&outcome.status);
         schedule.updated_at_ms = schedule
             .updated_at_ms
@@ -163,7 +175,42 @@ impl DaemonState {
         }
         schedule.last_safe_outcome = Some(outcome);
         let fire = fire.map(|fire| self.schedule_fires.record_undoable(fire));
-        Some(OutcomeUndo { previous, fire })
+        let goal = goal_note.and_then(|note| {
+            let finding = previous
+                .goal_check
+                .as_ref()
+                .is_some_and(|c| c.completes_goal)
+                && actor
+                    .as_deref()
+                    .and_then(|id| self.runs.get(id))
+                    .and_then(|r| r.reply_message_id.as_ref())
+                    .and_then(|id| {
+                        self.agents
+                            .get(&previous.agent_id)?
+                            .messages()
+                            .iter()
+                            .find(|m| &m.id == id)
+                    })
+                    .and_then(|m| m.content.metadata.as_ref()?.get("goalFinding"))
+                    == Some(&anima_core::DataValue::Bool(true));
+            let status = if finding {
+                crate::sessions::goals::GoalStatus::Completed
+            } else {
+                crate::sessions::goals::GoalStatus::NeedsAttention
+            };
+            crate::schedules::goal_checks::GoalSettlement::last_check(
+                self,
+                &previous,
+                status,
+                note,
+                actor.as_deref().unwrap_or("scheduler"),
+            )
+        });
+        Some(OutcomeUndo {
+            previous,
+            fire,
+            goal,
+        })
     }
 
     /// Puts back what `record_automation_outcome` changed: the outcome, the
@@ -171,10 +218,16 @@ impl DaemonState {
     /// Other fields keep any change made since (an owner's edit is not
     /// undone).
     pub(crate) fn undo_automation_outcome(&mut self, undo: OutcomeUndo) {
+        if let Some(goal) = undo.goal {
+            goal.rollback(self);
+        }
         if let Some(fire) = undo.fire {
             self.schedule_fires.undo(fire);
         }
         if let Some(schedule) = self.schedules.get_mut(&undo.previous.id) {
+            if undo.previous.goal_check.is_some() {
+                schedule.enabled = undo.previous.enabled;
+            }
             schedule.last_safe_outcome = undo.previous.last_safe_outcome;
             schedule.counters = undo.previous.counters;
             schedule.delivery_events = undo.previous.delivery_events;

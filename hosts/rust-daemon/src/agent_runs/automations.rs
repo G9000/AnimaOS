@@ -8,6 +8,66 @@ use super::AgentRunCoordinator;
 use crate::schedules::{AutomationService, ScheduleError, ScheduledPromptRecord, SchedulerTrigger};
 
 impl AgentRunCoordinator {
+    pub(crate) async fn visible_automations(
+        &self,
+        link: Option<&crate::runs::RunLink>,
+        records: &mut Vec<ScheduledPromptRecord>,
+    ) {
+        if !records.iter().any(|s| s.goal_check.is_some()) {
+            return;
+        }
+        let state = self.state.read().await;
+        let origin = link.and_then(|l| super::chat_controls::validate_owner_chat(&state, l).ok());
+        records.retain(|r| {
+            r.goal_check.as_ref().is_none_or(|check| {
+                origin.is_some_and(|s| {
+                    s.agent_id == r.agent_id
+                        && s.id == check.session_id
+                        && s.clear_generation == check.clear_generation
+                        && s.project_binding_revision == check.project_binding_revision
+                        && crate::sessions::goals::visible(&state, s)
+                            .iter()
+                            .any(|g| g.id == check.goal_id)
+                })
+            })
+        });
+    }
+    pub(crate) async fn check_goal_lookup(
+        &self,
+        link: &crate::runs::RunLink,
+        call: &anima_core::ToolCall,
+    ) -> Result<(), &'static str> {
+        let state = self.state.read().await;
+        let stale = crate::schedules::goal_checks::STALE;
+        let run = state
+            .runs
+            .get(&link.run_id)
+            .filter(|r| {
+                r.agent_id == link.agent_id
+                    && r.session_id == link.session_id
+                    && r.source == crate::runs::RunSource::Schedule
+                    && r.stop.is_none()
+            })
+            .ok_or(stale)?;
+        let check = crate::schedules::goal_checks::claimed(
+            &state,
+            &link.agent_id,
+            run.source_ref.as_deref(),
+            run.idempotency_key.as_deref(),
+        )
+        .map_err(|_| stale)?;
+        let agent = state.get_agent(&link.agent_id).ok_or(stale)?.state;
+        if !check.lookup_tools.contains(&call.name)
+            || !agent.config.allows_tool(&call.name)
+            || !matches!(
+                state.approval_verdict(&agent, &check.session_id, call),
+                crate::approvals::Verdict::Allow
+            )
+        {
+            return Err("The goal check does not have autonomous permission for this lookup");
+        }
+        Ok(())
+    }
     pub(crate) fn workflows(&self) -> crate::jobs::JobService {
         crate::jobs::JobService::new(Arc::clone(&self.state), self.clone())
     }

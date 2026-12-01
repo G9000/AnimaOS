@@ -63,6 +63,7 @@ export const LATER_CHOICES: readonly { minutes: number; label: string }[] = [
 /** One-time automations that fired and were not marked done need the owner. */
 export function reminderNeedsYou(automation: Automation): boolean {
   return (
+    !automation.goalCheck &&
     automation.trigger.type === 'once' &&
     automation.lastFiredAtMs != null &&
     automation.doneAtMs == null &&
@@ -73,6 +74,7 @@ export function reminderNeedsYou(automation: Automation): boolean {
 /** Where an automation's output goes, for the Settings chips. */
 export type DestinationChip =
   | { kind: 'main' }
+  | { kind: 'origin' }
   | { kind: 'telegram' }
   | { kind: 'discord'; label: string }
   | { kind: 'note' }
@@ -90,13 +92,14 @@ export function discordChannelLabel(label: string): string {
  * resolve (an unknown connector) is shown as a connected channel.
  */
 export function destinationChips(
-  automation: Pick<Automation, 'target'>,
+  automation: Pick<Automation, 'target' | 'goalCheck'>,
   context: {
     telegramConnectorId: string | null;
     discordDestinations: readonly { connectorId: string; label: string }[];
   },
 ): DestinationChip[] {
   const { target } = automation;
+  if (automation.goalCheck) return [{ kind: 'origin' }];
   if (target.type === 'workspace') return [{ kind: 'main' }];
   if (target.connectorId === context.telegramConnectorId)
     return [{ kind: 'main' }, { kind: 'telegram' }];

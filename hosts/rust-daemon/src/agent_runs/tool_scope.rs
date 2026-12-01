@@ -79,7 +79,7 @@ pub(crate) fn select(
     for tool in &mut tools {
         if matches!(
             tool.name.as_str(),
-            "search_conversations" | "read_conversation_window"
+            "search_conversations" | "read_conversation_window" | "create_automation"
         ) {
             if let Some(current) = registry.descriptor(&tool.name) {
                 *tool = current;
@@ -168,6 +168,7 @@ pub(crate) fn select(
                     | "send_discord_file"
                     | "read_discord_thread"
                     | "rename_chat"
+                    | "manage_chat_goal"
                     | "compact_chat"
                     | "export_chat"
                     | "change_look"
@@ -185,6 +186,7 @@ pub(crate) fn select(
     if scope.owner_chat {
         for name in [
             "rename_chat",
+            "manage_chat_goal",
             "import_github_skill",
             "manage_skill_runtime",
             "inspect_skill_source",

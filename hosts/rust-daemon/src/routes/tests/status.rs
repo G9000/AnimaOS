@@ -128,6 +128,7 @@ fn schedule(
         delivery_events: Vec::new(),
         verification: None,
         verification_for: None,
+        goal_check: None,
         done_at_ms: None,
     }
 }

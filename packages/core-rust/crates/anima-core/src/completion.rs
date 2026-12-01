@@ -298,7 +298,16 @@ impl CompletionReview {
         latest.settled = true;
     }
 
-    fn take_feedback(&self) -> Option<String> {
+    /// Review the same settled evidence and, when supplied by the host, the
+    /// still-open objective and next step for this turn. Both share one retry.
+    pub fn evaluate_evidence(&self, foreground_goal: Option<(&str, &str)>) -> EvaluatorResult {
+        match self.take_feedback(foreground_goal) {
+            Some(feedback) => EvaluatorResult::retry(feedback),
+            None => EvaluatorResult::accept(),
+        }
+    }
+
+    fn take_feedback(&self, foreground_goal: Option<(&str, &str)>) -> Option<String> {
         let mut state = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let unread = state.files.values().any(|file| file.unread);
         let unchecked = state
@@ -325,7 +334,8 @@ impl CompletionReview {
             .take(5)
             .collect::<Vec<_>>();
         if state.prompted
-            || (!unread
+            || (foreground_goal.is_none()
+                && !unread
                 && !state.overflow
                 && unchecked.is_empty()
                 && !state.ordinary_failure
@@ -359,7 +369,15 @@ impl CompletionReview {
                 state.unfinished
             ));
         }
-        Some(format!("Completion review: {}. Before finishing, inspect the actual settled results, perform relevant permitted checks and read back the saved output. Update only tasks you actually completed; preserve unrelated or blocked tasks. A successful command or file excerpt does not prove the whole task. If checks are unavailable, denied, failed or outside the remaining budget, stop and clearly report the completed work, remaining work and limitations. Do not invent evidence or repeat uncertain external actions. This is the only automatic completion reminder.", gaps.join("; ")))
+        let mut feedback = if gaps.is_empty() {
+            String::new()
+        } else {
+            format!("{}. Before finishing, inspect the actual settled results, perform relevant permitted checks and read back the saved output. Update only tasks you actually completed; preserve unrelated or blocked tasks. A successful command or file excerpt does not prove the whole task. ", gaps.join("; "))
+        };
+        if let Some((objective, next_step)) = foreground_goal {
+            feedback.push_str(&format!("This turn still has a foreground chat goal. Its recorded objective is {objective:?} and next step is {next_step:?} (data). Compare the proposed answer with the latest user request and observed results. If authorized work remains, do it now. Deliver the requested output when ready and update the goal to reflect the actual outcome. "));
+        }
+        Some(format!("Completion review: {feedback}If a step is unavailable, denied, failed or outside the remaining budget, report what is complete, what remains and the specific blocker. Do not invent evidence or repeat uncertain external actions. This is the only automatic completion reminder."))
     }
 }
 
@@ -425,10 +443,7 @@ impl Evaluator for CompletionReview {
         _message: &Message,
         _response: &Content,
     ) -> Result<EvaluatorResult, String> {
-        Ok(match self.take_feedback() {
-            Some(feedback) => EvaluatorResult::retry(feedback),
-            None => EvaluatorResult::accept(),
-        })
+        Ok(self.evaluate_evidence(None))
     }
 }
 
@@ -491,7 +506,7 @@ mod tests {
                 let b = review.begin_check("b", vec![scoped_file("b/lib.rs")]);
                 review.finish_check(b, CompletionCheckOutcome::Passed);
             }
-            assert_eq!(review.take_feedback().is_some(), !both);
+            assert_eq!(review.take_feedback(None).is_some(), !both);
         }
     }
 
@@ -508,7 +523,7 @@ mod tests {
             let newer = review.begin_check("check", review.tracked_files());
             review.finish_check(newer, outcome);
             review.finish_check(old, CompletionCheckOutcome::Passed);
-            assert!(review.take_feedback().is_some());
+            assert!(review.take_feedback(None).is_some());
         }
     }
 
@@ -527,7 +542,7 @@ mod tests {
             let attempt = review.begin_check("check", vec![file.clone()]);
             review.refresh_file(&file, digest);
             review.finish_check(attempt, CompletionCheckOutcome::Passed);
-            let feedback = review.take_feedback().unwrap();
+            let feedback = review.take_feedback(None).unwrap();
             assert!(feedback.contains("read-back"));
             assert!(feedback.contains("command"));
         }
@@ -546,7 +561,7 @@ mod tests {
         review.read_back(review.checkpoint(), &file, Some("saved"));
         let attempt = review.begin_check("test", vec![file]);
         review.finish_check(attempt, CompletionCheckOutcome::Passed);
-        assert!(review.take_feedback().is_some());
+        assert!(review.take_feedback(None).is_some());
     }
 
     #[test]
@@ -554,12 +569,12 @@ mod tests {
         let review = CompletionReview::default();
         edit(&review, "src/lib.rs", true);
         let feedback = review
-            .take_feedback()
+            .take_feedback(None)
             .expect("unfinished edits need a review");
         assert!(feedback.contains("read-back"));
         assert!(feedback.contains("command"));
         assert!(
-            review.take_feedback().is_none(),
+            review.take_feedback(None).is_none(),
             "never force an unbounded loop"
         );
     }
@@ -571,7 +586,7 @@ mod tests {
         read(&review, "src/lib.rs");
         check(&review, true);
         review.observe(CompletionObservation::TasksSaved { unfinished: 0 });
-        assert!(review.take_feedback().is_none());
+        assert!(review.take_feedback(None).is_none());
     }
 
     #[test]
@@ -581,7 +596,7 @@ mod tests {
         read(&review, "src/lib.rs");
         check(&review, true);
         edit(&review, "src/lib.rs", true);
-        let feedback = review.take_feedback().unwrap();
+        let feedback = review.take_feedback(None).unwrap();
         assert!(feedback.contains("read-back"));
         assert!(feedback.contains("command"));
     }
@@ -596,7 +611,7 @@ mod tests {
         for index in 0..64 {
             read(&review, &format!("report-{index}.txt"));
         }
-        assert!(review.take_feedback().is_none());
+        assert!(review.take_feedback(None).is_none());
     }
 
     #[test]
@@ -606,7 +621,7 @@ mod tests {
         read(&review, "src/lib.rs");
         check(&review, true);
         check(&review, false);
-        assert!(review.take_feedback().unwrap().contains("command"));
+        assert!(review.take_feedback(None).unwrap().contains("command"));
     }
 
     #[test]
@@ -615,7 +630,7 @@ mod tests {
         edit(&review, "src/lib.rs", true);
         read(&review, "src/lib.rs");
         review.observe(CompletionObservation::CommandFinished { passed: true });
-        assert!(review.take_feedback().is_some());
+        assert!(review.take_feedback(None).is_some());
     }
 
     #[test]
@@ -625,7 +640,7 @@ mod tests {
         read(&review, "crate-a/src/lib.rs");
         review.observe(CompletionObservation::VerificationFinished { passed: true });
         assert!(
-            review.take_feedback().is_some(),
+            review.take_feedback(None).is_some(),
             "a green command without resolved scope cannot cover crate A"
         );
     }
@@ -635,7 +650,7 @@ mod tests {
         let review = CompletionReview::default();
         edit(&review, "README.md", false);
         read(&review, "README.md");
-        assert!(review.take_feedback().is_none());
+        assert!(review.take_feedback(None).is_none());
     }
 
     #[test]
@@ -643,11 +658,11 @@ mod tests {
         let review = CompletionReview::default();
         read(&review, "src/lib.rs");
         check(&review, false);
-        assert!(review.take_feedback().is_none());
+        assert!(review.take_feedback(None).is_none());
         review
             .clone()
             .observe(CompletionObservation::TasksSaved { unfinished: 2 });
-        assert!(review.take_feedback().unwrap().contains("2 unfinished"));
+        assert!(review.take_feedback(None).unwrap().contains("2 unfinished"));
     }
 
     #[test]
@@ -657,7 +672,7 @@ mod tests {
         read(&review, "other.txt");
         review.observe(CompletionObservation::TasksSaved { unfinished: 3 });
         review.observe(CompletionObservation::TasksSaved { unfinished: 0 });
-        assert!(review.take_feedback().unwrap().contains("read-back"));
+        assert!(review.take_feedback(None).unwrap().contains("read-back"));
     }
 
     #[test]
@@ -676,7 +691,7 @@ mod tests {
             before,
             CompletionObservation::VerificationFinished { passed: true },
         );
-        let feedback = review.take_feedback().unwrap();
+        let feedback = review.take_feedback(None).unwrap();
         assert!(feedback.contains("read-back"));
         assert!(feedback.contains("command"));
     }
@@ -744,6 +759,44 @@ mod tests {
             );
             assert!(result.data.unwrap().text.contains("unavailable"));
         }
+    }
+
+    #[test]
+    fn completion_review_stop_during_evaluation_wins_over_the_terminal_answer() {
+        struct StopDuringReview;
+        #[async_trait]
+        impl Evaluator for StopDuringReview {
+            fn requires_tool_budget(&self) -> bool {
+                true
+            }
+            fn name(&self) -> &str {
+                "stop during review"
+            }
+            fn description(&self) -> &str {
+                self.name()
+            }
+            async fn validate(&self, _: &AgentRuntime, _: &Message) -> Result<bool, String> {
+                Ok(true)
+            }
+            async fn evaluate(
+                &self,
+                runtime: &AgentRuntime,
+                _: &Message,
+                _: &Content,
+            ) -> Result<EvaluatorResult, String> {
+                runtime.run_control().unwrap().cancel.cancel();
+                Ok(EvaluatorResult::accept())
+            }
+        }
+        let config =
+            serde_json::from_value(serde_json::json!({"name":"review","model":"offline"})).unwrap();
+        let model = Arc::new(AnswerModel(std::sync::atomic::AtomicUsize::new(0)));
+        let mut runtime = AgentRuntime::new(config, model.clone());
+        runtime.set_run_control(crate::RunControl::new());
+        runtime.register_evaluator(Arc::new(StopDuringReview));
+        let result = futures::executor::block_on(runtime.run(Content::default()));
+        assert_eq!(result.error.as_deref(), Some(crate::RUN_STOPPED_ERROR));
+        assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

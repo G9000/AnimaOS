@@ -111,6 +111,7 @@ struct ToolRegistration {
 
 #[derive(Clone)]
 pub(crate) struct ToolExecutionContext {
+    pub(crate) goal_check_run: bool,
     workspace_context: Option<Arc<crate::workspace_context::WorkspaceRunContext>>,
     pub(super) mcp: Option<crate::mcp::McpManager>,
     pub(super) tool_catalog: Option<Arc<catalog::RunToolCatalog>>,
@@ -302,6 +303,7 @@ impl ToolExecutionContext {
             discord_guild: None,
             #[cfg(test)]
             web_search: None,
+            goal_check_run: false,
             todo_owner_id: None,
             todo_revision: Arc::new(std::sync::Mutex::new(None)),
             cancel: None,
@@ -1249,6 +1251,15 @@ impl ToolExecutionContext {
         agent: &AgentState,
         tool_call: &ToolCall,
     ) -> Result<(), TaskResult<Content>> {
+        if self.goal_check_run {
+            let (Some(coordinator), Some(run)) = (&self.team, &self.run_link) else {
+                return Err(TaskResult::error("Goal check lost its run binding", 0));
+            };
+            coordinator
+                .check_goal_lookup(run, tool_call)
+                .await
+                .map_err(|error| TaskResult::error(error, 0))?;
+        }
         if crate::workspace_context::primary_memory(&agent.config)
             && crate::workspace_context::local_memory_tool(&tool_call.name)
         {
@@ -1879,7 +1890,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "create_automation",
-                "Schedule a prompt that runs you again later, in its own thread, Telegram, or Discord. Retain the returned automation ID and scheduled time. Scheduling or spoke does not prove sending or receipt. For an explicitly user-requested one-time reminder test, set verifyOnce=true to schedule exactly one status report after its due time. Do not invent successful delivery, poll indefinitely, or create a recurring monitor unless explicitly requested and supported. For local clock requests use a phrase such as 'today at 11:50pm'. Runs must be at least 5 minutes apart; at most 20 automations (the verification uses one slot too).",
+                "Schedule a future prompt. For an owner-chat goal where later evidence changes the answer, save a waiting goal and pass goalCheck with its exact revision. Answer a settled lookup now. Respect the owner's initiative preference: in guided mode ask before scheduling unless already requested; otherwise you may infer one read-only check when a known time or event could change the owner's decision. Use a finite recurring/event check only when the owner requested monitoring. Describe the condition and evidence to report. Goal checks return to the originating chat with only granted public lookup tools or trigger evidence. Ordinary requested reminders may also target Telegram or Discord. Retain the returned automation ID and scheduled time. Scheduling or spoke does not prove sending or receipt. For an explicitly user-requested one-time reminder test, set verifyOnce=true to schedule exactly one status report after its due time. Do not invent successful delivery, poll indefinitely, or create a recurring monitor unless explicitly requested and supported. For local clock requests use a phrase such as 'today at 11:50pm'. Runs must be at least 5 minutes apart; at most 20 automations (the verification uses one slot too).",
                 object_parameters(vec![
                     required_parameter(
                         "prompt",
@@ -1896,6 +1907,14 @@ impl ToolRegistry {
                         string_parameter("A short name, at most 80 characters; from the prompt when absent"),
                     ),
                     optional_parameter("verifyOnce", boolean_parameter("Only when the user explicitly requests a reminder test/status follow-up: save one status check 5 seconds after a one-time reminder's due time. Default false; requires check_automation_status. Never creates a recurring watcher.")),
+                    optional_parameter("goalCheck", object_parameter(vec![
+                        required_parameter("goalId", non_blank_string_parameter("Saved goal ID from this owner chat")),
+                        required_parameter("goalRevision", integer_parameter("Exact saved goal revision", 1)),
+                        required_parameter("reason", non_blank_string_parameter("Why new evidence at the chosen time or event would change the answer; up to 320 characters")),
+                        optional_parameter("timeBasis", string_enum_parameter("For a one-time goal check only. Omit to use the owner's explicit instant. Choose independent only when deliberately choosing a different time, for example a check before a deadline. Explain the difference in reason.", &["independent"])),
+                        optional_parameter("completesGoal", boolean_parameter("True only when the entire saved goal is to obtain and report this finding. A broader goal stays open for review.")),
+                        optional_parameter("maxChecks", bounded_integer_parameter("One for a one-time check; required upper bound for a recurring or event check", 1, 12)),
+                    ])),
                     optional_parameter(
                         "timeZone",
                         string_parameter("IANA time zone for cron schedules, local one-time clock phrases, and active hours, such as Europe/London; the owner's time zone when absent"),

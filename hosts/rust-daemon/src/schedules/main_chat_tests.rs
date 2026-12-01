@@ -386,7 +386,7 @@ async fn finished_one_time_automations_leave_the_list_a_day_later() {
     let repeating = super::tests::due_schedule(&service, &agent_id).await;
     let start = now_ms();
     service.tick_at(start).await.unwrap();
-    let finished = once_finished_at(&state.read().await.schedules[&fired.id]).unwrap();
+    let finished = finished_at_for_removal(&state.read().await.schedules[&fired.id]).unwrap();
     service
         .automations()
         .complete(&agent_id, &done_early.id, start, None)

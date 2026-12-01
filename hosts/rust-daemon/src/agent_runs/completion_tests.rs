@@ -10,6 +10,9 @@ use anima_core::{DataValue, MessageRole, ModelAdapter, ToolCall};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{RwLock, Semaphore};
 
+#[path = "goal_price_live.rs"]
+mod goal_price_live;
+
 const INPUT: &str = "customer,status,cents\nCedar,open,1250\nCedar,paid,900\nCedar,open,750\nOrchid,open,30\nOrchid,open,0\n";
 const OUTPUT: &str = "customer,open_count,total_cents\nCedar,2,2000\nOrchid,2,30\n";
 
@@ -32,6 +35,16 @@ fn read(id: &str, path: &str) -> ToolCall {
         id,
         "read_file",
         [("file_path", DataValue::String(path.into()))],
+    )
+}
+fn start_goal(objective: &str) -> ToolCall {
+    call(
+        "goal",
+        "manage_chat_goal",
+        [
+            ("action", DataValue::String("start".into())),
+            ("objective", DataValue::String(objective.into())),
+        ],
     )
 }
 fn write(id: &str, text: &str) -> ToolCall {
@@ -331,6 +344,111 @@ fn assert_task_evidence(messages: &[anima_core::Message]) {
         last_write.is_some() && read_back.is_some() && complete.is_some(),
         "all completion stages must have native evidence"
     );
+}
+
+#[tokio::test]
+async fn chat_goal_review_continues_after_page_one_and_leaves_the_next_quick_check_alone() {
+    const REQUEST: &str = "Read both pages and give me the two appointment times.";
+    const ANSWER: &str = "Cedar meets at 10 am and Orchid meets at 2 pm.";
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![start_goal(REQUEST)]),
+        Step::Tools(vec![read("read-first", "page-one.txt")]),
+        Step::Text(vec![
+            "I found Cedar's appointment. I'll get the other page next.",
+        ]),
+        Step::Tools(vec![read("read-second", "page-two.txt")]),
+        Step::Text(vec![ANSWER]),
+        Step::Text(vec!["Four."]),
+    ]);
+    let fixture = Fixture::new(model.clone(), false, 8, false);
+    std::fs::write(fixture.root.join("page-one.txt"), "Cedar meets at 10 am.").unwrap();
+    std::fs::write(fixture.root.join("page-two.txt"), "Orchid meets at 2 pm.").unwrap();
+    assert_eq!(fixture.run(REQUEST).await.result.status, "success");
+    let requests = model.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[3]
+        .messages
+        .iter()
+        .any(|message| message.role == MessageRole::System
+            && message
+                .content
+                .text
+                .contains("Evaluator requested a revision: Completion review:")
+            && message.content.text.contains(REQUEST)));
+    for (index, evidence) in [(2, "Cedar meets at 10 am."), (4, "Orchid meets at 2 pm.")] {
+        assert!(requests[index]
+            .messages
+            .iter()
+            .any(|message| message.role == MessageRole::Tool
+                && message.content.text.contains(evidence)));
+    }
+    {
+        let state = fixture.coordinator.state.read().await;
+        let messages = state.agents[&fixture.agent].messages();
+        assert_eq!(messages.last().unwrap().content.text, ANSWER);
+        assert_paired(messages);
+    }
+    assert_eq!(
+        fixture.run("What is two plus two?").await.result.status,
+        "success"
+    );
+    assert_eq!(model.requests().len(), 6);
+    assert!(model.secondary_requests().is_empty());
+}
+
+#[tokio::test]
+async fn chat_goal_review_skips_tool_free_wrapup_and_respects_a_newer_owner_steer() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![start_goal("Reconcile all invoices")]),
+        Step::Text(vec![
+            "The goal is saved. Invoice reconciliation remains pending.",
+        ]),
+    ]);
+    let fixture = Fixture::new(model.clone(), false, 1, false);
+    let result = fixture.run("Reconcile all invoices").await.result;
+    assert_eq!(result.status, "success");
+    assert_eq!(model.requests().len(), 2);
+    assert!(model.configs()[1].tools.as_ref().is_none_or(Vec::is_empty));
+
+    let gate = super::test_support::Gate::new();
+    let model = ScriptedModel::gated(
+        vec![
+            Step::Tools(vec![start_goal("Reconcile all invoices")]),
+            Step::Text(vec!["I have stopped working on the invoices."]),
+        ],
+        gate.clone(),
+    );
+    let fixture = Fixture::new(model.clone(), false, 8, false);
+    let run = fixture.run("Reconcile all invoices");
+    let steer = async {
+        gate.entered().await;
+        let control = {
+            let state = fixture.coordinator.state.read().await;
+            let runs = state.runs.for_session(&fixture.agent, "chat:completion");
+            state.live.runs().control(&runs[0].id).unwrap()
+        };
+        control
+            .steering
+            .push(anima_core::Content {
+                text: "Set the invoices aside for now.".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        gate.release();
+        gate.entered().await;
+        gate.release();
+        // Let an unintended retry finish too, so this fails by call count.
+        gate.release();
+    };
+    let (response, ()) = tokio::join!(run, steer);
+    assert_eq!(response.result.status, "success");
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1]
+        .messages
+        .iter()
+        .any(|message| message.role == MessageRole::User
+            && message.content.text == "Set the invoices aside for now."));
 }
 
 #[tokio::test]

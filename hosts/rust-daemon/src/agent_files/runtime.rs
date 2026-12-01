@@ -277,6 +277,7 @@ where
                     Some(config),
                     &accepted.rendered,
                     project_context,
+                    Some(run_id),
                 )
                 .ok_or_else(ApiError::not_found)?;
             let session = guard

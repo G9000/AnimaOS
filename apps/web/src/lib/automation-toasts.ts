@@ -20,6 +20,7 @@ export interface AutomationToast {
   id: string;
   kind: ToastKind;
   meta: AutomationMessageMeta;
+  originSessionId?: string;
 }
 
 export function toastKind(meta: AutomationMessageMeta): ToastKind {
@@ -119,7 +120,7 @@ export function toastText(toast: AutomationToast): ToastText {
   return {
     label: null,
     title: `${meta.automationName} posted`,
-    detail: `In main chat · ${time}`,
+    detail: `${toast.originSessionId ? 'In originating chat' : 'In main chat'} · ${time}`,
     action: 'Show',
   };
 }

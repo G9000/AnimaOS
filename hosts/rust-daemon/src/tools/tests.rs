@@ -371,7 +371,13 @@ mod finished_documents {
 #[test]
 fn chat_controls_are_native_and_cannot_target_arbitrary_chats() {
     let registry = ToolRegistry::new();
-    for name in ["rename_chat", "compact_chat", "export_chat", "change_look"] {
+    for name in [
+        "rename_chat",
+        "compact_chat",
+        "export_chat",
+        "change_look",
+        "manage_chat_goal",
+    ] {
         let descriptor = registry.descriptor(name).expect("native owner control");
         assert!(registry.lookup(name).is_some());
         let DataValue::Object(properties) = &descriptor.parameters_schema["properties"] else {
@@ -772,6 +778,11 @@ fn registry_defines_every_registered_tool_schema() {
             &["query", "kind", "citationId"][..],
         ),
         ("rename_chat", &["title"][..], &[][..]),
+        (
+            "manage_chat_goal",
+            &["action"][..],
+            &["id", "expectedRevision", "objective", "nextStep", "status"][..],
+        ),
         ("rename_discord_thread", &["title"][..], &[][..]),
         ("list_discord_channels", &[][..], &[][..]),
         (
@@ -1084,6 +1095,7 @@ fn registry_defines_every_registered_tool_schema() {
             &[
                 "name",
                 "verifyOnce",
+                "goalCheck",
                 "timeZone",
                 "target",
                 "activeHours",

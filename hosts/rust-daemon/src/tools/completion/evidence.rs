@@ -4,7 +4,7 @@ use anima_core::completion::{
 };
 use anima_core::{
     AgentConfig, AgentRuntime, CompletionReview, Content, DataValue, Evaluator, EvaluatorResult,
-    Message, TaskResult, TaskStatus, ToolCall,
+    Message, MessageRole, TaskResult, TaskStatus, ToolCall,
 };
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -16,6 +16,8 @@ use super::super::workspace::{
 };
 use super::super::workspace_bytes::WorkspaceBytes;
 use super::contracts::{self, Contract};
+use crate::agent_runs::AgentRunCoordinator;
+use crate::runs::RunLink;
 
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
@@ -23,6 +25,7 @@ const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Clone)]
 pub(crate) struct HostCompletionReview {
     core: CompletionReview,
+    owner_chat: Option<(AgentRunCoordinator, RunLink)>,
     pub(super) contracts: Arc<Vec<Contract>>,
     root: Option<PathBuf>,
     identity: Option<String>,
@@ -46,6 +49,7 @@ impl From<CompletionReview> for HostCompletionReview {
     fn from(core: CompletionReview) -> Self {
         Self {
             core,
+            owner_chat: None,
             contracts: Arc::new(Vec::new()),
             root: None,
             identity: None,
@@ -62,10 +66,20 @@ impl HostCompletionReview {
             .map(|workspace| identity(&workspace.canonical_root));
         Self {
             core: CompletionReview::default(),
+            owner_chat: None,
             contracts: Arc::new(contracts::from_config(config)),
             root,
             identity,
         }
+    }
+
+    pub(crate) fn with_owner_chat(
+        mut self,
+        coordinator: AgentRunCoordinator,
+        link: RunLink,
+    ) -> Self {
+        self.owner_chat = Some((coordinator, link));
+        self
     }
 
     pub(crate) fn prepare(
@@ -334,9 +348,26 @@ impl Evaluator for HostCompletionReview {
         &self,
         runtime: &AgentRuntime,
         message: &Message,
-        response: &Content,
+        _response: &Content,
     ) -> Result<EvaluatorResult, String> {
         self.refresh_bound_workspace();
-        self.core.evaluate(runtime, message, response).await
+        let Some((coordinator, link)) = &self.owner_chat else {
+            return Ok(self.core.evaluate_evidence(None));
+        };
+        // An older goal does not establish the intent of a new question or a
+        // steer. Only the current run's explicit goal update can trigger review.
+        let latest_user = runtime
+            .messages()
+            .iter()
+            .rev()
+            .find(|item| item.room_id == message.room_id && item.role == MessageRole::User);
+        if latest_user.is_none_or(|latest| latest.id != message.id) {
+            return Ok(self.core.evaluate_evidence(None));
+        }
+        let goal = coordinator.foreground_goal_for_completion(link).await;
+        Ok(self.core.evaluate_evidence(
+            goal.as_ref()
+                .map(|(objective, next_step)| (objective.as_str(), next_step.as_str())),
+        ))
     }
 }

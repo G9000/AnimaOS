@@ -90,6 +90,7 @@ fn occurrence_id(schedule_id: &str, event_id: &str) -> String {
 fn stale(item: &EventOccurrence, schedules: &HashMap<String, ScheduledPromptRecord>) -> bool {
     !schedules.get(&item.schedule_id).is_some_and(|s| {
         s.agent_id == item.agent_id
+            && (s.goal_check.is_none() || s.enabled)
             && matches!(&s.trigger, ScheduleTrigger::Event { topic } if topic == &item.topic)
     })
 }
@@ -181,6 +182,12 @@ impl EventRegistry {
         let mut admission = EventAdmission::default();
         let mut added = Vec::new();
         for schedule in schedules.values().filter(|s| s.agent_id == agent_id && matches!(&s.trigger, ScheduleTrigger::Event { topic: expected } if expected == topic)) {
+            if let (Some(check), Some(run_id)) = (&schedule.goal_check, event_id.strip_prefix("native:")) {
+                if payload["sessionId"].as_str() != Some(check.session_id.as_str())
+                    || matches!(&schedule.created_by, super::AutomationCreator::Agent { run_id: creator, .. } if creator == run_id) {
+                    continue;
+                }
+            }
             let id = occurrence_id(&schedule.id, event_id);
             if self.occurrences.iter().any(|v| v.id == id) { admission.duplicate += 1; continue; }
             if !schedule.enabled { continue; }

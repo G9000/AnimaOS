@@ -42,8 +42,14 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    // Includes four owner-only durable selected-sharing operations.
-    assert_eq!(actual.len(), 389, "complete registered operation count");
+    assert_eq!(actual.len(), 391, "complete registered operation count");
+    let chat_goal_additions = [
+        ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
+        (
+            "PATCH",
+            "/api/agents/{agent_id}/sessions/{session_id}/goals/{goal_id}",
+        ),
+    ];
     let task_verification_additions = [
         ("GET", "/api/agents/{agent_id}/runs/{run_id}/outcome"),
         (
@@ -772,6 +778,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             .iter()
             .filter(|(method, path)| {
                 !publication_additions.contains(&(method.as_str(), path.as_str()))
+                    && !chat_goal_additions.contains(&(method.as_str(), path.as_str()))
                     && !connected_account_additions.contains(&(method.as_str(), path.as_str()))
                     && !task_verification_additions.contains(&(method.as_str(), path.as_str()))
                     && !image_additions.contains(&(method.as_str(), path.as_str()))
@@ -843,6 +850,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 .contains(&(method.as_str(), path.as_str()))
                 && !connected_account_additions.contains(&(method.as_str(), path.as_str()))
                 && !task_verification_additions.contains(&(method.as_str(), path.as_str()))
+                && !chat_goal_additions.contains(&(method.as_str(), path.as_str()))
                 && !image_additions.contains(&(method.as_str(), path.as_str()))
                 && !knowledge_additions.contains(&(method.as_str(), path.as_str()))
                 && !visual_page_additions.contains(&(method.as_str(), path.as_str()))

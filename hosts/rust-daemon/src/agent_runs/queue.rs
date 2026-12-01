@@ -714,7 +714,14 @@ impl AgentRunCoordinator {
             })?;
             super::attachments::validate_available(root, attachments.clone()).await?;
         }
-        let (record, previous_title, previous_recovery_mirrored, execution_candidate, persist) = {
+        let (
+            record,
+            previous_title,
+            previous_recovery_mirrored,
+            previous_owner_attempt,
+            execution_candidate,
+            persist,
+        ) = {
             let mut guard = self.state.write().await;
             crate::images::validate_generated_attachments(&guard, &attachments)
                 .map_err(ApiError::conflict)?;
@@ -953,11 +960,17 @@ impl AgentRunCoordinator {
                         .map(|session| std::mem::replace(&mut session.title, title))
                 });
             guard.execution_budget_candidate_snapshot = Some(execution_candidate.registry.clone());
+            let previous_owner_attempt = crate::sessions::failed_attempts::capture(
+                &mut guard,
+                &mut record,
+                browser.is_none(),
+            );
             guard.runs.insert(record.clone());
             (
                 record,
                 previous_title,
                 previous_recovery_mirrored,
+                previous_owner_attempt,
                 execution_candidate,
                 guard.control_plane_persist_request(),
             )
@@ -968,6 +981,12 @@ impl AgentRunCoordinator {
         {
             let mut guard = self.state.write().await;
             guard.runs.remove(&record.id);
+            crate::sessions::failed_attempts::rollback(
+                &mut guard,
+                &record,
+                previous_owner_attempt,
+                &error,
+            );
             if let Some(admission) = &recovery {
                 if let Some(source) = guard.runs.get_mut(&admission.source_run_id) {
                     if source

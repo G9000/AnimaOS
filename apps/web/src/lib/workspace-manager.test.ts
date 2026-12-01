@@ -39,7 +39,7 @@ describe('workspaceManagerProfile', () => {
     expect(profile.system).toContain('tool permissions');
   });
 
-  it('changes initiative without granting permissions or background activity', () => {
+  it('uses initiative to decide when to arrange a bounded follow-up', () => {
     const guided = workspaceManagerProfile({
       ...context,
       initiative: 'guided',
@@ -50,7 +50,10 @@ describe('workspaceManagerProfile', () => {
     });
     expect(guided.system).toContain('Ask before changing workspace files');
     expect(proactive.system).toContain('During active work');
-    expect(proactive.system).toContain('does not enable background work');
+    expect(guided.system).toContain('Ask before scheduling a follow-up');
+    expect(workspaceManagerProfile(context).system).toContain('known time');
+    expect(proactive.system).toContain('one read-only follow-up');
+    expect(proactive.system).toContain('only when the owner asks for monitoring');
     expect(proactive.system).toContain('tool permissions');
   });
 

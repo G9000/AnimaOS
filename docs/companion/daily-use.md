@@ -267,6 +267,18 @@ if its due time passed while the daemon was off. Its original due time stays
 visible after completion even though the task is disabled. A previously claimed,
 interrupted action follows its recovery/review policy; inspect effects before retry.
 
+A chat goal can wait for a change while you move on to another topic or close
+the chat. For example, if a price is above your budget and a sale opens later,
+the companion can give you the current price and arrange one read-only check at
+opening time. It follows your initiative preference. Guided mode asks first.
+For repeated checks, ask it to monitor the condition. A watch has a finite
+check budget and needs the daemon running.
+
+Open **Pending follow-ups** in the original chat to see why a check is waiting,
+when it runs and how many checks it can make. **Cancel follow-up** stops that
+watch. Unchanged checks stay quiet. Findings and the final budget-expiry
+notice appear in the same chat.
+
 For an interrupted, failed or stopped run, inspect its Recorded actions alongside
 the actual files or external service. Each action records a bounded argument and
 result preview. Reported success means the tool handler reported success; it does

@@ -281,6 +281,20 @@ pub(crate) struct AutomationCountersResponse {
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct GoalCheckResponse {
+    pub(crate) goal_id: String,
+    pub(crate) session_id: String,
+    pub(crate) clear_generation: u64,
+    pub(crate) project_id: Option<String>,
+    pub(crate) project_binding_revision: u64,
+    pub(crate) reason: String,
+    pub(crate) completes_goal: bool,
+    pub(crate) max_checks: u64,
+    pub(crate) claimed_checks: u64,
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ScheduleResponse {
     pub(crate) id: String,
     pub(crate) import_idempotency_key: Option<String>,
@@ -298,6 +312,8 @@ pub(crate) struct ScheduleResponse {
     pub(crate) active_hours: Option<ActiveHoursBody>,
     pub(crate) delivery_hours: Option<ActiveHoursBody>,
     pub(crate) pending_report_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) goal_check: Option<GoalCheckResponse>,
     pub(crate) created_by: AutomationCreatorResponse,
     /// `heartbeat` or null.
     pub(crate) preset: Option<String>,
@@ -306,8 +322,7 @@ pub(crate) struct ScheduleResponse {
     pub(crate) running: bool,
     /// When a one-time reminder was marked done.
     pub(crate) done_at_ms: Option<u64>,
-    /// When a finished one-time automation leaves the list (a day after it
-    /// finished); null while it is not finished.
+    /// When a finished one-time automation or terminal goal check leaves the list.
     pub(crate) removes_at_ms: Option<u64>,
 }
 
@@ -323,7 +338,7 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
     fn from(value: ScheduledPromptRecord) -> Self {
         let name = display_name(&value);
         let running = is_running(&value);
-        let removes_at_ms = crate::schedules::once_finished_at(&value)
+        let removes_at_ms = crate::schedules::finished_at_for_removal(&value)
             .map(|at| at.saturating_add(crate::schedules::FINISHED_ONCE_RETENTION_MS));
         let trigger = match value.trigger {
             ScheduleTrigger::Event { topic } => ScheduleTriggerResponse::Event { topic },
@@ -376,6 +391,17 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
             active_hours: value.active_hours.map(Into::into),
             delivery_hours: value.delivery_hours.map(Into::into),
             pending_report_count: value.pending_reports.len(),
+            goal_check: value.goal_check.map(|check| GoalCheckResponse {
+                goal_id: check.goal_id,
+                session_id: check.session_id,
+                clear_generation: check.clear_generation,
+                project_id: check.project_id,
+                project_binding_revision: check.project_binding_revision,
+                reason: check.reason,
+                completes_goal: check.completes_goal,
+                max_checks: check.max_checks.into(),
+                claimed_checks: check.claimed_checks.into(),
+            }),
             created_by: value.created_by.into(),
             preset: value.preset.map(|preset| preset.as_str().to_string()),
             counters: AutomationCountersResponse {

@@ -300,6 +300,15 @@ pub(crate) fn created_reply(
     owner_zone: Tz,
 ) -> String {
     let zone = display_zone(record, owner_zone);
+    if let Some(check) = &record.goal_check {
+        let timing = describe(record, zone);
+        let next = if matches!(record.trigger, ScheduleTrigger::Event { .. }) {
+            "next matching event".to_owned()
+        } else {
+            at(record.next_due_at_ms, zone)
+        };
+        return format!("Saved goal check {} for goal {} revision {} in this conversation. The goal is already waiting. Report the current answer and next check to the owner. Editing or completing this goal invalidates the check. Reason: {}. Trigger: {}. Next: {}. Maximum checks: {}. It stops when there is a report or the limit is reached. The daemon must be running. Use this check ID to cancel it independently.", record.id, check.goal_id, check.goal_revision, check.reason, timing, next, check.max_checks);
+    }
     let next = if next_runs.is_empty() {
         "none".to_string()
     } else {
@@ -520,8 +529,16 @@ pub(super) fn list_automations(
             return TaskResult::error(AUTOMATIONS_UNAVAILABLE, 0);
         };
         match coordinator.automations().list(&agent.id).await {
-            Ok(records) if records.is_empty() => text(NO_AUTOMATIONS.to_string()),
-            Ok(records) => text(list_text(&records, context.owner_time_zone.effective())),
+            Ok(mut records) => {
+                coordinator
+                    .visible_automations(context.run_link.as_ref(), &mut records)
+                    .await;
+                if records.is_empty() {
+                    text(NO_AUTOMATIONS.to_string())
+                } else {
+                    text(list_text(&records, context.owner_time_zone.effective()))
+                }
+            }
             Err(error) => TaskResult::error(refusal(error), 0),
         }
     })
@@ -553,6 +570,15 @@ pub(super) fn check_automation_status(
         };
         match coordinator.automations().get(&agent.id, id).await {
             Ok(record) => {
+                if record.goal_check.is_some() {
+                    let mut records = vec![record.clone()];
+                    coordinator
+                        .visible_automations(context.run_link.as_ref(), &mut records)
+                        .await;
+                    if records.is_empty() {
+                        return TaskResult::error(AUTOMATION_NOT_YOURS, 0);
+                    }
+                }
                 let status =
                     crate::schedules::delivery::ReminderStatus::from_record(&record, now_millis());
                 text(format!(

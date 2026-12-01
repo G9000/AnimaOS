@@ -76,7 +76,7 @@ function EditWatchButton({
 }) {
   if (!actions?.loaded || !actions.onEditAutomation) return null;
   const automation = actions.automations.find((item) => item.id === automationId);
-  if (!automation || automation.trigger.type === 'once') return null;
+  if (!automation || automation.goalCheck || automation.trigger.type === 'once') return null;
   return (
     <button
       type="button"
@@ -113,7 +113,7 @@ function ReportCard({
         <SparkIcon size={16} className="automation-card-icon" />
         <div className="automation-card-titles">
           <h3 className="automation-card-title">{name}</h3>
-          <p className="automation-card-sub">Automation{trigger}</p>
+          <p className="automation-card-sub">{meta.goalId ? 'Follow-up' : 'Automation'}{trigger}</p>
         </div>
         <time
           className="automation-card-time"

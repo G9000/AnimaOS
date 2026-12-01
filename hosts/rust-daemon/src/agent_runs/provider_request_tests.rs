@@ -38,6 +38,7 @@ const AUGMENTED: &[&str] = &[
     "dissolve_helpers",
     "set_agent_talk",
     "rename_chat",
+    "manage_chat_goal",
     "import_github_skill",
     "manage_skill_runtime",
     "inspect_skill_source",

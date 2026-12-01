@@ -8,6 +8,8 @@
 
 export interface AutomationCardMeta {
   kind: 'automation';
+  /** Present on results of a check tied to an owner chat goal. */
+  goalId?: string;
   automationId: string;
   automationName: string;
   /** A one-time automation: a reminder the owner can mark done or snooze. */
@@ -86,6 +88,7 @@ export function automationMessageMeta(
   if (fields.kind === 'automation')
     return {
       kind: 'automation',
+      ...(text(fields, 'goalId') ? { goalId: fields.goalId as string } : {}),
       automationId,
       automationName,
       reminder: fields.reminder === true,

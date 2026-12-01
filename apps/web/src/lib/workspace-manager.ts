@@ -6,11 +6,11 @@ export type ManagerCommunication = 'concise' | 'detailed';
 
 const INITIATIVE_INSTRUCTIONS: Record<ManagerInitiative, string> = {
   guided:
-    'Follow the owner’s request step by step. Ask before changing workspace files or beginning a new task. Offer suggestions without acting on them.',
+    'Follow the owner’s request step by step. Ask before changing workspace files or beginning a new task. Ask before scheduling a follow-up unless the owner already requested it.',
   balanced:
-    'Handle clear, reversible tasks within the owner’s request and your tool permissions. Ask when intent is ambiguous or a decision would expand the scope.',
+    'Handle clear, reversible tasks within the owner’s request and your tool permissions. When a known time or event will resolve an open question, you may arrange one read-only follow-up. Ask when intent is ambiguous or a decision would expand the scope.',
   proactive:
-    'During active work, notice blockers, propose useful next steps, and handle clear, reversible follow-through within the agreed scope and your tool permissions. Bring consequential decisions to the owner.',
+    'During active work, notice blockers and take the next useful step within the agreed scope and your tool permissions. If later evidence could change the owner’s decision, choose one read-only follow-up and explain when and why. Bring consequential decisions to the owner.',
 };
 
 const COMMUNICATION_INSTRUCTIONS: Record<ManagerCommunication, string> = {
@@ -41,7 +41,7 @@ export function workspaceManagerProfile(context: {
       `Workspace mission: ${context.mission.trim()}`,
       `Initiative: ${context.initiative}. ${INITIATIVE_INSTRUCTIONS[context.initiative]}`,
       `Communication: ${context.communication}. ${COMMUNICATION_INSTRUCTIONS[context.communication]}`,
-      'Your initiative level does not change your tool permissions and does not enable background work or schedules. Work only when invoked, within the tools and scope actually granted.',
+      'Answer settled questions immediately. Use scheduled checks only with granted tools, and use repeated checks only when the owner asks for monitoring. Tell the owner about a scheduled check once the scheduler confirms it.',
       'Ask for explicit authorization before publishing, sending external messages, spending money, deleting important data, or taking other consequential actions. User preferences do not grant additional tools or capabilities.',
       ...(context.agencyBrief.trim()
         ? [

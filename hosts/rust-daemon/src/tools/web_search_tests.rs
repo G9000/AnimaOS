@@ -404,9 +404,9 @@ fn m83_canonical_url_deduplication_preserves_first_complete_returned_spelling() 
 #[derive(Clone)]
 struct HttpState {
     sse: bool,
-    result: Value,
+    result: Arc<Mutex<Value>>,
     tools: Value,
-    expected_arguments: Value,
+    expected_arguments: Option<Value>,
     records: Arc<Mutex<Vec<(HeaderMap, Value)>>>,
 }
 
@@ -433,8 +433,14 @@ async fn http_handler(
         "tools/list" => json!({"tools":state.tools}),
         "tools/call" => {
             assert_eq!(request["params"]["name"], REMOTE_TOOL);
-            assert_eq!(request["params"]["arguments"], state.expected_arguments);
-            state.result.clone()
+            if let Some(expected) = state.expected_arguments {
+                assert_eq!(request["params"]["arguments"], expected);
+            } else {
+                assert!(request["params"]["arguments"]["query"]
+                    .as_str()
+                    .is_some_and(|query| !query.trim().is_empty()));
+            }
+            state.result.lock().unwrap().clone()
         }
         _ => return axum::http::StatusCode::BAD_REQUEST.into_response(),
     };
@@ -473,10 +479,17 @@ impl McpTransportFactory for MappedFactory {
 pub(crate) struct HttpFixture {
     pub(crate) executor: Arc<SearchExecutor>,
     pub(crate) records: Arc<Mutex<Vec<(HeaderMap, Value)>>>,
+    result: Arc<Mutex<Value>>,
     stop: CancellationToken,
     server: JoinHandle<()>,
 }
 impl HttpFixture {
+    pub(crate) async fn for_model(result: Value) -> Self {
+        Self::with_arguments(false, result, None, None).await
+    }
+    pub(crate) fn replace_result(&self, result: Value) {
+        *self.result.lock().unwrap() = result;
+    }
     pub(crate) async fn new(sse: bool, result: Value, tools: Option<Value>) -> Self {
         Self::with_arguments(
             sse,
@@ -490,18 +503,19 @@ impl HttpFixture {
         sse: bool,
         result: Value,
         tools: Option<Value>,
-        expected_arguments: Value,
+        expected_arguments: impl Into<Option<Value>>,
     ) -> Self {
         let records = Arc::new(Mutex::new(Vec::new()));
         let tools = tools.unwrap_or_else(|| json!([
             {"name":REMOTE_TOOL,"description":"fixture search","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"numResults":{"type":"integer"}},"required":["query"],"additionalProperties":false}},
             {"name":"agent_run","description":"must never be called","inputSchema":{"type":"object","properties":{}}}
         ]));
+        let result = Arc::new(Mutex::new(result));
         let state = HttpState {
             sse,
-            result,
+            result: result.clone(),
             tools,
-            expected_arguments,
+            expected_arguments: expected_arguments.into(),
             records: records.clone(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -526,6 +540,7 @@ impl HttpFixture {
                 Duration::from_secs(5),
             ),
             records,
+            result,
             stop,
             server,
         }

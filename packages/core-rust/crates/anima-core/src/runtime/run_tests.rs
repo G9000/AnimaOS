@@ -775,6 +775,54 @@ fn budget_reply(stop_reason: ModelStopReason, value: &str, calls: bool) -> Model
 }
 
 #[test]
+fn follow_through_guidance_reaches_the_next_tool_turn_with_current_scope_and_evidence() {
+    let outcome = "The opening sentence lists the wrong date.";
+    let correction = "Only review the opening sentence.";
+    for limit in [1, 2] {
+        let model = BudgetBoundaryModel::new(vec![
+            Ok(budget_reply(ModelStopReason::ToolCall, "Reading", true)),
+            Ok(budget_reply(ModelStopReason::End, outcome, false)),
+        ]);
+        let original = budget_config(limit);
+        let mut runtime = AgentRuntime::new(original.clone(), model.clone());
+        let control = super::RunControl::new();
+        runtime.set_run_control(control.clone());
+        let result = block_on(runtime.run_with_context_and_tools(
+            Vec::new(),
+            text("Review the draft"),
+            |_, _, _| {
+                control.steering.push(text(correction)).unwrap();
+                async { TaskResult::success(text("The draft gives yesterday's date."), 1) }
+            },
+        ));
+
+        assert_eq!(result.data.unwrap().text, outcome);
+        let requests = model.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        let marker = "Compare the tool results with the outcome the user requested";
+        assert!(!requests[0].1.system.contains(marker));
+        let (config, request) = &requests[1];
+        assert_eq!(request.messages.last().unwrap().content.text, correction);
+        assert!(request
+            .messages
+            .iter()
+            .any(|message| message.role == MessageRole::Tool
+                && message.content.text.contains("yesterday's date")));
+        assert!(request
+            .system
+            .contains("Preserve the owner's identity guidance."));
+        if limit == 1 {
+            assert_eq!(config.tools, Some(Vec::new()));
+            assert!(request.system.contains("Tool-round budget exhausted"));
+            assert!(!request.system.contains(marker));
+        } else {
+            assert_eq!(config, &original);
+            assert_eq!(request.system.matches(marker).count(), 1);
+        }
+    }
+}
+
+#[test]
 fn model_output_truncated_max_tokens_marks_short_terminal_output_without_changing_success() {
     let model = BudgetBoundaryModel::new(vec![Ok(ModelGenerateResponse {
         content: text("short partial"),

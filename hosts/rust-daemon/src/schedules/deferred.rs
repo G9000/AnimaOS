@@ -118,7 +118,10 @@ pub(super) fn stage(
             outbound = Some(ScheduledOutbound::Telegram(item));
         }
     }
-    stage_main_chat_posts(state, record, report, discord_home, now);
+    let posted = stage_main_chat_posts(state, record, report, discord_home, now);
+    if record.goal_check.is_some() && !posted {
+        return Err(ApiError::conflict("The originating chat is unavailable"));
+    }
     Ok(outbound)
 }
 
@@ -195,9 +198,7 @@ async fn flush_one(inner: &SchedulerInner, id: &str, now: u64) -> Result<(), Sch
         return Ok(());
     };
     let mut report = record.pending_reports[0].clone();
-    report.main_chat = state
-        .main_chat_session(&record.agent_id)
-        .map(|s| (s.id.clone(), s.room_id().to_owned()));
+    report.main_chat = report_chat(&state, &record);
     if matches!(record.target, ScheduleTarget::Workspace) && report.main_chat.is_none() {
         return Ok(());
     }

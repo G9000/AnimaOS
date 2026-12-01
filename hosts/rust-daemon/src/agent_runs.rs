@@ -37,6 +37,7 @@ mod async_helpers;
 pub(crate) mod attachments;
 mod automations;
 pub(crate) mod chat_controls;
+mod chat_goals;
 mod chat_results;
 pub(crate) mod chat_revisions;
 mod compact;
@@ -1711,6 +1712,12 @@ impl AgentRunCoordinator {
                 .insert("idempotencyKey".into(), DataValue::String(idempotency_key));
         }
         let retry_key = content_retry_key(&content).map(str::to_owned);
+        let goal_check_run = source == RunSource::Schedule
+            && matches!(
+                content.metadata.as_ref().and_then(|m| m.get("goalCheck")),
+                Some(DataValue::Bool(true))
+            );
+        let goal_lookup_tools;
         let checkin_input = crate::schedules::is_checkin_content(&content);
         ownership::verify(&self.state)
             .await
@@ -1734,9 +1741,24 @@ impl AgentRunCoordinator {
             running_persist_request,
             execution_candidate,
             standing_admission,
+            previous_attempt_ids,
         ) = {
             let mut guard = self.state.write().await;
             validate_run_request(&guard, &agent_id, &room)?;
+            goal_lookup_tools = if goal_check_run {
+                Some(
+                    crate::schedules::goal_checks::claimed(
+                        &guard,
+                        &agent_id,
+                        source_ref.as_deref(),
+                        retry_key.as_deref(),
+                    )?
+                    .lookup_tools
+                    .clone(),
+                )
+            } else {
+                None
+            };
             // Cancellation may commit after a job claim but before this run starts.
             // Check under the same transaction that records the run, before sessions
             // or model work can begin.
@@ -2023,6 +2045,27 @@ impl AgentRunCoordinator {
                     return Err(error);
                 }
             };
+            let plain_owner = standing_admission.local_owner
+                && browser_selection.is_none()
+                && content.attachments.as_ref().is_none_or(Vec::is_empty);
+            let disqualified_head = !plain_owner
+                && guard
+                    .sessions
+                    .get(&agent_id, &session_id)
+                    .and_then(|s| s.last_owner_attempt_id.as_deref())
+                    == Some(record.id.as_str());
+            let previous_attempt_ids = if accepted.is_none() || disqualified_head {
+                Some(crate::sessions::failed_attempts::capture(
+                    &mut guard,
+                    &mut record,
+                    plain_owner,
+                ))
+            } else if !plain_owner {
+                record.prior_owner_attempt_ids.clear();
+                None
+            } else {
+                None
+            };
             let run_id = record.id.clone();
             // Registered before the start save, so a stop can reach the run
             // from the moment it is durable (spec §4.6).
@@ -2057,6 +2100,7 @@ impl AgentRunCoordinator {
                 guard.control_plane_persist_request(),
                 execution_candidate,
                 standing_admission,
+                previous_attempt_ids,
             )
         };
         let _profile_watch = ownership::watch(&self.state, live_run.control().cancel).await;
@@ -2069,6 +2113,9 @@ impl AgentRunCoordinator {
         {
             let mut guard = self.state.write().await;
             standing_admission.rollback_known_failure(&mut guard, &error);
+            if let Some(previous) = previous_attempt_ids {
+                crate::sessions::failed_attempts::rollback(&mut guard, &started, previous, &error);
+            }
             if accepted.is_some() {
                 // Durable only as queued, so it never started: it is settled
                 // here, once, as its streams heard it was queued. A stop that
@@ -2343,6 +2390,7 @@ impl AgentRunCoordinator {
             false
         };
         let can_delegate = !is_helper_completion
+            && !goal_check_run
             && !is_workflow_job
             && !is_reminder_verification
             && delegated_parent.is_none()
@@ -2439,7 +2487,21 @@ impl AgentRunCoordinator {
             }),
         };
         let mut tools = tool_scope::select(&original_config, &ready_mcp, scope);
+        if owner_chat {
+            runtime.register_provider(Arc::new(chat_goals::GoalProvider::new(
+                self.clone(),
+                crate::runs::RunLink {
+                    agent_id: agent_id.clone(),
+                    session_id: session_id.clone(),
+                    run_id: run_id.clone(),
+                },
+            )));
+        }
+        if let Some(allowed) = &goal_lookup_tools {
+            tools.retain(|tool| allowed.contains(&tool.name));
+        }
         let workspace_context = if crate::workspace_context::any_configured(&original_config)
+            && !goal_check_run
             && delegated_parent.is_none()
             && peer_sources.is_empty()
             && !is_helper_config(&original_config)
@@ -2491,14 +2553,16 @@ impl AgentRunCoordinator {
         if let Some(context) = &workspace_context {
             runtime.set_prompt_context(context.clone());
         }
-        let discovery_enabled = tool_scope::discovery(&original_config, scope);
+        let discovery_enabled = !goal_check_run && tool_scope::discovery(&original_config, scope);
         self.state
             .read()
             .await
             .live
             .runs()
             .set_tool_scope(&run_id, tools.clone());
-        let run_origin = if is_reminder_verification {
+        let run_origin = if goal_check_run {
+            "This is a bounded follow-up to a saved owner goal. Use the authorized public lookup tools for fresh evidence, or the supplied trigger event. Report the finding with its source and time. If a lookup is unavailable, say so. Never claim a future check beyond the saved schedule.".to_string()
+        } else if is_reminder_verification {
             "This is a one-time reminder verification. Explain the supplied runtime status snapshot and its timestamps. No tools or further checks are available. Never infer receipt from a run, spoke, or a send acknowledgement.".to_string()
         } else if source == RunSource::Discord {
             crate::connectors::discord::sender::SHARED_CHANNEL_GUIDANCE.to_string()
@@ -2543,6 +2607,7 @@ impl AgentRunCoordinator {
         // A fresh review belongs to this ordinary run, never a helper's result
         // or a previous turn. It grants no tools and shares the existing budget.
         let completion_review = (crate::tools::completion::enabled(&original_config)
+            && !goal_check_run
             && !is_reminder_verification
             && delegated_parent.is_none()
             && !is_helper_config(&original_config))
@@ -2552,7 +2617,23 @@ impl AgentRunCoordinator {
                 crate::tools::ctx_workspace_root(&tool_context),
             )
         });
-        if let Some(review) = &completion_review {
+        // File verification remains opt-in. A goal declared in an owner chat
+        // can use the same one-shot evaluator without enabling file tracking.
+        if owner_chat {
+            let review = completion_review.clone().unwrap_or_else(|| {
+                crate::tools::completion::HostCompletionReview::from(
+                    anima_core::CompletionReview::default(),
+                )
+            });
+            runtime.register_evaluator(Arc::new(review.with_owner_chat(
+                self.clone(),
+                crate::runs::RunLink {
+                    agent_id: agent_id.clone(),
+                    session_id: session_id.clone(),
+                    run_id: run_id.clone(),
+                },
+            )));
+        } else if let Some(review) = &completion_review {
             runtime.register_evaluator(Arc::new(review.clone()));
         }
         let outcome_review = self
@@ -2615,11 +2696,13 @@ impl AgentRunCoordinator {
             live_run.control().cancel,
             helper_deadline.map(|(_, deadline)| deadline),
         );
-        let mcp_for_run = if delegated_parent.is_none() && !is_helper_config(&original_config) {
-            self.mcp_manager()
-        } else {
-            None
-        };
+        let mcp_for_run =
+            if !goal_check_run && delegated_parent.is_none() && !is_helper_config(&original_config)
+            {
+                self.mcp_manager()
+            } else {
+                None
+            };
         let tool_catalog = discovery_enabled.then(|| {
             Arc::new(
                 crate::tools::catalog::RunToolCatalog::new(
@@ -2665,7 +2748,7 @@ impl AgentRunCoordinator {
         } else if let Some(catalog) = &tool_catalog {
             runtime.set_model_tool_selector(Some(catalog.clone()));
         }
-        let tool_context = tool_context
+        let mut tool_context = tool_context
             .with_workspace_context(workspace_context)
             .with_discord_thread(discord_thread)
             .with_discord_guild(discord_guild)
@@ -2698,6 +2781,7 @@ impl AgentRunCoordinator {
                 source,
                 live_run.control().cancel,
             )));
+        tool_context.goal_check_run = goal_check_run;
         if let Some(turn) = &started.turn {
             runtime.set_turn_checkpoint_sink(
                 turn.binding.clone(),
@@ -2883,6 +2967,9 @@ impl AgentRunCoordinator {
                 room_id.clone(),
                 runtime.run_delta_since(&base),
             );
+            if goal_check_run {
+                crate::schedules::goal_checks::verify_reply(&guard, &mut change_set, &mut result);
+            }
             // A run its owner stopped ends `cancelled`, never `failed` (spec §4.6).
             let stopped = (action_journal.failure().is_none()
                 || guard

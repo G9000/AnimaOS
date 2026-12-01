@@ -389,6 +389,19 @@ describe('sessions client', () => {
     ]);
   });
 
+  it('reads scoped goals and sends the observed generation and revision when cancelling', async () => {
+    const goal = { id: 'goal/one', revision: 3, status: 'cancelled' };
+    const { sessions, requests } = transport((url) => Response.json(
+      url.endsWith('/goals') ? { clearGeneration: 4, goals: [] } : { goal },
+    ));
+    const { clearGeneration } = await sessions.goals('agent/a', 'chat:1');
+    const patch = { clearGeneration, expectedRevision: 2, status: 'cancelled' } as const;
+    expect(await sessions.updateGoal('agent/a', 'chat:1', goal.id, patch)).toEqual(goal);
+    expect(requests[1].url).toBe('/api/agents/agent%2Fa/sessions/chat%3A1/goals/goal%2Fone');
+    expect(requests[1].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(requests[1].init?.body))).toEqual(patch);
+  });
+
   it('reads one session and a message page with an encoded session id', async () => {
     const { sessions, requests } = transport((url) =>
       url.includes('/messages')

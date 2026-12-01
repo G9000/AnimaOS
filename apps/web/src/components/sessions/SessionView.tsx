@@ -53,6 +53,7 @@ import { useSessionInteractions } from '../../hooks/useSessionInteractions';
 import { ClarificationCard, SideQuestionCard } from './InteractionCards';
 import { daemon } from '../../lib/daemon-api';
 import { ChatWorkflows } from './ChatWorkflows';
+import { PendingGoalChecks } from './AutomationNoticeCard';
 import {
   ConversationControls,
   type ConversationControlProps,
@@ -771,6 +772,13 @@ export function SessionView({
         />
       )}
       {notice}
+      {session?.kind === 'chat' && actions?.automationCards && (
+        <PendingGoalChecks
+          session={session}
+          automations={actions.automationCards.automations}
+          onCancel={actions.automationCards.online ? actions.onUndoAutomation : undefined}
+        />
+      )}
       {session && controls && (
         <ConversationControls
           key={`${session.agentId}:${session.id}`}
