@@ -83,6 +83,31 @@ impl DaemonState {
         std::mem::take(&mut self.side_posts)
     }
 
+    pub(crate) fn publish_saved_side_posts(&self, posts: Vec<SidePost>) {
+        use crate::live::LiveEventBody;
+        for post in posts {
+            self.history.enqueue_committed(
+                &post.agent_id,
+                &post.session_id,
+                std::slice::from_ref(&post.message),
+            );
+            self.publish_session_event(
+                &post.agent_id,
+                &post.session_id,
+                LiveEventBody::MessageCreated {
+                    message_id: post.message.id,
+                    role: "assistant",
+                    step_id: None,
+                },
+            );
+            self.publish_session_event(
+                &post.agent_id,
+                &post.session_id,
+                LiveEventBody::SessionUpdated,
+            );
+        }
+    }
+
     /// Removes exactly what the given posts added, newest first, so each
     /// transcript undo applies to the state it recorded.
     pub(crate) fn revert_side_posts(&mut self, posts: Vec<SidePost>) {

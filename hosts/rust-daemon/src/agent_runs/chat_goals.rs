@@ -212,20 +212,7 @@ impl Provider for GoalProvider {
                 .iter()
                 .take(4)
                 .map(|goal| {
-                    let scheduled = state
-                        .schedules
-                        .values()
-                        .filter(|s| {
-                            s.enabled
-                                && s.agent_id == self.run.agent_id
-                                && s.goal_check.as_ref().is_some_and(|c| {
-                                    !c.cancelled
-                                        && c.session_id == self.run.session_id
-                                        && c.goal_id == goal.id
-                                        && c.goal_revision == goal.revision
-                                })
-                        })
-                        .count();
+                    let scheduled = scheduled_checks(&state, &self.run, goal);
                     json!({
                         "id": goal.id, "revision":goal.revision, "status":goal.status,
                         "objective":excerpt(&goal.objective), "nextStep":excerpt(&goal.next_step),
@@ -262,11 +249,68 @@ enum Origin {
     Owner { generation: u64 },
 }
 
+fn scheduled_checks(state: &DaemonState, link: &RunLink, goal: &goals::ChatGoal) -> usize {
+    state
+        .schedules
+        .values()
+        .filter(|s| serves_goal(s, link, goal))
+        .count()
+}
+
+fn serves_goal(
+    s: &crate::schedules::ScheduledPromptRecord,
+    link: &RunLink,
+    goal: &goals::ChatGoal,
+) -> bool {
+    (s.enabled || crate::schedules::is_running(s))
+        && s.agent_id == link.agent_id
+        && s.goal_check.as_ref().is_some_and(|c| {
+            !c.cancelled
+                && c.session_id == link.session_id
+                && c.goal_id == goal.id
+                && c.goal_revision == goal.revision
+        })
+}
+
+/// A waiting-state bookkeeping edit would invalidate the wake just saved by
+/// this run. New owner input, explicit escapes from waiting, or a later turn
+/// can still revise the goal.
+fn edits_just_scheduled_wait(
+    state: &DaemonState,
+    session: &SessionRecord,
+    origin: &Origin,
+    request: &GoalRequest,
+) -> bool {
+    let (
+        Origin::Run { link, .. },
+        GoalRequest::Update {
+            id,
+            status: None | Some(GoalStatus::Waiting),
+            ..
+        },
+    ) = (origin, request)
+    else {
+        return false;
+    };
+    let Some(goal) = session
+        .chat_goals
+        .iter()
+        .find(|g| g.id == *id && g.status == GoalStatus::Waiting)
+    else {
+        return false;
+    };
+    let Some(run) = state.runs.get(&link.run_id) else {
+        return false;
+    };
+    state.schedules.values().any(|schedule| {
+        serves_goal(schedule, link, goal)
+            && matches!(&schedule.created_by, crate::schedules::AutomationCreator::Agent { run_id, .. } if run_id == &link.run_id)
+            && !run.pending_steers.iter().any(|steer| steer.accepted_at_ms >= schedule.created_at_ms)
+    })
+}
+
 impl AgentRunCoordinator {
-    pub(crate) async fn foreground_goal_for_completion(
-        &self,
-        link: &RunLink,
-    ) -> Option<(String, String)> {
+    pub(crate) async fn goal_for_completion(&self, link: &RunLink) -> Option<(String, String)> {
         let _transaction = self.control_plane_transaction().await;
         let state = self.state.read().await;
         let session = owner_run(&state, link).ok()?;
@@ -274,10 +318,45 @@ impl AgentRunCoordinator {
         if !run.pending_steers.is_empty() || run.outcome.is_some() {
             return None;
         }
-        let goal = goals::visible(&state, session).into_iter().find(|goal| {
-            goal.status == GoalStatus::Foreground && goal.updated_by_run_id == link.run_id
-        })?;
-        Some((goal.objective.clone(), goal.next_step.clone()))
+        let mut touched = goals::visible(&state, session);
+        touched.retain(|goal| goal.updated_by_run_id == link.run_id);
+        if let Some(goal) = touched.iter().find(|g| g.status == GoalStatus::Foreground) {
+            return Some((goal.objective.clone(), goal.next_step.clone()));
+        }
+        // A successful observation can precede the first saved goal. Review the
+        // decision once if this turn supplied a future instant or parked a goal.
+        // Never use a different turn's waiting objective as evidence of intent.
+        if !state
+            .live
+            .runs()
+            .has_scoped_tool(&link.run_id, "create_automation")
+            || !run.action_receipts.iter().any(|r| {
+                r.status == crate::runs::ActionStatus::Succeeded
+                    && matches!(r.name.as_str(), "web_search" | "web_fetch")
+            })
+            || run.action_receipts.iter().any(|r| {
+                matches!(
+                    r.name.as_str(),
+                    "create_automation" | "pause_automation" | "delete_automation"
+                )
+            })
+        {
+            return None;
+        }
+        let waiting = touched.iter().find(|g| g.status == GoalStatus::Waiting);
+        let objective = if let Some(goal) = waiting {
+            if scheduled_checks(&state, link, goal) > 0 {
+                return None;
+            }
+            goal.objective.clone()
+        } else {
+            if !touched.is_empty() {
+                return None;
+            }
+            crate::schedules::goal_checks::owner_instant(run)?;
+            run.effective_input().text.chars().take(800).collect()
+        };
+        Some((objective, "No check was scheduled by this turn. Decide whether the observation settles the owner's request. If their decision depends on a future change and proactive follow-through is permitted, use an existing matching check or save one goal-linked check. Give the current finding and any confirmed timing. If the answer is settled or the next step belongs to the owner, deliver the answer now.".into()))
     }
 
     pub(crate) async fn change_goal_from_run(
@@ -351,6 +430,7 @@ impl AgentRunCoordinator {
                     }
                 };
                 let binding = goals::binding(&state, session).map_err(ApiError::conflict)?;
+                let preserve_check = edits_just_scheduled_wait(&state, session, &origin, &request);
                 let mut candidate = session.chat_goals.clone();
                 let result = goals::apply(
                     &mut candidate,
@@ -363,6 +443,9 @@ impl AgentRunCoordinator {
                 .map_err(ApiError::conflict)?;
                 if candidate == session.chat_goals {
                     return Ok(result);
+                }
+                if preserve_check {
+                    return Err(ApiError::conflict("This turn already saved the check and its waiting goal. The update was not applied because it would invalidate the confirmed check. Use its confirmed timing in the reply. If replacing this goal intentionally, cancel it first."));
                 }
                 if state.control_plane_store.is_none() {
                     return Err(ApiError::service_unavailable(

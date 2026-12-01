@@ -354,8 +354,7 @@ impl Evaluator for HostCompletionReview {
         let Some((coordinator, link)) = &self.owner_chat else {
             return Ok(self.core.evaluate_evidence(None));
         };
-        // An older goal does not establish the intent of a new question or a
-        // steer. Only the current run's explicit goal update can trigger review.
+        // A newer owner message supersedes the evidence for this decision.
         let latest_user = runtime
             .messages()
             .iter()
@@ -364,7 +363,7 @@ impl Evaluator for HostCompletionReview {
         if latest_user.is_none_or(|latest| latest.id != message.id) {
             return Ok(self.core.evaluate_evidence(None));
         }
-        let goal = coordinator.foreground_goal_for_completion(link).await;
+        let goal = coordinator.goal_for_completion(link).await;
         Ok(self.core.evaluate_evidence(
             goal.as_ref()
                 .map(|(objective, next_step)| (objective.as_str(), next_step.as_str())),

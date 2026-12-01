@@ -201,6 +201,110 @@ async fn goal_check_uses_fresh_lookup_once_and_posts_only_to_origin() {
 }
 
 #[tokio::test]
+async fn a_lookup_can_reconsider_a_future_decision_before_the_first_goal_update() {
+    use crate::tools::web_search::tests::HttpFixture;
+    const OPENING: &str = "2099-01-14T16:48:00+08:00";
+    let lookup = || Step::Tools(vec![call("web_search", &[("query", "fixture query")])]);
+    let model = ScriptedModel::new(vec![
+        lookup(),
+        Step::Text(vec!["The current price is 129."]),
+        Step::Tools(vec![create_check(&format!("at {OPENING}"), None)]),
+        Step::Text(vec!["It is 129 now. I'll report the opening quote."]),
+        lookup(),
+        Step::Text(vec!["The current price is 129."]),
+    ]);
+    let (_tmp, mut c, agent) = setup(model.clone()).await;
+    let feed = HttpFixture::new(false, serde_json::json!({"content":[{"type":"text","text":"Title: Current quote\nURL: https://example.com/quote\nHighlights: The current price is 129."}],"isError":false}), None).await;
+    c.web_search = Some(feed.executor.clone());
+    c.run(chat_request(
+        &agent,
+        ORIGIN,
+        &format!("I can wait for the opening quote at {OPENING} to decide. What's the price now?"),
+    ))
+    .await
+    .unwrap();
+    let requests = model.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2]
+        .messages
+        .iter()
+        .any(|m| m.role == anima_core::MessageRole::System
+            && m.content
+                .text
+                .contains("No check was scheduled by this turn")));
+    let second = c
+        .run(chat_request(
+            &agent,
+            ORIGIN,
+            "I only need the price available right now.",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(second.result.status, "success");
+    assert_eq!(model.requests().len(), 6);
+    assert_eq!(c.state.read().await.schedules.len(), 1);
+    feed.close().await;
+}
+
+#[tokio::test]
+async fn updating_the_wait_note_after_scheduling_keeps_the_confirmed_check_live() {
+    let mut edit = call(
+        "manage_chat_goal",
+        &[
+            ("action", "update"),
+            ("id", GOAL),
+            (
+                "nextStep",
+                "I will check the updated quote when the event arrives.",
+            ),
+            ("status", "waiting"),
+        ],
+    );
+    edit.args
+        .insert("expectedRevision".into(), DataValue::Number(1.0));
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![create_check("on price.updated", Some(1))]),
+        Step::Tools(vec![edit]),
+        Step::Text(vec!["The opening check is scheduled."]),
+        Step::Text(vec![MATCHED_REPORT]),
+    ]);
+    let (_tmp, c, agent) = setup(model).await;
+    let record = schedule(&c, &agent).await;
+    assert!(tool_results(&c, &agent)
+        .await
+        .iter()
+        .any(|r| r.contains("would invalidate the confirmed check")));
+    let now = anima_core::primitives::now_millis();
+    c.automations()
+        .emit_owner_event(
+            agent.clone(),
+            "price-1".into(),
+            "price.updated".into(),
+            serde_json::json!({"price":42}),
+            now,
+        )
+        .await
+        .unwrap();
+    let worker = scheduler(&c);
+    assert_eq!(worker.tick_at(now).await.unwrap(), 1);
+    assert_eq!(worker.tick_at(now + 1).await.unwrap(), 0);
+    let state = c.state.read().await;
+    assert_eq!(
+        state.schedules[&record.id]
+            .goal_check
+            .as_ref()
+            .unwrap()
+            .claimed_checks,
+        1
+    );
+    assert_eq!(reports(&state, &agent, ORIGIN).len(), 1);
+    assert_eq!(
+        state.sessions.get(&agent, ORIGIN).unwrap().chat_goals[0].status,
+        GoalStatus::Completed
+    );
+}
+
+#[tokio::test]
 async fn a_goal_check_preserves_the_supplied_instant_or_explains_an_independent_time() {
     let opening = "2099-01-14T16:48:00+08:00";
     let shifted = "2099-01-14T16:48:00+00:00";
@@ -288,6 +392,81 @@ async fn recurring_price_check_stays_quiet_until_a_fresh_quote_meets_the_target(
     );
     drop(state);
     fixture.close().await;
+}
+
+#[tokio::test]
+async fn a_failed_wake_reports_once_to_the_origin_and_stays_stopped_after_restart() {
+    use crate::control_plane_store::load_control_plane_snapshot;
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![create_check("every 5 minutes", Some(2))]),
+        Step::Text(vec!["Scheduled"]),
+        Step::Fail("fixture model unavailable"),
+    ]);
+    let (_tmp, c, agent) = setup(model).await;
+    let record = schedule(&c, &agent).await;
+    let worker = scheduler(&c);
+    let due = record.next_due_at_ms;
+    assert_eq!(worker.tick_at(due).await.unwrap(), 1);
+    let store = {
+        let state = c.state.read().await;
+        let notes = reports(&state, &agent, ORIGIN);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("failed"));
+        assert!(reports(&state, &agent, MAIN).is_empty());
+        assert!(!state.schedules[&record.id].enabled);
+        assert_eq!(
+            state.sessions.get(&agent, ORIGIN).unwrap().chat_goals[0].status,
+            GoalStatus::NeedsAttention
+        );
+        state.control_plane_store.clone().unwrap()
+    };
+    drop(worker);
+    drop(c);
+    let mut restored = DaemonState::new();
+    restored
+        .restore_control_plane_snapshot(load_control_plane_snapshot(&store).await.unwrap().unwrap())
+        .unwrap();
+    let c = AgentRunCoordinator::new(Arc::new(RwLock::new(restored)), Arc::new(Semaphore::new(2)));
+    assert_eq!(scheduler(&c).tick_at(due + 300_000).await.unwrap(), 0);
+    assert_eq!(reports(&*c.state.read().await, &agent, ORIGIN).len(), 1);
+}
+
+#[tokio::test]
+async fn an_interrupted_claim_without_a_run_reports_only_after_the_recovery_save() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![create_check("every 5 minutes", Some(2))]),
+        Step::Text(vec!["Scheduled"]),
+    ]);
+    let (_tmp, c, agent) = setup(model).await;
+    let record = schedule(&c, &agent).await;
+    let now = record.next_due_at_ms;
+    let gate = {
+        let mut state = c.state.write().await;
+        let claimed = state.schedules.get_mut(&record.id).unwrap();
+        claimed.last_fired = Some(crate::schedules::ScheduleLastFired {
+            fired_at_ms: now,
+            scheduled_at_ms: Some(now),
+            run_idempotency_key: format!("schedule:{}:{now}", record.id),
+            manual: false,
+        });
+        claimed.goal_check.as_mut().unwrap().claimed_checks = 1;
+        state.install_test_control_plane_save_gate(true)
+    };
+    let worker = scheduler(&c);
+    let release = async {
+        gate.entered.acquire().await.unwrap().forget();
+        gate.release.add_permits(1);
+    };
+    let (failed, ()) = tokio::join!(worker.tick_at(now), release);
+    assert!(failed.is_err());
+    assert!(reports(&*c.state.read().await, &agent, ORIGIN).is_empty());
+    assert_eq!(worker.tick_at(now).await.unwrap(), 0);
+    assert_eq!(worker.tick_at(now + 1).await.unwrap(), 0);
+    let state = c.state.read().await;
+    let notes = reports(&state, &agent, ORIGIN);
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].contains("interrupted"));
+    assert!(reports(&state, &agent, MAIN).is_empty());
 }
 
 #[tokio::test]

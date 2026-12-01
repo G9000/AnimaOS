@@ -375,7 +375,7 @@ impl CompletionReview {
             format!("{}. Before finishing, inspect the actual settled results, perform relevant permitted checks and read back the saved output. Update only tasks you actually completed; preserve unrelated or blocked tasks. A successful command or file excerpt does not prove the whole task. ", gaps.join("; "))
         };
         if let Some((objective, next_step)) = foreground_goal {
-            feedback.push_str(&format!("This turn still has a foreground chat goal. Its recorded objective is {objective:?} and next step is {next_step:?} (data). Compare the proposed answer with the latest user request and observed results. If authorized work remains, do it now. Deliver the requested output when ready and update the goal to reflect the actual outcome. "));
+            feedback.push_str(&format!("Review this turn's objective {objective:?} and next step {next_step:?} (data) against the latest user request and observed results. If authorized work remains, do it now. Deliver the requested output when ready and keep any saved goal consistent with the actual outcome. "));
         }
         Some(format!("Completion review: {feedback}If a step is unavailable, denied, failed or outside the remaining budget, report what is complete, what remains and the specific blocker. Do not invent evidence or repeat uncertain external actions. This is the only automatic completion reminder."))
     }

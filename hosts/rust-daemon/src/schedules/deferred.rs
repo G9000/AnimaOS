@@ -1,6 +1,5 @@
 //! A completed watch report waits here until the owner's delivery window opens.
 use super::*;
-use crate::live::LiveEventBody;
 use crate::state::DaemonState;
 
 pub(super) const MAX_PENDING: usize = 64;
@@ -256,27 +255,7 @@ async fn flush_one(inner: &SchedulerInner, id: &str, now: u64) -> Result<(), Sch
         state.schedules.insert(id.into(), record);
         return Err(ScheduleError::Persistence);
     }
-    for post in posts {
-        state.history.enqueue_committed(
-            &post.agent_id,
-            &post.session_id,
-            std::slice::from_ref(&post.message),
-        );
-        state.publish_session_event(
-            &post.agent_id,
-            &post.session_id,
-            LiveEventBody::MessageCreated {
-                message_id: post.message.id,
-                role: "assistant",
-                step_id: None,
-            },
-        );
-        state.publish_session_event(
-            &post.agent_id,
-            &post.session_id,
-            LiveEventBody::SessionUpdated,
-        );
-    }
+    state.publish_saved_side_posts(posts);
     state.publish_automation_updated(&record.agent_id, id, false);
     Ok(())
 }

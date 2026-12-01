@@ -699,8 +699,8 @@ async fn reconcile_interrupted(
     active_schedules: &BTreeSet<String>,
 ) -> Result<(), ScheduleError> {
     let _transaction = inner.runs.control_plane_transaction().await;
-    let (changes, persist) = {
-        let mut state = inner.state.write().await;
+    let mut state = inner.state.write().await;
+    let changes = {
         // Occurrences whose run the owner stopped before a restart could
         // record its outcome: the saved stop survives the restart on the
         // interrupted run, and a stop keeps the schedule enabled (spec §4.6,
@@ -760,12 +760,13 @@ async fn reconcile_interrupted(
             schedule.updated_at_ms = now.max(schedule.updated_at_ms);
             changes.push((previous, undo, agent_id));
         }
-        (changes, state.control_plane_persist_request())
+        changes
     };
-    if persist.save().await.is_err() {
+    let posts = state.take_side_posts();
+    if state.control_plane_persist_request().save().await.is_err() {
         // Controller ruling 3: exactly the previous records, counters, and
         // fire log. Undo in reverse, so each fire log change unwinds in turn.
-        let mut state = inner.state.write().await;
+        state.revert_side_posts(posts);
         for (previous, undo, _) in changes.into_iter().rev() {
             if let Some(undo) = undo {
                 state.undo_automation_outcome(undo);
@@ -774,7 +775,7 @@ async fn reconcile_interrupted(
         }
         return Err(ScheduleError::Persistence);
     }
-    let state = inner.state.read().await;
+    state.publish_saved_side_posts(posts);
     for (previous, _, agent_id) in &changes {
         state.publish_automation_updated(agent_id, &previous.id, false);
     }
@@ -1441,8 +1442,8 @@ async fn record_outcome(
     run_key: Option<&str>,
 ) -> Result<(), ScheduleError> {
     let _transaction = inner.runs.control_plane_transaction().await;
-    let (agent_id, undo, persist) = {
-        let mut state = inner.state.write().await;
+    let mut state = inner.state.write().await;
+    let (agent_id, undo) = {
         let agent_id = state
             .schedules
             .get(id)
@@ -1463,19 +1464,18 @@ async fn record_outcome(
                 now_ms(),
             )
             .ok_or(ScheduleError::NotFound)?;
-        (agent_id, undo, state.control_plane_persist_request())
+        (agent_id, undo)
     };
-    if persist.save().await.is_err() {
+    let posts = state.take_side_posts();
+    if state.control_plane_persist_request().save().await.is_err() {
         // Controller ruling 3: exactly the previous outcome, counters, and
         // fire log.
-        inner.state.write().await.undo_automation_outcome(undo);
+        state.revert_side_posts(posts);
+        state.undo_automation_outcome(undo);
         return Err(ScheduleError::Persistence);
     }
-    inner
-        .state
-        .read()
-        .await
-        .publish_automation_updated(&agent_id, id, false);
+    state.publish_saved_side_posts(posts);
+    state.publish_automation_updated(&agent_id, id, false);
     Ok(())
 }
 

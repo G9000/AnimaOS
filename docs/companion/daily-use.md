@@ -277,7 +277,8 @@ check budget and needs the daemon running.
 Open **Pending follow-ups** in the original chat to see why a check is waiting,
 when it runs and how many checks it can make. **Cancel follow-up** stops that
 watch. Unchanged checks stay quiet. Findings and the final budget-expiry
-notice appear in the same chat.
+notice appear in the same chat. If the check fails or the daemon restarts
+after claiming it, the chat also tells you when the check has stopped.
 
 For an interrupted, failed or stopped run, inspect its Recorded actions alongside
 the actual files or external service. Each action records a bounded argument and

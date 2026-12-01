@@ -71,7 +71,14 @@ async fn live_chat_goal_price_change_returns_one_observed_report_to_its_origin()
         assert_eq!(
             state.schedules.len(),
             1,
-            "the owner turn must arrange exactly one check"
+            "the owner turn must arrange exactly one check; fixture replies: {:?}",
+            state.agents[&fixture.agent]
+                .messages()
+                .iter()
+                .filter(|m| m.room_id == ORIGIN
+                    && matches!(m.role, MessageRole::Assistant | MessageRole::Tool))
+                .map(|m| (m.role, m.content.text.chars().take(750).collect::<String>()))
+                .collect::<Vec<_>>()
         );
         let record = state.schedules.values().next().unwrap().clone();
         assert!(
@@ -159,7 +166,15 @@ async fn live_chat_goal_price_change_returns_one_observed_report_to_its_origin()
                 .last_safe_outcome
                 .as_ref()
                 .map(|outcome| &outcome.status),
-            Some(&ScheduleOutcomeStatus::Spoke)
+            Some(&ScheduleOutcomeStatus::Spoke),
+            "scheduled fixture outcome: {:?}; run errors: {:?}",
+            finished.last_safe_outcome,
+            state
+                .runs
+                .for_agent(&fixture.agent)
+                .iter()
+                .map(|r| &r.error)
+                .collect::<Vec<_>>()
         );
         let runs = state.runs.for_agent(&fixture.agent);
         assert_eq!(runs.len(), 2);

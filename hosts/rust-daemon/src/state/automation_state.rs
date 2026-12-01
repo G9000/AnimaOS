@@ -173,7 +173,18 @@ impl DaemonState {
                 provider_message_ids: Vec::new(),
             });
         }
+        let failure = (outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed)
+            .then_some(outcome.error_code.as_deref() == Some("schedule_run_interrupted"));
         schedule.last_safe_outcome = Some(outcome);
+        if let Some(interrupted) = failure {
+            crate::schedules::goal_checks::stage_failure_notice(
+                self,
+                &previous,
+                actor.as_deref(),
+                interrupted,
+                finished_at_ms,
+            );
+        }
         let fire = fire.map(|fire| self.schedule_fires.record_undoable(fire));
         let goal = goal_note.and_then(|note| {
             let finding = previous

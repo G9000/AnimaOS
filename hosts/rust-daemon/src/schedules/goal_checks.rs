@@ -376,6 +376,71 @@ pub(super) fn stop_claimed(state: &DaemonState, record: &ScheduledPromptRecord) 
     }
 }
 
+/// A failed wake may have no assistant reply. Stage a local notice while the
+/// original claim and chat binding are still current, in the outcome transaction.
+pub(crate) fn stage_failure_notice(
+    state: &mut DaemonState,
+    previous: &ScheduledPromptRecord,
+    run_id: Option<&str>,
+    interrupted: bool,
+    now: u64,
+) {
+    let Some(check) = &previous.goal_check else {
+        return;
+    };
+    let Some(fire) = &previous.last_fired else {
+        return;
+    };
+    if !super::unresolved_occurrence(previous) || !check.current(state, &previous.agent_id) {
+        return;
+    }
+    if let Some(id) = run_id {
+        let matches_claim = state.runs.get(id).is_some_and(|run| {
+            run.stop.is_none()
+                && run.agent_id == previous.agent_id
+                && run.source == crate::runs::RunSource::Schedule
+                && run.source_ref.as_deref() == Some(previous.id.as_str())
+                && run.idempotency_key.as_deref() == Some(fire.run_idempotency_key.as_str())
+        });
+        if !matches_claim {
+            return;
+        }
+    }
+    let Some(session) = state.sessions.get(&previous.agent_id, &check.session_id) else {
+        return;
+    };
+    let reason = if interrupted {
+        "was interrupted"
+    } else {
+        "failed"
+    };
+    let text = format!("The scheduled check “{}” {reason} before it could deliver a result. This check has stopped.", super::display_name(previous));
+    let mut metadata = std::collections::BTreeMap::from([
+        ("goalId".into(), DataValue::String(check.goal_id.clone())),
+        (
+            "automationId".into(),
+            DataValue::String(previous.id.clone()),
+        ),
+        ("body".into(), DataValue::String(text.clone())),
+    ]);
+    if let Some(id) = run_id {
+        metadata.insert("runId".into(), DataValue::String(id.into()));
+    }
+    let message = anima_core::Message {
+        id: format!("goal-failure:{}", fire.run_idempotency_key),
+        room_id: session.room_id().into(),
+        agent_id: previous.agent_id.clone(),
+        role: anima_core::MessageRole::Assistant,
+        created_at_ms: now,
+        content: anima_core::Content {
+            text,
+            metadata: Some(metadata),
+            ..Default::default()
+        },
+    };
+    state.stage_side_post(&previous.agent_id, &check.session_id, message);
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct GoalSettlement {
     agent: String,
