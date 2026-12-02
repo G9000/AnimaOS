@@ -31,6 +31,7 @@ pub(crate) mod history;
 mod main_chat;
 #[cfg(test)]
 mod main_chat_tests;
+pub(crate) mod numeric_watch;
 mod trigger;
 #[cfg(test)]
 pub(crate) use automations::test_automation;
@@ -255,6 +256,8 @@ struct SchedulerInner {
     closing: std::sync::Mutex<bool>,
     #[cfg(test)]
     claim_gate: std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(test)]
+    watch_test_response: Mutex<Option<serde_json::Value>>,
 }
 
 struct SchedulerWorker {
@@ -277,6 +280,8 @@ impl SchedulerService {
                 closing: std::sync::Mutex::new(false),
                 #[cfg(test)]
                 claim_gate: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                watch_test_response: Mutex::new(None),
             }),
             worker: Arc::new(Mutex::new(None)),
         };
@@ -423,6 +428,11 @@ impl SchedulerService {
         result
     }
 
+    #[cfg(test)]
+    pub(crate) async fn set_watch_test_response(&self, value: serde_json::Value) {
+        *self.inner.watch_test_response.lock().await = Some(value);
+    }
+
     /// Awaits every job (tests drive Run now without the worker loop).
     #[cfg(test)]
     pub(crate) async fn drain(&self) {
@@ -490,8 +500,10 @@ impl SchedulerService {
                             .due(item, now)
                             .map(|event| (event.at_ms, item.id.clone()))
                     } else {
-                        (item.enabled && item.next_due_at_ms <= now && !unresolved_occurrence(item))
-                            .then(|| (item.next_due_at_ms, item.id.clone()))
+                        (item.enabled
+                            && (item.next_due_at_ms <= now || numeric_watch::expired(item, now))
+                            && !unresolved_occurrence(item))
+                        .then(|| (item.next_due_at_ms, item.id.clone()))
                     }
                 })
                 .collect::<Vec<_>>();
@@ -810,7 +822,7 @@ async fn claim_due(
                         || if matches!(item.trigger, ScheduleTrigger::Event { .. }) {
                             state.automation_events.due(item, now).is_some()
                         } else {
-                            item.next_due_at_ms <= now
+                            item.next_due_at_ms <= now || numeric_watch::expired(item, now)
                         })
             })
             .cloned()
@@ -828,6 +840,18 @@ async fn claim_due(
             claimed.enabled = false;
             state.automation_events.discard_pending(id);
             false
+        } else if numeric_watch::expired(&claimed, now) {
+            // The deadline retires the watch even when its next poll is later
+            // or the active window is closed. This claim never fetches a URL.
+            claimed.enabled = false;
+            claimed.last_fired = Some(ScheduleLastFired {
+                fired_at_ms: now,
+                scheduled_at_ms: None,
+                run_idempotency_key: format!("watch-expiry:{}:{now}", claimed.id),
+                manual: false,
+            });
+            claimed.last_safe_outcome = None;
+            true
         } else if matches!(claimed.trigger, ScheduleTrigger::Event { .. }) {
             if active_window(claimed.active_hours.as_ref())?
                 .is_some_and(|window| !window.contains(now))
@@ -893,7 +917,7 @@ async fn claim_due(
                 Err(error) => return Err(error),
             }
         };
-        if claim {
+        if claim && !numeric_watch::expired(&claimed, now) {
             if let Some(check) = &mut claimed.goal_check {
                 check.claimed_checks += 1;
                 if check.claimed_checks == check.max_checks {
@@ -1001,6 +1025,14 @@ enum ScheduledOutbound {
 }
 
 async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRecord, now: u64) {
+    if let Some(check) = &record.goal_check {
+        if let Some(watch) = &check.watch {
+            if let Err(error) = numeric_watch::run(inner, &record, check, watch, now).await {
+                tracing::warn!(?error, schedule_id = %record.id, "watch outcome could not be saved");
+            }
+            return;
+        }
+    }
     let goal_context = if let Some(check) = &record.goal_check {
         let state = inner.state.read().await;
         let goal = state

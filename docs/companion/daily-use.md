@@ -274,6 +274,21 @@ opening time. It follows your initiative preference. Guided mode asks first.
 For repeated checks, ask it to monitor the condition. A watch has a finite
 check budget and needs the daemon running.
 
+For an explicitly requested numeric watch, give the companion a public HTTPS
+JSON source, the condition, and a deadline. For example, give it a catalog's
+JSON price endpoint and ask to hear when the price is below 90 in the
+catalog's currency. The companion confirms the saved source, condition, next
+check, deadline and maximum checks. A watch makes at most 12 checks, with at
+least five minutes between them and a deadline within 30 days.
+
+The daemon reads the selected JSON field on each due check. A valid non-match
+is silent. A match posts the observed number and source once in the original
+chat and ends the watch. Neither outcome makes a model call. An unreadable
+field or unavailable source stops the watch with a notice. Watches require
+permission to fetch the source unattended. The first version reads a numeric
+JSON field from an exact URL and requires the source to stay in the same
+units. Redirects, signed-in pages and HTML price extraction are unsupported.
+
 Open **Pending follow-ups** in the original chat to see why a check is waiting,
 when it runs and how many checks it can make. **Cancel follow-up** stops that
 watch. Unchanged checks stay quiet. Findings and the final budget-expiry

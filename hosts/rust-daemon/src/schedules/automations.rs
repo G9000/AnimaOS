@@ -878,7 +878,9 @@ impl AutomationService {
                             && s.active_hours == record.active_hours
                     }) {
                         if existing.goal_check.as_ref().is_some_and(|c| {
-                            c.max_checks == binding.max_checks && c.reason == binding.reason
+                            c.max_checks == binding.max_checks
+                                && c.reason == binding.reason
+                                && c.watch == binding.watch
                         }) && existing.enabled
                         {
                             return Ok((existing.clone(), false));

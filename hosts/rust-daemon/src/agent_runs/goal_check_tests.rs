@@ -40,11 +40,18 @@ fn price_check(goal_id: &str, schedule: &str, limit: Option<u32>) -> ToolCall {
 }
 
 async fn setup(model: Arc<ScriptedModel>) -> (tempfile::TempDir, AgentRunCoordinator, String) {
-    let (c, agent) = automating(
+    setup_with_tools(
         model,
         &["web_search", "create_automation", "bash", "execute_code"],
     )
-    .await;
+    .await
+}
+
+async fn setup_with_tools(
+    model: Arc<ScriptedModel>,
+    tools: &[&str],
+) -> (tempfile::TempDir, AgentRunCoordinator, String) {
+    let (c, agent) = automating(model, tools).await;
     let tmp = tempfile::tempdir().unwrap();
     add_chat(&c, &agent, ORIGIN).await;
     add_chat(&c, &agent, MAIN).await;
@@ -124,6 +131,164 @@ fn reports(s: &DaemonState, agent: &str, room: &str) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+fn numeric_watch(deadline: u64) -> ToolCall {
+    let mut create = create_check("every 5 minutes", Some(3));
+    let Some(DataValue::Object(check)) = create.args.get_mut("goalCheck") else {
+        panic!("fixture must create a goal-linked automation");
+    };
+    check.insert(
+        "watch".into(),
+        DataValue::Object(BTreeMap::from([
+            (
+                "url".into(),
+                DataValue::String("https://example.com/quote.json".into()),
+            ),
+            ("pointer".into(), DataValue::String("/price".into())),
+            ("operator".into(), DataValue::String("below".into())),
+            ("threshold".into(), DataValue::Number(90.0)),
+            ("expiresAtMs".into(), DataValue::Number(deadline as f64)),
+        ])),
+    );
+    create
+}
+
+#[tokio::test]
+async fn numeric_watch_returns_only_a_matching_value_without_model_calls() {
+    let deadline = anima_core::primitives::now_millis() + 3_600_000;
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![numeric_watch(deadline)]),
+        Step::Text(vec!["Watch saved"]),
+    ]);
+    let (_tmp, c, agent) =
+        setup_with_tools(model.clone(), &["web_fetch", "create_automation"]).await;
+    c.run(chat_request(&agent, ORIGIN, "Watch the public quote at https://example.com/quote.json and tell me if the price goes below 90 before the deadline.")).await.unwrap();
+    let record = {
+        let s = c.state.read().await;
+        assert_eq!(
+            s.schedules.len(),
+            1,
+            "the watch must be admitted: {:?}",
+            s.agents[&agent].messages()
+        );
+        s.schedules.values().next().unwrap().clone()
+    };
+    let worker = scheduler(&c);
+    let admitted_requests = model.requests().len();
+    worker
+        .set_watch_test_response(serde_json::json!({"price":129.61}))
+        .await;
+    assert_eq!(worker.tick_at(record.next_due_at_ms).await.unwrap(), 1);
+    let next_due = {
+        let state = c.state.read().await;
+        let saved = &state.schedules[&record.id];
+        assert!(saved.enabled);
+        assert!(reports(&state, &agent, ORIGIN).is_empty());
+        saved.next_due_at_ms
+    };
+    worker
+        .set_watch_test_response(serde_json::json!({"price":83.47}))
+        .await;
+    assert_eq!(worker.tick_at(next_due).await.unwrap(), 1);
+    assert_eq!(worker.tick_at(next_due + 300_000).await.unwrap(), 0);
+    let state = c.state.read().await;
+    assert!(!state.schedules[&record.id].enabled);
+    assert_eq!(model.requests().len(), admitted_requests);
+    let findings = reports(&state, &agent, ORIGIN);
+    assert_eq!(findings.len(), 1);
+    assert!(findings[0].contains("83.47"));
+    assert!(findings[0].contains("https://example.com/quote.json"));
+    assert!(reports(&state, &agent, MAIN).is_empty());
+    assert_eq!(
+        state.sessions.get(&agent, ORIGIN).unwrap().chat_goals[0].status,
+        GoalStatus::Completed
+    );
+    let store = state.control_plane_store.clone().unwrap();
+    drop(state);
+    let mut restored = DaemonState::new();
+    let snapshot = crate::control_plane_store::load_control_plane_snapshot(&store)
+        .await
+        .unwrap()
+        .unwrap();
+    restored.restore_control_plane_snapshot(snapshot).unwrap();
+    restored.set_control_plane_store(Some(store));
+    let restarted =
+        AgentRunCoordinator::new(Arc::new(RwLock::new(restored)), Arc::new(Semaphore::new(2)));
+    assert_eq!(
+        scheduler(&restarted)
+            .tick_at(next_due + 300_000)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        reports(&*restarted.state.read().await, &agent, ORIGIN).len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn numeric_watch_distinguishes_unreadable_data_from_expiry_and_cancellation() {
+    use crate::schedules::ScheduleOutcomeStatus;
+    for stop in ["expiry", "cancellation", "unreadable"] {
+        let deadline = anima_core::primitives::now_millis() + 540_000;
+        let model = ScriptedModel::new(vec![
+            Step::Tools(vec![numeric_watch(deadline)]),
+            Step::Text(vec!["Watch saved"]),
+        ]);
+        let (_tmp, c, agent) =
+            setup_with_tools(model.clone(), &["web_fetch", "create_automation"]).await;
+        let record = schedule(&c, &agent).await;
+        let worker = scheduler(&c);
+        let requests = model.requests().len();
+        if stop == "cancellation" {
+            c.automations()
+                .pause(&agent, &record.id, record.created_at_ms + 1)
+                .await
+                .unwrap();
+            assert_eq!(worker.tick_at(record.next_due_at_ms).await.unwrap(), 0);
+        } else if stop == "expiry" {
+            worker
+                .set_watch_test_response(serde_json::json!({"price": 83.47}))
+                .await;
+            assert_eq!(worker.tick_at(deadline).await.unwrap(), 1);
+        } else {
+            worker
+                .set_watch_test_response(serde_json::json!({"price": "unknown"}))
+                .await;
+            assert_eq!(worker.tick_at(record.next_due_at_ms).await.unwrap(), 1);
+        }
+        let state = c.state.read().await;
+        let saved = &state.schedules[&record.id];
+        assert!(!saved.enabled);
+        assert_eq!(model.requests().len(), requests);
+        let reports = reports(&state, &agent, ORIGIN);
+        match stop {
+            "unreadable" => {
+                assert_eq!(
+                    saved.last_safe_outcome.as_ref().unwrap().status,
+                    ScheduleOutcomeStatus::Failed
+                );
+                assert_eq!(reports.len(), 1);
+                assert!(reports[0].contains("could not read a number"));
+            }
+            "expiry" => {
+                assert_eq!(saved.goal_check.as_ref().unwrap().claimed_checks, 0);
+                assert_eq!(
+                    saved
+                        .last_safe_outcome
+                        .as_ref()
+                        .unwrap()
+                        .error_code
+                        .as_deref(),
+                    Some("watch_expired")
+                );
+                assert!(reports.is_empty());
+            }
+            _ => assert!(reports.is_empty()),
+        }
+    }
 }
 
 #[tokio::test]

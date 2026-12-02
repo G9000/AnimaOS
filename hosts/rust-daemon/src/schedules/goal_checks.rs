@@ -169,9 +169,11 @@ pub(crate) struct GoalCheck {
     pub(crate) claimed_checks: u32,
     pub(crate) cancelled: bool,
     pub(crate) lookup_tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) watch: Option<super::numeric_watch::NumericWatch>,
 }
 
-fn number(value: Option<&DataValue>, max: u64) -> Option<u64> {
+pub(super) fn number(value: Option<&DataValue>, max: u64) -> Option<u64> {
     let DataValue::Number(n) = value? else {
         return None;
     };
@@ -207,7 +209,13 @@ impl GoalCheck {
         if args.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "goalId" | "goalRevision" | "reason" | "maxChecks" | "completesGoal" | "timeBasis"
+                "goalId"
+                    | "goalRevision"
+                    | "reason"
+                    | "maxChecks"
+                    | "completesGoal"
+                    | "timeBasis"
+                    | "watch"
             )
         }) {
             return Err(ScheduleError::Invalid("Unknown goalCheck field"));
@@ -292,6 +300,15 @@ impl GoalCheck {
                 "This goal check has no granted public lookup tool; tell the owner what is missing",
             ));
         }
+        let watch = args
+            .get("watch")
+            .map(|value| super::numeric_watch::NumericWatch::capture(value, record))
+            .transpose()?;
+        if watch.as_ref().is_some_and(|watch| {
+            !lookup_tools.iter().any(|name| name == "web_fetch") || !watch.permitted(state, record)
+        }) {
+            return Err(ScheduleError::Rejected("A background watch requires web_fetch and a durable Allow policy for the public source".into()));
+        }
         Ok(Some(Self {
             goal_id: id.clone(),
             goal_revision: revision,
@@ -306,6 +323,7 @@ impl GoalCheck {
             claimed_checks: 0,
             cancelled: false,
             lookup_tools,
+            watch,
         }))
     }
 
@@ -337,6 +355,9 @@ impl GoalCheck {
         !self.goal_id.trim().is_empty()
             && self.goal_revision > 0
             && valid_reason(&self.reason)
+            && self.watch.as_ref().is_none_or(|watch| {
+                watch.valid_for(record) && self.lookup_tools.iter().any(|name| name == "web_fetch")
+            })
             && (1..=MAX_CHECKS).contains(&self.max_checks)
             && self.claimed_checks <= self.max_checks
             && !(record.enabled && (self.cancelled || self.claimed_checks >= self.max_checks))
@@ -382,7 +403,7 @@ pub(crate) fn stage_failure_notice(
     state: &mut DaemonState,
     previous: &ScheduledPromptRecord,
     run_id: Option<&str>,
-    interrupted: bool,
+    error_code: Option<&str>,
     now: u64,
 ) {
     let Some(check) = &previous.goal_check else {
@@ -409,12 +430,18 @@ pub(crate) fn stage_failure_notice(
     let Some(session) = state.sessions.get(&previous.agent_id, &check.session_id) else {
         return;
     };
-    let reason = if interrupted {
-        "was interrupted"
-    } else {
-        "failed"
+    let reason = match error_code {
+        Some("schedule_run_interrupted") => "was interrupted",
+        Some(super::numeric_watch::UNREADABLE) => {
+            "could not read a number at the saved public JSON field"
+        }
+        Some(super::numeric_watch::ACCESS) => "lost permission to read its source",
+        _ => "failed",
     };
-    let text = format!("The scheduled check “{}” {reason} before it could deliver a result. This check has stopped.", super::display_name(previous));
+    let text = format!(
+        "The scheduled check “{}” {reason}. This check has stopped.",
+        super::display_name(previous)
+    );
     let mut metadata = std::collections::BTreeMap::from([
         ("goalId".into(), DataValue::String(check.goal_id.clone())),
         (

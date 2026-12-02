@@ -1914,6 +1914,13 @@ impl ToolRegistry {
                         optional_parameter("timeBasis", string_enum_parameter("For a one-time goal check only. Omit to use the owner's explicit instant. Choose independent only when deliberately choosing a different time, for example a check before a deadline. Explain the difference in reason.", &["independent"])),
                         optional_parameter("completesGoal", boolean_parameter("True only when the entire saved goal is to obtain and report this finding. A broader goal stays open for review.")),
                         optional_parameter("maxChecks", bounded_integer_parameter("One for a one-time check; required upper bound for a recurring or event check", 1, 12)),
+                        optional_parameter("watch", object_parameter(vec![
+                            required_parameter("url", non_blank_string_parameter("Exact public HTTPS JSON endpoint already identified for this explicitly requested numeric watch; no redirects or credentials")),
+                            required_parameter("pointer", non_blank_string_parameter("JSON pointer to the numeric value verified at this source, for example /product/price")),
+                            required_parameter("operator", string_enum_parameter("Condition that ends the watch and reports the observed value", &["below", "atMost", "above", "atLeast"])),
+                            required_parameter("threshold", number_parameter("Owner's numeric limit in the source's units", -1_000_000_000_000.0, 1_000_000_000_000.0)),
+                            required_parameter("expiresAtMs", integer_parameter("Owner's deadline as Unix epoch milliseconds. Must be after the first check and within 30 days.", 1)),
+                        ])),
                     ])),
                     optional_parameter(
                         "timeZone",

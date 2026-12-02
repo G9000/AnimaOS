@@ -20,6 +20,7 @@ use ssrf::reject_url as reject_ssrf_url;
 /// the decoded text and is applied AFTER the body is read. Without this, a
 /// hostile or runaway server can stream gigabytes before truncation.
 const WEB_FETCH_MAX_BYTES: usize = 4 * 1024 * 1024;
+const WATCH_MAX_BYTES: usize = 256 * 1024;
 
 /// Reusable HTTP clients. Building a fresh `reqwest::Client` per request
 /// allocates a new connection pool and re-initialises TLS state.
@@ -38,6 +39,37 @@ fn web_fetch_client() -> Result<&'static reqwest::Client, String> {
     Ok(WEB_FETCH_CLIENT
         .get()
         .expect("web_fetch client just installed"))
+}
+
+/// Fetch a bounded JSON document from its exact public watch URL.
+pub(crate) async fn fetch_watch_json(url: &str) -> Result<Value, ()> {
+    let url = Url::parse(url).map_err(|_| ())?;
+    reject_ssrf_url(&url).map_err(|_| ())?;
+    if url.scheme() != "https" {
+        return Err(());
+    }
+    let response = ssrf::client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| ())?
+        .get(url)
+        .header(USER_AGENT, "animaos/0.1")
+        .header(ACCEPT, "application/json")
+        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+        .send()
+        .await
+        .map_err(|_| ())?;
+    if !response.status().is_success() {
+        return Err(());
+    }
+    let (bytes, truncated) = read_capped_bytes(response, WATCH_MAX_BYTES)
+        .await
+        .map_err(|_| ())?;
+    if truncated {
+        return Err(());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| ())
 }
 
 fn exa_client() -> Result<&'static reqwest::Client, String> {

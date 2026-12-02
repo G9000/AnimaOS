@@ -127,8 +127,11 @@ impl DaemonState {
         let schedule = self.schedules.get_mut(schedule_id)?;
         let previous = schedule.clone();
         let actor = run.as_ref().map(|(id, _)| id.clone());
+        let watch_expired =
+            outcome.error_code.as_deref() == Some(crate::schedules::numeric_watch::EXPIRED);
         let goal_note = schedule.goal_check.as_ref().filter(|c| !c.cancelled).and_then(|c| match outcome.status {
             crate::schedules::ScheduleOutcomeStatus::Spoke => Some("Review the goal check's report in this conversation and decide the next step."),
+            crate::schedules::ScheduleOutcomeStatus::Silent if watch_expired => Some("The watch reached its deadline without finding a match."),
             crate::schedules::ScheduleOutcomeStatus::Silent if c.claimed_checks >= c.max_checks => Some("The final check produced no finding. Review whether to revise the goal or request another check."),
             crate::schedules::ScheduleOutcomeStatus::Failed => Some("The goal check failed. Review its outcome and decide whether to try a new check."),
             crate::schedules::ScheduleOutcomeStatus::Stopped => Some("The check was stopped. Review the goal before scheduling more work."),
@@ -173,15 +176,21 @@ impl DaemonState {
                 provider_message_ids: Vec::new(),
             });
         }
-        let failure = (outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed)
-            .then_some(outcome.error_code.as_deref() == Some("schedule_run_interrupted"));
+        let watch_match = outcome.status == crate::schedules::ScheduleOutcomeStatus::Spoke
+            && actor.is_none()
+            && previous
+                .goal_check
+                .as_ref()
+                .is_some_and(|check| check.watch.is_some());
+        let failure = outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed;
+        let error_code = outcome.error_code.clone();
         schedule.last_safe_outcome = Some(outcome);
-        if let Some(interrupted) = failure {
+        if failure {
             crate::schedules::goal_checks::stage_failure_notice(
                 self,
                 &previous,
                 actor.as_deref(),
-                interrupted,
+                error_code.as_deref(),
                 finished_at_ms,
             );
         }
@@ -191,19 +200,20 @@ impl DaemonState {
                 .goal_check
                 .as_ref()
                 .is_some_and(|c| c.completes_goal)
-                && actor
-                    .as_deref()
-                    .and_then(|id| self.runs.get(id))
-                    .and_then(|r| r.reply_message_id.as_ref())
-                    .and_then(|id| {
-                        self.agents
-                            .get(&previous.agent_id)?
-                            .messages()
-                            .iter()
-                            .find(|m| &m.id == id)
-                    })
-                    .and_then(|m| m.content.metadata.as_ref()?.get("goalFinding"))
-                    == Some(&anima_core::DataValue::Bool(true));
+                && (watch_match
+                    || actor
+                        .as_deref()
+                        .and_then(|id| self.runs.get(id))
+                        .and_then(|r| r.reply_message_id.as_ref())
+                        .and_then(|id| {
+                            self.agents
+                                .get(&previous.agent_id)?
+                                .messages()
+                                .iter()
+                                .find(|m| &m.id == id)
+                        })
+                        .and_then(|m| m.content.metadata.as_ref()?.get("goalFinding"))
+                        == Some(&anima_core::DataValue::Bool(true)));
             let status = if finding {
                 crate::sessions::goals::GoalStatus::Completed
             } else {

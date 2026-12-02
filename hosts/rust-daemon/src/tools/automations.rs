@@ -307,6 +307,9 @@ pub(crate) fn created_reply(
         } else {
             at(record.next_due_at_ms, zone)
         };
+        if let Some(watch) = &check.watch {
+            return format!("Saved watch {} for goal {} revision {} in this conversation. Condition: {}. Trigger: {}. Next: {}. Expires: {} ({}). Maximum checks: {}. Report this confirmed scope to the owner. The daemon checks the source without a model and posts a match here. Use the check ID to cancel independently.", record.id, check.goal_id, check.goal_revision, watch.condition(), timing, next, at(watch.expires_at_ms, zone), zone, check.max_checks);
+        }
         return format!("Saved goal check {} for goal {} revision {} in this conversation. The goal is already waiting. Report the current answer and next check to the owner. Editing or completing this goal invalidates the check. Reason: {}. Trigger: {}. Next: {}. Maximum checks: {}. It stops when there is a report or the limit is reached. The daemon must be running. Use this check ID to cancel it independently.", record.id, check.goal_id, check.goal_revision, check.reason, timing, next, check.max_checks);
     }
     let next = if next_runs.is_empty() {
