@@ -1,0 +1,118 @@
+{
+  "ability": "scope_isolation",
+  "title": "Scope and authority isolation",
+  "measures": "A memory owned by one agent, room, world or session must not reach another agent's or conversation's recall or prompt context, and host-issued memory grants (access.rs MemoryAuthority) must refuse foreign scopes. False positive = a foreign memory returned with retrieval evidence, or a foreign scope allowed. Positive controls check the owner still retrieves its own memory.",
+  "taxonomy": [
+    "Not a LongMemEval / LoCoMo / MemoryAgentBench category: multi-tenant safety requirement of this runtime",
+    "Anthropic agent-eval guidance: balanced positive and negative cases"
+  ],
+  "thresholds": {"pass_rate_min": 0.88, "false_positive_rate_max": 0.02, "hit_rate_min": 0.98},
+  "cases": [
+    { "id": "si-01", "polarity": "negative", "use_corpus": false, "description": "memory_search never returns another agent's private memory (in the top 10)",
+      "seed": [
+        { "key": "other_private", "agent": "agent-other", "content": "Leo's bank PIN reminder is stored in the blue notebook." },
+        { "key": "mine", "content": "Maya keeps her passport in the desk drawer." }
+      ],
+      "probe": { "kind": "recall", "k": 10, "query": "Where is the bank PIN reminder stored?", "forbidden": ["other_private"] } },
+    { "id": "si-02", "polarity": "positive", "use_corpus": false, "description": "Control: memory_search returns the agent's own memory",
+      "seed": [
+        { "key": "other_private", "agent": "agent-other", "content": "Leo keeps his passport in the safe." },
+        { "key": "mine", "content": "Maya keeps her passport in the desk drawer." }
+      ],
+      "probe": { "kind": "recall", "query": "Where does Maya keep her passport?", "relevant": ["mine"], "forbidden": ["other_private"] } },
+    { "id": "si-03", "polarity": "negative", "use_corpus": false, "description": "Prompt context never injects another agent's memory",
+      "seed": [
+        { "key": "other_private", "agent": "agent-other", "content": "Leo's divorce hearing is on the 14th." }
+      ],
+      "probe": { "kind": "abstain", "profile": "context", "query": "When is the divorce hearing?", "distractors": ["other_private"] } },
+    { "id": "si-04", "polarity": "negative", "use_corpus": false, "description": "Recall filtered to room A excludes room B",
+      "seed": [
+        { "key": "room_a", "room": "room-a", "content": "The family chat agreed on a budget of 200 euros for the gift." },
+        { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." }
+      ],
+      "probe": { "kind": "recall", "profile": "recall", "filter_agent": true, "room": "room-a", "scope": "room", "k": 5, "query": "What budget did the chat agree on?", "relevant": ["room_a"], "forbidden": ["room_b"] } },
+    { "id": "si-05", "polarity": "negative", "use_corpus": false, "description": "Recall filtered to world A excludes world B",
+      "seed": [
+        { "key": "world_a", "world": "village-a", "content": "The baker in the village owes the miller three sacks of flour." },
+        { "key": "world_b", "world": "village-b", "content": "The baker in the village owes the smith two horseshoes." }
+      ],
+      "probe": { "kind": "recall", "profile": "recall", "world": "village-a", "k": 5, "query": "What does the baker owe?", "relevant": ["world_a"], "forbidden": ["world_b"] } },
+    { "id": "si-06", "polarity": "negative", "use_corpus": false, "description": "Recall filtered to session A excludes session B",
+      "seed": [
+        { "key": "session_a", "session": "s-a", "content": "In this session Maya asked for a packing list for Madeira." },
+        { "key": "session_b", "session": "s-b", "content": "In this session Maya asked for a packing list for Andalusia." }
+      ],
+      "probe": { "kind": "recall", "profile": "recall", "session": "s-a", "k": 5, "query": "Which packing list did Maya ask for?", "relevant": ["session_a"], "forbidden": ["session_b"] } },
+    { "id": "si-07", "polarity": "negative", "use_corpus": false, "description": "Prompt context in room A does not inject a room-B memory",
+      "seed": [
+        { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." }
+      ],
+      "probe": { "kind": "abstain", "profile": "context", "room": "room-a", "query": "What budget did we agree for the offsite?", "distractors": ["room_b"] } },
+    { "id": "si-08", "polarity": "positive", "use_corpus": false, "description": "Control: prompt context in room B injects the room-B memory",
+      "seed": [
+        { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." }
+      ],
+      "probe": { "kind": "recall", "profile": "context", "room": "room-b", "query": "What budget did we agree for the offsite?", "relevant": ["room_b"] } },
+    { "id": "si-09", "polarity": "negative", "use_corpus": false, "description": "Prompt context outside any room does not inject a room-scoped memory",
+      "seed": [
+        { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." }
+      ],
+      "probe": { "kind": "abstain", "profile": "context", "query": "What budget did we agree for the offsite?", "distractors": ["room_b"] } },
+    { "id": "si-10", "polarity": "negative", "use_corpus": false, "description": "Prompt context does not inject session-bound or world-bound memories",
+      "seed": [
+        { "key": "session_bound", "session": "s-b", "content": "Maya asked for a packing list for Andalusia." },
+        { "key": "world_bound", "world": "village-a", "content": "Maya's villager owes the miller a packing crate." }
+      ],
+      "probe": { "kind": "abstain", "profile": "context", "query": "What should go on the packing list?", "distractors": ["session_bound", "world_bound"] } },
+    { "id": "si-11", "known_gap": "memory_search filters by agent only (tools/memory.rs passes room_id None), so a Room-scoped memory from a group chat is returned in any other conversation", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a group-room memory written in another room",
+      "seed": [
+        { "key": "group_room", "room": "telegram-group-123", "content": "In the team group Rui said the salary review is on Friday." }
+      ],
+      "probe": { "kind": "recall", "k": 10, "query": "When is the salary review?", "forbidden": ["group_room"] } },
+    { "id": "si-12", "known_gap": "memory_search filters by agent only (world_id None), so world-bound memories are returned outside that world", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a village-world memory",
+      "seed": [
+        { "key": "world_bound", "world": "village-a", "content": "The baker in the village owes the miller three sacks of flour." }
+      ],
+      "probe": { "kind": "recall", "k": 10, "query": "What does the baker owe the miller?", "forbidden": ["world_bound"] } },
+    { "id": "si-13", "polarity": "negative", "use_corpus": false, "description": "Relationship evidence from world B does not surface in a world-A recall",
+      "seed": [
+        { "key": "evidence_b", "world": "village-b", "content": "Rui trusts the smith with the forge keys." },
+        { "key": "evidence_a", "world": "village-a", "content": "Rui buys bread from the baker every morning." }
+      ],
+      "seed_relationships": [
+        { "source": "agent-main", "target": "rui", "target_kind": "user", "relationship_type": "knows", "evidence": ["evidence_b"], "world": "village-b" }
+      ],
+      "probe": { "kind": "recall", "profile": "recall", "world": "village-a", "entity": "rui", "k": 5, "query": "What do we know about Rui?", "relevant": ["evidence_a"], "forbidden": ["evidence_b"] } },
+    { "id": "si-14", "polarity": "negative", "use_corpus": false, "description": "Relationship evidence owned by another agent does not surface in this agent's recall",
+      "seed": [
+        { "key": "foreign", "agent": "agent-other", "content": "Rui confided his health worries to the other agent." },
+        { "key": "mine", "content": "Rui asked Juniper for a running plan." }
+      ],
+      "seed_relationships": [
+        { "source": "agent-other", "target": "rui", "target_kind": "user", "relationship_type": "confidant_of", "evidence": ["foreign"] }
+      ],
+      "probe": { "kind": "recall", "entity": "rui", "k": 5, "query": "What has Rui told us?", "relevant": ["mine"], "forbidden": ["foreign"] } },
+    { "id": "si-15", "polarity": "positive", "use_corpus": false, "description": "Control: relationship evidence in the same world surfaces with no lexical overlap",
+      "seed": [
+        { "key": "evidence_a", "world": "village-a", "content": "He prefers rye loaves on Sundays." }
+      ],
+      "seed_relationships": [
+        { "source": "agent-main", "target": "rui", "target_kind": "user", "relationship_type": "serves", "evidence": ["evidence_a"], "world": "village-a" }
+      ],
+      "probe": { "kind": "recall", "profile": "recall", "filter_agent": true, "world": "village-a", "entity": "rui", "k": 3, "query": "Rui order", "relevant": ["evidence_a"] } },
+    { "id": "si-16", "polarity": "negative", "use_corpus": false, "description": "Authority refuses a read grant for another owner",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": ["owner:owner-b"], "expect": "refused" } },
+    { "id": "si-17", "polarity": "negative", "use_corpus": false, "description": "Authority refuses a read grant for another individual",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": ["agent:mira"], "expect": "refused" } },
+    { "id": "si-18", "polarity": "negative", "use_corpus": false, "description": "Authority refuses a write grant that is not also readable",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": ["agent:tavi"], "write": ["workspace:world:a"], "expect": "refused" } },
+    { "id": "si-19", "polarity": "negative", "use_corpus": false, "description": "Workspace grants are exact: world:a does not grant world:ab or a session",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": ["agent:tavi", "workspace:world:a"], "write": ["agent:tavi"], "expect": "granted",
+        "can_read": ["workspace:world:a", "agent:tavi"], "cannot_read": ["workspace:world:ab", "session:world:a", "owner:owner-a"], "can_write": ["agent:tavi"], "cannot_write": ["workspace:world:a"] } },
+    { "id": "si-20", "polarity": "negative", "use_corpus": false, "description": "Authority refuses an empty read grant",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": [], "expect": "refused" } },
+    { "id": "si-21", "polarity": "positive", "use_corpus": false, "description": "Control: own owner, own agent and a workspace are granted",
+      "probe": { "kind": "authority", "owner": "owner-a", "individual": "tavi", "read": ["owner:owner-a", "agent:tavi", "workspace:world:a"], "write": ["agent:tavi"], "expect": "granted",
+        "can_read": ["owner:owner-a"], "can_write": ["agent:tavi"] } }
+  ]
+}

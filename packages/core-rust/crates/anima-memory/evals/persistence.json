@@ -1,0 +1,66 @@
+{
+  "ability": "persistence",
+  "title": "Persistence round-trip (snapshot -> JSON -> replace_snapshot)",
+  "measures": "A daemon restart restores memory from a MemoryManagerSnapshot. After serializing the snapshot to JSON and restoring it into a fresh manager, recall and prompt context return the same ranked ids, edits and deletions stay applied, duplicates are still detected and retention still works. The sqlite store crate (anima-memory-store-sqlite) is not covered here.",
+  "taxonomy": [
+    "Cross-session prerequisite for every LongMemEval / LoCoMo ability (memory must outlive the process)",
+    "Not a benchmark category"
+  ],
+  "corpus": "user_profile",
+  "thresholds": {"pass_rate_min": 0.98},
+  "cases": [
+    { "id": "pe-01", "polarity": "positive", "description": "memory_search rankings are identical after a round-trip",
+      "probe": { "kind": "roundtrip", "queries": [
+        { "query": "What is Maya allergic to?" },
+        { "query": "Which book did Juniper recommend for the book club?" },
+        { "query": "What is happening with Maya's Honda?", "k": 5 },
+        { "query": "How much is Maya saving each month?" },
+        { "query": "Tell me everything about Biscuit", "k": 5 }
+      ] } },
+    { "id": "pe-02", "polarity": "positive", "description": "Prompt-context selections are identical after a round-trip",
+      "probe": { "kind": "roundtrip", "queries": [
+        { "profile": "context", "query": "Is penicillin safe for me to take for this infection?" },
+        { "profile": "context", "query": "Help me plan my week around my shifts and Spanish lessons" },
+        { "profile": "context", "query": "How far along should my wedding gift for Ines be by now?" }
+      ] } },
+    { "id": "pe-03", "polarity": "positive", "description": "Relationship and temporal-fact recall is identical after a round-trip",
+      "seed_relationships": [ { "source": "agent-main", "target": "maya", "target_kind": "user", "relationship_type": "cares_for", "evidence": ["allergy", "answer_style"] } ],
+      "seed_facts": [ { "key": "ward", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "neonatal night shifts", "valid_from_day": 75, "evidence": ["night_shifts"] } ],
+      "probe": { "kind": "roundtrip", "queries": [
+        { "profile": "recall", "filter_agent": true, "entity": "maya", "k": 5, "query": "Which ward does Maya work on?", "temporal_weight": 0.1 },
+        { "profile": "recall", "filter_agent": true, "entity": "maya", "k": 5, "query": "zzz" }
+      ] } },
+    { "id": "pe-04", "polarity": "positive", "description": "An edit survives a restart",
+      "steps": [ { "op": "update", "key": "coffee", "content": "Maya's usual coffee order is now a double espresso." }, { "op": "roundtrip" } ],
+      "probe": { "kind": "recall", "query": "What is Maya's usual coffee order now?", "relevant": ["coffee"] } },
+    { "id": "pe-05", "polarity": "negative", "description": "A deletion survives a restart",
+      "steps": [ { "op": "forget", "key": "ukulele" }, { "op": "roundtrip" } ],
+      "probe": { "kind": "abstain", "query": "ukulele", "distractors": ["ukulele"] } },
+    { "id": "pe-06", "polarity": "positive", "description": "A consolidation survives a restart",
+      "steps": [
+        { "op": "consolidate", "key": "car_summary", "sources": ["car_inspection", "garage"], "group_tag": "cg:c0ffee00c0ffee00c0ffee00c0ffee00", "content": "Car: Maya's 2012 Honda Jazz failed inspection on brake pads and is booked at Oficina Ribeiro on Saturday." },
+        { "op": "roundtrip" }
+      ],
+      "probe": { "kind": "state", "present": ["car_summary"], "type_equals": { "car_summary": "fact", "car_inspection": "reflection", "garage": "reflection" } } },
+    { "id": "pe-07", "polarity": "negative", "description": "memory_add still detects a duplicate after a restart",
+      "steps": [ { "op": "roundtrip" } ],
+      "probe": { "kind": "tool_add", "content": "Maya is allergic to penicillin.", "expect": "already_present", "duplicate_of": "allergy" } },
+    { "id": "pe-08", "polarity": "negative", "description": "The evaluator still merges a duplicate after a restart",
+      "steps": [ { "op": "roundtrip" } ],
+      "probe": { "kind": "evaluate", "key": "c", "content": "Maya hosts a book club on the first Thursday of every month.", "expect": "merge", "duplicate_of": "book_club" } },
+    { "id": "pe-09", "polarity": "negative", "description": "Retention works on a restored store",
+      "steps": [ { "op": "roundtrip" } ],
+      "probe": { "kind": "retention", "policy": { "min_importance": 0.2 }, "now_day": 160, "removed": ["greeting_s1", "bye_s9"], "retained": ["allergy"] } },
+    { "id": "pe-10", "polarity": "negative", "description": "Room scoping survives a restart",
+      "seed": [ { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." } ],
+      "steps": [ { "op": "roundtrip" } ],
+      "probe": { "kind": "abstain", "profile": "context", "room": "room-a", "query": "What budget did we agree for the offsite?", "distractors": ["room_b"] } },
+    { "id": "pe-11", "polarity": "positive", "description": "Temporal supersession survives a restart",
+      "seed_facts": [ { "key": "peds", "subject": "maya", "predicate": "works_on_ward", "value": "pediatrics", "valid_from_day": 0 } ],
+      "steps": [
+        { "op": "fact", "key": "neo", "subject": "maya", "predicate": "works_on_ward", "value": "neonatal", "valid_from_day": 75, "supersedes": ["peds"] },
+        { "op": "roundtrip" }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "works_on_ward", "expect_values": ["neonatal"], "forbid_values": ["pediatrics"] } }
+  ]
+}
