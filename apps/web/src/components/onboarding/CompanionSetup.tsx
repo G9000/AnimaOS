@@ -67,7 +67,7 @@ type ModelSource = 'chatgpt' | 'key' | 'local';
 type Personality = 'quiet' | 'balanced' | 'driven';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
-const STAGE_TIGHT = '(max-width: 900px), (max-height: 760px)';
+const STAGE_TIGHT = '(max-width: 1023px), (max-height: 780px)';
 
 const MEMORY_SUMMARY = {
   local: 'Keep its personality and memory in AnimaOS.',
@@ -403,8 +403,8 @@ export function CompanionSetup({
     note: string;
     agent: DaemonSnapshot;
   } | null>(null);
-  // A narrow window has no stage and a short one has no room on it for the
-  // approval card, so there the choice sits in the form.
+  // A small window has no room on the stage for the approval card (under
+  // 900px wide it has no stage at all), so there the choice sits in the form.
   const [narrow, setNarrow] = useState(
     () =>
       typeof window !== 'undefined' &&
