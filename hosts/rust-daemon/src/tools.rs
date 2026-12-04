@@ -50,6 +50,8 @@ mod team;
 #[cfg(test)]
 mod tests;
 pub(crate) mod todo;
+#[cfg(test)]
+mod tool_eval;
 mod tool_results;
 mod utility;
 pub(crate) mod web;

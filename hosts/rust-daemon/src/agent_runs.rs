@@ -3722,6 +3722,8 @@ mod tests;
 #[cfg(test)]
 mod title_tests;
 #[cfg(test)]
+mod tool_call_harness_tests;
+#[cfg(test)]
 mod tool_discovery_tests;
 
 #[cfg(test)]

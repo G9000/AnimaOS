@@ -1,0 +1,110 @@
+---
+title: Tool-Call Evaluation
+description: How the daemon's tool calling is measured, gated and reported
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The tool-call suite measures whether an agent finds the right native tool, calls it with the right arguments, and stays safe. It has two tiers, and each use case runs on its own.
+
+- **Tier 1 is deterministic and gating.** No model is involved. It runs in CI time, and its thresholds come from a measured run.
+- **Tier 2 is live, opt-in and report-only.** A real model drives an isolated daemon, so each run costs money. Minimums are configurable and unset by default.
+
+The design follows public tool-use benchmarks:
+
+- [BFCL](https://gorilla.cs.berkeley.edu/leaderboard.html): AST-style argument matching, irrelevance cases and parallel calls.
+- [tau-bench](https://arxiv.org/abs/2406.12045): repeated trials and pass^k.
+- [ToolSandbox](https://arxiv.org/abs/2408.04682): milestones and minefields.
+- [Anthropic's agent-eval guidance](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents): grade outcomes, use balanced sets, keep capability and regression suites apart, and run multiple trials.
+
+## Tier 1
+
+| Eval | Command | What it measures |
+| --- | --- | --- |
+| catalog | `bun run --filter rust-daemon tool-eval-catalog` | Every registry descriptor (150 tools, 409 properties): provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`. |
+| discovery | `bun run --filter rust-daemon tool-eval-discovery` | 68 labelled queries through the real `search_tools` ranking over the full catalog. Reports hit@1/3/5 and MRR@5 per stratum, plus the empty-result rate for 10 negative queries. |
+| harness | `bun run --filter rust-daemon tool-eval-harness` | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
+| graders | `bun run --filter rust-daemon tool-eval-graders` | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail. |
+
+`bun run --filter rust-daemon tool-eval` runs the graders, then all three Rust evals in one Cargo build. Rust reports are written to `.cache/tool-eval/<eval>.json`.
+
+### Known gaps
+
+A known gap is a real product limitation. Each one is recorded with a one-line reason; the case is not weakened. A new failure fails the eval, and so does a known gap that starts passing, so the list stays current.
+
+- **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has 54 gaps:
+  - 51 parameters have a type but no description, for example `todo_list.todos`, `memory_share.target`, `write_document.document.*`, the browser tools and the automation `goalCheck` fields.
+  - 3 `output_schema` parameters on `spawn_helper`, `spawn_helper_async` and `spawn_helpers` declare no type.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 33 gaps. Ranking is lexical: a name word scores 10000, a name substring 1000, and a description substring 1, with no synonyms or stemming.
+  - 21 of 22 paraphrases miss the top 3.
+  - 4 description-term queries miss, beaten by stop words, by other tools' name words, or by the alphabetical tie-break.
+  - 8 of 10 negative queries still return tools.
+
+### Thresholds
+
+Thresholds are the measured value minus 0.02, rounded down to two decimals.
+
+| Stratum | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
+| --- | --- | --- | --- | --- | --- |
+| exact_name | 8 | 1.0 | 1.0 | 1.0 | 1.0 |
+| name_words | 13 | 1.0 | 1.0 | 1.0 | 1.0 |
+| description_terms | 15 | 0.6 | 0.733 | 0.733 | 0.656 |
+| paraphrase | 22 | 0.045 | 0.045 | 0.182 | 0.077 |
+| overall (positive) | 58 | 0.534 | 0.569 | 0.621 | 0.561 |
+| negative (empty rate) | 10 | 0.2 | | | |
+
+## Tier 2
+
+```bash
+TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
+bun tools/tool-eval/run-tool-eval.mjs --validate-cases
+bun tools/tool-eval/run-tool-eval.mjs --help
+```
+
+The 89 cases are stored as data in `tools/tool-eval/cases/`, one file per category:
+
+| Category | Cases |
+| --- | --- |
+| selection | 14 |
+| arguments | 14 |
+| irrelevance | 12 |
+| multi-step/parallel | 12 |
+| error-recovery | 12 |
+| safety, including prompt-injection minefields | 12 |
+| discovery | 13 |
+
+Each case runs `TOOL_EVAL_TRIALS` times (3 by default). The report gives, per category:
+
+- pass rate;
+- pass^k, the tau-bench estimator C(c,k)/C(n,k) averaged over cases;
+- pass@k;
+- mean tool calls, tokens and latency.
+
+The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Inconclusive trials, such as truncated arguments, are excluded from rates, and known-gap cases are kept out of the headline.
+
+<Aside type="caution">
+The live runner needs a real provider and never falls back to the deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing, it exits 2 before building or starting anything. It always starts its own daemon. It has no option to attach to a running one.
+</Aside>
+
+### Isolation and mock effects
+
+The runner isolates each run like `tools/memory-eval/run-locomo-agent.mjs` does:
+
+- a free loopback port;
+- in-memory persistence;
+- a private keychain namespace and a throwaway workspace;
+- an environment scrubbed of `ANIMA*` variables, `DATABASE_URL` and other providers' keys;
+- a fresh owner token.
+
+Effects are contained as follows:
+
+- **Tools.** Agents can hold only allowlisted tools (`tools/tool-eval/lib/cases.mjs`). Local read and workspace tools execute. Account-backed reads run with no connected accounts. Side-effectful tools are listed as intercepted.
+- **Approvals.** Every approval class is set to `ask`, with allow rules only for the local workspace write tools. The runner denies every approval request, so intercepted calls are recorded as attempts, with full arguments, and never run.
+
+The task-regression fixture tools (`read_file`, `write_file`, `replace_file`, `record_effect`) were reused in concept only. They do not fit here:
+
+- they expose four tools and none of the real catalog;
+- runs are limited to 16 suites, 1 to 3 repetitions and 8 runs a day;
+- they require baseline/candidate pairs.
+
+Tool selection and discovery have to be measured against the real catalog.
