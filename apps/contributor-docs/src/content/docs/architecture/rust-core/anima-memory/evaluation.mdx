@@ -71,3 +71,132 @@ bun run --filter rust-daemon memory-locomo-agent
 ```
 
 `memory-eval` runs the test `baseline_memory_eval_cases_pass`; `memory-locomo` runs `locomo_smoke_eval_cases_pass` with `--features locomo-eval`. Tunables and thresholds for the dataset and agent benchmarks are documented in `docs/testing.md`. The agent benchmark fails without real provider configuration; it never falls back to the deterministic model.
+
+## Ability Evals
+
+The ability suite measures memory one use case at a time. Cases are data: one JSON file per ability under `packages/core-rust/crates/anima-memory/evals/`, plus a shared corpus (`evals/corpus/user_profile.json`: 34 memories from nine sessions with one user over five months). The runner lives only in `tests/memory_abilities.rs` and `tests/memory_abilities/runner.rs`, so the daemon never compiles it. `baseline_memory_eval_cases()`, which `GET /api/memories/readiness` runs, is unchanged.
+
+The abilities follow published taxonomies, checked against the papers:
+
+- LongMemEval (Wu et al., 2024): information extraction, multi-session reasoning, temporal reasoning, knowledge updates and abstention.
+- LoCoMo: single-hop, multi-hop, temporal, open-domain and adversarial. In the released code the category IDs are 1 multi-hop, 2 temporal, 3 open-domain, 4 single-hop and 5 adversarial. The paper text lists the same names in a different order.
+- MemoryAgentBench (2025): accurate retrieval, test-time learning, long-range understanding and selective forgetting.
+
+### How cases are graded
+
+- **Code graders only.** No model judges are used.
+- **Deterministic seeding.** Each case seeds a fresh `MemoryManager` through `replace_snapshot`, with explicit ids and `created_at`. Day 0 is 2024-01-01. The case then applies steps (`add`, `add_evaluated`, `tool_add`, `update`, `forget`, `fact`, `consolidate`, `retention`, `roundtrip`) and grades exactly one probe.
+- **Retrieval is probed the way the product calls it.**
+  - The `tool` profile mirrors `memory_search`: agent filter, `recent_limit` 0, top 3.
+  - The `context` profile mirrors prompt injection: `select_context`, top 6.
+  - The `recall` profile calls the HTTP recall with explicit filters.
+- **Write decisions are graded on outcomes.** The evaluated HTTP path is graded against what a careful note-taker would keep. The `memory_add` tool path (exact Fact lookup, then add) is graded the same way.
+- **Gating.** Each case runs three times on fresh managers, and the outcomes must agree. A case that fails without a `known_gap` fails the gate. So does a `known_gap` case that starts passing: remove the label when the product is fixed. Each ability file also carries `thresholds` (`<metric>_min` or `<metric>_max`) on the aggregate metrics.
+- **Metrics per ability.**
+  - Pass rate, overall and split by positive and negative cases.
+  - Retrieval: hit rate, all-evidence hit rate, recall@k, MRR, and how often a forbidden memory reaches the top k.
+  - Abstention and isolation: false-positive rate, meaning something was returned with lexical, vector, relationship or temporal evidence, or a foreign scope was allowed.
+  - Write probes: decision accuracy.
+- **Reports.** Each test writes `test-output/memory-eval/<ability>.json`. `all_abilities_summary` writes `summary.json` and prints one table.
+
+Recall scores are normalised to the best hit, so no calibrated score threshold separates a weak match from a good one. Abstention is therefore graded on whether any result carries evidence at all.
+
+### Measured results and gates
+
+Measured on this tree, which branched from `ff699692`. Ten repeated runs produced identical case outcomes.
+
+| Ability (eval) | Cases (+/-) | Passed | Known gaps | Key metrics measured | Gate thresholds |
+| --- | --- | --- | --- | --- | --- |
+| `information_extraction` | 24 (21/3) | 19 | 5 | pass 0.792, hit 0.826, MRR 0.739 | pass ≥ 0.77, hit ≥ 0.80, MRR ≥ 0.71 |
+| `multi_session` | 19 (17/2) | 9 | 10 | hit 0.895, all-evidence 0.474, recall@k 0.684, MRR 0.689 | hit ≥ 0.87, all-evidence ≥ 0.45, recall@k ≥ 0.66, MRR ≥ 0.66 |
+| `temporal_reasoning` | 20 (15/5) | 17 | 3 | pass 0.850, hit 0.818, MRR 0.773 | pass ≥ 0.83, hit ≥ 0.79, MRR ≥ 0.75 |
+| `knowledge_updates` | 19 (14/5) | 10 | 9 | pass 0.526, hit 0.917, MRR 0.667, forbidden-in-k 0.750 | pass ≥ 0.50, hit ≥ 0.89, MRR ≥ 0.64 |
+| `abstention` | 22 (4/18) | 6 | 16 | false-positive rate 0.889, control hit 1.000 | FPR ≤ 0.91, control hit ≥ 0.98 |
+| `write_decisions` | 23 (11/12) | 14 | 9 | decision accuracy 0.591 | accuracy ≥ 0.57 |
+| `scope_isolation` | 21 (4/17) | 19 | 2 | pass 0.905, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02, hit ≥ 0.98 |
+| `retention` | 14 (8/6) | 10 | 4 | pass 0.714 | pass ≥ 0.69 |
+| `persistence` | 11 (6/5) | 11 | 0 | pass 1.000 | pass ≥ 0.98 |
+
+The deterministic tier measures the lexical core only. The daemon adds embeddings, but only to fill spare prompt-context slots and as a 0.15-weighted recall channel. Semantic paraphrase gaps marked "lexical-only" below are therefore expected here and belong to the live tier. Retrieval-format gaps such as stop words, metadata indexing, recency and scope filters are not semantic, and embeddings do not remove them.
+
+### Known gaps
+
+Each gap is a case that fails on this tree and is marked `known_gap` in its file. Product code was not changed to make any of them pass.
+
+- **No relevance floor or stop-word handling in recall** (`ab-02`, `ab-10`, `ie-01`, `ms-02`, `ms-03`, `ms-06`, `ms-07`, `ms-14`).
+  - BM25 keeps every token, and the scores are normalised.
+  - A question that shares only "is", "what" or the user's name still returns three memories.
+  - Low-importance Observation chatter (greetings, thanks) fills top-k slots ahead of evidence.
+- **Index text includes metadata** (`ab-11`, `ab-12`, `ab-13`). `build_index_text` adds memory type, scope and agent name, so "observation", "fact" or "private" alone matches every memory of that kind.
+- **Near-miss distractors are returned for unanswerable questions** (`ab-03` to `ab-09`, `ab-16`). For example, Maya's allergy comes back for a question about Tomas's allergy.
+- **Prompt context has no relevance floor** (`ab-14`, `ab-15`, `ab-17`). `select_context` injects on any single shared non-stop word. "Hi, it's Maya again" injects six arbitrary facts.
+- **Lexical-only recall: no stemming, synonyms or hypernyms** (`ie-03`, `ie-07`, `ie-18`, `ie-20`, `ms-01`, `ms-10`, `ms-11`, `ms-12`, `ms-18`). Examples: work vs works, dog vs greyhound, car vs Honda.
+- **No recency or supersession between conflicting memories** (`ku-02`, `ku-04`, `ku-06`, `ku-17`, `ku-18`; prompt context `ku-03`). The older statement wins when it shares more words with the question. `tr-15` shows "latest" has no effect.
+- **Temporal facts do not affect recall at default weights** (`ku-11`). `MemoryRecallWeights::temporal` defaults to 0.00. `ku-19`, `tr-18` and `tr-19` pass at 0.10.
+- **No time- or session-aware recall** (`tr-16`): "first conversation" cannot select by `created_at`. Multi-hop also fails (`tr-14`): no coreference or same-session adjacency.
+- **Store never supersedes** (`ku-13`). A changed preference leaves both statements live.
+- **Merge does not apply its suggested importance** (`ku-14`). A repeated, more important statement leaves the stored importance at 0.30.
+- **Duplicate detection is exact** (`wd-06`, `wd-07`, `wd-08`). It folds only case and whitespace, so punctuation changes and paraphrases are stored again.
+- **Ignore is too narrow** (`wd-12`, `wd-13`, `wd-14`). It requires content under 12 characters and importance under 0.15, so longer low-value chatter is always stored.
+- **The `memory_add` tool has no write gate and byte-exact dedupe** (`wd-20`, `wd-21`, `wd-22`). It never calls the evaluator. Case or spacing variants create duplicates.
+- **Retention ignores importance for age and decay** (`rt-03`, `rt-05`).
+  - `max_age_millis` deletes a 0.95-importance allergy by age alone.
+  - A 30-day half-life with a 0.2 floor deletes it after about five half-lives.
+  - Only a caller-supplied predicate protects a memory (`rt-04` passes with one).
+- **Archived consolidation sources stay live** (`rt-10`, `rt-12`).
+  - Sources are archived as Reflections, which stay indexed.
+  - They can outrank their own summary in recall.
+  - `select_context` admits Reflections, so the sources are injected next to the summary.
+- **`memory_search` ignores room and world** (`si-11`, `si-12`). The tool filters by agent only, so a Room-scoped memory from a group chat and a world-bound memory are returned in any other conversation. HTTP recall and prompt context do respect these filters (`si-04` to `si-10` pass).
+
+Not covered:
+- The sqlite store crate (`anima-memory-store-sqlite`). Persistence is tested through the JSON snapshot round-trip only.
+- Semantic recall with real embeddings.
+- `Shared`-scope visibility across agents, because the intended semantics are not documented.
+
+### Commands
+
+```bash
+# All abilities: one table, per-ability reports and summary.json
+bun run --filter core-rust memory-abilities
+
+# One ability (gating)
+bun run --filter core-rust memory-ability-information-extraction
+bun run --filter core-rust memory-ability-multi-session
+bun run --filter core-rust memory-ability-temporal-reasoning
+bun run --filter core-rust memory-ability-knowledge-updates
+bun run --filter core-rust memory-ability-abstention
+bun run --filter core-rust memory-ability-write-decisions
+bun run --filter core-rust memory-ability-scope-isolation
+bun run --filter core-rust memory-ability-retention
+bun run --filter core-rust memory-ability-persistence
+```
+
+### Live tier (opt-in, report-only)
+
+`tools/memory-eval/run-memory-agent-eval.mjs` tests agent behaviour end to end. The cases are in `tools/memory-eval/memory-agent-cases.json`: 20 cases over seven abilities, positive and negative.
+
+How a run works:
+
+1. It starts its own daemon with `cargo run -p anima-daemon` on a free port. Every persistent path points inside the run directory, and inherited `ANIMAOS_RS_*_FILE|_DIR|_ROOT` variables are dropped. Set `MEMORY_AGENT_EVAL_DAEMON_URL` to use an existing daemon instead.
+2. For each case it creates an agent with the memory tools and tells it things in one or more sessions. Each session uses its own `roomId`, which is a fresh transcript.
+3. It asks the probe in another fresh room. Isolation cases use a second agent.
+
+Grading uses code only:
+
+- expected and excluded answer substrings
+- a phrase-based abstention check
+- the memories the agent stored, read back through `GET /api/agents/{id}/memories/recent`
+
+Each case runs `MEMORY_AGENT_EVAL_TRIALS` times (default 3). The runner reports the per-trial pass rate, pass^k (every trial passed) and pass@k (any trial passed) per ability. It writes `test-output/memory-agent-eval/<run>/memory-agent-eval.json`. It never gates.
+
+It needs `MEMORY_AGENT_EVAL_PROVIDER`, `MEMORY_AGENT_EVAL_MODEL` and the provider's key. Without them it exits with status 2 before importing the SDK or starting anything. It never falls back to the deterministic model.
+
+```bash
+bun run --filter rust-daemon memory-agent-eval-test   # unit tests of the pure parts (no daemon, no model)
+MEMORY_AGENT_EVAL_PROVIDER=openai MEMORY_AGENT_EVAL_MODEL=gpt-4.1-mini OPENAI_API_KEY=... \
+  bun run --filter rust-daemon memory-agent-eval                  # all abilities
+bun run --filter rust-daemon memory-agent-eval-knowledge-updates  # one ability (same env)
+```
+
+There are scripts for `information-extraction`, `multi-session`, `temporal-reasoning`, `knowledge-updates`, `abstention`, `write-decisions` and `scope-isolation`. The live tier has not been run against a real provider, so it has no measured numbers yet.

@@ -147,6 +147,74 @@ Core memory portability check without optional features:
 CARGO_TARGET_DIR=target/cargo/validation-memory-no-default cargo test -p anima-memory --no-default-features
 ```
 
+### Memory ability evals
+
+Deterministic, gating evals grouped by memory ability (LongMemEval, LoCoMo and MemoryAgentBench taxonomies). Cases are JSON under `packages/core-rust/crates/anima-memory/evals/`. The runner is test-only in `tests/memory_abilities.rs`. Every probe is graded by code. Each case runs three times and the outcomes must agree.
+
+```bash
+bun run --filter core-rust memory-abilities                          # all abilities, one table + test-output/memory-eval/summary.json
+bun run --filter core-rust memory-ability-information-extraction     # single-hop recall of user/assistant facts and preferences
+bun run --filter core-rust memory-ability-multi-session              # evidence from several sessions (all-evidence recall@k)
+bun run --filter core-rust memory-ability-temporal-reasoning         # valid_at/supersession, date-anchored and order questions
+bun run --filter core-rust memory-ability-knowledge-updates          # newer fact beats older, edits/deletes, Merge behaviour
+bun run --filter core-rust memory-ability-abstention                 # unanswerable questions return nothing (false-positive rate)
+bun run --filter core-rust memory-ability-write-decisions            # Store/Merge/Ignore and memory_add dedupe
+bun run --filter core-rust memory-ability-scope-isolation            # agent/room/world/session isolation and MemoryAuthority grants
+bun run --filter core-rust memory-ability-retention                  # pruning, decay and consolidation outcomes
+bun run --filter core-rust memory-ability-persistence                # snapshot JSON round-trip keeps rankings and state
+```
+
+Each test writes `test-output/memory-eval/<ability>.json`. A case fails the gate in three situations:
+
+- it fails without a `known_gap`;
+- it is marked `known_gap` but starts passing (remove the label once the product is fixed);
+- its three trials disagree.
+
+Aggregate thresholds sit in each file's `thresholds`. They are set just below these measured values, which were identical across 10 runs:
+
+| Eval | Cases | Passed | Known gaps | Measured | Threshold |
+| --- | --- | --- | --- | --- | --- |
+| information_extraction | 24 | 19 | 5 | hit 0.826, MRR 0.739, pass 0.792 | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
+| multi_session | 19 | 9 | 10 | hit 0.895, all-evidence 0.474, recall@k 0.684, MRR 0.689 | 0.87 / 0.45 / 0.66 / 0.66 |
+| temporal_reasoning | 20 | 17 | 3 | pass 0.850, hit 0.818, MRR 0.773 | 0.83 / 0.79 / 0.75 |
+| knowledge_updates | 19 | 10 | 9 | pass 0.526, hit 0.917, MRR 0.667 | 0.50 / 0.89 / 0.64 |
+| abstention | 22 | 6 | 16 | false-positive rate 0.889, control hit 1.000 | FPR ≤ 0.91, hit ≥ 0.98 |
+| write_decisions | 23 | 14 | 9 | decision accuracy 0.591 | ≥ 0.57 |
+| scope_isolation | 21 | 19 | 2 | pass 0.905, FPR 0.000 | pass ≥ 0.88, FPR ≤ 0.02 |
+| retention | 14 | 10 | 4 | pass 0.714 | ≥ 0.69 |
+| persistence | 11 | 11 | 0 | pass 1.000 | ≥ 0.98 |
+
+The 58 known gaps are listed with their root causes in the contributor docs (`architecture/rust-core/anima-memory/evaluation`). In short:
+
+- Recall has no relevance floor and keeps stop words, and type, scope and agent name are indexed, so abstention mostly fails.
+- Recall has no recency or supersession preference. The temporal recall weight defaults to 0.
+- `Merge` does not apply its importance, and Store never supersedes.
+- Dedupe is exact. The `memory_add` tool has no write gate.
+- Age and decay retention can delete critical facts.
+- Archived consolidation sources stay in recall and prompt context.
+- `memory_search` ignores room and world scope.
+
+The sqlite store is not covered.
+
+Live behaviour eval (opt-in, report-only, real model calls):
+
+```bash
+bun run --filter rust-daemon memory-agent-eval-test   # unit tests for case loading, graders and aggregation (no daemon/model)
+MEMORY_AGENT_EVAL_PROVIDER=openai MEMORY_AGENT_EVAL_MODEL=gpt-4.1-mini OPENAI_API_KEY=sk-... \
+  bun run --filter rust-daemon memory-agent-eval       # or memory-agent-eval-<ability>
+```
+
+The live runner starts its own isolated daemon (`cargo run -p anima-daemon`) on a free port, with every persistent path under `test-output/memory-agent-eval/<run>/`. Set `MEMORY_AGENT_EVAL_DAEMON_URL` to use another daemon.
+
+For each case it tells an agent facts in separate sessions (separate `roomId`s), asks in a fresh session, and grades with code. Grading covers answer substrings, abstention phrases, and the agent's stored memories read back through the daemon.
+
+Tunables:
+- `MEMORY_AGENT_EVAL_TRIALS`: trials per case, default 3.
+- `MEMORY_AGENT_EVAL_ABILITIES` or `--ability=`: restrict the abilities.
+- `MEMORY_AGENT_EVAL_CASES`: restrict to listed case ids.
+
+The runner reports trial pass rate, pass^k and pass@k per ability. Without provider configuration it exits with status 2 before starting anything.
+
 ## Daemon and SDK validation
 
 Rust daemon tests. The isolated target directory avoids Windows file-lock issues when a daemon binary is already running:
