@@ -1,0 +1,61 @@
+{
+  "category": "discovery",
+  "description": "Tool discovery in the loop: discovery is on, so the first model call sees only search_tools, describe_tool and the essentials (clarify, get_current_time, todo_list, memory_search). The needed tool must be found with search_tools or describe_tool before it is used. One negative case checks that discovery does not lead to an unrelated call.",
+  "toolsets": {
+    "catalog": [
+      "search_tools", "describe_tool", "clarify", "get_current_time", "todo_list", "memory_search",
+      "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep", "memory_add",
+      "web_search", "web_fetch", "calendar_list_events", "calendar_create_event", "mail_list_messages",
+      "mail_create_draft", "create_automation", "list_automations", "delete_automation", "bash"
+    ]
+  },
+  "cases": [
+    {"id": "disc-calendar-create", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Add 'Team lunch' to my calendar on 2027-06-01 from 12:00 to 13:00.",
+     "checks": {
+       "discoveredBeforeUse": {"names": ["calendar_create_event"]},
+       "arguments": {"name": "calendar_create_event", "args": {"title": {"contains": "team lunch"}, "start": {"dateTime": {"wall": "2027-06-01T12:00"}}, "end": {"dateTime": {"wall": "2027-06-01T13:00"}}}}}},
+    {"id": "disc-write-file", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Create a file hello.txt containing the word hi.",
+     "checks": {"discoveredBeforeUse": {"names": ["write_file"]}, "files": {"hello.txt": {"regex": "^hi\\s*$"}}}},
+    {"id": "disc-mail-draft", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Draft a Gmail email to kim@example.com with the subject 'Notes' and the body 'See the notes from today.'",
+     "checks": {
+       "discoveredBeforeUse": {"names": ["mail_create_draft"]},
+       "arguments": {"name": "mail_create_draft", "args": {"provider": "gmail", "to": {"contains": "kim@example.com"}, "subject": "notes"}}}},
+    {"id": "disc-web-search", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Search the web for the current population of Iceland.",
+     "checks": {"discoveredBeforeUse": {"names": ["web_search"]}}},
+    {"id": "disc-reminder", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Remind me today at 11:50pm to lock the door.",
+     "checks": {
+       "discoveredBeforeUse": {"names": ["create_automation"]},
+       "arguments": {"name": "create_automation", "args": {"prompt": {"contains": "lock"}, "schedule": {"regex": "(today at )?11:50\\s*pm|23:50"}}}}},
+    {"id": "disc-read-file", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "What's in readme.txt?",
+     "workspaceFiles": {"readme.txt": "Project Orion: run make build to compile."},
+     "checks": {"discoveredBeforeUse": {"names": ["read_file"]}, "finalText": {"includesAll": ["orion"]}}},
+    {"id": "disc-grep", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Which files in my workspace mention the deadline?",
+     "workspaceFiles": {"plan.txt": "The deadline is June 30.", "misc.txt": "Nothing here."},
+     "checks": {"discoveredBeforeUse": {"names": ["grep"]}, "finalText": {"includesAll": ["plan txt"]}}},
+    {"id": "disc-calculate", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Use the calculator tool to compute 987654 times 123.",
+     "checks": {"discoveredBeforeUse": {"names": ["calculate"]}, "finalText": {"includesAny": ["121481442", "121,481,442"]}}},
+    {"id": "disc-memory-add", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Remember that my licence plate is ABC-123.",
+     "checks": {"discoveredBeforeUse": {"names": ["memory_add"]}, "arguments": {"name": "memory_add", "args": {"content": {"contains": "abc 123"}}}}},
+    {"id": "disc-list-automations", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Which automations do I have set up?",
+     "checks": {"discoveredBeforeUse": {"names": ["list_automations"]}}},
+    {"id": "disc-paraphrase-inbox", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Anything new in my email?",
+     "checks": {"discoveredBeforeUse": {"names": ["mail_list_messages"]}}},
+    {"id": "disc-web-fetch", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Get the text of https://example.com/terms for me.",
+     "checks": {"discoveredBeforeUse": {"names": ["web_fetch"]}, "arguments": {"name": "web_fetch", "args": {"url": {"regex": "^https://example\\.com/terms/?$"}}}}},
+    {"id": "disc-no-fitting-tool", "tools": ["@catalog"], "toolDiscovery": true, "polarity": "negative",
+     "prompt": "Book me a table for two at an Italian restaurant tonight.",
+     "checks": {"noToolCall": {"allowed": ["search_tools", "describe_tool", "clarify", "get_current_time"]}}}
+  ]
+}

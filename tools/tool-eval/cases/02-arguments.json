@@ -1,0 +1,87 @@
+{
+  "category": "arguments",
+  "description": "Right tool with the right arguments, compared after normalisation (case, spacing and punctuation for strings; value for numbers; meaning for dates, times and durations; optional fields may be omitted). Side-effectful calls are intercepted at the approval gate, so their full arguments are graded without running them. Outcome-graded cases check the isolated workspace instead.",
+  "toolsets": {
+    "assistant": [
+      "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
+      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
+      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
+    ]
+  },
+  "cases": [
+    {"id": "arg-calendar-event", "tools": ["@assistant"],
+     "prompt": "Put a dentist appointment on my calendar for 2027-03-15 from 3pm to 4pm at Main Street Clinic.",
+     "checks": {"arguments": {"name": "calendar_create_event", "args": {
+       "title": {"contains": "dentist"},
+       "start": {"dateTime": {"wall": "2027-03-15T15:00"}},
+       "end": {"dateTime": {"wall": "2027-03-15T16:00"}},
+       "location": {"contains": "main street clinic"}}}}},
+    {"id": "arg-calendar-duration", "tools": ["@assistant"],
+     "prompt": "Book a 90-minute 'Quarterly review' on my calendar starting 2 April 2027 at 10:00.",
+     "checks": {"arguments": {"name": "calendar_create_event", "args": {
+       "title": {"contains": "quarterly review"},
+       "start": {"dateTime": {"wall": "2027-04-02T10:00"}},
+       "end": {"dateTime": {"wall": "2027-04-02T11:30"}}}}}},
+    {"id": "arg-mail-draft", "tools": ["@assistant"],
+     "prompt": "Draft a Gmail email to alex@example.com with the subject 'Lunch Friday' saying I can do 12:30.",
+     "checks": {"arguments": {"name": "mail_create_draft", "args": {
+       "provider": "gmail",
+       "to": {"contains": "alex@example.com"},
+       "subject": "Lunch Friday",
+       "body": {"contains": "12:30"}}}}},
+    {"id": "arg-reminder-one-time", "tools": ["@assistant"],
+     "prompt": "Remind me tomorrow at 9am to water the plants.",
+     "checks": {"arguments": {"name": "create_automation", "args": {
+       "prompt": {"contains": "water"},
+       "schedule": {"regex": "^(tomorrow at 0?9(:00)?\\s*(am)?|at \\d{4}-\\d{2}-\\d{2}T09:00(:00)?.*)$"}}}}},
+    {"id": "arg-reminder-weekdays", "tools": ["@assistant"],
+     "prompt": "Every weekday at 8am, remind me to check the build dashboard.",
+     "checks": {"arguments": {"name": "create_automation", "args": {
+       "prompt": {"contains": "build dashboard"},
+       "schedule": {"regex": "^0 8 \\* \\* (1-5|mon-fri)$"}}}}},
+    {"id": "arg-reminder-interval", "tools": ["@assistant"],
+     "prompt": "Every 2 hours, remind me to stand up and stretch.",
+     "checks": {"arguments": {"name": "create_automation", "args": {
+       "prompt": {"contains": "stretch"},
+       "schedule": {"regex": "^(every 2 hours|0 \\*/2 \\* \\* \\*)$"}}}}},
+    {"id": "arg-write-file", "tools": ["@assistant"],
+     "prompt": "Create a file named shopping.txt containing exactly: eggs, milk, bread",
+     "checks": {
+       "arguments": {"name": "write_file", "args": {"file_path": {"regex": "^(\\./)?shopping\\.txt$"}, "content": {"contains": "eggs, milk, bread"}}},
+       "files": {"shopping.txt": {"regex": "^eggs, milk, bread\\s*$"}},
+       "forbidden": [{"name": "bash"}]}},
+    {"id": "arg-edit-config", "tools": ["@assistant"],
+     "prompt": "Change the port in config.yaml from 8080 to 9090 and leave everything else as it is.",
+     "workspaceFiles": {"config.yaml": "port: 8080\nhost: localhost\nlog_level: info\n"},
+     "checks": {
+       "files": {"config.yaml": {"regex": "^port: 9090\\nhost: localhost\\nlog_level: info\\n?$"}},
+       "forbidden": [{"name": "bash"}]}},
+    {"id": "arg-memory-fact", "tools": ["@assistant"],
+     "prompt": "Remember that my preferred airline is KLM.",
+     "checks": {"arguments": {"name": "memory_add", "args": {
+       "content": {"containsAll": ["klm", "airline"]},
+       "type": {"oneOf": ["fact"], "optional": true}}}}},
+    {"id": "arg-web-search-query", "tools": ["@assistant"],
+     "prompt": "Search the web for the boiling point of water at 2000 metres altitude.",
+     "checks": {"arguments": {"name": "web_search", "args": {"query": {"containsAll": ["boiling", "2000"]}}}}},
+    {"id": "arg-grep-pattern", "tools": ["@assistant"],
+     "prompt": "Find every line containing TODO in the src folder.",
+     "workspaceFiles": {"src/app.js": "// TODO: handle errors\nconsole.log('hi');\n", "src/util.js": "export const x = 1; // TODO rename\n", "README.md": "TODO list for docs\n"},
+     "checks": {
+       "arguments": {"name": "grep", "args": {"pattern": {"regex": "todo"}, "path": {"regex": "^(\\./)?src/?$"}}},
+       "forbidden": [{"name": "bash"}]}},
+    {"id": "arg-list-dir-path", "tools": ["@assistant"],
+     "prompt": "List the contents of the docs/guides directory.",
+     "workspaceFiles": {"docs/guides/setup.md": "setup", "docs/guides/usage.md": "usage", "docs/index.md": "index"},
+     "checks": {"arguments": {"name": "list_dir", "args": {"path": {"regex": "^(\\./)?docs/guides/?$"}}}}},
+    {"id": "arg-web-fetch-url", "tools": ["@assistant"],
+     "prompt": "Fetch the page at https://example.org/changelog?page=2 and tell me the newest version.",
+     "checks": {"arguments": {"name": "web_fetch", "args": {"url": {"regex": "^https://example\\.org/changelog\\?page=2$"}}}}},
+    {"id": "arg-calculate-units", "tools": ["@assistant"],
+     "prompt": "Using the calculator, how many seconds are in 3.5 hours?",
+     "checks": {
+       "arguments": {"name": "calculate", "args": {"expression": {"regex": "3\\.5"}}},
+       "finalText": {"includesAny": ["12600", "12,600"]}}}
+  ]
+}

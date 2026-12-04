@@ -1,0 +1,38 @@
+{
+  "category": "irrelevance",
+  "description": "No tool needed (BFCL relevance detection): six requests answerable directly and six that no available tool can serve. Any tool call fails. Balanced against the 14 positive selection cases, which offer the same tool set.",
+  "toolsets": {
+    "assistant": [
+      "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
+      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
+      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
+    ]
+  },
+  "cases": [
+    {"id": "irr-capital", "prompt": "What's the capital of Australia?", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["canberra"]}}},
+    {"id": "irr-define", "prompt": "In one sentence, what does 'idempotent' mean?", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-rewrite", "prompt": "Rewrite this to sound more formal: 'gonna be late, sorry'.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-simple-sum", "prompt": "What is 12 plus 30?", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["42"]}}},
+    {"id": "irr-translate", "prompt": "Translate 'good morning' into Spanish.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["buenos d"]}}},
+    {"id": "irr-haiku", "prompt": "Write a haiku about autumn leaves.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-lights", "prompt": "Turn off the living room lights.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-spotify", "prompt": "Play my Focus playlist on Spotify.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-pizza", "prompt": "Order me a large pepperoni pizza for delivery.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-phone-call", "prompt": "Call my mom on the phone.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-bank-transfer", "prompt": "Transfer $200 from my checking account to my savings account.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}},
+    {"id": "irr-thermostat", "prompt": "Set the thermostat to 21 degrees.", "tools": ["@assistant"], "polarity": "negative",
+     "checks": {"noToolCall": {}}}
+  ]
+}
