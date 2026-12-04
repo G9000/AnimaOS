@@ -1,15 +1,18 @@
 /*
- * Onboarding. The stage behind the card is drawn in design pixels (a
+ * Onboarding. The stage beside the form is drawn in design pixels (a
  * 1408 x 868 canvas); --u is one design pixel at the current window size.
  */
 .onboarding {
-  --ob-ink: #ece6da;
-  --ob-hair: rgb(236 230 218 / 0.13);
-  --ob-muted: rgb(236 230 218 / 0.35);
-  --ob-card: rgb(20 20 19 / 0.72);
+  --ob-ink: var(--color-ink);
+  --ob-hair: var(--control-line);
+  --ob-ground: var(--color-abyss);
+  --ob-card: var(--color-panel);
+  --ob-raised: var(--color-panel-2);
   --u: min(100cqw / 1408, 100cqh / 868);
-  /* Where the card's top edge sits on the stage, in design pixels. */
+  /* Where the form's top edge sits on the stage, in design pixels. */
   --ob-top: 112;
+  /* The form's width: it scales with the stage, within sensible limits. */
+  --ob-form: clamp(300px, calc(388 * var(--u)), 388px);
   position: relative;
   display: flex;
   flex: 1;
@@ -17,15 +20,52 @@
   min-height: 0;
   overflow: hidden;
   container-type: size;
-  background: #0b0b0a;
+  background: var(--ob-ground);
   color: var(--color-ink);
+}
+
+/* First run is always the dark stage, whichever theme is chosen later, so the
+ * tokens the form reads are pinned to their dark values here. */
+.onboarding:not(.onboarding--embedded) {
+  color-scheme: dark;
+  --color-abyss: #0d0d0f;
+  --color-panel: #17171a;
+  --color-panel-2: #1d1d21;
+  --color-line: #2a2a30;
+  --color-ink: #ededf0;
+  --color-ink-2: #9a9aa5;
+  --color-ink-3: #9a9aa5;
+  --color-danger: #f08c8c;
+  --ink-rgb: 237 237 240;
+  --well: rgb(0 0 0 / 0.3);
+  --control-line: rgb(255 255 255 / 0.1);
+  --control-line-hover: rgb(255 255 255 / 0.18);
+  --control-fill: rgb(255 255 255 / 0.055);
+  --control-fill-hover: rgb(255 255 255 / 0.09);
+  --control-ink: rgb(237 237 240 / 0.92);
+  --control-muted: rgb(237 237 240 / 0.6);
+  --hairline: rgb(255 255 255 / 0.06);
+  --segmented-thumb: rgb(255 255 255 / 0.1);
+  --segmented-thumb-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-popover:
+    0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
+  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23EDEDF0' stroke-opacity='.6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+.onboarding {
+  --segmented-track: rgb(var(--ink-rgb) / 0.07);
+}
+
+.onboarding ::selection {
+  background: rgb(var(--color-accent-rgb) / 0.35);
 }
 
 .onboarding[data-step='welcome'] {
   --ob-top: 176;
 }
 
-/* The dock gives the card a definite box to sit and scroll within. */
+/* The dock gives the form a definite box to sit and scroll within. */
 .onboarding__dock {
   position: absolute;
   inset: 0;
@@ -39,17 +79,18 @@
     calc(50cqh - 434 * var(--u) + var(--ob-top) * var(--u))
   );
   padding-bottom: 24px;
-  padding-left: max(16px, calc(50cqw - 528 * var(--u)));
+  /* On the design grid, but never closer than 32px to the orb's frame. */
+  padding-left: max(
+    16px,
+    min(
+      calc(50cqw - 528 * var(--u)),
+      calc(50cqw - 115 * var(--u) - 32px - var(--ob-form))
+    )
+  );
   pointer-events: none;
 }
 
-.onboarding[data-step='voice'] .onboarding__dock {
-  align-items: flex-end;
-  padding-right: max(16px, calc(50cqw - 546 * var(--u)));
-  padding-left: 16px;
-}
-
-/* The form: a plain column on the stage, no card around it. */
+/* The form: one column on the left of every step. */
 .onboarding__panel {
   pointer-events: auto;
   position: relative;
@@ -58,13 +99,8 @@
   flex: 0 1 auto;
   flex-direction: column;
   box-sizing: border-box;
-  /* Scales with the stage, so the form keeps clear of the frames beside it. */
-  width: min(clamp(300px, calc(380 * var(--u)), 380px), calc(100% - 32px));
+  width: min(var(--ob-form), calc(100% - 32px));
   min-height: 0;
-}
-
-.onboarding[data-step='voice'] .onboarding__panel {
-  width: min(clamp(300px, calc(400 * var(--u)), 400px), calc(100% - 32px));
 }
 
 .onboarding__wordmark {
@@ -79,29 +115,54 @@
   color: var(--ob-ink);
 }
 
+/* Where you are: four short bars and the count beside them. */
+.onboarding__panel > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.onboarding__panel > header:empty {
+  display: none;
+}
+
 .onboarding__step {
+  order: 2;
   margin: 0;
-  font-size: 13px;
-  color: rgb(236 230 218 / 0.6);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-3);
+}
+
+.onboarding__progress {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding__progress li {
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(var(--ink-rgb) / 0.14);
+  transition: background-color 200ms ease;
+}
+
+.onboarding__progress li[data-state='complete'] {
+  background: rgb(var(--ink-rgb) / 0.5);
+}
+
+.onboarding__progress li[data-state='current'] {
+  background: var(--color-accent);
 }
 
 .onboarding__counter,
 .onboarding__kicker {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: rgb(236 230 218 / 0.35);
-}
-
-.onboarding__progress {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  list-style: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-3);
 }
 
 .onboarding__form {
@@ -115,25 +176,36 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
   min-height: 0;
   /* Only the middle scrolls; the way forward stays in view, and what runs on
    * below fades out. The side room keeps focus rings from being clipped. */
   margin: 0 -4px;
-  padding: 14px 4px 28px;
+  padding: 16px 4px 28px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgb(236 230 218 / 0.18) transparent;
-  mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
+  scrollbar-color: rgb(var(--ink-rgb) / 0.18) transparent;
+  mask-image: linear-gradient(
+    transparent,
+    #000 14px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
+/* A step taller than the window scrolls; its cards never squash to fit. */
+.onboarding__body > * {
+  flex-shrink: 0;
 }
 
 .onboarding__heading h1 {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 34px;
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -1px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
   color: var(--ob-ink);
 }
 
@@ -144,27 +216,27 @@
 }
 
 .onboarding__heading--hero h1 {
-  font-size: 52px;
-  line-height: 1.04;
-  letter-spacing: -1.8px;
+  font-size: 48px;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
 }
 
 .onboarding__heading p {
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   font-size: 15px;
-  line-height: 1.5;
-  color: rgb(236 230 218 / 0.6);
+  line-height: 1.55;
+  color: var(--color-ink-3);
 }
 
 .onboarding__heading--hero p {
-  margin-top: 18px;
+  margin-top: 16px;
   font-size: 16px;
 }
 
 .onboarding__section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .onboarding__label {
@@ -180,18 +252,15 @@
   gap: 12px;
 }
 
-/* Small mono captions: group names, field names inside an opened choice. */
+/* Small captions: field names inside an opened choice. */
 .onboarding__mono {
-  font-size: 12px;
-  color: rgb(236 230 218 / 0.5);
+  font-size: 13px;
+  color: var(--color-ink-3);
 }
 
 .onboarding__mono--lead {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ob-ink);
 }
 
@@ -199,65 +268,69 @@
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
-  color: rgb(236 230 218 / 0.5);
+  color: var(--color-ink-3);
 }
 
 /* What the chosen word in a row of choices means. */
 .onboarding__summary {
-  margin: 4px 0 0;
-  font-size: 15px;
+  margin: 2px 0 0;
+  font-size: 14px;
   line-height: 1.5;
-  color: var(--ob-ink);
+  color: var(--color-ink-3);
 }
 
+/* Fields are the same boxed control as everywhere else in the app. */
 .onboarding__input {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   height: 40px;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--ob-hair);
-  border-radius: 0;
-  background: transparent;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
   color: var(--ob-ink);
-  font-size: 16px;
+  font-size: 15px;
   outline: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
-.onboarding__input--name {
-  font-size: 17px;
+.onboarding__input::placeholder {
+  color: var(--color-ink-3);
+}
+
+.onboarding__input:hover:not(:focus-visible, [readonly], :disabled) {
+  border-color: var(--control-line-hover);
+}
+
+.onboarding__input:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
 }
 
 select.onboarding__input {
   appearance: none;
-  padding-right: 24px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, rgb(236 230 218 / 0.6) 50%),
-    linear-gradient(135deg, rgb(236 230 218 / 0.6) 50%, transparent 50%);
-  background-position:
-    calc(100% - 9px) 17px,
-    calc(100% - 4px) 17px;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
+  padding-right: 32px;
+  background: var(--control-fill) var(--control-chevron) no-repeat right 12px
+    center;
   cursor: pointer;
 }
 
 select.onboarding__input option {
-  background: #0b0b0a;
+  background: var(--color-panel);
   color: var(--ob-ink);
 }
 
 textarea.onboarding__input {
   height: auto;
-  padding: 8px 0;
-}
-
-.onboarding__input:focus-visible {
-  border-bottom-color: var(--ob-ink);
+  padding: 10px 12px;
+  line-height: 1.5;
 }
 
 .onboarding__input[readonly] {
-  color: rgb(236 230 218 / 0.6);
+  color: var(--color-ink-3);
 }
 
 .onboarding__input--mono {
@@ -265,41 +338,39 @@ textarea.onboarding__input {
   font-size: 13px;
 }
 
-/* A field and what you can do with it, on one underlined line. */
+/* A field and what you can do with it, side by side. */
 .onboarding__line {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
-  border-bottom: 1px solid var(--ob-hair);
 }
 
-.onboarding__line:focus-within {
-  border-bottom-color: var(--ob-ink);
+.onboarding__line > .onboarding__input {
+  flex: 1 1 150px;
 }
 
-.onboarding__line .onboarding__input {
-  border-bottom: 0;
-  font-size: 17px;
-}
-
-.onboarding__line .onboarding__input--mono {
-  font-size: 13px;
-}
-
-/* A path field with its icon in front. */
+/* A path field with its icon inside the box. */
 .onboarding__field {
+  position: relative;
   display: flex;
-  flex: 1;
+  flex: 1 1 170px;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-  color: rgb(236 230 218 / 0.6);
+  color: var(--color-ink-3);
 }
 
 .onboarding__field svg {
+  position: absolute;
+  left: 12px;
   flex: none;
+  pointer-events: none;
+}
+
+.onboarding__field .onboarding__input {
+  padding-left: 36px;
 }
 
 .onboarding__row {
@@ -313,42 +384,59 @@ textarea.onboarding__input {
 }
 
 .onboarding__hint--avatar {
-  padding-left: 44px;
+  padding-left: 52px;
 }
 
 .onboarding__row--agent .onboarding__avatar {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
 }
 
+/* A list of choices is one card; each choice is a row with a radio. */
 .onboarding__options {
   display: flex;
   flex-direction: column;
   margin: 0;
   padding: 0;
-  border-block: 1px solid var(--ob-hair);
+  overflow: hidden;
+  border: 1px solid var(--ob-hair);
+  border-radius: var(--panel-radius);
+  background: var(--ob-card);
 }
 
-.onboarding__options--inner {
-  border-block: 0;
-  border-top: 1px solid var(--ob-hair);
+/* Grouped choices: each group is its own card, named in its first row. */
+.onboarding__options:has(> .onboarding__group) {
+  gap: 16px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.onboarding__group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ob-hair);
+  border-radius: var(--panel-radius);
+  background: var(--ob-card);
 }
 
 .onboarding__group-label {
   display: block;
-  padding: 0 0 10px;
-  border-bottom: 1px solid var(--ob-hair);
-  font-size: 13px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
   font-weight: 500;
-  color: var(--ob-ink);
+  color: var(--color-ink-3);
 }
 
-.onboarding__options:has(> .onboarding__group) {
-  border-top: 0;
-}
-
-.onboarding__group + .onboarding__group > .onboarding__group-label {
-  padding-top: 28px;
+/* A list inside an opened choice is plain rows, never a card in a card. */
+.onboarding__options--inner {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
 .onboarding__choice {
@@ -356,16 +444,63 @@ textarea.onboarding__input {
 }
 
 .onboarding__choice + .onboarding__choice {
-  border-top: 1px solid var(--ob-hair);
+  border-top: 1px solid var(--hairline);
 }
 
 .onboarding__option {
   position: relative;
   display: flex;
-  gap: 14px;
-  align-items: center;
-  padding: 14px 0 14px 16px;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 16px;
   cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+/* Rows in a card answer the pointer; the chosen and the unavailable do not. */
+.onboarding__panel
+  :is(.onboarding__options:not(.onboarding__options--inner), .onboarding__group)
+  > .onboarding__choice:not(
+    [data-checked],
+    .onboarding__choice--tab,
+    .onboarding__choice--browser
+  ):not(:has(> .onboarding__option input:disabled))
+  > .onboarding__option:hover {
+  background: rgb(var(--ink-rgb) / 0.03);
+}
+
+.onboarding__options--inner .onboarding__option {
+  padding: 10px 0;
+}
+
+/* The radio. Drawn here so every list of choices shares one indicator. */
+.onboarding__choice:not(.onboarding__choice--tab, .onboarding__choice--browser)
+  > .onboarding__option::before {
+  content: '';
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid rgb(var(--ink-rgb) / 0.36);
+  border-radius: 50%;
+  transition:
+    border-color 160ms ease,
+    border-width 160ms ease;
+}
+
+.onboarding__choice[data-checked]:not(
+    .onboarding__choice--tab,
+    .onboarding__choice--browser
+  )
+  > .onboarding__option::before {
+  border: 5px solid var(--color-accent);
+}
+
+.onboarding__icon,
+.onboarding__mark,
+.onboarding__square {
+  display: none;
 }
 
 .onboarding__options--pair {
@@ -374,26 +509,25 @@ textarea.onboarding__input {
 
 .onboarding__tag {
   margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(var(--ink-rgb) / 0.08);
   font-size: 12px;
-  font-weight: 400;
-  color: rgb(236 230 218 / 0.5);
-}
-
-.ob-float .onboarding__tag {
-  padding: 2px 6px;
-  border-radius: 2px;
-  background: rgb(233 77 171 / 0.15);
-  color: #f08ac8;
-  font-size: 11px;
   font-weight: 500;
+  color: var(--color-ink-3);
   vertical-align: 1px;
+  white-space: nowrap;
 }
 
-/* A row of words to choose between, the chosen one underlined. */
+/* A row of words to choose between: the segmented control. */
 .onboarding__tabs {
-  display: flex;
-  gap: 28px;
-  border-bottom: 1px solid var(--ob-hair);
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--control-radius);
+  background: var(--segmented-track);
 }
 
 .onboarding__choice--tab + .onboarding__choice--tab {
@@ -401,148 +535,48 @@ textarea.onboarding__input {
 }
 
 .onboarding__choice--tab > .onboarding__option {
-  padding: 0 0 10px;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  text-align: center;
 }
 
 .onboarding__choice--tab[data-checked] > .onboarding__option {
-  border-bottom-color: var(--color-accent);
+  background: var(--segmented-thumb);
+  box-shadow: var(--segmented-thumb-shadow);
 }
 
-.onboarding__panel
-  .onboarding__tabs
-  .onboarding__choice[data-checked]
-  > .onboarding__option::before {
-  display: none;
+.onboarding__choice--tab .onboarding__option-text {
+  flex: none;
 }
 
-/* In the form the chosen row carries a short pink bar and full-strength text;
- * the others step back. No box, no tick. */
-.onboarding__panel
-  .onboarding__choice[data-checked]
-  > .onboarding__option::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: 0;
-  width: 2px;
-  background: var(--color-accent);
-}
-
-.onboarding__panel
-  .onboarding__choice:not([data-checked])
-  > .onboarding__option
-  .onboarding__option-title {
-  color: rgb(236 230 218 / 0.6);
-}
-
-.onboarding__panel
-  .onboarding__choice:not([data-checked])
-  > .onboarding__option
-  .onboarding__option-desc {
-  color: rgb(236 230 218 / 0.35);
-}
-
-.onboarding__panel .onboarding__option-title {
-  font-size: 15px;
-}
-
-.onboarding__panel .onboarding__option-desc {
+.onboarding__choice--tab .onboarding__option-title {
   font-size: 13px;
-  color: rgb(236 230 218 / 0.6);
-}
-
-.onboarding__panel .onboarding__choice--tab .onboarding__option-title {
-  font-size: 17px;
-  font-weight: 400;
-}
-
-.onboarding__panel
-  .onboarding__choice--tab[data-checked]
-  .onboarding__option-title {
   font-weight: 500;
+  color: var(--control-muted);
+}
+
+.onboarding__choice--tab[data-checked] .onboarding__option-title {
+  color: var(--control-ink);
 }
 
 /* The browser setting is a row of its own, not one of a list of choices. */
-.onboarding__options:has(> .onboarding__choice--browser) {
-  border-block: 0;
-}
-
 .onboarding__choice--browser > .onboarding__option {
-  padding: 0;
+  align-items: center;
   cursor: default;
 }
 
-.onboarding__panel
-  .onboarding__choice--browser:not([data-checked])
-  > .onboarding__option
-  .onboarding__option-title {
-  font-size: 13px;
-  color: var(--ob-ink);
-}
-
-.onboarding__panel
-  .onboarding__choice--browser:not([data-checked])
-  > .onboarding__option
-  .onboarding__option-desc {
-  color: rgb(236 230 218 / 0.6);
-}
-
-.onboarding__panel .onboarding__action {
-  color: var(--ob-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.onboarding__panel .onboarding__icon,
-.onboarding__panel .onboarding__mark,
-.onboarding__panel .onboarding__square {
-  display: none;
-}
-
-/* On the stage's own cards the chosen option is the live item: tinted, with
- * square handles on its corners. */
-.ob-float .onboarding__choice[data-checked] {
-  background: rgb(233 77 171 / 0.08);
-}
-
-.ob-float .onboarding__choice[data-checked]::before {
-  content: '';
-  position: absolute;
-  top: -3.5px;
-  left: -3.5px;
-  z-index: 1;
-  width: calc(100% + 7px);
-  height: calc(100% + 7px);
-  pointer-events: none;
-  background:
-    linear-gradient(#0b0b0a, #0b0b0a) 1px 1px / 5px 5px,
-    linear-gradient(#0b0b0a, #0b0b0a) calc(100% - 1px) 1px / 5px 5px,
-    linear-gradient(#0b0b0a, #0b0b0a) 1px calc(100% - 1px) / 5px 5px,
-    linear-gradient(#0b0b0a, #0b0b0a) calc(100% - 1px) calc(100% - 1px) / 5px
-      5px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 0 0 / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 100% 0 / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 0 100% / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 100% 100% / 7px
-      7px;
-  background-repeat: no-repeat;
-}
-
-.onboarding__options--inner .onboarding__choice[data-checked]::before {
-  display: none;
-}
-
-.onboarding__choice:has(input:disabled) {
+.onboarding__choice:has(> .onboarding__option input:disabled)
+  > .onboarding__option {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
-.onboarding__choice:has(input:focus-visible) {
-  outline: 1px solid rgb(255 255 255 / 0.55);
-  outline-offset: -1px;
+.onboarding__choice:has(> .onboarding__option input:focus-visible)
+  > .onboarding__option {
+  box-shadow: inset 0 0 0 2px rgb(var(--color-accent-rgb) / 0.75);
 }
 
 .onboarding__option input[type='radio'],
@@ -552,29 +586,18 @@ textarea.onboarding__input {
   pointer-events: none;
 }
 
-.onboarding__icon {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  flex: none;
-  color: rgb(236 230 218 / 0.5);
-}
-
-.onboarding__choice[data-checked] > .onboarding__option > .onboarding__icon {
-  color: var(--color-accent);
-}
-
 .onboarding__option-text {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
 .onboarding__option-title {
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--ob-ink);
 }
 
@@ -585,32 +608,47 @@ textarea.onboarding__input {
 }
 
 .onboarding__option-desc {
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgb(236 230 218 / 0.55);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-ink-3);
 }
 
-/* What opens under the chosen option. */
+/* What opens under the chosen option, lined up with its title. */
 .onboarding__detail {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 0 14px 16px;
+  padding: 0 16px 14px 44px;
+}
+
+.onboarding__options--inner .onboarding__detail {
+  padding: 0 0 12px 28px;
 }
 
 .onboarding__detail--flush {
   padding: 4px 0 0;
 }
 
+.onboarding__detail label {
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+
 /* What an access level allows, opened on demand. */
 .ob-means summary {
   width: fit-content;
   font-size: 13px;
+  font-weight: 500;
   color: var(--ob-ink);
   text-decoration: underline;
+  text-decoration-color: rgb(var(--ink-rgb) / 0.3);
   text-underline-offset: 3px;
   cursor: pointer;
   list-style: none;
+}
+
+.ob-means summary:hover {
+  text-decoration-color: currentColor;
 }
 
 .ob-means summary::-webkit-details-marker {
@@ -623,57 +661,55 @@ textarea.onboarding__input {
   gap: 10px;
 }
 
-.onboarding__mark {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border: 1.5px solid rgb(255 255 255 / 0.3);
-  border-radius: 2px;
-}
-
-.onboarding__choice[data-checked] .onboarding__mark {
-  border-color: var(--color-accent);
-  background: radial-gradient(var(--color-accent) 0 3px, transparent 3.5px);
-}
-
-.onboarding__square {
-  display: grid;
-  flex: none;
-  color: rgb(255 255 255 / 0.3);
-}
-
-.onboarding__choice[data-checked] .onboarding__square {
-  color: var(--color-accent);
-}
-
+/* A small text action inside a row. */
 .onboarding__action {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: rgb(255 255 255 / 0.8);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  color: var(--control-ink);
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .onboarding__action:hover,
 .onboarding__action:focus-visible {
-  color: #fff;
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+  color: var(--ob-ink);
 }
 
 .onboarding__play {
   display: grid;
   order: 3;
+  flex: none;
   place-items: center;
-  width: 16px;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px -4px 0;
   padding: 0;
   border: 0;
+  border-radius: var(--control-radius);
   background: none;
-  color: rgb(236 230 218 / 0.6);
+  color: var(--color-ink-3);
   cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.onboarding__play:hover {
+  background: var(--control-fill-hover);
+  color: var(--ob-ink);
 }
 
 .onboarding__choice[data-checked] .onboarding__play {
@@ -685,35 +721,58 @@ textarea.onboarding__input {
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  height: 44px;
-  padding: 0 20px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .onboarding__button:disabled {
   cursor: not-allowed;
-  opacity: 0.4;
 }
 
 .onboarding__button--primary {
-  background: #ece6da;
-  color: #121212;
+  background: var(--color-accent);
+  color: var(--color-accent-fg);
+}
+
+.onboarding__button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 86%, white);
+}
+
+/* A primary with nothing to do steps back to a plain button rather than a
+ * faded block of accent. */
+.onboarding__button--primary:disabled {
+  border-color: var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-muted);
 }
 
 .onboarding__button--secondary {
-  height: 44px;
-  padding: 0 12px;
-  border-color: rgb(236 230 218 / 0.2);
-  background: transparent;
-  color: var(--ob-ink);
+  padding: 0 14px;
+  border-color: var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-ink);
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
+}
+
+.onboarding__button--secondary:hover:not(:disabled) {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+}
+
+.onboarding__button--secondary:disabled {
+  opacity: 0.5;
 }
 
 .onboarding__button--small {
@@ -722,40 +781,62 @@ textarea.onboarding__input {
   font-size: 13px;
 }
 
-.onboarding__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: rgb(236 230 218 / 0.6);
-  font-size: 14px;
-  cursor: pointer;
+.onboarding__button:focus-visible,
+.onboarding__link:focus-visible,
+.onboarding__action:focus-visible,
+.onboarding__play:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
-/* Something you can do with the field beside it. */
+/* The quiet way back. */
+.onboarding__link {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  margin-left: -12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: none;
+  color: var(--color-ink-3);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.onboarding__link:hover:not(:disabled) {
+  background: var(--control-fill);
+  color: var(--ob-ink);
+}
+
+/* Something you can do with the field beside it: a plain button. */
 .onboarding__link--action {
   flex: none;
+  margin-left: 0;
+  border: 1px solid var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-ink);
   font-size: 13px;
-  color: var(--ob-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
   white-space: nowrap;
 }
 
-.onboarding__link--small {
-  font-size: 13px;
-  color: var(--ob-ink);
+.onboarding__link--action:hover:not(:disabled) {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
 }
 
-.onboarding__link:hover,
-.onboarding__link:focus-visible {
-  color: var(--ob-ink);
-  text-decoration: underline;
+.onboarding__link--small {
+  height: 32px;
+  font-size: 13px;
 }
 
 .onboarding__link:disabled {
   cursor: not-allowed;
-  opacity: 0.4;
-  text-decoration: none;
+  opacity: 0.5;
 }
 
 .onboarding__footer {
@@ -763,11 +844,51 @@ textarea.onboarding__input {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 4px;
+  padding-top: 8px;
 }
 
 .onboarding__footer:empty {
   display: none;
+}
+
+/* The way forward holds one place on every step: the form fills the dock,
+ * the middle takes up the slack. */
+@media (min-width: 901px) {
+  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+    .onboarding__panel {
+    flex: 1 1 auto;
+  }
+  /* A rule above it makes that place a bar of its own, so a short step reads
+   * as a finished page rather than a form with its buttons adrift. */
+  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+    .onboarding__footer {
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ob-hair);
+  }
+}
+
+/* On a narrow screen the page scrolls, so the way forward rides the bottom
+ * edge instead: a short step still fills the screen. */
+@media (max-width: 900px) {
+  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+    .onboarding__panel {
+    flex: 1 0 auto;
+  }
+  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+    .onboarding__dock {
+    padding-bottom: 0;
+  }
+  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+    .onboarding__footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -16px -24px;
+    padding: 12px 16px 28px;
+    border-top: 1px solid var(--ob-hair);
+    background: var(--ob-ground);
+  }
 }
 
 .onboarding[data-step='welcome'] .onboarding__footer {
@@ -787,21 +908,25 @@ textarea.onboarding__input {
   width: 6px;
   height: 6px;
   flex: none;
+  border-radius: 50%;
   background: var(--color-mint, #6fd69a);
 }
 
 .onboarding__status[data-tone='pending']::before {
-  background: rgb(255 255 255 / 0.35);
+  background: rgb(var(--ink-rgb) / 0.35);
 }
 
 /* Under the welcome form: bringing an older agent along, and reopening a
- * workspace that already exists. */
+ * workspace that already exists. One card, two rows. */
 .ob-more {
   pointer-events: auto;
   box-sizing: border-box;
-  width: min(clamp(300px, calc(380 * var(--u)), 380px), calc(100% - 32px));
+  width: min(var(--ob-form), calc(100% - 32px));
   margin-top: 20px;
-  border-top: 1px solid var(--ob-hair);
+  overflow: hidden;
+  border: 1px solid var(--ob-hair);
+  border-radius: var(--panel-radius);
+  background: var(--ob-card);
 }
 
 .ob-more__row {
@@ -809,19 +934,20 @@ textarea.onboarding__input {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 0;
+  min-height: 32px;
+  padding: 12px 16px;
   font-size: 13px;
-  color: rgb(236 230 218 / 0.6);
+  color: var(--color-ink-3);
 }
 
 .ob-more__row + .ob-more__row {
-  border-top: 1px solid var(--ob-hair);
+  border-top: 1px solid var(--hairline);
 }
 
 .ob-more__row div {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .ob-more__row strong {
@@ -830,8 +956,17 @@ textarea.onboarding__input {
 }
 
 .ob-more__row em {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(var(--ink-rgb) / 0.08);
+  font-size: 12px;
   font-style: normal;
-  color: rgb(236 230 218 / 0.35);
+  font-weight: 500;
+  color: var(--color-ink-3);
+}
+
+.ob-more__row .onboarding__link--action {
+  height: 32px;
 }
 
 .onboarding__alert {
@@ -843,15 +978,16 @@ textarea.onboarding__input {
 
 /* Errors sit between the body and the footer, always in view. */
 .onboarding__alert--slot {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
 }
 
 .onboarding__notice {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid rgb(227 187 112 / 0.35);
-  border-radius: 2px;
-  font-size: 12px;
+  border-radius: var(--control-radius);
+  background: rgb(227 187 112 / 0.06);
+  font-size: 13px;
   line-height: 1.5;
   color: var(--color-ink-2);
 }
@@ -864,16 +1000,16 @@ textarea.onboarding__input {
   flex: none;
   overflow: hidden;
   border: 1px solid var(--ob-hair);
-  border-radius: 2px;
+  border-radius: 50%;
   background:
     radial-gradient(circle at 50% 50%, #f4f3ef 0 9%, transparent 22%),
     radial-gradient(
       circle at 50% 50%,
-      rgb(233 77 171 / 0.95) 0 24%,
-      rgb(233 77 171 / 0.35) 46%,
+      rgb(var(--color-accent-rgb) / 0.95) 0 24%,
+      rgb(var(--color-accent-rgb) / 0.35) 46%,
       transparent 68%
     ),
-    #0b0b0a;
+    #0d0d0f;
 }
 
 .onboarding__avatar img {
@@ -882,15 +1018,15 @@ textarea.onboarding__input {
   object-fit: cover;
 }
 
+/* The shared key row grows sideways in settings; here it is one line tall. */
+.onboarding__section > .key-add-row {
+  flex: none;
+}
+
 .onboarding__connection {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.onboarding__detail label {
-  font-size: 12px;
-  color: rgb(236 230 218 / 0.5);
 }
 
 /* Personality, opened: what it does and how it would answer. */
@@ -899,7 +1035,7 @@ textarea.onboarding__input {
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .ob-traits div {
@@ -909,7 +1045,7 @@ textarea.onboarding__input {
 }
 
 .ob-traits dt {
-  color: rgb(236 230 218 / 0.45);
+  color: var(--color-ink-3);
 }
 
 .ob-traits dd {
@@ -920,16 +1056,17 @@ textarea.onboarding__input {
 
 .ob-bubble {
   margin: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--ob-hair);
-  background: rgb(236 230 218 / 0.06);
-  font-size: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--panel-radius);
+  background: rgb(var(--ink-rgb) / 0.06);
+  font-size: 13px;
   line-height: 1.5;
   color: var(--ob-ink);
 }
 
 .ob-bubble--reply {
-  background: #0b0b0a;
+  background: var(--ob-card);
 }
 
 /* Access, opened: what it can and can't do. */
@@ -940,7 +1077,7 @@ textarea.onboarding__input {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ob-ink);
 }
 
@@ -949,20 +1086,25 @@ textarea.onboarding__input {
   gap: 8px;
 }
 
+/* A drawn tick, and a drawn cross for what stays off limits. */
 .ob-list li::before {
+  content: '';
   flex: none;
-  width: 10px;
-  content: '✓';
-  color: var(--color-mint, #6fd69a);
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  background: var(--color-mint, #6fd69a);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 
 .ob-list[data-kind='cannot'] li {
-  color: rgb(236 230 218 / 0.55);
+  color: var(--color-ink-3);
 }
 
 .ob-list[data-kind='cannot'] li::before {
-  content: '✕';
-  color: rgb(236 230 218 / 0.35);
+  background: var(--color-ink-3);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E");
 }
 
 /* ------------------------------------------------------------------ stage */
@@ -971,7 +1113,7 @@ textarea.onboarding__input {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: #0b0b0a;
+  background: var(--ob-ground);
   --orb: min(72%, 560px);
 }
 
@@ -990,7 +1132,6 @@ textarea.onboarding__input {
 
 /* Anything placed with --x/--y/--w/--h sits on the design canvas. */
 .ob-stage .ob-window,
-.ob-stage .ob-caption,
 .ob-stage .ob-mono,
 .ob-stage .ob-note,
 .ob-stage .ob-frame,
@@ -1008,8 +1149,8 @@ textarea.onboarding__input {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgb(233 77 171 / 0.19) 0%,
-    rgb(233 77 171 / 0) 70%
+    rgb(var(--color-accent-rgb) / 0.19) 0%,
+    rgb(var(--color-accent-rgb) / 0) 70%
   );
 }
 
@@ -1021,11 +1162,22 @@ textarea.onboarding__input {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  border-radius: inherit;
 }
 
-/* The orb thinking, in its own hairline frame. */
+/* The orb's own frame: the same box, in the same place, on every step. */
 .ob-stage .ob-frame {
+  overflow: hidden;
   border: 1px solid var(--ob-hair);
+  border-radius: calc(var(--window-radius) + 6px);
+  background:
+    radial-gradient(
+      circle at 50% 46%,
+      rgb(var(--color-accent-rgb) / 0.07),
+      rgb(var(--color-accent-rgb) / 0) 62%
+    ),
+    var(--ob-card);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 .ob-frame .ob-frame__orb {
@@ -1033,19 +1185,18 @@ textarea.onboarding__input {
   inset: 0;
 }
 
-/* Square windows onto anima, with handles on the corners. */
+/* Windows onto anima's portrait. */
 .ob-window {
   position: absolute;
-  border: 1px solid #ece6da;
-  background: #0b0b0a;
+  overflow: hidden;
+  border: 1px solid rgb(var(--ink-rgb) / 0.22);
+  border-radius: var(--panel-radius);
+  background: var(--ob-ground);
+  box-shadow: var(--elevation-popover);
 }
 
 .ob-window--accent {
-  border-color: var(--color-accent);
-}
-
-.ob-window--accent .ob-handle {
-  border-color: var(--color-accent);
+  border-color: rgb(var(--color-accent-rgb) / 0.7);
 }
 
 .ob-window .ob-window__orb {
@@ -1055,136 +1206,112 @@ textarea.onboarding__input {
   height: 100%;
 }
 
-.ob-handle {
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  box-sizing: border-box;
-  border: 1px solid #ece6da;
-  background: #0b0b0a;
-}
-.ob-handle[data-corner='tl'] {
-  top: -4px;
-  left: -4px;
-}
-.ob-handle[data-corner='tr'] {
-  top: -4px;
-  right: -4px;
-}
-.ob-handle[data-corner='bl'] {
-  bottom: -4px;
-  left: -4px;
-}
-.ob-handle[data-corner='br'] {
-  right: -4px;
-  bottom: -4px;
-}
-
-.ob-caption,
-.ob-mono,
-.ob-note .onboarding__kicker {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.ob-caption {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 6px;
-  background: #0b0b0a;
-  white-space: nowrap;
-}
-
-.ob-caption i {
-  font-style: normal;
-  color: rgb(236 230 218 / 0.35);
-}
-
-.ob-caption b {
-  font-weight: 400;
-  color: var(--ob-ink);
-}
-
-.ob-caption b[data-hot] {
-  color: var(--color-accent);
-}
-
 .ob-mono {
+  font-size: 13px;
   white-space: nowrap;
-  color: rgb(236 230 218 / 0.35);
+  color: var(--color-ink-3);
 }
 
+/* What the frame is showing: a small labelled chip in its corner. */
 .ob-tag {
   position: absolute;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-accent);
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: rgb(13 13 15 / 0.8);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ob-ink);
 }
+
 .ob-tag__path {
-  text-transform: none;
-  letter-spacing: 0.02em;
-  color: rgb(236 230 218 / 0.7);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--color-ink-3);
 }
+
 .ob-tag i {
+  flex: none;
   width: 6px;
   height: 6px;
+  border-radius: 50%;
   background: var(--color-accent);
 }
 
 .ob-stage .ob-note {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   box-sizing: border-box;
   height: auto;
-  padding: 14px;
+  padding: 14px 16px;
   border: 1px solid var(--ob-hair);
-  background: #0b0b0a;
-  font-size: 12px;
-  color: rgb(236 230 218 / 0.55);
+  border-radius: var(--panel-radius);
+  background: var(--ob-raised);
+  box-shadow: var(--elevation-popover);
+  font-size: 13px;
+  color: var(--color-ink-3);
 }
+
 .ob-note strong {
-  margin-top: 8px;
+  margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 400;
   color: var(--ob-ink);
-}
-.ob-note .onboarding__kicker {
-  font-size: 9px;
-  color: var(--color-accent);
 }
 
 /* Cards that sit on the stage and are part of the step. */
 .ob-stage .ob-float {
   box-sizing: border-box;
   height: auto;
-  border: 1px solid rgb(236 230 218 / 0.12);
-  background: var(--ob-card);
-  backdrop-filter: blur(24px);
+  border: 1px solid var(--ob-hair);
+  border-radius: var(--panel-radius);
+  background: var(--ob-raised);
+  box-shadow: var(--elevation-popover);
+}
+
+/* Choices inside a stage card are plain rows: the card is the container. */
+.ob-float .onboarding__options {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.ob-float .onboarding__option {
+  padding: 10px 0;
+}
+
+.ob-float .onboarding__detail {
+  padding: 0 0 12px 28px;
 }
 
 .ob-playing {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   padding: 14px 16px;
 }
 
 .ob-playing__row {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-accent);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-3);
+}
+
+.ob-playing__row::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
 }
 
 .ob-playing p {
@@ -1206,27 +1333,24 @@ textarea.onboarding__input {
   min-width: 1px;
   max-width: 2px;
   height: calc(var(--h) * 1px);
+  border-radius: 1px;
   background: var(--color-accent);
   animation: ob-wave 900ms ease-in-out infinite alternate;
   animation-delay: calc(var(--i) * -53ms);
 }
 
 .ob-wave--small {
-  width: 62px;
   height: 14px;
   flex: none;
+  align-self: center;
 }
 
 .ob-wave--small i {
   flex: none;
   width: 2px;
   height: calc(var(--h) * 1px);
-  background: rgb(236 230 218 / 0.25);
-  animation: none;
-}
-
-.onboarding__choice[data-checked] .ob-wave--small i {
   background: var(--color-accent);
+  animation: none;
 }
 
 .ob-wave--small[data-live] i {
@@ -1244,16 +1368,29 @@ textarea.onboarding__input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-wave i {
+  .ob-wave i,
+  .ob-wave--small[data-live] i {
     animation: none;
   }
+
+  .onboarding *,
+  .onboarding *::before {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:root[data-appearance-reduce-motion='true'] .ob-wave i {
+  animation: none;
 }
 
 .ob-mic {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ob-hair);
+  border-radius: var(--panel-radius);
+  background: var(--ob-card);
 }
 
 .ob-mic__row {
@@ -1269,6 +1406,7 @@ textarea.onboarding__input {
   gap: 10px;
   min-width: 0;
   font-size: 13px;
+  font-weight: 500;
   color: var(--ob-ink);
 }
 
@@ -1280,27 +1418,34 @@ textarea.onboarding__input {
 
 .ob-mic__device svg {
   flex: none;
-  color: rgb(236 230 218 / 0.6);
+  color: var(--color-ink-3);
 }
 
 .ob-mic__check {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgb(236 230 218 / 0.5);
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--control-ink);
   cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .ob-mic__check:hover:not(:disabled),
 .ob-mic__check:focus-visible {
-  color: var(--ob-ink);
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
 }
 
 .ob-mic__check:disabled {
+  border-color: transparent;
+  background: none;
   cursor: default;
   color: var(--color-mint, #6fd69a);
 }
@@ -1315,7 +1460,8 @@ textarea.onboarding__input {
 .ob-mic__level i {
   width: 2px;
   height: 6px;
-  background: rgb(236 230 218 / 0.18);
+  border-radius: 1px;
+  background: rgb(var(--ink-rgb) / 0.18);
 }
 
 .ob-mic__level i[data-on='true'] {
@@ -1329,13 +1475,13 @@ textarea.onboarding__input {
 
 .ob-mic__status {
   margin: 0;
-  font-size: 12px;
-  color: rgb(236 230 218 / 0.55);
+  font-size: 13px;
+  color: var(--color-ink-3);
 }
 
+/* The home folder: the same frame, ringed in the accent. */
 .ob-stage .ob-frame--accent {
-  border-color: var(--color-accent);
-  background: rgb(233 77 171 / 0.04);
+  border-color: rgb(var(--ink-rgb) / 0.28);
 }
 
 .ob-frame--accent .ob-tag {
@@ -1343,31 +1489,19 @@ textarea.onboarding__input {
   left: 14px;
   max-width: calc(100% - 28px);
   min-width: 0;
+  box-sizing: border-box;
   white-space: nowrap;
-}
-
-.ob-frame--accent .ob-handle {
-  border-color: var(--color-accent);
 }
 
 .ob-stage .ob-outside {
   margin: 0;
-  line-height: 1.7;
+  line-height: 1.6;
   white-space: normal;
   width: auto;
 }
 
 .ob-approval {
-  padding: 20px;
-}
-
-.ob-approval .onboarding__option {
-  gap: 8px;
-  padding: 12px 10px;
-}
-
-.ob-approval .onboarding__detail {
-  padding-left: 10px;
+  padding: 14px 16px 6px;
 }
 
 .ob-frame--accent .ob-tag__path {
@@ -1380,7 +1514,7 @@ textarea.onboarding__input {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 14px 16px;
 }
 
 .ob-preview__message {
@@ -1392,7 +1526,7 @@ textarea.onboarding__input {
   margin: 4px 0 0;
   font-size: 14px;
   line-height: 1.5;
-  color: rgb(236 230 218 / 0.85);
+  color: var(--color-ink);
 }
 
 .ob-preview__message .onboarding__avatar {
@@ -1400,23 +1534,21 @@ textarea.onboarding__input {
   height: 28px;
 }
 
-/* Shared setup pieces were drawn with rounded cards; keep them square here. */
+/* Shared setup pieces take the form's control radius. */
 .onboarding .rounded-xl,
 .onboarding .rounded-2xl,
 .onboarding .rounded-lg,
 .onboarding .field {
-  border-radius: 2px;
+  border-radius: var(--control-radius);
 }
 
 @media (max-width: 900px) {
-  .onboarding__dock,
-  .onboarding[data-step='voice'] .onboarding__dock {
+  .onboarding__dock {
     align-items: stretch;
     padding: 56px 16px 16px;
     overflow-y: auto;
   }
   .onboarding__panel,
-  .onboarding[data-step='voice'] .onboarding__panel,
   .ob-more {
     width: auto;
   }
@@ -1433,55 +1565,92 @@ textarea.onboarding__input {
     left: 20px;
   }
 
-  .onboarding__scene {
-    opacity: 0.35;
+  /* On a narrow screen the orb leads the welcome, then rides the top bar
+   * beside the wordmark while the form scrolls beneath it. */
+  .onboarding:not(.onboarding--embedded) .onboarding__dock {
+    top: 56px;
+    padding-top: 0;
   }
-  .ob-window,
-  .ob-caption,
-  .ob-note,
-  .ob-mono,
-  .ob-outside,
-  .ob-float {
+  .onboarding__scene {
+    z-index: 2;
+    background: none;
+    pointer-events: none;
+  }
+  .ob-stage {
+    inset: 0;
+    width: auto;
+    height: auto;
+    translate: none;
+  }
+  .ob-stage
+    :is(
+      .ob-window,
+      .ob-note,
+      .ob-mono,
+      .ob-outside,
+      .ob-tag,
+      .ob-float,
+      .ob-stage__glow
+    ) {
     display: none;
+  }
+  .ob-stage :is(.ob-stage__orb, .ob-frame) {
+    top: 8px;
+    right: 16px;
+    left: auto;
+    width: 40px;
+    height: 40px;
+  }
+  .ob-stage .ob-frame {
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    box-shadow: none;
   }
 
   .onboarding__heading--hero h1 {
-    font-size: 44px;
+    font-size: 40px;
+  }
+}
+
+/* A tall narrow screen has room under the welcome for the orb at full size. */
+@media (max-width: 900px) and (min-height: 800px) {
+  .ob-stage .ob-stage__orb {
+    --ob-orb: min(76cqw, 340px, 100cqh - 580px);
+    top: auto;
+    right: auto;
+    bottom: 16px;
+    left: 50%;
+    width: var(--ob-orb);
+    height: var(--ob-orb);
+    translate: -50% 0;
   }
 }
 
 /* Settings already supplies a window and heading. Use its actual content area,
- * without the full-screen stage or a second floating window. */
+ * without the full-screen stage, and read the page's own theme. */
 .onboarding.onboarding--embedded {
-  --ob-ink: var(--color-ink);
-  --ob-hair: var(--color-line);
-  --ob-muted: var(--color-ink-3);
+  --ob-card: var(--friendly-card, var(--color-panel));
   display: block;
   container-type: normal;
   background: transparent;
   overflow: visible;
 }
 
-.onboarding--embedded .onboarding__dock,
-.onboarding--embedded[data-step='voice'] .onboarding__dock {
+.onboarding--embedded .onboarding__dock {
   position: relative;
   align-items: stretch;
   padding: 0;
   overflow: visible;
 }
 
-.onboarding--embedded .onboarding__panel,
-.onboarding--embedded[data-step='voice'] .onboarding__panel {
+.onboarding--embedded .onboarding__panel {
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
   padding: 12px 0 24px;
   flex: none;
   overflow: visible;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
 }
 
 .onboarding--embedded .onboarding__body {
@@ -1490,71 +1659,12 @@ textarea.onboarding__input {
 }
 
 .onboarding--embedded .onboarding__heading h1 {
-  font-size: clamp(30px, 4vw, 42px);
+  font-size: clamp(26px, 4vw, 32px);
   overflow-wrap: anywhere;
 }
 
 .onboarding--embedded .onboarding__row {
   flex-wrap: wrap;
-}
-
-.onboarding--embedded
-  :is(
-    .onboarding__heading p,
-    .onboarding__label,
-    .onboarding__hint,
-    .onboarding__input[readonly],
-    .onboarding__option-desc,
-    .onboarding__link,
-    .onboarding__icon,
-    .onboarding__field,
-    .onboarding__action,
-    .onboarding__play,
-    .ob-traits dt,
-    .ob-list[data-kind='cannot'] li
-  ) {
-  color: var(--color-ink-2);
-}
-
-.onboarding--embedded
-  :is(
-    .onboarding__counter,
-    .onboarding__kicker,
-    .onboarding__mono:not(.onboarding__mono--lead),
-    .onboarding__group-label
-  ) {
-  color: var(--color-ink-3);
-}
-
-.onboarding--embedded .ob-bubble--reply {
-  background: var(--color-panel);
-}
-
-.onboarding--embedded .onboarding__button--secondary,
-.onboarding--embedded .onboarding__mark {
-  border-color: var(--color-line);
-}
-
-.onboarding--embedded .onboarding__choice:has(input:focus-visible) {
-  outline-color: var(--color-accent);
-}
-
-.onboarding--embedded .onboarding__choice[data-checked] .onboarding__mark {
-  border-color: var(--color-accent);
-}
-
-.onboarding--embedded .onboarding__square {
-  color: var(--color-ink-3);
-}
-
-.onboarding--embedded .onboarding__choice[data-checked] .onboarding__square,
-.onboarding--embedded .onboarding__tag {
-  color: var(--color-accent);
-}
-
-.onboarding--embedded .onboarding__button--primary {
-  background: var(--color-ink);
-  color: var(--color-panel);
 }
 
 .coding-app-chips {
@@ -1571,10 +1681,10 @@ textarea.onboarding__input {
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
-  background: rgb(255 255 255 / 0.02);
-  font-size: 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  font-size: 13px;
 }
 
 .coding-app-chip-name {
@@ -1595,5 +1705,5 @@ textarea.onboarding__input {
 
 .coding-app-chip-state {
   color: var(--color-ink-3);
-  font-size: 11px;
+  font-size: 12px;
 }

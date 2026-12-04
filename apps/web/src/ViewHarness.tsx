@@ -244,7 +244,7 @@ function ConnectingState() {
         <p className="font-display text-sm font-medium text-ink">
           Connecting to anima-daemon…
         </p>
-        <p className="font-mono text-[11px] text-ink-3">
+        <p className="font-mono text-[12px] text-ink-3">
           Checking daemon availability
         </p>
       </div>
@@ -1990,11 +1990,11 @@ export function ViewHarness() {
             </p>
           )}
           {waitingForMain && mainChat.error ? (
-            <div role="alert" className="px-4 pt-3 text-xs text-danger">
+            <div role="alert" className="inline-error inline-error--action">
               <p>Main chat could not be loaded: {mainChat.error}</p>
               <button
                 type="button"
-                className="mt-2 underline"
+                className="studio-tool-button"
                 onClick={mainChat.retry}
               >
                 Retry main chat
@@ -2025,7 +2025,7 @@ export function ViewHarness() {
            *  the region stays, so a retry that fails again reads nothing. */}
           <div role="status">
             {live.status === 'reconnecting' ? (
-              <p className="px-4 pt-3 text-center font-mono text-[10px] text-ink-3">
+              <p className="px-4 pt-3 text-center font-mono text-[11px] text-ink-3">
                 Reconnecting…
               </p>
             ) : null}
@@ -2033,7 +2033,7 @@ export function ViewHarness() {
           {chat.delivery?.queued ? (
             <p
               role="status"
-              className="px-4 pt-3 text-center font-mono text-[10px] text-mint"
+              className="px-4 pt-3 text-center font-mono text-[11px] text-mint"
             >
               Queued for Telegram delivery
             </p>

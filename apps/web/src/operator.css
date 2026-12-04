@@ -27,7 +27,7 @@ button.bg-accent {
 }
 .studio-edition {
   margin-left: auto;
-  font-size: 8px;
+  font-size: 10px;
   letter-spacing: 1px;
   writing-mode: horizontal-tb;
 }
@@ -40,9 +40,9 @@ button.bg-accent {
   gap: 3px;
 }
 .studio-navigation .studio-nav-item {
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   padding: 9px 12px;
-  font-size: 12px;
+  font-size: 13px;
   min-height: 36px;
 }
 .studio-navigation .studio-nav-item[aria-current='page'] {
@@ -73,11 +73,11 @@ button.bg-accent {
 }
 .studio-tool-button,
 .studio-command-trigger {
-  min-height: 32px;
-  border-radius: 6px;
+  min-height: var(--control-height);
+  border-radius: var(--control-radius);
 }
 .studio-breadcrumb {
-  font-size: 12px;
+  font-size: 13px;
 }
 .studio-main,
 .studio-settings {
@@ -187,7 +187,7 @@ button.bg-accent {
 }
 .studio-page-intro {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .studio-agent-card {
   padding: 16px;
@@ -210,7 +210,7 @@ button.bg-accent {
   padding-top: 10px;
 }
 .studio-agent-card > button {
-  font-size: 12px;
+  font-size: 13px;
   padding: 7px 12px;
 }
 .operator-console {
@@ -245,7 +245,7 @@ button.bg-accent {
 .operator-heading p:last-child,
 .operator-page-heading p,
 .operator-dispatch-heading p {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-ink-3);
   margin: 0;
 }
@@ -268,7 +268,7 @@ button.bg-accent {
   border-radius: 6px;
   background: transparent;
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .operator-button:hover:not(:disabled) {
@@ -302,10 +302,10 @@ button.bg-accent {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   padding: 6px 10px;
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .operator-filters button:hover {
@@ -318,7 +318,7 @@ button.bg-accent {
 .operator-filters button span {
   font: 10px var(--font-mono);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--control-radius);
   background: var(--color-panel-2);
   color: var(--color-ink-2);
 }
@@ -349,7 +349,7 @@ button.bg-accent {
   color: var(--color-ink);
   border-radius: 6px;
   padding: 7px 9px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .operator-search input {
   width: 100%;
@@ -406,17 +406,17 @@ button.bg-accent {
   overflow-wrap: anywhere;
 }
 .operator-row-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-ink-3);
 }
 .operator-status {
   display: inline-block;
   width: fit-content;
   padding: 2px 7px;
-  background: #1c1c20;
-  color: #a4a4b1;
+  background: #17171a;
+  color: #9a9aa5;
   border-radius: 10px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 .operator-status[data-status='running'],
@@ -463,7 +463,7 @@ button.bg-accent {
   margin-bottom: 18px;
 }
 .operator-detail-toolbar > span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-ink-3);
   margin-left: auto;
 }
@@ -508,7 +508,7 @@ button.bg-accent {
 }
 .operator-detail-empty p,
 .operator-empty p {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-ink-3);
   max-width: 330px;
   line-height: 1.7;
@@ -523,13 +523,13 @@ button.bg-accent {
 }
 .operator-empty {
   padding: 30px 18px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-ink-3);
 }
 .operator-notice {
   padding: 10px 24px;
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-amber);
   border-bottom: 1px solid var(--color-line);
   flex-shrink: 0;
@@ -546,7 +546,7 @@ button.bg-accent {
   display: grid;
   gap: 8px;
   margin-top: 18px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .operator-run {
   border: 0;
@@ -566,7 +566,7 @@ button.bg-accent {
   font-size: 16px;
 }
 .operator-run form label {
-  font-size: 12px;
+  font-size: 13px;
 }
 .operator-run button {
   border-radius: 6px;
@@ -575,7 +575,7 @@ button.bg-accent {
   font: 12px/1.7 var(--font-mono);
 }
 .operator-run > p {
-  font-size: 12px;
+  font-size: 13px;
 }
 .operator-goals {
   max-width: 1200px;
@@ -616,14 +616,14 @@ button.bg-accent {
     display: none;
   }
   .operator-eyebrow {
-    font-size: 8px;
+    font-size: 10px;
   }
   .operator-actions {
     gap: 5px;
   }
   .operator-actions .operator-button {
     padding: 7px 8px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .operator-split {
     display: flex;
@@ -650,7 +650,7 @@ button.bg-accent {
   }
   .operator-notice {
     padding: 8px 14px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .studio-welcome {
     padding: 24px 18px;

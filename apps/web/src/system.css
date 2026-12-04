@@ -42,7 +42,7 @@
 }
 .usage-card-label {
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-card-value {
   color: var(--color-ink);
@@ -52,7 +52,7 @@
 .usage-card small,
 .usage-note {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-error {
   color: var(--color-danger);
@@ -81,7 +81,7 @@
 }
 .usage-chart-label {
   fill: var(--color-ink-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 .usage-table {
   width: 100%;
@@ -103,7 +103,7 @@
 }
 .usage-table thead th {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-table a {
   color: var(--color-action);
@@ -174,7 +174,7 @@
 }
 .system-note {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .system-error {
   color: var(--color-danger);
@@ -189,7 +189,7 @@
   padding: 8px;
   background: var(--color-abyss);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }
 .system-log-row {
   display: flex;
@@ -247,7 +247,7 @@
 }
 .system-card-state {
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .system-card-warn .system-card-state {
   color: var(--color-amber);
@@ -264,7 +264,7 @@
   margin: 0;
   padding-left: 16px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 /* The Anima app card */
@@ -309,5 +309,5 @@
 .session-usage-line {
   flex-shrink: 0;
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }

@@ -1,0 +1,1157 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T21:39:41Z",
+  "title": "Design System: AnimaOS Console",
+  "extensions": {
+    "colorMeta": {
+      "code-ground": {
+        "role": "neutral",
+        "displayName": "Code Ground",
+        "canonical": "#0a0a0c",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424244",
+          "#636365",
+          "#868689",
+          "#aaaaad",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "abyss": {
+        "role": "neutral",
+        "displayName": "Abyss",
+        "canonical": "#0d0d0f",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424244",
+          "#636365",
+          "#868689",
+          "#aaaaad",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "sunken": {
+        "role": "neutral",
+        "displayName": "Sunken",
+        "canonical": "#131316",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Window",
+        "canonical": "#17171a",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "panel-2": {
+        "role": "neutral",
+        "displayName": "Card",
+        "canonical": "#1d1d21",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424246",
+          "#636367",
+          "#85868b",
+          "#aaaaaf",
+          "#d0d0d5",
+          "#eeeef1"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#26262b",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242427",
+          "#424246",
+          "#636368",
+          "#85858c",
+          "#aaaab0",
+          "#d0d0d5",
+          "#eeeef2"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#2a2a30",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242427",
+          "#424247",
+          "#626269",
+          "#85858d",
+          "#aaaab1",
+          "#d0d0d6",
+          "#eeeef3"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Line",
+        "canonical": "#36363d",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242427",
+          "#424247",
+          "#62626a",
+          "#85858d",
+          "#aaaab2",
+          "#d0d0d7",
+          "#eeeef3"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#ededf0",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424244",
+          "#636365",
+          "#868688",
+          "#aaaaad",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#9a9aa5",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232329",
+          "#424149",
+          "#62626c",
+          "#858590",
+          "#aaaab4",
+          "#d0d0d9",
+          "#eeeef5"
+        ]
+      },
+      "ink-3": {
+        "role": "neutral",
+        "displayName": "Muted Ink (tertiary)",
+        "canonical": "#9a9aa5",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232329",
+          "#424149",
+          "#62626c",
+          "#858590",
+          "#aaaab4",
+          "#d0d0d9",
+          "#eeeef5"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Anima Pink",
+        "canonical": "#e94dab",
+        "tonalRamp": [
+          "#1d0010",
+          "#46002e",
+          "#770352",
+          "#ac1478",
+          "#d93e9e",
+          "#fd71c1",
+          "#ffb9dc",
+          "#fde8f2"
+        ]
+      },
+      "action": {
+        "role": "primary",
+        "displayName": "Accent, Lighter Step",
+        "canonical": "#e978be",
+        "tonalRamp": [
+          "#1b0111",
+          "#41082f",
+          "#6e1d53",
+          "#9b3778",
+          "#c6599e",
+          "#e983c1",
+          "#feb8e0",
+          "#fee7f3"
+        ]
+      },
+      "accent-fg": {
+        "role": "primary",
+        "displayName": "On-Accent Ink",
+        "canonical": "#191119",
+        "tonalRamp": [
+          "#0d0a0d",
+          "#272227",
+          "#473f47",
+          "#696069",
+          "#8d828d",
+          "#b1a7b1",
+          "#d6ced6",
+          "#f3ecf3"
+        ]
+      },
+      "mint": {
+        "role": "secondary",
+        "displayName": "Go Mint",
+        "canonical": "#6fd69a",
+        "tonalRamp": [
+          "#001005",
+          "#012c17",
+          "#00502d",
+          "#077746",
+          "#319d65",
+          "#66c18c",
+          "#9ce4b7",
+          "#c6feda"
+        ]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Soft Red",
+        "canonical": "#f08c8c",
+        "tonalRamp": [
+          "#1a0304",
+          "#411214",
+          "#6d292c",
+          "#9a4447",
+          "#c56667",
+          "#e88e8d",
+          "#febebd",
+          "#fde9e8"
+        ]
+      },
+      "amber": {
+        "role": "secondary",
+        "displayName": "Caution Amber",
+        "canonical": "#e3bb70",
+        "tonalRamp": [
+          "#120900",
+          "#312100",
+          "#563e05",
+          "#7f5d0d",
+          "#a57f33",
+          "#c8a563",
+          "#eacd97",
+          "#ffeccb"
+        ]
+      },
+      "control-fill": {
+        "role": "neutral",
+        "displayName": "Control Fill",
+        "canonical": "rgb(255 255 255 / 0.055)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "control-fill-hover": {
+        "role": "neutral",
+        "displayName": "Control Fill, Hover",
+        "canonical": "rgb(255 255 255 / 0.09)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "control-line": {
+        "role": "neutral",
+        "displayName": "Control Line",
+        "canonical": "rgb(255 255 255 / 0.1)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "control-line-hover": {
+        "role": "neutral",
+        "displayName": "Control Line, Hover",
+        "canonical": "rgb(255 255 255 / 0.18)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "control-ink": {
+        "role": "neutral",
+        "displayName": "Control Ink",
+        "canonical": "rgb(237 237 240 / 0.92)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424244",
+          "#636365",
+          "#868688",
+          "#aaaaad",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "control-muted": {
+        "role": "neutral",
+        "displayName": "Control Muted",
+        "canonical": "rgb(237 237 240 / 0.6)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424244",
+          "#636365",
+          "#868688",
+          "#aaaaad",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgb(255 255 255 / 0.06)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "segmented-track": {
+        "role": "neutral",
+        "displayName": "Segmented Track",
+        "canonical": "rgb(0 0 0 / 0.28)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "segmented-thumb": {
+        "role": "neutral",
+        "displayName": "Segmented Thumb",
+        "canonical": "rgb(255 255 255 / 0.1)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Well",
+        "canonical": "rgb(0 0 0 / 0.3)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "light-abyss": {
+        "role": "neutral",
+        "displayName": "Light Ground",
+        "canonical": "#f3f3f5",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424243",
+          "#636365",
+          "#868688",
+          "#aaaaac",
+          "#d1d1d2",
+          "#eeeeef"
+        ]
+      },
+      "light-panel": {
+        "role": "neutral",
+        "displayName": "Light Window",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "light-card": {
+        "role": "neutral",
+        "displayName": "Light Card",
+        "canonical": "#fafafb",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424243",
+          "#636364",
+          "#868687",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeef"
+        ]
+      },
+      "light-panel-2": {
+        "role": "neutral",
+        "displayName": "Light Raised",
+        "canonical": "#ececf0",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424245",
+          "#636366",
+          "#868689",
+          "#aaaaae",
+          "#d1d1d3",
+          "#eeeef0"
+        ]
+      },
+      "light-line": {
+        "role": "neutral",
+        "displayName": "Light Line",
+        "canonical": "#e2e2e7",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636367",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-line-strong": {
+        "role": "neutral",
+        "displayName": "Light Strong Line",
+        "canonical": "#d0d0d7",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242427",
+          "#424246",
+          "#636368",
+          "#85858c",
+          "#aaaab0",
+          "#d0d0d5",
+          "#eeeef2"
+        ]
+      },
+      "light-ink": {
+        "role": "neutral",
+        "displayName": "Light Ink",
+        "canonical": "#17171a",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-ink-2": {
+        "role": "neutral",
+        "displayName": "Light Muted Ink",
+        "canonical": "#5d5d68",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232329",
+          "#41414a",
+          "#62626d",
+          "#858591",
+          "#a9aab5",
+          "#d0d0d9",
+          "#eeeef5"
+        ]
+      },
+      "light-ink-3": {
+        "role": "neutral",
+        "displayName": "Light Muted Ink (tertiary)",
+        "canonical": "#6b6b76",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232329",
+          "#41414a",
+          "#62626c",
+          "#858590",
+          "#aaaab4",
+          "#d0d0d9",
+          "#eeeef5"
+        ]
+      },
+      "light-accent-fg": {
+        "role": "primary",
+        "displayName": "Light On-Accent Ink",
+        "canonical": "#21101c",
+        "tonalRamp": [
+          "#0f090d",
+          "#2b2027",
+          "#4d3d47",
+          "#715c6a",
+          "#957e8d",
+          "#b9a3b2",
+          "#ddcbd7",
+          "#f8e9f3"
+        ]
+      },
+      "light-danger": {
+        "role": "secondary",
+        "displayName": "Light Soft Red",
+        "canonical": "#b94242",
+        "tonalRamp": [
+          "#1e0102",
+          "#47080c",
+          "#761d20",
+          "#a63838",
+          "#d35a58",
+          "#f68580",
+          "#febfba",
+          "#fde9e8"
+        ]
+      },
+      "light-control-fill": {
+        "role": "neutral",
+        "displayName": "Light Control Fill",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "light-control-fill-hover": {
+        "role": "neutral",
+        "displayName": "Light Control Fill, Hover",
+        "canonical": "#f6f6f8",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#424243",
+          "#636365",
+          "#868688",
+          "#aaaaac",
+          "#d1d1d2",
+          "#eeeeef"
+        ]
+      },
+      "light-control-line": {
+        "role": "neutral",
+        "displayName": "Light Control Line",
+        "canonical": "rgb(23 23 26 / 0.13)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-control-line-hover": {
+        "role": "neutral",
+        "displayName": "Light Control Line, Hover",
+        "canonical": "rgb(23 23 26 / 0.26)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-control-ink": {
+        "role": "neutral",
+        "displayName": "Light Control Ink",
+        "canonical": "rgb(23 23 26 / 0.92)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-control-muted": {
+        "role": "neutral",
+        "displayName": "Light Control Muted",
+        "canonical": "rgb(23 23 26 / 0.62)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-hairline": {
+        "role": "neutral",
+        "displayName": "Light Hairline",
+        "canonical": "rgb(23 23 26 / 0.08)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-segmented-track": {
+        "role": "neutral",
+        "displayName": "Light Segmented Track",
+        "canonical": "rgb(23 23 26 / 0.06)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "light-segmented-thumb": {
+        "role": "neutral",
+        "displayName": "Light Segmented Thumb",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ababab",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "light-well": {
+        "role": "neutral",
+        "displayName": "Light Well",
+        "canonical": "rgb(23 23 26 / 0.045)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242426",
+          "#424245",
+          "#636366",
+          "#86868a",
+          "#aaaaae",
+          "#d0d0d4",
+          "#eeeef1"
+        ]
+      },
+      "accent-lavender": {
+        "role": "primary",
+        "displayName": "Lavender Accent",
+        "canonical": "#8c93ff",
+        "tonalRamp": [
+          "#070622",
+          "#1c1b4f",
+          "#363683",
+          "#5355b5",
+          "#7479e1",
+          "#99a1fd",
+          "#c7cdfd",
+          "#ebedfe"
+        ]
+      },
+      "accent-amber": {
+        "role": "primary",
+        "displayName": "Amber Accent",
+        "canonical": "#e8b04b",
+        "tonalRamp": [
+          "#130900",
+          "#322000",
+          "#583d01",
+          "#825b06",
+          "#af7b01",
+          "#d3a149",
+          "#f4ca86",
+          "#ffeccd"
+        ]
+      },
+      "accent-sage": {
+        "role": "primary",
+        "displayName": "Sage Accent",
+        "canonical": "#7fcb8a",
+        "tonalRamp": [
+          "#001002",
+          "#032d0e",
+          "#145023",
+          "#2e743c",
+          "#4f995c",
+          "#7abe84",
+          "#aae1b1",
+          "#d0fcd5"
+        ]
+      },
+      "accent-coral": {
+        "role": "primary",
+        "displayName": "Coral Accent",
+        "canonical": "#ff6b5b",
+        "tonalRamp": [
+          "#210000",
+          "#4b0101",
+          "#7f0c09",
+          "#b12921",
+          "#df4e41",
+          "#ff7f70",
+          "#ffbfb5",
+          "#fde9e6"
+        ]
+      },
+      "accent-paper": {
+        "role": "primary",
+        "displayName": "Paper Accent",
+        "canonical": "#ece6da",
+        "tonalRamp": [
+          "#0c0b08",
+          "#26241e",
+          "#46423a",
+          "#686359",
+          "#8b867b",
+          "#afaaa0",
+          "#d5d0c8",
+          "#f2eee7"
+        ]
+      },
+      "light-accent-paper": {
+        "role": "primary",
+        "displayName": "Paper Accent on Light (ink)",
+        "canonical": "#3a3a42",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#232328",
+          "#424248",
+          "#62626b",
+          "#85858e",
+          "#aaaab3",
+          "#d0d0d8",
+          "#eeeef4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The greeting on the empty home screen. Geist, like every other heading."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A page title, in settings and on Projects. 26px in settings under 768px wide."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The heading of a sub-page or an editor inside settings."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "The heading above a card of rows. Sentence case, no tracking."
+      },
+      "row-title": {
+        "displayName": "Row Title",
+        "purpose": "The name of a setting in a row, and option titles in onboarding."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Descriptions under row titles, help text, table cells. Muted ink, capped at 62 to 66ch."
+      },
+      "body-chat": {
+        "displayName": "Body, Chat",
+        "purpose": "Messages. Sized in rem, so it follows the text-size setting (root 15, 16 or 17px)."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Button, select and segment text. Primary buttons step to weight 600."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "The scope line above a page title, timestamps, counters, captions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase group labels in the settings navigation; the size of badges without the uppercase."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Literal values: tool names, environment variable names, paths, counts and times."
+      },
+      "keycap": {
+        "displayName": "Keycap",
+        "purpose": "Key hints, set in a small keycap chip. 10px is the floor for any text."
+      },
+      "onboarding-heading": {
+        "displayName": "Onboarding Heading",
+        "purpose": "The question on each first-run step."
+      },
+      "onboarding-hero": {
+        "displayName": "Onboarding Hero",
+        "purpose": "The welcome line of first run. 40px under 900px wide."
+      }
+    },
+    "shadows": [
+      {
+        "name": "elevation-window",
+        "value": "0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3)",
+        "purpose": "The settings window and the command menu (--elevation-window, dark theme)."
+      },
+      {
+        "name": "elevation-window-light",
+        "value": "0 24px 60px rgb(23 23 26 / 0.12), 0 2px 8px rgb(23 23 26 / 0.06)",
+        "purpose": "The same token in the light theme."
+      },
+      {
+        "name": "elevation-popover",
+        "value": "0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3)",
+        "purpose": "Menus, dropdown panels and floating cards on the onboarding stage (--elevation-popover, dark theme)."
+      },
+      {
+        "name": "elevation-popover-light",
+        "value": "0 12px 32px rgb(23 23 26 / 0.14), 0 1px 3px rgb(23 23 26 / 0.08)",
+        "purpose": "The same token in the light theme."
+      },
+      {
+        "name": "segmented-thumb-shadow",
+        "value": "inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3)",
+        "purpose": "The chosen segment of a segmented control (--segmented-thumb-shadow, dark theme)."
+      },
+      {
+        "name": "segmented-thumb-shadow-light",
+        "value": "0 1px 2px rgb(23 23 26 / 0.14), 0 0 0 1px rgb(23 23 26 / 0.04)",
+        "purpose": "The same token in the light theme."
+      },
+      {
+        "name": "switch-knob",
+        "value": "0 1px 2px rgb(0 0 0 / 0.35)",
+        "purpose": "Contact shadow under the white knob of a settings switch."
+      },
+      {
+        "name": "composer",
+        "value": "0 8px 28px rgb(0 0 0 / 0.28)",
+        "purpose": "The message box and the shell menus beside it. Light theme: 0 8px 28px rgb(23 23 26 / 0.08)."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px rgb(var(--color-accent-rgb) / 0.2)",
+        "purpose": "Ring around a focused text field or select in settings and onboarding, with an accent edge. A focus state, not elevation."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "160ms ease",
+        "purpose": "Default state transition for buttons, fields, rows and the settings switch: border-color, background-color, color, knob position."
+      },
+      {
+        "name": "toggle",
+        "value": "140ms ease",
+        "purpose": "Checkbox, navigation item and segmented choices on the Appearance page."
+      },
+      {
+        "name": "quick",
+        "value": "120ms ease",
+        "purpose": "Small indicators: kit segments, the radio dot, chevrons nudging or turning over, disclosure arrows."
+      },
+      {
+        "name": "progress",
+        "value": "200ms ease",
+        "purpose": "The onboarding step bar changing colour."
+      },
+      {
+        "name": "fade-in",
+        "value": "220ms ease-out",
+        "purpose": "A panel or notice appearing once."
+      },
+      {
+        "name": "message-in",
+        "value": "280ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "A new message rising 8px into the conversation."
+      },
+      {
+        "name": "rise-in",
+        "value": "420ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The slowest entrance in the product; a surface rising 12px once."
+      },
+      {
+        "name": "orb-pulse",
+        "value": "5.8s ease-in-out infinite",
+        "purpose": "The orb breathing between 0.985 and 1.025 scale. Stops under reduce motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "touch-pills",
+        "value": "420px"
+      },
+      {
+        "name": "row-stack",
+        "value": "560px"
+      },
+      {
+        "name": "mobile-shell",
+        "value": "767px"
+      },
+      {
+        "name": "onboarding-stage",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The default button (.ui-button, .studio-tool-button). Same box as a field or select at rest.",
+      "html": "<button class=\"ds-btn\">Change</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font: 500 13px/1 var(--font-sans); color: var(--control-ink); white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; } .ds-btn:hover:not(:disabled) { border-color: var(--control-line-hover); background: var(--control-fill-hover); color: var(--color-ink); } .ds-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; } .ds-btn:disabled { opacity: 0.45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action a surface exists for (.ui-button.is-primary). Accent fill with the on-accent ink token.",
+      "html": "<button class=\"ds-btn-primary\">Save changes</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font: 500 13px/1 var(--font-sans); color: var(--control-ink); white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; border-color: transparent; background: var(--color-accent); color: var(--color-accent-fg); font-weight: 600; } .ds-btn-primary:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--color-accent) 86%, white); color: var(--color-accent-fg); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; } .ds-btn-primary:disabled { border-color: var(--control-line); background: var(--control-fill); color: var(--control-muted); cursor: not-allowed; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive actions only (.ui-button.is-danger). Text and line in the danger colour, no fill.",
+      "html": "<button class=\"ds-btn-danger\">Delete agent</button>",
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font: 500 13px/1 var(--font-sans); color: var(--control-ink); white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; border-color: rgb(240 140 140 / 0.36); background: transparent; color: var(--color-danger); } .ds-btn-danger:hover:not(:disabled) { border-color: rgb(240 140 140 / 0.7); background: rgb(240 140 140 / 0.08); color: var(--color-danger); } .ds-btn-danger:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; } .ds-btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Field and Select",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Text field and select (.field) as they appear inside settings: one box, one drawn chevron, accent edge and halo on focus.",
+      "html": "<div class=\"ds-field-row\"><input class=\"ds-field\" type=\"text\" placeholder=\"Search memories\" /><select class=\"ds-field ds-field-select\"><option>Samantha · en-US</option><option>Daniel · en-GB</option></select></div>",
+      "css": ".ds-field-row { display: flex; gap: 8px; width: 100%; max-width: 480px; } .ds-field { flex: 1; min-width: 0; height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background-color: var(--control-fill); font: 400 13px/1.5 var(--font-sans); color: var(--color-ink); outline: none; transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease; } .ds-field::placeholder { color: var(--control-muted); } .ds-field:hover:not(:focus-visible, :disabled) { border-color: var(--control-line-hover); } .ds-field:focus-visible { border-color: var(--color-accent); box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2); } .ds-field-select { appearance: none; padding-right: 30px; background-image: var(--control-chevron); background-repeat: no-repeat; background-position: right 10px center; cursor: pointer; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented-track",
+      "description": "Two to four words to choose between (.sk-segmented, the memory type filter, onboarding tabs): a soft track and a raised thumb. Shown with the kit's hairline edge; the memory filter and onboarding tabs omit it.",
+      "html": "<div class=\"ds-segmented\" role=\"group\" aria-label=\"Text size\"><button class=\"ds-segment\" aria-pressed=\"false\">Small</button><button class=\"ds-segment\" aria-pressed=\"true\">Default</button><button class=\"ds-segment\" aria-pressed=\"false\">Large</button></div>",
+      "css": ".ds-segmented { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: var(--control-radius); background: var(--segmented-track); } .ds-segment { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font: 500 13px/1 var(--font-sans); color: var(--control-muted); cursor: pointer; transition: background-color 120ms ease, color 120ms ease; } .ds-segment:hover { color: var(--color-ink); } .ds-segment[aria-pressed=\"true\"] { background: var(--segmented-thumb); box-shadow: var(--segmented-thumb-shadow); color: var(--control-ink); } .ds-segment:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Switch",
+      "kind": "custom",
+      "refersTo": "switch",
+      "description": "On or off for one setting, at the right end of a row. One recipe for every switch in the settings window, both themes: neutral track, white knob, accent when on.",
+      "html": "<input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" aria-label=\"Reduce motion\" checked />",
+      "css": ".ds-switch { position: relative; flex: none; width: 34px; height: 20px; margin: 0; padding: 0; appearance: none; border: 0; border-radius: 999px; background: rgb(var(--ink-rgb) / 0.18); cursor: pointer; transition: background-color 160ms ease; } .ds-switch::after { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); content: \"\"; transition: transform 160ms ease; } .ds-switch:checked { background: var(--color-accent); } .ds-switch:checked::after { transform: translateX(14px); } .ds-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; } .ds-switch:disabled { cursor: not-allowed; opacity: 0.45; }"
+    },
+    {
+      "name": "Error Notice",
+      "kind": "custom",
+      "refersTo": "error-notice",
+      "description": "The one error recipe (.inline-error, with .inline-error--action when there is a way out): what went wrong, where it went wrong, and an ordinary button beside it.",
+      "html": "<div class=\"ds-error\" role=\"alert\"><p>Main chat could not be loaded.</p><button class=\"ds-error-btn\">Retry main chat</button></div>",
+      "css": ".ds-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; max-width: 760px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent); border-radius: var(--control-radius); background: color-mix(in srgb, var(--color-danger) 7%, transparent); font: 400 13px/1.5 var(--font-sans); color: var(--color-danger); overflow-wrap: anywhere; } .ds-error p { margin: 0; } .ds-error-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font: 500 13px/1 var(--font-sans); color: var(--control-ink); white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; } .ds-error-btn:hover { border-color: var(--control-line-hover); background: var(--control-fill-hover); color: var(--color-ink); } .ds-error-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }"
+    },
+    {
+      "name": "Section Card with Rows",
+      "kind": "card",
+      "refersTo": "section-card",
+      "description": "The unit every settings page is built from (.sk-section, .sk-card, .sk-row): a heading, then one flat card of rows divided by hairlines. Rows that open something carry a drawn chevron.",
+      "html": "<section class=\"ds-section\"><h3 class=\"ds-section-title\">Identity</h3><div class=\"ds-card\"><div class=\"ds-row\"><div class=\"ds-row-text\"><span class=\"ds-row-title\">Personality</span><span class=\"ds-row-desc\">How it talks and how much it takes the lead</span></div><button class=\"ds-row-btn\">Change</button></div><button class=\"ds-row ds-row-nav\"><span class=\"ds-row-text\"><span class=\"ds-row-title\">SOUL.md</span><span class=\"ds-row-desc\">The personality file Anima reads before every reply</span></span><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 6 6 6-6 6\"/></svg></button></div></section>",
+      "css": ".ds-section { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 560px; font-family: var(--font-sans); } .ds-section-title { margin: 0; font: 600 13px/1.4 var(--font-sans); color: var(--color-ink); } .ds-card { display: flex; flex-direction: column; border: 1px solid var(--hairline); border-radius: var(--panel-radius); background: var(--settings-card, var(--color-panel-2)); overflow: hidden; } .ds-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; padding: 12px 16px; text-align: left; } .ds-row + .ds-row { border-top: 1px solid var(--hairline); } .ds-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .ds-row-title { font: 500 14px/1.45 var(--font-sans); color: var(--color-ink); } .ds-row-desc { font: 400 13px/1.55 var(--font-sans); color: var(--color-ink-3); } .ds-row-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-height); padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font: 500 13px/1 var(--font-sans); color: var(--control-ink); white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; flex: none; } .ds-row-btn:hover { border-color: var(--control-line-hover); background: var(--control-fill-hover); color: var(--color-ink); } .ds-row-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; } .ds-row-nav { width: 100%; border: 0; border-top: 1px solid var(--hairline); background: transparent; color: var(--color-ink-3); cursor: pointer; transition: background-color 160ms ease; } .ds-row-nav svg { flex: none; transition: transform 120ms ease; } .ds-row-nav:hover { background: var(--control-fill); color: var(--color-ink); } .ds-row-nav:hover svg { transform: translateX(2px); } .ds-row-nav:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }"
+    },
+    {
+      "name": "Settings Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "The settings window's left column: an uppercase group label, links, and the current page as a filled pill with one accent dot.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Settings\"><p class=\"ds-nav-group\">Personal</p><a class=\"ds-nav-item\" href=\"#\" aria-current=\"page\">Profile</a><a class=\"ds-nav-item\" href=\"#\">Appearance</a><a class=\"ds-nav-item\" href=\"#\">Notifications</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 1px; width: 248px; padding: 4px 12px 12px; background: var(--friendly-sunken, #131316); } .ds-nav-group { margin: 0; padding: 16px 10px 6px; font: 500 11px/1.4 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-ink-2); } .ds-nav-item { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 6px 10px; border-radius: var(--control-radius); font: 400 13.5px/1.4 var(--font-sans); color: var(--color-ink-2); text-decoration: none; transition: background-color 140ms ease, color 140ms ease; } .ds-nav-item:hover { background: var(--friendly-raised, #26262b); color: var(--color-ink); } .ds-nav-item[aria-current=\"page\"] { background: var(--friendly-raised, #26262b); color: var(--color-ink); font-weight: 500; } .ds-nav-item[aria-current=\"page\"]::after { content: \"\"; flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--color-accent); } .ds-nav-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }"
+    },
+    {
+      "name": "Chip and Badge",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Chip (.access-tool-chip): a literal value in mono. Badge (.sk-badge): a status word in a pill, with an accent variant. Keycap: a key hint.",
+      "html": "<div class=\"ds-chips\"><span class=\"ds-chip\">read_file</span><span class=\"ds-chip\">run_shell</span><span class=\"ds-badge\">Default</span><span class=\"ds-badge ds-badge-accent\">Recommended</span><kbd class=\"ds-keycap\">Ctrl K</kbd></div>",
+      "css": ".ds-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .ds-chip { padding: 2px 7px; border-radius: var(--chip-radius); background: rgb(var(--ink-rgb) / 0.07); font: 400 12px/18px var(--font-mono); color: var(--color-ink-2); } .ds-badge { padding: 2px 7px; border: 1px solid var(--control-line); border-radius: 999px; font: 400 11px/1.4 var(--font-sans); color: var(--color-ink-3); white-space: nowrap; } .ds-badge-accent { border-color: rgb(var(--color-accent-rgb) / 0.45); color: var(--color-accent); } .ds-keycap { padding: 1px 5px; border: 1px solid var(--control-line); border-radius: var(--chip-radius); background: rgb(var(--ink-rgb) / 0.04); font: 400 11px/1.4 var(--font-mono); color: var(--color-ink-3); }"
+    },
+    {
+      "name": "Option List",
+      "kind": "custom",
+      "refersTo": "option-card",
+      "description": "A list of choices in onboarding (.onboarding__options): one card, a row per choice, a drawn radio that fills with the accent.",
+      "html": "<div class=\"ds-options\" role=\"radiogroup\" aria-label=\"Model source\"><label class=\"ds-option\"><input type=\"radio\" name=\"ds-source\" /><span class=\"ds-option-text\"><span class=\"ds-option-title\">Run it locally</span><span class=\"ds-option-desc\">Ollama, LM Studio, anything OpenAI-compatible.</span></span></label><label class=\"ds-option\"><input type=\"radio\" name=\"ds-source\" checked /><span class=\"ds-option-text\"><span class=\"ds-option-title\">Paste an API key</span><span class=\"ds-option-desc\">They bill you, not us.</span></span></label></div>",
+      "css": ".ds-options { display: flex; flex-direction: column; width: 100%; max-width: 388px; overflow: hidden; border: 1px solid var(--control-line); border-radius: var(--panel-radius); background: var(--color-panel); } .ds-option { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; cursor: pointer; transition: background-color 160ms ease; } .ds-option + .ds-option { border-top: 1px solid var(--hairline); } .ds-option input { position: absolute; opacity: 0; pointer-events: none; } .ds-option::before { content: \"\"; box-sizing: border-box; flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid rgb(var(--ink-rgb) / 0.36); border-radius: 50%; transition: border-color 160ms ease, border-width 160ms ease; } .ds-option:has(input:checked)::before { border: 5px solid var(--color-accent); } .ds-option:not(:has(input:checked)):hover { background: rgb(var(--ink-rgb) / 0.03); } .ds-option:has(input:focus-visible) { box-shadow: inset 0 0 0 2px rgb(var(--color-accent-rgb) / 0.75); } .ds-option-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; } .ds-option-title { font: 500 14px/1.4 var(--font-sans); color: var(--color-ink); } .ds-option-desc { font: 400 13px/1.45 var(--font-sans); color: var(--color-ink-3); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Window",
+    "overview": "The console is the desktop application an owner already knows how to use: a near-black ground, one raised window, sections as soft cards of rows, and controls that all share a shape. Nothing on screen asks to be admired. The craft is in the sameness: a button, a select and a text field are the same height with the same corner, on every page, in both themes, so a non-technical owner never has to wonder what a control will do and a technical one is never slowed down.\n\nDensity is that of a working tool, not a marketing page: 13px interface text, 32px controls, 56px rows, a settings column capped at 860px. Conversation is the one place the type opens up (16px on a 1.75 line) because that is where the owner reads at length. The dithered orb and the pink accent are the brand; everything around them is neutral so that pink can carry meaning instead of decoration.\n\nThe owner can change the theme (dark, light, match system), the accent (six presets or their own colour), text size, density and motion. Every surface is built from tokens so those choices reach it without page-specific work.",
+    "keyCharacteristics": [
+      "One neutral near-black ground, one raised window, cards inside it. Three depths, no more.",
+      "One control shape: 8px corners, 32px high, a hairline edge and a faint fill.",
+      "Geist for everything; Geist Mono only for literal values, code and key hints.",
+      "The accent is a signal, never a fill for its own sake.",
+      "Light theme is the same structure on cool whites, not a second design.",
+      "State changes are quick (120 to 160ms) and nothing moves that does not have to."
+    ],
+    "rules": [
+      {
+        "name": "The Signal Rule",
+        "body": "The accent means one of five things: this is anima (the orb), you are here (the navigation dot, the selected tab, the current onboarding step), this is on (a switch, a tick, a chosen radio, a 7 to 8% tint on a chosen row), do this (the one primary action on a surface), or this needs you (focus, an approval waiting, a notice). Inline text links and the badge that marks a current choice take it too. If a use is none of those, it is neutral. Ordinary chat bubbles, suggestion pills, secondary hover and \"connecting\" states are neutral by test; pressed top-bar actions, the marks in the command menu and the mark beside a model are neutral by design.",
+        "section": "colors"
+      },
+      {
+        "name": "The Token Rule",
+        "body": "Never write the pink hex, or `rgb(233 77 171 …)`, in a rule. Use `--color-accent` and `--color-accent-rgb`. For ink that must follow the theme use `--color-ink`, `--color-ink-2`, `--color-ink-3` or `rgb(var(--ink-rgb) / a)`. A literal colour is a surface that ignores the owner's settings.",
+        "section": "colors"
+      },
+      {
+        "name": "The On-Accent Ink Rule",
+        "body": "Text on an accent fill is `--color-accent-fg`, never a hard-coded white. Every preset pairs its accent with a dark ink; a dark accent (a dark custom colour, or Paper once it turns to ink on the light theme) supplies a light one. The primary button's colours are asserted by test.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Means Literal Rule",
+        "body": "Geist Mono is for text the owner could paste into a terminal or a config file: a key, a path, a model id, a shortcut. Headings, labels and status words are sans.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Serif Rule",
+        "body": "Every heading is Geist, the home greeting included. A serif token is still defined in the theme; nothing in the system calls for it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, buttons and labels are sentence case. The settings navigation's group labels are the one uppercase style to reuse.",
+        "section": "typography"
+      },
+      {
+        "name": "The Three Depths Rule",
+        "body": "Ground, window, card. A card never contains another card; a list inside an opened choice is plain rows.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Flat Card Rule",
+        "body": "Cards and rows have no shadow. If something inside the window needs a shadow, it is a popover.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One Shape Rule",
+        "body": "Anything the owner clicks to change a value is 8px-cornered and 32px tall by default. Size may step to 28px inside a dense row or 40px in onboarding; the corner does not change.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do build settings pages from the section, card and row pattern, and reuse the shared button, field, switch, segmented-control and error-notice recipes before writing a page-specific one.",
+      "Do read every colour through a token: `--color-accent` and `--color-accent-rgb` for the accent, `--color-ink`, `--color-ink-2`, `--color-ink-3` and `rgb(var(--ink-rgb) / a)` for text, the control tokens for control surfaces.",
+      "Do use the radius tokens (`--chip-radius` 5px, `--control-radius` 8px, `--panel-radius` 12px, `--window-radius` 14px) and `--control-height` (32px) rather than literals.",
+      "Do check every new surface in dark and light, with a non-pink accent, at large text size, in compact density, and with reduce motion on.",
+      "Do keep core text at 4.5:1 or better. In the dark theme this is enforced by test for ink and muted ink on ground, window and card; in light it is on you to check.",
+      "Do keep state transitions between 120 and 160ms with plain ease, and honour both the reduce-motion setting (`data-appearance-reduce-motion='true'`) and the operating-system preference.",
+      "Do draw icons as SVG (inline, or as a mask), including ticks, crosses and chevrons.",
+      "Do say whose setting it is: a page header's scope line states one agent or all agents."
+    ],
+    "donts": [
+      "Don't put a small uppercase or mono kicker above a heading. The scope line above a page title is information in sentence case, and the navigation's group labels divide a list; neither is a pattern for decorating headings.",
+      "Don't give a rounded box a thicker or coloured bar on one side. State is shown by the edge colour all the way round, or by a tint.",
+      "Don't use hard offset shadows. The only shadows are the window, popover, segment-thumb and composer shadows above.",
+      "Don't use gradient text.",
+      "Don't use glass or backdrop blur as decoration. Surfaces are solid; a backdrop is a plain dim.",
+      "Don't use Unicode characters as icons.",
+      "Don't use the accent for decoration, for marks and icons, for pressed states, for ordinary chat surfaces, or for secondary hover. If it does not pass the Signal Rule it is neutral.",
+      "Don't hard-code white text on the accent; use the on-accent token. And don't use the accent as small text on a light surface: pink on white is about 3.4:1.",
+      "Don't nest a card in a card, or add a shadow to a card.",
+      "Don't invent a new control height or corner for one page. 32px and 8px, or the compact and onboarding sizes already named.",
+      "Don't set type below 10px, use a serif, or set headings in the mono face.",
+      "Don't add motion beyond state changes. What moves today is a control changing state, a message or panel fading in once (220 to 420ms), and the orb."
+    ]
+  }
+}

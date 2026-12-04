@@ -93,7 +93,7 @@ function EventPill({ message }: { message: ChatMessage }) {
   return (
     <div className="animate-fade-in flex justify-center">
       <span
-        className="max-w-md truncate rounded-full border border-line bg-white/[0.02] px-3 py-1 font-mono text-[10px] text-ink-3"
+        className="max-w-md truncate rounded-full border border-line bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-ink-3"
         title={text}
       >
         {message.role.toLowerCase()} · {text}

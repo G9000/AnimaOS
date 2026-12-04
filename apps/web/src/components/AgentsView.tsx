@@ -35,7 +35,7 @@ export function AgentsView({
       <div className="mx-auto w-full max-w-4xl">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-3">
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3">
               STANDALONE AGENTS
             </p>
             <h2
@@ -45,7 +45,7 @@ export function AgentsView({
               Agents
             </h2>
           </div>
-          <span className="font-mono text-[11px] text-ink-3">
+          <span className="font-mono text-[12px] text-ink-3">
             {agents.length} total
           </span>
         </div>
@@ -109,7 +109,7 @@ export function AgentsView({
                         {agent.name}
                       </h3>
                       <p
-                        className="truncate font-mono text-[10px] text-ink-3"
+                        className="truncate font-mono text-[11px] text-ink-3"
                         title={`${agent.provider}/${agent.model}`}
                       >
                         {agent.provider}/{agent.model}
@@ -117,7 +117,7 @@ export function AgentsView({
                     </div>
                   </div>
                   <span
-                    className="rounded-full border border-line bg-white/[0.03] px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-2"
+                    className="rounded-full border border-line bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-ink-2"
                     title={
                       agent.isSteward
                         ? 'The workspace system agent. It works even without a language model.'
@@ -144,7 +144,7 @@ export function AgentsView({
                     tokens
                   </span>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px] text-ink-3">
+                <div className="mt-4 flex flex-wrap gap-2 font-mono text-[11px] text-ink-3">
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2 py-1">
                     <SparkIcon size={11} /> Agent {agent.status}
                   </span>

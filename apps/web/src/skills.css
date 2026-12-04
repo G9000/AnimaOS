@@ -27,7 +27,7 @@
   background: var(--color-abyss);
   color: var(--color-ink-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -42,7 +42,7 @@
   flex-direction: column;
   gap: 4px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .skill-field input,
 .skill-field select,
@@ -139,14 +139,14 @@
 
 .skills-description {
   max-width: 70ch;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--color-ink-3);
 }
 
 .skills-slug {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-ink-3);
 }
 
@@ -162,7 +162,7 @@
 }
 
 .skills-confirm {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-ink-3);
 }
 
@@ -179,7 +179,7 @@
 
 .skills-decided code {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .skills-import {

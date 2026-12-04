@@ -52,7 +52,7 @@
   border-radius: 999px;
   padding: 0 8px;
   color: var(--color-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 .automation-badge[data-running] {
   color: var(--color-mint);
@@ -62,7 +62,7 @@
 .automation-note,
 .automations-empty {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .automation-prompt {
   max-height: 8rem;
@@ -72,7 +72,7 @@
   background: var(--color-abyss);
   color: var(--color-ink-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -81,7 +81,7 @@
   flex-direction: column;
   gap: 4px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .automation-field input,
 .automation-field textarea,
@@ -104,7 +104,7 @@
 .automation-fieldset legend,
 .automation-check {
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .automation-check {
   display: inline-flex;
@@ -122,7 +122,7 @@
   flex-direction: column;
   gap: 4px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .automation-history-run [data-outcome='failed'] {
   color: var(--color-danger);
@@ -130,7 +130,7 @@
 .automation-history-run code {
   color: var(--color-ink-3);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .automation-notice {
@@ -150,7 +150,7 @@
 }
 .automation-notice-detail {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* ── In the main chat: what an automation run says ──
@@ -158,8 +158,8 @@
 .automation-card,
 .automation-note,
 .automation-toast {
-  border: 1px solid rgb(255 255 255 / 0.1);
-  border-radius: 4px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.1);
+  border-radius: var(--panel-radius);
   background: rgb(15 19 22 / 0.9);
   color: var(--color-ink);
 }
@@ -205,14 +205,14 @@
 .automation-toast-detail {
   margin-top: 1px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .automation-card-time {
   flex: none;
   color: var(--color-ink-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
 }
 .automation-card-needs {
@@ -222,17 +222,17 @@
   gap: 5px;
   padding: 2px 6px;
   border: 1px solid rgb(var(--color-accent-rgb) / 0.55);
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
   background: rgb(var(--color-accent-rgb) / 0.12);
   color: var(--color-accent);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 .automation-card-body {
   padding: 10px 12px;
-  border-top: 1px solid rgb(255 255 255 / 0.08);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.08);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -244,7 +244,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid rgb(255 255 255 / 0.08);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.08);
 }
 .automation-card-actions,
 .automation-toast-actions,
@@ -262,8 +262,8 @@
   gap: 5px;
   min-height: 28px;
   padding: 0 9px;
-  border-radius: 2px;
-  font-size: 12px;
+  border-radius: var(--control-radius);
+  font-size: 13px;
 }
 .automation-card-primary {
   border: 1px solid transparent;
@@ -282,7 +282,7 @@
   gap: 5px;
   color: var(--color-ink-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -313,7 +313,7 @@
   border: 0;
   background: none;
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 .automation-note-link:hover,
@@ -329,7 +329,7 @@
   width: 22px;
   height: 22px;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   background: none;
   color: var(--color-ink-2);
   cursor: pointer;
@@ -343,7 +343,7 @@
 }
 .automation-note-body {
   padding: 8px 12px 10px 36px;
-  border-top: 1px solid rgb(255 255 255 / 0.08);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.08);
   color: var(--color-ink-2);
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -389,7 +389,7 @@
 .automation-toast-stays {
   color: var(--color-ink-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -444,7 +444,7 @@
 .automations-group-note,
 .automation-help {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .automation-row[data-done] {
   opacity: 0.7;
@@ -457,9 +457,9 @@
 }
 .automation-chip {
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--chip-radius);
   padding: 1px 7px;
   background: var(--color-abyss);
   color: var(--color-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }

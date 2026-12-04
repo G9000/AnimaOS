@@ -108,7 +108,7 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
   if (phase === 'ready') return <>{children}</>;
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-4 px-6 py-12 text-ink">
-      <h1 className="font-serif text-3xl">Open your Anima console</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Open your Anima console</h1>
       {phase === 'checking' && <p role="status">Checking owner access…</p>}
       {phase === 'login' && (
         <form

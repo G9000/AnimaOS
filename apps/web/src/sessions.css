@@ -11,11 +11,11 @@
 .session-search {
   width: 100%;
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   background: rgb(255 255 255 / 0.02);
   padding: 7px 10px;
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 .session-search::placeholder {
   color: var(--color-ink-3);
@@ -32,7 +32,7 @@
   border-radius: 999px;
   padding: 2px 9px;
   color: var(--color-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 .session-chip[aria-pressed='true'],
 .session-archived-toggle[aria-pressed='true'] {
@@ -59,7 +59,7 @@
 .session-group-label {
   margin: 10px 4px 4px;
   color: var(--color-ink-3);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -75,7 +75,7 @@
   flex: 1;
   align-items: center;
   gap: 8px;
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 7px 8px;
   color: var(--color-ink-2);
   font-size: 13px;
@@ -91,7 +91,7 @@
 }
 .session-row-actions {
   flex-shrink: 0;
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 2px 6px;
   color: var(--color-ink-3);
 }
@@ -150,16 +150,16 @@
   flex-direction: column;
   gap: 2px;
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
   background: var(--color-panel);
   padding: 4px;
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
 }
 .session-menu button {
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 6px 9px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
 }
 .session-menu button:hover {
@@ -173,7 +173,7 @@
   min-width: 0;
   flex: 1;
   border: 1px solid var(--color-line-strong);
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   background: var(--color-panel-2);
   padding: 5px 8px;
   color: var(--color-ink);
@@ -213,7 +213,7 @@
   border-radius: 999px;
   padding: 2px 8px;
   color: var(--color-ink-3);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -227,7 +227,7 @@
   margin: 0 auto;
   padding: 14px 24px 18px;
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
   text-align: center;
 }
 .session-load-older {
@@ -256,7 +256,7 @@
 .clarification-card > p {
   margin: 0 0 16px;
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .clarification-card fieldset { margin: 0 0 16px; }

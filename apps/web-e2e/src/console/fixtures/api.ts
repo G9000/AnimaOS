@@ -740,6 +740,8 @@ export async function installConsoleFixture(
       }
     }
     if (get && path === '/api/health') return json(route, { status: 'ok' });
+    if (path === '/api/settings/look' && (get || method === 'PUT'))
+      return json(route, get ? null : body);
     if (get && path === `/api/agents/${AGENT}/connectors/discord`) {
       const dormant: { connectors: DiscordConnector[] } = { connectors: [] };
       return json(route, dormant);

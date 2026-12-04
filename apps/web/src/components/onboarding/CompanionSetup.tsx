@@ -1743,6 +1743,7 @@ export function CompanionSetup({
           sample={`Hi${ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is how I'll sound.`}
           onSpeakingChange={setSpeakingVoice}
         />
+        <MicCheck />
       </>
     );
     footer = (
@@ -1848,7 +1849,7 @@ export function CompanionSetup({
           {step === 'you' && (
             <div
               className="ob-float ob-preview"
-              style={{ '--x': 968, '--y': 610, '--w': 300 } as CSSProperties}
+              style={{ '--x': 968, '--y': 596, '--w': 300 } as CSSProperties}
             >
               <span className="onboarding__kicker">Preview</span>
               <div className="ob-preview__message">
@@ -1867,44 +1868,39 @@ export function CompanionSetup({
           {step === 'access' && !narrow && !preview && (
             <div
               className="ob-float ob-approval"
-              style={{ '--x': 938, '--y': 540, '--w': 340 } as CSSProperties}
+              style={{ '--x': 968, '--y': 596, '--w': 300 } as CSSProperties}
             >
               {autonomyChoice}
             </div>
           )}
-          {step === 'voice' && (
-            <>
-              {speakingVoice && (
-                <div
-                  className="ob-float ob-playing"
-                  style={
-                    { '--x': 242, '--y': 684, '--w': 330 } as CSSProperties
-                  }
-                >
-                  <div className="ob-playing__row">
-                    <span>✦ Speaking · {speakingVoice}</span>
-                  </div>
-                  <span className="ob-wave" aria-hidden="true">
-                    {Array.from({ length: 70 }, (_, index) => (
-                      <i
-                        key={index}
-                        style={
-                          {
-                            '--i': index,
-                            '--h': 4 + ((index * 37) % 17),
-                          } as CSSProperties
-                        }
-                      />
-                    ))}
-                  </span>
-                  <p>
-                    “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is
-                    how I'll sound.”
-                  </p>
-                </div>
-              )}
-              <MicCheck />
-            </>
+          {step === 'voice' && speakingVoice && (
+            <div
+              className="ob-float ob-playing"
+              style={
+                { '--x': 589, '--y': 700, '--w': 330 } as CSSProperties
+              }
+            >
+              <div className="ob-playing__row">
+                <span>Speaking · {speakingVoice}</span>
+              </div>
+              <span className="ob-wave" aria-hidden="true">
+                {Array.from({ length: 70 }, (_, index) => (
+                  <i
+                    key={index}
+                    style={
+                      {
+                        '--i': index,
+                        '--h': 4 + ((index * 37) % 17),
+                      } as CSSProperties
+                    }
+                  />
+                ))}
+              </span>
+              <p>
+                “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is
+                how I'll sound.”
+              </p>
+            </div>
           )}
         </OnboardingScene>
       )}

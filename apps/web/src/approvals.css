@@ -6,7 +6,7 @@
   gap: 8px;
   align-self: flex-start;
   border: 1px solid var(--color-amber);
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 10px 12px;
   background: rgb(255 255 255 / 0.02);
 }
@@ -19,7 +19,7 @@
 .approval-card-tool {
   color: var(--color-ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approval-card-class,
 .approval-card-lead,
@@ -27,17 +27,17 @@
 .approval-card-scope,
 .approval-card-expiry {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approval-card-arguments {
   max-height: 16rem;
   overflow: auto;
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
   padding: 8px;
   background: var(--color-abyss);
   color: var(--color-ink-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -49,7 +49,7 @@
 .approval-card-detail {
   display: flex;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .approval-card-detail dt {
   flex: 0 0 64px;
@@ -65,30 +65,30 @@
 .approval-card-raw summary {
   cursor: pointer;
   color: var(--color-ink-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 .approval-card-raw .approval-card-arguments {
   margin-top: 6px;
 }
 .approval-card-label {
   color: var(--color-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 .approval-card-input {
   width: 100%;
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 6px 8px;
   background: var(--color-panel);
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approval-card-matcher {
   display: flex;
   flex-direction: column;
   gap: 6px;
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
   padding: 8px;
 }
 .approval-card-actions {
@@ -102,11 +102,11 @@
 }
 .approval-card-warning {
   color: var(--color-amber);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approval-card-sent {
   color: var(--color-mint);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .approvals-page {
@@ -130,28 +130,28 @@
   align-items: center;
   gap: 8px;
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approvals-policy select {
   border: 1px solid var(--color-line);
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   padding: 4px 8px;
   background: var(--color-panel);
   color: var(--color-ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 .approvals-error {
   color: var(--color-danger);
-  font-size: 12px;
+  font-size: 13px;
 }
 .nav-badge,
 .session-approval-badge {
   min-width: 18px;
-  border-radius: 2px;
+  border-radius: var(--chip-radius);
   padding: 0 5px;
   background: var(--color-amber);
   color: var(--color-abyss);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 18px;
   text-align: center;
@@ -172,17 +172,17 @@
   flex-direction: column;
   gap: 6px;
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   padding: 12px 14px;
   background: rgb(255 255 255 / 0.02);
   cursor: pointer;
 }
 .autonomy-mode[data-selected] {
-  border-color: rgb(255 255 255 / 0.35);
+  border-color: rgb(var(--ink-rgb) / 0.35);
   background: rgb(255 255 255 / 0.06);
 }
 .autonomy-mode:has(input:focus-visible) {
-  outline: 1px solid rgb(255 255 255 / 0.55);
+  outline: 1px solid rgb(var(--ink-rgb) / 0.55);
   outline-offset: 1px;
 }
 .autonomy-mode input {
@@ -206,15 +206,15 @@
 }
 .autonomy-mode-summary {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .autonomy-tag {
-  border-radius: 2px;
+  border-radius: var(--chip-radius);
   padding: 1px 6px;
-  background: rgb(233 77 171 / 0.15);
+  background: rgb(var(--color-accent-rgb) / 0.15);
   color: #f08ac8;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 .autonomy-smart {
@@ -223,7 +223,7 @@
   justify-content: space-between;
   gap: 14px;
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   padding: 12px 14px;
   background: rgb(255 255 255 / 0.02);
 }
@@ -240,12 +240,12 @@
 .autonomy-guidance textarea {
   resize: vertical;
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: var(--panel-radius);
   padding: 6px 8px;
   background: var(--color-panel);
   color: var(--color-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
 }
 .autonomy-floor {
   display: grid;
@@ -267,7 +267,7 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: var(--panel-radius);
 }
 .autonomy-list li {
   display: flex;
@@ -279,17 +279,17 @@
   font-size: 13px;
 }
 .autonomy-list li + li {
-  border-top: 1px solid rgb(255 255 255 / 0.06);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
 }
 .autonomy-list code {
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }
 .autonomy-asks {
   color: #f08ac8;
-  font-size: 12px;
+  font-size: 13px;
 }
 .autonomy-add {
   display: flex;
@@ -299,12 +299,12 @@
   min-width: 0;
   flex: 1;
   border: 1px solid var(--color-line);
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   padding: 4px 8px;
   background: var(--color-panel);
   color: var(--color-ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* Permissions on the settings kit: one row per kind of action, its rules
@@ -333,16 +333,16 @@
   padding: 0 4px 0 10px;
   border-radius: var(--control-radius);
   background: rgb(0 0 0 / 0.14);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 :root[data-appearance-theme='light'] .approvals-rule-list > li {
-  background: rgb(26 26 24 / 0.035);
+  background: rgb(23 23 26 / 0.035);
 }
 
 .approvals-rule-list code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--color-ink);
 }
 
@@ -363,7 +363,7 @@
   width: auto;
   min-width: 140px;
   height: 32px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .approvals-add-rule > input.field {
@@ -377,5 +377,5 @@
 
 .approvals-decided code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
 }

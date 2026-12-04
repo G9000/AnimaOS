@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export const labelCls =
-  'mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ink-3';
+  'mb-1.5 block font-mono text-[12px] font-medium uppercase tracking-[0.14em] text-ink-3';
 
 // Shared button looks live in styles.css (.ui-button).
 export const primaryBtnCls = 'ui-button is-primary';
@@ -80,7 +80,7 @@ export function BackButton({
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-3">
+    <h4 className="font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-ink-3">
       {children}
     </h4>
   );
