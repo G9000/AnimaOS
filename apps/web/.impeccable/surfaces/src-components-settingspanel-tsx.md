@@ -39,11 +39,22 @@ Open after the finish review (third pass, then a narrow fourth):
 
 Open after the settings page-by-page pass (`src/settings-pages.css`), which was checked on sample data, not on a real workspace:
 
-- Tools: the "Registered tools and runtime details" panel is still inset inside once opened.
-- Diagnostics: the log filter chips are not the segmented control used elsewhere; log-level words stay mono capitals on purpose.
+- Diagnostics: log-level words stay mono capitals on purpose.
 - Skills: the editor's buttons read Preview, Save skill, Cancel because that is their order in the markup.
-- Files: the file list was not restyled.
+- Files: Refresh now shares the search line; the rows themselves were not restyled, and a top-level file's path still repeats its name.
 - Copy, not layout: "1 agents" (Usage), "1 external servers" (bundles), "Expired at a restart" (Permissions).
 - `WorkspaceCapabilities.tsx` throws when the capabilities reply has no `tools` list, which blanks the Tools page.
-- Light theme was looked at on Skills, Tools, Memory, Automations and Diagnostics; 390px on Skills, Tools, Memory, Automations, Work, Model and Diagnostics. The other pages were not checked in those two modes.
+- Light theme, 800px and 390px were captured for all sixteen pages in their closed state (second pass). The opened Model page hangs the capture script in the light theme, so its opened state was seen in dark only.
 - The console browser suite cannot run here as shipped (no Playwright browser installed). On the installed Chrome, tests that open the main chat fail on fixture endpoints the fixture does not answer (`POST /api/agents/companion/main-chat`, `GET …/workflows`), with or without this pass.
+
+Open after the second settings pass (rhythm, type scale, status colours), also on sample data:
+
+- Automations: each row still shows five bordered buttons (Run now, Pause, Edit, History, Delete); Delete is not in the danger style. An overflow menu would need a product decision.
+- Skills: Keep stays an accent button on each draft, beside New skill, so the page has more than one accent button.
+- Dates use several formats (Files "11/28/2026, 2:02:58 PM", elsewhere "Dec 4, 12:02 PM", Usage chart "11-21").
+- Usage: the chart bars use the accent.
+- Work: the "Manage" agent line still sits between the filters and the list.
+- Profile: "Compare on saved tasks" still draws its own box inside the card; M.O.T.H.E.R actions sit under the text.
+- Model: route fields and fallback fields do not share one grid.
+- Copy that would need approval: no heading over the Memory list or the Files panes; "works_with" style raw relation names; "Open Logs" in title case.
+- At 390px the top bar's "+" overlaps the agent name.

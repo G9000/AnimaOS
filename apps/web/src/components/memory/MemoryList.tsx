@@ -128,17 +128,6 @@ function MemoryRow({
         />
       ) : (
         <div className="memory-item-body">
-          <div className="memory-meta">
-            <span className="memory-label">
-              {MEMORY_TYPE_LABELS[displayedMemory.type]}
-            </span>
-            <span>
-              {importanceLabel(displayedMemory.importance)} importance
-            </span>
-            <time dateTime={new Date(displayedMemory.createdAt).toISOString()}>
-              {formatWhen(displayedMemory.createdAt)}
-            </time>
-          </div>
           <p
             className={`memory-content${long && !expanded ? ' is-clamped' : ''}`}
           >
@@ -154,15 +143,26 @@ function MemoryRow({
               {expanded ? 'Show less' : 'Show all'}
             </button>
           )}
-          {displayedMemory.tags && displayedMemory.tags.length > 0 && (
-            <ul className="memory-tags" aria-label="Tags">
-              {displayedMemory.tags.map((tag) => (
-                <li key={tag} className="memory-chip">
-                  <RevealedText text={tag} />
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="memory-meta">
+            <span className="memory-label">
+              {MEMORY_TYPE_LABELS[displayedMemory.type]}
+            </span>
+            <span>
+              {importanceLabel(displayedMemory.importance)} importance
+            </span>
+            <time dateTime={new Date(displayedMemory.createdAt).toISOString()}>
+              {formatWhen(displayedMemory.createdAt)}
+            </time>
+            {displayedMemory.tags && displayedMemory.tags.length > 0 && (
+              <ul className="memory-tags" aria-label="Tags">
+                {displayedMemory.tags.map((tag) => (
+                  <li key={tag} className="memory-chip">
+                    <RevealedText text={tag} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
       {mode === 'delete' && (

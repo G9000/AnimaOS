@@ -19,6 +19,8 @@
     .mcp-title,
     .connections-section-heading h2,
     .health-recent-logs-head h2,
+    .settings-health-page .system-header h2,
+    .settings-workflows-head h2,
     .memory-facts-head h4,
     .memory-group > h4[id],
     .tools-section-head h3
@@ -142,6 +144,39 @@
   padding: 16px;
 }
 
+/* The sidebar's presence block, reused here, keeps none of its sidebar
+ * inset or rules: it is the card's one row. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .workspace-identity-card
+  .studio-presence {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .workspace-identity-card
+  .studio-presence
+  p.tracking-tight {
+  font: 500 14px/1.45 var(--font-sans);
+  letter-spacing: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .workspace-identity-card
+  .studio-presence
+  span.uppercase {
+  border-color: var(--control-line);
+  font-size: 11px;
+  color: var(--friendly-muted);
+}
+
 /* ── Folds ──
  * Every "show more" line is the same quiet row with a drawn chevron. */
 :root
@@ -156,7 +191,8 @@
     .mcp-manage-body details,
     .usage-breakdowns,
     .bundle-row details,
-    .oauth-card details
+    .oauth-card details,
+    .settings-workflows details
   )
   > summary {
   display: flex;
@@ -181,7 +217,8 @@
     .mcp-manage-body details,
     .usage-breakdowns,
     .bundle-row details,
-    .oauth-card details
+    .oauth-card details,
+    .settings-workflows details
   )
   > summary::-webkit-details-marker {
   display: none;
@@ -199,7 +236,8 @@
     .mcp-manage-body details,
     .usage-breakdowns,
     .bundle-row details,
-    .oauth-card details
+    .oauth-card details,
+    .settings-workflows details
   )
   > summary::before {
   content: '';
@@ -225,7 +263,8 @@
     .mcp-manage-body details,
     .usage-breakdowns,
     .bundle-row details,
-    .oauth-card details
+    .oauth-card details,
+    .settings-workflows details
   )[open]
   > summary::before {
   margin: 0 2px 3px 1px;
@@ -245,6 +284,7 @@
     .usage-breakdowns,
     .bundle-row details,
     .oauth-card details,
+    .settings-workflows details,
     .sk-disclosure
   )
   > summary:hover {
@@ -347,6 +387,7 @@
   align-self: center;
   height: 28px;
   min-height: 0;
+  margin-block: -4px;
   margin-left: auto;
 }
 
@@ -806,7 +847,16 @@
 }
 
 :root .scenic-shell.friendly-shell .settings-window .system-header {
-  justify-content: flex-end;
+  justify-content: space-between;
+}
+
+/* Logs has no visible heading: its empty header takes no room. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .system-logs-page
+  > .system-header {
+  display: contents;
 }
 
 /* Refresh and the copy buttons belong to the list of checks between them. */
@@ -825,7 +875,49 @@
   .system-page
   > .system-cards
   + .health-actions {
-  margin-top: -16px;
+  margin-top: -20px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .health-recent-logs {
+  gap: 12px;
+  margin-top: 0;
+}
+
+/* Logs: the toolbar belongs to the log under it. */
+:root .scenic-shell.friendly-shell .settings-window .system-logs-page {
+  gap: 16px;
+}
+
+/* The level filter is the same segmented control as everywhere else. */
+:root .scenic-shell.friendly-shell .settings-window .health-log-filters {
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--control-radius);
+  background: var(--segmented-track);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .health-log-filters
+  > button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--control-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .health-log-filters
+  > button[aria-pressed='true'] {
+  background: var(--segmented-thumb);
+  box-shadow: var(--segmented-thumb-shadow);
+  color: var(--control-ink);
 }
 
 :root
@@ -1024,6 +1116,667 @@
   text-transform: none;
 }
 
+/* ── Second pass: one rhythm, one type scale, one control size ── */
+
+/* Sections 32px apart on every page; a tab bar sits 24px above its panel. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.approvals-page, .settings-model-columns) {
+  gap: 32px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-page {
+  row-gap: 24px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-stack {
+  gap: 24px;
+}
+
+/* Long descriptions end on a full word pair, not one stray word. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(p, .sk-row-desc, .settings-item-desc, .settings-window-subtitle) {
+  text-wrap: pretty;
+}
+
+/* Mono is for literals. Counts, dates and status values are words. */
+:root .scenic-shell.friendly-shell .settings-window .sk-meta {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .mcp-tool-alias,
+    .settings-field-note,
+    .settings-model-more .settings-field-note,
+    .logs-live,
+    .studio-presence .uppercase
+  ) {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .logs-search
+  input {
+  font-family: var(--font-sans);
+}
+
+/* A file's name and path are both literals. */
+:root .scenic-shell.friendly-shell .settings-window .files-row-path {
+  font-family: var(--font-mono);
+}
+
+/* Row titles drawn by older pages take the row-title size. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .runtime-option > strong,
+    .settings-list .settings-item-text > h4,
+    .oauth-head h3
+  ) {
+  margin: 0;
+  font: 500 14px/1.45 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--friendly-ink);
+}
+
+/* Buttons: 32px, 13px, 500, whoever drew them. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .settings-danger button,
+    .oauth-save,
+    .oauth-remove,
+    .logs-action,
+    .profile-avatar-change
+  ) {
+  font-weight: 500;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.settings-danger button, .oauth-save, .oauth-remove, .oauth-copy) {
+  height: var(--control-height);
+  min-height: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.oauth-save, .oauth-remove, .oauth-copy) {
+  border-color: var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.oauth-save, .oauth-remove, .oauth-copy):hover:not(:disabled) {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+}
+
+:root .scenic-shell.friendly-shell .settings-window :is(.oauth-save, .oauth-remove) {
+  padding-inline: 12px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .oauth-copy {
+  width: var(--control-height);
+  padding: 0;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .approvals-add-exception {
+  width: 28px;
+  height: 28px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .usage-limit-edit {
+  height: 28px;
+  min-height: 0;
+  padding: 0 10px;
+  font: 500 13px/1 var(--font-sans);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-model-more
+  > summary {
+  top: 16px;
+  height: var(--control-height);
+  font-weight: 500;
+}
+
+/* Open, Change looks pressed in the neutral way, not ringed in pink. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-model-more[open]
+  > summary {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-model-more
+  .settings-field-note {
+  margin: 2px 0 10px;
+}
+
+/* ── Runtime ──
+ * Every option card starts at the top; facts read label, then value. */
+:root .scenic-shell.friendly-shell .settings-window .runtime-option {
+  justify-content: flex-start;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .runtime-fact {
+  display: grid;
+  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .runtime-fact dd {
+  text-align: left;
+}
+
+/* ── Usage ──
+ * The opened breakdowns are separate tables with the same columns. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .usage-breakdowns
+  > .usage-table-section
+  + .usage-table-section {
+  margin-top: 24px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .usage-breakdowns
+  .usage-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .usage-breakdowns
+  .usage-table
+  :is(th, td):first-child {
+  width: 34%;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .usage-card {
+  padding: 16px;
+}
+
+/* ── Work ──
+ * Status and agent share one line above the list; More reads as a tab. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-stack
+  > [role='tabpanel'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 8px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-stack
+  > [role='tabpanel']
+  > * {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-stack
+  > [role='tabpanel']
+  > .work-status-filters {
+  flex: 0 0 auto;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-stack
+  > [role='tabpanel']
+  > .work-status-filters
+  + .work-toolbar {
+  flex: 1 1 220px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-more-views > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-height);
+  padding: 0 10px;
+  border-radius: var(--settings-control-radius);
+  font: 500 13px/1 var(--font-sans);
+  color: var(--control-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-more-views
+  > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 1px 3px 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-more-views
+  > summary:hover,
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-more-views[open]
+  > summary {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--friendly-ink);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-more-views button {
+  height: var(--control-height);
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-status[data-status='cancelled'] {
+  color: var(--friendly-muted);
+}
+
+/* ── Files ──
+ * Refresh sits on the search line instead of floating above it. */
+:root .scenic-shell.friendly-shell .settings-window-page > .files-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 16px 8px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window-page > .files-page > * {
+  grid-column: 1 / -1;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  > .files-page
+  > .files-head {
+  grid-row: 1;
+  grid-column: 2;
+  margin: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  > .files-page
+  > .files-head
+  + * {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+/* ── Memory ──
+ * What it remembers leads; the kind, importance and date follow in plain
+ * words. Actions on a remembered item are quiet on every tab. */
+:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-content {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-meta {
+  font-size: 12px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-label {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: 500 12px/1.5 var(--font-sans);
+  text-transform: none;
+  color: var(--color-ink-2, var(--friendly-ink));
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-item
+  .memory-label::first-letter {
+  text-transform: uppercase;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-item > .memory-actions {
+  margin-top: -4px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-item
+  > .memory-actions
+  .studio-tool-button {
+  height: 28px;
+  padding: 0 9px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--control-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-item
+  > .memory-actions
+  .studio-tool-button:hover:not(:disabled) {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--friendly-ink);
+}
+
+/* An automation is a record too: its actions are quiet. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .automation-row
+  .automation-actions
+  .studio-tool-button {
+  height: 28px;
+  padding: 0 9px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--control-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .automation-row
+  .automation-actions
+  .studio-tool-button:hover:not(:disabled) {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--friendly-ink);
+}
+
+/* A note about an action sits under it, not beside it. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-item
+  > .memory-actions:has(> .memory-note) {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 240px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-item
+  > .memory-actions
+  > .memory-note {
+  padding-right: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+/* People & things: the connections after the people are a section of their
+ * own, not a group stuck to the list above. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-section
+  > .memory-list
+  + .memory-group {
+  gap: 12px;
+  margin-top: 20px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .memory-section
+  > .memory-list
+  + .memory-group
+  > h4 {
+  font: 600 15px/1.4 var(--font-sans);
+  color: var(--friendly-ink);
+}
+
+/* ── Connections: OAuth setup ──
+ * The two provider apps are halves of the opened panel, split by a
+ * hairline, not cards inside a card; the guide is a fold, not a third box. */
+:root .scenic-shell.friendly-shell .settings-window .oauth-grid {
+  align-items: stretch;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--sk-hairline);
+  border-radius: 0 0 var(--settings-card-radius) var(--settings-card-radius);
+  background: var(--sk-hairline);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .oauth-card {
+  border: 0;
+  border-radius: 0;
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root .scenic-shell.friendly-shell .settings-window .oauth-guide {
+  padding: 0;
+  border: 0;
+}
+
+/* ── Tools ──
+ * The opened inventory lines up with the page, not inset inside it. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .tools-inventory-details
+  > .tools-page {
+  padding: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .tools-inventory-details
+  .tools-head {
+  margin-bottom: -20px;
+}
+
+/* A fold's opened children skip the fold's own gap (they sit in the
+ * details content slot), so the card after the list keeps its distance. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-tools-advanced
+  > .sk-card
+  + .sk-row {
+  margin-top: 12px;
+}
+
+/* ── Model ──
+ * Fallback rows have the same inset as every other row; keys are lines in
+ * their provider's row, not boxes inside it. */
+:root .scenic-shell.friendly-shell .settings-window .fallback-row {
+  padding: 10px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .key-row {
+  min-height: 28px;
+  padding: 0;
+  background: none;
+}
+
+/* Profile: the link state is a badge under the title, not a second
+ * heading. */
+:root .scenic-shell.friendly-shell .settings-window .workspace-context-status {
+  display: inline-flex;
+  padding: 1px 7px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  font: 400 11px/1.5 var(--font-sans);
+  color: var(--friendly-muted);
+}
+
+/* ── Colour: pink only signals; status words use the status tokens ── */
+
+/* One secondary button. The older dark, bluish fill is gone from settings. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  .studio-tool-button:not(.skill-draft-keep, [aria-pressed]) {
+  border-color: var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-ink);
+  backdrop-filter: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  .studio-tool-button:not(.skill-draft-keep, [aria-pressed]):hover:not(:disabled) {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+  color: var(--friendly-ink);
+}
+
+/* Reset and Delete use the danger recipe. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-list
+  > .settings-danger
+  > button {
+  border-color: color-mix(in srgb, var(--color-danger) 36%, transparent);
+  background: transparent;
+  color: var(--color-danger);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-list
+  > .settings-danger
+  .settings-item-icon {
+  color: var(--color-danger);
+}
+
+/* Task status: running reads as ink, waiting as amber, done as mint. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-status[data-status='in-progress'] {
+  color: var(--friendly-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-status[data-status='pending'] {
+  color: var(--color-amber);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-status[data-status='completed'] {
+  color: var(--color-mint);
+}
+
+/* A connected service is a good state, not a pink one. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .connections-row-status[data-tone='ok']::before {
+  border-color: var(--color-mint);
+  background: var(--color-mint);
+}
+
+/* Log lines: the message is what matters, so it is the brightest column;
+ * levels take the status tokens. */
+:root .scenic-shell.friendly-shell .settings-window .system-log-message {
+  color: var(--friendly-ink);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .system-log-target {
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .system-log-level {
+  color: var(--color-mint);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .system-log-level-warn {
+  color: var(--color-amber);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .system-log-level-error {
+  color: var(--color-danger);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.system-log-level-debug, .system-log-level-trace) {
+  color: var(--friendly-muted);
+}
+
+/* Built-in tool names are literals, set like the external tool names. */
+:root .scenic-shell.friendly-shell .settings-window .tools-row-name {
+  color: var(--friendly-ink);
+}
+
+/* The draft card's label is a status line, not a second accent. */
+:root .scenic-shell.friendly-shell .settings-window .skill-draft-kicker {
+  color: var(--friendly-muted);
+}
+
 /* ── Narrow windows ──
  * A row's actions drop under its text instead of squeezing it. */
 @media (max-width: 900px) {
@@ -1041,6 +1794,7 @@
     justify-content: flex-start;
     order: 1;
     margin-top: 8px;
+    margin-left: -9px;
   }
 
   /* Memory: the view tabs get the full width and scroll sideways; Refresh and
@@ -1097,8 +1851,33 @@
     .scenic-shell.friendly-shell
     .settings-window
     .memory-item
-    > .memory-actions:has(> .ui-button.is-quiet:first-child) {
+    > .memory-actions:has(
+      > :is(.ui-button.is-quiet, .studio-tool-button):first-child
+    ) {
     margin-left: -9px;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-item
+    > .memory-actions:has(> .memory-note) {
+    align-items: flex-start;
+    max-width: none;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-item
+    > .memory-actions
+    > .memory-note {
+    padding-left: 9px;
+    text-align: left;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .memory-item > .memory-actions {
+    margin-top: 0;
   }
 
   /* Work: status and agent share the first line; the task reads full width

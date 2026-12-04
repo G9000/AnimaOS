@@ -388,7 +388,9 @@ Accent presets (each sets the accent, its lighter step, its on-accent ink and it
 ### Secondary
 - **Go Mint** (`mint`, #6fd69a; #2f7d3c inside settings on the light theme): connected, ready, allowed. A status colour, not a second accent.
 - **Soft Red** (`danger`, #f08c8c; light theme `light-danger`, #b94242): destructive actions and errors only.
-- **Caution Amber** (`amber`, #e3bb70; #8a5a00 inside settings on the light theme): running, warning, needs a look.
+- **Caution Amber** (`amber`, #e3bb70; #8a5a00 inside settings on the light theme): waiting, warning, needs a look.
+
+Task and log states use these three and nothing else: done and connected are mint, waiting and warnings amber, errors danger; a task in progress is plain ink and a cancelled one muted. Older off-token values (#62d393, #f2b44b, #ff6b5b) are overridden inside settings.
 
 ### Neutral
 - **Abyss** (`abyss`, #0d0d0f): the app ground and the top bar.
@@ -451,7 +453,7 @@ The app is a full-height frame (100dvh) padded by the device safe areas once, at
 
 **Conversation.** A centred column, 760px at most. Messages are 24px apart (16px in compact density). The composer is pinned to the bottom of the column with 24px at its sides and below; on the empty home screen it rises to sit under the greeting.
 
-**Settings.** One window, centred, `min(1180px, 100% - 48px)` wide, 8px below the top bar and 24px above the bottom edge. Inside: a 248px navigation column on the sunken surface, then the page. The page has a 32px gutter, a header (scope line, title, one line of description) and a single column of sections capped at 860px; data-heavy pages (usage, logs, files, work, health) use the full width. Sections are 28 to 32px apart, a section's heading 8px above its card, rows padded 12px by 16px with the label on the left and the control on the right, 20px between them.
+**Settings.** One window, centred, `min(1180px, 100% - 48px)` wide, 8px below the top bar and 24px above the bottom edge. Inside: a 248px navigation column on the sunken surface, then the page. The page has a 32px gutter, a header (scope line, title, one line of description) and a single column of sections capped at 860px; data-heavy pages (usage, logs, files, work, health) use the full width. Sections are 32px apart, a section's heading 12px above its card, a tab bar 24px above its panel, a toolbar 16px above the list it filters, rows padded 12px by 16px with the label on the left and the control on the right, 20px between them.
 
 **Projects.** A page of its own on the ground, capped at 1040px, with 40px above the title and a grid of tiles (240px minimum, 12px apart).
 
@@ -541,6 +543,9 @@ The unit every settings page is built from.
 - **Row that opens in place:** the same row with a 14px drawn chevron that turns over (120ms) while its content is open underneath.
 - **Row that opens a drawer:** a list of services is one card with a row each: a 32px icon, a 13px name over a muted line, the status at the right and a small drawn chevron at the end. Hover is a 4% ink fill. While its drawer is open the row holds an 8% accent tint.
 - **Row you pick:** the whole row is the target, with a radio at the left. The chosen row holds an accent tint at 7 to 8%.
+- **Actions on a record:** a remembered item, a fact or a person in a list carries quiet 28px buttons (Edit, Forget, Remove), level with its first line. A note about an action sits under the action, right-aligned, never beside it. A single action that changes a setting stays a secondary button.
+- **Record row:** what the item says leads at 14px; its kind, importance, date and tags follow on one 12px muted line, in plain words (no pill around the kind).
+- **Key and value list:** a 150px label column in 13px muted, the value left-aligned beside it, 10px by 16px rows. Runtime and Diagnostics share it.
 - **Card footer:** Save and Discard sit right-aligned in a 10px by 16px strip at the bottom of the card.
 - **Empty state:** one muted 13px line inside a card, never loose text on the window. A page that is empty as a whole centres that line in its own card with 28px above and below.
 
