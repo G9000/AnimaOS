@@ -204,7 +204,7 @@ MEMORY_AGENT_EVAL_PROVIDER=openai MEMORY_AGENT_EVAL_MODEL=gpt-4.1-mini OPENAI_AP
   bun run --filter rust-daemon memory-agent-eval       # or memory-agent-eval-<ability>
 ```
 
-The live runner starts its own isolated daemon (`cargo run -p anima-daemon`) on a free port, with every persistent path under `test-output/memory-agent-eval/<run>/`. Set `MEMORY_AGENT_EVAL_DAEMON_URL` to use another daemon.
+The live runner starts its own isolated daemon (`cargo run -p anima-daemon`) on a free port, with every persistent path under `test-output/memory-agent-eval/<run>/`. To use another daemon, set `MEMORY_AGENT_EVAL_DAEMON_URL` together with `MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON=1`; the eval creates agents and memories in that daemon's data, so the runner refuses without the second variable.
 
 For each case it tells an agent facts in separate sessions (separate `roomId`s), asks in a fresh session, and grades with code. Grading covers answer substrings, abstention phrases, and the agent's stored memories read back through the daemon.
 

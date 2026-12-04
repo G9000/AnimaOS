@@ -70,6 +70,13 @@ export function readConfig(env, argv = []) {
     throw new ConfigError(`MEMORY_AGENT_EVAL_PROVIDER=${provider} is not supported.`);
   }
   const daemonUrl = nonEmpty(env.MEMORY_AGENT_EVAL_DAEMON_URL);
+  // An existing daemon keeps the eval's agents and memories in its real data.
+  if (daemonUrl && nonEmpty(env.MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON) !== '1') {
+    throw new ConfigError(
+      `MEMORY_AGENT_EVAL_DAEMON_URL=${daemonUrl} points at an already running daemon, and this eval would create agents and memories in its data. ` +
+        'Unset it to use an isolated daemon, or set MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON=1 if that daemon is disposable.',
+    );
+  }
   const keys = PROVIDERS.get(provider);
   if (!daemonUrl && keys.length > 0 && !keys.some((name) => nonEmpty(env[name]))) {
     throw new ConfigError(`Missing API key for provider ${provider}. Set one of: ${keys.join(', ')}.`);

@@ -44,6 +44,9 @@ test('configuration fails clearly without a real provider and never accepts the 
   assert.throws(() => readConfig({}), (error) => error instanceof ConfigError && /MEMORY_AGENT_EVAL_PROVIDER, MEMORY_AGENT_EVAL_MODEL/.test(error.message));
   assert.throws(() => readConfig({ MEMORY_AGENT_EVAL_PROVIDER: 'deterministic', MEMORY_AGENT_EVAL_MODEL: 'm' }), /real provider/);
   assert.throws(() => readConfig({ MEMORY_AGENT_EVAL_PROVIDER: 'openai', MEMORY_AGENT_EVAL_MODEL: 'm' }), /OPENAI_API_KEY/);
+  const existing = { MEMORY_AGENT_EVAL_PROVIDER: 'ollama', MEMORY_AGENT_EVAL_MODEL: 'g', MEMORY_AGENT_EVAL_DAEMON_URL: 'http://127.0.0.1:8080' };
+  assert.throws(() => readConfig(existing), (error) => error instanceof ConfigError && /already running daemon/.test(error.message));
+  assert.equal(readConfig({ ...existing, MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON: '1' }).daemonUrl, 'http://127.0.0.1:8080');
   const ollama = readConfig({ MEMORY_AGENT_EVAL_PROVIDER: 'ollama', MEMORY_AGENT_EVAL_MODEL: 'gemma' }, ['--ability=abstention']);
   assert.deepEqual(ollama.abilities, ['abstention']);
   assert.equal(ollama.trials, 3);

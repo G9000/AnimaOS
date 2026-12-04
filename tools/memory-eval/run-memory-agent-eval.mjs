@@ -187,6 +187,7 @@ Optional:
   MEMORY_AGENT_EVAL_ABILITIES  comma list or all (or --ability=<name>)
   MEMORY_AGENT_EVAL_CASES      comma list of case ids
   MEMORY_AGENT_EVAL_DAEMON_URL use an already running daemon instead of starting an isolated one
+                               (writes eval agents and memories into it; needs MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON=1)
   MEMORY_AGENT_EVAL_RUN_DIR    report and isolated data directory (default test-output/memory-agent-eval/<run>)
 
 Commands:
