@@ -1132,6 +1132,7 @@ textarea.onboarding__input {
 
 /* Anything placed with --x/--y/--w/--h sits on the design canvas. */
 .ob-stage .ob-window,
+.ob-stage .ob-caption,
 .ob-stage .ob-mono,
 .ob-stage .ob-note,
 .ob-stage .ob-frame,
@@ -1165,19 +1166,11 @@ textarea.onboarding__input {
   border-radius: inherit;
 }
 
-/* The orb's own frame: the same box, in the same place, on every step. */
+/* The stage art is drawn like a selection on a canvas: square hairline boxes
+ * with a handle on each corner. It is the one place the setup keeps square
+ * corners; the cards and controls beside it stay rounded. */
 .ob-stage .ob-frame {
-  overflow: hidden;
   border: 1px solid var(--ob-hair);
-  border-radius: calc(var(--window-radius) + 6px);
-  background:
-    radial-gradient(
-      circle at 50% 46%,
-      rgb(var(--color-accent-rgb) / 0.07),
-      rgb(var(--color-accent-rgb) / 0) 62%
-    ),
-    var(--ob-card);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 .ob-frame .ob-frame__orb {
@@ -1188,15 +1181,12 @@ textarea.onboarding__input {
 /* Windows onto anima's portrait. */
 .ob-window {
   position: absolute;
-  overflow: hidden;
-  border: 1px solid rgb(var(--ink-rgb) / 0.22);
-  border-radius: var(--panel-radius);
+  border: 1px solid rgb(var(--ink-rgb) / 0.82);
   background: var(--ob-ground);
-  box-shadow: var(--elevation-popover);
 }
 
 .ob-window--accent {
-  border-color: rgb(var(--color-accent-rgb) / 0.7);
+  border-color: var(--color-accent);
 }
 
 .ob-window .ob-window__orb {
@@ -1206,38 +1196,111 @@ textarea.onboarding__input {
   height: 100%;
 }
 
+/* A handle sits centred on each corner of a window or frame. */
+.ob-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.82);
+  background: var(--ob-ground);
+}
+
+:is(.ob-window--accent, .ob-frame--accent) > .ob-handle {
+  border-color: var(--color-accent);
+}
+
+.ob-handle[data-corner='tl'] {
+  top: -4px;
+  left: -4px;
+}
+
+.ob-handle[data-corner='tr'] {
+  top: -4px;
+  right: -4px;
+}
+
+.ob-handle[data-corner='bl'] {
+  bottom: -4px;
+  left: -4px;
+}
+
+.ob-handle[data-corner='br'] {
+  right: -4px;
+  bottom: -4px;
+}
+
+/* Annotations on the art: a number, then what the window shows. */
+.ob-caption,
+.ob-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ob-stage .ob-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: auto;
+  height: auto;
+  padding: 3px 6px;
+  background: var(--ob-ground);
+}
+
+.ob-caption i {
+  font-style: normal;
+  color: var(--color-ink-3);
+}
+
+.ob-caption b {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 400;
+  color: var(--ob-ink);
+}
+
+.ob-caption b[data-hot] {
+  color: var(--color-accent);
+}
+
+/* The live annotation carries a drawn spark. */
+.ob-caption b[data-hot]::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  rotate: 45deg;
+}
+
 .ob-mono {
   font-size: 13px;
   white-space: nowrap;
   color: var(--color-ink-3);
 }
 
-/* What the frame is showing: a small labelled chip in its corner. */
+/* What the frame holds, written inside its top edge. */
 .ob-tag {
   position: absolute;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  background: rgb(13 13 15 / 0.8);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ob-ink);
+  color: var(--color-accent);
 }
 
 .ob-tag__path {
-  font-family: var(--font-mono);
-  font-weight: 400;
-  color: var(--color-ink-3);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-ink-2);
 }
 
 .ob-tag i {
   flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--color-accent);
 }
 
@@ -1318,6 +1381,11 @@ textarea.onboarding__input {
   margin: 0;
   font-size: 13px;
   color: var(--ob-ink);
+}
+
+/* The bars span the card at any stage size. */
+.ob-playing .ob-wave {
+  justify-content: space-between;
 }
 
 .ob-wave {
@@ -1479,9 +1547,18 @@ textarea.onboarding__input {
   color: var(--color-ink-3);
 }
 
-/* The home folder: the same frame, ringed in the accent. */
+/* The home folder: a narrow frame drawn in the accent, tinted inside. */
 .ob-stage .ob-frame--accent {
-  border-color: rgb(var(--ink-rgb) / 0.28);
+  border-color: var(--color-accent);
+  background: rgb(var(--color-accent-rgb) / 0.04);
+}
+
+/* The orb sits small in the middle of its folder, with room around it. */
+.ob-frame--accent .ob-frame__orb {
+  inset: 50% auto auto 50%;
+  width: 76%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
 }
 
 .ob-frame--accent .ob-tag {
@@ -1585,6 +1662,8 @@ textarea.onboarding__input {
   .ob-stage
     :is(
       .ob-window,
+      .ob-caption,
+      .ob-handle,
       .ob-note,
       .ob-mono,
       .ob-outside,
@@ -1603,9 +1682,12 @@ textarea.onboarding__input {
   }
   .ob-stage .ob-frame {
     border: 0;
-    border-radius: 50%;
     background: none;
-    box-shadow: none;
+  }
+  .ob-stage .ob-frame .ob-frame__orb {
+    inset: 0;
+    width: auto;
+    translate: none;
   }
 
   .onboarding__heading--hero h1 {
@@ -1615,7 +1697,9 @@ textarea.onboarding__input {
 
 /* A tall narrow screen has room under the welcome for the orb at full size. */
 @media (max-width: 900px) and (min-height: 800px) {
-  .ob-stage .ob-stage__orb {
+  .onboarding__scene:is([data-step='welcome'], [data-step='existing'])
+    .ob-stage
+    .ob-stage__orb {
     --ob-orb: min(76cqw, 340px, 100cqh - 580px);
     top: auto;
     right: auto;

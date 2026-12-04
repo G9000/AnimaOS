@@ -31,7 +31,8 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 Open after the finish review (third pass, then a narrow fourth):
 
-- Onboarding, desktop voice step: the microphone check now sits in the form under the voices, which leaves about 170px above the pinned footer at 1440x900 (was about 390px). Not reviewed independently.
+- Onboarding stage: the original per-step compositions are back (square frames, corner handles, numbered captions, per-step portrait crops) at the owner's request, with the orb's centre and the side card held in one place. This is a deliberate exception to rounded corners; do not round it again. Not reviewed independently.
+- Onboarding, desktop voice step: the microphone check sits in the form under the voices, which leaves about 170px above the pinned footer at 1440x900. Not reviewed independently.
 - The workflows block under the messages is 20px inside the composer's edges only when the main chat fails to load (the column is 760px outside main-chat mode, 808px inside it). Not changed.
 - Not seen rendered in a capture: the enabled "Connect" primary in the connection drawer, and the Conversation group's icon in the command menu.
 - Older sheets still carry drift the documenter listed (eyebrows, one-sided accent bars, text glyphs as icons, backdrop blur, sub-10px type).

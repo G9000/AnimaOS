@@ -45,7 +45,7 @@ import {
 import { AddKeyForm } from '../models/AddKeyForm';
 import { ResumeCard } from './ResumeCard';
 import { MicCheck, VoiceCheck } from './VoiceCheck';
-import { OnboardingScene } from './OnboardingScene';
+import { OnboardingScene, STAGE_CARD } from './OnboardingScene';
 import { MotherOnboarding } from './MotherOnboarding';
 import { WorkspaceFolderChange } from './WorkspaceFolderChange';
 import './companion-onboarding.css';
@@ -67,6 +67,8 @@ type ModelSource = 'chatgpt' | 'key' | 'local';
 type Personality = 'quiet' | 'balanced' | 'driven';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
+const STAGE_TIGHT = '(max-width: 900px), (max-height: 760px)';
+
 const MEMORY_SUMMARY = {
   local: 'Keep its personality and memory in AnimaOS.',
   mother:
@@ -401,16 +403,17 @@ export function CompanionSetup({
     note: string;
     agent: DaemonSnapshot;
   } | null>(null);
-  // Small windows have no stage, so the approval choice sits in the card.
+  // A narrow window has no stage and a short one has no room on it for the
+  // approval card, so there the choice sits in the form.
   const [narrow, setNarrow] = useState(
     () =>
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
-      window.matchMedia('(max-width: 900px)').matches,
+      window.matchMedia(STAGE_TIGHT).matches,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(max-width: 900px)');
+    const query = window.matchMedia(STAGE_TIGHT);
     const update = () => setNarrow(query.matches);
     query.addEventListener?.('change', update);
     return () => query.removeEventListener?.('change', update);
@@ -1849,7 +1852,7 @@ export function CompanionSetup({
           {step === 'you' && (
             <div
               className="ob-float ob-preview"
-              style={{ '--x': 968, '--y': 596, '--w': 300 } as CSSProperties}
+              style={STAGE_CARD}
             >
               <span className="onboarding__kicker">Preview</span>
               <div className="ob-preview__message">
@@ -1868,7 +1871,7 @@ export function CompanionSetup({
           {step === 'access' && !narrow && !preview && (
             <div
               className="ob-float ob-approval"
-              style={{ '--x': 968, '--y': 596, '--w': 300 } as CSSProperties}
+              style={STAGE_CARD}
             >
               {autonomyChoice}
             </div>
@@ -1876,9 +1879,7 @@ export function CompanionSetup({
           {step === 'voice' && speakingVoice && (
             <div
               className="ob-float ob-playing"
-              style={
-                { '--x': 589, '--y': 700, '--w': 330 } as CSSProperties
-              }
+              style={STAGE_CARD}
             >
               <div className="ob-playing__row">
                 <span>Speaking · {speakingVoice}</span>
