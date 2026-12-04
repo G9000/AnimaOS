@@ -12,6 +12,7 @@ import {
   type WorkflowRun,
 } from '@animaos/sdk';
 import { ownerFetch } from '../../lib/owner-fetch';
+import { ChevronIcon } from '../icons';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { AccountRuleEditor } from './AccountRuleEditor';
 import { SourceSearchSettings } from './SourceSearchSettings';
@@ -71,7 +72,7 @@ export function ConnectedAccountsPanel({
               them.
             </span>
           </span>
-          <span aria-hidden="true">{open ? '−' : '+'}</span>
+          <ChevronIcon size={14} className="sk-nav-caret" />
         </button>
       </div>
       {open &&

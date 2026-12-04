@@ -84,7 +84,7 @@
 .memory-hidden-note,
 .memory-note {
   color: var(--color-ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .memory-hidden-note {
   display: block;
@@ -92,7 +92,7 @@
 }
 .memory-label {
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: capitalize;
 }
@@ -101,11 +101,11 @@
   border-radius: 999px;
   padding: 1px 8px;
   color: var(--color-ink-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 .memory-replaced {
   color: var(--color-amber);
-  font-size: 12px;
+  font-size: 13px;
 }
 .memory-error {
   color: var(--color-danger);
@@ -116,7 +116,7 @@
   flex-direction: column;
   gap: 4px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .memory-field input[type='text'],
 .memory-field textarea,
@@ -146,7 +146,7 @@
   border-left: 2px solid var(--color-line);
   padding-left: 10px;
   color: var(--color-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .memory-trail ul {
   display: flex;

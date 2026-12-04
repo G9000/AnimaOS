@@ -315,7 +315,7 @@ export function McpConnectionsPanel({
         </div>
         <div className="mcp-head-actions">
           <button
-            className={quietButton}
+            className={button}
             disabled={!online || busy || loading || permissionsBusy}
             onClick={() => void refresh(undefined, true)}
           >
@@ -774,7 +774,7 @@ function ConnectionCard({
           {current && live ? 'Available on this connection' : 'Currently unavailable; saved permission is retained'}
         </p>
         <button
-          className={granted ? button : primaryButton}
+          className={button}
           disabled={blocked || toolNames === null || (!granted && !(current && live))}
           onClick={() => grant(tool.alias, tool.descriptorDigest, !granted)}
         >
@@ -832,7 +832,7 @@ function ConnectionCard({
             </button>
           ) : (
             <button
-              className={primaryButton}
+              className={button}
               disabled={blocked || wireBusy || (local && !row.stdio)}
               onClick={connect}
             >

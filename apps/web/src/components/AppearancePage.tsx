@@ -15,7 +15,7 @@ const THEMES: Record<
   { name: string; summary: string }
 > = {
   dark: { name: 'Dark', summary: 'Easy on the eyes at night' },
-  light: { name: 'Light', summary: 'Warm paper, high contrast' },
+  light: { name: 'Light', summary: 'Bright and clear in daylight' },
   system: { name: 'Match system', summary: 'Follows your computer theme' },
 };
 
@@ -82,7 +82,7 @@ export function AppearancePage() {
                     </small>
                   </span>
                   {preferences.theme === theme && (
-                    <span className="appearance-current">CURRENT</span>
+                    <span className="appearance-current">Current</span>
                   )}
                 </label>
               );
@@ -152,87 +152,89 @@ export function AppearancePage() {
 
       <section className="settings-group appearance-display-section">
         <h2 className="settings-group-title">Display</h2>
-        <fieldset className="settings-fieldset appearance-display-group">
-          <legend className="sr-only">Text size</legend>
-          <span className="appearance-display-text" aria-hidden="true">
-            <strong>Text size</strong>
-            <small>Chat and settings text</small>
-          </span>
-          <div className="appearance-segmented-options">
-            {APPEARANCE_TEXT_SIZES.map((size) => (
-              <label key={size}>
-                <input
-                  type="radio"
-                  name="appearance-text-size"
-                  value={size}
-                  checked={preferences.textSize === size}
-                  onChange={() => setPreferences({ textSize: size })}
-                />
-                <span>{TEXT_SIZES[size]}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset className="settings-fieldset appearance-display-group">
-          <legend className="sr-only">Density</legend>
-          <span className="appearance-display-text" aria-hidden="true">
-            <strong>Density</strong>
-            <small>Space between messages and rows</small>
-          </span>
-          <div className="appearance-segmented-options">
-            {APPEARANCE_DENSITIES.map((density) => (
-              <label key={density}>
-                <input
-                  type="radio"
-                  name="appearance-density"
-                  value={density}
-                  checked={preferences.density === density}
-                  onChange={() => setPreferences({ density })}
-                />
-                <span>{DENSITIES[density]}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <label className="appearance-motion-row">
-          <span className="appearance-choice-copy">
-            <strong>Reduce motion</strong>
-            <small>Calmer orb and fewer animations</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={preferences.reduceMotion}
-            onChange={(event) =>
-              setPreferences({ reduceMotion: event.target.checked })
-            }
-          />
-        </label>
-        <label className="appearance-motion-row">
-          <span className="appearance-choice-copy">
-            <strong>Advanced input</strong>
-            <small>Do/Plan and the model picker beside attachments</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={preferences.advancedInput}
-            onChange={(event) =>
-              setPreferences({ advancedInput: event.target.checked })
-            }
-          />
-        </label>
-        <label className="appearance-motion-row">
-          <span className="appearance-choice-copy">
-            <strong>Show work</strong>
-            <small>Each step, tool and timing while your agent works</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={preferences.showWork}
-            onChange={(event) =>
-              setPreferences({ showWork: event.target.checked })
-            }
-          />
-        </label>
+        <div className="sk-card">
+          <fieldset className="settings-fieldset appearance-display-group">
+            <legend className="sr-only">Text size</legend>
+            <span className="appearance-display-text" aria-hidden="true">
+              <strong>Text size</strong>
+              <small>Chat and settings text</small>
+            </span>
+            <div className="appearance-segmented-options">
+              {APPEARANCE_TEXT_SIZES.map((size) => (
+                <label key={size}>
+                  <input
+                    type="radio"
+                    name="appearance-text-size"
+                    value={size}
+                    checked={preferences.textSize === size}
+                    onChange={() => setPreferences({ textSize: size })}
+                  />
+                  <span>{TEXT_SIZES[size]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="settings-fieldset appearance-display-group">
+            <legend className="sr-only">Density</legend>
+            <span className="appearance-display-text" aria-hidden="true">
+              <strong>Density</strong>
+              <small>Space between messages and rows</small>
+            </span>
+            <div className="appearance-segmented-options">
+              {APPEARANCE_DENSITIES.map((density) => (
+                <label key={density}>
+                  <input
+                    type="radio"
+                    name="appearance-density"
+                    value={density}
+                    checked={preferences.density === density}
+                    onChange={() => setPreferences({ density })}
+                  />
+                  <span>{DENSITIES[density]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="appearance-motion-row">
+            <span className="appearance-choice-copy">
+              <strong>Reduce motion</strong>
+              <small>Calmer orb and fewer animations</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={preferences.reduceMotion}
+              onChange={(event) =>
+                setPreferences({ reduceMotion: event.target.checked })
+              }
+            />
+          </label>
+          <label className="appearance-motion-row">
+            <span className="appearance-choice-copy">
+              <strong>Advanced input</strong>
+              <small>Do/Plan and the model picker beside attachments</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={preferences.advancedInput}
+              onChange={(event) =>
+                setPreferences({ advancedInput: event.target.checked })
+              }
+            />
+          </label>
+          <label className="appearance-motion-row">
+            <span className="appearance-choice-copy">
+              <strong>Show work</strong>
+              <small>Each step, tool and timing while your agent works</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={preferences.showWork}
+              onChange={(event) =>
+                setPreferences({ showWork: event.target.checked })
+              }
+            />
+          </label>
+        </div>
       </section>
     </div>
   );

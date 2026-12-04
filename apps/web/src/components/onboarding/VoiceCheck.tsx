@@ -45,15 +45,9 @@ function shortlist(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice[] {
   return (local.length ? local : voices).slice(0, 4);
 }
 
-/** A small stable bar shape per voice, so each row reads as its own sound. */
-function waveHeights(seed: string, count = 16): number[] {
-  let state = 0;
-  for (const char of seed) state = (state * 31 + char.charCodeAt(0)) >>> 0;
-  return Array.from({ length: count }, () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return 2 + ((state >>> 24) % 12);
-  });
-}
+/** The bars beside a voice while it speaks: the same for every voice, since a
+ *  browser voice can't be measured. */
+const PLAYING_BARS = [5, 9, 12, 7, 10, 13, 8, 11, 6, 9, 12, 7];
 
 export interface VoiceCheckProps {
   voiceURI: string | null;
@@ -138,18 +132,20 @@ export function VoiceCheck({
                 </span>
                 <span className="onboarding__option-desc">{voice.lang}</span>
               </label>
-              <span
-                className="ob-wave ob-wave--small"
-                data-live={active || undefined}
-                aria-hidden="true"
-              >
-                {waveHeights(voice.voiceURI).map((height, index) => (
-                  <i
-                    key={index}
-                    style={{ '--h': height, '--i': index } as CSSProperties}
-                  />
-                ))}
-              </span>
+              {active && (
+                <span
+                  className="ob-wave ob-wave--small"
+                  data-live
+                  aria-hidden="true"
+                >
+                  {PLAYING_BARS.map((height, index) => (
+                    <i
+                      key={index}
+                      style={{ '--h': height, '--i': index } as CSSProperties}
+                    />
+                  ))}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -163,7 +159,7 @@ export function VoiceCheck({
   );
 }
 
-/** The microphone check: a card on the stage with a live level. */
+/** The microphone check: a card in the form with a live level. */
 export function MicCheck() {
   const [mic, setMic] = useState<MicState>('idle');
   const [level, setLevel] = useState(0);
@@ -233,10 +229,7 @@ export function MicCheck() {
   };
 
   return (
-    <div
-      className="ob-float ob-mic"
-      style={{ '--x': 760, '--y': 640, '--w': 340 } as CSSProperties}
-    >
+    <div className="ob-mic">
       <div className="ob-mic__row">
         <span className="ob-mic__device">
           <MicIcon size={14} aria-hidden="true" />

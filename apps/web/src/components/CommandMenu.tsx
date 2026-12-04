@@ -6,6 +6,14 @@ import type {
   SessionMessageSearchPage,
 } from '@animaos/sdk';
 import './sessions/session-continuity.css';
+import {
+  ArrowRightIcon,
+  BoltIcon,
+  BrainIcon,
+  HistoryIcon,
+  ReturnKeyIcon,
+  SearchIcon,
+} from './icons';
 
 export interface StudioCommand {
   id: string;
@@ -230,7 +238,7 @@ export function CommandMenu({
         }}
       >
         <div className="studio-command-search">
-          <span aria-hidden>⌕</span>
+          <span aria-hidden><SearchIcon size={16} /></span>
           <input
             ref={input}
             role="combobox"
@@ -305,7 +313,11 @@ export function CommandMenu({
                 onClick={() => choose(command)}
               >
                 <span className="studio-command-symbol" aria-hidden>
-                  {command.group === 'Navigate' ? '↗' : '✳'}
+                  {command.group === 'Navigate' || command.group === 'Settings' ? (
+                    <ArrowRightIcon size={14} />
+                  ) : (
+                    <BoltIcon size={14} />
+                  )}
                 </span>
                 <span>
                   <strong>{command.title}</strong>
@@ -313,7 +325,7 @@ export function CommandMenu({
                 </span>
                 <span className="studio-command-group">{command.group}</span>
                 <span className="studio-command-enter" aria-hidden>
-                  ↵
+                  <ReturnKeyIcon size={14} />
                 </span>
               </button>
             </Fragment>
@@ -357,7 +369,7 @@ export function CommandMenu({
                       onClick={() => chooseMessage(hit)}
                     >
                       <span className="studio-command-symbol" aria-hidden>
-                        {group === 'Main chat' ? '⌂' : '↩'}
+                        <HistoryIcon size={14} />
                       </span>
                       <span>
                         <strong>{hit.title}</strong>
@@ -401,7 +413,7 @@ export function CommandMenu({
                     onMouseMove={() => setActive(position)}
                     onClick={() => chooseMemory(memory)}
                   >
-                    <span className="studio-command-symbol" aria-hidden>✳</span>
+                    <span className="studio-command-symbol" aria-hidden><BrainIcon size={14} /></span>
                     <span>
                       <strong>{memory.agentName} · {memory.type.replace('_', ' ')}</strong>
                       <small className="studio-command-message-snippet">{memory.content}</small>

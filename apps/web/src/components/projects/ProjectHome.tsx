@@ -76,8 +76,7 @@ export function ProjectHome({ agentId, agents, projectId, onSelectAgent, navigat
   return <section className="project-home" aria-label="Projects">
     <header className="project-heading">
       <div className="project-heading-title">
-        {projectId ? <BackButton onClick={() => navigate({ kind: 'project', projectId: null })}>Projects</BackButton>
-          : <p className="project-eyebrow">Shared work</p>}
+        {projectId ? <BackButton onClick={() => navigate({ kind: 'project', projectId: null })}>Projects</BackButton> : null}
         <h1>{project?.title ?? (projectId ? 'Project' : 'Projects')}</h1>
       </div>
       <label className="project-working-as">Working as <select className="field" aria-label="Working as" value={agentId} onChange={(event) => onSelectAgent(event.target.value)}>

@@ -13,8 +13,7 @@ import { useLatest } from '../hooks/useLatest';
 import { useRenderScope } from '../hooks/useRenderScope';
 import { WorkflowAttemptInspector } from './workflows/WorkflowAttemptInspector';
 
-const buttonClass =
-  'rounded-xl border border-line px-4 py-3 text-sm disabled:opacity-50';
+const buttonClass = 'studio-tool-button disabled:opacity-50';
 // Work stays open alongside the mounted chat; owner changes must refresh both.
 const workflowChanges = new EventTarget();
 const notifyWorkflowChange = (agentId: string) =>
@@ -446,7 +445,7 @@ export function WorkflowAgentView({
       {error && (
         <p
           role="alert"
-          className="rounded-xl border border-danger/30 p-4 text-sm text-danger"
+          className="inline-error"
         >
           {error}
         </p>

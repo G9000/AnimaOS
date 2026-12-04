@@ -15,22 +15,25 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 7px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 9px;
-  color: var(--color-ink-2);
-  font-size: 11px;
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  color: var(--control-ink);
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background 0.15s,
-    border-color 0.15s;
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
-.studio-tool-button:hover {
-  background: var(--color-panel-2);
-  border-color: var(--color-line-strong);
+.studio-tool-button:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+  border-color: var(--control-line-hover);
   color: var(--color-ink);
 }
 .studio-tool-button:disabled {
@@ -45,7 +48,7 @@
   min-height: 34px;
   border: 1px solid var(--color-line);
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-ink-2);
   background: var(--color-panel);
   cursor: pointer;
@@ -99,7 +102,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: 10px;
 }
 .studio-shell.is-focused .studio-welcome {
   max-width: 1200px;
@@ -164,8 +167,8 @@
   cursor: pointer;
 }
 .studio-command-option[aria-selected='true'] {
-  background: #1c1c20;
-  border-color: #303038;
+  background: #17171a;
+  border-color: #2a2a30;
 }
 .studio-command-symbol {
   flex-shrink: 0;
@@ -173,7 +176,7 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  background: #1c1c20;
+  background: #17171a;
   border: 1px solid var(--color-line);
   border-radius: 10px;
   color: var(--color-accent);
@@ -189,7 +192,7 @@
 }
 .studio-command-option small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--color-ink-3);
   margin-top: 4px;
@@ -233,7 +236,7 @@
 }
 .studio-message-anchor[data-search-match='true'] {
   outline-color: var(--color-accent);
-  background: #e94dab0a;
+  background: rgb(var(--color-accent-rgb) / 0.04);
 }
 .studio-message-meta {
   display: flex;
@@ -244,8 +247,8 @@
   color: var(--color-ink-3);
   cursor: pointer;
   padding: 4px 6px;
-  border-radius: 5px;
-  font-size: 10px;
+  border-radius: var(--control-radius);
+  font-size: 11px;
 }
 .studio-copy-message button:hover {
   color: var(--color-accent);
@@ -271,12 +274,12 @@
   background: var(--color-panel);
   color: var(--color-ink);
   box-shadow: 0 5px 18px #1111141c;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 .studio-draft-recovery {
   border: 1px solid var(--color-line-strong);
-  background: #1c1c20;
+  background: #17171a;
   border-radius: 12px;
   padding: 12px 14px;
   margin-bottom: 10px;
@@ -285,7 +288,7 @@
   gap: 12px;
 }
 .studio-draft-recovery p {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--color-ink-2);
 }
@@ -303,7 +306,7 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-ink);
 }
 .studio-agent-search {
@@ -367,7 +370,7 @@
 }
 .studio-token-breakdown p {
   max-width: 360px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-ink-3);
   line-height: 1.7;
   margin-top: 7px;
@@ -431,14 +434,14 @@
     padding-top: 3px;
   }
   .studio-onboarding-promise p {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.7;
     color: var(--color-ink-3);
   }
   .studio-onboarding-promise strong {
     display: block;
     color: var(--color-ink);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     margin-bottom: 3px;
   }
@@ -450,7 +453,7 @@
     overflow: hidden;
     margin-bottom: 25px;
     border-radius: 15px;
-    background: #1c1c20;
+    background: #17171a;
   }
   .studio-onboarding-art > span {
     display: grid;
@@ -461,11 +464,11 @@
     background: radial-gradient(
       circle at 30% 20%,
       #f28ec9,
-      #e94dab 60%,
+      var(--color-accent) 60%,
       #281e27
     );
     font: 80px var(--font-display) !important;
-    color: #f4f4f5 !important;
+    color: #ededf0 !important;
     padding: 0 !important;
     transform: rotate(-18deg);
     box-shadow: 0 14px 30px -10px #11111435;
@@ -473,7 +476,7 @@
   .studio-onboarding-art i {
     width: 215px;
     height: 85px;
-    border: 1px solid #303038;
+    border: 1px solid #2a2a30;
     border-radius: 50%;
     position: absolute;
     transform: rotate(-23deg);
@@ -484,7 +487,7 @@
     right: 12px;
     font: 7px var(--font-mono);
     letter-spacing: 1px;
-    color: #a4a4b1;
+    color: #9a9aa5;
   }
 }
 @media (max-width: 1100px) {

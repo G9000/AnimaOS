@@ -176,7 +176,7 @@ function SessionRow({
             {session.title}
             {participants && (
               <span
-                className="block truncate text-[10px] font-normal text-ink-3"
+                className="block truncate text-[11px] font-normal text-ink-3"
                 aria-hidden
               >
                 {participants}

@@ -299,6 +299,8 @@ export const GlobeIcon = (p: IconProps) =>
   );
 export const ArrowRightIcon = (p: IconProps) =>
   base(p, <path d="M5 12h14m-7-7 7 7-7 7" />);
+export const ReturnKeyIcon = (p: IconProps) =>
+  base(p, <path d="M20 5v6a4 4 0 0 1-4 4H5m4-4-4 4 4 4" />);
 export const PlayIcon = (p: IconProps) =>
   base(p, <path d="M6 3 20 12 6 21Z" />);
 export const PauseIcon = (p: IconProps) =>

@@ -54,11 +54,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12px;
 }
 .companion-status {
   margin: 20px 22px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--color-ink-2);
 }
@@ -67,7 +67,7 @@
   color: var(--color-ink);
 }
 .companion-status span {
-  font-size: 11px;
+  font-size: 12px;
 }
 .companion-chat-panel {
   height: 100%;
@@ -95,7 +95,7 @@
 }
 .companion-shell .studio-eyebrow {
   justify-content: center;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--color-ink-3);
 }
@@ -173,7 +173,7 @@
     padding: 12px 14px;
   }
   .companion-shell .safe-bottom-dock .studio-nav-item {
-    font-size: 10px;
+    font-size: 11px;
     padding: 8px;
   }
   .companion-shell .studio-composer {

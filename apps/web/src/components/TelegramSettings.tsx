@@ -62,7 +62,7 @@ export function TelegramSettings({
                   ? `@${connector.bot.username}`
                   : (connector.bot.displayName ?? 'Telegram bot')}
               </p>
-              <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-ink-3">
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-ink-3">
                 {connectorStatusLabel(connector.status)}
               </p>
             </div>
@@ -154,7 +154,7 @@ export function TelegramSettings({
         <div>
           <label
             htmlFor="telegram-bot-token"
-            className="mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-ink-3"
+            className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-3"
           >
             Bot token
           </label>

@@ -323,7 +323,7 @@ export function LearningReviewPanel({
           <span className="learning-review-history-title">Recent reviews</span>
           <button
             type="button"
-            className="ui-button is-quiet"
+            className="ui-button"
             disabled={!api || loading || busy}
             onClick={() => void refreshReviews(generation.current, true)}
           >

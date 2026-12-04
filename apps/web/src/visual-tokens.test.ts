@@ -84,14 +84,17 @@ describe('Anima operator visual contract', () => {
     .join('\n');
 
   it('defines the approved palette anchors exactly', () => {
-    expect(styles).toContain('#111114');
-    expect(styles).toContain('#1c1c20');
+    // Neutral near-black ground, raised window, card: the look chosen on
+    // 2026-12-04 (see PRODUCT.md). Pink and mint are unchanged.
+    expect(cssHexToken(styles, 'abyss')).toBe('#0d0d0f');
+    expect(cssHexToken(styles, 'panel')).toBe('#17171a');
+    expect(cssHexToken(styles, 'panel-2')).toBe('#1d1d21');
     expect(styles).toContain('#e94dab');
     expect(styles).toContain('#6fd69a');
-    expect(cssHexToken(styles, 'line')).toBe('#303038');
-    expect(cssHexToken(styles, 'ink')).toBe('#f4f4f5');
-    expect(cssHexToken(styles, 'ink-2')).toBe('#a4a4b1');
-    expect(cssHexToken(styles, 'ink-3')).toBe('#a4a4b1');
+    expect(cssHexToken(styles, 'line')).toBe('#2a2a30');
+    expect(cssHexToken(styles, 'ink')).toBe('#ededf0');
+    expect(cssHexToken(styles, 'ink-2')).toBe('#9a9aa5');
+    expect(cssHexToken(styles, 'ink-3')).toBe('#9a9aa5');
     expect(cssHexToken(styles, 'accent-fg')).toBe('#191119');
     expect(cssHexToken(styles, 'action')).toBe('#e978be');
   });
@@ -122,6 +125,7 @@ describe('Anima operator visual contract', () => {
       [cssHexToken(styles, 'ink-2'), abyss],
       [cssHexToken(styles, 'ink-3'), abyss],
       [cssHexToken(styles, 'ink-3'), panel],
+      [cssHexToken(styles, 'ink-3'), cssHexToken(styles, 'panel-2')],
       [cssHexToken(styles, 'accent-fg'), cssHexToken(styles, 'action')],
     ]) {
       expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
@@ -174,7 +178,7 @@ describe('Anima operator visual contract', () => {
       const surface = cssRule(studio, selector);
       for (const token of ['ink', 'ink-2', 'ink-3', 'accent']) {
         expect(
-          contrastRatio(cssHexToken(surface, token), '#111114'),
+          contrastRatio(cssHexToken(surface, token), '#0d0d0f'),
         ).toBeGreaterThanOrEqual(4.5);
       }
     }

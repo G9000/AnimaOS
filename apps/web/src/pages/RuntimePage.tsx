@@ -177,7 +177,13 @@ export function RuntimePage({
         <h2 id="runtime-status">Status</h2>
         <dl className="runtime-facts">
           <Fact label="Server" value={online ? 'Connected' : 'Offline'} />
-          <Fact label="Companion" value={agent.status.toLowerCase()} />
+          <Fact
+            label="Companion"
+            value={
+              agent.status.charAt(0).toUpperCase() +
+              agent.status.slice(1).toLowerCase()
+            }
+          />
           <Fact
             label="Created"
             value={new Date(agent.created_at_ms).toLocaleString([], {

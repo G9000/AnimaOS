@@ -581,7 +581,7 @@ export function WorkspaceShell({
       id: item.page,
       title: `Go to ${item.label}`,
       description: `Open ${item.label.toLowerCase()}`,
-      group: 'Navigate',
+      group: 'Settings',
       run: () => navigate({ kind: 'page', page: item.page }),
     })),
     ...(onOpenSession

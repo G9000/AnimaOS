@@ -13,8 +13,8 @@
   width: min(726px, calc(100% - 32px));
   margin: 0 auto 6px;
   padding: 0 4px;
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.5);
+  font-size: 13px;
+  color: var(--color-ink-3);
 }
 
 .session-context-note progress {
@@ -45,10 +45,10 @@
   gap: 10px;
   margin: 0;
   padding: 16px;
-  border: 1px solid rgb(236 230 218 / 0.12);
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
   border-radius: 8px;
   background: #191918f2;
-  color: #ece6da;
+  color: #ededf0;
 }
 
 .session-kept-summary-head {
@@ -56,7 +56,7 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
-  color: #ece6da;
+  color: #ededf0;
   font-size: 13px;
 }
 
@@ -79,7 +79,7 @@
   border: 0;
   background: transparent;
   color: var(--color-accent);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .session-kept-summary-toggle:focus-visible,
@@ -91,7 +91,7 @@
 .session-kept-summary-body {
   max-height: 18rem;
   overflow: auto;
-  color: rgb(236 230 218 / 0.62);
+  color: var(--color-ink-3);
   overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.55;
@@ -114,14 +114,14 @@
   justify-content: space-between;
   gap: 8px 14px;
   padding-top: 8px;
-  border-top: 1px solid rgb(236 230 218 / 0.1);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.1);
 }
 
 .session-kept-summary-foot button {
   border: 0;
   background: transparent;
   color: var(--color-accent);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
 }
 
@@ -129,8 +129,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: rgb(236 230 218 / 0.45);
-  font-size: 11px;
+  color: var(--color-ink-3);
+  font-size: 12px;
 }
 
 .session-history-anchor {

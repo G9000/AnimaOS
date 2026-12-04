@@ -34,6 +34,7 @@ import {
 import {
   AtSignIcon,
   CheckIcon,
+  ChevronIcon,
   CopyIcon,
   PlusIcon,
   RefreshIcon,
@@ -324,7 +325,7 @@ function ConnectionControls({
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="inline-error">
           {error}
         </p>
       )}
@@ -462,7 +463,7 @@ function MailCard({
             </button>
           </div>
           {resource.error && (
-            <p role="alert" className="text-xs text-danger">
+            <p role="alert" className="inline-error">
               {resource.error}
             </p>
           )}
@@ -498,7 +499,7 @@ function MailCard({
         />
       )}
       {connection?.error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="inline-error">
           {connection.error}
         </p>
       )}
@@ -513,7 +514,7 @@ function MailCard({
             <section className="conn-section">
               <h3 className="conn-title">Recent inbox</h3>
               {resource.data?.inboxError && (
-                <p role="alert" className="text-xs text-danger">
+                <p role="alert" className="inline-error">
                   Could not load recent inbox. Refresh to try again.
                 </p>
               )}
@@ -622,7 +623,7 @@ function MailCard({
               )}
               <h3 className="conn-title">Saved drafts</h3>
               {resource.data?.draftsError && (
-                <p role="alert" className="text-xs text-danger">
+                <p role="alert" className="inline-error">
                   Could not load saved drafts. Refresh to try again.
                 </p>
               )}
@@ -953,7 +954,7 @@ function OAuthAppCard({
         </div>
       </form>
       {(validationError || resource.error) && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="inline-error">
           {validationError || resource.error}
         </p>
       )}
@@ -1062,7 +1063,7 @@ function CalendarCard({ agentId }: { agentId: string }) {
         <div className="space-y-3 border-t border-line pt-4">
           <h3 className="text-sm font-medium text-ink">Calendar approvals</h3>
           {resource.data?.writesError && (
-            <p role="alert" className="text-xs text-danger">
+            <p role="alert" className="inline-error">
               Could not load calendar approvals. Refresh to try again.
             </p>
           )}
@@ -1388,14 +1389,19 @@ export function ConnectorsView({
                 onGrantsChanged={onMcpGrantsChanged}
               />
               <details
-                className="sk-disclosure connections-oauth-setup"
+                className="sk-card connections-oauth-setup"
                 ref={oauthSetup}
               >
-                <summary>OAuth app setup</summary>
-                <p>
-                  Add the daemon credentials used to start Google and Microsoft
-                  account connections.
-                </p>
+                <summary className="sk-row sk-nav">
+                  <span className="sk-row-text">
+                    <span className="sk-row-title">OAuth app setup</span>
+                    <span className="sk-row-desc">
+                      Add the daemon credentials used to start Google and
+                      Microsoft account connections.
+                    </span>
+                  </span>
+                  <ChevronIcon size={14} className="sk-nav-caret" />
+                </summary>
                 <div className="oauth-grid">
                   <OAuthAppCard
                     key={`${agentId}:google`}

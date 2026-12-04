@@ -22,8 +22,8 @@
   width: min(840px, 100%);
   max-height: calc(100vh - 96px);
   background: #0e1215;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 2px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
+  border-radius: var(--panel-radius);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
   color: #fff;
 }
@@ -33,7 +33,7 @@
   align-items: center;
   gap: 12px;
   padding: 18px 20px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.08);
 }
 
 .import-dialog-titles {
@@ -50,8 +50,8 @@
 
 .import-dialog-titles span,
 .import-dialog-empty {
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.45);
+  font-size: 13px;
+  color: var(--color-ink-3);
 }
 
 .import-dialog-tabs {
@@ -63,16 +63,16 @@
 .import-dialog-tab {
   height: 28px;
   padding: 0 12px;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 2px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.08);
+  border-radius: var(--control-radius);
   background: none;
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.6);
+  font-size: 13px;
+  color: var(--color-ink-3);
   cursor: pointer;
 }
 
 .import-dialog-tab[aria-selected='true'] {
-  border-color: rgb(255 255 255 / 0.2);
+  border-color: rgb(var(--ink-rgb) / 0.2);
   background: rgb(255 255 255 / 0.08);
   font-weight: 500;
   color: #fff;
@@ -92,8 +92,8 @@
   flex-direction: column;
   max-height: 460px;
   overflow-y: auto;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 2px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.08);
+  border-radius: var(--panel-radius);
   background: rgb(255 255 255 / 0.02);
 }
 
@@ -103,7 +103,7 @@
   gap: 3px;
   padding: 10px 14px;
   border: 0;
-  border-top: 1px solid rgb(255 255 255 / 0.06);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
   background: none;
   text-align: left;
   color: inherit;
@@ -120,14 +120,14 @@
 
 .import-dialog-item-title {
   font-size: 13px;
-  color: rgb(255 255 255 / 0.9);
+  color: var(--color-ink);
 }
 
 .import-dialog-item-meta {
   display: flex;
   gap: 8px;
-  font-size: 11px;
-  color: rgb(255 255 255 / 0.35);
+  font-size: 12px;
+  color: var(--color-ink-3);
 }
 
 .import-dialog-cwd {
@@ -136,16 +136,16 @@
   font-family: var(--font-mono);
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: rgb(255 255 255 / 0.4);
+  color: var(--color-ink-3);
 }
 
 .import-dialog-more {
   padding: 10px 14px;
   border: 0;
-  border-top: 1px solid rgb(255 255 255 / 0.06);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
   background: none;
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.7);
+  font-size: 13px;
+  color: var(--color-ink-3);
   cursor: pointer;
 }
 
@@ -172,8 +172,8 @@
 }
 
 .import-dialog-preview-head span {
-  font-size: 11px;
-  color: rgb(255 255 255 / 0.4);
+  font-size: 12px;
+  color: var(--color-ink-3);
 }
 
 .import-dialog-message {
@@ -181,7 +181,7 @@
   flex-direction: column;
   gap: 3px;
   padding: 8px 12px;
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
 }
 
 .import-dialog-message[data-role='user'] {
@@ -190,17 +190,17 @@
 
 .import-dialog-message p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: rgb(255 255 255 / 0.8);
+  color: var(--color-ink);
 }
 
 .import-dialog-who {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: rgb(255 255 255 / 0.4);
+  color: var(--color-ink-3);
 }
 
 .import-dialog-foot {
@@ -208,20 +208,20 @@
   align-items: center;
   gap: 8px;
   padding: 14px 20px;
-  border-top: 1px solid rgb(255 255 255 / 0.08);
-  color: rgb(255 255 255 / 0.5);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.08);
+  color: var(--color-ink-3);
 }
 
 .import-dialog-note {
   flex: 1;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .import-dialog-primary {
   height: 34px;
   padding: 0 14px;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--panel-radius);
   background: #fff;
   font-size: 13px;
   font-weight: 500;
@@ -241,10 +241,10 @@
   width: 100%;
   padding: 12px 16px;
   border: 0;
-  border-top: 1px solid rgb(255 255 255 / 0.07);
+  border-top: 1px solid rgb(var(--ink-rgb) / 0.07);
   background: none;
-  font-size: 12px;
-  color: rgb(255 255 255 / 0.8);
+  font-size: 13px;
+  color: var(--color-ink);
   cursor: pointer;
 }
 

@@ -16,6 +16,7 @@
 @import './settings-kit.css';
 @import './components/artifacts/workspace-artifact-preview.css';
 @import './friendly.css';
+@import './settings-pages.css';
 
 @source '../../packages/ui/src/**/*.{ts,tsx}';
 
@@ -31,15 +32,15 @@
 
   /* Live Fixer dashboard / worker-site palette (ports 3000 and 3002). */
   /* prettier-ignore */
-  --color-abyss: #111114;
+  --color-abyss: #0d0d0f;
   /* prettier-ignore */
-  --color-panel: #1c1c20;
-  --color-panel-2: #202026;
-  --color-line: #303038;
-  --color-line-strong: #343439;
-  --color-ink: #f4f4f5;
-  --color-ink-2: #a4a4b1;
-  --color-ink-3: #a4a4b1;
+  --color-panel: #17171a;
+  --color-panel-2: #1d1d21;
+  --color-line: #2a2a30;
+  --color-line-strong: #36363d;
+  --color-ink: #ededf0;
+  --color-ink-2: #9a9aa5;
+  --color-ink-3: #9a9aa5;
   /* prettier-ignore */
   --color-accent: #e94dab;
   --color-action: #e978be;
@@ -216,17 +217,6 @@ input[type='radio'] {
   animation: ambient-drift 18s ease-in-out infinite alternate;
 }
 
-.ambient::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(164, 164, 177, 0.034) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(164, 164, 177, 0.034) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(72% 58% at 50% 34%, black, transparent);
-}
-
 /* Solid console surfaces */
 .glass {
   background: var(--color-panel);
@@ -275,19 +265,29 @@ input[type='radio'] {
 }
 
 /* Form controls
- * One shape for every control: 4px corners, a warm hairline, a faint fill.
+ * One shape for every control: 8px corners, a neutral hairline, a faint fill.
  * Page rules may tune size, but not invent a new look. */
 :root {
-  --control-radius: 4px;
+  --ink-rgb: 237 237 240;
+  --well: rgb(0 0 0 / 0.3);
+  --control-radius: 8px;
+  --chip-radius: 5px;
   --control-height: 32px;
-  --panel-radius: 6px;
-  --control-line: rgb(236 230 218 / 0.16);
-  --control-line-hover: rgb(236 230 218 / 0.32);
-  --control-fill: rgb(236 230 218 / 0.035);
-  --control-fill-hover: rgb(236 230 218 / 0.07);
-  --control-ink: rgb(236 230 218 / 0.86);
-  --control-muted: rgb(236 230 218 / 0.56);
-  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ECE6DA' stroke-opacity='.6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --panel-radius: 12px;
+  --window-radius: 14px;
+  --control-line: rgb(255 255 255 / 0.1);
+  --control-line-hover: rgb(255 255 255 / 0.18);
+  --control-fill: rgb(255 255 255 / 0.055);
+  --control-fill-hover: rgb(255 255 255 / 0.09);
+  --control-ink: rgb(237 237 240 / 0.92);
+  --control-muted: rgb(237 237 240 / 0.6);
+  --hairline: rgb(255 255 255 / 0.06);
+  --segmented-track: rgb(0 0 0 / 0.28);
+  --segmented-thumb: rgb(255 255 255 / 0.1);
+  --segmented-thumb-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-window: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+  --elevation-popover: 0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
+  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23EDEDF0' stroke-opacity='.6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 .field {
@@ -319,7 +319,7 @@ select.field {
 
 .field:focus-visible {
   border-color: rgb(var(--color-accent-rgb) / 0.7);
-  background-color: rgb(236 230 218 / 0.05);
+  background-color: rgb(var(--ink-rgb) / 0.05);
 }
 
 select.field {
@@ -343,7 +343,7 @@ select.field {
   border: 1px solid var(--control-line);
   border-radius: var(--control-radius);
   background: var(--control-fill);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   color: var(--control-ink);
@@ -430,7 +430,7 @@ select.field {
     height: 16px;
     margin: 0;
     border: 1px solid var(--control-line-hover);
-    border-radius: 2px;
+    border-radius: var(--chip-radius);
     background: var(--control-fill);
     cursor: pointer;
     transition:
@@ -669,3 +669,39 @@ select.field {
     transition-delay: 0ms !important;
   }
 }
+
+/* One error notice: what went wrong, in the affected place, with the way
+ * out beside it as an ordinary button. */
+.inline-error,
+.memory-error,
+.key-error,
+.skills-error,
+.approvals-error,
+.automations-error,
+.usage-error,
+.system-error {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--color-danger) 7%, transparent);
+  color: var(--color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inline-error--action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: min(100% - 32px, 760px);
+  margin: 12px auto 0;
+}
+
+.inline-error--action > p {
+  margin: 0;
+}
+

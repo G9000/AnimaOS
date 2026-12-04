@@ -137,13 +137,13 @@ export function SideModel({
               {busy ? 'Saving…' : flash ? 'Saved ✓' : 'Save'}
             </button>
           </div>
+          {error ? (
+            <p role="alert" className="key-error">
+              {error}
+            </p>
+          ) : null}
         </SettingsRow>
       </SettingsCard>
-      {error ? (
-        <p role="alert" className="key-error">
-          {error}
-        </p>
-      ) : null}
     </SettingsSection>
   );
 }

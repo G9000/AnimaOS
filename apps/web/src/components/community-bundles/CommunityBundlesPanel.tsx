@@ -397,7 +397,7 @@ export function CommunityBundlesPanel({
           </p>
         </div>
         <button
-          className="ui-button is-quiet"
+          className="ui-button"
           disabled={
             !online || busy || loading || inspecting !== null || permissionsBusy
           }

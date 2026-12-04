@@ -12,8 +12,7 @@ export type McpOAuthApi = Pick<
   typeof mcpOwnerApi,
   'startOAuth' | 'getOAuthStatus' | 'cancelOAuth' | 'signOutOAuth'
 >;
-const button =
-  'rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-50';
+const button = 'ui-button';
 const loopback = (host: string) =>
   ['127.0.0.1', '[::1]', 'localhost'].includes(host);
 
@@ -309,7 +308,7 @@ export function McpOAuthAccount({
           <label className="mt-2 block">
             Client ID (optional)
             <input
-              className="mt-1 w-full rounded-lg border border-line bg-panel px-3 py-2 text-sm"
+              className="field mt-1 w-full"
               value={clientId}
               maxLength={2048}
               autoComplete="off"

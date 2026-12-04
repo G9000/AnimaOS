@@ -530,7 +530,7 @@ export function WorkspaceHub({
                               {section === 'Tasks' && entry.taskStatus && (
                                 <span
                                   className="work-status"
-                                  data-status={entry.taskStatus === 'cancelled' ? 'completed' : entry.taskStatus.replace('_', '-')}
+                                  data-status={entry.taskStatus.replace('_', '-')}
                                 >
                                   {entry.taskStatus === 'in_progress'
                                     ? 'In progress'

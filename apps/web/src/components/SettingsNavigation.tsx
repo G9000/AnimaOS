@@ -38,7 +38,7 @@ const DESTINATION_GROUPS: DestinationGroup[] = [
       {
         page: 'notifications',
         label: 'Notifications',
-        icon: <BellIcon size={14} />,
+        icon: <BellIcon size={14} fill="currentColor" />,
       },
       {
         page: 'memory',
@@ -368,7 +368,7 @@ export function DestinationNavigation({
                   {pendingSkills}
                 </span>
               )}
-              <PenIcon name="caret-down-fill" size={12} />
+              <PenIcon name="caret-down" size={12} />
             </button>
           ) : (
             <p className="studio-nav-group">{group.label}</p>
