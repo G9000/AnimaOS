@@ -260,7 +260,7 @@ bun dev --host rust
 
 Two tiers, one runnable eval per use case. Tier 1 is deterministic and gating; no model is involved. Tier 2 drives a real model and is opt-in and report-only. The contributor docs page `workflow/tool-eval` explains each eval, its metrics and its known gaps.
 
-Tier 1 (reports go to `.cache/tool-eval/<eval>.json`):
+Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; the runner fails if a selection runs fewer tests than expected, which happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout):
 
 ```bash
 bun run --filter rust-daemon tool-eval            # graders, then catalog + discovery + harness in one build

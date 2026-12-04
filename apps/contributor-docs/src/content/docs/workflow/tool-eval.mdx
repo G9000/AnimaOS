@@ -26,7 +26,7 @@ The design follows public tool-use benchmarks:
 | harness | `bun run --filter rust-daemon tool-eval-harness` | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
 | graders | `bun run --filter rust-daemon tool-eval-graders` | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail. |
 
-`bun run --filter rust-daemon tool-eval` runs the graders, then all three Rust evals in one Cargo build. Rust reports are written to `.cache/tool-eval/<eval>.json`.
+`bun run --filter rust-daemon tool-eval` runs the graders, then all three Rust evals in one Cargo build. Catalog and discovery write reports to `.cache/tool-eval/<eval>.json`. The runner fails if a selection runs fewer tests than expected or a report is not rewritten. That happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout, so cargo exits 0 having run none of these tests.
 
 ### Known gaps
 

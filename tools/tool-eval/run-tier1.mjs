@@ -5,9 +5,9 @@
 //   harness    scripted-model regression cases for tool-call handling (Rust)
 //   graders    the live tier's graders, aggregation and runner pure parts (node --test)
 //   all        graders, then one Rust build running catalog, discovery and harness
-// Rust reports are written to .cache/tool-eval/<eval>.json.
+// catalog and discovery write reports to .cache/tool-eval/<eval>.json.
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,15 +44,47 @@ function graders() {
   return run('node', ['--test', ...files]);
 }
 
-function rust(filters) {
+// The fewest tests each selection must run. Cargo on a shared target directory
+// can reuse a test binary built from another checkout that lacks these tests,
+// and then exits 0 having run none; that must not count as a pass.
+const MIN_TESTS = { catalog: 2, discovery: 2, harness: 10 };
+const REPORTS = { catalog: ['catalog'], discovery: ['discovery'], harness: [] };
+
+function rust(names) {
+  const reportDir = resolve(ROOT, process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval');
+  const reports = names.flatMap((name) => REPORTS[name]).map((name) => join(reportDir, `${name}.json`));
+  for (const file of reports) rmSync(file, { force: true });
   // `--exact` is not used: module filters select every test in that module.
-  return run('bun', ['tools/workspace-dev/scripts/run-rust-daemon-tests.ts', '--lib', '--', ...filters, '--nocapture'], {
-    TOOL_EVAL_REPORT_DIR: process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval',
-  });
+  const filters = names.flatMap((name) => RUST[name]);
+  const result = spawnSync(
+    'bun',
+    ['tools/workspace-dev/scripts/run-rust-daemon-tests.ts', '--lib', '--', ...filters, '--nocapture'],
+    {
+      cwd: ROOT,
+      stdio: ['inherit', 'pipe', 'inherit'],
+      maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, TOOL_EVAL_REPORT_DIR: reportDir },
+    },
+  );
+  if (result.error) throw result.error;
+  const output = result.stdout.toString();
+  process.stdout.write(output);
+  if (result.status !== 0) return result.status ?? 1;
+  const ran = [...output.matchAll(/test result: \w+\. (\d+) passed/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  const needed = names.reduce((sum, name) => sum + MIN_TESTS[name], 0);
+  const missing = reports.filter((file) => !existsSync(file));
+  if (ran < needed || missing.length > 0) {
+    console.error(
+      `tool-eval: expected at least ${needed} tests and fresh reports; ran ${ran}, missing ${missing.join(', ') || 'none'}. ` +
+        'The test binary was probably built from another checkout sharing CARGO_TARGET_DIR; touch a changed source file and rerun.',
+    );
+    return 1;
+  }
+  return 0;
 }
 
 let status;
 if (target === 'graders') status = graders();
-else if (target === 'all') status = graders() || rust(Object.values(RUST).flat());
-else status = rust(RUST[target]);
+else if (target === 'all') status = graders() || rust(Object.keys(RUST));
+else status = rust([target]);
 process.exit(status);
