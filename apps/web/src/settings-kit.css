@@ -327,6 +327,10 @@
   gap: 12px;
 }
 
+.sk-disclosure:not([open]) {
+  gap: 0;
+}
+
 .sk-disclosure > summary {
   display: inline-flex;
   align-items: center;
@@ -1450,7 +1454,7 @@
 /* Settings read as one column at a comfortable width: a row's label and
  * its control stay one glance apart. */
 :root {
-  --settings-content-max: 860px;
+  --settings-content-max: 880px;
 }
 
 .settings-model-columns,

@@ -82,7 +82,7 @@ typography:
     letterSpacing: "-0.01em"
   section:
     fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "13px"
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.4
   row-title:
@@ -159,7 +159,7 @@ spacing:
   control-height-onboarding: "40px"
   row-min-height: "56px"
   nav-width: "248px"
-  content-max: "860px"
+  content-max: "880px"
   chat-max: "760px"
   window-max: "1180px"
 components:
@@ -350,7 +350,7 @@ components:
 
 The console is the desktop application an owner already knows how to use: a near-black ground, one raised window, sections as soft cards of rows, and controls that all share a shape. Nothing on screen asks to be admired. The craft is in the sameness: a button, a select and a text field are the same height with the same corner, on every page, in both themes, so a non-technical owner never has to wonder what a control will do and a technical one is never slowed down.
 
-Density is that of a working tool, not a marketing page: 13px interface text, 32px controls, 56px rows, a settings column capped at 860px. Conversation is the one place the type opens up (16px on a 1.75 line) because that is where the owner reads at length. The dithered orb and the pink accent are the brand; everything around them is neutral so that pink can carry meaning instead of decoration.
+Density is that of a working tool, not a marketing page: 13px interface text, 32px controls, 56px rows, a settings column capped at 880px. Conversation is the one place the type opens up (16px on a 1.75 line) because that is where the owner reads at length. The dithered orb and the pink accent are the brand; everything around them is neutral so that pink can carry meaning instead of decoration.
 
 The owner can change the theme (dark, light, match system), the accent (six presets or their own colour), text size, density and motion. Every surface is built from tokens so those choices reach it without page-specific work.
 
@@ -386,9 +386,9 @@ Accent presets (each sets the accent, its lighter step, its on-accent ink and it
 | Custom | the owner's hex | 25% toward white | #171614 on light accents, #ffffff on dark |
 
 ### Secondary
-- **Go Mint** (`mint`, #6fd69a): connected, ready, allowed. A status colour, not a second accent.
+- **Go Mint** (`mint`, #6fd69a; #2f7d3c inside settings on the light theme): connected, ready, allowed. A status colour, not a second accent.
 - **Soft Red** (`danger`, #f08c8c; light theme `light-danger`, #b94242): destructive actions and errors only.
-- **Caution Amber** (`amber`, #e3bb70): running, warning, needs a look.
+- **Caution Amber** (`amber`, #e3bb70; #8a5a00 inside settings on the light theme): running, warning, needs a look.
 
 ### Neutral
 - **Abyss** (`abyss`, #0d0d0f): the app ground and the top bar.
@@ -427,7 +427,7 @@ Light theme maps role for role: ground `light-abyss` (#f3f3f5), window `light-pa
 - **Display** (600, clamp(32px, 3.6vw, 44px), 1.15, -0.025em): the greeting on the empty home screen, with a 16px muted line under it.
 - **Headline** (600, 28px, 1.2, -0.02em): a page title, in settings and on Projects. 26px in settings under 768px wide.
 - **Title** (600, 20px, -0.01em): the heading of a sub-page or an editor inside settings.
-- **Section** (600, 13px, 1.4): the heading above a card of rows. Sentence case, no tracking.
+- **Section** (600, 15px, 1.4): the heading above a card of rows, one step above the row titles it heads. Sentence case, no tracking. A group inside a section (Repeating, Recent reviews, Available tools) steps down to 13px at 600.
 - **Row Title** (500, 14px, 1.45): the name of a setting in a row, and option titles in onboarding.
 - **Body** (400, 13px, 1.5): descriptions under row titles, help text, table cells. Muted ink. Cap at 62 to 66ch.
 - **Body, Chat** (400, 1rem, 1.75): messages. Sized in rem, so it follows the owner's text-size setting (the root is 15, 16 or 17px). Interface text sized in px does not.
@@ -532,7 +532,9 @@ A row of words to choose between, for two to four options that fit on one line.
 
 ### Cards and Rows
 The unit every settings page is built from.
-- **Section:** a 13px semibold heading, an optional muted line under it, any section action at the right end of the heading, then one card 8px below.
+- **Section:** a 15px semibold heading, an optional muted line under it, any section action on the heading's own line at the right, then one card 12px below. Sections sit 32px apart and nothing is inset from the page column. The rules that hold every page to this live in `src/settings-pages.css`, the last stylesheet imported.
+- **Fold:** a "show more" line is 13px muted text with a small drawn chevron that turns when it opens, never the browser's triangle. A closed fold adds no gap.
+- **Refresh and similar section actions** are ordinary secondary buttons. A page has one accent button for its main action (New skill, Add a server); buttons repeated per row (Grant, Connect) stay secondary.
 - **Card:** card surface, hairline edge, 12px corners, no shadow, no padding of its own.
 - **Row:** 12px by 16px padding, at least 56px tall. Title (14px, 500) and description (13px, muted) on the left; one control, or a small group 8px apart, on the right. Rows are divided by a single hairline.
 - **Row that opens a page:** the whole row is the button; hover takes the control fill and a small chevron at the right nudges 2px.

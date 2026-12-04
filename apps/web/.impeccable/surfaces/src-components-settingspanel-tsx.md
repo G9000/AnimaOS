@@ -36,3 +36,14 @@ Open after the finish review (third pass, then a narrow fourth):
 - The workflows block under the messages is 20px inside the composer's edges only when the main chat fails to load (the column is 760px outside main-chat mode, 808px inside it). Not changed.
 - Not seen rendered in a capture: the enabled "Connect" primary in the connection drawer, and the Conversation group's icon in the command menu.
 - Older sheets still carry drift the documenter listed (eyebrows, one-sided accent bars, text glyphs as icons, backdrop blur, sub-10px type).
+
+Open after the settings page-by-page pass (`src/settings-pages.css`), which was checked on sample data, not on a real workspace:
+
+- Tools: the "Registered tools and runtime details" panel is still inset inside once opened.
+- Diagnostics: the log filter chips are not the segmented control used elsewhere; log-level words stay mono capitals on purpose.
+- Skills: the editor's buttons read Preview, Save skill, Cancel because that is their order in the markup.
+- Files: the file list was not restyled.
+- Copy, not layout: "1 agents" (Usage), "1 external servers" (bundles), "Expired at a restart" (Permissions).
+- `WorkspaceCapabilities.tsx` throws when the capabilities reply has no `tools` list, which blanks the Tools page.
+- Light theme was looked at on Skills, Tools, Memory, Automations and Diagnostics; 390px on Skills, Tools, Memory, Automations, Work, Model and Diagnostics. The other pages were not checked in those two modes.
+- The console browser suite cannot run here as shipped (no Playwright browser installed). On the installed Chrome, tests that open the main chat fail on fixture endpoints the fixture does not answer (`POST /api/agents/companion/main-chat`, `GET …/workflows`), with or without this pass.

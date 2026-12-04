@@ -113,7 +113,7 @@ export function AgentFilesPanel({
       description="AGENTS.md, CLAUDE.md or Cursor rules in the workspace folder are added to its instructions. Edit them in the folder; new replies read the current files, while a reply in progress keeps its accepted snapshot."
       action={
         visible.status === 'ready' && (
-          <button type="button" className="ui-button is-quiet" onClick={refresh}>
+          <button type="button" className="ui-button" onClick={refresh}>
             Refresh
           </button>
         )

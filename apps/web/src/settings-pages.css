@@ -1,0 +1,1179 @@
+/* Settings pages read as one system. Imported last, so this is the final
+ * word on how a settings page is laid out: one heading scale, one section
+ * rhythm, one way to fold things away, and words (not mono capitals) for
+ * labels and status. Page-specific fixes follow the shared rules. */
+
+/* ── Headings ──
+ * A section heading (15px, 600) sits above the 14px row titles it heads; a
+ * group inside a section steps down to 13px, 600. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .sk-section-title,
+    .settings-form .settings-group-title,
+    .settings-form.settings-profile .settings-group-title,
+    .runtime-section h2,
+    .usage-chart-section h3,
+    .usage-table-section h3,
+    .mcp-title,
+    .connections-section-heading h2,
+    .health-recent-logs-head h2,
+    .memory-facts-head h4,
+    .memory-group > h4[id],
+    .tools-section-head h3
+  ) {
+  margin: 0;
+  font: 600 15px/1.4 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--friendly-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .automations-group-title,
+    .learning-review-history-title,
+    .mcp-add-title,
+    .memory-core-title,
+    .memory-group > h4:not([id]),
+    .tools-group h4,
+    .mcp-tools h4,
+    .anima-app-card .system-card-head h3
+  ) {
+  margin: 0;
+  font: 600 13px/1.4 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--friendly-ink);
+}
+
+/* ── Section rhythm ──
+ * Sections 32px apart; a heading 12px above its card; an action on the
+ * heading's own line. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .sk-page,
+    .skills-page,
+    .automations-page,
+    .connections-stack,
+    .tools-page,
+    .system-page,
+    .settings-form
+  ) {
+  gap: 32px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .sk-section,
+    .skills-section,
+    .mcp-panel,
+    .connections-section,
+    .usage-chart-section,
+    .usage-table-section,
+    .runtime-section,
+    .automations-section,
+    .settings-form .settings-group
+  ) {
+  gap: 12px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.sk-section-head, .mcp-head, .connections-section-heading) {
+  align-items: flex-start;
+}
+
+/* A 32px button beside a 21px heading line: the heading drops 5px so the
+ * two share a centre line. */
+@media (min-width: 701px) {
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    :is(
+      .sk-section-head:has(> .sk-section-action) > .sk-section-text,
+      .mcp-head:has(> .mcp-head-actions) > :first-child,
+      .connections-section-heading:has(> .connections-add) > :first-child
+    ) {
+    padding-top: 5px;
+  }
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.mcp-lede, .runtime-help, .settings-group-help) {
+  max-width: 66ch;
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .runtime-section h2 + p,
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .settings-group-title
+  + .settings-group-help {
+  margin-top: -6px;
+}
+
+/* Nothing on a page is inset from the page's own column. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .settings-appearance-page > .settings-workspace-identity,
+    .settings-health-page > .settings-form
+  ) {
+  padding-inline: 0;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .workspace-identity-card {
+  padding: 16px;
+}
+
+/* ── Folds ──
+ * Every "show more" line is the same quiet row with a drawn chevron. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .skill-draft-steps,
+    .skill-draft details,
+    .mcp-tool-details,
+    .mcp-manage,
+    .mcp-edit,
+    .mcp-manage-body details,
+    .usage-breakdowns,
+    .bundle-row details,
+    .oauth-card details
+  )
+  > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  font: 400 13px/1.5 var(--font-sans);
+  color: var(--friendly-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .skill-draft-steps,
+    .skill-draft details,
+    .mcp-tool-details,
+    .mcp-manage,
+    .mcp-edit,
+    .mcp-manage-body details,
+    .usage-breakdowns,
+    .bundle-row details,
+    .oauth-card details
+  )
+  > summary::-webkit-details-marker {
+  display: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .skill-draft-steps,
+    .skill-draft details,
+    .mcp-tool-details,
+    .mcp-manage,
+    .mcp-edit,
+    .mcp-manage-body details,
+    .usage-breakdowns,
+    .bundle-row details,
+    .oauth-card details
+  )
+  > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 2px 1px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .skill-draft-steps,
+    .skill-draft details,
+    .mcp-tool-details,
+    .mcp-manage,
+    .mcp-edit,
+    .mcp-manage-body details,
+    .usage-breakdowns,
+    .bundle-row details,
+    .oauth-card details
+  )[open]
+  > summary::before {
+  margin: 0 2px 3px 1px;
+  transform: rotate(45deg);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .skill-draft-steps,
+    .skill-draft details,
+    .mcp-tool-details,
+    .mcp-manage,
+    .mcp-edit,
+    .mcp-manage-body details,
+    .usage-breakdowns,
+    .bundle-row details,
+    .oauth-card details,
+    .sk-disclosure
+  )
+  > summary:hover {
+  color: var(--friendly-ink);
+}
+
+/* ── Words, not mono capitals ──
+ * Mono is for text a machine reads. Labels, column heads and status words
+ * are sans, in sentence case. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(
+    .automation-meta,
+    .work-status,
+    .usage-table thead th,
+    .tools-status,
+    .tools-group header > span,
+    .oauth-label,
+    .runtime-facts dt,
+    .runtime-section dt,
+    .settings-model-route label,
+    .files-preview-head h2,
+    .runtime-option-running
+  ) {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .runtime-section
+  :is(dt, .runtime-fact-label) {
+  font-size: 13px;
+  color: var(--friendly-muted);
+}
+
+/* ── Skills ── */
+:root .scenic-shell.friendly-shell .settings-window .skills-pending {
+  gap: 12px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skill-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+}
+
+/* The card's label reads as a small status line, in words. */
+:root .scenic-shell.friendly-shell .settings-window .skill-draft-kicker {
+  margin: 0;
+  font: 500 12px/1.4 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-accent);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skill-draft-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-header
+  > strong {
+  font: 600 15px/1.4 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--friendly-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-header
+  > code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skill-draft-source {
+  font-size: 13px;
+  color: var(--friendly-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-header
+  > .studio-tool-button {
+  align-self: center;
+  height: 28px;
+  min-height: 0;
+  margin-left: auto;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.skill-draft-description, .skill-draft-warning) {
+  max-width: 70ch;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+
+/* Steps on the left, the decision on the right; opened, the steps take the
+ * full width and the decision drops under them. */
+:root .scenic-shell.friendly-shell .settings-window .skill-draft-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 4px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-actions
+  > .skill-draft-steps[open] {
+  grid-column: 1 / -1;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-actions
+  > .skill-actions {
+  display: flex;
+  grid-column: 2;
+  gap: 8px;
+  justify-self: end;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft-actions
+  .studio-tool-button {
+  height: var(--control-height);
+  padding: 0 12px;
+}
+
+/* One primary (Keep); Edit and Discard are ordinary buttons. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft
+  .skill-actions
+  .studio-tool-button:not(.skill-draft-keep) {
+  border-color: var(--control-line);
+  background: var(--control-fill);
+  color: var(--control-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft
+  .skill-actions
+  .studio-tool-button:not(.skill-draft-keep):hover:not(:disabled) {
+  border-color: var(--control-line-hover);
+  background: var(--control-fill-hover);
+  color: var(--friendly-ink);
+}
+
+/* Your skills: each row is name and status, what it does, then its slash
+ * name and Manage on one line; when it last improved and its switch sit at
+ * the right, level with the name. */
+:root .scenic-shell.friendly-shell .settings-window .skills-table tbody tr + tr {
+  border-top: 1px solid var(--sk-hairline);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-table
+  tbody
+  tr
+  + tr
+  > * {
+  border-top: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-table
+  th[scope='row'] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 14px 0 14px 16px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-table
+  th[scope='row']
+  > :is(.skills-row-head, .skills-description) {
+  grid-column: 1 / -1;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skills-row-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skills-description {
+  line-height: 1.55;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skills-slug {
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skills-row-manage {
+  margin-top: 0;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-row-manage[open] {
+  gap: 10px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-row-manage[open] {
+  grid-column: 1 / -1;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skills-table td {
+  padding: 15px 0 14px 20px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skills-table
+  td.skills-on {
+  padding: 15px 16px 14px 16px;
+}
+
+/* How it learns: the reviews list is a group inside the section. */
+:root .scenic-shell.friendly-shell .settings-window .learning-review {
+  gap: 20px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .learning-review-history-head {
+  min-height: var(--control-height);
+}
+
+/* ── Tools ── */
+/* External tools and bundles are sections of the page: the same 32px
+ * above each as between any two sections. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  > .connections-page[data-mode='tools'] {
+  margin-top: 32px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-panel.mcp-bundles {
+  margin-top: 20px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .tools-inventory-details {
+  margin: 12px 0 0;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-server {
+  gap: 12px;
+  padding: 14px 16px;
+  border-color: var(--sk-hairline);
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-server-name h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* The status reads as a badge, like every other state on these pages. */
+:root .scenic-shell.friendly-shell .settings-window .mcp-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-tools {
+  border-top-color: var(--sk-hairline);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-tools h4 {
+  margin: 12px 0 2px;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-tool {
+  padding: 12px 0;
+  border-bottom-color: var(--sk-hairline);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-tool-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-tool-state {
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .mcp-manage {
+  border-top-color: var(--sk-hairline);
+  padding-top: 12px;
+}
+
+/* A notice has an even edge; no heavier side. */
+:root .scenic-shell.friendly-shell .settings-window .mcp-alert {
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--color-danger) 32%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 7%, transparent);
+  line-height: 1.5;
+  color: var(--color-danger);
+}
+
+/* Community bundles: a row is a name, one line of state, what it is, then
+ * its actions on one line. */
+:root .scenic-shell.friendly-shell .settings-window .bundle-row {
+  gap: 4px;
+  padding: 14px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .bundle-row > * {
+  margin: 0;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .bundle-row > h3 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .bundle-row > p {
+  max-width: 70ch;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--friendly-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .bundle-row
+  > :is(button, div:last-child) {
+  margin-top: 8px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .bundle-row > button {
+  align-self: flex-start;
+  width: auto;
+}
+
+/* ── Memory ──
+ * The lists are cards, like every other list in settings. */
+:root .scenic-shell.friendly-shell .settings-window .memory-list {
+  border: 1px solid var(--sk-hairline);
+  border-radius: var(--settings-card-radius);
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-item {
+  padding: 12px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .memory-section {
+  gap: 12px;
+}
+
+/* ── Automations ── */
+:root .scenic-shell.friendly-shell .settings-window .automations-group {
+  gap: 8px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automations-list {
+  border-color: var(--sk-hairline);
+  border-radius: var(--settings-card-radius);
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .automations-list
+  > li
+  + li {
+  border-top-color: var(--sk-hairline);
+}
+
+/* A row: name and where it reports, its schedule, when it last ran, then
+ * what it is asked to do. The actions sit at the right of the first lines. */
+:root .scenic-shell.friendly-shell .settings-window .automation-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 20px;
+  padding: 14px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automation-actions {
+  grid-column: 2;
+  align-self: start;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automation-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automation-schedule {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automation-meta {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  max-width: none;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--friendly-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .automation-actions
+  .studio-tool-button {
+  height: var(--control-height);
+}
+
+/* What it is asked to do is a sentence, so it reads as one. */
+:root .scenic-shell.friendly-shell .settings-window .automation-prompt {
+  max-height: 3.2em;
+  margin-top: 6px;
+  padding: 0;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+  white-space: pre-wrap;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .automation-note {
+  width: fit-content;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  color: var(--friendly-muted);
+}
+
+/* ── Work ── */
+:root .scenic-shell.friendly-shell .settings-window .work-status-filters {
+  width: fit-content;
+  max-width: 100%;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-row {
+  padding: 12px 16px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-status {
+  font-weight: 500;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-row-who
+  > span:not(.agent-avatar) {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--friendly-muted);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-row-who .agent-avatar {
+  width: 20px;
+  height: 20px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .work-row-who > button {
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 9px;
+  border-radius: var(--settings-control-radius);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--friendly-muted);
+  text-decoration: none;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .work-row-who
+  > button:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--friendly-ink);
+}
+
+/* ── Diagnostics ──
+ * The app's own facts are a card like the checks under it. */
+:root .scenic-shell.friendly-shell .settings-window .anima-app-card {
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--sk-hairline);
+  border-radius: var(--settings-card-radius);
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .anima-app-card
+  .system-card-head
+  h3 {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .anima-app-actions {
+  margin-top: 4px;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .system-header {
+  justify-content: flex-end;
+}
+
+/* Refresh and the copy buttons belong to the list of checks between them. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .system-page
+  > .system-header
+  + .system-cards {
+  margin-top: -20px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .system-page
+  > .system-cards
+  + .health-actions {
+  margin-top: -16px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .health-recent-logs-head {
+  align-items: center;
+  min-height: var(--control-height);
+}
+
+/* ── Usage ── */
+:root .scenic-shell.friendly-shell .settings-window .usage-table thead th {
+  color: var(--friendly-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .usage-breakdowns
+  > summary {
+  font-weight: 400;
+}
+
+/* ── Connections ──
+ * The settings page scrolls; the list inside it does not scroll again. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  > .connections-page {
+  height: auto;
+  overflow: visible;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  > .ui-button:first-child {
+  margin-bottom: 20px;
+}
+
+/* ── Profile ── */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .profile-setting-row
+  > strong.settings-item-text {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--friendly-ink);
+}
+
+/* ── Skills: writing or reviewing one ──
+ * The editor is a card with the same fields and buttons as every other
+ * form; Save is its one primary. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.skill-editor, .skill-review) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--sk-hairline);
+  border-radius: var(--settings-card-radius);
+  background: var(--settings-card, var(--color-panel-2));
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-editor
+  section,
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-editor
+  section
+  > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-editor
+  section
+  .skill-field {
+  align-self: stretch;
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skill-field {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--control-ink);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-field
+  :is(input, select, textarea) {
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--settings-control-radius);
+  background: var(--control-fill);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--friendly-ink);
+}
+
+:root .scenic-shell.friendly-shell .settings-window .skill-field textarea {
+  padding: 8px 12px;
+  line-height: 1.55;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-field
+  :is(input, select, textarea):focus {
+  border-color: var(--color-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.skill-editor, .skill-review, .skill-draft details)
+  p:not(.skills-error, .skill-draft-warning) {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--friendly-muted);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  :is(.skill-editor, .skill-review)
+  > .skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-editor
+  > .skill-actions
+  > button[type='submit']:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-accent);
+  font-weight: 600;
+  color: var(--color-accent-fg);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft
+  details
+  > :not(summary) {
+  margin-top: 8px;
+}
+
+/* Keep stays the accent button in both themes. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .skill-draft
+  .skill-actions
+  .skill-draft-keep {
+  border-color: transparent;
+  background: var(--color-accent);
+  font-weight: 600;
+  color: var(--color-accent-fg);
+}
+
+/* Labels set in mono capitals by utility classes read as words too. */
+:root
+  .scenic-shell.friendly-shell
+  .settings-window-page
+  label.font-mono.uppercase {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── Narrow windows ──
+ * A row's actions drop under its text instead of squeezing it. */
+@media (max-width: 900px) {
+  :root .scenic-shell.friendly-shell .settings-window .automation-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .automation-row > * {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .automation-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    order: 1;
+    margin-top: 8px;
+  }
+
+  /* Memory: the view tabs get the full width and scroll sideways; Refresh and
+   * Export drop to their own line. Each memory reads full width, with its
+   * actions underneath instead of squeezing the text into a sliver. */
+  :root .scenic-shell.friendly-shell .settings-window .memory-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-page
+    > .memory-tabs {
+    grid-column: 1;
+    grid-row: 1;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .memory-tab {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-page
+    > .memory-header:first-child {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .memory-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-item
+    > .memory-actions {
+    grid-column: 1;
+    grid-row: auto;
+    flex-wrap: wrap;
+  }
+
+  /* Borderless buttons line their words up with the text above them. */
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .memory-item
+    > .memory-actions:has(> .ui-button.is-quiet:first-child) {
+    margin-left: -9px;
+  }
+
+  /* Work: status and agent share the first line; the task reads full width
+   * under them. */
+  :root .scenic-shell.friendly-shell .settings-window .work-row,
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .work-row[data-section='Tasks'] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  :root .scenic-shell.friendly-shell .settings-window .work-row-who {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .work-row:not([data-section='Tasks'])
+    .work-row-who {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .work-row
+    > :is(.work-row-text, .work-row-detail) {
+    grid-column: 1 / -1;
+  }
+
+  /* When a skill last improved is the least useful column on a phone. */
+  :root .scenic-shell.friendly-shell .settings-window .skills-table td.skills-when {
+    display: none;
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .skill-draft-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window
+    .skill-draft-actions
+    > .skill-actions {
+    grid-column: 1;
+    justify-self: start;
+  }
+}
+
+/* Status words stay readable on a white card. Scoped to settings: onboarding
+ * and the sidebar keep a dark ground in the light theme and need the bright
+ * pair. */
+:root[data-appearance-theme='light']
+  .scenic-shell.friendly-shell
+  .settings-window {
+  --color-mint: #2f7d3c;
+  --color-amber: #8a5a00;
+}
+
+/* Status edges follow the status colour. */
+:root .scenic-shell.friendly-shell .settings-window .mcp-status[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--color-mint) 40%, transparent);
+}
+
+:root
+  .scenic-shell.friendly-shell
+  .settings-window
+  .mcp-status[data-tone='wait'] {
+  border-color: color-mix(in srgb, var(--color-amber) 40%, transparent);
+}

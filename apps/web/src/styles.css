@@ -16,6 +16,7 @@
 @import './settings-kit.css';
 @import './components/artifacts/workspace-artifact-preview.css';
 @import './friendly.css';
+@import './settings-pages.css';
 
 @source '../../packages/ui/src/**/*.{ts,tsx}';
 
@@ -673,7 +674,12 @@ select.field {
  * out beside it as an ordinary button. */
 .inline-error,
 .memory-error,
-.key-error {
+.key-error,
+.skills-error,
+.approvals-error,
+.automations-error,
+.usage-error,
+.system-error {
   margin: 0;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
