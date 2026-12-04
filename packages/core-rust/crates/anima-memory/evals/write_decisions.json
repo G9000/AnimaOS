@@ -52,7 +52,7 @@
       "probe": { "kind": "tool_add", "content": "maya is allergic to penicillin.", "expect": "already_present", "duplicate_of": "allergy" } },
     { "id": "wd-21", "known_gap": "memory_add dedupe is byte-exact; an extra space creates a duplicate", "polarity": "negative", "description": "memory_add of an inner-whitespace variant should not duplicate",
       "probe": { "kind": "tool_add", "content": "Maya is allergic  to penicillin.", "expect": "already_present", "duplicate_of": "allergy" } },
-    { "id": "wd-22", "known_gap": "memory_add never calls evaluate_new_memory; whatever the model sends is stored", "polarity": "negative", "description": "memory_add of chatter: the tool has no evaluator, so it is stored (expected: not stored)",
+    { "id": "wd-22", "known_gap": "memory_add never calls evaluate_new_memory; apart from the daemon's hidden-text and threat-scan refusals, whatever the model sends is stored", "polarity": "negative", "description": "memory_add of chatter: the tool has no evaluator, so it is stored (expected: not stored)",
       "probe": { "kind": "tool_add", "content": "ok thanks", "expect": "not_stored" } },
     { "id": "wd-23", "polarity": "positive", "description": "Stored write keeps the evaluator's suggested importance",
       "steps": [ { "op": "add_evaluated", "key": "author", "content": "Maya's favourite author is Ursula K. Le Guin.", "importance": 0.5, "tags": ["preference"] } ],

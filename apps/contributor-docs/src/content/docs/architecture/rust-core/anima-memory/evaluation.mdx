@@ -138,7 +138,7 @@ Each gap is a case that fails on this tree and is marked `known_gap` in its file
 - **Merge does not apply its suggested importance** (`ku-14`). A repeated, more important statement leaves the stored importance at 0.30.
 - **Duplicate detection is exact** (`wd-06`, `wd-07`, `wd-08`). It folds only case and whitespace, so punctuation changes and paraphrases are stored again.
 - **Ignore is too narrow** (`wd-12`, `wd-13`, `wd-14`). It requires content under 12 characters and importance under 0.15, so longer low-value chatter is always stored.
-- **The `memory_add` tool has no write gate and byte-exact dedupe** (`wd-20`, `wd-21`, `wd-22`). It never calls the evaluator. Case or spacing variants create duplicates.
+- **The `memory_add` tool has no value gate (only hidden-text and threat-scan refusals) and byte-exact dedupe** (`wd-20`, `wd-21`, `wd-22`). It never calls the evaluator. Case or spacing variants create duplicates.
 - **Retention ignores importance for age and decay** (`rt-03`, `rt-05`).
   - `max_age_millis` deletes a 0.95-importance allergy by age alone.
   - A 30-day half-life with a 0.2 floor deletes it after about five half-lives.

@@ -189,7 +189,7 @@ The 58 known gaps are listed with their root causes in the contributor docs (`ar
 - Recall has no relevance floor and keeps stop words, and type, scope and agent name are indexed, so abstention mostly fails.
 - Recall has no recency or supersession preference. The temporal recall weight defaults to 0.
 - `Merge` does not apply its importance, and Store never supersedes.
-- Dedupe is exact. The `memory_add` tool has no write gate.
+- Dedupe is exact. The `memory_add` tool has no value gate: it refuses hidden or flagged text but never calls the evaluator.
 - Age and decay retention can delete critical facts.
 - Archived consolidation sources stay in recall and prompt context.
 - `memory_search` ignores room and world scope.
