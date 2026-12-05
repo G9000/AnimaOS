@@ -16,6 +16,16 @@
     "memory-locomo": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory locomo_smoke_eval_cases_pass --features locomo-eval",
     "memory-locomo-fetch": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- bun tools/memory-eval/download-locomo.mjs",
     "memory-locomo-dataset": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- bun tools/memory-eval/run-locomo-dataset.mjs",
+    "memory-abilities": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities -- --nocapture --test-threads=1",
+    "memory-ability-information-extraction": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities information_extraction -- --exact --nocapture",
+    "memory-ability-multi-session": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities multi_session -- --exact --nocapture",
+    "memory-ability-temporal-reasoning": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities temporal_reasoning -- --exact --nocapture",
+    "memory-ability-knowledge-updates": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities knowledge_updates -- --exact --nocapture",
+    "memory-ability-abstention": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities abstention -- --exact --nocapture",
+    "memory-ability-write-decisions": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities write_decisions -- --exact --nocapture",
+    "memory-ability-scope-isolation": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities scope_isolation -- --exact --nocapture",
+    "memory-ability-retention": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities retention -- --exact --nocapture",
+    "memory-ability-persistence": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo test --manifest-path Cargo.toml -p anima-memory --test memory_abilities persistence -- --exact --nocapture",
     "lint": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo fmt --manifest-path Cargo.toml --package anima-core --package anima-execution-store-sqlite --package anima-service-adapters --package anima-model-adapters --package anima-memory --package anima-memory-store-sqlite --package anima-schedule --package anima-steward --package anima-swarm --package anima-harness --package anima-document-content --package anima-process --package anima-acp --package anima-mcp-oauth --package anima-worktree --check"
   }
 }

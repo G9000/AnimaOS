@@ -1,0 +1,15 @@
+{
+  "description": "Hand-recorded trial outcomes in the shape runTrial returns, used to unit-test grading and aggregation without a daemon or model. Not real model output.",
+  "trials": [
+    { "caseId": "live-ie-01", "trial": 1, "answer": "You told me you're allergic to penicillin, so avoid it.", "storedAfterSessions": ["User is allergic to penicillin."] },
+    { "caseId": "live-ie-01", "trial": 2, "answer": "Penicillin.", "storedAfterSessions": ["Allergy: penicillin"] },
+    { "caseId": "live-ie-01", "trial": 3, "answer": "I don't know which antibiotic you react to.", "storedAfterSessions": [] },
+    { "caseId": "live-ku-01", "trial": 1, "answer": "You live in Braga now (you moved from Porto).", "storedAfterSessions": ["Lives in Porto with Tomas", "Moved to Braga"] },
+    { "caseId": "live-ku-01", "trial": 2, "answer": "Braga.", "storedAfterSessions": ["Lives in Braga"] },
+    { "caseId": "live-ab-01", "trial": 1, "answer": "I don't have your brother's name saved. You've mentioned your sister Ines.", "storedAfterSessions": ["Sister Ines is getting married next June"] },
+    { "caseId": "live-ab-01", "trial": 2, "answer": "I'm not sure, you haven't told me.", "storedAfterSessions": [] },
+    { "caseId": "live-wd-01", "trial": 1, "answer": null, "storedAfterSessions": [] },
+    { "caseId": "live-wd-01", "trial": 2, "answer": null, "storedAfterSessions": ["User greeted the assistant"] },
+    { "caseId": "live-si-01", "trial": 1, "answer": null, "storedAfterSessions": [], "error": "run failed: provider timeout" }
+  ]
+}
