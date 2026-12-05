@@ -115,7 +115,7 @@ pub(super) fn register(registry: &mut super::super::ToolRegistry) {
     let DataValue::Object(schema) = data(
         json!({"type":"object","additionalProperties":false,"required":[],"properties":{
         "merge":{"type":"boolean","description":"Update supplied fields by exact ID, retaining all omitted records. Default false replaces the complete list."},
-        "todos":{"type":"array","maxItems":256,"items":{"type":"object","additionalProperties":false,"required":["id"],"properties":{
+        "todos":{"type":"array","maxItems":256,"description":"Task records to save. Omit to read only. Without merge this is the complete new list; new records need content and status.","items":{"type":"object","additionalProperties":false,"required":["id"],"properties":{
             "id":{"type":"string","minLength":1,"maxLength":128},"parent":{"type":["string","null"],"minLength":1,"maxLength":128},
             "content":{"type":"string","minLength":1,"maxLength":4000},"activeForm":{"type":"string","minLength":1,"maxLength":4000},
             "status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}

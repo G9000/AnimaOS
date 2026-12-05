@@ -95,6 +95,7 @@ export default defineConfig({
           { label: 'Local Playbook', link: '/workflow/playbook/' },
           { label: 'Development', link: '/workflow/dev/' },
           { label: 'Testing', link: '/workflow/testing/' },
+          { label: 'Tool-Call Evaluation', link: '/workflow/tool-eval/' },
         ]},
       ],
       customCss: ['./src/styles/custom.css'],

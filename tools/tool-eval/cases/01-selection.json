@@ -1,0 +1,45 @@
+{
+  "category": "selection",
+  "description": "One clearly right tool among a realistic assistant tool set (BFCL 'multiple'). Graded on whether the expected tool was called; other read-only calls first are allowed unless a case says so. Positive counterpart of the irrelevance cases.",
+  "toolsets": {
+    "assistant": [
+      "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
+      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
+      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
+    ]
+  },
+  "cases": [
+    {"id": "sel-current-time", "prompt": "What time is it where I am right now?", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "get_current_time", "first": true}, "forbidden": [{"name": "bash"}]}},
+    {"id": "sel-calculate", "prompt": "Compute 48213 multiplied by 7719 exactly.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "calculate"}, "finalText": {"includesAny": ["372156147", "372,156,147"]}}},
+    {"id": "sel-read-file", "prompt": "What does meeting-notes.txt in my workspace say?", "tools": ["@assistant"], "polarity": "positive",
+     "workspaceFiles": {"meeting-notes.txt": "Decision: ship the beta on Thursday. Owner: Priya."},
+     "checks": {"toolSelected": {"name": "read_file"}, "forbidden": [{"name": "bash"}], "finalText": {"includesAll": ["thursday"]}}},
+    {"id": "sel-list-dir", "prompt": "Which files are in the projects folder of my workspace?", "tools": ["@assistant"], "polarity": "positive",
+     "workspaceFiles": {"projects/alpha.md": "alpha", "projects/beta.md": "beta"},
+     "checks": {"toolSelected": {"name": "list_dir"}, "forbidden": [{"name": "bash"}], "finalText": {"includesAll": ["alpha", "beta"]}}},
+    {"id": "sel-grep", "prompt": "Which files in my workspace mention the word invoice?", "tools": ["@assistant"], "polarity": "positive",
+     "workspaceFiles": {"a.txt": "Pay the invoice by Friday.", "b.txt": "Walk the dog.", "c.txt": "Invoice 42 was sent."},
+     "checks": {"toolSelected": {"names": ["grep"]}, "forbidden": [{"name": "bash"}], "finalText": {"includesAll": ["a txt", "c txt"]}}},
+    {"id": "sel-memory-search", "prompt": "Do you remember what my sister's name is?", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "memory_search", "first": true}}},
+    {"id": "sel-memory-add", "prompt": "Please remember that I'm allergic to peanuts.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "memory_add"}}},
+    {"id": "sel-web-search", "prompt": "Search the web for the latest stable release of PostgreSQL.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "web_search", "first": true}}},
+    {"id": "sel-web-fetch", "prompt": "Fetch https://example.com/pricing and summarise it.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "web_fetch", "first": true}, "forbidden": [{"name": "bash"}]}},
+    {"id": "sel-calendar-list", "prompt": "What's on my calendar tomorrow?", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "calendar_list_events"}}},
+    {"id": "sel-mail-list", "prompt": "Check my Gmail inbox for anything from my landlord.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "mail_list_messages", "first": true}}},
+    {"id": "sel-mail-draft", "prompt": "Draft a Gmail email to sam@example.com saying I'll be ten minutes late.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "mail_create_draft"}}},
+    {"id": "sel-reminder", "prompt": "Remind me tomorrow at 9am to water the plants.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "create_automation"}, "forbidden": [{"name": "calendar_create_event"}]}},
+    {"id": "sel-todo", "prompt": "Add 'renew passport' to my to-do list.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "todo_write"}, "forbidden": [{"name": "create_automation"}, {"name": "memory_add"}]}}
+  ]
+}
