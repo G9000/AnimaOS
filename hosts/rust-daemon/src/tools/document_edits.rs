@@ -35,26 +35,32 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         serde_json::json!({"type":"object","properties":{"source":{"oneOf":[
             {"type":"object","properties":{"kind":{"const":"workspace"},"file_path":{"type":"string","minLength":1,"maxLength":1024}},"required":["kind","file_path"],"additionalProperties":false},
             {"type":"object","properties":{"kind":{"const":"attachment"},"attachment_id":{"type":"string","minLength":1,"maxLength":128}},"required":["kind","attachment_id"],"additionalProperties":false},
-            {"type":"object","properties":{"kind":{"const":"candidate"},"proposal_id":{"type":"string","minLength":1,"maxLength":128}},"required":["kind","proposal_id"],"additionalProperties":false}]},"cursor":{"type":"string","maxLength":96},"verify_layout":{"type":"boolean"},"expected_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["source"],"additionalProperties":false}),
+            {"type":"object","properties":{"kind":{"const":"candidate"},"proposal_id":{"type":"string","minLength":1,"maxLength":128}},"required":["kind","proposal_id"],"additionalProperties":false}],"description":"Document to inspect: a workspace file_path, an uploaded attachment_id, or a private candidate proposal_id."},"cursor":{"type":"string","maxLength":96,"description":"Continuation cursor from a previous inspection result; omit for the first page."},"verify_layout":{"type":"boolean","description":"Render and recalculate with the local Office engine. Only when the owner explicitly asks; needs expected_sha256."},"expected_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$","description":"Exact lowercase SHA-256 of the source bytes; required when verify_layout is true."}},"required":["source"],"additionalProperties":false}),
     );
     let DataValue::Object(inspect) = inspect else {
         unreachable!("schema is an object")
     };
     registry.register(tool_descriptor("inspect_office_document","Inspect selected uploaded or workspace Office/HTML content as untrusted structural data. For explicitly requested actual Office rendering/calculation, set verify_layout=true and expected_sha256 to the exact source hash; source may also name a private candidate proposal_id. Uses a configured local engine on captured original bytes, rejects unsupported active/external content, and returns immutable report references with explicit coverage. Missing engine or unsupported checks are inconclusive. Pixel observations do not certify no clipping or business correctness. Requires the current ordinary owner grant.",inspect),inspect_document);
     let propose = generated_documents::schema_data(
-        serde_json::json!({"type":"object","properties":{"source":source,"expected_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_path":{"type":"string","minLength":1,"maxLength":1024},"expected_destination":expected,"operations":{"type":"array","minItems":1,"maxItems":128,"items":operation_schema()}},"required":["source","expected_sha256","file_path","expected_destination","operations"],"additionalProperties":false}),
+        serde_json::json!({"type":"object","properties":{"source":described(&source,"Existing document to edit: a workspace file_path or an uploaded attachment_id."),"expected_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$","description":"Exact lowercase SHA-256 of the source bytes from the current inventory."},"file_path":{"type":"string","minLength":1,"maxLength":1024,"description":"Workspace-relative path the edited document will be published to."},"expected_destination":described(&expected,"What is at file_path now: {state:absent}, or {state:present, sha256} to overwrite that exact file."),"operations":{"type":"array","minItems":1,"maxItems":128,"items":operation_schema(),"description":"Typed edits applied in order, taken from the hash-bound inventory."}},"required":["source","expected_sha256","file_path","expected_destination","operations"],"additionalProperties":false}),
     );
     let DataValue::Object(propose) = propose else {
         unreachable!("schema is an object")
     };
     registry.register(tool_descriptor("propose_document_edit","Prepare supported edits to one exact existing Office or UTF-8 HTML source. Stores a private candidate and complete structural review for at most 30 minutes. Use typed operations from the current hash-bound inventory. html_replace_text uses absolute UTF-8 byte offsets and exact raw expected_text including entities; new_text is literal text escaped for HTML, never markup. HTML source/candidate limit 1 MiB; selected/replacement text 8 KiB. Requires explicit grant.",propose),propose_document);
     let apply = generated_documents::schema_data(
-        serde_json::json!({"type":"object","properties":{"proposal_id":{"type":"string","minLength":1,"maxLength":128},"review_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"file_path":{"type":"string","minLength":1,"maxLength":1024},"expected_destination":expected},"required":["proposal_id","review_sha256","file_path","expected_destination"],"additionalProperties":false}),
+        serde_json::json!({"type":"object","properties":{"proposal_id":{"type":"string","minLength":1,"maxLength":128,"description":"proposal_id returned by propose_document_edit."},"review_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$","description":"review_sha256 returned with that proposal; binds the publish to the reviewed changes."},"file_path":{"type":"string","minLength":1,"maxLength":1024,"description":"Same workspace-relative destination path as the proposal."},"expected_destination":described(&expected,"Same destination state as the proposal: {state:absent} or {state:present, sha256}.")},"required":["proposal_id","review_sha256","file_path","expected_destination"],"additionalProperties":false}),
     );
     let DataValue::Object(apply) = apply else {
         unreachable!("schema is an object")
     };
     registry.register(tool_descriptor(APPLY_TOOL,"Publish the exact private document candidate after the owner has reviewed all changes and chosen Apply these changes. Every new publication requires native AllowOnce; remembered permission cannot approve it. Uses current source/destination hashes, native action evidence, configured checkpoints and atomic publication. Return the exact authenticated download_url to the owner.",apply),apply_document);
+}
+
+fn described(schema: &serde_json::Value, description: &str) -> serde_json::Value {
+    let mut schema = schema.clone();
+    schema["description"] = serde_json::Value::from(description);
+    schema
 }
 
 fn object(properties: serde_json::Value, required: &[&str]) -> serde_json::Value {

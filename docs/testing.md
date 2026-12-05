@@ -270,7 +270,7 @@ bun run --filter rust-daemon tool-eval-harness    # scripted-model harness regre
 bun run --filter rust-daemon tool-eval-graders    # node --test over the live tier's graders, aggregation and runner
 ```
 
-- Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`. A new violation fails, and so does a known gap that no longer reproduces.
+- Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
 - Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. Thresholds were set from the measured run, at the measured value minus 0.02, rounded down. Measured values: overall hit@3 0.569, MRR@5 0.561; exact names 1.0; name words 1.0; description terms hit@3 0.733; paraphrases hit@3 0.045; negative empty rate 0.2.
 
 Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:

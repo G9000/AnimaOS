@@ -32,9 +32,7 @@ The design follows public tool-use benchmarks:
 
 A known gap is a real product limitation. Each one is recorded with a one-line reason; the case is not weakened. A new failure fails the eval, and so does a known gap that starts passing, so the list stays current.
 
-- **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has 54 gaps:
-  - 51 parameters have a type but no description, for example `todo_list.todos`, `memory_share.target`, `write_document.document.*`, the browser tools and the automation `goalCheck` fields.
-  - 3 `output_schema` parameters on `spawn_helper`, `spawn_helper_async` and `spawn_helpers` declare no type.
+- **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
 - **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 33 gaps. Ranking is lexical: a name word scores 10000, a name substring 1000, and a description substring 1, with no synonyms or stemming.
   - 21 of 22 paraphrases miss the top 3.
   - 4 description-term queries miss, beaten by stop words, by other tools' name words, or by the alphabetical tie-break.

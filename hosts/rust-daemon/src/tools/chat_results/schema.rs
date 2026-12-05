@@ -66,5 +66,7 @@ pub(super) fn payload() -> DataValue {
         "kind":{"type":"string","enum":["dashboard"]},
         "widgets":array(object(json!({"id":key,"title":text(160),"payload":widget_payload}),&["id","title","payload"]),1,8)
     }),&["kind","widgets"]));
-    crate::tools::generated_documents::schema_data(json!({"oneOf":kinds}))
+    crate::tools::generated_documents::schema_data(
+        json!({"oneOf":kinds,"description":"Result content, chosen by kind: chart, comparison, document, calculator, tracker, or a dashboard of 1-8 such widgets."}),
+    )
 }

@@ -1508,7 +1508,7 @@ impl ToolRegistry {
             required_parameter("source",non_blank_string_parameter("Accurate short attribution, not a transcript or credential")),
             required_parameter("basis",string_enum_parameter("Attribution basis; do not call model inference an owner statement", &["owner_statement","source","model_inference"])),
             optional_parameter("delivery",string_enum_parameter("Defaults to proposal; direct still requires existing permission", &["proposal","direct"])),
-            optional_parameter("target",object_parameter(vec![required_parameter("id",non_blank_string_parameter("Exact existing garden record UUID being deliberately corrected")),required_parameter("expectedRevision",integer_parameter("Exact garden revision reviewed for this correction",1))])),
+            optional_parameter("target",described_object_parameter("Only to correct an existing Mother garden record: its id and the revision you reviewed; omit to share a new fact",vec![required_parameter("id",non_blank_string_parameter("Exact existing garden record UUID being deliberately corrected")),required_parameter("expectedRevision",integer_parameter("Exact garden revision reviewed for this correction",1))])),
         ])),memory_publications::share);
         registry.register(tool_descriptor("memory_share_status", "Read this agent's durable selected-sharing outcome by publicationId. queued means local only; submitted_for_review awaits Mother owner review; only saved with a canonical ID/revision confirms a garden save. Unknown/blocked is not success. This tool never approves, publishes, or retries anything.",object_parameters(vec![required_parameter("publicationId",non_blank_string_parameter("Stable UUID from the selected share"))])),memory_publications::status);
         registry.register(
@@ -1909,14 +1909,14 @@ impl ToolRegistry {
                         string_parameter("A short name, at most 80 characters; from the prompt when absent"),
                     ),
                     optional_parameter("verifyOnce", boolean_parameter("Only when the user explicitly requests a reminder test/status follow-up: save one status check 5 seconds after a one-time reminder's due time. Default false; requires check_automation_status. Never creates a recurring watcher.")),
-                    optional_parameter("goalCheck", object_parameter(vec![
+                    optional_parameter("goalCheck", described_object_parameter("Link this automation to a saved chat goal so each run checks progress on it; omit for an ordinary reminder or task", vec![
                         required_parameter("goalId", non_blank_string_parameter("Saved goal ID from this owner chat")),
                         required_parameter("goalRevision", integer_parameter("Exact saved goal revision", 1)),
                         required_parameter("reason", non_blank_string_parameter("Why new evidence at the chosen time or event would change the answer; up to 320 characters")),
                         optional_parameter("timeBasis", string_enum_parameter("For a one-time goal check only. Omit to use the owner's explicit instant. Choose independent only when deliberately choosing a different time, for example a check before a deadline. Explain the difference in reason.", &["independent"])),
                         optional_parameter("completesGoal", boolean_parameter("True only when the entire saved goal is to obtain and report this finding. A broader goal stays open for review.")),
                         optional_parameter("maxChecks", bounded_integer_parameter("One for a one-time check; required upper bound for a recurring or event check", 1, 12)),
-                        optional_parameter("watch", object_parameter(vec![
+                        optional_parameter("watch", described_object_parameter("Model-free numeric watch: poll one public JSON value and finish when it crosses threshold. Only for an explicitly requested price or number watch", vec![
                             required_parameter("url", non_blank_string_parameter("Exact public HTTPS JSON endpoint already identified for this explicitly requested numeric watch; no redirects or credentials")),
                             required_parameter("pointer", non_blank_string_parameter("JSON pointer to the numeric value verified at this source, for example /product/price")),
                             required_parameter("operator", string_enum_parameter("Condition that ends the watch and reports the observed value", &["below", "atMost", "above", "atLeast"])),
@@ -1935,14 +1935,14 @@ impl ToolRegistry {
                             &["thread", "telegram", "discord"],
                         ),
                     ),
-                    optional_parameter("deliveryHours", object_parameter(vec![
+                    optional_parameter("deliveryHours", described_object_parameter("Window when reports are delivered, in timeZone; checks still run outside it and their reports wait for the window", vec![
                             required_parameter("start", non_blank_string_parameter("Deliver reports from HH:MM")),
                             required_parameter("end", non_blank_string_parameter("Deliver until HH:MM; earlier means overnight. The watch still runs outside this window.")),
                             optional_parameter("days", array_parameter("Delivery weekdays, Sunday 0 through Saturday 6", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
                         ])),
                     optional_parameter(
                         "activeHours",
-                        object_parameter(vec![
+                        described_object_parameter("Window when the automation may run, in timeZone; it runs at any hour when absent", vec![
                             required_parameter("start", non_blank_string_parameter("HH:MM, 24-hour")),
                             required_parameter(
                                 "end",
@@ -1992,13 +1992,13 @@ impl ToolRegistry {
                 optional_parameter("prompt", non_blank_string_parameter("New scheduled task prompt")),
                 optional_parameter("schedule", non_blank_string_parameter("Cron, every <n> minutes|hours|days, local phrases like today at 11:50pm, at <RFC3339>, or on <event.topic>. A single time (\"at 2pm today\", \"tomorrow at 9\") must use the one-time form, never daily")),
                 optional_parameter("timeZone", non_blank_string_parameter("IANA time zone for schedule or activeHours")),
-                optional_parameter("activeHours", object_parameter(vec![
+                optional_parameter("activeHours", described_object_parameter("Window when the automation may run, in timeZone; it runs at any hour when absent", vec![
                     required_parameter("start", non_blank_string_parameter("HH:MM start")),
                     required_parameter("end", non_blank_string_parameter("HH:MM end; earlier means overnight")),
                     optional_parameter("days", array_parameter("Days 0 Sunday through 6 Saturday", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
                 ])),
                 optional_parameter("clearActiveHours", boolean_parameter("Remove active hours; cannot be combined with activeHours")),
-                optional_parameter("deliveryHours", object_parameter(vec![
+                optional_parameter("deliveryHours", described_object_parameter("Window when reports are delivered, in timeZone; checks still run outside it and their reports wait for the window", vec![
                             required_parameter("start", non_blank_string_parameter("Deliver reports from HH:MM")),
                             required_parameter("end", non_blank_string_parameter("Deliver until HH:MM; earlier means overnight. The watch still runs outside this window.")),
                             optional_parameter("days", array_parameter("Delivery weekdays, Sunday 0 through Saturday 6", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
@@ -2715,18 +2715,25 @@ fn object_parameters(parameters: Vec<SchemaParameter>) -> BTreeMap<String, DataV
 fn helper_launch_parameters(mut parameters: Vec<SchemaParameter>) -> BTreeMap<String, DataValue> {
     parameters.extend([
         optional_parameter("route", non_blank_string_parameter("Saved owner-configured delegation route ID; omitted uses your model and fallback chain")),
-        optional_parameter("limits", object_parameter(vec![
+        optional_parameter("limits", described_object_parameter("Optional tighter limits for this helper run; each can only lower the configured ceiling", vec![
             optional_parameter("max_tool_turns", bounded_integer_parameter("Tighten the worker tool-turn ceiling",1,32)),
             optional_parameter("timeout_ms", bounded_integer_parameter("Tighten assignment deadline in milliseconds",1000,600000)),
             optional_parameter("max_output_tokens", bounded_integer_parameter("Tighten output tokens per response",1,16384)),
         ])),
-        optional_parameter("output_schema", DataValue::Object(BTreeMap::from([("description".into(),DataValue::String("Optional bounded local JSON output schema, at most 8192 bytes; remote references are refused".into()))]))),
+        optional_parameter("output_schema", typed_parameter("object", "Optional JSON Schema object the helper's final answer must match, at most 8192 bytes; remote references are refused")),
     ]);
     object_parameters(parameters)
 }
 
 fn object_parameter(parameters: Vec<SchemaParameter>) -> DataValue {
     DataValue::Object(object_parameters(parameters))
+}
+
+/// `object_parameter` for a property, which also needs its own description.
+fn described_object_parameter(description: &str, parameters: Vec<SchemaParameter>) -> DataValue {
+    let mut schema = object_parameters(parameters);
+    schema.insert("description".into(), DataValue::String(description.into()));
+    DataValue::Object(schema)
 }
 
 /// Interactive apps and coding agents an agent keeps open across turns.

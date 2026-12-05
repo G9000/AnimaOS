@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
@@ -53,11 +54,12 @@ test('configuration refuses missing, deterministic and keyless providers before 
   assert.throws(() => readConfig({ TOOL_EVAL_PROVIDER: 'openai', TOOL_EVAL_MODEL: 'x' }), /Missing API key.*OPENAI_API_KEY/);
   assert.throws(() => readConfig({ TOOL_EVAL_PROVIDER: 'nope', TOOL_EVAL_MODEL: 'x' }), /unsupported/);
   assert.throws(() => readConfig({ TOOL_EVAL_PROVIDER: 'ollama', TOOL_EVAL_MODEL: 'x', TOOL_EVAL_CATEGORIES: 'selection,bogus' }), /unknown category/);
-  const config = readConfig({ TOOL_EVAL_PROVIDER: 'Gemini', TOOL_EVAL_MODEL: 'm', GEMINI_API_KEY: 'k', TOOL_EVAL_TRIALS: '5' }, '/repo');
+  const repo = resolve('/repo');
+  const config = readConfig({ TOOL_EVAL_PROVIDER: 'Gemini', TOOL_EVAL_MODEL: 'm', GEMINI_API_KEY: 'k', TOOL_EVAL_TRIALS: '5' }, repo);
   assert.equal(config.provider, 'google');
   assert.equal(config.trials, 5);
   assert.deepEqual(config.minimums, {}, 'report-only by default');
-  assert.match(config.reportFile, /^\/repo\/\.cache\/tool-eval\/live\//);
+  assert.equal(dirname(dirname(config.reportFile)), resolve(repo, '.cache', 'tool-eval', 'live'), 'report lands under <cwd>/.cache/tool-eval/live/<run-id>/');
   const gated = readConfig({ TOOL_EVAL_PROVIDER: 'ollama', TOOL_EVAL_MODEL: 'm', TOOL_EVAL_MIN_PASS_RATE: '0.8', TOOL_EVAL_MIN_PASS_HAT_K: '3:0.5' });
   assert.deepEqual(gated.minimums, { '*': { passRate: 0.8, passHatK: { k: 3, value: 0.5 } } });
   assert.throws(() => readConfig({ TOOL_EVAL_PROVIDER: 'ollama', TOOL_EVAL_MODEL: 'm', TOOL_EVAL_TRIALS: '2', TOOL_EVAL_MIN_PASS_HAT_K: '3:0.5' }), /exceeds/);
