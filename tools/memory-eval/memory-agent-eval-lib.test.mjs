@@ -109,17 +109,51 @@ test('new memories are the difference between before and after reads', () => {
 
 test('the isolated daemon environment never inherits profile paths', () => {
   const env = isolatedDaemonEnv(
-    { PATH: '/bin', ANIMAOS_RS_CONTROL_PLANE_FILE: '/home/me/real.json', ANIMAOS_RS_PROVIDER_KEYS_FILE: '/home/me/keys', ANIMAOS_RS_MEMORY_FILE: '/home/me/mem.json', OPENAI_API_KEY: 'k' },
-    '/tmp/run',
+    {
+      PATH: '/bin',
+      ANIMAOS_RS_CONTROL_PLANE_FILE: '/home/me/real.json',
+      ANIMAOS_RS_PROVIDER_KEYS_FILE: '/home/me/keys',
+      ANIMAOS_RS_MEMORY_FILE: '/home/me/mem.json',
+      ANIMAOS_RS_DURABLE_PROFILE_FILE: '/home/me/durable.json',
+      ANIMAOS_RS_PERSISTENCE_MODE: 'postgres',
+      DATABASE_URL: 'postgres://me@localhost/anima',
+      ANIMAOS_RS_KEYCHAIN_NAMESPACE: 'installed',
+      ANIMAOS_WORKSPACE_ROOT: '/home/me/workspace',
+      ANIMA_LOCAL_ADMIN_TOKEN: 'real-owner-token',
+      ANIMA_LOCAL_ADMIN_TOKEN_FILE: '/home/me/token',
+      MEMORY_AGENT_EVAL_DAEMON_URL: 'http://127.0.0.1:8080',
+      ANIMAOS_RS_MEMORY_EMBEDDINGS: 'off',
+      ANIMAOS_TASK_TEMP_ROOT: '/tmp/anima-task-1',
+      OPENAI_API_KEY: 'k',
+      ANTHROPIC_API_KEY: 'other-provider-key',
+    },
+    '/tmp/run/',
     4567,
+    { ownerToken: 'eval-token', keychainNamespace: 'memory-eval-1', providerKeyEnv: ['OPENAI_API_KEY', 'OPENAI_KEY'] },
   );
   assert.equal(env.ANIMAOS_RS_PORT, '4567');
   assert.equal(env.ANIMAOS_RS_HOST, '127.0.0.1');
   assert.equal(env.ANIMAOS_RS_CONTROL_PLANE_FILE, '/tmp/run/control-plane.json');
-  assert.equal(env.ANIMAOS_RS_PROVIDER_KEYS_FILE, undefined);
-  assert.equal(env.ANIMAOS_RS_MEMORY_FILE, undefined);
+  assert.equal(env.ANIMAOS_RS_PERSISTENCE_MODE, 'memory');
+  assert.equal(env.ANIMAOS_RS_KEYCHAIN_NAMESPACE, 'memory-eval-1');
+  assert.equal(env.ANIMAOS_WORKSPACE_ROOT, '/tmp/run/workspace');
+  assert.equal(env.ANIMA_LOCAL_ADMIN_TOKEN, 'eval-token');
+  for (const dropped of [
+    'ANIMAOS_RS_PROVIDER_KEYS_FILE',
+    'ANIMAOS_RS_MEMORY_FILE',
+    'ANIMAOS_RS_DURABLE_PROFILE_FILE',
+    'DATABASE_URL',
+    'ANIMA_LOCAL_ADMIN_TOKEN_FILE',
+    'MEMORY_AGENT_EVAL_DAEMON_URL',
+    'ANTHROPIC_API_KEY',
+  ]) {
+    assert.equal(env[dropped], undefined, dropped);
+  }
   assert.equal(env.OPENAI_API_KEY, 'k');
+  assert.equal(env.ANIMAOS_RS_MEMORY_EMBEDDINGS, 'off');
+  assert.equal(env.ANIMAOS_TASK_TEMP_ROOT, '/tmp/anima-task-1');
   for (const [name, value] of Object.entries(env)) {
     if (/^ANIMAOS_RS_.*(?:_FILE|_DIR|_ROOT)$/.test(name)) assert.ok(value.startsWith('/tmp/run/'), name);
   }
+  assert.throws(() => isolatedDaemonEnv({}, '/tmp/run', 1), /ownerToken/);
 });

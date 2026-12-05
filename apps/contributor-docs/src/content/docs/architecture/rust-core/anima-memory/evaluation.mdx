@@ -178,7 +178,7 @@ bun run --filter core-rust memory-ability-persistence
 
 How a run works:
 
-1. It starts its own daemon with `cargo run -p anima-daemon` on a free port. Every persistent path points inside the run directory, and inherited `ANIMAOS_RS_*_FILE|_DIR|_ROOT` variables are dropped. To use an existing daemon instead, set `MEMORY_AGENT_EVAL_DAEMON_URL` together with `MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON=1`; the eval writes agents and memories into that daemon's data, so the runner refuses without the second variable.
+1. It starts its own daemon with `cargo run -p anima-daemon` on a free port. Every persistent path, including the workspace root, points inside the run directory. Persistence is forced to `memory`, and the daemon gets its own keychain namespace and a fresh owner token. Inherited `ANIMA*` variables, `DATABASE_URL` and other providers' keys are dropped; only the embedding mode, the embedding cache and the task temp root are kept. To use an existing daemon instead, set `MEMORY_AGENT_EVAL_DAEMON_URL` together with `MEMORY_AGENT_EVAL_ALLOW_EXISTING_DAEMON=1`; the eval writes agents and memories into that daemon's data, so the runner refuses without the second variable.
 2. For each case it creates an agent with the memory tools and tells it things in one or more sessions. Each session uses its own `roomId`, which is a fresh transcript.
 3. It asks the probe in another fresh room. Isolation cases use a second agent.
 

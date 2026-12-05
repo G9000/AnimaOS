@@ -268,23 +268,48 @@ export function newMemoryContents(before, after) {
   return after.filter((memory) => !seen.has(memory.id)).map((memory) => memory.content);
 }
 
+// Operator variables an isolated daemon keeps: model and embedding knobs, not
+// profile state. ANIMAOS_TASK_TEMP_ROOT keeps scratch files inside the task
+// wrapper's owned directory so they are cleaned with it.
+const KEPT_ANIMA_VARIABLES = new Set([
+  'ANIMAOS_RS_MEMORY_EMBEDDINGS',
+  'ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR',
+  'ANIMAOS_TASK_TEMP_ROOT',
+]);
+
 /**
- * Environment for an auto-started daemon: every persistent path points inside
- * `runDir`, inherited profile paths are dropped, and the port is explicit, so a
- * shell that points at the user's real profile cannot leak into the run.
+ * Environment for an auto-started daemon. Every ANIMA/ANIMAOS variable and
+ * database URL inherited from the operator is dropped (except the knobs in
+ * KEPT_ANIMA_VARIABLES), so a shell pointed at the real profile, Postgres,
+ * keychain or workspace cannot leak into the run. Only the selected
+ * provider's key survives, all state lives in `runDir`, persistence is
+ * in-memory plus the run's own files, and the port and owner token are explicit.
  */
-export function isolatedDaemonEnv(baseEnv, runDir, port) {
-  const env = { ...baseEnv };
-  for (const name of Object.keys(env)) {
-    if (/^ANIMAOS_RS_.*(?:_FILE|_DIR|_ROOT)$/.test(name) || name === 'ANIMAOS_RS_DATABASE_URL') {
-      delete env[name];
-    }
+export function isolatedDaemonEnv(baseEnv, runDir, port, { ownerToken, keychainNamespace, providerKeyEnv = [] } = {}) {
+  if (!ownerToken || !keychainNamespace) {
+    throw new Error('isolatedDaemonEnv needs an ownerToken and a keychainNamespace');
   }
-  const at = (name) => `${runDir.replace(/\/$/, '')}/${name}`;
+  const providerKeys = new Set([...PROVIDERS.values()].flat());
+  const env = {};
+  for (const [name, value] of Object.entries(baseEnv)) {
+    const upper = name.toUpperCase();
+    if (KEPT_ANIMA_VARIABLES.has(upper)) {
+      env[name] = value;
+      continue;
+    }
+    if (upper.startsWith('ANIMA') || upper === 'DATABASE_URL' || upper.startsWith('MEMORY_AGENT_EVAL_')) continue;
+    if (providerKeys.has(upper) && !providerKeyEnv.includes(upper)) continue;
+    env[name] = value;
+  }
+  const at = (name) => `${runDir.replace(/[\\/]$/, '')}/${name}`;
   return {
     ...env,
     ANIMAOS_RS_HOST: '127.0.0.1',
     ANIMAOS_RS_PORT: String(port),
+    ANIMAOS_RS_PERSISTENCE_MODE: 'memory',
+    ANIMAOS_RS_KEYCHAIN_NAMESPACE: keychainNamespace,
+    ANIMAOS_WORKSPACE_ROOT: at('workspace'),
+    ANIMA_LOCAL_ADMIN_TOKEN: ownerToken,
     ANIMAOS_RS_CONTROL_PLANE_FILE: at('control-plane.json'),
     ANIMAOS_RS_HISTORY_SQLITE_FILE: at('history.sqlite'),
     ANIMAOS_RS_MEMORY_SQLITE_FILE: at('memory.sqlite'),

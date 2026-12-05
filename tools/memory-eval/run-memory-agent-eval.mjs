@@ -5,6 +5,7 @@
 // Real provider and model are required; there is no deterministic fallback.
 
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
@@ -12,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   ConfigError,
+  PROVIDERS,
   aggregate,
   formatTable,
   gradeTrial,
@@ -131,15 +133,21 @@ async function connectDaemon(createDaemonClient) {
   }
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
+  const ownerToken = randomBytes(32).toString('hex');
+  await mkdir(resolve(runDir, 'workspace'), { recursive: true });
   const child = spawn('cargo', ['run', '-p', 'anima-daemon'], {
     cwd: process.cwd(),
-    env: isolatedDaemonEnv(process.env, runDir, port),
+    env: isolatedDaemonEnv(process.env, runDir, port, {
+      ownerToken,
+      keychainNamespace: `memory-eval-${process.pid}`.slice(0, 32),
+      providerKeyEnv: PROVIDERS.get(config.provider),
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', (chunk) => process.stdout.write(`[daemon] ${chunk}`));
   child.stderr.on('data', (chunk) => process.stderr.write(`[daemon] ${chunk}`));
   // Always an explicit base URL: never the default port a user's daemon may own.
-  const client = createDaemonClient({ baseUrl });
+  const client = createDaemonClient({ baseUrl, ownerToken });
   const started = Date.now();
   while (Date.now() - started < config.daemonStartTimeoutMs) {
     if (child.exitCode !== null) throw new Error(`daemon exited with code ${child.exitCode}`);
