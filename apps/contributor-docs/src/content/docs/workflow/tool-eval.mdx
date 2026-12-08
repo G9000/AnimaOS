@@ -22,7 +22,7 @@ The design follows public tool-use benchmarks:
 | Eval | Command | What it measures |
 | --- | --- | --- |
 | catalog | `bun run --filter rust-daemon tool-eval-catalog` | Every registry descriptor (150 tools, 409 properties): provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`. |
-| discovery | `bun run --filter rust-daemon tool-eval-discovery` | 68 labelled queries through the real `search_tools` ranking over the full catalog. Reports hit@1/3/5 and MRR@5 per stratum, plus the empty-result rate for 10 negative queries. |
+| discovery | `bun run --filter rust-daemon tool-eval-discovery` | 103 labelled queries through the real `search_tools` ranking over the full catalog: 58 positive and 10 negative queries, plus 35 held-out queries (28 positive, 7 negative) that were written before the ranking was changed and are reported apart from `overall`. Reports hit@1/3/5 and MRR@5 per stratum and the empty-result rate for negatives. |
 | harness | `bun run --filter rust-daemon tool-eval-harness` | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
 | graders | `bun run --filter rust-daemon tool-eval-graders` | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail. |
 
@@ -33,23 +33,48 @@ The design follows public tool-use benchmarks:
 A known gap is a real product limitation. Each one is recorded with a one-line reason; the case is not weakened. A new failure fails the eval, and so does a known gap that starts passing, so the list stays current.
 
 - **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
-- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 33 gaps. Ranking is lexical: a name word scores 10000, a name substring 1000, and a description substring 1, with no synonyms or stemming.
-  - 21 of 22 paraphrases miss the top 3.
-  - 4 description-term queries miss, beaten by stop words, by other tools' name words, or by the alphabetical tie-break.
-  - 8 of 10 negative queries still return tools.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 24 gaps:
+  - 5 of 22 paraphrases and 9 of 28 held-out requests miss the top 3. Their words reach the expected tool only through its description or a related concept, and a tool whose name shares one of the words ranks higher.
+  - 6 of 10 negative and 4 of 7 held-out negative requests still return tools, because one word in the request also names or describes a tool.
+
+### How discovery ranks
+
+`hosts/rust-daemon/src/tools/catalog/ranking.rs` scores every permitted tool against the query's content words:
+
+- Stop words and words that start with a digit (quantities, dates, times) are dropped.
+- Each word is weighted by how rare it is in the catalog (IDF), so "search", which many tool names share, counts less than "regular" or "expression".
+- A word in the tool's name or MCP identity counts three times a word in its description.
+- Words match by inflected form, so "events" finds "event" and "stored" finds "store", without stemming collisions such as "notes" becoming "not".
+- A short list of concepts relates everyday words to tool vocabulary at half weight, for example email and mail, reminder and automation, meeting and calendar. Keep these groups general, never fitted to one query.
+- A tool must account for at least 20% of the query's weight, so a request that shares one incidental word with a tool returns nothing.
+
+An exact tool name, then an exact MCP remote name, outranks any score.
+
+Held-out results against the previous lexical ranking (name word 10000, name substring 1000, description substring 1):
+
+| Stratum | Before hit@3 | After hit@3 |
+| --- | --- | --- |
+| paraphrase (tuned) | 0.045 | 0.773 |
+| holdout (not tuned) | 0.25 | 0.679 |
+| negative empty rate (tuned) | 0.2 | 0.4 |
+| holdout negative empty rate (not tuned) | 0.0 | 0.429 |
+
+The gap between the tuned and held-out rows is the expected cost of tuning; a widening gap after a ranking change means it fits the labelled queries rather than requests in general.
 
 ### Thresholds
 
-Thresholds are the measured value minus 0.02, rounded down to two decimals.
+Thresholds are the measured value minus 0.02, rounded down to two decimals. The table shows the measured values.
 
 | Stratum | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
 | --- | --- | --- | --- | --- | --- |
 | exact_name | 8 | 1.0 | 1.0 | 1.0 | 1.0 |
 | name_words | 13 | 1.0 | 1.0 | 1.0 | 1.0 |
-| description_terms | 15 | 0.6 | 0.733 | 0.733 | 0.656 |
-| paraphrase | 22 | 0.045 | 0.045 | 0.182 | 0.077 |
-| overall (positive) | 58 | 0.534 | 0.569 | 0.621 | 0.561 |
-| negative (empty rate) | 10 | 0.2 | | | |
+| description_terms | 15 | 0.867 | 1.0 | 1.0 | 0.933 |
+| paraphrase | 22 | 0.5 | 0.773 | 0.773 | 0.614 |
+| overall (positive, excludes holdout) | 58 | 0.776 | 0.914 | 0.914 | 0.836 |
+| holdout | 28 | 0.429 | 0.679 | 0.679 | 0.548 |
+| negative (empty rate) | 10 | 0.4 | | | |
+| holdout negative (empty rate) | 7 | 0.429 | | | |
 
 ## Tier 2
 

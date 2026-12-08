@@ -12,11 +12,16 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::RwLock;
 
+mod ranking;
+
 const SEARCH: &str = "search_tools";
 const DESCRIBE: &str = "describe_tool";
 const MAX_HYDRATED: usize = 8;
 const MAX_SCHEMA_BYTES: usize = 64 * 1024;
 const MAX_RESULT_BYTES: usize = 4096;
+/// An exact native name, then an exact MCP remote name, outranks any relevance score.
+const EXACT_NAME_SCORE: f64 = 1e9;
+const EXACT_REMOTE_NAME_SCORE: f64 = 1e8;
 const ESSENTIALS: &[&str] = &["clarify", "get_current_time", "todo_list", "memory_search"];
 const REFUSED: &str = "Run tool catalog authority changed or is unavailable";
 
@@ -555,46 +560,43 @@ impl RunToolCatalog {
             )
         };
         let query = query.trim().to_lowercase();
-        let words: Vec<_> = query
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .collect();
-        let mut ranked = self
+        let entries: Vec<_> = self
             .entries
             .values()
-            .filter_map(|entry| {
-                let name = entry.descriptor.name.to_lowercase();
-                let description = entry.descriptor.description.to_lowercase();
-                let name_words: Vec<_> = name.split(|c: char| !c.is_alphanumeric()).collect();
-                let identity = identities.get(&entry.descriptor.name);
-                let identity_words = identity.map(McpIdentity::words).unwrap_or_default();
-                let score = if name == query {
-                    1_000_000
-                } else if identity
-                    .is_some_and(|identity| identity.remote_name.to_lowercase() == query)
-                {
-                    100_000
-                } else {
-                    words
-                        .iter()
-                        .map(|word| {
-                            if name_words.contains(word) || identity_words.contains(*word) {
-                                10_000
-                            } else if name.contains(*word) {
-                                1_000
-                            } else if description.contains(*word) {
-                                1
-                            } else {
-                                0
-                            }
-                        })
-                        .sum()
-                };
-                (score > 0 && entry.bytes <= MAX_SCHEMA_BYTES).then_some((score, entry))
+            .filter(|entry| entry.bytes <= MAX_SCHEMA_BYTES)
+            .collect();
+        let inputs: Vec<_> = entries
+            .iter()
+            .map(|entry| ranking::RankInput {
+                name: &entry.descriptor.name,
+                description: &entry.descriptor.description,
+                identity_words: identities
+                    .get(&entry.descriptor.name)
+                    .map(McpIdentity::words)
+                    .unwrap_or_default(),
             })
-            .collect::<Vec<_>>();
+            .collect();
+        let mut scores = vec![0.0; entries.len()];
+        for (index, score) in ranking::score(&query, &inputs) {
+            scores[index] = score;
+        }
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.descriptor.name.to_lowercase() == query {
+                scores[index] = EXACT_NAME_SCORE;
+            } else if identities
+                .get(&entry.descriptor.name)
+                .is_some_and(|identity| identity.remote_name.to_lowercase() == query)
+            {
+                scores[index] = EXACT_REMOTE_NAME_SCORE;
+            }
+        }
+        let mut ranked: Vec<_> = scores
+            .into_iter()
+            .zip(entries)
+            .filter(|(score, _)| *score > 0.0)
+            .collect();
         ranked.sort_by(|(a, left), (b, right)| {
-            b.cmp(a)
+            b.total_cmp(a)
                 .then_with(|| left.descriptor.name.cmp(&right.descriptor.name))
         });
         let mut summaries = Vec::new();
@@ -788,7 +790,7 @@ fn clip(value: &str, max: usize) -> &str {
 
 pub(super) fn register(registry: &mut super::ToolRegistry) {
     let mut query = super::non_blank_string_parameter(
-        "Literal tool name, name words or description terms, at most 256 characters",
+        "What the tool should do in plain words, or a tool name; at most 256 characters",
     );
     if let DataValue::Object(schema) = &mut query {
         schema.insert("maxLength".into(), DataValue::Number(256.0));
@@ -799,7 +801,7 @@ pub(super) fn register(registry: &mut super::ToolRegistry) {
     if let DataValue::Object(schema) = &mut name {
         schema.insert("maxLength".into(), DataValue::Number(256.0));
     }
-    registry.register(super::tool_descriptor(SEARCH,"Find permitted tools by literal lexical search. Returns at most five compact summaries and advertises exact schemas on the next model call in this same run. Continue the original task with the returned tool when required; finding it does not execute it or grant permission.",super::object_parameters(vec![super::required_parameter("query",query),super::optional_parameter("limit",super::bounded_integer_parameter("Maximum summaries, default 3",1,5))])),execute);
+    registry.register(super::tool_descriptor(SEARCH,"Find permitted tools by the words of a request: tool names weigh most, then descriptions; word forms and common synonyms such as email for mail also match. Returns nothing when no tool fits. Returns at most five compact summaries and advertises exact schemas on the next model call in this same run. Continue the original task with the returned tool when required; finding it does not execute it or grant permission.",super::object_parameters(vec![super::required_parameter("query",query),super::optional_parameter("limit",super::bounded_integer_parameter("Maximum summaries, default 3",1,5))])),execute);
     registry.register(super::tool_descriptor(DESCRIBE,"Advertise one exact permitted tool schema on the next model call in this same run and return its compact description. Continue the original task when required. Discovery does not execute the tool; current grants and ordinary approval remain required.",super::object_parameters(vec![super::required_parameter("name",name)])),execute);
 }
 fn execute(

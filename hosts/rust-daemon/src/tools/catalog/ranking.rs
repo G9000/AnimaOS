@@ -1,0 +1,345 @@
+//! Relevance for `search_tools`. Each query word is weighted by how rare it is
+//! in the catalog (IDF), matched against a tool's name words (and MCP identity
+//! words) more strongly than its description, and compared by inflected form
+//! so "events" finds "event" and "stored" finds "store". A short list of
+//! concepts lets everyday words reach tool vocabulary ("email" finds "mail",
+//! "reminder" finds "automation") at reduced weight. A tool must account for a
+//! minimum share of the query's weight, so requests the catalog cannot serve
+//! return nothing instead of tools that share one incidental word.
+//!
+//! Exact tool names and MCP remote names are ranked by the caller before this.
+use std::collections::BTreeSet;
+
+/// A name or identity word counts this many times a description word.
+const NAME_WEIGHT: f64 = 3.0;
+const DESCRIPTION_WEIGHT: f64 = 1.0;
+/// A match reached only through a related concept counts half.
+const RELATED_WEIGHT: f64 = 0.5;
+/// Minimum share of the query's IDF weight a tool must match.
+const MIN_COVERAGE: f64 = 0.2;
+
+const STOP_WORDS: &[&str] = &[
+    "a", "about", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been", "being",
+    "by", "can", "could", "d", "did", "do", "does", "done", "for", "from", "he", "her", "here",
+    "his", "how", "i", "if", "im", "in", "into", "is", "it", "its", "just", "let", "lets", "like",
+    "ll", "m", "may", "me", "might", "must", "my", "need", "no", "not", "of", "off", "on", "one",
+    "only", "or", "our", "out", "over", "please", "re", "s", "shall", "she", "should", "so",
+    "some", "t", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+    "those", "to", "up", "us", "ve", "very", "via", "want", "was", "we", "were", "what", "whats",
+    "when", "where", "which", "who", "whom", "whose", "why", "will", "with", "would", "you",
+    "your", "yours",
+];
+
+/// Groups of words that name the same capability. Every member reaches every
+/// other member. Keep groups to general vocabulary, never to one query.
+const CONCEPTS: &[&[&str]] = &[
+    &["email", "mail", "inbox", "gmail", "outlook"],
+    &["remind", "reminder", "automation", "alarm"],
+    &[
+        "automation",
+        "recurring",
+        "daily",
+        "weekly",
+        "hourly",
+        "monthly",
+        "cron",
+        "every",
+        "schedule",
+    ],
+    &["meeting", "appointment", "event", "calendar"],
+    &["date", "today", "time", "clock", "timezone"],
+    &[
+        "math",
+        "arithmetic",
+        "calculate",
+        "calculator",
+        "multiply",
+        "divide",
+        "sum",
+        "percent",
+        "percentage",
+    ],
+    &["terminal", "shell", "bash", "console"],
+    &["remember", "memory", "memorize", "recall", "know"],
+    &["delete", "remove", "erase", "forget"],
+    &["cancel", "delete"],
+    &[
+        "webpage", "website", "page", "web", "url", "link", "site", "internet", "online",
+    ],
+    &[
+        "image",
+        "picture",
+        "photo",
+        "illustration",
+        "drawing",
+        "draw",
+    ],
+    &[
+        "document",
+        "docx",
+        "spreadsheet",
+        "xlsx",
+        "excel",
+        "pptx",
+        "slide",
+        "deck",
+        "presentation",
+        "pdf",
+    ],
+    &["task", "todo", "checklist"],
+    &["conversation", "chat", "talk", "discuss", "discussion"],
+    &["search", "find", "look", "lookup"],
+    &["create", "make", "new", "add", "compose"],
+    &["draft", "compose"],
+    &["read", "open", "show", "view", "content"],
+    &["update", "change", "edit", "modify", "move", "reschedule"],
+    &["run", "execute", "start", "launch"],
+    &["stop", "pause", "halt", "disable"],
+    &["file", "folder", "directory", "dir"],
+    &["code", "codebase", "repository", "repo"],
+    &["save", "store", "write", "persist"],
+    &["download", "fetch", "retrieve"],
+    &["agent", "assistant", "helper"],
+    &["news", "latest"],
+];
+
+/// What the ranker reads from one catalog entry.
+pub(super) struct RankInput<'a> {
+    pub(super) name: &'a str,
+    pub(super) description: &'a str,
+    pub(super) identity_words: BTreeSet<String>,
+}
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// Words that carry meaning: no stop words, and nothing starting with a digit
+/// (quantities, dates and times are arguments, not capabilities).
+fn content_words(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    words(text)
+        .filter(|word| {
+            !STOP_WORDS.contains(&word.as_str())
+                && !word.chars().next().is_some_and(char::is_numeric)
+        })
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+/// The word and its likely uninflected forms. Two words match when these
+/// overlap, which avoids stemming collisions such as "notes" becoming "not".
+fn forms(word: &str) -> BTreeSet<String> {
+    /// A suffix-stripped base, with a restored "e" and an undoubled final
+    /// consonant ("stor" -> "store", "runn" -> "run").
+    fn base(base: &str, out: &mut BTreeSet<String>) {
+        if base.chars().count() < 3 {
+            return;
+        }
+        out.insert(base.to_string());
+        out.insert(format!("{base}e"));
+        let mut tail = base.chars().rev();
+        if let (Some(last), Some(previous)) = (tail.next(), tail.next()) {
+            if base.chars().count() > 3 && last == previous && !"aeiouls".contains(last) {
+                out.insert(base[..base.len() - last.len_utf8()].to_string());
+            }
+        }
+    }
+    let mut out = BTreeSet::from([word.to_string()]);
+    let length = word.chars().count();
+    if length > 4 && word.ends_with("ies") {
+        out.insert(format!("{}y", &word[..word.len() - 3]));
+    }
+    if length > 5 && word.ends_with("ing") {
+        base(&word[..word.len() - 3], &mut out);
+    }
+    if length > 4 && word.ends_with("ed") {
+        base(&word[..word.len() - 2], &mut out);
+        out.insert(word[..word.len() - 1].to_string());
+    }
+    if length > 4
+        && ["ses", "xes", "zes", "ches", "shes"]
+            .iter()
+            .any(|end| word.ends_with(end))
+    {
+        out.insert(word[..word.len() - 2].to_string());
+    }
+    if length > 3 && word.ends_with('s') && !word.ends_with("ss") {
+        out.insert(word[..word.len() - 1].to_string());
+    }
+    out
+}
+
+fn forms_of(words: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+    words.into_iter().flat_map(|word| forms(&word)).collect()
+}
+
+struct Indexed {
+    name: BTreeSet<String>,
+    description: BTreeSet<String>,
+}
+
+impl Indexed {
+    fn weight(&self, term: &BTreeSet<String>) -> f64 {
+        if !self.name.is_disjoint(term) {
+            NAME_WEIGHT
+        } else if !self.description.is_disjoint(term) {
+            DESCRIPTION_WEIGHT
+        } else {
+            0.0
+        }
+    }
+}
+
+fn related(term: &BTreeSet<String>) -> BTreeSet<&'static str> {
+    CONCEPTS
+        .iter()
+        .filter(|group| group.iter().any(|member| term.contains(*member)))
+        .flat_map(|group| group.iter().copied())
+        .filter(|member| !term.contains(*member))
+        .collect()
+}
+
+/// Scores every entry for `query`. Returns `(index, score)` for entries that
+/// qualify, unsorted; a higher score is more relevant.
+pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)> {
+    let query = content_words(query);
+    if query.is_empty() || entries.is_empty() {
+        return Vec::new();
+    }
+    let indexed: Vec<_> = entries
+        .iter()
+        .map(|entry| Indexed {
+            name: forms_of(words(entry.name).chain(entry.identity_words.iter().cloned())),
+            description: forms_of(content_words(entry.description)),
+        })
+        .collect();
+    let idf = |term: &BTreeSet<String>| -> f64 {
+        let df = indexed
+            .iter()
+            .filter(|entry| !entry.name.is_disjoint(term) || !entry.description.is_disjoint(term))
+            .count();
+        (1.0 + entries.len() as f64 / (1.0 + df as f64)).ln()
+    };
+    let mut terms = Vec::new();
+    for word in &query {
+        let term = forms(word);
+        let weight = idf(&term);
+        let mut members = Vec::new();
+        for member in related(&term) {
+            let member = forms(member);
+            let member_weight = idf(&member);
+            members.push((member, member_weight));
+        }
+        terms.push((term, weight, members));
+    }
+    let total: f64 = terms.iter().map(|(_, weight, _)| weight).sum();
+    indexed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let (mut score, mut covered) = (0.0, 0.0);
+            for (term, weight, related) in &terms {
+                let direct = entry.weight(term) * weight;
+                let via = related
+                    .iter()
+                    .map(|(member, member_weight)| entry.weight(member) * member_weight)
+                    .fold(0.0, f64::max)
+                    * RELATED_WEIGHT;
+                if direct > 0.0 {
+                    score += direct.max(via);
+                    covered += weight;
+                } else if via > 0.0 {
+                    score += via;
+                    covered += weight * RELATED_WEIGHT;
+                }
+            }
+            (score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry<'a>(name: &'a str, description: &'a str) -> RankInput<'a> {
+        RankInput {
+            name,
+            description,
+            identity_words: BTreeSet::new(),
+        }
+    }
+
+    fn top(query: &str, entries: &[RankInput<'_>]) -> Vec<String> {
+        let mut ranked = score(query, entries);
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        ranked
+            .into_iter()
+            .map(|(index, _)| entries[index].name.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn inflected_forms_match_without_stem_collisions() {
+        assert!(!forms("events").is_disjoint(&forms("event")));
+        assert!(!forms("stored").is_disjoint(&forms("store")));
+        assert!(!forms("running").is_disjoint(&forms("run")));
+        assert!(!forms("entries").is_disjoint(&forms("entry")));
+        assert!(forms("notes").is_disjoint(&forms("not")));
+        assert!(forms("address").is_disjoint(&forms("addres")));
+    }
+
+    #[test]
+    fn stop_words_and_numbers_carry_no_weight() {
+        assert_eq!(
+            content_words("What is 17 percent of 240 at 5pm?"),
+            ["percent"]
+        );
+        assert!(score(
+            "what is the",
+            &[entry("calculate", "Evaluate a math expression")]
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn rare_description_words_beat_a_common_name_word() {
+        let entries = [
+            entry("memory_search", "Search saved memories by meaning."),
+            entry("web_search", "Search the public web."),
+            entry("exa_search", "Search with Exa."),
+            entry("grep", "Find a regular expression in workspace files."),
+        ];
+        assert_eq!(
+            top("regular expression search in workspace files", &entries)[0],
+            "grep"
+        );
+    }
+
+    #[test]
+    fn related_concepts_reach_tool_vocabulary_at_reduced_weight() {
+        let entries = [
+            entry(
+                "mail_list_messages",
+                "List messages in the connected account.",
+            ),
+            entry("calculate", "Evaluate an arithmetic expression."),
+        ];
+        assert_eq!(top("check my email", &entries), ["mail_list_messages"]);
+        let direct = score("mail", &entries)[0].1;
+        let related = score("email", &entries)[0].1;
+        assert!(related < direct);
+    }
+
+    #[test]
+    fn a_single_incidental_word_does_not_qualify() {
+        let entries = [
+            entry("todo_write", "Save the task list in order."),
+            entry("read_file", "Read a workspace file."),
+        ];
+        assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
+    }
+}

@@ -333,13 +333,13 @@ Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; t
 ```bash
 bun run --filter rust-daemon tool-eval            # graders, then catalog + discovery + harness in one build
 bun run --filter rust-daemon tool-eval-catalog    # descriptor and schema contract over every native tool
-bun run --filter rust-daemon tool-eval-discovery  # 68 labelled queries through the real search_tools ranking
+bun run --filter rust-daemon tool-eval-discovery  # 103 labelled queries (35 held out) through the real search_tools ranking
 bun run --filter rust-daemon tool-eval-harness    # scripted-model harness regression cases (not model tests)
 bun run --filter rust-daemon tool-eval-graders    # node --test over the live tier's graders, aggregation and runner
 ```
 
 - Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
-- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. Thresholds were set from the measured run, at the measured value minus 0.02, rounded down. Measured values: overall hit@3 0.569, MRR@5 0.561; exact names 1.0; name words 1.0; description terms hit@3 0.733; paraphrases hit@3 0.045; negative empty rate 0.2.
+- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. Thresholds were set from the measured run, at the measured value minus 0.02, rounded down. Measured values: overall hit@3 0.914, MRR@5 0.836; exact names 1.0; name words 1.0; description terms hit@3 1.0; paraphrases hit@3 0.773; negative empty rate 0.4. The 35 held-out queries were written before the ranking change and are reported apart from overall: hit@3 0.679 (0.25 before), negative empty rate 0.429 (0.0 before). Ranking is explained in the contributor docs page `workflow/tool-eval`.
 
 Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:
 
