@@ -2,6 +2,9 @@
 //! `search_tools` ranking (`RunToolCatalog::search`) over the full native
 //! catalog. Reports hit@1/3/5 and MRR@5 per stratum; `search_tools` returns at
 //! most five results and three by default, so a case passes at rank <= 3.
+//! The `holdout` strata were written before any ranking change was measured
+//! against them and stay out of `overall`, so tuning on the other strata
+//! shows up as a gap between the two.
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -26,7 +29,13 @@ const STRATA: &[&str] = &[
     "description_terms",
     "paraphrase",
     "negative",
+    "holdout",
+    "holdout_negative",
 ];
+
+fn is_negative(stratum: &str) -> bool {
+    stratum == "negative" || stratum == "holdout_negative"
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -189,7 +198,7 @@ async fn tool_eval_discovery() {
         assert!(ids.insert(case.id.as_str()), "duplicate case {}", case.id);
         assert!(STRATA.contains(&case.stratum.as_str()), "{}", case.id);
         assert_eq!(
-            case.stratum == "negative",
+            is_negative(&case.stratum),
             case.expected.is_empty(),
             "{}: only negative cases have no expected tool",
             case.id
@@ -219,7 +228,8 @@ async fn tool_eval_discovery() {
 
     let mut overall = Tally::default();
     let mut strata: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut negatives = (0usize, 0usize); // (cases, returned nothing)
+    // stratum -> (cases, returned nothing)
+    let mut negatives: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut failures = Vec::new();
     let mut unexpected = Vec::new();
     let mut stale = Vec::new();
@@ -227,15 +237,18 @@ async fn tool_eval_discovery() {
     for case in &file.cases {
         let found = search(&catalog, &agent, &run, &case.query, MAX_LIMIT).await;
         let passed = if case.expected.is_empty() {
-            negatives.0 += 1;
-            negatives.1 += usize::from(found.is_empty());
+            let tally = negatives.entry(case.stratum.clone()).or_default();
+            tally.0 += 1;
+            tally.1 += usize::from(found.is_empty());
             found.is_empty()
         } else {
             let rank = found
                 .iter()
                 .position(|name| case.expected.contains(name))
                 .map(|index| index + 1);
-            overall.add(rank);
+            if case.stratum != "holdout" {
+                overall.add(rank);
+            }
             strata.entry(case.stratum.clone()).or_default().add(rank);
             rank.is_some_and(|rank| rank <= DEFAULT_LIMIT)
         };
@@ -269,11 +282,10 @@ async fn tool_eval_discovery() {
             measured.insert(format!("{stratum}.{key}"), value);
         }
     }
-    measured.insert("negative.cases".into(), negatives.0 as f64);
-    measured.insert(
-        "negative.emptyRate".into(),
-        Tally::ratio(negatives.1, negatives.0),
-    );
+    for (stratum, (cases, empty)) in &negatives {
+        measured.insert(format!("{stratum}.cases"), *cases as f64);
+        measured.insert(format!("{stratum}.emptyRate"), Tally::ratio(*empty, *cases));
+    }
     let below: Vec<_> = file
         .thresholds
         .iter()
