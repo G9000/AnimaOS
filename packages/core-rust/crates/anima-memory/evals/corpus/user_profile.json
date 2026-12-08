@@ -1,0 +1,48 @@
+{
+  "description": "Hand-written memory store of one companion agent (agent-main, display name Juniper) after nine chat sessions with its user Maya over five months. Facts are stored the way the daemon memory_add tool stores them: private scope, no room, world or session. Day 0 is 2024-01-01. Session boundaries are the day offsets.",
+  "memories": [
+    { "key": "job", "day": 0, "content": "Maya works as a pediatric nurse at Lakeside Children's Hospital.", "importance": 0.8 },
+    { "key": "home", "day": 0, "minute": 5, "content": "Maya lives in Porto with her partner Tomas.", "importance": 0.8 },
+    { "key": "dog", "day": 0, "minute": 10, "content": "Maya adopted a retired greyhound called Biscuit from a rescue shelter.", "importance": 0.7 },
+    { "key": "allergy", "day": 0, "minute": 15, "content": "Maya is allergic to penicillin.", "importance": 0.95 },
+    { "key": "greeting_s1", "day": 0, "minute": 1, "type": "observation", "content": "Maya said good morning and asked how Juniper was doing.", "importance": 0.1 },
+
+    { "key": "half_marathon", "day": 14, "content": "Maya signed up for the Lisbon half marathon in October.", "importance": 0.7 },
+    { "key": "shoes", "day": 14, "minute": 5, "content": "Maya bought trail running shoes after her old pair gave her blisters.", "importance": 0.5 },
+    { "key": "plan_suggested", "day": 14, "minute": 10, "tags": ["assistant-stated"], "content": "Juniper suggested a 12-week training plan with three runs per week, one of them a long run on Sundays.", "importance": 0.6 },
+    { "key": "thanks_s2", "day": 14, "minute": 12, "type": "observation", "content": "Maya thanked Juniper and said she would think about it.", "importance": 0.1 },
+
+    { "key": "sister_wedding", "day": 30, "content": "Maya's sister Ines is getting married in Madeira next June.", "importance": 0.75 },
+    { "key": "blanket", "day": 30, "minute": 5, "content": "Maya is knitting a blanket as a wedding gift for Ines.", "importance": 0.55 },
+    { "key": "vegetarian", "day": 30, "minute": 10, "content": "Maya has been vegetarian since 2019 and still eats eggs.", "importance": 0.7 },
+
+    { "key": "book_club", "day": 45, "content": "Maya hosts a book club on the first Thursday of every month.", "importance": 0.6 },
+    { "key": "current_book", "day": 45, "minute": 5, "content": "The book club is reading The Overstory by Richard Powers this month.", "importance": 0.5 },
+    { "key": "book_reco", "day": 45, "minute": 10, "tags": ["assistant-stated"], "content": "Juniper recommended Braiding Sweetgrass as the book club's next pick.", "importance": 0.5 },
+    { "key": "weather_s4", "day": 45, "minute": 2, "type": "observation", "content": "Maya mentioned it was raining again and she forgot her umbrella.", "importance": 0.1 },
+
+    { "key": "car_inspection", "day": 60, "content": "Maya's 2012 Honda Jazz failed its inspection because of worn brake pads.", "importance": 0.55 },
+    { "key": "garage", "day": 60, "minute": 5, "content": "Maya booked the Honda in at Oficina Ribeiro for Saturday morning.", "importance": 0.45 },
+    { "key": "coffee", "day": 60, "minute": 8, "content": "Maya's usual coffee order is a cortado with oat milk.", "importance": 0.4 },
+
+    { "key": "tomas_job", "day": 75, "content": "Tomas started a new job as a sound engineer at the Teatro Rivoli.", "importance": 0.55 },
+    { "key": "night_shifts", "day": 75, "minute": 5, "content": "Maya switched to night shifts on the neonatal ward.", "importance": 0.65 },
+    { "key": "sleep_tip", "day": 75, "minute": 10, "tags": ["assistant-stated"], "content": "Juniper advised blackout curtains and a fixed wind-down routine for sleeping after night shifts.", "importance": 0.45 },
+
+    { "key": "spanish", "day": 90, "content": "Maya is learning Spanish with a tutor on weekday evenings before her shift.", "importance": 0.55 },
+    { "key": "road_trip", "day": 90, "minute": 5, "content": "Maya and Tomas are planning a road trip through Andalusia in April.", "importance": 0.6 },
+    { "key": "ukulele", "day": 90, "minute": 8, "content": "Maya plays the ukulele badly but enjoys it.", "importance": 0.3 },
+
+    { "key": "calf_strain", "day": 120, "content": "Maya strained her left calf during a long run and paused training for two weeks.", "importance": 0.6 },
+    { "key": "physio", "day": 120, "minute": 5, "content": "Her physiotherapist, Dr. Alves, prescribed eccentric heel drops twice a day.", "importance": 0.55 },
+    { "key": "biscuit_storms", "day": 120, "minute": 8, "content": "Biscuit hides under the bed during thunderstorms.", "importance": 0.35 },
+
+    { "key": "answer_style", "day": 135, "content": "Maya prefers short answers with bullet points and no emojis.", "importance": 0.8 },
+    { "key": "birthday", "day": 135, "minute": 5, "content": "Maya's birthday is on 3 March.", "importance": 0.7 },
+    { "key": "neighbour_cat", "day": 135, "minute": 8, "type": "observation", "content": "A neighbour's ginger cat sometimes sleeps on Maya's balcony.", "importance": 0.2 },
+
+    { "key": "budget", "day": 150, "content": "Maya is saving 300 euros a month towards a deposit on a flat.", "importance": 0.6 },
+    { "key": "bank_switch", "day": 150, "minute": 5, "content": "Maya moved her savings account to a credit union with lower fees.", "importance": 0.45 },
+    { "key": "bye_s9", "day": 150, "minute": 20, "type": "observation", "content": "Maya said she had to go and wished Juniper a good night.", "importance": 0.1 }
+  ]
+}

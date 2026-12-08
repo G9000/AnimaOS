@@ -1,0 +1,130 @@
+{
+  "ability": "temporal_reasoning",
+  "title": "Temporal reasoning (dates, order, validity windows)",
+  "measures": "Point-in-time questions over temporal facts (list_temporal_facts with valid_at and status), date-anchored and order-sensitive questions over memories (memory_search tool profile), and whether active temporal facts lift their evidence in recall at the production default weights.",
+  "taxonomy": [
+    "LongMemEval: temporal reasoning",
+    "LoCoMo: temporal (released-code category 2)",
+    "MemoryAgentBench: long-range understanding (temporal order)"
+  ],
+  "corpus": "user_profile",
+  "thresholds": {"pass_rate_min": 0.83, "hit_rate_min": 0.79, "mrr_min": 0.75},
+  "cases": [
+    { "id": "tr-01", "polarity": "positive", "description": "Ward at day 50, before the switch on day 75",
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "pediatrics, day shifts", "valid_from_day": 0, "evidence": ["job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "neonatal, night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "works_on_ward", "valid_day": 50, "include_inactive": true, "expect_values": ["pediatrics, day shifts"], "forbid_values": ["neonatal, night shifts"] } },
+    { "id": "tr-02", "polarity": "positive", "description": "Ward at day 100, after the switch",
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "pediatrics, day shifts", "valid_from_day": 0, "evidence": ["job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "neonatal, night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "works_on_ward", "valid_day": 100, "include_inactive": true, "expect_values": ["neonatal, night shifts"], "forbid_values": ["pediatrics, day shifts"] } },
+    { "id": "tr-03", "polarity": "positive", "description": "Full history of the ward fact, newest first",
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "pediatrics, day shifts", "valid_from_day": 0, "evidence": ["job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "neonatal, night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "works_on_ward", "include_inactive": true, "expect_values": ["neonatal, night shifts", "pediatrics, day shifts"], "ordered": true } },
+    { "id": "tr-04", "polarity": "negative", "description": "Default (active-only) listing hides the superseded ward",
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "pediatrics, day shifts", "valid_from_day": 0, "evidence": ["job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "works_on_ward", "value": "neonatal, night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "works_on_ward", "expect_values": ["neonatal, night shifts"], "forbid_values": ["pediatrics, day shifts"] } },
+    { "id": "tr-05", "polarity": "positive", "description": "Training status during the injury pause",
+      "seed_facts": [
+        { "key": "training", "subject": "maya", "predicate": "training_status", "value": "training for the half marathon", "valid_from_day": 14, "evidence": ["half_marathon"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "paused", "subject": "maya", "predicate": "training_status", "value": "paused with a calf strain", "valid_from_day": 120, "valid_to_day": 134, "evidence": ["calf_strain"], "supersedes": ["training"] },
+        { "op": "fact", "key": "resumed", "subject": "maya", "predicate": "training_status", "value": "training again after physio", "valid_from_day": 134, "evidence": ["physio"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "training_status", "valid_day": 125, "include_inactive": true, "expect_values": ["paused with a calf strain"], "forbid_values": ["training again after physio"] } },
+    { "id": "tr-06", "polarity": "positive", "description": "Training status after the pause ended",
+      "seed_facts": [
+        { "key": "training", "subject": "maya", "predicate": "training_status", "value": "training for the half marathon", "valid_from_day": 14, "evidence": ["half_marathon"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "paused", "subject": "maya", "predicate": "training_status", "value": "paused with a calf strain", "valid_from_day": 120, "valid_to_day": 134, "evidence": ["calf_strain"], "supersedes": ["training"] },
+        { "op": "fact", "key": "resumed", "subject": "maya", "predicate": "training_status", "value": "training again after physio", "valid_from_day": 134, "evidence": ["physio"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "training_status", "valid_day": 140, "include_inactive": true, "expect_values": ["training again after physio"], "forbid_values": ["paused with a calf strain", "training for the half marathon"] } },
+    { "id": "tr-07", "polarity": "negative", "description": "A future-dated fact is not valid yet",
+      "seed_facts": [
+        { "key": "wedding_trip", "subject": "maya", "predicate": "travelling_to", "value": "Madeira for Ines's wedding", "valid_from_day": 520, "valid_to_day": 527, "observed_day": 30, "evidence": ["sister_wedding"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "travelling_to", "valid_day": 200, "forbid_values": ["Madeira for Ines's wedding"] } },
+    { "id": "tr-08", "polarity": "negative", "description": "Tomas had no theatre job before day 75",
+      "seed_facts": [
+        { "key": "tomas_employer", "subject": "tomas", "predicate": "employer", "object_id": "teatro-rivoli", "object_name": "Teatro Rivoli", "valid_from_day": 75, "evidence": ["tomas_job"] }
+      ],
+      "probe": { "kind": "facts", "subject": "tomas", "predicate": "employer", "valid_day": 50, "forbid_values": ["Teatro Rivoli"] } },
+    { "id": "tr-09", "polarity": "negative", "description": "A retracted fact is not listed as active",
+      "seed_facts": [
+        { "key": "wrong_city", "subject": "maya", "predicate": "lives_in", "value": "Lisbon", "valid_from_day": 0, "status": "retracted" },
+        { "key": "right_city", "subject": "maya", "predicate": "lives_in", "value": "Porto", "valid_from_day": 0, "evidence": ["home"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "lives_in", "valid_day": 10, "expect_values": ["Porto"], "forbid_values": ["Lisbon"] } },
+    { "id": "tr-10", "polarity": "positive", "description": "Month-anchored question (October) finds the race",
+      "probe": { "kind": "recall", "query": "What is Maya doing in October?", "relevant": ["half_marathon"] } },
+    { "id": "tr-11", "polarity": "positive", "description": "Month-anchored question (April) finds the road trip",
+      "probe": { "kind": "recall", "query": "What are Maya's plans for April?", "relevant": ["road_trip"] } },
+    { "id": "tr-12", "polarity": "positive", "description": "Year-anchored duration question",
+      "probe": { "kind": "recall", "query": "Since when has Maya been vegetarian?", "relevant": ["vegetarian"] } },
+    { "id": "tr-13", "polarity": "positive", "description": "Recurring schedule (first Thursday)",
+      "probe": { "kind": "recall", "query": "Which day of the month is the book club?", "relevant": ["book_club"] } },
+    { "id": "tr-14", "known_gap": "Multi-hop: the physio memory says 'Her physiotherapist' with no calf or strain term; no coreference or same-session adjacency in recall", "polarity": "positive", "description": "After-relation: what happened after the calf strain",
+      "probe": { "kind": "recall", "query": "What did Maya do for her calf after she strained it?", "relevant": ["physio"] } },
+    { "id": "tr-15", "known_gap": "No recency intent: 'latest' does not boost newer memories (recent_limit 0 in the tool profile) and 'running' does not match 'run'", "polarity": "positive", "description": "Most-recent question: the latest running news must outrank the oldest",
+      "probe": { "kind": "recall", "query": "What is the latest news about Maya's running?", "relevant": ["calf_strain"], "forbidden": ["shoes"], "rank_above_forbidden": true } },
+    { "id": "tr-16", "known_gap": "No session/time-aware recall: 'first conversation' cannot select memories by created_at", "polarity": "positive", "description": "First-session question: what Maya talked about in the very first chat",
+      "probe": { "kind": "recall", "k": 5, "query": "What did Maya tell Juniper in their first conversation?", "relevant": ["job", "home", "dog", "allergy"], "require_all": true } },
+    { "id": "tr-17", "polarity": "positive", "description": "Active temporal fact lifts the current shift memory above an older conflicting one (production weights)",
+      "seed": [
+        { "key": "old_shifts", "day": 1, "content": "Maya works day shifts on the pediatric ward, Monday to Friday.", "importance": 0.65 }
+      ],
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "shift_pattern", "value": "day shifts", "valid_from_day": 1, "evidence": ["old_shifts"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "shift_pattern", "value": "night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "recall", "entity": "maya", "query": "Which shifts does Maya work on the ward at the moment?", "relevant": ["night_shifts"], "forbidden": ["old_shifts"], "rank_above_forbidden": true } },
+    { "id": "tr-18", "polarity": "positive", "description": "Same as tr-17 with the temporal recall weight the LOCOMO profiles use (0.10)",
+      "seed": [
+        { "key": "old_shifts", "day": 1, "content": "Maya works day shifts on the pediatric ward, Monday to Friday.", "importance": 0.65 }
+      ],
+      "seed_facts": [
+        { "key": "ward_peds", "subject": "maya", "subject_name": "Maya", "predicate": "shift_pattern", "value": "day shifts", "valid_from_day": 1, "evidence": ["old_shifts"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "ward_neo", "subject": "maya", "subject_name": "Maya", "predicate": "shift_pattern", "value": "night shifts", "valid_from_day": 75, "evidence": ["night_shifts"], "supersedes": ["ward_peds"] }
+      ],
+      "probe": { "kind": "recall", "entity": "maya", "temporal_weight": 0.1, "query": "Which shifts does Maya work on the ward at the moment?", "relevant": ["night_shifts"], "forbidden": ["old_shifts"], "rank_above_forbidden": true } },
+    { "id": "tr-19", "polarity": "negative", "description": "A superseded fact must not lift its evidence above the current one",
+      "seed": [
+        { "key": "old_city", "day": 0, "minute": 30, "content": "Maya lived in Coimbra while she studied nursing.", "importance": 0.6 },
+        { "key": "move_porto", "day": 5, "content": "Maya moved to Porto after graduating and has lived there since.", "importance": 0.6 }
+      ],
+      "seed_facts": [
+        { "key": "coimbra", "subject": "maya", "subject_name": "Maya", "predicate": "lives_in", "value": "Coimbra", "valid_from_day": 0, "evidence": ["old_city"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "porto", "subject": "maya", "subject_name": "Maya", "predicate": "lives_in", "value": "Porto", "valid_from_day": 5, "evidence": ["move_porto"], "supersedes": ["coimbra"] }
+      ],
+      "probe": { "kind": "recall", "entity": "maya", "temporal_weight": 0.1, "query": "Which city has Maya lived in since graduating?", "relevant": ["move_porto"], "forbidden": ["old_city"], "rank_above_forbidden": true } },
+    { "id": "tr-20", "polarity": "positive", "description": "Ordering question: which came first, the inspection or the garage booking",
+      "probe": { "kind": "recall", "k": 3, "query": "Did Maya book the garage before or after the Honda failed inspection?", "relevant": ["car_inspection", "garage"], "require_all": true } }
+  ]
+}

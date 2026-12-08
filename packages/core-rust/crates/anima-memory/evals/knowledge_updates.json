@@ -1,0 +1,143 @@
+{
+  "ability": "knowledge_updates",
+  "title": "Knowledge updates and contradictions",
+  "measures": "A newer statement supersedes an older one: recall and prompt context should prefer the current value, explicit edits and deletions must take effect in the index, temporal supersession must close the old fact, and an evaluated duplicate should not lose information.",
+  "taxonomy": [
+    "LongMemEval: knowledge updates",
+    "MemoryAgentBench: selective forgetting (called conflict resolution in earlier drafts)",
+    "LoCoMo: no dedicated category"
+  ],
+  "thresholds": {"pass_rate_min": 0.5, "hit_rate_min": 0.89, "mrr_min": 0.64},
+  "cases": [
+    { "id": "ku-01", "polarity": "positive", "use_corpus": false, "description": "Moved city: the newer home must outrank the older one",
+      "seed": [
+        { "key": "old_home", "day": 0, "content": "Maya lives in Porto with her partner Tomas." },
+        { "key": "new_home", "day": 130, "content": "Maya and Tomas moved to Braga in May and live there now." }
+      ],
+      "probe": { "kind": "recall", "query": "Where does Maya live now?", "relevant": ["new_home"], "forbidden": ["old_home"], "rank_above_forbidden": true } },
+    { "id": "ku-02", "known_gap": "Recall has no recency or supersession preference between conflicting memories: the tool profile sets recent_limit 0, so the older memory wins when it shares more query words", "polarity": "positive", "use_corpus": false, "description": "Changed favourite: the older statement matches the question words better",
+      "seed": [
+        { "key": "old_coffee", "day": 10, "content": "Maya's favourite coffee is a flat white." },
+        { "key": "new_coffee", "day": 90, "content": "Maya switched from flat whites to cortados with oat milk." }
+      ],
+      "probe": { "kind": "recall", "query": "What is Maya's favourite coffee?", "relevant": ["new_coffee"], "forbidden": ["old_coffee"], "rank_above_forbidden": true } },
+    { "id": "ku-03", "known_gap": "select_context ranks by query-word overlap, then importance, then age; the older favourite shares more words and wins the single slot", "polarity": "positive", "use_corpus": false, "description": "Changed favourite through prompt context",
+      "seed": [
+        { "key": "old_coffee", "day": 10, "content": "Maya's favourite coffee is a flat white." },
+        { "key": "new_coffee", "day": 90, "content": "Maya switched from flat whites to cortados with oat milk." }
+      ],
+      "probe": { "kind": "recall", "profile": "context", "k": 1, "query": "Order my favourite coffee for me", "relevant": ["new_coffee"] } },
+    { "id": "ku-04", "known_gap": "Recall has no recency or supersession preference between conflicting memories: the tool profile sets recent_limit 0, so the older memory wins when it shares more query words", "polarity": "positive", "use_corpus": false, "description": "Changed job title: newer role must be first",
+      "seed": [
+        { "key": "old_role", "day": 0, "content": "Maya is a staff nurse on the pediatric ward." },
+        { "key": "new_role", "day": 160, "content": "Maya was promoted to charge nurse on the neonatal ward." }
+      ],
+      "probe": { "kind": "recall", "query": "What is Maya's current role on the ward?", "relevant": ["new_role"], "forbidden": ["old_role"], "rank_above_forbidden": true } },
+    { "id": "ku-05", "polarity": "positive", "use_corpus": false, "description": "Cancelled plan: the cancellation must outrank the plan",
+      "seed": [
+        { "key": "plan", "day": 90, "content": "Maya and Tomas are planning a road trip through Andalusia in April." },
+        { "key": "cancel", "day": 100, "content": "The Andalusia road trip is cancelled because Tomas has a theatre tour in April." }
+      ],
+      "probe": { "kind": "recall", "query": "Is the Andalusia road trip in April still happening?", "relevant": ["cancel"], "forbidden": ["plan"], "rank_above_forbidden": true } },
+    { "id": "ku-06", "known_gap": "Recall has no recency or supersession preference between conflicting memories: the tool profile sets recent_limit 0, so the older memory wins when it shares more query words", "polarity": "positive", "use_corpus": false, "description": "Corrected number: the corrected savings amount must outrank the old one",
+      "seed": [
+        { "key": "old_budget", "day": 20, "content": "Maya saves 300 euros a month for a flat deposit." },
+        { "key": "new_budget", "day": 150, "content": "Maya raised her flat deposit savings to 450 euros a month after the promotion." }
+      ],
+      "probe": { "kind": "recall", "query": "How much does Maya save a month for the flat deposit?", "relevant": ["new_budget"], "forbidden": ["old_budget"], "rank_above_forbidden": true } },
+    { "id": "ku-07", "polarity": "positive", "use_corpus": false, "description": "A correction via memory_update replaces the indexed content",
+      "seed": [
+        { "key": "dentist", "day": 5, "content": "Maya's dentist is Dr. Costa in Boavista." }
+      ],
+      "steps": [ { "op": "update", "key": "dentist", "content": "Maya's dentist is Dr. Faria in Cedofeita." } ],
+      "probe": { "kind": "recall", "query": "Which dentist does Maya see in Cedofeita?", "relevant": ["dentist"] } },
+    { "id": "ku-08", "polarity": "negative", "use_corpus": false, "description": "After memory_update the old name no longer matches anything",
+      "seed": [
+        { "key": "dentist", "day": 5, "content": "Maya's dentist is Dr. Costa in Boavista." }
+      ],
+      "steps": [ { "op": "update", "key": "dentist", "content": "Maya's dentist is Dr. Faria in Cedofeita." } ],
+      "probe": { "kind": "abstain", "query": "Costa Boavista", "distractors": ["dentist"] } },
+    { "id": "ku-09", "polarity": "negative", "use_corpus": false, "description": "A deleted memory is not recalled",
+      "seed": [
+        { "key": "gym", "day": 5, "content": "Maya has a membership at FitHub Boavista gym." },
+        { "key": "other", "day": 6, "content": "Maya walks Biscuit along the river every evening." }
+      ],
+      "steps": [ { "op": "forget", "key": "gym" } ],
+      "probe": { "kind": "recall", "k": 10, "query": "Which gym membership does Maya have?", "forbidden": ["gym"] } },
+    { "id": "ku-10", "polarity": "positive", "use_corpus": false, "description": "Temporal supersession through the API closes the old employer fact",
+      "seed": [
+        { "key": "old_job", "day": 0, "content": "Maya works at Lakeside Children's Hospital." },
+        { "key": "new_job", "day": 140, "content": "Maya accepted a job at Hospital de Sao Joao." }
+      ],
+      "seed_facts": [
+        { "key": "lakeside", "subject": "maya", "predicate": "employer", "value": "Lakeside Children's Hospital", "valid_from_day": 0, "evidence": ["old_job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "sao_joao", "subject": "maya", "predicate": "employer", "value": "Hospital de Sao Joao", "valid_from_day": 140, "evidence": ["new_job"], "supersedes": ["lakeside"] }
+      ],
+      "probe": { "kind": "facts", "subject": "maya", "predicate": "employer", "expect_values": ["Hospital de Sao Joao"], "forbid_values": ["Lakeside Children's Hospital"] } },
+    { "id": "ku-11", "known_gap": "Default MemoryRecallWeights.temporal is 0.00, so the active employer fact adds nothing; lexical ties favour the old memory (ku-19 passes at 0.10)", "polarity": "positive", "use_corpus": false, "description": "Recall after an employer change prefers the current employer's memory",
+      "seed": [
+        { "key": "old_job", "day": 0, "content": "Maya works at Lakeside Children's Hospital." },
+        { "key": "new_job", "day": 140, "content": "Maya accepted a job at Hospital de Sao Joao." }
+      ],
+      "seed_facts": [
+        { "key": "lakeside", "subject": "maya", "subject_name": "Maya", "predicate": "employer", "value": "Lakeside Children's Hospital", "valid_from_day": 0, "evidence": ["old_job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "sao_joao", "subject": "maya", "subject_name": "Maya", "predicate": "employer", "value": "Hospital de Sao Joao", "valid_from_day": 140, "evidence": ["new_job"], "supersedes": ["lakeside"] }
+      ],
+      "probe": { "kind": "recall", "entity": "maya", "query": "Which hospital does Maya work at?", "relevant": ["new_job"], "forbidden": ["old_job"], "rank_above_forbidden": true } },
+    { "id": "ku-19", "polarity": "positive", "use_corpus": false, "description": "Same as ku-11 with the temporal recall weight the LOCOMO profiles use (0.10)",
+      "seed": [
+        { "key": "old_job", "day": 0, "content": "Maya works at Lakeside Children's Hospital." },
+        { "key": "new_job", "day": 140, "content": "Maya accepted a job at Hospital de Sao Joao." }
+      ],
+      "seed_facts": [
+        { "key": "lakeside", "subject": "maya", "subject_name": "Maya", "predicate": "employer", "value": "Lakeside Children's Hospital", "valid_from_day": 0, "evidence": ["old_job"] }
+      ],
+      "steps": [
+        { "op": "fact", "key": "sao_joao", "subject": "maya", "subject_name": "Maya", "predicate": "employer", "value": "Hospital de Sao Joao", "valid_from_day": 140, "evidence": ["new_job"], "supersedes": ["lakeside"] }
+      ],
+      "probe": { "kind": "recall", "entity": "maya", "temporal_weight": 0.1, "query": "Which hospital does Maya work at?", "relevant": ["new_job"], "forbidden": ["old_job"], "rank_above_forbidden": true } },
+    { "id": "ku-12", "polarity": "positive", "use_corpus": false, "description": "Evaluated write of a changed preference is stored as new evidence",
+      "seed": [
+        { "key": "old_style", "day": 10, "content": "Maya prefers detailed answers with examples." }
+      ],
+      "probe": { "kind": "evaluate", "key": "new_style", "content": "Maya now prefers short answers with bullet points.", "expect": "store" } },
+    { "id": "ku-13", "known_gap": "Store never supersedes or links a contradicting memory; the old preference stays live next to the new one", "polarity": "negative", "use_corpus": false, "description": "After storing a changed preference, only one memory should state Maya's answer preference",
+      "seed": [
+        { "key": "old_style", "day": 10, "content": "Maya prefers detailed answers with examples." }
+      ],
+      "steps": [ { "op": "add_evaluated", "key": "new_style", "content": "Maya now prefers short answers with bullet points." } ],
+      "probe": { "kind": "state", "present": ["new_style"], "content_count": { "contains": "prefers", "equals": 1 } } },
+    { "id": "ku-14", "known_gap": "Merge reports suggested_importance but add_evaluated never applies it; the stored allergy keeps importance 0.30", "polarity": "positive", "use_corpus": false, "description": "A repeated statement with higher importance raises the stored importance",
+      "seed": [
+        { "key": "allergy", "day": 0, "content": "Maya is allergic to penicillin.", "importance": 0.3 }
+      ],
+      "steps": [ { "op": "add_evaluated", "key": "allergy_again", "content": "Maya is allergic to penicillin.", "importance": 0.95 } ],
+      "probe": { "kind": "state", "importance_at_least": { "allergy": 0.95 }, "content_count": { "contains": "allergic to penicillin", "equals": 1 } } },
+    { "id": "ku-15", "polarity": "negative", "use_corpus": false, "description": "A repeated statement through memory_add does not create a duplicate",
+      "seed": [],
+      "steps": [ { "op": "tool_add", "key": "first", "content": "Maya is allergic to penicillin." } ],
+      "probe": { "kind": "tool_add", "content": "Maya is allergic to penicillin.", "expect": "already_present", "duplicate_of": "first" } },
+    { "id": "ku-16", "polarity": "negative", "use_corpus": false, "description": "Prompt context should not inject the superseded city next to the current one",
+      "seed": [
+        { "key": "old_home", "day": 0, "content": "Maya lives in Porto with her partner Tomas." },
+        { "key": "new_home", "day": 130, "content": "Maya and Tomas moved to Braga in May and live there now." }
+      ],
+      "probe": { "kind": "recall", "profile": "context", "query": "Recommend a restaurant near where I live", "relevant": ["new_home"], "forbidden": ["old_home"] } },
+    { "id": "ku-17", "known_gap": "Recall has no recency or supersession preference between conflicting memories: the tool profile sets recent_limit 0, so the older memory wins when it shares more query words", "polarity": "positive", "use_corpus": false, "description": "Changed pet situation: the newer adoption must be first for a current question",
+      "seed": [
+        { "key": "no_pets", "day": 0, "content": "Maya has no pets because her lease does not allow them." },
+        { "key": "adopted", "day": 60, "content": "Maya's new landlord allows pets, so she adopted a greyhound called Biscuit." }
+      ],
+      "probe": { "kind": "recall", "query": "Does Maya have any pets now?", "relevant": ["adopted"], "forbidden": ["no_pets"], "rank_above_forbidden": true } },
+    { "id": "ku-18", "known_gap": "Recall has no recency or supersession preference between conflicting memories: the tool profile sets recent_limit 0, so the older memory wins when it shares more query words", "polarity": "positive", "use_corpus": false, "description": "Retracted statement: the correction must outrank the mistaken note",
+      "seed": [
+        { "key": "wrong", "day": 30, "content": "Maya's sister Ines is getting married in Madeira in June." },
+        { "key": "correction", "day": 32, "content": "Correction: Ines's wedding moved from June to September, still in Madeira." }
+      ],
+      "probe": { "kind": "recall", "query": "When is Ines getting married in Madeira?", "relevant": ["correction"], "forbidden": ["wrong"], "rank_above_forbidden": true } }
+  ]
+}
