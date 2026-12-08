@@ -140,9 +140,9 @@ impl DrainController {
             standing_intent_changes: u32::from(
                 guard.standing_intent_slots.available_permits() == 0,
             ),
+            // Skill runtimes live only under this profile's runtime storage.
             execution_jobs: count(
                 guard.execution.in_flight_count()
-                    + crate::skills::python_runtime::active_count()
                     + guard
                         .control_plane_store
                         .as_ref()
@@ -153,9 +153,9 @@ impl DrainController {
                             };
                             let mut name = name.to_os_string();
                             name.push(".skill-runtimes");
-                            crate::skills::python_runtime::persisted_marker_count(
-                                &file.with_file_name(name),
-                            )
+                            let root = file.with_file_name(name);
+                            crate::skills::python_runtime::active_count(&root)
+                                + crate::skills::python_runtime::persisted_marker_count(&root)
                         }),
             ),
             mcp_operations: count(
