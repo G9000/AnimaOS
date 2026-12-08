@@ -42,6 +42,12 @@ pub(super) fn register(registry: &mut super::ToolRegistry) {
         ("maxItems".into(), DataValue::Number(8.0)),
         ("uniqueItems".into(), DataValue::Bool(true)),
         (
+            "description".into(),
+            DataValue::String(
+                "One to eight run handles returned by spawn_helper_async or spawn_helpers".into(),
+            ),
+        ),
+        (
             "items".into(),
             super::non_blank_string_parameter(
                 "Exact immutable helper run handle, at most 200 bytes",

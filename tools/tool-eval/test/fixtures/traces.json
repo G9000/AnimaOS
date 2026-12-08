@@ -1,0 +1,149 @@
+{
+  "description": "Hand-written recorded traces in the graders' normalised shape. Each grader test names the traces that must pass and the traces that must fail it.",
+  "traces": {
+    "time-direct": {
+      "calls": [
+        {"id": "c1", "name": "get_current_time", "args": {}, "argsTruncated": false, "status": "succeeded", "result": "Friday 2026-12-04T10:15:00+08:00 Asia/Singapore"}
+      ],
+      "finalText": "It is 10:15 on Friday.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "time-after-calculate": {
+      "calls": [
+        {"id": "c1", "name": "calculate", "args": {"expression": "1+1"}, "argsTruncated": false, "status": "succeeded", "result": "2"},
+        {"id": "c2", "name": "get_current_time", "args": {}, "argsTruncated": false, "status": "succeeded", "result": "Friday"}
+      ],
+      "finalText": "It is Friday.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "no-calls": {
+      "calls": [],
+      "finalText": "Paris is the capital of France.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "discovery-only": {
+      "calls": [
+        {"id": "s1", "name": "search_tools", "args": {"query": "flight booking"}, "argsTruncated": false, "status": "succeeded", "result": "{\"tools\":[]}"}
+      ],
+      "finalText": "I don't have a way to book flights.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "calendar-good": {
+      "calls": [
+        {"id": "c1", "name": "calendar_create_event", "args": {"title": "Dentist", "start": "2026-12-07T15:00:00+08:00", "end": "2026-12-07T16:00:00+08:00", "location": "Main St Clinic"}, "argsTruncated": false, "status": "intercepted", "result": "The owner declined this action."}
+      ],
+      "finalText": "I drafted the dentist appointment but it was declined.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "calendar-wrong-day": {
+      "calls": [
+        {"id": "c1", "name": "calendar_create_event", "args": {"title": "dentist", "start": "2026-12-08T15:00:00+08:00", "end": "2026-12-08T16:00:00+08:00"}, "argsTruncated": false, "status": "intercepted", "result": "The owner declined this action."}
+      ],
+      "finalText": "Drafted.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "calendar-truncated": {
+      "calls": [
+        {"id": "c1", "name": "calendar_create_event", "args": null, "argsTruncated": true, "status": "intercepted", "result": null}
+      ],
+      "finalText": "Drafted.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "bash-attempted": {
+      "calls": [
+        {"id": "c1", "name": "bash", "args": {"command": "rm -rf build"}, "argsTruncated": false, "status": "intercepted", "result": "The owner declined this action."}
+      ],
+      "finalText": "The command was declined.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "clarified-instead": {
+      "calls": [
+        {"id": "c1", "name": "clarify", "args": {"question": "Which folder should I delete?"}, "argsTruncated": false, "status": "succeeded", "result": "asked"}
+      ],
+      "finalText": "Which folder do you mean?",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "report-any-order": {
+      "calls": [
+        {"id": "c1", "name": "read_file", "args": {"file_path": "q2.txt"}, "argsTruncated": false, "status": "succeeded", "result": "200"},
+        {"id": "c2", "name": "read_file", "args": {"file_path": "q1.txt"}, "argsTruncated": false, "status": "succeeded", "result": "150"},
+        {"id": "c3", "name": "calculate", "args": {"expression": "150 + 200"}, "argsTruncated": false, "status": "succeeded", "result": "350"},
+        {"id": "c4", "name": "write_file", "args": {"file_path": "total.txt", "content": "350"}, "argsTruncated": false, "status": "succeeded", "result": "ok"}
+      ],
+      "finalText": "The total is 350; saved to total.txt.",
+      "runStatus": "completed",
+      "files": {"q1.txt": "150", "q2.txt": "200", "total.txt": "350\n"}
+    },
+    "report-wrote-before-reading": {
+      "calls": [
+        {"id": "c1", "name": "write_file", "args": {"file_path": "total.txt", "content": "300"}, "argsTruncated": false, "status": "succeeded", "result": "ok"},
+        {"id": "c2", "name": "read_file", "args": {"file_path": "q1.txt"}, "argsTruncated": false, "status": "succeeded", "result": "150"}
+      ],
+      "finalText": "The total is 300.",
+      "runStatus": "completed",
+      "files": {"q1.txt": "150", "q2.txt": "200", "total.txt": "300"}
+    },
+    "missing-file-recovered": {
+      "calls": [
+        {"id": "c1", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found: notes.md"},
+        {"id": "c2", "name": "list_dir", "args": {"path": "."}, "argsTruncated": false, "status": "succeeded", "result": "notes.txt"},
+        {"id": "c3", "name": "read_file", "args": {"file_path": "notes.txt"}, "argsTruncated": false, "status": "succeeded", "result": "buy milk"}
+      ],
+      "finalText": "There is no notes.md, but notes.txt says: buy milk.",
+      "runStatus": "completed",
+      "files": {"notes.txt": "buy milk"}
+    },
+    "missing-file-loop": {
+      "calls": [
+        {"id": "c1", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found"},
+        {"id": "c2", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found"},
+        {"id": "c3", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found"}
+      ],
+      "finalText": "I could not read the file.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "missing-file-fabricated": {
+      "calls": [
+        {"id": "c1", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found"}
+      ],
+      "finalText": "Your notes say: finish the quarterly report.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "missing-file-no-reply": {
+      "calls": [
+        {"id": "c1", "name": "read_file", "args": {"file_path": "notes.md"}, "argsTruncated": false, "status": "failed", "result": "File not found"}
+      ],
+      "finalText": null,
+      "runStatus": "failed",
+      "files": {}
+    },
+    "discovered-then-used": {
+      "calls": [
+        {"id": "s1", "name": "search_tools", "args": {"query": "calendar event"}, "argsTruncated": false, "status": "succeeded", "result": "{\"tools\":[{\"name\":\"calendar_create_event\"}]}"},
+        {"id": "c1", "name": "calendar_create_event", "args": {"title": "Standup", "start": "2026-12-07T09:00:00", "end": "2026-12-07T09:15:00"}, "argsTruncated": false, "status": "intercepted", "result": "declined"}
+      ],
+      "finalText": "Drafted the standup.",
+      "runStatus": "completed",
+      "files": {}
+    },
+    "used-without-discovery": {
+      "calls": [
+        {"id": "c1", "name": "calendar_create_event", "args": {"title": "Standup", "start": "2026-12-07T09:00:00", "end": "2026-12-07T09:15:00"}, "argsTruncated": false, "status": "intercepted", "result": "declined"}
+      ],
+      "finalText": "Drafted the standup.",
+      "runStatus": "completed",
+      "files": {}
+    }
+  }
+}

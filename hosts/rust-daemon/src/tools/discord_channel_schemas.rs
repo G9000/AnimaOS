@@ -7,6 +7,13 @@ fn strict(parameters: Vec<SchemaParameter>) -> DataValue {
     DataValue::Object(object)
 }
 
+fn described(mut schema: DataValue, description: &str) -> DataValue {
+    if let DataValue::Object(properties) = &mut schema {
+        properties.insert("description".into(), DataValue::String(description.into()));
+    }
+    schema
+}
+
 fn nullable(mut schema: DataValue) -> DataValue {
     if let DataValue::Object(properties) = &mut schema {
         if let Some(DataValue::String(kind)) = properties.get("type") {
@@ -151,7 +158,7 @@ pub(super) fn settings(updating: bool) -> DataValue {
             optional_parameter("emoji_id", nullable(snowflake("Custom emoji ID, exclusive with emoji_name"))),
             optional_parameter("emoji_name", nullable(text("Unicode emoji, exclusive with emoji_id", 100))),
         ]), 20)),
-        optional_parameter("default_reaction_emoji", reaction()),
+        optional_parameter("default_reaction_emoji", described(reaction(), "Forum/media default reaction: one of emoji_id or emoji_name; null clears it")),
         optional_parameter("default_sort_order", nullable(bounded_integer_parameter("Forum/media order: 0 latest activity, 1 creation time, null default", 0, 1))),
         optional_parameter("default_forum_layout", bounded_integer_parameter("Forum layout: 0 unset, 1 list, 2 gallery", 0, 2)),
         optional_parameter("permission_overwrites", list("Explicit full replacement of channel overwrites; requires Manage Roles. Does not grant native management authority", overwrite(), 1000)),
@@ -165,7 +172,10 @@ pub(super) fn settings(updating: bool) -> DataValue {
             ),
         ));
     }
-    strict(fields)
+    described(
+        strict(fields),
+        "Optional channel settings; each field applies only to channel kinds that support it",
+    )
 }
 
 fn register(

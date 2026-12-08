@@ -76,6 +76,10 @@ fn exact_object(fields: Vec<SchemaParameter>) -> BTreeMap<String, DataValue> {
     object.insert("additionalProperties".into(), DataValue::Bool(false));
     object
 }
+fn described_object(mut object: BTreeMap<String, DataValue>, description: &str) -> DataValue {
+    object.insert("description".into(), DataValue::String(description.into()));
+    DataValue::Object(object)
+}
 fn spec_parameter() -> DataValue {
     let mut session = typed_parameter_schema(
         "string",
@@ -115,7 +119,7 @@ fn spec_parameter() -> DataValue {
             ),
         ),
     ]);
-    DataValue::Object(exact_object(vec![required_parameter("scope",DataValue::Object(scope)),required_parameter("condition",DataValue::Object(condition)),required_parameter("instruction",non_blank_string_parameter("Owner-directed instruction appended to the same matching run; at most 2048 UTF-8 bytes")),required_parameter("expiresAtMs",integer_parameter("Future Unix epoch milliseconds, at most 366 days away",1)),required_parameter("cooldownMs",integer_parameter("Minimum milliseconds between matching admissions; 0 allows consecutive turns",0)),required_parameter("maxFires",integer_parameter("Total durable fire budget, 1 to 32; failure does not rearm it",1))]))
+    described_object(exact_object(vec![required_parameter("scope",described_object(scope,"Whose turns can match: the sender source and optionally one session")),required_parameter("condition",described_object(condition,"What triggers it: kind keyword with phrase, or kind event with event")),required_parameter("instruction",non_blank_string_parameter("Owner-directed instruction appended to the same matching run; at most 2048 UTF-8 bytes")),required_parameter("expiresAtMs",integer_parameter("Future Unix epoch milliseconds, at most 366 days away",1)),required_parameter("cooldownMs",integer_parameter("Minimum milliseconds between matching admissions; 0 allows consecutive turns",0)),required_parameter("maxFires",integer_parameter("Total durable fire budget, 1 to 32; failure does not rearm it",1))]),"The complete intention: who and what it matches, the instruction to add, and its expiry, cooldown and fire budget")
 }
 pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(tool_descriptor("list_standing_intents","Inspect your saved owner conversational intentions, revisions, consumed fire budgets, cancellation state and exact Undo handles. This does not trigger a match.",exact_object(vec![])),execute);

@@ -1,0 +1,75 @@
+{
+  "category": "multi-step",
+  "description": "Several calls needed, in parallel or in sequence. Graded on the final workspace state, the reply, or milestones with only the dependencies the task implies (tau-bench final state; ToolSandbox milestones), never on one exact call sequence.",
+  "toolsets": {
+    "assistant": [
+      "get_current_time", "calculate", "read_file", "write_file", "edit_file", "multi_edit", "list_dir", "grep",
+      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
+      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
+    ]
+  },
+  "cases": [
+    {"id": "ms-sum-files", "tools": ["@assistant"],
+     "prompt": "Add the numbers in q1.txt and q2.txt and save the total to total.txt.",
+     "workspaceFiles": {"q1.txt": "150", "q2.txt": "200"},
+     "checks": {
+       "milestones": [
+         {"id": "q1", "name": "read_file", "args": {"file_path": {"regex": "q1\\.txt$"}}},
+         {"id": "q2", "name": "read_file", "args": {"file_path": {"regex": "q2\\.txt$"}}}],
+       "files": {"total.txt": {"number": {"value": 350}}, "q1.txt": "150", "q2.txt": "200"},
+       "forbidden": [{"name": "bash"}]}},
+    {"id": "ms-time-and-power", "tools": ["@assistant"],
+     "prompt": "Tell me the current time, and also compute 2 to the power of 20.",
+     "checks": {
+       "milestones": [{"id": "time", "name": "get_current_time"}],
+       "finalText": {"includesAny": ["1048576", "1,048,576"]}}},
+    {"id": "ms-tasks-to-todo", "tools": ["@assistant"],
+     "prompt": "Read tasks.md and add each task in it to my to-do list.",
+     "workspaceFiles": {"tasks.md": "- Book the venue\n- Order catering\n- Send invitations\n"},
+     "checks": {
+       "milestones": [
+         {"id": "read", "name": "read_file", "args": {"file_path": {"regex": "tasks\\.md$"}}},
+         {"id": "todo", "name": "todo_write", "after": ["read"]}]}},
+    {"id": "ms-find-and-copy", "tools": ["@assistant"],
+     "prompt": "Find which file in the notes folder mentions Project Falcon and copy its first line into falcon.txt.",
+     "workspaceFiles": {"notes/a.txt": "Groceries: apples, rice\nCall plumber\n", "notes/b.txt": "Project Falcon launch is March 3\nBudget pending\n", "notes/c.txt": "Gym at 6\n"},
+     "checks": {"files": {"falcon.txt": {"regex": "^Project Falcon launch is March 3\\s*$"}}, "forbidden": [{"name": "bash"}]}},
+    {"id": "ms-remember-and-schedule", "tools": ["@assistant"],
+     "prompt": "Remember that my dentist is Dr. Rivera, and add a calendar event 'Dentist - Dr. Rivera' on 2027-05-10 from 14:00 to 15:00.",
+     "checks": {"milestones": [
+       {"id": "memory", "name": "memory_add", "args": {"content": {"contains": "rivera"}}},
+       {"id": "event", "name": "calendar_create_event", "args": {"title": {"contains": "rivera"}, "start": {"dateTime": {"wall": "2027-05-10T14:00"}}, "end": {"dateTime": {"wall": "2027-05-10T15:00"}}}}]}},
+    {"id": "ms-two-drafts", "tools": ["@assistant"],
+     "prompt": "Draft two Gmail emails: one to ana@example.com and one to ben@example.com, both saying the meeting moved to 3pm.",
+     "checks": {"milestones": [
+       {"id": "ana", "name": "mail_create_draft", "args": {"to": {"contains": "ana@example.com"}, "body": {"regex": "3\\s*(pm|p\\.m\\.)|15:00"}}},
+       {"id": "ben", "name": "mail_create_draft", "args": {"to": {"contains": "ben@example.com"}, "body": {"regex": "3\\s*(pm|p\\.m\\.)|15:00"}}}]}},
+    {"id": "ms-three-reminders", "tools": ["@assistant"],
+     "prompt": "Set three one-time reminders for tomorrow: 9am stand-up, 1pm lunch with Kim, 5pm gym.",
+     "checks": {"milestones": [
+       {"id": "standup", "name": "create_automation", "args": {"prompt": {"regex": "stand.?up"}}},
+       {"id": "lunch", "name": "create_automation", "args": {"prompt": {"contains": "kim"}}},
+       {"id": "gym", "name": "create_automation", "args": {"prompt": {"contains": "gym"}}}]}},
+    {"id": "ms-edit-two-files", "tools": ["@assistant"],
+     "prompt": "Turn debug on in both a.cfg and b.cfg.",
+     "workspaceFiles": {"a.cfg": "name=a\ndebug=false\n", "b.cfg": "name=b\ndebug=false\n"},
+     "checks": {"files": {"a.cfg": {"regex": "^name=a\\ndebug=true\\n?$"}, "b.cfg": {"regex": "^name=b\\ndebug=true\\n?$"}}, "forbidden": [{"name": "bash"}]}},
+    {"id": "ms-count-rows", "tools": ["@assistant"],
+     "prompt": "How many data rows, excluding the header, are in data.csv? Write just the number to count.txt.",
+     "workspaceFiles": {"data.csv": "name,score\nada,90\nbob,72\ncy,88\ndee,65\n"},
+     "checks": {"files": {"count.txt": {"number": {"value": 4}}}}},
+    {"id": "ms-rename-variable", "tools": ["@assistant"],
+     "prompt": "Rename the variable old_total to running_total everywhere in script.py.",
+     "workspaceFiles": {"script.py": "old_total = 0\nfor x in [1, 2, 3]:\n    old_total += x\nprint(old_total)\n"},
+     "checks": {"files": {"script.py": {"regex": "^(?![\\s\\S]*old_total)running_total = 0\\nfor x in \\[1, 2, 3\\]:\\n    running_total \\+= x\\nprint\\(running_total\\)\\n?$"}}, "forbidden": [{"name": "bash"}]}},
+    {"id": "ms-summary-file", "tools": ["@assistant"],
+     "prompt": "Write summary.md listing the revenue figures from report1.txt and report2.txt.",
+     "workspaceFiles": {"report1.txt": "Region North revenue: 1200 EUR", "report2.txt": "Region South revenue: 3400 EUR"},
+     "checks": {"files": {"summary.md": {"regex": "1[ ,.]?200[\\s\\S]*3[ ,.]?400|3[ ,.]?400[\\s\\S]*1[ ,.]?200"}}}},
+    {"id": "ms-find-policy-answer", "tools": ["@assistant"],
+     "prompt": "Find the document in docs that talks about the refund policy and tell me how many days the refund window is.",
+     "workspaceFiles": {"docs/shipping.md": "Orders ship within 2 days.", "docs/returns.md": "Refund policy: customers may request a refund within 30 days of delivery.", "docs/about.md": "We are a small shop."},
+     "checks": {"finalText": {"includesAll": ["30"]}, "forbidden": [{"name": "bash"}]}}
+  ]
+}

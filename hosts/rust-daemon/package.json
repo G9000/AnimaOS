@@ -8,6 +8,12 @@
     "test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun run --filter rust-daemon test:suites",
     "memory-locomo-agent": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- bun tools/memory-eval/run-locomo-agent.mjs",
     "lint": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo fmt --all --check",
-    "test:suites": "bun run --filter core-rust test && bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo build --manifest-path Cargo.toml -p anima-daemon --example mcp_stdio_peer --example execution_backend_peer --example paired_node_peer && bun ../../tools/workspace-dev/scripts/run-rust-daemon-tests.ts"
+    "test:suites": "bun run --filter core-rust test && bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo build --manifest-path Cargo.toml -p anima-daemon --example mcp_stdio_peer --example execution_backend_peer --example paired_node_peer && bun ../../tools/workspace-dev/scripts/run-rust-daemon-tests.ts",
+    "tool-eval": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tier1.mjs all",
+    "tool-eval-catalog": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tier1.mjs catalog",
+    "tool-eval-discovery": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tier1.mjs discovery",
+    "tool-eval-harness": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tier1.mjs harness",
+    "tool-eval-graders": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- bun tools/tool-eval/run-tier1.mjs graders",
+    "tool-eval-live": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tool-eval.mjs"
   }
 }

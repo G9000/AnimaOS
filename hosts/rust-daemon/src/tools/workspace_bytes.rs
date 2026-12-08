@@ -420,6 +420,61 @@ impl WorkspaceBytes {
     }
 }
 
+/// Attributes the kernel stamps on files by itself and that carry no access
+/// decision. macOS records the creating app in `com.apple.provenance` on every
+/// file an app from outside the App Store writes; the replacement inode gets
+/// the same stamp, so nothing is lost by not copying it.
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "watchos",
+    target_os = "visionos"
+))]
+const SYSTEM_MANAGED_XATTRS: &[&[u8]] = &[b"com.apple.provenance"];
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "hurd"))]
+const SYSTEM_MANAGED_XATTRS: &[&[u8]] = &[];
+
+/// `names` is a listxattr buffer: attribute names, each ending in NUL.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "watchos",
+    target_os = "visionos",
+    target_os = "hurd"
+))]
+fn xattr_names_are_system_managed(names: &[u8]) -> bool {
+    names
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .all(|name| SYSTEM_MANAGED_XATTRS.contains(&name))
+}
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "watchos",
+    target_os = "visionos",
+    target_os = "hurd"
+))]
+fn only_system_managed_xattrs(file: &File) -> io::Result<bool> {
+    let length = match rustix::fs::flistxattr(file, &mut [] as &mut [u8]) {
+        Ok(0) | Err(rustix::io::Errno::NOTSUP) => return Ok(true),
+        Ok(length) => length,
+        Err(error) => return Err(error.into()),
+    };
+    let mut names = vec![0_u8; length];
+    // A list that grew since it was sized fails with ERANGE and is refused.
+    let length = rustix::fs::flistxattr(file, names.as_mut_slice())?;
+    Ok(xattr_names_are_system_managed(&names[..length]))
+}
+
 fn ensure_same_instruction_permissions(original: &File, temporary: &File) -> io::Result<()> {
     #[cfg(windows)]
     {
@@ -450,10 +505,8 @@ fn ensure_same_instruction_permissions(original: &File, temporary: &File) -> io:
             // A replacement inode could lose ACLs, labels, or other access
             // metadata. Refuse any extended attributes rather than weaken them.
             for file in [original, temporary] {
-                match rustix::fs::flistxattr(file, &mut [] as &mut [u8]) {
-                    Ok(0) => {},
-                    Err(rustix::io::Errno::NOTSUP) => {},
-                    _ => return Err(io::Error::new(io::ErrorKind::PermissionDenied, "SOUL.md extended access metadata cannot be preserved safely; edit this file directly")),
+                if !matches!(only_system_managed_xattrs(file), Ok(true)) {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "SOUL.md extended access metadata cannot be preserved safely; edit this file directly"));
                 }
             }
         }
@@ -705,6 +758,36 @@ mod tests {
             std::fs::read(base.path().join("SOUL.md")).unwrap(),
             b"saved"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn personality_replace_ignores_only_the_kernel_provenance_stamp() {
+        assert!(xattr_names_are_system_managed(b""));
+        assert!(xattr_names_are_system_managed(b"com.apple.provenance\0"));
+        assert!(!xattr_names_are_system_managed(
+            b"com.apple.provenance\0com.apple.quarantine\0"
+        ));
+        assert!(!xattr_names_are_system_managed(b"com.apple.provenance.x\0"));
+
+        // An attribute this process cannot recreate still refuses the replace.
+        let base = tempfile::tempdir().unwrap();
+        let path = base.path().join("SOUL.md");
+        std::fs::write(&path, "original").unwrap();
+        rustix::fs::setxattr(
+            &path,
+            "com.example.label",
+            b"kept",
+            rustix::fs::XattrFlags::empty(),
+        )
+        .unwrap();
+        let held = WorkspaceBytes::open(base.path()).unwrap();
+        let error = held
+            .compare_replace_instruction_file("SOUL.md", b"original", b"new", || Ok(()))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(base.path()).unwrap().count(), 1);
     }
 
     #[test]

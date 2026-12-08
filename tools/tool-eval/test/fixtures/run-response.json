@@ -1,0 +1,76 @@
+{
+  "actionReceipts": [
+    {
+      "argumentsPreview": "{\"expression\":\"19+23\"}",
+      "argumentsTruncated": false,
+      "durability": "memory",
+      "durationMs": 1,
+      "finishedAtMs": 1796374034541,
+      "name": "calculate",
+      "resultPreview": "42",
+      "resultTruncated": false,
+      "startedAtMs": 1796374034539,
+      "status": "succeeded",
+      "toolCallId": "sum"
+    }
+  ],
+  "agentId": "agent-1796374034508-4",
+  "createdAtMs": 1796374034513,
+  "error": null,
+  "finishedAtMs": 1796374034547,
+  "id": "run_2e901641-8afa-4473-9095-0c83d9982152",
+  "idempotencyKey": null,
+  "input": {
+    "attachmentIds": [],
+    "skill": null,
+    "text": "add"
+  },
+  "model": "gpt-5.4",
+  "parentRunId": null,
+  "provider": "openai",
+  "queueOrder": 1796374034513,
+  "reasoningEffort": null,
+  "recoveryAttempt": 0,
+  "replyMessageId": "msg-1796374034547-18",
+  "sessionId": "chat:grader-contract",
+  "source": "api",
+  "sourceRef": null,
+  "startedAtMs": 1796374034513,
+  "status": "completed",
+  "steps": [
+    {
+      "stepId": "run_2e901641-8afa-4473-9095-0c83d9982152:1",
+      "usage": {
+        "completionTokens": 2,
+        "promptTokens": 10,
+        "totalTokens": 12
+      }
+    },
+    {
+      "stepId": "run_2e901641-8afa-4473-9095-0c83d9982152:2",
+      "usage": {
+        "completionTokens": 2,
+        "promptTokens": 10,
+        "totalTokens": 12
+      }
+    }
+  ],
+  "stop": null,
+  "toolsStarted": [
+    "calculate"
+  ],
+  "turn": {
+    "attemptInputDigest": "4873fff64bac4a4e310e0fd513da9c8fd38645abd066d13112dbb7b56bf9b0fb",
+    "checkpointPhase": "model_responded",
+    "checkpointSequence": 5,
+    "originalInputDigest": "4873fff64bac4a4e310e0fd513da9c8fd38645abd066d13112dbb7b56bf9b0fb",
+    "rootRunId": "run_2e901641-8afa-4473-9095-0c83d9982152",
+    "terminalReplyMessageId": "msg-1796374034547-18",
+    "terminalReplySha256": "73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
+  },
+  "usage": {
+    "completionTokens": 4,
+    "promptTokens": 20,
+    "totalTokens": 24
+  }
+}

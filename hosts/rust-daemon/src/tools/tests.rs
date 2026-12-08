@@ -1332,7 +1332,8 @@ fn browser_navigation_schema_requires_exactly_one_typed_destination() {
         schema["properties"]["url"],
         json!({
             "type": "string", "minLength": 1.0, "maxLength": 2048.0,
-            "format": "uri", "pattern": "^https://"
+            "format": "uri", "pattern": "^https://",
+            "description": "HTTPS URL on an owner-approved interactive origin. Use this or routeId, not both."
         })
     );
 

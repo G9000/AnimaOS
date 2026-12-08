@@ -255,3 +255,30 @@ $env:ANIMAOS_RS_MEMORY_EMBEDDING_MODEL="nomic-embed-text"
 $env:ANIMAOS_RS_MEMORY_EMBEDDINGS_BASE_URL="http://127.0.0.1:11434/v1"
 bun dev --host rust
 ```
+
+## Tool-call evaluation
+
+Two tiers, one runnable eval per use case. Tier 1 is deterministic and gating; no model is involved. Tier 2 drives a real model and is opt-in and report-only. The contributor docs page `workflow/tool-eval` explains each eval, its metrics and its known gaps.
+
+Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; the runner fails if a selection runs fewer tests than expected, which happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout):
+
+```bash
+bun run --filter rust-daemon tool-eval            # graders, then catalog + discovery + harness in one build
+bun run --filter rust-daemon tool-eval-catalog    # descriptor and schema contract over every native tool
+bun run --filter rust-daemon tool-eval-discovery  # 68 labelled queries through the real search_tools ranking
+bun run --filter rust-daemon tool-eval-harness    # scripted-model harness regression cases (not model tests)
+bun run --filter rust-daemon tool-eval-graders    # node --test over the live tier's graders, aggregation and runner
+```
+
+- Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
+- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. Thresholds were set from the measured run, at the measured value minus 0.02, rounded down. Measured values: overall hit@3 0.569, MRR@5 0.561; exact names 1.0; name words 1.0; description terms hit@3 0.733; paraphrases hit@3 0.045; negative empty rate 0.2.
+
+Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:
+
+```bash
+TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
+bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # check case files only; no daemon, no model
+bun tools/tool-eval/run-tool-eval.mjs --help             # every TOOL_EVAL_* variable
+```
+
+`TOOL_EVAL_TRIALS` (default 3), `TOOL_EVAL_CATEGORIES`, `TOOL_EVAL_CASES`, `TOOL_EVAL_MIN_PASS_RATE` and `TOOL_EVAL_MIN_PASS_HAT_K=k:v` tune a run. Minimums are unset by default, so the run only reports. The report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`.
