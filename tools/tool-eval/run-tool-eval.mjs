@@ -15,10 +15,10 @@ import { createServer } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { aggregate, checkMinimums } from './lib/aggregate.mjs';
+import { aggregate, checkMinimums, reportedKs } from './lib/aggregate.mjs';
 import { ALLOWED_WRITE_TOOLS, INTERCEPTED_TOOLS, loadCases } from './lib/cases.mjs';
 import { isolatedDaemonEnv, readConfig } from './lib/config.mjs';
-import { gradeTrial } from './lib/graders.mjs';
+import { gradeTrial, settleTrial } from './lib/graders.mjs';
 import { traceFromRun } from './lib/trace.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -272,7 +272,13 @@ async function runTrial(daemon, item, config, trial) {
       files: await snapshotWorkspace(workspaceRoot),
       latencyMs: Date.now() - started,
     });
-    const grade = gradeTrial(trace, item.checks);
+    // The runner's own stop (timeout, intercept limit) fails the trial; a run
+    // the provider or daemon ended is reported but inconclusive.
+    const runnerError = error;
+    if (!error && run.status !== 'completed') {
+      error = `run ${run.status}${run.error ? `: ${run.error.code} ${run.error.message}` : ''}`;
+    }
+    const grade = settleTrial(gradeTrial(trace, item.checks), { runStatus: run.status, runnerError });
     return { trace, grade, error };
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught);
@@ -312,7 +318,7 @@ async function runAll(cases, daemon, config) {
     model: { provider: config.provider, model: config.model },
     trialsPerCase: config.trials,
     createdAt: new Date().toISOString(),
-    categories: aggregate(trials, { ks: [1, 2, 3].filter((k) => k <= config.trials) }),
+    categories: aggregate(trials, { ks: reportedKs(config.trials) }),
     knownGaps: cases.filter((item) => item.knownGap).map((item) => ({ id: item.id, category: item.category, reason: item.knownGap })),
     trials: details,
   };

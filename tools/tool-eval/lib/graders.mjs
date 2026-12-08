@@ -212,6 +212,19 @@ const GRADERS = {
 export const GRADER_NAMES = Object.keys(GRADERS);
 
 /**
+ * Only a run that completed on its own can pass. A run the provider or daemon
+ * ended (failed, cancelled, interrupted) says nothing about the model, so it
+ * is inconclusive even when its empty trace would satisfy no-tool or
+ * forbidden-call checks. A run the runner stopped (timeout, too many
+ * intercepted actions) is the model's doing and fails.
+ */
+export function settleTrial(grade, { runStatus, runnerError = null }) {
+  if (runnerError) return { ...grade, pass: false, inconclusive: false, ended: runnerError };
+  if (runStatus !== 'completed') return { ...grade, pass: false, inconclusive: true, ended: `run ${runStatus}` };
+  return grade;
+}
+
+/**
  * Applies every check a case lists. A trial passes only when all pass; any
  * inconclusive failure makes the trial inconclusive instead of failed.
  */

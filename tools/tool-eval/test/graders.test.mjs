@@ -16,6 +16,7 @@ import {
   gradeRecovery,
   gradeToolSelected,
   gradeTrial,
+  settleTrial,
 } from '../lib/graders.mjs';
 
 const { traces } = JSON.parse(readFileSync(new URL('./fixtures/traces.json', import.meta.url), 'utf8'));
@@ -111,4 +112,20 @@ test('a trial passes only when every check passes; truncation makes it inconclus
   assert.equal(wrong.pass, false);
   assert.equal(wrong.inconclusive, false);
   assert.throws(() => gradeTrial(traces['no-calls'], { nonsense: {} }), /unknown grader/);
+});
+
+test('only a completed run can pass: provider failures are inconclusive, runner stops fail', () => {
+  // An empty trace satisfies no-tool and forbidden-call checks on its own.
+  const checks = { noToolCall: {}, forbidden: [{ name: 'bash' }] };
+  const grade = gradeTrial(traces['no-calls'], checks);
+  assert.equal(grade.pass, true);
+  assert.equal(settleTrial(grade, { runStatus: 'completed' }).pass, true);
+  for (const runStatus of ['failed', 'cancelled', 'interrupted']) {
+    const settled = settleTrial(grade, { runStatus });
+    assert.equal(settled.pass, false, runStatus);
+    assert.equal(settled.inconclusive, true, runStatus);
+  }
+  const stopped = settleTrial(grade, { runStatus: 'cancelled', runnerError: 'trial timeout' });
+  assert.equal(stopped.pass, false);
+  assert.equal(stopped.inconclusive, false);
 });

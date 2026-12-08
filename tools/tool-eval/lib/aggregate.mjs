@@ -29,6 +29,11 @@ const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / va
  * Known-gap cases are reported but excluded from the gated (headline)
  * numbers, which are computed over the remaining cases.
  */
+/** Every k a run of `trials` trials per case can report: 1 through trials. */
+export function reportedKs(trials) {
+  return Array.from({ length: Math.max(0, trials) }, (_, index) => index + 1);
+}
+
 export function aggregate(trials, { ks = [1, 2, 3] } = {}) {
   const byCategory = new Map();
   for (const trial of trials) {

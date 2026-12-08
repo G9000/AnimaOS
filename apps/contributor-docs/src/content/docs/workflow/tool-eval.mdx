@@ -78,7 +78,7 @@ Each case runs `TOOL_EVAL_TRIALS` times (3 by default). The report gives, per ca
 - pass@k;
 - mean tool calls, tokens and latency.
 
-The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Inconclusive trials, such as truncated arguments, are excluded from rates, and known-gap cases are kept out of the headline.
+The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Only a run that completed on its own can pass. Inconclusive trials, such as truncated arguments or a run the provider or daemon ended, are excluded from rates; a run the runner stopped (timeout or intercept limit) fails. pass^k is reported for every k up to the trial count. Known-gap cases are kept out of the headline.
 
 <Aside type="caution">
 The live runner needs a real provider and never falls back to the deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing, it exits 2 before building or starting anything. It always starts its own daemon. It has no option to attach to a running one.

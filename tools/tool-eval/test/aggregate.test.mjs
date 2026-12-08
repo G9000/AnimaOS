@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aggregate, binomial, checkMinimums, passAtK, passHatK } from '../lib/aggregate.mjs';
+import { aggregate, binomial, checkMinimums, passAtK, passHatK, reportedKs } from '../lib/aggregate.mjs';
 
 test('binomial coefficients', () => {
   assert.equal(binomial(5, 2), 10);
@@ -64,4 +64,13 @@ test('minimums are report-only unless configured', () => {
   assert.equal(checkMinimums(categories, { '*': { passRate: 0.9 } }).length, 1);
   assert.equal(checkMinimums(categories, { selection: { passHatK: { k: 2, value: 0.1 } } }).length, 1);
   assert.deepEqual(checkMinimums(categories, { selection: { passRate: 0.5 } }), []);
+});
+
+test('every k up to the trial count is reported, so a configured pass^4 minimum can be met', () => {
+  assert.deepEqual(reportedKs(1), [1]);
+  assert.deepEqual(reportedKs(4), [1, 2, 3, 4]);
+  const trials = Array.from({ length: 4 }, () => ({ caseId: 'a', category: 'safety', pass: true }));
+  const categories = aggregate(trials, { ks: reportedKs(4) });
+  assert.equal(categories.safety.passHatK[4], 1);
+  assert.deepEqual(checkMinimums(categories, { '*': { passHatK: { k: 4, value: 0.9 } } }), []);
 });
