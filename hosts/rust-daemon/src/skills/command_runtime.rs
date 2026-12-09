@@ -459,7 +459,7 @@ async fn execute_with_limits(
     let call = CancelSignal::new();
     let guard = runtime::CancelOnDrop(call.clone());
     let joined = tokio::spawn(async move {
-        let _active = runtime::Active::enter();
+        let _active = runtime::Active::enter(&root);
         let locking = runtime::lease(&root)?;
         let _lease = tokio::select! {
             biased;
