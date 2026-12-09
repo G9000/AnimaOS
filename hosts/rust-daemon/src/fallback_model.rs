@@ -4,6 +4,10 @@
 //! retried on the agent's next listed model. Once a fallback answers, the rest
 //! of the run starts there; each run gets a fresh adapter, so the next run
 //! starts at the primary again.
+//!
+//! A call the provider rejects as longer than its context is first retried
+//! once on the same model with a smaller copy of the request
+//! (`context_overflow`); such a call never falls back to another model.
 
 #[cfg(test)]
 #[path = "fallback_model/tests.rs"]
@@ -18,6 +22,26 @@ use anima_core::{
     ModelGenerateRequest, ModelGenerateResponse, ModelStreamFrame, ModelStreamSink,
 };
 use async_trait::async_trait;
+
+/// Whether `result` is the provider rejecting a request longer than its context.
+fn overflowed<T>(result: &Result<T, String>) -> bool {
+    matches!(result, Err(error) if classify_model_error(error).kind == ModelFailureKind::ContextTooLong)
+}
+
+/// The smaller request for one retry after an overflow, if any can be made.
+fn overflow_retry(
+    choice: &AgentConfig,
+    request: &ModelGenerateRequest,
+) -> Option<ModelGenerateRequest> {
+    let smaller = crate::context_overflow::shrink_overflowing_request(request)?;
+    tracing::warn!(
+        model = %label(choice),
+        before = request.messages.len(),
+        after = smaller.messages.len(),
+        "request was longer than the model's context; retrying once with a smaller copy"
+    );
+    Some(smaller)
+}
 
 /// Tries the agent's fallbacks when its model fails before any text streams.
 pub(crate) struct FallbackModelAdapter {
@@ -225,7 +249,7 @@ impl ModelAdapter for FallbackModelAdapter {
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<ModelGenerateResponse, String> {
         self.through_chain(config, |choice, _served| async move {
-            let result = match context.check_live() {
+            let mut result = match context.check_live() {
                 Ok(()) => {
                     self.inner
                         .generate_controlled(&choice, request, context)
@@ -233,6 +257,14 @@ impl ModelAdapter for FallbackModelAdapter {
                 }
                 Err(error) => Err(error),
             };
+            if overflowed(&result) && context.check_live().is_ok() {
+                if let Some(smaller) = overflow_retry(&choice, request) {
+                    result = self
+                        .inner
+                        .generate_controlled(&choice, &smaller, context)
+                        .await;
+                }
+            }
             (result, context.check_live().is_err())
         })
         .await
@@ -251,7 +283,7 @@ impl ModelAdapter for FallbackModelAdapter {
                 served: Mutex::new(served),
                 committed: AtomicBool::new(false),
             };
-            let result = match context.check_live() {
+            let mut result = match context.check_live() {
                 Ok(()) => {
                     self.inner
                         .stream_controlled(&choice, request, &attempt, context)
@@ -259,6 +291,17 @@ impl ModelAdapter for FallbackModelAdapter {
                 }
                 Err(error) => Err(error),
             };
+            if overflowed(&result)
+                && !attempt.committed.load(Ordering::SeqCst)
+                && context.check_live().is_ok()
+            {
+                if let Some(smaller) = overflow_retry(&choice, request) {
+                    result = self
+                        .inner
+                        .stream_controlled(&choice, &smaller, &attempt, context)
+                        .await;
+                }
+            }
             (
                 result,
                 attempt.committed.load(Ordering::SeqCst) || context.check_live().is_err(),
@@ -273,7 +316,13 @@ impl ModelAdapter for FallbackModelAdapter {
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
         self.through_chain(config, |choice, _served| async move {
-            (self.inner.generate(&choice, request).await, false)
+            let mut result = self.inner.generate(&choice, request).await;
+            if overflowed(&result) {
+                if let Some(smaller) = overflow_retry(&choice, request) {
+                    result = self.inner.generate(&choice, &smaller).await;
+                }
+            }
+            (result, false)
         })
         .await
     }
@@ -290,7 +339,12 @@ impl ModelAdapter for FallbackModelAdapter {
                 served: Mutex::new(served),
                 committed: AtomicBool::new(false),
             };
-            let result = self.inner.stream(&choice, request, &attempt).await;
+            let mut result = self.inner.stream(&choice, request, &attempt).await;
+            if overflowed(&result) && !attempt.committed.load(Ordering::SeqCst) {
+                if let Some(smaller) = overflow_retry(&choice, request) {
+                    result = self.inner.stream(&choice, &smaller, &attempt).await;
+                }
+            }
             (result, attempt.committed.load(Ordering::SeqCst))
         })
         .await

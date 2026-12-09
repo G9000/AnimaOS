@@ -26,6 +26,8 @@ enum Outcome {
 struct Scripted {
     scripts: Mutex<BTreeMap<String, VecDeque<Outcome>>>,
     calls: Mutex<Vec<String>>,
+    /// Each call's request message count.
+    sizes: Mutex<Vec<usize>>,
 }
 
 impl Scripted {
@@ -38,6 +40,7 @@ impl Scripted {
                     .collect(),
             ),
             calls: Mutex::default(),
+            sizes: Mutex::default(),
         })
     }
 
@@ -88,8 +91,9 @@ impl ModelAdapter for Scripted {
     async fn generate(
         &self,
         config: &AgentConfig,
-        _request: &ModelGenerateRequest,
+        request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
+        self.sizes.lock().unwrap().push(request.messages.len());
         match self.next(config) {
             Outcome::Answer(text) => Ok(response(text)),
             Outcome::TextThenFail(_, error) | Outcome::Fail(error) => Err(error.into()),
@@ -99,9 +103,10 @@ impl ModelAdapter for Scripted {
     async fn stream(
         &self,
         config: &AgentConfig,
-        _request: &ModelGenerateRequest,
+        request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
     ) -> Result<(), String> {
+        self.sizes.lock().unwrap().push(request.messages.len());
         match self.next(config) {
             Outcome::Answer(text) => {
                 let response = response(text);
@@ -500,4 +505,82 @@ async fn generate_falls_back_and_sticks_too() {
         inner.calls(),
         vec!["openai/gpt-a", "anthropic/claude-b", "anthropic/claude-b"]
     );
+}
+
+const TOO_LONG: &str = "Anthropic API error (400): prompt is too long";
+
+fn long_request() -> ModelGenerateRequest {
+    let message = |id: &str, role, text: String| anima_core::Message {
+        id: id.into(),
+        agent_id: "agent".into(),
+        room_id: "room".into(),
+        content: Content {
+            text,
+            ..Content::default()
+        },
+        role,
+        created_at_ms: 1,
+    };
+    use anima_core::MessageRole::{Assistant, User};
+    ModelGenerateRequest {
+        messages: vec![
+            message("u1", User, "a".repeat(10_000)),
+            message("a1", Assistant, "b".repeat(10_000)),
+            message("u2", User, "latest".into()),
+        ],
+        ..request()
+    }
+}
+
+#[tokio::test]
+async fn an_overflow_retries_once_on_the_same_model_with_a_smaller_request() {
+    let inner = Scripted::new(&[("openai/gpt-a", vec![Outcome::Fail(TOO_LONG)])]);
+    let adapter = FallbackModelAdapter::new(inner.clone());
+    let frames = Frames::default();
+
+    adapter
+        .stream(
+            &config(&[("anthropic", "claude-b")]),
+            &long_request(),
+            &frames,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(inner.calls(), vec!["openai/gpt-a", "openai/gpt-a"]);
+    assert_eq!(
+        *inner.sizes.lock().unwrap(),
+        vec![3, 1],
+        "earlier turn left out"
+    );
+    assert_eq!(frames.take(), vec![ModelStreamFrame::Final(response("ok"))]);
+}
+
+#[tokio::test]
+async fn an_overflow_with_nothing_to_leave_out_fails_without_a_retry() {
+    let inner = Scripted::new(&[("openai/gpt-a", vec![Outcome::Fail(TOO_LONG)])]);
+    let adapter = FallbackModelAdapter::new(inner.clone());
+
+    let error = adapter
+        .generate(&config(&[("anthropic", "claude-b")]), &request())
+        .await
+        .unwrap_err();
+
+    // A longer-than-context request never falls back: any model would refuse it.
+    assert_eq!(error, TOO_LONG);
+    assert_eq!(inner.calls(), vec!["openai/gpt-a"]);
+}
+
+#[tokio::test]
+async fn an_overflow_after_text_streamed_is_not_retried() {
+    let inner = Scripted::new(&[("openai/gpt-a", vec![Outcome::TextThenFail("Hi", TOO_LONG)])]);
+    let adapter = FallbackModelAdapter::new(inner.clone());
+
+    let error = adapter
+        .stream(&config(&[]), &long_request(), &Frames::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, TOO_LONG);
+    assert_eq!(inner.calls(), vec!["openai/gpt-a"]);
 }

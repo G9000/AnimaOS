@@ -67,9 +67,10 @@ Snapshot version 29 stores conversation preferences, results, reviews and viewer
 
 ## Idle chat compaction
 
-After a completed chat turn, the daemon checks the session after 90 seconds.
-If estimated conversation usage reaches 80% of its history budget, the daemon
+After a completed chat turn, the daemon checks the session after 20 seconds.
+If estimated conversation usage reaches 70% of its history budget, the daemon
 can summarize older turns in the background. It preserves the latest two
-exchanges. The existing auto-compaction setting, provider choice and usage
+exchanges. Compacting before the window is full keeps the blocking compaction
+before a reply rare. The existing auto-compaction setting, provider choice and usage
 accounting apply. One idle summary runs at a time. An incoming run can start
 during summarization and supersede the pending result.

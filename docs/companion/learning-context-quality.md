@@ -55,7 +55,7 @@ A checkpoint is untrusted session data, with a separate prompt budget. It cannot
 
 ## Omit old output from model request copies
 
-Set `settings.toolOutputPruning` to `true` for opt-in pruning. It applies only to positively admitted historical tool results from completed runs. Recent/current results, errors, incomplete output, pending approval, unresolved receipts, attachments, unknown provenance and broken call/result pairs stay intact. Inline output needs native current-workspace provenance; retained artifacts are checked against their immutable store.
+Pruning is on unless `settings.toolOutputPruning` is `false`. It applies only to positively admitted historical tool results from completed runs. The context budget counts an admitted result at the size of its marker, so pruning lets more of the conversation fit before compaction, and context calibration compares the provider's prompt count with the pruned request. Recent/current results, errors, incomplete output, pending approval, unresolved receipts, attachments, unknown provenance and broken call/result pairs stay intact. Inline output needs native current-workspace provenance; retained artifacts are checked against their immutable store.
 
 Every model iteration projects a fresh request copy. A short marker preserves message/run/call identity, size, digest and any verified artifact ID. The duplicated result payload is also omitted from that copy. Canonical messages, run deltas, saved history and private artifact bytes retain their original representation. Existing history/artifact read permissions still apply. Legacy inline output without native scope remains unchanged.
 

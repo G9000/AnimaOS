@@ -87,8 +87,16 @@ is not sent to the model on every reply, and recall is not guaranteed. See
 **What anima kept** expands the saved compaction summary above the transcript,
 even when its original boundary is outside the loaded messages. This is the
 model-written running summary, not a guarantee that every earlier detail or
-durable memory was retained. A failed later compaction leaves the prior summary
-available.
+durable memory was retained. It keeps fixed sections (goals, people and
+preferences, decisions and commitments, files, links and artifacts, open
+questions and unfinished work, and where things stand) and carries still-true
+details forward in their own words rather than rewriting them each time. A
+failed later compaction leaves the prior summary available.
+
+If a provider still rejects a reply's request as longer than its context, the
+request copy is made smaller once and retried on the same model: large earlier
+tool output is replaced by a short marker, then earlier whole turns are left
+out. Saved history is unchanged. Such a request never moves to a fallback model.
 
 **Estimated conversation context** shows the selected conversation history plus
 its summary against the conversation budget, with reply space reserved

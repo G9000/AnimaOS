@@ -16,6 +16,7 @@
     "memory-agent-eval-abstention": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/memory-eval/run-memory-agent-eval.mjs --ability=abstention",
     "memory-agent-eval-write-decisions": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/memory-eval/run-memory-agent-eval.mjs --ability=write_decisions",
     "memory-agent-eval-scope-isolation": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/memory-eval/run-memory-agent-eval.mjs --ability=scope_isolation",
+    "memory-agent-eval-compaction": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/memory-eval/run-memory-agent-eval.mjs --ability=compaction",
     "lint": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo fmt --all --check",
     "test:suites": "bun run --filter core-rust test && bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- cargo build --manifest-path Cargo.toml -p anima-daemon --example mcp_stdio_peer --example execution_backend_peer --example paired_node_peer && bun ../../tools/workspace-dev/scripts/run-rust-daemon-tests.ts",
     "tool-eval": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. --rust-cache validation -- bun tools/tool-eval/run-tier1.mjs all",

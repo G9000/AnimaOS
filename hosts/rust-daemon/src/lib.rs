@@ -17,6 +17,7 @@ mod components;
 mod connected_search;
 mod connectors;
 pub mod console_session;
+mod context_overflow;
 mod control_plane_store;
 mod controlled_model;
 pub(crate) mod conversation_shares;

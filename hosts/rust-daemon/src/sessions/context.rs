@@ -3,9 +3,12 @@
 
 use std::borrow::Borrow;
 
+use std::collections::HashMap;
+
+use anima_core::tool_output_pruning::ToolOutputPruning;
 use anima_core::{
-    select_context, AgentConfig, AgentRuntime, ContextSummary, DataValue, Message, MessageRole,
-    Provider, ProviderResult, REVISED_METADATA_KEY,
+    select_context, AgentConfig, AgentRuntime, ContextSummary, ContextTokenEstimator, DataValue,
+    Message, MessageRole, Provider, ProviderResult, REVISED_METADATA_KEY,
 };
 use anima_service_adapters::ServiceTokenEstimator as TokenEstimator;
 use async_trait::async_trait;
@@ -95,10 +98,77 @@ pub(crate) struct ContextUsage {
     pub(crate) reply_reserve_tokens: u64,
 }
 
+/// Costs as the runtime sends history: an admitted old tool output costs its
+/// omission marker (`ToolOutputPruning::project`), so pruning frees budget for
+/// the selection instead of only shrinking requests after it. Messages
+/// themselves stay canonical; only their estimated cost changes.
+pub(crate) struct ProjectedCosts<'a> {
+    inner: &'a dyn ContextTokenEstimator,
+    pruned: HashMap<String, u64>,
+}
+
+impl<'a> ProjectedCosts<'a> {
+    pub(crate) fn new(
+        inner: &'a dyn ContextTokenEstimator,
+        pruning: &ToolOutputPruning,
+        history: &[Message],
+    ) -> Self {
+        let mut pruned = HashMap::new();
+        if !pruning.eligible.is_empty() {
+            for message in pruning.project(history) {
+                let marked = message
+                    .content
+                    .metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.get("promptOutputPruned"))
+                    == Some(&DataValue::Bool(true));
+                if marked {
+                    let cost = inner.message_tokens(&message);
+                    pruned.insert(message.id, cost);
+                }
+            }
+        }
+        Self { inner, pruned }
+    }
+
+    /// Messages whose cost is their omission marker.
+    pub(crate) fn pruned(&self) -> usize {
+        self.pruned.len()
+    }
+}
+
+impl ContextTokenEstimator for ProjectedCosts<'_> {
+    fn message_tokens(&self, message: &Message) -> u64 {
+        self.pruned
+            .get(&message.id)
+            .copied()
+            .unwrap_or_else(|| self.inner.message_tokens(message))
+    }
+    fn text_tokens(&self, text: &str) -> u64 {
+        self.inner.text_tokens(text)
+    }
+}
+
+/// `history` after the summary's last message: what a selection chooses from.
+pub(crate) fn uncovered_history<'h>(
+    history: &'h [Message],
+    summary: Option<&super::SessionSummary>,
+) -> &'h [Message] {
+    let covered = summary
+        .and_then(|summary| {
+            history
+                .iter()
+                .position(|message| message.id == summary.through_message_id)
+        })
+        .map_or(0, |index| index + 1);
+    &history[covered..]
+}
+
 pub(crate) fn conversation_context_usage(
     config: &AgentConfig,
     record: &SessionRecord,
     model_visible_history: &[Message],
+    pruning: &ToolOutputPruning,
 ) -> ContextUsage {
     let budget = ContextBudget::for_config(config);
     let estimator = TokenEstimator::new(
@@ -114,11 +184,16 @@ pub(crate) fn conversation_context_usage(
     let checkpoint_tokens = record.checkpoint.as_ref().map_or(0, |checkpoint| {
         estimator.text_tokens(&checkpoint.prompt_text())
     });
+    let costs = ProjectedCosts::new(
+        &estimator,
+        pruning,
+        uncovered_history(model_visible_history, record.summary.as_ref()),
+    );
     let selection = select_context(
         model_visible_history,
         summary.as_ref(),
         budget_tokens.saturating_sub(checkpoint_tokens),
-        &estimator,
+        &costs,
     );
     ContextUsage {
         estimated_tokens: selection.estimated_tokens + checkpoint_tokens,
@@ -212,11 +287,12 @@ pub(crate) fn context_inspection(
     config: &AgentConfig,
     record: &SessionRecord,
     history: &[Message],
+    pruning: &ToolOutputPruning,
     companion_files_tokens: Option<u64>,
     memory_tokens: Option<u64>,
     file_identity: bool,
 ) -> ContextInspection {
-    let usage = conversation_context_usage(config, record, history);
+    let usage = conversation_context_usage(config, record, history, pruning);
     let estimator = TokenEstimator::new(
         record
             .context_calibration_permille
@@ -299,11 +375,17 @@ pub(crate) async fn inspect_session_context(
     } else {
         None
     };
-    let (config, record, history, memory, file_tokens, file_identity) = {
+    let (config, record, history, pruning, memory, file_tokens, file_identity) = {
         let guard = state.read().await;
         let config = guard.agents.get(agent_id)?.config().clone();
         let record = guard.sessions.get(agent_id, session_id)?.clone();
         let history = guard.model_visible_history(agent_id, record.room_id());
+        let pruning = guard.tool_output_pruning(
+            agent_id,
+            record.room_id(),
+            &config,
+            uncovered_history(&history, record.summary.as_ref()),
+        );
         let files = scope
             .as_ref()
             .zip(files.as_ref())
@@ -316,6 +398,7 @@ pub(crate) async fn inspect_session_context(
             config,
             record,
             history,
+            pruning,
             Arc::clone(&guard.memory),
             files.map(|f| f.rendered.estimated_tokens),
             files.is_some_and(|f| f.rendered.identity.is_some()),
@@ -379,6 +462,7 @@ pub(crate) async fn inspect_session_context(
         &config,
         &record,
         &history,
+        &pruning,
         file_tokens,
         memory_tokens,
         file_identity,
@@ -610,8 +694,11 @@ mod tests {
             super::super::TitleSource::Owner,
             1,
         );
-        let meter = conversation_context_usage(&config, &record, &[]);
-        let inspection = context_inspection(&config, &record, &[], Some(120), Some(25), false);
+        let meter =
+            conversation_context_usage(&config, &record, &[], &ToolOutputPruning::default());
+        let none = ToolOutputPruning::default();
+        let inspection =
+            context_inspection(&config, &record, &[], &none, Some(120), Some(25), false);
         assert_eq!(inspection.usage, meter);
         assert_eq!(inspection.breakdown.companion_files_tokens, Some(120));
         assert_eq!(inspection.breakdown.memory_tokens, Some(25));
@@ -642,8 +729,9 @@ mod tests {
             created_at_ms: 1,
             source_message_count: 2,
         });
-        let legacy = context_inspection(&config, &record, &[], None, None, false);
-        let files = context_inspection(&config, &record, &[], Some(100), Some(0), true);
+        let none = ToolOutputPruning::default();
+        let legacy = context_inspection(&config, &record, &[], &none, None, None, false);
+        let files = context_inspection(&config, &record, &[], &none, Some(100), Some(0), true);
         assert_eq!(
             files.usage.estimated_tokens,
             files.breakdown.conversation_tokens

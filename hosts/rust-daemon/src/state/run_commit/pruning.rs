@@ -22,12 +22,13 @@ fn text<'a>(map: &'a BTreeMap<String, DataValue>, key: &str) -> Option<&'a str> 
         _ => None,
     }
 }
+/// On unless the agent sets `toolOutputPruning` to `false`.
 fn enabled(config: &AgentConfig) -> bool {
     config
         .settings
         .as_ref()
         .and_then(|s| s.additional.get("toolOutputPruning"))
-        == Some(&DataValue::Bool(true))
+        != Some(&DataValue::Bool(false))
 }
 pub(super) fn policy(
     state: &DaemonState,
@@ -49,7 +50,8 @@ pub(super) fn policy(
     let store = state.tool_result_store();
     let mut artifact_reads = 0;
     let mut admitted_bytes = 0;
-    for message in history.iter().take(history.len().saturating_sub(8)) {
+    // Newest first: the admission caps then favour what a request will send.
+    for message in history.iter().take(history.len().saturating_sub(8)).rev() {
         if result.eligible.len() >= 256 {
             break;
         }
@@ -210,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn quality_tool_output_pruning_requires_native_current_workspace_scope_and_owner_opt_in() {
+    fn quality_tool_output_pruning_requires_native_current_workspace_scope_and_honours_opt_out() {
         let temp = tempfile::tempdir().unwrap();
         let foreign = tempfile::tempdir().unwrap();
         let mut state = DaemonState::new();
@@ -318,14 +320,23 @@ mod tests {
         }
         let mut config: AgentConfig =
             serde_json::from_value(serde_json::json!({"name":"test","model":"local"})).unwrap();
-        assert!(policy(&state, "a", "r", &config, &history)
-            .eligible
-            .is_empty());
         config
             .settings
             .get_or_insert_with(Default::default)
             .additional
-            .insert("toolOutputPruning".into(), DataValue::Bool(true));
+            .insert("toolOutputPruning".into(), DataValue::Bool(false));
+        assert!(
+            policy(&state, "a", "r", &config, &history)
+                .eligible
+                .is_empty(),
+            "the owner can turn pruning off"
+        );
+        config
+            .settings
+            .as_mut()
+            .unwrap()
+            .additional
+            .remove("toolOutputPruning");
         let pruning = policy(&state, "a", "r", &config, &history);
         assert_eq!(pruning.eligible.len(), 1);
         assert!(pruning.project(&history)[1]

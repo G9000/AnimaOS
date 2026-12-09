@@ -113,7 +113,9 @@ impl AgentRunCoordinator {
         tokio::spawn(async move {
             tokio::select! {
                 _ = coordinator.accepted_runs.closed() => return,
-                _ = tokio::time::sleep(std::time::Duration::from_secs(90)) => {}
+                _ = tokio::time::sleep(std::time::Duration::from_millis(
+                    crate::sessions::compaction::IDLE_COMPACTION_DELAY_MS,
+                )) => {}
             }
             coordinator.compact_if_idle(&agent, &session, &run).await;
         });
@@ -164,11 +166,19 @@ impl AgentRunCoordinator {
                 return;
             };
             let history = state.model_visible_history(agent, record.room_id());
-            let usage = conversation_context_usage(&idle.config, record, &history);
+            let pruning = state.tool_output_pruning(
+                agent,
+                record.room_id(),
+                &idle.config,
+                crate::sessions::context::uncovered_history(&history, record.summary.as_ref()),
+            );
+            let usage = conversation_context_usage(&idle.config, record, &history, &pruning);
             let input = manual_compaction_input_with_keep(&history, record.summary.as_ref(), 2);
             if input.is_empty()
-                || usage.estimated_tokens
-                    < usage.budget_tokens.saturating_sub(usage.budget_tokens / 5)
+                || !crate::sessions::compaction::wants_idle_compaction(
+                    usage.estimated_tokens,
+                    usage.budget_tokens,
+                )
             {
                 return;
             }

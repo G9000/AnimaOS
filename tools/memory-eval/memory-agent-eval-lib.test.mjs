@@ -38,6 +38,12 @@ test('case validation rejects malformed files', () => {
   assert.throws(() => validateCases({ cases: [{ ...base, expect: {} }] }), /grader/);
   assert.throws(() => validateCases({ cases: [{ ...base, probe: undefined }] }), /need a probe/);
   assert.throws(() => validateCases({ cases: [{ ...base, sessions: [{ turns: [''] }] }] }), /turns/);
+  const compaction = { ...base, ability: 'compaction', polarity: 'positive', contextBudgetTokens: 2_000, expect: { answerIncludesAny: ['x'] } };
+  assert.doesNotThrow(() => validateCases({ cases: [compaction] }));
+  assert.throws(() => validateCases({ cases: [{ ...compaction, contextBudgetTokens: undefined }] }), /contextBudgetTokens/);
+  assert.throws(() => validateCases({ cases: [{ ...compaction, contextBudgetTokens: 500_000 }] }), /contextBudgetTokens/);
+  assert.throws(() => validateCases({ cases: [{ ...compaction, sessions: [{ turns: ['a'] }, { turns: ['b'] }] }] }), /exactly one/);
+  assert.throws(() => validateCases({ cases: [{ ...base, contextBudgetTokens: 2_000 }] }), /only for compaction/);
 });
 
 test('configuration fails clearly without a real provider and never accepts the deterministic model', () => {
@@ -156,4 +162,12 @@ test('the isolated daemon environment never inherits profile paths', () => {
     if (/^ANIMAOS_RS_.*(?:_FILE|_DIR|_ROOT)$/.test(name)) assert.ok(value.startsWith('/tmp/run/'), name);
   }
   assert.throws(() => isolatedDaemonEnv({}, '/tmp/run', 1), /ownerToken/);
+});
+
+test('a compaction trial that never compacted fails with a reason instead of passing', () => {
+  const item = { id: 'c', ability: 'compaction', expect: { answerIncludesAny: ['Biscuit'] } };
+  assert.equal(gradeTrial(item, { answer: 'Your dog is Biscuit.', compacted: true }).passed, true);
+  const missed = gradeTrial(item, { answer: 'Your dog is Biscuit.', compacted: false });
+  assert.equal(missed.passed, false);
+  assert.match(missed.failures.join(), /never compacted/);
 });

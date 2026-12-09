@@ -101,6 +101,18 @@ impl DaemonState {
         )
     }
 
+    /// Which old tool outputs a request may omit (`pruning::policy`), admitted
+    /// from `history`, the uncovered model-visible messages a selection uses.
+    pub(crate) fn tool_output_pruning(
+        &self,
+        agent_id: &str,
+        room_id: &str,
+        config: &AgentConfig,
+        history: &[Message],
+    ) -> anima_core::tool_output_pruning::ToolOutputPruning {
+        pruning::policy(self, agent_id, room_id, config, history)
+    }
+
     /// The room's hot messages the model may see, oldest first
     /// (`sessions::context::model_visible`): no silent check-in pair, no
     /// revised draft, and no revision request after one.
@@ -328,12 +340,15 @@ impl DaemonState {
                 .as_ref()
                 .map_or(0, |context| context.tokens(&estimator)),
         );
-        let selection = select_context(
+        // Admitted before selection, so omitted old output frees budget
+        // instead of only shrinking requests after the window was chosen.
+        let uncovered = crate::sessions::context::uncovered_history(
             &history,
-            summary.as_ref(),
-            history_budget_tokens,
-            &estimator,
+            session.and_then(|session| session.summary.as_ref()),
         );
+        let pruning = pruning::policy(self, agent_id, room_id, config, uncovered);
+        let costs = crate::sessions::context::ProjectedCosts::new(&estimator, &pruning, uncovered);
+        let selection = select_context(&history, summary.as_ref(), history_budget_tokens, &costs);
         let project = project.map(|context| {
             if select_project_history {
                 context.for_selected_history(&selection.messages)
@@ -344,8 +359,10 @@ impl DaemonState {
         let tools =
             tools.with_project_lease(project.as_ref().map(|context| context.lease().clone()));
         let raw = TokenEstimator::default();
-        let raw_estimate_tokens = selection
-            .messages
+        // Calibration compares this with the provider's prompt count, so it
+        // counts what requests send: admitted old outputs as their markers.
+        let raw_estimate_tokens = pruning
+            .project(&selection.messages)
             .iter()
             .map(TokenEstimator::raw_message_tokens)
             .sum::<u64>()
@@ -382,7 +399,7 @@ impl DaemonState {
                 selection.dropped.clone(),
                 canonical_selected,
                 history_budget_tokens,
-                &estimator,
+                &costs,
             )
         } else {
             Vec::new()
@@ -399,7 +416,6 @@ impl DaemonState {
             Arc::clone(&adapter),
         );
         runtime.replace_config(config.clone());
-        let pruning = pruning::policy(self, agent_id, room_id, config, runtime.messages());
         runtime.set_tool_output_pruning(pruning);
         runtime.set_agent_files(files.clone());
         self.wire_runtime(&mut runtime);

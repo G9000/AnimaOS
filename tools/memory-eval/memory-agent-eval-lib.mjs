@@ -10,7 +10,11 @@ export const ABILITIES = [
   'abstention',
   'write_decisions',
   'scope_isolation',
+  'compaction',
 ];
+
+/** Context budget bounds for a compaction case: small enough to force it. */
+export const COMPACTION_BUDGET_RANGE = [1_000, 32_000];
 
 export const PROVIDERS = new Map([
   ['openai', ['OPENAI_API_KEY', 'OPENAI_KEY', 'OPENAI_TOKEN']],
@@ -129,6 +133,22 @@ export function validateCases(file) {
         throw new Error(`${where}: session agent must be main or other`);
       }
     }
+    if (item.ability === 'compaction') {
+      // One long conversation in a small budget, asked about in the same
+      // conversation: only the compacted summary can carry the early facts.
+      const [low, high] = COMPACTION_BUDGET_RANGE;
+      if (!Number.isInteger(item.contextBudgetTokens) || item.contextBudgetTokens < low || item.contextBudgetTokens > high) {
+        throw new Error(`${where}: compaction cases need contextBudgetTokens from ${low} to ${high}`);
+      }
+      if (item.sessions.length !== 1 || item.sessions[0].agent !== undefined) {
+        throw new Error(`${where}: compaction cases have exactly one main-agent session`);
+      }
+      if (!item.probe || item.probe.agent !== undefined) {
+        throw new Error(`${where}: compaction cases need a main-agent probe`);
+      }
+    } else if (item.contextBudgetTokens !== undefined) {
+      throw new Error(`${where}: contextBudgetTokens is only for compaction cases`);
+    }
     if (item.probe !== undefined) {
       if (typeof item.probe.question !== 'string' || !item.probe.question.trim()) {
         throw new Error(`${where}: probe.question is required`);
@@ -172,6 +192,9 @@ export function gradeTrial(item, trial) {
   const failures = [];
   if (trial.error) {
     return { passed: false, failures: [`run error: ${trial.error}`] };
+  }
+  if (item.ability === 'compaction' && !trial.compacted) {
+    failures.push('the conversation was never compacted, so the case did not test compaction; lower contextBudgetTokens');
   }
   const answer = trial.answer ?? '';
   if (expect.answerIncludesAny && !expect.answerIncludesAny.some((needle) => includesText(answer, needle))) {

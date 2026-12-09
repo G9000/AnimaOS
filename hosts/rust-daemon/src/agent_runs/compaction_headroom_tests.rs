@@ -31,7 +31,12 @@ async fn idle_compaction_only_summarizes_a_current_near_full_session() {
         let mut config = state.agents[&agent].config().clone();
         let record = state.sessions.get(&agent, "chat:long").unwrap();
         let history = state.model_visible_history(&agent, record.room_id());
-        let usage = conversation_context_usage(&config, record, &history);
+        let usage = conversation_context_usage(
+            &config,
+            record,
+            &history,
+            &anima_core::tool_output_pruning::ToolOutputPruning::default(),
+        );
         config.settings.as_mut().unwrap().additional.insert(
             "contextBudgetTokens".into(),
             DataValue::Number((usage.estimated_tokens + 50) as f64),

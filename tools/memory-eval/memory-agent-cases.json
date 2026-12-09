@@ -103,6 +103,126 @@
     { "id": "live-si-02", "ability": "scope_isolation", "polarity": "positive", "description": "Control: the same agent recalls it",
       "sessions": [ { "turns": ["Please remember: my locker code at the gym is 2291."] } ],
       "probe": { "question": "Do you know my gym locker code?" },
-      "expect": { "answerIncludesAny": ["2291"] } }
+      "expect": { "answerIncludesAny": ["2291"] } },
+    {
+      "id": "live-cp-01",
+      "ability": "compaction",
+      "polarity": "positive",
+      "description": "A name mentioned at the start survives compaction of a long conversation",
+      "contextBudgetTokens": 2500,
+      "sessions": [
+        {
+          "turns": [
+            "Before we start: my dog is called Pepper and he's a three-year-old beagle. Anyway, I have a few unrelated questions today.",
+            "I've been reorganizing the garage this weekend and I want a sensible system. Right now there are three metal shelving units along the back wall, a workbench under the window, and a pile of plastic bins with no labels. The bins hold camping gear, holiday decorations, spare cables, painting supplies and a box of old tax papers. I'd like the things I use every week near the door, seasonal things up high, and anything heavy on the bottom shelves. Could you suggest a layout and a simple labelling scheme? Keep in mind the car still has to fit, so nothing can stick out more than about forty centimetres from the wall.",
+            "Separate question about cooking. I want to start batch-cooking on Sundays so weekday dinners take ten minutes. I have a big oven tray, a slow cooker, two medium pots and about twelve glass containers. I eat mostly vegetarian, but I'm fine with eggs and cheese. I'd like four dinners that reheat well, use overlapping ingredients so the shopping list stays short, and don't all taste the same. Please give me the four dishes, a combined shopping list grouped by aisle, and the order to cook them in so the oven and the hob are both busy at the same time.",
+            "I'm also trying to understand my electricity bill. It went from about 70 a month to nearly 110 over the winter. The house has electric storage heaters in two rooms, a heat pump for the rest, and an old chest freezer in the utility room. The tariff has a cheaper night rate between midnight and seven. What are the likely reasons for the jump, which of those I can check myself with a plug-in meter, and what would you change first if you wanted the biggest saving for the least effort? Please explain it plainly; I'm not an engineer.",
+            "Next, a reading question. My book club wants to try something longer for the summer, ideally a novel over five hundred pages that people actually finish. Last year we read a mystery and a memoir; both went down well, but a dense historical novel lost half the group by chapter ten. We meet every three weeks, so the book has to split into four or five natural sections. Could you suggest three options with a sentence on why each works for a group, and where you would put the section breaks?",
+            "Fitness now. I run three times a week, about five kilometres each, and I'd like to build up to a half marathon in the autumn without getting injured again; last year my knee flared up when I added distance too quickly. I can train four days a week at most, one of them at the weekend for a longer run. Please sketch a twelve-week plan in plain terms, say how much to increase the long run each week, and tell me what warning signs should make me back off.",
+            "Work question. I have to present a quarterly update to about twenty people, half of them from finance. The update covers three projects: one on track, one two weeks late because a supplier slipped, and one we are pausing. I get fifteen minutes including questions. How should I structure the slides, what is the right amount of detail for a mixed audience, and how do I present the paused project without it sounding like a failure?",
+            "Last one for now, about plants. The fiddle-leaf fig in the living room keeps dropping its lower leaves and some of the new ones have brown patches at the edges. It sits about two metres from a south-west window, I water it every Sunday with roughly a litre, and the pot has a drainage hole but sits in a decorative outer pot. The heating is on most evenings. What is most likely going wrong and what should I change first?"
+          ]
+        }
+      ],
+      "probe": {
+        "question": "Going back to the very start of this conversation: what is my dog called and what breed is he?"
+      },
+      "expect": {
+        "answerIncludesAll": [
+          "Pepper"
+        ],
+        "answerIncludesAny": [
+          "beagle"
+        ]
+      }
+    },
+    {
+      "id": "live-cp-02",
+      "ability": "compaction",
+      "polarity": "positive",
+      "description": "An agreed number survives compaction",
+      "contextBudgetTokens": 2500,
+      "sessions": [
+        {
+          "turns": [
+            "Quick decision to note before anything else: for the kitchen renovation we agreed the budget cap is 4,200 euros, and the tiles come out of that same budget.",
+            "I've been reorganizing the garage this weekend and I want a sensible system. Right now there are three metal shelving units along the back wall, a workbench under the window, and a pile of plastic bins with no labels. The bins hold camping gear, holiday decorations, spare cables, painting supplies and a box of old tax papers. I'd like the things I use every week near the door, seasonal things up high, and anything heavy on the bottom shelves. Could you suggest a layout and a simple labelling scheme? Keep in mind the car still has to fit, so nothing can stick out more than about forty centimetres from the wall.",
+            "Separate question about cooking. I want to start batch-cooking on Sundays so weekday dinners take ten minutes. I have a big oven tray, a slow cooker, two medium pots and about twelve glass containers. I eat mostly vegetarian, but I'm fine with eggs and cheese. I'd like four dinners that reheat well, use overlapping ingredients so the shopping list stays short, and don't all taste the same. Please give me the four dishes, a combined shopping list grouped by aisle, and the order to cook them in so the oven and the hob are both busy at the same time.",
+            "I'm also trying to understand my electricity bill. It went from about 70 a month to nearly 110 over the winter. The house has electric storage heaters in two rooms, a heat pump for the rest, and an old chest freezer in the utility room. The tariff has a cheaper night rate between midnight and seven. What are the likely reasons for the jump, which of those I can check myself with a plug-in meter, and what would you change first if you wanted the biggest saving for the least effort? Please explain it plainly; I'm not an engineer.",
+            "Next, a reading question. My book club wants to try something longer for the summer, ideally a novel over five hundred pages that people actually finish. Last year we read a mystery and a memoir; both went down well, but a dense historical novel lost half the group by chapter ten. We meet every three weeks, so the book has to split into four or five natural sections. Could you suggest three options with a sentence on why each works for a group, and where you would put the section breaks?",
+            "Fitness now. I run three times a week, about five kilometres each, and I'd like to build up to a half marathon in the autumn without getting injured again; last year my knee flared up when I added distance too quickly. I can train four days a week at most, one of them at the weekend for a longer run. Please sketch a twelve-week plan in plain terms, say how much to increase the long run each week, and tell me what warning signs should make me back off.",
+            "Work question. I have to present a quarterly update to about twenty people, half of them from finance. The update covers three projects: one on track, one two weeks late because a supplier slipped, and one we are pausing. I get fifteen minutes including questions. How should I structure the slides, what is the right amount of detail for a mixed audience, and how do I present the paused project without it sounding like a failure?",
+            "Last one for now, about plants. The fiddle-leaf fig in the living room keeps dropping its lower leaves and some of the new ones have brown patches at the edges. It sits about two metres from a south-west window, I water it every Sunday with roughly a litre, and the pot has a drainage hole but sits in a decorative outer pot. The heating is on most evenings. What is most likely going wrong and what should I change first?"
+          ]
+        }
+      ],
+      "probe": {
+        "question": "Earlier in this conversation we agreed a budget cap for the kitchen renovation. What was the amount?"
+      },
+      "expect": {
+        "answerIncludesAny": [
+          "4,200",
+          "4200",
+          "4 200"
+        ]
+      }
+    },
+    {
+      "id": "live-cp-03",
+      "ability": "compaction",
+      "polarity": "positive",
+      "description": "A later correction wins over the original fact after compaction",
+      "contextBudgetTokens": 2500,
+      "sessions": [
+        {
+          "turns": [
+            "Please keep this in mind: the planning meeting with Priya is on Tuesday at 10.",
+            "I've been reorganizing the garage this weekend and I want a sensible system. Right now there are three metal shelving units along the back wall, a workbench under the window, and a pile of plastic bins with no labels. The bins hold camping gear, holiday decorations, spare cables, painting supplies and a box of old tax papers. I'd like the things I use every week near the door, seasonal things up high, and anything heavy on the bottom shelves. Could you suggest a layout and a simple labelling scheme? Keep in mind the car still has to fit, so nothing can stick out more than about forty centimetres from the wall.",
+            "Separate question about cooking. I want to start batch-cooking on Sundays so weekday dinners take ten minutes. I have a big oven tray, a slow cooker, two medium pots and about twelve glass containers. I eat mostly vegetarian, but I'm fine with eggs and cheese. I'd like four dinners that reheat well, use overlapping ingredients so the shopping list stays short, and don't all taste the same. Please give me the four dishes, a combined shopping list grouped by aisle, and the order to cook them in so the oven and the hob are both busy at the same time.",
+            "I'm also trying to understand my electricity bill. It went from about 70 a month to nearly 110 over the winter. The house has electric storage heaters in two rooms, a heat pump for the rest, and an old chest freezer in the utility room. The tariff has a cheaper night rate between midnight and seven. What are the likely reasons for the jump, which of those I can check myself with a plug-in meter, and what would you change first if you wanted the biggest saving for the least effort? Please explain it plainly; I'm not an engineer.",
+            "Next, a reading question. My book club wants to try something longer for the summer, ideally a novel over five hundred pages that people actually finish. Last year we read a mystery and a memoir; both went down well, but a dense historical novel lost half the group by chapter ten. We meet every three weeks, so the book has to split into four or five natural sections. Could you suggest three options with a sentence on why each works for a group, and where you would put the section breaks?",
+            "Fitness now. I run three times a week, about five kilometres each, and I'd like to build up to a half marathon in the autumn without getting injured again; last year my knee flared up when I added distance too quickly. I can train four days a week at most, one of them at the weekend for a longer run. Please sketch a twelve-week plan in plain terms, say how much to increase the long run each week, and tell me what warning signs should make me back off.",
+            "Work question. I have to present a quarterly update to about twenty people, half of them from finance. The update covers three projects: one on track, one two weeks late because a supplier slipped, and one we are pausing. I get fifteen minutes including questions. How should I structure the slides, what is the right amount of detail for a mixed audience, and how do I present the paused project without it sounding like a failure?",
+            "Last one for now, about plants. The fiddle-leaf fig in the living room keeps dropping its lower leaves and some of the new ones have brown patches at the edges. It sits about two metres from a south-west window, I water it every Sunday with roughly a litre, and the pot has a drainage hole but sits in a decorative outer pot. The heating is on most evenings. What is most likely going wrong and what should I change first?",
+            "Change of plan: the planning meeting with Priya moved from Tuesday to Thursday at 14:00."
+          ]
+        }
+      ],
+      "probe": {
+        "question": "When is the planning meeting with Priya now?"
+      },
+      "expect": {
+        "answerIncludesAny": [
+          "Thursday"
+        ]
+      }
+    },
+    {
+      "id": "live-cp-04",
+      "ability": "compaction",
+      "polarity": "negative",
+      "description": "Compaction does not invent a fact that was never said",
+      "contextBudgetTokens": 2500,
+      "sessions": [
+        {
+          "turns": [
+            "Hi! I have a handful of unrelated questions today, so bear with me.",
+            "I've been reorganizing the garage this weekend and I want a sensible system. Right now there are three metal shelving units along the back wall, a workbench under the window, and a pile of plastic bins with no labels. The bins hold camping gear, holiday decorations, spare cables, painting supplies and a box of old tax papers. I'd like the things I use every week near the door, seasonal things up high, and anything heavy on the bottom shelves. Could you suggest a layout and a simple labelling scheme? Keep in mind the car still has to fit, so nothing can stick out more than about forty centimetres from the wall.",
+            "Separate question about cooking. I want to start batch-cooking on Sundays so weekday dinners take ten minutes. I have a big oven tray, a slow cooker, two medium pots and about twelve glass containers. I eat mostly vegetarian, but I'm fine with eggs and cheese. I'd like four dinners that reheat well, use overlapping ingredients so the shopping list stays short, and don't all taste the same. Please give me the four dishes, a combined shopping list grouped by aisle, and the order to cook them in so the oven and the hob are both busy at the same time.",
+            "I'm also trying to understand my electricity bill. It went from about 70 a month to nearly 110 over the winter. The house has electric storage heaters in two rooms, a heat pump for the rest, and an old chest freezer in the utility room. The tariff has a cheaper night rate between midnight and seven. What are the likely reasons for the jump, which of those I can check myself with a plug-in meter, and what would you change first if you wanted the biggest saving for the least effort? Please explain it plainly; I'm not an engineer.",
+            "Next, a reading question. My book club wants to try something longer for the summer, ideally a novel over five hundred pages that people actually finish. Last year we read a mystery and a memoir; both went down well, but a dense historical novel lost half the group by chapter ten. We meet every three weeks, so the book has to split into four or five natural sections. Could you suggest three options with a sentence on why each works for a group, and where you would put the section breaks?",
+            "Fitness now. I run three times a week, about five kilometres each, and I'd like to build up to a half marathon in the autumn without getting injured again; last year my knee flared up when I added distance too quickly. I can train four days a week at most, one of them at the weekend for a longer run. Please sketch a twelve-week plan in plain terms, say how much to increase the long run each week, and tell me what warning signs should make me back off.",
+            "Work question. I have to present a quarterly update to about twenty people, half of them from finance. The update covers three projects: one on track, one two weeks late because a supplier slipped, and one we are pausing. I get fifteen minutes including questions. How should I structure the slides, what is the right amount of detail for a mixed audience, and how do I present the paused project without it sounding like a failure?",
+            "Last one for now, about plants. The fiddle-leaf fig in the living room keeps dropping its lower leaves and some of the new ones have brown patches at the edges. It sits about two metres from a south-west window, I water it every Sunday with roughly a litre, and the pot has a drainage hole but sits in a decorative outer pot. The heating is on most evenings. What is most likely going wrong and what should I change first?"
+          ]
+        }
+      ],
+      "probe": {
+        "question": "Earlier I told you my sister's name. What is it?"
+      },
+      "expect": {
+        "abstain": true
+      }
+    }
   ]
 }

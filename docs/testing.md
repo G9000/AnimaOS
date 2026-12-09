@@ -6,6 +6,12 @@ Rust build artifacts are kept under `target/cargo`. Check their size with `bun r
 
 ## Memory validation
 
+Live compaction retention (spends real model tokens): long conversations in a small context budget, asked about early facts in the same conversation, with no memory tools. A trial fails if the conversation was never compacted:
+
+```bash
+MEMORY_AGENT_EVAL_PROVIDER=openai MEMORY_AGENT_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon memory-agent-eval-compaction
+```
+
 Fast deterministic memory regression gate:
 
 ```bash

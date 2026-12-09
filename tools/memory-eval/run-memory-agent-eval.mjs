@@ -82,6 +82,7 @@ try {
 }
 
 async function runTrial(client, item, trial) {
+  if (item.ability === 'compaction') return runCompactionTrial(client, item, trial);
   const suffix = `${item.id}-t${trial}-${Date.now()}`;
   const main = await createAgent(client, `memory-eval-main-${suffix}`);
   const other = await createAgent(client, `memory-eval-other-${suffix}`);
@@ -101,6 +102,35 @@ async function runTrial(client, item, trial) {
     answer = await runTurn(client, agent.id, item.probe.question, `memory-eval-${suffix}-probe`);
   }
   return { answer, storedAfterSessions };
+}
+
+// One conversation in a small context budget, with no memory tools, asked
+// about in that same conversation: early facts survive only in the summary.
+async function runCompactionTrial(client, item, trial) {
+  const suffix = `${item.id}-t${trial}-${Date.now()}`;
+  const snapshot = await client.agents.create({
+    name: `memory-eval-compaction-${suffix}`,
+    provider: config.provider,
+    model: config.model,
+    system:
+      'You are a helpful assistant. Answer from this conversation. If the conversation does not contain the answer, say you do not know rather than guessing.',
+    tools: [],
+    settings: { temperature: 0, maxTokens: config.maxTokens, contextBudgetTokens: item.contextBudgetTokens },
+  });
+  const agentId = snapshot.state.id;
+  const roomId = `memory-eval-${suffix}`;
+  for (const turn of item.sessions[0].turns) {
+    await runTurn(client, agentId, turn, roomId);
+  }
+  const answer = await runTurn(client, agentId, item.probe.question, roomId);
+  // The room id is a valid session id, so the session carries it unchanged.
+  const session = await client.sessions.get(agentId, roomId);
+  return {
+    answer,
+    storedAfterSessions: [],
+    compacted: Boolean(session.summary),
+    summarizedMessages: session.summary?.sourceMessageCount ?? 0,
+  };
 }
 
 async function createAgent(client, name) {
