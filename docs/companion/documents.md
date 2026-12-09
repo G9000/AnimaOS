@@ -219,6 +219,10 @@ editing and full Office visual fidelity remain separate.
 
 ## Documents selected in chat
 
+With **Files & documents** enabled, attach a UTF-8 `.html` or `.htm` file up to
+1 MiB to read its source in web chat. The agent treats the source as document
+data. The original attachment is available for download.
+
 On Windows, send a DOCX, PDF or XLSX attachment with a message in your own web chat.
 Anima extracts bounded DOCX main-body text, PDF text-layer content or XLSX
 stored-cell data for that message. The saved attachment shows the outcome and keeps its original download.

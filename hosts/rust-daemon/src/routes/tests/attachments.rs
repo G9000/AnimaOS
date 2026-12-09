@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent_runs::test_support::{Gate, ScriptedModel, Step};
+use crate::agent_runs::test_support::{events_until, Gate, ScriptedModel, Step};
 use crate::history::{
     ApprovalPageQuery, HistoryError, HistoryMessage, HistoryService, HistoryStore,
     MemoryHistoryStore, MessagePageQuery, UsagePageQuery,
@@ -585,6 +585,119 @@ async fn upload_is_durable_and_serve_is_scoped_authenticated_metadata_only() {
     );
 }
 #[tokio::test]
+async fn html_attachment_source_reaches_the_model_via_read_file() {
+    let (_temp, state, agent) = fixture();
+    let app = router(state.clone(), DaemonConfig::default());
+    let html = b"<!doctype html>\n<h1>Call prep</h1>\n<p>Agenda: launch timing.</p>\n<script>void 0;</script>";
+    let response = app
+        .clone()
+        .oneshot(upload(
+            &uri(&agent),
+            form("Call Prep.HTML", html, "application/octet-stream"),
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = json_body(response).await;
+    let attachment = &body["attachment"];
+    assert_eq!(attachment["name"], "Call Prep.html");
+    assert_eq!(attachment["kind"], "text");
+    assert_eq!(attachment["mime"], "text/html");
+    let id = attachment["id"].as_str().unwrap();
+    let path = attachment["path"].as_str().unwrap();
+    let download = app
+        .oneshot(get(&format!("/api/agents/{agent}/attachments/{id}"), true))
+        .await
+        .unwrap();
+    assert_eq!(download.status(), StatusCode::OK);
+    assert_eq!(download.headers()["content-type"], "text/html");
+    assert_eq!(download.headers()["x-content-type-options"], "nosniff");
+    assert!(download.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .starts_with("attachment;"));
+    assert_eq!(
+        &to_bytes(download.into_body(), 1024).await.unwrap()[..],
+        html
+    );
+
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![anima_core::ToolCall {
+            id: "read-html".into(),
+            name: "read_file".into(),
+            args: [(
+                "file_path".into(),
+                anima_core::DataValue::String(path.into()),
+            )]
+            .into(),
+        }]),
+        Step::Text(vec!["done"]),
+    ]);
+    {
+        let mut daemon = state.write().await;
+        daemon.model_adapter = model.clone();
+        let tools = daemon
+            .tool_registry
+            .resolve_descriptors(["read_file"])
+            .unwrap();
+        daemon
+            .update_agent(
+                &agent,
+                anima_core::AgentConfigUpdate {
+                    tools: Some(tools),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let mut live = state.read().await.live.subscribe(&agent).unwrap();
+    let app = router(state, DaemonConfig::default());
+    let request = crate::routes::owner_test_support::authenticate(
+        Request::builder()
+            .method("POST")
+            .uri(format!("/api/agents/{agent}/sessions/chat%3Afiles/runs"))
+            .header("host", "127.0.0.1:8080")
+            .header("origin", OWNER),
+    )
+    .header("content-type", "application/json")
+    .header("idempotency-key", "read-html-attachment")
+    .body(Body::from(
+        json!({"text": "What is the agenda?", "attachmentIds": [id]}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::ACCEPTED
+    );
+
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        events_until(&mut live, "run.completed"),
+    )
+    .await
+    .expect("the HTML attachment run should complete");
+    let requests = model.requests();
+    let user = requests[0]
+        .messages
+        .iter()
+        .find(|message| message.role == anima_core::MessageRole::User)
+        .unwrap();
+    assert!(user.content.text.starts_with("What is the agenda?\n\n"));
+    assert!(user.content.text.contains(path));
+    assert!(user.content.text.contains("Use read_file"));
+    assert!(user.content.text.contains("document content"));
+    assert!(!user.content.text.contains("Agenda: launch timing."));
+    assert!(requests[1].messages.iter().any(|message| {
+        message.role == anima_core::MessageRole::Tool
+            && message
+                .content
+                .text
+                .contains("<p>Agenda: launch timing.</p>")
+    }));
+}
+
+#[tokio::test]
 async fn attachment_auth_precedes_body_and_workspace_access() {
     let (_, state, agent) = fixture();
     state.write().await.workspace = None;
@@ -626,7 +739,8 @@ async fn attachment_upload_refuses_invalid_session_kind_parts_and_content() {
         form("", "hello".as_bytes(), "text/plain"),
         form("file.png", b"<svg/>", "image/png"),
         form("file.txt", &[0xff], "text/plain"),
-        form("file.html", b"<html/>", "text/html"),
+        form("file.html", &[0xff], "text/html"),
+        form("file.svg", b"<svg/>", "text/html"),
         b"--m9\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nhello\r\n--m9--\r\n"
             .to_vec(),
     ] {

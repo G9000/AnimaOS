@@ -32,6 +32,8 @@ const TEXT_EXTENSIONS = new Set([
   'yaml',
   'yml',
   'xml',
+  'html',
+  'htm',
   'rs',
   'ts',
   'tsx',

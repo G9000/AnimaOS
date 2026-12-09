@@ -73,6 +73,7 @@ pub(crate) fn validate_upload(
         "json" => (AttachmentKind::Text, "application/json"),
         "yaml" | "yml" => (AttachmentKind::Text, "application/yaml"),
         "xml" => (AttachmentKind::Text, "application/xml"),
+        "html" | "htm" => (AttachmentKind::Text, "text/html"),
         "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "c" | "h" | "cpp" | "css"
         | "sql" | "toml" => (AttachmentKind::Text, "text/plain"),
         "pdf" => (AttachmentKind::Document, "application/pdf"),
@@ -503,13 +504,13 @@ mod tests {
         }
         assert!(validate_upload("wrong.jpg", &png).is_err());
         assert!(validate_upload("x.svg", b"<svg/>").is_err());
-        assert!(validate_upload("x.html", b"<html/>").is_err());
         assert!(validate_upload("x.exe", b"MZ").is_err());
     }
     #[test]
     fn attachment_text_and_document_validation_is_explicit() {
         for ext in [
-            "txt", "md", "csv", "json", "yaml", "yml", "xml", "rs", "ts", "tsx", "js", "py",
+            "txt", "md", "csv", "json", "yaml", "yml", "xml", "html", "htm", "rs", "ts", "tsx",
+            "js", "py",
         ] {
             assert_eq!(
                 validate_upload(&format!("file.{ext}"), b"hello\n")
