@@ -635,21 +635,3 @@ async fn physical_python_wheel_dependencies_are_installed_and_actually_importabl
         .stdout
         .contains("dependency-preflight-passed"));
 }
-
-#[test]
-fn live_operations_count_only_under_their_own_runtime_storage() {
-    let profiles = tempfile::tempdir().unwrap();
-    let own = profiles.path().join("own.json.skill-runtimes");
-    let other = profiles.path().join("other.json.skill-runtimes");
-    assert_eq!(active_count(&own), 0);
-
-    let first = Active::enter(&own);
-    let second = Active::enter(&own);
-    assert_eq!(active_count(&own), 2);
-    assert_eq!(active_count(&other), 0, "another profile's drain sees none");
-
-    drop(first);
-    assert_eq!(active_count(&own), 1);
-    drop(second);
-    assert_eq!(active_count(&own), 0);
-}

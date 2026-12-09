@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, OnceLock, Weak,
     },
     time::Duration,
@@ -24,25 +24,13 @@ pub(crate) type RuntimeAuthority =
 const MAX_OUTPUT: usize = 8192;
 const MAX_REQUIREMENTS: usize = 64 * 1024;
 pub(super) const OPERATION_MARKER: &str = "operation.active";
-// Live operations per runtime storage (operation key), so a drain counts only
-// its own profile's work.
-static ACTIVE: OnceLock<Mutex<HashMap<PathBuf, usize>>> = OnceLock::new();
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static QUARANTINED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 // Captured from the operator's daemon environment, never from a model request.
 pub(super) static OPERATOR_TOOL_PATH: OnceLock<std::ffi::OsString> = OnceLock::new();
 
-/// Live operations under the runtime storage `root`.
-pub(crate) fn active_count(root: &Path) -> usize {
-    let key = active_key(root);
-    let active = ACTIVE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    active.get(&key).copied().unwrap_or(0)
-}
-
-fn active_key(root: &Path) -> PathBuf {
-    operation_key(root).unwrap_or_else(|_| root.to_path_buf())
+pub(crate) fn active_count() -> usize {
+    ACTIVE.load(Ordering::Acquire)
 }
 
 /// One logical operation key serves queues, markers and retained quarantine.
@@ -260,31 +248,16 @@ struct Manifest {
     last_check: Option<RuntimeCheck>,
 }
 
-pub(super) struct Active(PathBuf);
+pub(super) struct Active;
 impl Active {
-    pub(super) fn enter(root: &Path) -> Self {
-        let key = active_key(root);
-        *ACTIVE
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(key.clone())
-            .or_default() += 1;
-        Self(key)
+    pub(super) fn enter() -> Self {
+        ACTIVE.fetch_add(1, Ordering::AcqRel);
+        Self
     }
 }
 impl Drop for Active {
     fn drop(&mut self) {
-        let mut active = ACTIVE
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = active.get_mut(&self.0) {
-            *count -= 1;
-            if *count == 0 {
-                active.remove(&self.0);
-            }
-        }
+        ACTIVE.fetch_sub(1, Ordering::AcqRel);
     }
 }
 pub(super) struct CancelOnDrop(pub(super) CancelSignal);
@@ -405,7 +378,7 @@ pub(crate) async fn execute(
     let call_cancel = CancelSignal::new();
     let guard = CancelOnDrop(call_cancel.clone());
     let joined = tokio::spawn(async move {
-        let _active = Active::enter(&runtime_root);
+        let _active = Active::enter();
         let locking = lease(&runtime_root)?;
         let _lease = tokio::select! {
             biased;
