@@ -61,6 +61,10 @@ The launcher automatically opens an approved Anima page once the web console and
 
 By default, the launcher starts the Rust daemon/API and the web console. Run `bun dev --console` to reopen an approved page while the services are running. Use `bun dev --no-open` to keep browser opening manual; the terminal prints a fresh owner link. The console connects to the daemon at `127.0.0.1:8080`. Restored Telegram and Discord connectors run inside the daemon.
 
+When starting a new daemon, `bun dev` checks for Rust changes and reuses incremental compilation for the daemon crate. The first build after a cache reset can still take several minutes. To pick up Rust edits, stop the previous dev session and run `bun dev` again. An already running daemon is reused.
+
+For UI work, `bun dev --no-build` starts the last debug daemon without checking for Rust changes. It requires a previous build.
+
 Run the optional surfaces explicitly from the repository root:
 
 | Command | Starts |
@@ -73,7 +77,7 @@ Run the optional surfaces explicitly from the repository root:
 
 Docs and game commands run independently of the assistant daemon. The game keeps its own ports, saves, model-connection resolution and explicit durable-engine configuration; see the [Village instructions](poc/village/README.md). Install its dependencies once from `poc/village` with `bun install`.
 
-Rust build outputs share a 32 GiB budget under `target/cargo`. The wrapped build and test commands clean inactive output when needed and check running builds every 15 seconds, stopping their own command if it exceeds the budget. Running Anima and Village instances are protected. Validation reuses `target/cargo/validation`; avoid creating a new target folder for each feature. Development and test profiles disable incremental state and keep only limited debug information.
+Rust build outputs share a 32 GiB budget under `target/cargo`. The wrapped build and test commands clean inactive output when needed and check running builds every 15 seconds, stopping their own command if it exceeds the budget. Running Anima and Village instances are protected. Tests and `bun run rust:clippy` share `target/cargo/validation` so they don't hold the dev build lock. Avoid creating a new target folder for each feature. Development and test profiles keep limited debug information and disable incremental state by default. The dev launcher enables it only for `anima-daemon` within the same budget.
 
 Use `bun run rust:cache:status` to inspect cache size. For an explicit full reset, stop programs/builds using the cache, then run `bun run rust:cache:clean`; later builds will recompile. The maximum managed cache budget is 32 GiB. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it; higher values, including inherited overrides, are capped at 32 GiB, and child commands receive the effective limit. Checks permit temporary overshoot between scans, and raw Cargo commands or explicitly selected external target directories are outside the wrapper's live monitoring.
 

@@ -132,12 +132,67 @@ describe('independent development services', () => {
 });
 
 
+function holdServicesOpen() {
+  let finish!: () => void;
+  const running = new Promise<void>(resolve => { finish = resolve; });
+  dependencies.processes.mockReturnValue(running);
+  return finish;
+}
+
 describe('automatic owner console', () => {
+  it('passes --no-build only to a new daemon and warns about skipped Rust changes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+    dependencies.processes.mockResolvedValue(undefined);
+    await run(['--no-build']);
+    const [daemon, web] = dependencies.processes.mock.calls[0][0];
+    expect(daemon.args).toEqual(['run', '--filter', 'rust-daemon', 'dev', '--no-build']);
+    expect(web.args).not.toContain('--no-build');
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/last build.*Rust changes/i));
+  });
+
+  it('waits on the daemon directly during a long build before probing Vite', async () => {
+    vi.useFakeTimers();
+    const daemon = 'http://127.0.0.1:8080/api/health';
+    const proxy = 'http://localhost:4200/api/health';
+    let listening = false;
+    const finishServices = holdServicesOpen();
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      requests.push(url);
+      if (!listening) throw new Error('ECONNREFUSED');
+      return new Response(null, { status: 200 });
+    });
+    const running = run([]);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(dependencies.processes).toHaveBeenCalledOnce();
+      expect(requests).not.toContain(proxy);
+      expect(requests.length).toBeLessThanOrEqual(62); // Initial reuse check plus one probe per second.
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/daemon.*30s/i));
+      expect(dependencies.browser).not.toHaveBeenCalled();
+      listening = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(requests.slice(-2)).toEqual([daemon, proxy]);
+      expect(dependencies.browser).toHaveBeenCalledOnce();
+    } finally {
+      finishServices();
+      await running;
+    }
+  });
+
+  it('stops waiting and reports a failed build without opening a page', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+    dependencies.processes.mockRejectedValue(new Error('cargo build failed'));
+    await expect(run([])).rejects.toThrow('cargo build failed');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(dependencies.browser).not.toHaveBeenCalled();
+  });
+
   it('opens one signed page only after the frontend proxy is ready', async () => {
     prepareOwnerCredentials({}, home, true);
     let ready = false;
-    let finishServices = () => {};
-    dependencies.processes.mockImplementation(() => new Promise<void>(resolve => { finishServices = resolve; }));
+    const finishServices = holdServicesOpen();
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
       const url = String(input);
       if (url === 'http://localhost:4200/api/health') return new Response(null, { status: ready ? 200 : 503 });

@@ -22,6 +22,7 @@ export type DevSurface = 'app' | 'docs' | 'game' | 'playground' | 'all';
 export interface WorkspaceDevPlanOptions {
   surface?: DevSurface;
   reuseExistingHost?: boolean;
+  noBuild?: boolean;
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
   ownerEnv?: Record<string, string>;
@@ -53,7 +54,7 @@ export function buildWorkspaceDevPlan(
     processes.push({
       name: host.projectName,
       command: 'bun',
-      args: ['run', '--filter', host.projectName, 'dev'],
+      args: ['run', '--filter', host.projectName, 'dev', ...(options.noBuild ? ['--no-build'] : [])],
       env: {
         ...hostProcessEnv(host, options.env, options.homeDir),
         ...options.ownerEnv,
@@ -184,13 +185,21 @@ export async function run(argv: string[]): Promise<void> {
     await showConsole();
     return;
   }
+  const noBuild = argv.includes('--no-build');
   const plan = buildWorkspaceDevPlan(hostName, {
     surface,
     reuseExistingHost,
+    noBuild,
     ownerEnv: owner.daemonEnv,
   });
   const stopAnnouncement = new AbortController();
+  if (!reuseExistingHost) {
+    console.log(noBuild
+      ? 'Starting the daemon from the last build. New Rust changes will be skipped.'
+      : 'Starting the Rust daemon. Rebuilding after Rust changes can take several minutes.');
+  }
   const announcement = announceWhenReady(
+    host.baseUrl,
     consoleOrigin,
     stopAnnouncement.signal,
     showConsole,
@@ -204,15 +213,26 @@ export async function run(argv: string[]): Promise<void> {
 }
 
 async function announceWhenReady(
+  daemonOrigin: string,
   origin: string,
   signal: AbortSignal,
   announce: () => Promise<void>,
 ): Promise<void> {
-  // The launch TTL starts only after Vite and its daemon proxy are ready.
+  const started = Date.now();
+  let nextUpdate = started + 30_000;
   while (!signal.aborted) {
-    if (await isHostReachable(origin)) {
+    // Vite logs a proxy error for every probe while Cargo is still building.
+    const daemonReady = await isHostReachable(daemonOrigin);
+    if (signal.aborted) return;
+    if (daemonReady && (await isHostReachable(origin))) {
       if (!signal.aborted) await announce();
       return;
+    }
+    const now = Date.now();
+    if (!signal.aborted && now >= nextUpdate) {
+      const service = daemonReady ? 'the console proxy' : 'the Rust daemon';
+      console.log(`Waiting for ${service} (${Math.floor((now - started) / 1000)}s elapsed)…`);
+      nextUpdate = now + 30_000;
     }
     await new Promise<void>((resolve) => {
       const finish = () => {
@@ -220,7 +240,7 @@ async function announceWhenReady(
         signal.removeEventListener('abort', finish);
         resolve();
       };
-      const timer = setTimeout(finish, 250);
+      const timer = setTimeout(finish, daemonReady ? 250 : 1_000);
       signal.addEventListener('abort', finish, { once: true });
       if (signal.aborted) finish();
     });

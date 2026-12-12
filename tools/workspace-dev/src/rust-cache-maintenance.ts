@@ -153,22 +153,25 @@ function pidIsAlive(pid: number): boolean {
   }
 }
 
+// Windows can briefly deny both opening and replacing a ticket while another
+// launcher updates it. Never treat a sharing violation as a missing ticket.
+async function retryRecordAccess<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 100) throw error;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  }
+}
+
 async function writeRecord(path: string, record: LockRecord | LeaseRecord): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, JSON.stringify(record), { flag: 'wx' });
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(temporary, path);
-        break;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        // Windows can briefly deny replacement while another participant has
-        // this ticket open. Its prior atomic record remains valid meanwhile.
-        if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 100) throw error;
-        await new Promise((done) => setTimeout(done, 10));
-      }
-    }
+    await retryRecordAccess(() => rename(temporary, path));
   } finally {
     await rm(temporary, { force: true });
   }
@@ -186,9 +189,12 @@ async function readRecords<T extends LockRecord | LeaseRecord>(
     const path = join(directory, name);
     let record: T;
     try {
-      const metadata = await lstat(path);
-      if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error(`Unsafe Rust cache ${kind} record: ${path}`);
-      record = JSON.parse(await readFile(path, 'utf8')) as T;
+      const contents = await retryRecordAccess(async () => {
+        const metadata = await lstat(path);
+        if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error(`Unsafe Rust cache ${kind} record: ${path}`);
+        return readFile(path, 'utf8');
+      });
+      record = JSON.parse(contents) as T;
     } catch (error) {
       if (absent(error)) continue;
       throw new Error(`Cannot safely read Rust cache ${kind} record: ${path}`, { cause: error });

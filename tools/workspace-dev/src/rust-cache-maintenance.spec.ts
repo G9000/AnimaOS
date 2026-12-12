@@ -6,6 +6,11 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...original, readFile: vi.fn(original.readFile) };
+});
+
 import {
   DEFAULT_RUST_CACHE_BUDGET_BYTES,
   RUST_CACHE_BUDGET_ENV,
@@ -21,6 +26,7 @@ import { measureRustCacheBytes } from './rust-cache.js';
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
+  vi.mocked(readFile).mockReset();
   vi.unstubAllEnvs();
   await Promise.all(temporaryDirectories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -284,6 +290,23 @@ describe('bounded Rust cache lifecycle', () => {
   it('refuses an unrecognized target below the managed root', async () => {
     const root = await fixture();
     await expect(withRustCacheLease({ workspaceRoot: root, targetDir: join(root, 'target', 'cargo', 'personal-files'), dependencies: dependencies() }, async () => {})).rejects.toThrow(/unknown|recognized/i);
+  });
+
+  it.skipIf(process.platform !== 'win32')('retries a temporarily locked Windows ticket before starting Cargo', async () => {
+    const root = await fixture();
+    vi.mocked(readFile).mockRejectedValueOnce(Object.assign(new Error('sharing violation'), { code: 'EPERM' }));
+    const run = vi.fn(async () => {});
+    await withRustCacheLease({ workspaceRoot: root, dependencies: dependencies() }, run);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('refuses unreadable tickets instead of assuming the lock is free', async () => {
+    const root = await fixture();
+    vi.mocked(readFile).mockRejectedValueOnce(Object.assign(new Error('read failure'), { code: 'EIO' }));
+    const run = vi.fn(async () => {});
+    await expect(withRustCacheLease({ workspaceRoot: root, dependencies: dependencies() }, run))
+      .rejects.toThrow(/Cannot safely read Rust cache locks record/);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('serializes measurements and lease registration across simultaneous callers', async () => {

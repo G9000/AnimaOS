@@ -1,4 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Debug builds are ad-hoc signed, so macOS binds keychain "Always Allow" to one
@@ -8,7 +10,7 @@ export const SIGNING_IDENTITY_ENV = 'ANIMAOS_DEV_SIGNING_IDENTITY';
 export const DAEMON_PACKAGE = 'anima-daemon';
 export const DAEMON_SIGNING_IDENTIFIER = 'dev.animaos.anima-daemon';
 
-export type DaemonDevMode = 'run' | 'build';
+export type DaemonDevMode = 'run' | 'build' | 'cached';
 
 export function resolveSigningIdentity(
   env: NodeJS.ProcessEnv,
@@ -74,7 +76,7 @@ export function parseDaemonDevArgs(argv: string[]): {
   const daemonArgs = separator >= 0 ? argv.slice(separator + 1) : [];
 
   return {
-    mode: own.includes('--build-only') ? 'build' : 'run',
+    mode: own.includes('--build-only') ? 'build' : own.includes('--no-build') ? 'cached' : 'run',
     daemonArgs,
   };
 }
@@ -90,6 +92,10 @@ function buildDaemon(): string {
       DAEMON_PACKAGE,
       '--bin',
       DAEMON_PACKAGE,
+      // Reuse work after edits to the large daemon crate without enabling
+      // incremental output for every dependency, validation or release build.
+      '--config',
+      `profile.dev.package.${DAEMON_PACKAGE}.incremental=true`,
       '--message-format=json-render-diagnostics',
     ],
     {
@@ -176,6 +182,16 @@ function runDaemon(executable: string, args: string[]): void {
 
 export function main(argv: string[]): void {
   const { mode, daemonArgs } = parseDaemonDevArgs(argv);
+  if (mode === 'cached') {
+    // The runtime lease supplies the absolute target and protects it until exit.
+    const target = process.env.CARGO_TARGET_DIR;
+    const binary = process.platform === 'win32' ? `${DAEMON_PACKAGE}.exe` : DAEMON_PACKAGE;
+    const executable = target && join(target, 'debug', binary);
+    if (!executable || !existsSync(executable)) {
+      throw new Error('No cached daemon found. Run bun dev once without --no-build to build it.');
+    }
+    return runDaemon(executable, daemonArgs);
+  }
   const executable = buildDaemon();
   signDaemon(executable);
 
