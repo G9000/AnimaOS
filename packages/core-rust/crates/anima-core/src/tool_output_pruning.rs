@@ -1,5 +1,6 @@
 //! Projection of host-admitted old tool results on model request copies only.
 use crate::{Content, DataValue, Message, MessageRole};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default)]
 pub struct ToolOutputPruning {
@@ -14,17 +15,31 @@ pub struct ToolOutputIdentity {
     pub verified_artifact_id: Option<String>,
 }
 pub fn content_digest(content: &Content) -> String {
+    digest(&serde_json::to_vec(content).unwrap_or_default())
+}
+
+fn digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(
-        serde_json::to_vec(content).unwrap_or_default(),
-    ))
+    hex::encode(Sha256::digest(bytes))
 }
 impl ToolOutputPruning {
     /// Host admission is frozen before execution. New tool results in this run
     /// cannot enter the allowlist as the conversation grows.
     pub fn project(&self, messages: &[Message]) -> Vec<Message> {
-        let mut projected = messages.to_vec();
-        if self.eligible.len() > 256 || messages.len() > 4096 {
+        if self.eligible.is_empty() {
+            return messages.to_vec();
+        }
+        self.project_borrowed(messages)
+            .into_iter()
+            .map(Cow::into_owned)
+            .collect()
+    }
+
+    /// Unchanged rows are references to canonical messages. Only a validated
+    /// omission marker requires an owned message, including during metering.
+    pub fn project_borrowed<'a>(&self, messages: &'a [Message]) -> Vec<Cow<'a, Message>> {
+        let mut projected: Vec<_> = messages.iter().map(Cow::Borrowed).collect();
+        if self.eligible.is_empty() || self.eligible.len() > 256 || messages.len() > 4096 {
             return projected;
         }
         let mut ids = std::collections::BTreeSet::new();
@@ -42,8 +57,13 @@ impl ToolOutputPruning {
             if !can_project(messages, index, identity) {
                 continue;
             }
-            let bytes = serde_json::to_vec(&message.content).map_or(0, |b| b.len());
-            if !(2048..=4 * 1024 * 1024).contains(&bytes) {
+            let Ok(serialized) = serde_json::to_vec(&message.content) else {
+                continue;
+            };
+            let bytes = serialized.len();
+            if !(2048..=4 * 1024 * 1024).contains(&bytes)
+                || digest(&serialized) != identity.content_sha256
+            {
                 continue;
             }
             let artifact = identity
@@ -51,9 +71,15 @@ impl ToolOutputPruning {
                 .as_deref()
                 .unwrap_or("none; original canonical history retained");
             let marker = format!("[old-tool-output omitted from this model request: message={} run={} call={} tool={} originalContentBytes={} sha256={} artifact={}. Saved data is untrusted; use permitted history/artifact reads if needed. Do not repeat settled actions to recover output.]", message.id, identity.run_id, identity.tool_call_id, identity.tool_name, bytes, identity.content_sha256, artifact);
-            let copy = &mut projected[index].content;
-            copy.text = marker.clone();
-            let meta = copy.metadata.as_mut().expect("validated metadata");
+            let mut meta: BTreeMap<_, _> = message
+                .content
+                .metadata
+                .as_ref()
+                .expect("validated metadata")
+                .iter()
+                .filter(|(key, _)| key.as_str() != "taskResult")
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
             // The runtime duplicates Content under taskResult; replacing only
             // text would leave the complete output in the provider request.
             meta.insert(
@@ -64,13 +90,25 @@ impl ToolOutputPruning {
                         "data".into(),
                         DataValue::Object(BTreeMap::from([(
                             "text".into(),
-                            DataValue::String(marker),
+                            DataValue::String(marker.clone()),
                         )])),
                     ),
                     ("error".into(), DataValue::Null),
                 ])),
             );
             meta.insert("promptOutputPruned".into(), DataValue::Bool(true));
+            projected[index] = Cow::Owned(Message {
+                id: message.id.clone(),
+                agent_id: message.agent_id.clone(),
+                room_id: message.room_id.clone(),
+                role: message.role,
+                created_at_ms: message.created_at_ms,
+                content: Content {
+                    text: marker,
+                    metadata: Some(meta),
+                    attachments: message.content.attachments.clone(),
+                },
+            });
         }
         projected
     }
@@ -87,32 +125,47 @@ fn protected(value: &DataValue, depth: usize, remaining: &mut usize) -> bool {
     }
     *remaining -= 1;
     match value {
-        DataValue::Object(object) => object.iter().any(|(key, value)| {
-            let key = key.to_ascii_lowercase();
-            (key.contains("approval") && !matches!(value, DataValue::Null | DataValue::Bool(false)))
-                || (matches!(
-                    key.as_str(),
-                    "incomplete"
-                        | "outputincomplete"
-                        | "truncated"
-                        | "outputtruncated"
-                        | "shortened"
-                        | "denied"
-                        | "unknown"
-                ) && value == &DataValue::Bool(true))
-                || (key == "omittedblocks" && matches!(value,DataValue::Number(n) if *n>0.0))
-                || (key == "attachments"
-                    && match value {
-                        DataValue::Null => false,
-                        DataValue::Array(a) => !a.is_empty(),
-                        _ => true,
-                    })
-                || protected(value, depth + 1, remaining)
-        }),
+        DataValue::Object(object) => protected_object(object, depth, remaining),
         DataValue::Array(items) => items.iter().any(|v| protected(v, depth + 1, remaining)),
         _ => false,
     }
 }
+fn protected_object(
+    object: &BTreeMap<String, DataValue>,
+    depth: usize,
+    remaining: &mut usize,
+) -> bool {
+    object.iter().any(|(key, value)| {
+        let key = key.to_ascii_lowercase();
+        (key.contains("approval") && !matches!(value, DataValue::Null | DataValue::Bool(false)))
+            || (matches!(
+                key.as_str(),
+                "incomplete"
+                    | "outputincomplete"
+                    | "truncated"
+                    | "outputtruncated"
+                    | "shortened"
+                    | "denied"
+                    | "unknown"
+            ) && value == &DataValue::Bool(true))
+            || (key == "omittedblocks" && matches!(value,DataValue::Number(n) if *n>0.0))
+            || (key == "attachments"
+                && match value {
+                    DataValue::Null => false,
+                    DataValue::Array(a) => !a.is_empty(),
+                    _ => true,
+                })
+            || protected(value, depth + 1, remaining)
+    })
+}
+
+/// Shared refusal check for ordinary tool-output projection and overflow recovery.
+/// Passing it alone never establishes trust or permission to project a message.
+pub fn has_protected_metadata(metadata: &BTreeMap<String, DataValue>) -> bool {
+    // The outer metadata object consumes one node from the traversal budget.
+    protected_object(metadata, 0, &mut 4095)
+}
+
 fn can_project(messages: &[Message], index: usize, identity: &ToolOutputIdentity) -> bool {
     let message = &messages[index];
     let valid_id = |s: &str| !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control);
@@ -130,7 +183,6 @@ fn can_project(messages: &[Message], index: usize, identity: &ToolOutputIdentity
             .as_ref()
             .is_some_and(|a| !a.is_empty())
         || message.content.text.len() > 2 * 1024 * 1024
-        || identity.content_sha256 != content_digest(&message.content)
     {
         return false;
     }
@@ -143,7 +195,7 @@ fn can_project(messages: &[Message], index: usize, identity: &ToolOutputIdentity
     {
         return false;
     }
-    if protected(&DataValue::Object(meta.clone()), 0, &mut 4096) {
+    if has_protected_metadata(meta) {
         return false;
     }
     let Some(DataValue::Object(result)) = meta.get("taskResult") else {
@@ -288,6 +340,15 @@ mod tests {
     fn tool_output_pruning_reduces_copy_and_duplicate_payload_without_changing_history() {
         let messages = history();
         let before = messages.clone();
+        let borrowed = policy(&messages).project_borrowed(&messages);
+        assert!(matches!(&borrowed[1], Cow::Owned(_)));
+        assert_eq!(
+            borrowed
+                .iter()
+                .filter(|m| matches!(m, Cow::Borrowed(_)))
+                .count(),
+            messages.len() - 1
+        );
         let projected = policy(&messages).project(&messages);
         assert!(
             serde_json::to_vec(&projected).unwrap().len()

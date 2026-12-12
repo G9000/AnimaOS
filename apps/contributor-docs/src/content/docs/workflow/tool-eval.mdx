@@ -33,9 +33,7 @@ The design follows public tool-use benchmarks:
 A known gap is a real product limitation. Each one is recorded with a one-line reason; the case is not weakened. A new failure fails the eval, and so does a known gap that starts passing, so the list stays current.
 
 - **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
-- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 24 gaps:
-  - 5 of 22 paraphrases and 9 of 28 held-out requests miss the top 3. Their words reach the expected tool only through its description or a related concept, and a tool whose name shares one of the words ranks higher.
-  - 6 of 10 negative and 4 of 7 held-out negative requests still return tools, because one word in the request also names or describes a tool.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 11 gaps. Seven of 28 held-out requests miss the top three. Two of 10 standard negative requests and two of seven held-out negative requests still return tools.
 
 ### How discovery ranks
 
@@ -43,38 +41,38 @@ A known gap is a real product limitation. Each one is recorded with a one-line r
 
 - Stop words and words that start with a digit (quantities, dates, times) are dropped.
 - Each word is weighted by how rare it is in the catalog (IDF), so "search", which many tool names share, counts less than "regular" or "expression".
-- A word in the tool's name or MCP identity counts three times a word in its description.
+- A name or MCP identity match has weight 3. A native capability keyword has weight 2, and a description match has weight 1. These keywords help match ordinary language without adding to the schema sent to the model.
 - Words match by inflected form, so "events" finds "event" and "stored" finds "store", without stemming collisions such as "notes" becoming "not".
 - A short list of concepts relates everyday words to tool vocabulary at half weight, for example email and mail, reminder and automation, meeting and calendar. Keep these groups general, never fitted to one query.
-- A tool must account for at least 20% of the query's weight, so a request that shares one incidental word with a tool returns nothing.
+- A tool must match at least 20% of the query's weight. For a multiword query it also needs a name, identity or capability match, or two matching content words.
 
-An exact tool name, then an exact MCP remote name, outranks any score.
+An exact advertised name bypasses ranking and loads only that permitted tool. An exact remote name ranks above general matches and can return multiple connections. All selected entries are checked against the current grants before use.
 
-Held-out results against the previous lexical ranking (name word 10000, name substring 1000, description substring 1):
+### Measured discovery results
 
-| Stratum | Before hit@3 | After hit@3 |
+The same 103 labelled queries ran before and after the change. The held-out sets stay separate from tuning and from the overall positive results. The original thresholds remain in force. A case that starts passing leaves the known-gap list.
+
+| Stratum | Previous | Current |
 | --- | --- | --- |
-| paraphrase (tuned) | 0.045 | 0.773 |
-| holdout (not tuned) | 0.25 | 0.679 |
-| negative empty rate (tuned) | 0.2 | 0.4 |
-| holdout negative empty rate (not tuned) | 0.0 | 0.429 |
-
-The gap between the tuned and held-out rows is the expected cost of tuning; a widening gap after a ranking change means it fits the labelled queries rather than requests in general.
-
-### Thresholds
-
-Thresholds are the measured value minus 0.02, rounded down to two decimals. The table shows the measured values.
+| Paraphrase hit@3 | 0.773 | 1.000 |
+| Held-out hit@3 | 0.679 | 0.750 |
+| Negative empty rate | 0.400 | 0.800 |
+| Held-out negative empty rate | 0.429 | 0.714 |
 
 | Stratum | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
 | --- | --- | --- | --- | --- | --- |
-| exact_name | 8 | 1.0 | 1.0 | 1.0 | 1.0 |
-| name_words | 13 | 1.0 | 1.0 | 1.0 | 1.0 |
-| description_terms | 15 | 0.867 | 1.0 | 1.0 | 0.933 |
-| paraphrase | 22 | 0.5 | 0.773 | 0.773 | 0.614 |
-| overall (positive, excludes holdout) | 58 | 0.776 | 0.914 | 0.914 | 0.836 |
-| holdout | 28 | 0.429 | 0.679 | 0.679 | 0.548 |
-| negative (empty rate) | 10 | 0.4 | | | |
-| holdout negative (empty rate) | 7 | 0.429 | | | |
+| exact_name | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| name_words | 13 | 1.000 | 1.000 | 1.000 | 1.000 |
+| description_terms | 15 | 0.933 | 1.000 | 1.000 | 0.967 |
+| paraphrase | 22 | 0.773 | 1.000 | 1.000 | 0.886 |
+| overall (positive, excludes holdout) | 58 | 0.897 | 1.000 | 1.000 | 0.948 |
+| holdout | 28 | 0.464 | 0.750 | 0.750 | 0.601 |
+
+### Chat request size and recall
+
+`bun run --filter rust-daemon tool-eval-harness` also exercises a two-call scripted owner chat with discovery enabled. It checks that the first prompt carries the relevant passages from all six long facts, that looking up one tool adds just its schema, and that deferred owner controls remain available.
+
+In the local fixture, the visible provider-formatted schemas used an estimated 2,503 tokens. Adding back the seven formerly eager specialized controls brought that count to 7,409. The `chat-budget` lines report the schema estimate separately from the full input estimate. These figures apply to this fixture. Measure real provider usage separately when evaluating a deployment.
 
 ## Tier 2
 

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 /// A name or identity word counts this many times a description word.
 const NAME_WEIGHT: f64 = 3.0;
+const KEYWORD_WEIGHT: f64 = 2.0;
 const DESCRIPTION_WEIGHT: f64 = 1.0;
 /// A match reached only through a related concept counts half.
 const RELATED_WEIGHT: f64 = 0.5;
@@ -176,8 +177,34 @@ fn forms_of(words: impl IntoIterator<Item = String>) -> BTreeSet<String> {
     words.into_iter().flat_map(|word| forms(&word)).collect()
 }
 
+/// Native capability vocabulary, separate from long descriptions that also
+/// mention limitations, arguments and related tools. These words never go
+/// into the model prompt or change the dispatch name.
+fn capability_words(name: &str) -> &'static str {
+    match name {
+        "read_file" => "open view text source contents",
+        "write_file" => "save create overwrite",
+        "grep" => "search match pattern regex mention contain lines files",
+        "glob" => "filename wildcard path",
+        "calculate" => "math arithmetic multiply divide subtract percentage",
+        "memory_add" => "remember memorize preference prefer fact",
+        "memory_search" => "recall remember knowledge facts preferences",
+        "memory_remove" => "forget erase delete",
+        "memory_update" => "correct replace revise",
+        "search_conversations" => "history discussion talk earlier previous past",
+        "create_automation" => "schedule remind reminder recurring alarm",
+        "calendar_create_event" => "book meeting appointment",
+        "calendar_update_event" => "reschedule move appointment",
+        "mail_list_messages" => "inbox unread messages",
+        "generate_image" => "illustrate draw paint",
+        "show_result" => "dashboard tracker chart comparison",
+        _ => "",
+    }
+}
+
 struct Indexed {
     name: BTreeSet<String>,
+    keywords: BTreeSet<String>,
     description: BTreeSet<String>,
 }
 
@@ -185,6 +212,8 @@ impl Indexed {
     fn weight(&self, term: &BTreeSet<String>) -> f64 {
         if !self.name.is_disjoint(term) {
             NAME_WEIGHT
+        } else if !self.keywords.is_disjoint(term) {
+            KEYWORD_WEIGHT
         } else if !self.description.is_disjoint(term) {
             DESCRIPTION_WEIGHT
         } else {
@@ -213,13 +242,14 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
         .iter()
         .map(|entry| Indexed {
             name: forms_of(words(entry.name).chain(entry.identity_words.iter().cloned())),
+            keywords: forms_of(words(capability_words(entry.name))),
             description: forms_of(content_words(entry.description)),
         })
         .collect();
     let idf = |term: &BTreeSet<String>| -> f64 {
         let df = indexed
             .iter()
-            .filter(|entry| !entry.name.is_disjoint(term) || !entry.description.is_disjoint(term))
+            .filter(|entry| entry.weight(term) > 0.0)
             .count();
         (1.0 + entries.len() as f64 / (1.0 + df as f64)).ln()
     };
@@ -241,13 +271,24 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
         .enumerate()
         .filter_map(|(index, entry)| {
             let (mut score, mut covered) = (0.0, 0.0);
+            let mut matched = 0;
+            let mut anchored = false;
             for (term, weight, related) in &terms {
-                let direct = entry.weight(term) * weight;
+                let direct_weight = entry.weight(term);
+                let direct = direct_weight * weight;
                 let via = related
                     .iter()
-                    .map(|(member, member_weight)| entry.weight(member) * member_weight)
+                    .map(|(member, member_weight)| {
+                        let strength = entry.weight(member);
+                        anchored |= strength > DESCRIPTION_WEIGHT;
+                        strength * member_weight
+                    })
                     .fold(0.0, f64::max)
                     * RELATED_WEIGHT;
+                anchored |= direct_weight > DESCRIPTION_WEIGHT;
+                if direct > 0.0 || via > 0.0 {
+                    matched += 1;
+                }
                 if direct > 0.0 {
                     score += direct.max(via);
                     covered += weight;
@@ -256,7 +297,10 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
                     covered += weight * RELATED_WEIGHT;
                 }
             }
-            (score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
+            // A lone incidental description word in a longer request is weak
+            // evidence. Keep a specific name, identity or capability match.
+            let supported = query.len() == 1 || matched >= 2 || anchored;
+            (supported && score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
         })
         .collect()
 }
@@ -341,5 +385,22 @@ mod tests {
             entry("read_file", "Read a workspace file."),
         ];
         assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
+        assert!(score("order lunch", &entries).is_empty());
+        assert_eq!(top("open handbook.txt", &entries), ["read_file"]);
+    }
+
+    #[test]
+    fn native_capability_words_beat_incidental_mentions_without_creating_missing_tools() {
+        let entries = [
+            entry("memory_remove", "Delete one selected record."),
+            entry("settings", "Do not forget to check the settings."),
+            entry("search_conversations", "Look up previous discussions."),
+        ];
+        assert_eq!(top("forget the nickname", &entries), ["memory_remove"]);
+        assert_eq!(
+            top("earlier discussion", &entries)[0],
+            "search_conversations"
+        );
+        assert!(top("forget the nickname", &entries[1..]).is_empty());
     }
 }

@@ -3,6 +3,152 @@
 use super::*;
 
 #[tokio::test]
+async fn cold_compaction_reads_past_a_page_and_preserves_the_opening_request() {
+    let model = ScriptedModel::with_secondary(vec![], vec![Step::Text(vec!["Summary."])]);
+    let (coordinator, agent) = session(model.clone(), 32_000.0, true).await;
+    let rows: Vec<_> = (0..210)
+        .map(|i| {
+            let role = if i % 2 == 0 {
+                MessageRole::User
+            } else {
+                MessageRole::Assistant
+            };
+            pruned(
+                &agent,
+                &format!("cold-{i}"),
+                role,
+                &format!("turn-{i} {}", "x".repeat(500)),
+                i + 1,
+                None,
+            )
+        })
+        .collect();
+    let store = {
+        let mut state = coordinator.state.write().await;
+        state
+            .sessions
+            .get_mut(&agent, "chat:long")
+            .unwrap()
+            .pruned_through = Some(SessionPrunedThrough::of(&rows.last().unwrap().message));
+        state.history.store()
+    };
+    store.upsert_messages(&rows).await.unwrap();
+    coordinator
+        .compact_session(&agent, "chat:long", &[])
+        .await
+        .unwrap();
+    let requests = model.secondary_requests();
+    assert_eq!(requests.len(), 1);
+    let (index, transcript) = requests[0].messages[0]
+        .content
+        .text
+        .split_once("\n\nNew turns:\n")
+        .unwrap();
+    assert!(index.contains("\"messageId\":\"cold-0\""));
+    assert!(index.contains("\"messageId\":\"cold-208\""));
+    assert!(transcript.starts_with("Owner: turn-0 "));
+    assert!(transcript.contains("Companion: turn-209 "));
+    assert_eq!(transcript.lines().count(), rows.len());
+    let state = coordinator.state.read().await;
+    let summary = state
+        .sessions
+        .get(&agent, "chat:long")
+        .unwrap()
+        .summary
+        .as_ref()
+        .unwrap();
+    assert_eq!(summary.source_message_count, rows.len());
+    assert_eq!(summary.through_message_id, "cold-209");
+}
+
+#[tokio::test]
+async fn rolling_compaction_is_ordered_metered_and_atomic() {
+    for fail_second in [false, true] {
+        let second = if fail_second {
+            Step::Fail("second batch failed")
+        } else {
+            Step::Text(vec!["Correction accepted."])
+        };
+        let model = ScriptedModel::with_secondary(
+            vec![],
+            vec![Step::Text(vec![QUALITY_CHECKPOINT_RESPONSE]), second],
+        );
+        let (coordinator, agent) = session(model.clone(), 2000.0, true).await;
+        let history: Vec<_> = (1..=18)
+            .flat_map(|n| {
+                [
+                    message(
+                        &agent,
+                        &format!("u{n}"),
+                        MessageRole::User,
+                        &format!("request-{n:02} {}", "u".repeat(500)),
+                    ),
+                    message(
+                        &agent,
+                        &format!("a{n}"),
+                        MessageRole::Assistant,
+                        &format!("reply-{n:02} {}", "a".repeat(500)),
+                    ),
+                ]
+            })
+            .collect();
+        let result = coordinator
+            .compact_session(&agent, "chat:long", &history)
+            .await;
+        let requests = model.secondary_requests();
+        assert_eq!(requests.len(), 2);
+        let mut seen = Vec::new();
+        for request in &requests {
+            let (_, transcript) = request.messages[0]
+                .content
+                .text
+                .split_once("\n\nNew turns:\n")
+                .unwrap();
+            assert!(transcript.chars().count() <= 3_000);
+            assert!(transcript.starts_with("Owner: request-"));
+            assert!(transcript
+                .lines()
+                .last()
+                .unwrap()
+                .starts_with("Companion: reply-"));
+            seen.extend(
+                transcript
+                    .lines()
+                    .map(|line| line.split_whitespace().nth(1).unwrap().to_owned()),
+            );
+        }
+        assert_eq!(
+            seen,
+            history
+                .iter()
+                .map(|m| m.content.text.split_whitespace().next().unwrap())
+                .collect::<Vec<_>>()
+        );
+        let next = &requests[1].messages[0].content.text;
+        assert!(next.contains("Previous summary:\n  They planned a trip."));
+        assert!(next.contains("Choose the trip details"));
+        let state = coordinator.state.read().await;
+        let record = state.sessions.get(&agent, "chat:long").unwrap();
+        if fail_second {
+            assert_eq!(result.unwrap_err(), "second batch failed");
+            assert!(record.summary.is_none() && record.checkpoint.is_none());
+            assert_eq!(state.history.pending_usage().len(), 1);
+        } else {
+            result.unwrap();
+            let summary = record.summary.as_ref().unwrap();
+            assert_eq!(summary.text, "Correction accepted.");
+            assert_eq!(summary.through_message_id, "a18");
+            assert_eq!(summary.source_message_count, history.len());
+            assert_eq!(
+                record.checkpoint.as_ref().unwrap().through_message_id,
+                "a10"
+            );
+            assert_eq!(state.history.pending_usage().len(), 2);
+        }
+    }
+}
+
+#[tokio::test]
 async fn idle_compaction_only_summarizes_a_current_near_full_session() {
     use crate::sessions::context::conversation_context_usage;
     let model = ScriptedModel::with_secondary(
@@ -170,7 +316,7 @@ async fn expanded_compaction_hashes_original_images_before_prompt_image_trimming
     );
     let expected = hex::encode(Sha256::digest(serde_json::to_vec(original).unwrap()));
     assert!(
-        inputs.request_data(None).contains(&expected),
+        inputs.request_data(None, 16 * 1024).contains(&expected),
         "checkpoint source hashes bind to stored messages"
     );
 }
@@ -258,6 +404,22 @@ async fn automatic_compaction_leaves_room_for_followup_messages() {
         .await
         .unwrap();
     let first = &model.requests()[0];
+    let requests = model.secondary_requests();
+    let (_, transcript) = requests[0].messages[0]
+        .content
+        .text
+        .split_once("\n\nNew turns:\n")
+        .unwrap();
+    assert!(
+        transcript.contains("Owner: plan a trip"),
+        "keep the initial goal even with a large source index"
+    );
+    assert!(transcript.contains("Owner: Task 0:"));
+    assert!(transcript.contains("Companion: Result 0:"));
+    assert!(
+        !transcript.contains("Task 11:"),
+        "do not fold the retained tail"
+    );
     assert!(
         first.messages.iter().any(|m| m.id == "work-u11"),
         "latest complete exchange survives"

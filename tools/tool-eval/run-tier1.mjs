@@ -23,6 +23,8 @@ const RUST = {
     'agent_runs::approval_tests::read_tools_never_ask_even_when_every_class_is_denied',
     'agent_runs::approval_tests::two_calls_in_one_batch_wait_together_and_the_run_resumes_after_both',
     'agent_runs::tool_discovery_tests::tool_discovery_continues_owner_task_in_the_same_run_without_changing_grants',
+    'agent_runs::tool_discovery_tests::chat_request_budget_preserves_evidence_and_discovers_an_exact_tool',
+    'agent_runs::tool_discovery_tests::deferred_owner_tools_are_discoverable_and_exact_after_an_unrelated_start',
   ],
 };
 
@@ -47,7 +49,7 @@ function graders() {
 // The fewest tests each selection must run. Cargo on a shared target directory
 // can reuse a test binary built from another checkout that lacks these tests,
 // and then exits 0 having run none; that must not count as a pass.
-const MIN_TESTS = { catalog: 2, discovery: 2, harness: 10 };
+const MIN_TESTS = { catalog: 2, discovery: 2, harness: 12 };
 const REPORTS = { catalog: ['catalog'], discovery: ['discovery'], harness: [] };
 
 function rust(names) {

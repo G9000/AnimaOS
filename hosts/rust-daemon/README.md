@@ -865,9 +865,13 @@ Resolution uses one exact read and bounded neighbor reads, without page walking.
 
 Every committed message is mirrored to the history store (`ANIMAOS_RS_HISTORY_SQLITE_FILE`, the Postgres history tables, or bounded in-memory tables in ephemeral mode). Every 10 minutes the daemon prunes mirrored messages from the control plane down to a hot tail: each session's newest 200 visible messages (silent check-in turns among them stay too) plus anything from the last 24 hours. It never prunes in ephemeral mode, while a run in the session is active, or while a Telegram delivery still needs the message. `GET /api/agents` and `GET /api/agents/{agent_id}` then cover only this hot tail: their `messages` and `messageCount` (also with `?view=summary`) count hot messages, not the full history. The session routes still cover the full history: a session's `messageCount`, its message pages, and its export.
 
-Each run sends the model the session's newest whole turns that fit its context budget: the agent setting `contextBudgetTokens`, otherwise 60% of the model's context window (at most 200,000 tokens, below the long-context price tiers), otherwise 32,000 tokens, less `maxTokens` (default 4,096, at most half the budget) for the reply and the current message, which is always sent. Silent check-in turns, drafts an evaluator sent back, and its requests to revise them are never sent, and the session summary, when there is one, stands in for the turns it covers. When turns leave the model's view without a summary covering them, whether the budget dropped them or pruning removed them, the session's `contextTrimmed` names the newest one; a run that leaves nothing uncovered clears it. Sessions pruned before this version get their pruned-through mark on the next prune pass. Estimates use each session's calibration: the prompt tokens the provider reported for the last run's first model call over that run's estimate, clamped to 0.5–2.0.
+The daemon selects the newest complete turns within `contextBudgetTokens`. The default is 60% of the model window up to 200,000 tokens, or 32,000 when unknown. It reserves `maxTokens` (default 4,096, at most half this budget) and the current message first. The session summary replaces covered turns. The selection excludes silent check-ins, rejected evaluator drafts and revision prompts. Sessions pruned before tracking began get a pruned-through mark on the next prune pass.
 
-Before a run whose context leaves out turns no summary covers, the run compacts them unless the agent setting `autoCompact` is `false`, announcing `run.progress` with `phase: "compacting"` after `run.started`: the agent's own provider and model, without tools (at most 1,024 tokens, temperature 0.2), merge the previous summary with those turns (pruned ones read back from the history store, the same turns hidden from the model left out) into a summary of at most 8 KiB, which the run then uses in their place; the session announces it with `session.updated`. If summarizing or saving fails, or the summary is still unwritten after 2 minutes (`The summary took longer than 2 minutes`; a helper's compaction also counts toward its own 2-minute deadline), the session's `compactionError` (`{ message, atMs }`) says why until a later compaction succeeds, and the run goes on with its trimmed context. A stop during compaction ends the run at once and changes neither the summary nor `compactionError`.
+When this selection would omit uncovered turns, the daemon can announce `run.progress` with phase `compacting` and merge earlier visible turns with the previous summary and checkpoint. Pruned turns come from the history store. Set `autoCompact` to `false` to disable automatic compaction. Up to four sequential calls to the agent's model share a two-minute deadline. Each uses no tools and allows up to 4,096 output tokens. The final summary (up to 8 KiB) and checkpoint are saved together and announced with `session.updated`. A failure leaves `compactionError` with `message` and `atMs` until a later success. The run continues with trimmed context. Stop during compaction leaves both the summary and error state unchanged.
+
+Before every model call the runtime checks the actual system prompt, visible tool schemas and projected messages against the model window. Set `contextWindowTokens` to a positive integer to specify a custom window or lower a known limit. The check reserves 5% for framing and the requested reply limit, defaulting to a quarter of the window up to 4,096 tokens. It can omit older whole turns on the request copy while retaining current input, steering and tool exchanges. The active work alone can still exceed the provider's limit. `contextTrimmed` identifies the newest omitted message outside summary coverage. Session calibration compares provider-reported first-call prompt tokens to that call's input estimate and is clamped to 0.5–2.0.
+
+Enable `toolDiscovery` or grant both `search_tools` and `describe_tool` to load optional schemas as needed. See [chat context and deferred discovery](../../docs/companion/runtime-capabilities.md) for memory selection, limits and grant checks.
 
 ### Attachments and voice
 
@@ -1163,20 +1167,24 @@ work or undo its effects. Use the run's normal stop and outcome controls for it.
 
 ### Memories
 
-Native hybrid vector recall checks current canonical records and the supplied
-search filters before choosing its top vector matches. The model's
-`memory_search` also applies its existing own-agent and hidden-text checks there.
-Foreign, hidden or canonical-missing indexed IDs therefore cannot consume that tool's
-vector shortlist. Only eligible finite positive hits normalize vector scores;
-the fusion weights and exact-lexical vector suppression remain unchanged.
+The native `memory_search` and `recent_memories` tools read only visible records
+owned by the active agent. Room records require the current room. World and
+session records, hidden text and archived consolidation sources stay out of chat.
+The same restrictions protect native chat edits, removal and consolidation.
+Owner HTTP search retains its explicit filters.
 
-This uses the existing embedding provider and one query embedding per nonzero
-search. The local provider has fixed synonym groups and hashed terms, so local
-fixtures do not establish general semantic quality. Automatic context remains
-lexical. External `MemoryVectorIndex` implementations that use the compatibility
-default can filter only their old bounded shortlist; native backfill is not a
-promise for those implementations. No new grants, provider configuration,
-storage format, automatic consolidation or public response shape is added.
+Both tools default to three complete results. They return at most 16 records
+within 32 KiB of text. A coverage notice and `limited: true` mark omissions.
+`matchCount` counts returned records. Refine the query for omitted evidence
+before using an exact ID and full current content to edit or remove a record.
+Native queries accept up to 2,048 characters. The separate Mother source keeps
+its own grants and coverage reporting.
+
+Native vector recall checks the canonical record before selecting and
+normalizing hits. Automatic context keeps lexical matches first and can fill
+spare slots from a configured vector index. An external `MemoryVectorIndex`
+using the compatibility default can filter only its original bounded shortlist.
+Local synonym and hashed-term fixtures measure specific cases only.
 
 | Method | Path                              | Description                                                                                                                                                                                                                                                                                                                                                                  |
 | ------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1195,7 +1203,7 @@ storage format, automatic consolidation or public response shape is added.
 | `POST` | `/api/memories/relationships`     | Create or update a directed memory relationship edge. Required fields: `sourceAgentId`, `sourceAgentName`, `targetAgentId`, `targetAgentName`, `relationshipType`. Optional fields: `sourceKind`, `targetKind` (`agent`, `user`, `system`, `external`; default `agent`), `summary`, `strength`, `confidence`, `evidenceMemoryIds`, `tags`, `roomId`, `worldId`, `sessionId`. |
 | `GET`  | `/api/memories/relationships`     | List relationship edges. Optional `?entityId=`, `?agentId=`, `?sourceKind=`, `?sourceAgentId=`, `?targetKind=`, `?targetAgentId=`, `?relationshipType=`, `?roomId=`, `?worldId=`, `?sessionId=`, `?minStrength=`, `?minConfidence=`, `?limit=`.                                                                                                                              |
 
-Set `ANIMAOS_RS_MEMORY_SQLITE_FILE=/path/to/memories.sqlite` to load the daemon-owned memory snapshot on startup and autosave runtime memory writes from HTTP routes, tools, reviews, and retention policy runs. For lightweight JSON memory persistence, set `ANIMAOS_RS_MEMORY_FILE=/path/to/memories.json` instead; embeddings remain in process unless `ANIMAOS_RS_MEMORY_EMBEDDINGS_SQLITE_FILE` is also set. Set only one memory store variable. BM25 memory search uses the multilingual analyzer and does not remove stop words or stem terms by language. There is no per-reply memory evaluator: memories come from the agent's tools (`core_memory`, `memory_add`), conversation and task reviews, and these routes. Existing `memory-evaluator` Reflections from earlier daemons stay until the owner deletes them.
+Set `ANIMAOS_RS_MEMORY_SQLITE_FILE=/path/to/memories.sqlite` to load the daemon-owned memory snapshot on startup and autosave runtime memory writes from HTTP routes, tools, reviews, and retention policy runs. For lightweight JSON memory persistence, set `ANIMAOS_RS_MEMORY_FILE=/path/to/memories.json` instead; embeddings remain in process unless `ANIMAOS_RS_MEMORY_EMBEDDINGS_SQLITE_FILE` is also set. Set only one memory store variable. Raw BM25 search uses the multilingual analyzer. Chat search also discounts simple English word variants and drops common question words from multiword queries. There is no per-reply memory evaluator: memories come from the agent's tools (`core_memory`, `memory_add`), conversation and task reviews, and these routes. Existing `memory-evaluator` Reflections from earlier daemons stay until the owner deletes them.
 
 ### Memory editing (owner)
 

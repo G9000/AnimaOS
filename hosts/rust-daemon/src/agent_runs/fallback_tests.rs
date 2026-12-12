@@ -31,6 +31,18 @@ async fn a_run_falls_back_and_sticks_and_the_next_run_starts_at_the_primary() {
         .run(chat_request(&agent_id, "chat:fallback", "add"))
         .await
         .unwrap();
+    assert_eq!(
+        coordinator
+            .state
+            .read()
+            .await
+            .sessions
+            .get(&agent_id, "chat:fallback")
+            .unwrap()
+            .context_calibration_permille,
+        None,
+        "fallback usage must not change the primary model's calibration"
+    );
     let second = coordinator
         .run(chat_request(&agent_id, "chat:fallback", "again"))
         .await

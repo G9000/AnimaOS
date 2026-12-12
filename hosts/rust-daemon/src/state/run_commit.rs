@@ -34,11 +34,8 @@ pub(crate) struct RunBuild {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RunContextReport {
     pub(crate) budget_tokens: u64,
-    /// The selected history, the summary, and the current message, estimated
-    /// without calibration: the denominator of the next calibration. It
-    /// leaves out the system prompt and the tool schemas; the factor absorbs
-    /// that fixed overhead (audit M10), so it often sits at the 2.0 clamp in
-    /// a short session and settles as the history grows.
+    /// Admission-time estimate before dynamic context and tool selection.
+    /// The model-boundary estimate supersedes this at execution.
     pub(crate) raw_estimate_tokens: u64,
     /// The newest message left out that no summary covers (spec §5.3): the
     /// newest dropped turn's last message, or the newest pruned message when
@@ -359,13 +356,21 @@ impl DaemonState {
         let tools =
             tools.with_project_lease(project.as_ref().map(|context| context.lease().clone()));
         let raw = TokenEstimator::default();
-        // Calibration compares this with the provider's prompt count, so it
-        // counts what requests send: admitted old outputs as their markers.
-        let raw_estimate_tokens = pruning
-            .project(&selection.messages)
-            .iter()
-            .map(TokenEstimator::raw_message_tokens)
-            .sum::<u64>()
+        // Meter only borrowed rows or markers, never a second owned history.
+        let history_tokens = if pruning.eligible.is_empty() {
+            selection
+                .messages
+                .iter()
+                .map(TokenEstimator::raw_message_tokens)
+                .sum::<u64>()
+        } else {
+            pruning
+                .project_borrowed(&selection.messages)
+                .iter()
+                .map(|message| TokenEstimator::raw_message_tokens(message))
+                .sum()
+        };
+        let raw_estimate_tokens = history_tokens
             + raw.content_tokens(input)
             + failed_attempts
                 .as_ref()
@@ -416,6 +421,7 @@ impl DaemonState {
             Arc::clone(&adapter),
         );
         runtime.replace_config(config.clone());
+        runtime.set_request_budget(budget.request_budget(config, estimator.calibration()));
         runtime.set_tool_output_pruning(pruning);
         runtime.set_agent_files(files.clone());
         self.wire_runtime(&mut runtime);

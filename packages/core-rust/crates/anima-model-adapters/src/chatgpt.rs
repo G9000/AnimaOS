@@ -1,8 +1,6 @@
 //! Subscription inference only. OAuth storage, refresh, and account selection belong to the host.
 use crate::attachments::{model_supports_images, prepare_user_content};
-use crate::common::{
-    assistant_tool_calls_json, tool_call_args, tool_call_id, tool_parameters_schema_json,
-};
+use crate::common::{assistant_tool_calls_json, tool_call_args, tool_call_id, ToolFormat};
 use crate::controlled::PreparedAttempt;
 use anima_core::execution_limits::ModelCallContext;
 use anima_core::{
@@ -237,17 +235,6 @@ fn request_body(config: &AgentConfig, request: &ModelGenerateRequest) -> Result<
                 "content":[{"type":"input_text", "text":message.content.text}]})),
         }
     }
-    let tools: Vec<Value> = config
-        .tools
-        .iter()
-        .flatten()
-        .map(|tool| {
-            json!({
-                "type":"function", "name":tool.name, "description":tool.description,
-                "parameters":tool_parameters_schema_json(tool), "strict":false,
-            })
-        })
-        .collect();
     // ChatGPT subscription transport requires streaming and store=false. API-only
     // temperature / max_tokens controls are deliberately not sent to reasoning models.
     let mut body = json!({"model":config.model, "instructions":request.system, "input":input,
@@ -255,8 +242,9 @@ fn request_body(config: &AgentConfig, request: &ModelGenerateRequest) -> Result<
     if let Some(effort) = crate::reasoning::effort(config) {
         body["reasoning"] = json!({"effort": effort});
     }
-    if !tools.is_empty() {
-        body["tools"] = json!(tools);
+    if let Some(tools) = ToolFormat::Responses.schemas(config.tools.as_deref().unwrap_or_default())
+    {
+        body["tools"] = tools;
         body["tool_choice"] = json!("auto");
         body["parallel_tool_calls"] = json!(true);
     }

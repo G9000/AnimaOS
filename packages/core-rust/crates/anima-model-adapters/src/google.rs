@@ -8,8 +8,8 @@ use anima_core::{
 use serde_json::{json, Map, Value};
 
 use super::common::{
-    data_value_to_json, json_value_to_data_map, required_data_string, tool_call_id,
-    tool_parameters_schema_json, value_to_u64,
+    data_value_to_json, json_value_to_data_map, required_data_string, tool_call_id, value_to_u64,
+    ToolFormat,
 };
 
 const GOOGLE_RESPONSE_PARTS_JSON: &str = "googleResponsePartsJson";
@@ -28,8 +28,8 @@ pub(super) fn build_google_body(
         Value::Array(build_google_contents(config, request)?),
     );
 
-    if let Some(tools) = build_google_tools(config)? {
-        body.insert("tools".into(), json!([{ "function_declarations": tools }]));
+    if let Some(tools) = ToolFormat::Google.schemas(config.tools.as_deref().unwrap_or_default()) {
+        body.insert("tools".into(), tools);
     }
 
     let mut generation_config = Map::new();
@@ -178,24 +178,6 @@ fn google_tool_response(message: &Message, prior_messages: &[Message]) -> Result
             }
         }],
     }))
-}
-
-fn build_google_tools(config: &AgentConfig) -> Result<Option<Vec<Value>>, String> {
-    let Some(tools) = config.tools.as_ref().filter(|tools| !tools.is_empty()) else {
-        return Ok(None);
-    };
-
-    tools
-        .iter()
-        .map(|tool| {
-            Ok(json!({
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool_parameters_schema_json(tool),
-            }))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
 }
 
 pub(super) fn parse_google_response(payload: &Value) -> Result<ModelGenerateResponse, String> {

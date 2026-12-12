@@ -176,6 +176,109 @@ fn locomo_dataset_benchmark_reaches_retrieval_thresholds() {
     }
 }
 
+/// Paired, report-only check of the default three-result native chat search.
+/// Each transcript is one agent's room. Both methods see identical text,
+/// dates, speaker labels and eligible records. No tuned expander or vectors.
+#[test]
+fn locomo_chat_retrieval_at_three() {
+    let Some(path) = locomo_dataset_path() else {
+        eprintln!("set LOCOMO_DATASET_JSON to run the paired chat retrieval comparison");
+        return;
+    };
+    let data: Vec<LocomoConversation> =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let mut reports = [BenchmarkReport::default(), BenchmarkReport::default()];
+    let mut turns = 0;
+    for item in data {
+        let room = item.sample_id.clone();
+        let mut manager = MemoryManager::new();
+        let memories = extract_turns(&item)
+            .into_iter()
+            .map(|turn| anima_memory::Memory {
+                content: turn.memory_content(),
+                id: turn.dia_id,
+                agent_id: "owner".into(),
+                agent_name: "Assistant".into(),
+                memory_type: MemoryType::Observation,
+                importance: 0.55,
+                // Keep clocks identical so elapsed test time cannot break a tie.
+                created_at: 0,
+                scope: MemoryScope::Room,
+                room_id: Some(room.clone()),
+                session_id: None,
+                world_id: None,
+                tags: None,
+            })
+            .collect::<Vec<_>>();
+        turns += memories.len();
+        let ids: HashSet<_> = memories.iter().map(|m| m.id.clone()).collect();
+        manager.replace_snapshot(anima_memory::MemoryManagerSnapshot {
+            memories,
+            ..Default::default()
+        });
+        for question in item.qa {
+            if question.category == 5 {
+                continue;
+            }
+            let expected: HashSet<_> = question
+                .evidence
+                .iter()
+                .filter(|id| ids.contains(*id))
+                .collect();
+            if expected.is_empty() {
+                continue;
+            }
+            let opts = MemoryRecallOptions {
+                search: MemorySearchOptions {
+                    agent_id: Some("owner".into()),
+                    ..Default::default()
+                },
+                recent_limit: Some(0),
+                limit: Some(3),
+                ..Default::default()
+            };
+            let results = [
+                manager.recall(&question.question, opts.clone()),
+                manager.recall_for_chat(
+                    &question.question,
+                    "owner",
+                    Some(&room),
+                    opts,
+                    None,
+                    |_| true,
+                ),
+            ];
+            for (hits, report) in results.iter().zip(&mut reports) {
+                let mut ranks = hits
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, hit)| expected.contains(&hit.memory.id))
+                    .map(|(index, _)| index + 1);
+                let first = ranks.next();
+                let all = first.is_some() && ranks.count() + 1 == expected.len();
+                report.record(question.category, first, all, 0.0);
+            }
+        }
+    }
+    assert!(turns >= env_usize("LOCOMO_MIN_TURNS", DEFAULT_MIN_TURNS));
+    assert_eq!(
+        reports[0].evaluated_questions,
+        reports[1].evaluated_questions
+    );
+    for (name, report) in ["raw", "chat"].into_iter().zip(reports) {
+        assert!(
+            report.evaluated_questions >= env_usize("LOCOMO_MIN_QUESTIONS", DEFAULT_MIN_QUESTIONS)
+        );
+        println!(
+            "LoCoMo {name} top3 turns={turns} questions={} hits={} all_hits={} mrr={:.4}",
+            report.evaluated_questions,
+            report.hit_questions,
+            report.all_hit_questions,
+            report.mean_reciprocal_rank()
+        );
+    }
+}
+
 fn print_miss_report(report: &BenchmarkReport, options: MissReportOptions) {
     println!(
         "  category {} miss report: profile={} total_misses={} shown={} retrieved_rows_per_miss={}",

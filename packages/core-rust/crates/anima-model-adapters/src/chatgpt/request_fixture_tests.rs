@@ -1,5 +1,6 @@
 //! Opt-in synthetic native-to-core handoff. This is not a production importer.
 use super::*;
+use crate::common::tool_parameters_schema_json;
 use anima_core::Message;
 use std::{collections::BTreeSet, io::Read, path::Path};
 

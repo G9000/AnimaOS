@@ -114,6 +114,9 @@ pub struct AgentRuntime {
     tool_refresher: Option<Arc<dyn crate::RunToolRefresher>>,
     /// Frozen host admission; applies only to per-call request copies.
     tool_output_pruning: crate::tool_output_pruning::ToolOutputPruning,
+    request_budget: Option<crate::request_budget::RequestBudget>,
+    first_request_estimate: Option<crate::request_budget::RequestEstimate>,
+    last_request_estimate: Option<crate::request_budget::RequestEstimate>,
     db: Option<Arc<dyn DatabaseAdapter>>,
     persistence_agent_id: Option<String>,
     step_counter: u64,
@@ -175,6 +178,9 @@ impl AgentRuntime {
             model_tool_selector: None,
             tool_refresher: None,
             tool_output_pruning: Default::default(),
+            request_budget: None,
+            first_request_estimate: None,
+            last_request_estimate: None,
             db: None,
             persistence_agent_id: None,
             step_counter: 0,
@@ -227,6 +233,9 @@ impl AgentRuntime {
             model_tool_selector: None,
             tool_refresher: None,
             tool_output_pruning: Default::default(),
+            request_budget: None,
+            first_request_estimate: None,
+            last_request_estimate: None,
             db: None,
             persistence_agent_id: None,
             step_counter: snapshot.step_count,
@@ -251,6 +260,21 @@ impl AgentRuntime {
 
     pub fn set_tool_refresher(&mut self, refresher: Option<Arc<dyn crate::RunToolRefresher>>) {
         self.tool_refresher = refresher;
+    }
+
+    /// Apply an input budget after the host has selected the actual schemas
+    /// and supplied fresh context. Reattach this policy after snapshot restore.
+    pub fn set_request_budget(&mut self, budget: crate::request_budget::RequestBudget) {
+        self.request_budget = Some(budget);
+    }
+
+    /// First and latest requests in the current run, for calibration and diagnostics.
+    pub fn first_request_estimate(&self) -> Option<crate::request_budget::RequestEstimate> {
+        self.first_request_estimate
+    }
+
+    pub fn last_request_estimate(&self) -> Option<crate::request_budget::RequestEstimate> {
+        self.last_request_estimate
     }
 
     /// Configure request-only projection. This admission is never persisted,
@@ -699,6 +723,9 @@ impl AgentRuntime {
         let input = self.tag_for_run(input, None, Vec::new());
         let user_message = self.record_message_in_room(room_id.clone(), MessageRole::User, input);
         let mut provider_snapshots = std::collections::BTreeMap::new();
+        self.first_request_estimate = None;
+        self.last_request_estimate = None;
+        let history_len = history.len();
         let mut conversation = history;
         conversation.push(user_message.clone());
         let mut iterations = 0;
@@ -782,7 +809,7 @@ impl AgentRuntime {
             if self.stop_requested() {
                 return self.finish_stopped(start);
             }
-            let context_parts = match self
+            let mut context_parts = match self
                 .build_provider_context(&user_message, &mut provider_snapshots)
                 .await
             {
@@ -795,7 +822,48 @@ impl AgentRuntime {
                     });
                 }
             };
-            let mut system = self.build_system_prompt(&context_parts);
+            model_calls += 1;
+            if let Err(error) = self
+                .save_turn_boundary(
+                    crate::turn_recovery::TurnPhase::BeforeModel,
+                    model_calls,
+                    &conversation,
+                    None,
+                )
+                .await
+            {
+                if self.stop_requested() {
+                    return self.finish_stopped(start);
+                }
+                let duration = now_millis().saturating_sub(start);
+                self.mark_failed(error.clone(), duration);
+                return TaskResult::error(error, duration);
+            }
+            if self.stop_requested() {
+                return self.finish_stopped(start);
+            }
+            let step_id = self.step_id_for(model_calls);
+            self.emit_frame(RunFrame::StepStarted {
+                step_id: step_id.clone(),
+            });
+            let mut system = if let Some(source) = &self.prompt_context {
+                let context = source.current(&self.state).await;
+                if !context.reference.is_empty() {
+                    context_parts.push(context.reference);
+                }
+                if !context.withheld_tools.is_empty() {
+                    let config = call_config.get_or_insert_with(|| self.state.config.clone());
+                    if let Some(tools) = &mut config.tools {
+                        tools.retain(|tool| !context.withheld_tools.contains(&tool.name));
+                    }
+                }
+                if self.stop_requested() {
+                    return self.finish_stopped(start);
+                }
+                self.build_system_prompt_with_identity(&context_parts, context.identity.as_deref())
+            } else {
+                self.build_system_prompt(&context_parts)
+            };
             if budget_wrapup {
                 system.push_str("\n\n");
                 system.push_str(BUDGET_WRAPUP_GUIDANCE);
@@ -821,53 +889,24 @@ impl AgentRuntime {
                 system.push_str(REPEATED_TOOL_CYCLE_HINT);
                 cycle_hint_pending = false;
             }
-            model_calls += 1;
-            if let Err(error) = self
-                .save_turn_boundary(
-                    crate::turn_recovery::TurnPhase::BeforeModel,
-                    model_calls,
+            let config = call_config.as_ref().unwrap_or(&self.state.config);
+            let messages = if let Some(budget) = &self.request_budget {
+                let (selected, estimate) = budget.project(
+                    &mut system,
                     &conversation,
-                    None,
-                )
-                .await
-            {
-                if self.stop_requested() {
-                    return self.finish_stopped(start);
-                }
-                let duration = now_millis().saturating_sub(start);
-                self.mark_failed(error.clone(), duration);
-                return TaskResult::error(error, duration);
-            }
-            if self.stop_requested() {
-                return self.finish_stopped(start);
-            }
-            let step_id = self.step_id_for(model_calls);
-            self.emit_frame(RunFrame::StepStarted {
-                step_id: step_id.clone(),
-            });
-            if let Some(source) = &self.prompt_context {
-                let context = source.current(&self.state).await;
-                let mut parts = context_parts.clone();
-                if !context.reference.is_empty() {
-                    parts.push(context.reference);
-                }
-                let local = self.build_system_prompt(&context_parts);
-                let projected =
-                    self.build_system_prompt_with_identity(&parts, context.identity.as_deref());
-                system = system.replacen(&local, &projected, 1);
-                if !context.withheld_tools.is_empty() {
-                    let config = call_config.get_or_insert_with(|| self.state.config.clone());
-                    if let Some(tools) = &mut config.tools {
-                        tools.retain(|tool| !context.withheld_tools.contains(&tool.name));
-                    }
-                }
-                if self.stop_requested() {
-                    return self.finish_stopped(start);
-                }
-            }
+                    config.tools.as_deref().unwrap_or_default(),
+                    history_len,
+                    &self.tool_output_pruning,
+                );
+                self.first_request_estimate.get_or_insert(estimate);
+                self.last_request_estimate = Some(estimate);
+                selected
+            } else {
+                self.tool_output_pruning.project(&conversation)
+            };
             let request = ModelGenerateRequest {
                 system,
-                messages: self.tool_output_pruning.project(&conversation),
+                messages,
                 temperature: self
                     .state
                     .config
@@ -898,21 +937,10 @@ impl AgentRuntime {
                             return Err("Execution scope does not match the runtime run".into());
                         }
                         self.model_adapter
-                            .stream_controlled(
-                                call_config.as_ref().unwrap_or(&self.state.config),
-                                &request,
-                                &sink,
-                                context,
-                            )
+                            .stream_controlled(config, &request, &sink, context)
                             .await
                     } else {
-                        self.model_adapter
-                            .stream(
-                                call_config.as_ref().unwrap_or(&self.state.config),
-                                &request,
-                                &sink,
-                            )
-                            .await
+                        self.model_adapter.stream(config, &request, &sink).await
                     }
                 });
                 let guarded_call = Box::pin(async {
@@ -2050,9 +2078,16 @@ impl AgentRuntime {
         for (index, provider) in providers {
             if provider.refresh_each_model_request() || !snapshots.contains_key(&index) {
                 let result = provider.get(self, message).await?;
-                snapshots.insert(index, format!("[{}]: {}", provider.name(), result.text));
+                let part = if result.text.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("[{}]: {}", provider.name(), result.text)
+                };
+                snapshots.insert(index, part);
             }
-            context_parts.push(snapshots[&index].clone());
+            if !snapshots[&index].is_empty() {
+                context_parts.push(snapshots[&index].clone());
+            }
         }
         Ok(context_parts)
     }

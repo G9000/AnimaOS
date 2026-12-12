@@ -371,6 +371,123 @@ async fn chat_includes_previous_messages_in_history() {
 }
 
 #[tokio::test]
+async fn chat_refits_after_tool_execution_without_losing_the_active_exchange() {
+    let output = "q".repeat(760);
+    let old = "p".repeat(4_400);
+    let adapter = ScriptedAdapter::with_responses(vec![
+        text_response("previous"),
+        tool_call_response(
+            "echo",
+            BTreeMap::from([("text".into(), DataValue::String(output.clone()))]),
+        ),
+        text_response("done"),
+    ]);
+    let requests = adapter.requests.clone();
+    let tool = EchoTool::default();
+    let calls = tool.calls.clone();
+    let mut harness = Harness::builder()
+        .model("test-model")
+        .adapter(Arc::new(adapter))
+        .system("Keep this system instruction.")
+        .context_window_tokens(1800)
+        .max_tokens(200)
+        .tool(tool)
+        .build()
+        .unwrap();
+    assert_eq!(harness.chat(&old).await.status, TaskStatus::Success);
+    assert_eq!(
+        harness.chat("echo the sample").await.status,
+        TaskStatus::Success
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert_eq!(requests[1].messages[0].content.text, old);
+    let final_request = &requests[2];
+    assert_eq!(final_request.messages.len(), 3);
+    assert_eq!(final_request.messages[0].content.text, "echo the sample");
+    assert!(final_request.messages[1]
+        .content
+        .metadata
+        .as_ref()
+        .unwrap()
+        .contains_key("toolCalls"));
+    assert_eq!(final_request.messages[2].content.text, output);
+    assert!(final_request
+        .system
+        .contains("Keep this system instruction."));
+    assert!(final_request.system.contains("Earlier turns were omitted"));
+    let estimate = harness.last_request_estimate().unwrap();
+    assert_eq!(estimate.omitted_messages, 2);
+    assert!(estimate.input_tokens() <= 1510);
+    assert!(estimate.tool_tokens > 0 && estimate.system_tokens > 0);
+    assert_eq!(harness.messages()[0].content.text, old);
+    assert_eq!(harness.snapshot().messages.len(), 6);
+}
+
+#[tokio::test]
+async fn restored_chat_retains_the_window_and_keeps_the_newest_complete_turn() {
+    let adapter = ScriptedAdapter::with_responses(vec![
+        text_response("old"),
+        text_response("recent"),
+        text_response("answer"),
+    ]);
+    let requests = adapter.requests.clone();
+    let mut harness = Harness::builder()
+        .model("test-model")
+        .adapter(Arc::new(adapter.clone()))
+        .system("Be brief.")
+        .context_window_tokens(256)
+        .build()
+        .unwrap();
+    let long = "λ".repeat(1_500);
+    assert_eq!(harness.chat(&long).await.status, TaskStatus::Success);
+    let oversized = harness.last_request_estimate().unwrap();
+    assert!(oversized.input_tokens() > 256);
+    assert_eq!(oversized.omitted_messages, 0);
+    assert_eq!(harness.chat("newest").await.status, TaskStatus::Success);
+    let mut restored = Harness::restore(harness.snapshot(), Arc::new(adapter), Default::default());
+    restored
+        .set_execution_context(harness.execution_context().unwrap().clone())
+        .unwrap();
+    assert_eq!(restored.chat("now").await.status, TaskStatus::Success);
+    let requests = requests.lock().unwrap();
+    assert_eq!(
+        requests[0].messages[0].content.text, long,
+        "never clip active input"
+    );
+    assert_eq!(
+        requests[2]
+            .messages
+            .iter()
+            .map(|m| m.content.text.as_str())
+            .collect::<Vec<_>>(),
+        ["newest", "recent", "now"]
+    );
+    assert_eq!(
+        restored.last_request_estimate().unwrap().omitted_messages,
+        2
+    );
+    assert_eq!(restored.messages().len(), 6);
+}
+
+#[test]
+fn a_custom_context_window_must_leave_room_for_input() {
+    // At 114 the reply and framing leave only the role overhead.
+    for window in [0, 100, 101, 102, 114] {
+        assert!(matches!(
+            Harness::builder()
+                .model("test")
+                .adapter(Arc::new(ScriptedAdapter::default()))
+                .context_window_tokens(window)
+                .max_tokens(101)
+                .build(),
+            Err(HarnessError::InvalidExecutionOptions(_))
+        ));
+    }
+}
+
+#[tokio::test]
 async fn snapshot_round_trip_preserves_conversation() {
     let adapter = ScriptedAdapter::with_responses(vec![text_response("remembered")]);
     let mut harness = Harness::builder()

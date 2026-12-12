@@ -86,7 +86,7 @@
       "probe": { "kind": "recall", "query": "Which day of the month is the book club?", "relevant": ["book_club"] } },
     { "id": "tr-14", "known_gap": "Multi-hop: the physio memory says 'Her physiotherapist' with no calf or strain term; no coreference or same-session adjacency in recall", "polarity": "positive", "description": "After-relation: what happened after the calf strain",
       "probe": { "kind": "recall", "query": "What did Maya do for her calf after she strained it?", "relevant": ["physio"] } },
-    { "id": "tr-15", "known_gap": "No recency intent: 'latest' does not boost newer memories (recent_limit 0 in the tool profile) and 'running' does not match 'run'", "polarity": "positive", "description": "Most-recent question: the latest running news must outrank the oldest",
+    { "id": "tr-15", "polarity": "positive", "description": "Most-recent question: the latest running news must outrank the oldest",
       "probe": { "kind": "recall", "query": "What is the latest news about Maya's running?", "relevant": ["calf_strain"], "forbidden": ["shoes"], "rank_above_forbidden": true } },
     { "id": "tr-16", "known_gap": "No session/time-aware recall: 'first conversation' cannot select memories by created_at", "polarity": "positive", "description": "First-session question: what Maya talked about in the very first chat",
       "probe": { "kind": "recall", "k": 5, "query": "What did Maya tell Juniper in their first conversation?", "relevant": ["job", "home", "dog", "allergy"], "require_all": true } },

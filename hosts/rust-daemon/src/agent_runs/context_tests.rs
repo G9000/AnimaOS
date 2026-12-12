@@ -490,12 +490,77 @@ async fn a_run_that_drops_nothing_clears_the_trimmed_indicator_and_calibrates() 
     let guard = coordinator.state.read().await;
     let session = guard.sessions.get(&agent_id, "chat:ctx").unwrap();
     assert_eq!(session.context_trimmed, None);
-    // The model reports 10 prompt tokens; "hi" estimates at 1 + 8 = 9. The
-    // estimate is the selected history, the summary, and the current message
-    // only: it leaves out the system prompt and the tool schemas, whose fixed
-    // overhead the factor absorbs (audit M10), so short sessions often sit
-    // at the 2.0 clamp and the factor settles as the history grows.
-    assert_eq!(session.context_calibration_permille, Some(1_111));
+    // The synthetic adapter reports only 10 tokens. The rendered host
+    // instructions and schemas dwarf that count, so the ratio clamps low
+    // instead of treating the nine-token message as the entire prompt.
+    assert_eq!(session.context_calibration_permille, Some(500));
+}
+
+#[tokio::test]
+async fn final_window_includes_the_rendered_system_and_visible_tools_without_rewriting_history() {
+    let model = ScriptedModel::new(vec![Step::Text(vec!["ok"])]);
+    let (coordinator, agent_id) = budgeted(32_000.0, model.clone()).await;
+    let old = "o1234.".repeat(5_400);
+    {
+        let mut guard = coordinator.state.write().await;
+        let mut config = guard.agents[&agent_id].config().clone();
+        config.settings.as_mut().unwrap().additional.insert(
+            anima_model_adapters::CONTEXT_WINDOW_SETTING.into(),
+            DataValue::Number(20_000.0),
+        );
+        guard.restore_agent_config(&agent_id, config);
+        seed(
+            &mut guard,
+            &agent_id,
+            vec![
+                message(&agent_id, "chat:ctx", "old", MessageRole::User, "original"),
+                message(
+                    &agent_id,
+                    "chat:ctx",
+                    "old-answer",
+                    MessageRole::Assistant,
+                    &old,
+                ),
+                message(&agent_id, "chat:ctx", "new", MessageRole::User, "recent"),
+                message(
+                    &agent_id,
+                    "chat:ctx",
+                    "new-answer",
+                    MessageRole::Assistant,
+                    "kept",
+                ),
+            ],
+        );
+    }
+    coordinator
+        .run(chat_request(&agent_id, "chat:ctx", "continue"))
+        .await
+        .unwrap();
+    let requests = model.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].system.contains("Earlier turns were omitted"));
+    assert_eq!(
+        requests[0]
+            .messages
+            .iter()
+            .map(|m| m.content.text.as_str())
+            .collect::<Vec<_>>(),
+        ["recent", "kept", "continue"]
+    );
+    let state = coordinator.state.read().await;
+    let session = state.sessions.get(&agent_id, "chat:ctx").unwrap();
+    assert_eq!(
+        session
+            .context_trimmed
+            .as_ref()
+            .unwrap()
+            .dropped_through_message_id,
+        "old-answer"
+    );
+    assert!(state.agents[&agent_id]
+        .messages()
+        .iter()
+        .any(|m| m.content.text == old));
 }
 
 #[tokio::test]

@@ -18,6 +18,7 @@ mod openai_compatible;
 mod reasoning;
 mod speech;
 mod stream;
+mod token_estimate;
 mod transcription;
 mod transport;
 
@@ -30,12 +31,13 @@ pub use chatgpt::{
 };
 pub use image::OpenAiImageAdapter;
 pub use models::{
-    canonical_provider_id, estimate_cost_micros, model_info, model_table, price_usage,
-    CostEstimate, ModelInfo, ModelPricing, PRICING_TABLE_DATE,
+    canonical_provider_id, context_window_tokens, estimate_cost_micros, model_info, model_table,
+    price_usage, CostEstimate, ModelInfo, ModelPricing, CONTEXT_WINDOW_SETTING, PRICING_TABLE_DATE,
 };
 pub use reasoning::supported_reasoning_efforts;
 pub use speech::OpenAiSpeechAdapter;
 pub use stream::DeterministicModelAdapter;
+pub use token_estimate::ModelTokenEstimator;
 mod local_transcription;
 pub use local_transcription::LocalTranscriptionAdapter;
 pub use transcription::OpenAiTranscriptionAdapter;

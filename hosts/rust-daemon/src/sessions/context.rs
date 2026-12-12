@@ -53,11 +53,7 @@ impl ContextBudget {
                 _ => None,
             });
         let budget_tokens = explicit.unwrap_or_else(|| {
-            config
-                .provider
-                .as_deref()
-                .and_then(|provider| anima_model_adapters::model_info(provider, &config.model))
-                .and_then(|info| info.context_window)
+            anima_model_adapters::context_window_tokens(config)
                 .map(|window| {
                     (u64::from(window) * CONTEXT_WINDOW_SHARE_PERCENT / 100)
                         .min(DEFAULT_CONTEXT_BUDGET_CAP_TOKENS)
@@ -74,6 +70,29 @@ impl ContextBudget {
             budget_tokens,
             reply_reserve_tokens,
         }
+    }
+
+    /// A separate, final check against the complete model window. The owner's
+    /// history setting can be deliberately tiny and is not the provider limit.
+    pub(crate) fn request_budget(
+        self,
+        config: &AgentConfig,
+        calibration: f64,
+    ) -> anima_core::request_budget::RequestBudget {
+        let window = anima_model_adapters::context_window_tokens(config)
+            .map(u64::from)
+            .unwrap_or_else(|| self.budget_tokens.max(FALLBACK_CONTEXT_BUDGET_TOKENS));
+        let reply = config
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.max_tokens);
+        let limit = anima_core::request_budget::model_input_budget(window, reply);
+        // Do not enlarge the real window using an optimistic calibration.
+        // Keep raw component estimates so the next measurement has no feedback loop.
+        anima_core::request_budget::RequestBudget::new(
+            (limit as f64 / calibration.max(1.0)) as u64,
+            anima_model_adapters::ModelTokenEstimator::for_config(config),
+        )
     }
 
     /// Tokens left for history once the reply and the current message are
@@ -115,14 +134,8 @@ impl<'a> ProjectedCosts<'a> {
     ) -> Self {
         let mut pruned = HashMap::new();
         if !pruning.eligible.is_empty() {
-            for message in pruning.project(history) {
-                let marked = message
-                    .content
-                    .metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.get("promptOutputPruned"))
-                    == Some(&DataValue::Bool(true));
-                if marked {
+            for message in pruning.project_borrowed(history) {
+                if let std::borrow::Cow::Owned(message) = message {
                     let cost = inner.message_tokens(&message);
                     pruned.insert(message.id, cost);
                 }
@@ -306,12 +319,7 @@ pub(crate) fn context_inspection(
         estimator.text_tokens(&checkpoint.prompt_text())
     });
     let instructions = configured_instructions(config, file_identity);
-    let tools = config
-        .tools
-        .as_ref()
-        .filter(|tools| !tools.is_empty())
-        .map(|tools| serde_json::to_string(tools).unwrap_or_default())
-        .unwrap_or_default();
+    let model_estimator = anima_model_adapters::ModelTokenEstimator::for_config(config);
     let mut omitted = vec![
         "dynamic memory retrieval and external recall".into(),
         "host guidance, workspace roster, time and provider context wrappers".into(),
@@ -332,8 +340,8 @@ pub(crate) fn context_inspection(
             project_context_tokens: None,
             conversation_tokens: usage.estimated_tokens.saturating_sub(summary_tokens).saturating_sub(checkpoint_tokens),
             summary_tokens, checkpoint_tokens,
-            system_instructions_tokens: if instructions.is_empty() { 0 } else { estimator.text_tokens(&instructions) },
-            tool_schemas_tokens: if tools.is_empty() { 0 } else { estimator.text_tokens(&tools) },
+            system_instructions_tokens: if instructions.is_empty() { 0 } else { model_estimator.text_tokens(&instructions) },
+            tool_schemas_tokens: model_estimator.tool_tokens(config.tools.as_deref().unwrap_or_default()),
             companion_files_tokens, memory_tokens,
         },
         coverage: ContextCoverage {

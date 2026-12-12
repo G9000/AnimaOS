@@ -28,6 +28,29 @@ fn overflowed<T>(result: &Result<T, String>) -> bool {
     matches!(result, Err(error) if classify_model_error(error).kind == ModelFailureKind::ContextTooLong)
 }
 
+/// The primary was already budgeted by the runtime. Each fallback (including
+/// a sticky one) can have a shorter window. Plan from the original request so
+/// that trying a small model never deprives a later model of usable history.
+fn fit_fallback(
+    primary: &AgentConfig,
+    choice: &AgentConfig,
+    request: &ModelGenerateRequest,
+) -> Option<ModelGenerateRequest> {
+    if choice.model == primary.model && choice.provider == primary.provider {
+        return None;
+    }
+    let window = anima_model_adapters::context_window_tokens(choice).map_or(
+        crate::sessions::context::FALLBACK_CONTEXT_BUDGET_TOKENS,
+        u64::from,
+    );
+    let limit = anima_core::request_budget::model_input_budget(window, request.max_tokens);
+    let budget = anima_core::request_budget::RequestBudget::new(
+        limit,
+        anima_model_adapters::ModelTokenEstimator::for_config(choice),
+    );
+    budget.smaller_copy(request, choice.tools.as_deref().unwrap_or_default())
+}
+
 /// The smaller request for one retry after an overflow, if any can be made.
 fn overflow_retry(
     choice: &AgentConfig,
@@ -249,6 +272,8 @@ impl ModelAdapter for FallbackModelAdapter {
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<ModelGenerateResponse, String> {
         self.through_chain(config, |choice, _served| async move {
+            let fitted = fit_fallback(config, &choice, request);
+            let request = fitted.as_ref().unwrap_or(request);
             let mut result = match context.check_live() {
                 Ok(()) => {
                     self.inner
@@ -278,6 +303,8 @@ impl ModelAdapter for FallbackModelAdapter {
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<(), String> {
         self.through_chain(config, |choice, served| async move {
+            let fitted = fit_fallback(config, &choice, request);
+            let request = fitted.as_ref().unwrap_or(request);
             let attempt = AttemptSink {
                 sink,
                 served: Mutex::new(served),
@@ -316,6 +343,8 @@ impl ModelAdapter for FallbackModelAdapter {
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
         self.through_chain(config, |choice, _served| async move {
+            let fitted = fit_fallback(config, &choice, request);
+            let request = fitted.as_ref().unwrap_or(request);
             let mut result = self.inner.generate(&choice, request).await;
             if overflowed(&result) {
                 if let Some(smaller) = overflow_retry(&choice, request) {
@@ -334,6 +363,8 @@ impl ModelAdapter for FallbackModelAdapter {
         sink: &dyn ModelStreamSink,
     ) -> Result<(), String> {
         self.through_chain(config, |choice, served| async move {
+            let fitted = fit_fallback(config, &choice, request);
+            let request = fitted.as_ref().unwrap_or(request);
             let attempt = AttemptSink {
                 sink,
                 served: Mutex::new(served),

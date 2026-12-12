@@ -1,13 +1,13 @@
 use crate::attachments::{model_supports_images, prepare_user_content};
 use anima_core::{
     AgentConfig, Content, MessageRole, ModelGenerateRequest, ModelGenerateResponse,
-    ModelStopReason, ToolCall, ToolDescriptor,
+    ModelStopReason, ToolCall,
 };
 use serde_json::{json, Map, Value};
 
 use super::common::{
     assistant_tool_calls_json, response_content_text, response_usage, tool_call_args, tool_call_id,
-    tool_parameters_schema_json,
+    ToolFormat,
 };
 
 pub(super) fn build_openai_compatible_body(
@@ -21,8 +21,10 @@ pub(super) fn build_openai_compatible_body(
         Value::Array(build_openai_compatible_messages(config, request)?),
     );
 
-    if let Some(tools) = build_openai_compatible_tools(config)? {
-        body.insert("tools".into(), Value::Array(tools));
+    if let Some(tools) =
+        ToolFormat::ChatCompletions.schemas(config.tools.as_deref().unwrap_or_default())
+    {
+        body.insert("tools".into(), tools);
     }
 
     if let Some(temperature) = request.temperature {
@@ -100,29 +102,6 @@ fn build_openai_compatible_messages(
     }
 
     Ok(messages)
-}
-
-fn build_openai_compatible_tools(config: &AgentConfig) -> Result<Option<Vec<Value>>, String> {
-    let Some(tools) = config.tools.as_ref().filter(|tools| !tools.is_empty()) else {
-        return Ok(None);
-    };
-
-    tools
-        .iter()
-        .map(tool_descriptor_json)
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
-}
-
-fn tool_descriptor_json(tool: &ToolDescriptor) -> Result<Value, String> {
-    Ok(json!({
-        "type": "function",
-        "function": {
-            "name": tool.name,
-            "description": tool.description,
-            "parameters": tool_parameters_schema_json(tool),
-        }
-    }))
 }
 
 pub(super) fn parse_openai_compatible_response(

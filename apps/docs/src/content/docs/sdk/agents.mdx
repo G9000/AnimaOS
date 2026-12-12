@@ -64,7 +64,7 @@ const config = agent({
 | `maxToolIterations` | `number` | Cap on tool-call rounds in one run (read by the daemon; not named in the SDK type, which has an index signature) |
 | `[key: string]` | `unknown` | Other keys are kept by the daemon |
 
-Extra keys the daemon recognizes include `apiKey` and `baseUrl` (a per-agent provider credential and endpoint; the CLI sets them), `contextBudgetTokens` and `autoCompact` for conversation context, and `completionReview`. See the daemon README for what each does.
+Extra settings include `apiKey` and `baseUrl` for provider access, `contextBudgetTokens` for conversation history, `contextWindowTokens` for a smaller or custom model window, `autoCompact` for summaries, `toolDiscovery` for loading tool schemas on demand, and `completionReview`. See the daemon README for details.
 
 ## Create an Agent
 

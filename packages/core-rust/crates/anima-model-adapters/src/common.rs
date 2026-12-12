@@ -3,13 +3,59 @@ use std::collections::BTreeMap;
 use anima_core::{DataValue, Message, TokenUsage, ToolDescriptor};
 use serde_json::{json, Map, Value};
 
+/// Used by both the wire encoders and the request budget. The Rust enum
+/// representation of DataValue includes tags the model never sees.
+#[derive(Clone, Copy)]
+pub(super) enum ToolFormat {
+    ChatCompletions,
+    Responses,
+    Anthropic,
+    Google,
+}
+
+impl ToolFormat {
+    pub(super) fn schemas(self, tools: &[ToolDescriptor]) -> Option<Value> {
+        if tools.is_empty() {
+            return None;
+        }
+        let definitions = tools.iter().map(|tool| {
+            let parameters = tool_parameters_schema_json(tool);
+            match self {
+                Self::ChatCompletions => json!({"type": "function", "function": {
+                    "name": tool.name, "description": tool.description, "parameters": parameters,
+                }}),
+                Self::Responses => json!({
+                    "type": "function", "name": tool.name, "description": tool.description,
+                    "parameters": parameters, "strict": false,
+                }),
+                Self::Anthropic => json!({
+                    "name": tool.name, "description": tool.description, "input_schema": parameters,
+                }),
+                Self::Google => json!({
+                    "name": tool.name, "description": tool.description, "parameters": parameters,
+                }),
+            }
+        }).collect::<Vec<_>>();
+        Some(match self {
+            Self::Google => json!([{ "function_declarations": definitions }]),
+            _ => Value::Array(definitions),
+        })
+    }
+}
+
 pub(super) fn tool_parameters_schema_json(tool: &ToolDescriptor) -> Value {
+    let raw = Value::Object(
+        tool.parameters_schema
+            .iter()
+            .map(|(key, value)| (key.clone(), data_value_to_json(value)))
+            .collect(),
+    );
     let mut schema = if tool_parameters_are_json_schema(&tool.parameters_schema) {
-        data_value_to_json(&DataValue::Object(tool.parameters_schema.clone()))
+        raw
     } else {
         json!({
             "type": "object",
-            "properties": data_value_to_json(&DataValue::Object(tool.parameters_schema.clone())),
+            "properties": raw,
         })
     };
     canonicalize_schema_integer_keywords(&mut schema);

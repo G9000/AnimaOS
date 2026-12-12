@@ -63,7 +63,22 @@ LOCOMO_MISS_REPORT_TOP_K=20
 
 Set `LOCOMO_MIN_CORE_HIT_RATE` or `LOCOMO_MIN_CORE_MRR` when you want the pure core profile to be a hard gate. Set `LOCOMO_MISS_REPORT_CATEGORY=3` or `LOCOMO_CATEGORY3_MISS_REPORT=1` to print a bounded miss report for the best temporal profile in that category, including official evidence turn snippets, question relation labels, matched relation coverage, retrieved rows, resolved entity IDs, and whether seeded temporal facts referenced the expected evidence turns. The deterministic LOCOMO targets compile the `anima-memory/locomo-eval` feature and opt into `locomo_query_expander()` explicitly. Default production BM25 search uses the multilingual analyzer and remains domain-neutral unless a host passes a `QueryExpander`; core search does not remove stop words or stem terms by language.
 
-End-to-end LOCOMO agent benchmark with real model calls:
+### Paired LoCoMo chat retrieval
+
+The report-only test `locomo_chat_retrieval_at_three` compares raw recall with the native chat path on the same cached evidence. Each conversation belongs to one agent in one room. Both methods receive the original speakers and session dates as text, the same IDs and equal record timestamps. This isolates lexical ranking from ingestion time. Neither method uses embeddings, benchmark expansion rules or a live model.
+
+With the dataset cached, run the comparison from the repository root in PowerShell.
+
+```powershell
+$env:LOCOMO_DATASET_JSON = (Resolve-Path -LiteralPath .cache/locomo/locomo_dataset.json).Path
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-memory --features locomo-eval --test locomo_dataset locomo_chat_retrieval_at_three -- --nocapture
+```
+
+Across 5,882 turns and 1,531 questions with resolvable evidence, raw recall found at least one supporting turn in the first three results for 728 questions. Chat retrieval did so for 849. Complete evidence rose from 609 to 697 questions. Mean reciprocal rank rose from 0.3901 to 0.4605. These scores measure evidence retrieval only. The separate tuned benchmark above uses a different scope and result limit.
+
+### End-to-end LoCoMo agent benchmark
+
+This benchmark uses real model calls.
 
 ```bash
 LOCOMO_AGENT_PROVIDER=openai \
@@ -150,7 +165,7 @@ bun run --filter core-rust test
 Core memory portability check without optional features:
 
 ```bash
-CARGO_TARGET_DIR=target/cargo/validation-memory-no-default cargo test -p anima-memory --no-default-features
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-memory --no-default-features
 ```
 
 ### Memory ability evals
@@ -176,31 +191,21 @@ Each test writes `test-output/memory-eval/<ability>.json`. A case fails the gate
 - it is marked `known_gap` but starts passing (remove the label once the product is fixed);
 - its three trials disagree.
 
-Aggregate thresholds sit in each file's `thresholds`. They are set just below these measured values, which were identical across 10 runs:
+The chat retrieval run passed 137 of 173 cases across all nine suites, up from 115. Each case produced the same outcome in all three trials. The original thresholds and expected answers are unchanged.
 
 | Eval | Cases | Passed | Known gaps | Measured | Threshold |
 | --- | --- | --- | --- | --- | --- |
-| information_extraction | 24 | 19 | 5 | hit 0.826, MRR 0.739, pass 0.792 | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
-| multi_session | 19 | 9 | 10 | hit 0.895, all-evidence 0.474, recall@k 0.684, MRR 0.689 | 0.87 / 0.45 / 0.66 / 0.66 |
-| temporal_reasoning | 20 | 17 | 3 | pass 0.850, hit 0.818, MRR 0.773 | 0.83 / 0.79 / 0.75 |
-| knowledge_updates | 19 | 10 | 9 | pass 0.526, hit 0.917, MRR 0.667 | 0.50 / 0.89 / 0.64 |
-| abstention | 22 | 6 | 16 | false-positive rate 0.889, control hit 1.000 | FPR ≤ 0.91, hit ≥ 0.98 |
+| information_extraction | 24 | 21 | 3 | pass 0.875, hit 0.870, MRR 0.812 | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
+| multi_session | 19 | 14 | 5 | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66 |
+| temporal_reasoning | 20 | 18 | 2 | pass 0.900, hit 0.818, MRR 0.818 | 0.83 / 0.79 / 0.75 |
+| knowledge_updates | 19 | 13 | 6 | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750 | 0.50 / 0.89 / 0.64 |
+| abstention | 22 | 13 | 9 | false-positive rate 0.500, control hit 1.000 | FPR ≤ 0.91, hit ≥ 0.98 |
 | write_decisions | 23 | 14 | 9 | decision accuracy 0.591 | ≥ 0.57 |
-| scope_isolation | 21 | 19 | 2 | pass 0.905, FPR 0.000 | pass ≥ 0.88, FPR ≤ 0.02 |
-| retention | 14 | 10 | 4 | pass 0.714 | ≥ 0.69 |
+| scope_isolation | 21 | 21 | 0 | pass 1.000, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02 |
+| retention | 14 | 12 | 2 | pass 0.857 | ≥ 0.69 |
 | persistence | 11 | 11 | 0 | pass 1.000 | ≥ 0.98 |
 
-The 58 known gaps are listed with their root causes in the contributor docs (`architecture/rust-core/anima-memory/evaluation`). In short:
-
-- Recall has no relevance floor and keeps stop words, and type, scope and agent name are indexed, so abstention mostly fails.
-- Recall has no recency or supersession preference. The temporal recall weight defaults to 0.
-- `Merge` does not apply its importance, and Store never supersedes.
-- Dedupe is exact. The `memory_add` tool has no value gate: it refuses hidden or flagged text but never calls the evaluator.
-- Age and decay retention can delete critical facts.
-- Archived consolidation sources stay in recall and prompt context.
-- `memory_search` ignores room and world scope.
-
-The sqlite store is not covered.
+The contributor guide at `architecture/rust-core/anima-memory/evaluation` lists all 36 known misses. They include questions with plausible distractors, missing links between related events, conflicting statements without an explicit replacement, write decisions and retention of important facts. The deterministic suite uses the local memory engine and JSON snapshots. SQLite persistence and live model behavior need separate checks.
 
 Live behaviour eval (opt-in, report-only, real model calls):
 
@@ -345,7 +350,8 @@ bun run --filter rust-daemon tool-eval-graders    # node --test over the live ti
 ```
 
 - Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
-- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. Thresholds were set from the measured run, at the measured value minus 0.02, rounded down. Measured values: overall hit@3 0.914, MRR@5 0.836; exact names 1.0; name words 1.0; description terms hit@3 1.0; paraphrases hit@3 0.773; negative empty rate 0.4. The 35 held-out queries were written before the ranking change and are reported apart from overall: hit@3 0.679 (0.25 before), negative empty rate 0.429 (0.0 before). Ranking is explained in the contributor docs page `workflow/tool-eval`.
+- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. The original thresholds stay fixed. The current ranking returns an expected tool in the first three results for 58 of 58 standard requests and 21 of 28 held-out requests. It returns no tools for 8 of 10 standard negative requests and 5 of 7 held-out negative requests. See the contributor docs page `workflow/tool-eval` for the full breakdown.
+- The harness tier also runs a two-call chat with six long synthetic facts and deferred tools. The `chat-budget` output compares the same provider's serialized schemas with and without seven specialized controls, then reports estimated input and retained facts on each call. `model_estimate` uses the adapter estimator. `estimated_input` keeps the earlier character and descriptor estimate for comparison. These counts measure prompt construction. Use provider-reported usage to measure actual spend.
 
 Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:
 

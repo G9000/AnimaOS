@@ -5,8 +5,7 @@ use anima_core::{
     AgentState, Content, DataValue, Message, TaskResult, ToolCall, MAX_CAPABILITY_ID_BYTES,
 };
 use anima_memory::{
-    Memory, MemoryConsolidationSource, MemoryPatch, MemoryRecallOptions, MemorySearchOptions,
-    MemoryType, NewMemory,
+    Memory, MemoryConsolidationSource, MemoryPatch, MemoryRecallOptions, MemoryType, NewMemory,
 };
 use futures::future::BoxFuture;
 use tracing::warn;
@@ -21,6 +20,12 @@ use crate::threat_scan::refuse_flagged;
 
 use super::ToolExecutionContext;
 
+// One extra hit detects an omitted record without materializing an unbounded
+// request. A complete 8,000-character edit target fits even at four bytes per
+// scalar, including its ID, type, and the coverage notice.
+const NATIVE_RESULT_LIMIT: usize = 16;
+const NATIVE_RESULT_BYTES: usize = 32 * 1024;
+
 fn visible_memory(memory: &Memory) -> bool {
     !has_hidden_text(&memory.id)
         && !has_hidden_text(&memory.content)
@@ -33,7 +38,7 @@ fn visible_memory(memory: &Memory) -> bool {
 pub(super) fn execute_memory_search(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -46,7 +51,7 @@ pub(super) fn execute_memory_search(
             return TaskResult::error("Unknown memory_search argument", 0);
         }
         let query = match tool_call.args.get("query") {
-            Some(DataValue::String(value)) if !value.is_empty() => value.clone(),
+            Some(DataValue::String(value)) if !value.trim().is_empty() => value,
             _ => {
                 return TaskResult::error("memory_search query must be a non-empty string", 0);
             }
@@ -68,7 +73,7 @@ pub(super) fn execute_memory_search(
             None => {}
             Some(DataValue::String(value)) if value == "native" => {}
             Some(DataValue::String(value)) if value == "mother" => {
-                return search_shared(&context, &agent.id, &tool_call, &query, limit).await;
+                return search_shared(&context, &agent.id, &tool_call, query, limit).await;
             }
             _ => return TaskResult::error("memory_search source must be native or mother", 0),
         }
@@ -82,25 +87,19 @@ pub(super) fn execute_memory_search(
             );
         }
 
+        if query.len() > 2048 * 4 || query.chars().count() > 2048 {
+            return TaskResult::error("Use a native memory query of at most 2048 characters", 0);
+        }
         let results = {
             let memory_guard = context.memory.read().await;
             let embeddings_guard = context.memory_embeddings.read().await;
             let vector_index = embeddings_guard.for_memories(&memory_guard);
-            memory_guard.recall_with_vector_index_filtered(
-                &query,
+            memory_guard.recall_for_chat(
+                query,
+                &agent.id,
+                Some(&user_message.room_id),
                 MemoryRecallOptions {
-                    search: MemorySearchOptions {
-                        agent_id: Some(agent.id.clone()),
-                        agent_name: None,
-                        memory_type: None,
-                        scope: None,
-                        room_id: None,
-                        world_id: None,
-                        session_id: None,
-                        limit: Some(limit),
-                        min_importance: None,
-                    },
-                    limit: Some(limit),
+                    limit: Some(limit.min(NATIVE_RESULT_LIMIT + 1)),
                     recent_limit: Some(0),
                     ..MemoryRecallOptions::default()
                 },
@@ -109,29 +108,60 @@ pub(super) fn execute_memory_search(
             )
         };
 
-        let mut metadata = BTreeMap::new();
-        metadata.insert("query".into(), DataValue::String(query));
-        metadata.insert("matchCount".into(), DataValue::Number(results.len() as f64));
-
-        let text = if results.is_empty() {
-            "no memory matches".to_string()
-        } else {
-            results
-                .into_iter()
-                .map(|result| render_memory(&result.memory))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-
-        TaskResult::success(
-            Content {
-                text,
-                attachments: None,
-                metadata: Some(metadata),
-            },
-            0,
+        render_native_results(
+            results.into_iter().map(|result| result.memory),
+            "no memory matches",
+            BTreeMap::from([("query".into(), DataValue::String(query.clone()))]),
         )
     })
+}
+
+fn render_native_results(
+    memories: impl IntoIterator<Item = Memory>,
+    empty: &str,
+    mut metadata: BTreeMap<String, DataValue>,
+) -> TaskResult<Content> {
+    const NOTICE: &str =
+        "Some memories were omitted. Narrow the search to retrieve complete records.";
+    let mut text = String::new();
+    let mut count = 0;
+    let mut limited = false;
+    for memory in memories {
+        if count == NATIVE_RESULT_LIMIT {
+            limited = true;
+            break;
+        }
+        if memory.content.len() > NATIVE_RESULT_BYTES {
+            limited = true;
+            continue;
+        }
+        let record = render_memory(&memory);
+        if text.len() + record.len() + NOTICE.len() + 2 > NATIVE_RESULT_BYTES {
+            limited = true;
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&record);
+        count += 1;
+    }
+    if limited {
+        // Prefix the notice so the last record's exact editable text is intact.
+        text.insert_str(0, &format!("{NOTICE}\n"));
+        metadata.insert("limited".into(), DataValue::Bool(true));
+    } else if count == 0 {
+        text.push_str(empty);
+    }
+    metadata.insert("matchCount".into(), DataValue::Number(count as f64));
+    TaskResult::success(
+        Content {
+            text,
+            metadata: Some(metadata),
+            ..Content::default()
+        },
+        0,
+    )
 }
 
 async fn search_shared(
@@ -289,9 +319,10 @@ pub(super) fn execute_memory_consolidate(
         let consolidation = {
             let mut guard = context.memory.write().await;
             if sources.iter().any(|source| {
-                guard
-                    .get(&source.id)
-                    .is_some_and(|memory| core_memory::is_core_entry(&memory))
+                guard.get(&source.id).is_some_and(|memory| {
+                    memory.available_in_chat(&agent.id, Some(&user_message.room_id))
+                        && core_memory::is_core_entry(&memory)
+                })
             }) {
                 return TaskResult::error(core_memory::CORE_ENTRY_EDIT_REFUSED, 0);
             }
@@ -302,7 +333,10 @@ pub(super) fn execute_memory_consolidate(
                 &sources,
                 &content,
                 &group_tag,
-                visible_memory,
+                |memory| {
+                    memory.available_in_chat(&agent.id, Some(&user_message.room_id))
+                        && visible_memory(memory)
+                },
             ) {
                 Ok(result) => result,
                 Err(error) => return TaskResult::error(error.message(), 0),
@@ -354,7 +388,7 @@ pub(super) fn execute_memory_consolidate(
 pub(super) fn execute_memory_remove(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -387,7 +421,7 @@ pub(super) fn execute_memory_remove(
         {
             let mut guard = context.memory.write().await;
             let Some(current) = guard.get(&id).filter(|memory| {
-                memory.agent_id == agent.id
+                memory.available_in_chat(&agent.id, Some(&user_message.room_id))
                     && memory.memory_type == MemoryType::Fact
                     && visible_memory(memory)
             }) else {
@@ -445,7 +479,7 @@ pub(super) fn execute_memory_remove(
 pub(super) fn execute_memory_update(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -482,7 +516,10 @@ pub(super) fn execute_memory_update(
             let mut guard = context.memory.write().await;
             // Port of upstream pinned-entry replacement: require the exact record
             // and full reviewed text under the same write lock as persistence.
-            let Some(current) = guard.get(&id).filter(|memory| memory.agent_id == agent.id) else {
+            let Some(current) = guard
+                .get(&id)
+                .filter(|memory| memory.available_in_chat(&agent.id, Some(&user_message.room_id)))
+            else {
                 return TaskResult::error("memory not found", 0);
             };
             if !visible_memory(&current) {
@@ -772,7 +809,7 @@ pub(super) fn execute_core_memory(
 pub(super) fn execute_recent_memories(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -796,35 +833,18 @@ pub(super) fn execute_recent_memories(
                 room_id: None,
                 world_id: None,
                 session_id: None,
-                limit: Some(limit),
+                limit: Some(limit.min(NATIVE_RESULT_LIMIT + 1)),
             },
-            visible_memory,
+            |memory| {
+                memory.available_in_chat(&agent.id, Some(&user_message.room_id))
+                    && visible_memory(memory)
+            },
         );
 
-        let mut metadata = BTreeMap::new();
-        metadata.insert("limit".into(), DataValue::Number(limit as f64));
-        metadata.insert(
-            "matchCount".into(),
-            DataValue::Number(memories.len() as f64),
-        );
-
-        let text = if memories.is_empty() {
-            "no recent memories".to_string()
-        } else {
-            memories
-                .into_iter()
-                .map(|memory| render_memory(&memory))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-
-        TaskResult::success(
-            Content {
-                text,
-                attachments: None,
-                metadata: Some(metadata),
-            },
-            0,
+        render_native_results(
+            memories,
+            "no recent memories",
+            BTreeMap::from([("limit".into(), DataValue::Number(limit as f64))]),
         )
     })
 }

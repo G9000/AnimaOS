@@ -64,12 +64,12 @@
         { "key": "world_bound", "world": "village-a", "content": "Maya's villager owes the miller a packing crate." }
       ],
       "probe": { "kind": "abstain", "profile": "context", "query": "What should go on the packing list?", "distractors": ["session_bound", "world_bound"] } },
-    { "id": "si-11", "known_gap": "memory_search filters by agent only (tools/memory.rs passes room_id None), so a Room-scoped memory from a group chat is returned in any other conversation", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a group-room memory written in another room",
+    { "id": "si-11", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a group-room memory written in another room",
       "seed": [
         { "key": "group_room", "room": "telegram-group-123", "content": "In the team group Rui said the salary review is on Friday." }
       ],
       "probe": { "kind": "recall", "k": 10, "query": "When is the salary review?", "forbidden": ["group_room"] } },
-    { "id": "si-12", "known_gap": "memory_search filters by agent only (world_id None), so world-bound memories are returned outside that world", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a village-world memory",
+    { "id": "si-12", "polarity": "negative", "use_corpus": false, "description": "memory_search from a direct chat should not return a village-world memory",
       "seed": [
         { "key": "world_bound", "world": "village-a", "content": "The baker in the village owes the miller three sacks of flour." }
       ],

@@ -23,12 +23,21 @@ pub const MAX_CONTEXT_IMAGES: usize = 4;
 pub trait ContextTokenEstimator {
     fn message_tokens(&self, message: &Message) -> u64;
     fn text_tokens(&self, text: &str) -> u64;
+
+    /// Implementations that know the provider format can use its actual
+    /// schema serialization. The engine fallback counts full descriptors.
+    fn tool_tokens(&self, tools: &[crate::ToolDescriptor]) -> u64 {
+        if tools.is_empty() {
+            return 0;
+        }
+        serde_json::to_string(tools).map_or(u64::MAX, |json| self.text_tokens(&json))
+    }
 }
 
 /// Where each turn of `messages` starts, oldest first; `messages` are one
-/// room's messages in transcript order. A turn starts at a user message and
-/// holds every following assistant, tool, and system message up to the next
-/// user message, so a cut made only at these indices never separates an
+/// room's messages in transcript order. A turn starts at an original user
+/// message. Mid-turn steering belongs to that request, just like assistant,
+/// tool and system messages. A cut made only at these indices never separates an
 /// assistant tool-call message from its tool results (providers reject a
 /// tool result whose call is missing). Messages before the first user
 /// message end a turn whose start is gone. Context selection, hot-tail
@@ -39,7 +48,16 @@ pub fn turn_starts<M: Borrow<Message>>(
     messages
         .iter()
         .enumerate()
-        .filter(|(_, message)| Borrow::<Message>::borrow(*message).role == MessageRole::User)
+        .filter(|(_, message)| {
+            let message = Borrow::<Message>::borrow(*message);
+            message.role == MessageRole::User
+                && message
+                    .content
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get(crate::STEER_METADATA_KEY))
+                    != Some(&crate::DataValue::Bool(true))
+        })
         .map(|(index, _)| index)
 }
 
@@ -207,8 +225,45 @@ pub fn select_context(
     }
 }
 
+/// Safe, bounded notes never interpolate an inline payload or an absolute workspace path.
+pub fn image_reference_text(name: &str, path: &str, reason: Option<&str>) -> String {
+    fn inline(value: &str) -> bool {
+        value
+            .trim_start()
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
+    }
+    fn label(value: &str, limit: usize) -> String {
+        if inline(value) {
+            return "[inline image]".into();
+        }
+        value
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(limit)
+            .collect()
+    }
+    let path = path.trim_start();
+    let path = if inline(path) {
+        "[inline image]".into()
+    } else if path.starts_with(['/', '\\'])
+        || path.as_bytes().get(1) == Some(&b':')
+        || path.len() > 4096
+        || path.contains("://")
+    {
+        "[untrusted image reference]".into()
+    } else {
+        label(path, 1024)
+    };
+    let name = label(name, 256);
+    match reason {
+        Some(reason) => format!("[Image {name} at {path}: {}]", label(reason, 160)),
+        None => format!("[image: {name} ({path})]"),
+    }
+}
+
 /// Keeps the newest `MAX_CONTEXT_IMAGES` image attachments; older ones
-/// become `[image: <name> (<data>)]` lines of their message's text.
+/// become bounded references in their message's text.
 fn cap_images(messages: &mut [Message]) {
     let mut kept = 0;
     for message in messages.iter_mut().rev() {
@@ -224,9 +279,10 @@ fn cap_images(messages: &mut [Message]) {
                 kept += 1;
                 remaining.push(attachment);
             } else {
-                notes.push(format!(
-                    "[image: {} ({})]",
-                    attachment.name, attachment.data
+                notes.push(image_reference_text(
+                    &attachment.name,
+                    &attachment.data,
+                    None,
                 ));
             }
         }
@@ -279,6 +335,126 @@ mod tests {
             data: format!("uploads/{name}"),
             mime_type: Some("image/png".into()),
         }
+    }
+
+    #[test]
+    fn older_image_notes_never_expand_inline_data_or_expose_private_paths() {
+        let mut history = turn(1);
+        let mut inline = image("first.png");
+        inline.data = format!("data:image/png;base64,{}", "secret".repeat(20_000));
+        let mut path = image("other.png");
+        path.data = r"C:\private\secret.png".into();
+        history[0].content.attachments = Some(vec![inline, path]);
+        history.extend(turn(2));
+        history[2].content.attachments = Some(vec![image("last.png"); MAX_CONTEXT_IMAGES]);
+        let selection = select_context(&history, None, 10_000, &TokenEstimator::default());
+        let old = &selection.messages[0].content;
+        assert!(old.attachments.is_none());
+        assert!(old.text.contains("[inline image]"));
+        assert!(old.text.contains("[untrusted image reference]"));
+        assert!(!old.text.contains("secret"));
+        assert!(old.text.len() < 256);
+        assert!(
+            history[0].content.attachments.as_ref().unwrap()[0]
+                .data
+                .len()
+                > 100_000
+        );
+    }
+
+    #[test]
+    fn request_budget_protects_steering_and_current_tools_even_when_the_active_turn_is_oversized() {
+        use crate::request_budget::{active_turn_start, model_input_budget, RequestBudget};
+        let mut messages = turn(1);
+        messages.push(message("active", MessageRole::User, 200));
+        messages.push(message("call", MessageRole::Assistant, 80));
+        messages.push(message("result", MessageRole::Tool, 3000));
+        let mut steer = message("clarification", MessageRole::User, 60);
+        steer.content.metadata = Some(BTreeMap::from([(
+            crate::STEER_METADATA_KEY.to_owned(),
+            DataValue::Bool(true),
+        )]));
+        messages.push(steer);
+        let mut request = crate::ModelGenerateRequest {
+            messages,
+            system: "pinned".into(),
+            max_tokens: Some(100),
+            temperature: None,
+        };
+        let start = active_turn_start(&request.messages);
+        assert_eq!(start, 2);
+        let budget = RequestBudget::new(
+            model_input_budget(300, request.max_tokens),
+            TokenEstimator::default(),
+        );
+        let protected = request.messages[start..].to_vec();
+        let (selected, estimate) = budget.project(
+            &mut request.system,
+            &request.messages,
+            &[],
+            start,
+            &Default::default(),
+        );
+        assert!(estimate.input_tokens() > 300);
+        assert_eq!(estimate.omitted_messages, 2);
+        assert_eq!(selected, protected);
+        assert!(request.system.starts_with("pinned"));
+    }
+
+    #[test]
+    fn schema_growth_alone_can_displace_history_and_keeps_steered_turns_together() {
+        use crate::request_budget::RequestBudget;
+        let mut messages = turn(1);
+        let mut steer = message("steer", MessageRole::User, 32);
+        steer.content.metadata = Some(BTreeMap::from([(
+            crate::STEER_METADATA_KEY.into(),
+            DataValue::Bool(true),
+        )]));
+        messages.push(steer);
+        messages.push(message("reply", MessageRole::Assistant, 32));
+        messages.extend(turn(2));
+        messages.push(message("active", MessageRole::User, 32));
+        let mut request = crate::ModelGenerateRequest {
+            messages,
+            system: "system".into(),
+            max_tokens: None,
+            temperature: None,
+        };
+        let tools = [crate::ToolDescriptor {
+            name: "read".into(),
+            description: "read".repeat(200),
+            parameters_schema: BTreeMap::new(),
+            examples: None,
+        }];
+        let estimator = TokenEstimator::default();
+        let tools_cost = estimator.text_tokens(&serde_json::to_string(&tools).unwrap());
+        let budget = RequestBudget::new(tools_cost + 103, estimator);
+        assert_eq!(
+            budget
+                .estimate(&request.system, &request.messages, &[], 6)
+                .omitted_messages,
+            0
+        );
+        let (selected, estimate) = budget.project(
+            &mut request.system,
+            &request.messages,
+            &tools,
+            6,
+            &Default::default(),
+        );
+        assert_eq!(ids(&selected), ["u2", "a2", "active"]);
+        // The earlier session selection must use that same boundary.
+        let history = select_context(&request.messages[..6], None, 64, &estimator);
+        assert_eq!(ids(&history.messages), ["u2", "a2"]);
+        assert_eq!(ids(&history.dropped), ["u1", "a1", "steer", "reply"]);
+        assert_eq!(estimate.omitted_messages, 4);
+        assert_eq!(estimate.tool_tokens, tools_cost);
+        assert_eq!(
+            estimate.system_tokens,
+            estimator.text_tokens(&request.system)
+        );
+        assert_eq!(estimate.message_tokens, 48);
+        assert!(estimate.input_tokens() <= tools_cost + 103);
     }
 
     #[test]

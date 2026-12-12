@@ -77,12 +77,16 @@ separate destructive operation. If resolution fails, the composer waits and
 offers **Retry main chat** instead of creating another conversation. Console and
 daemon must both support this feature.
 
-Long conversations use the existing automatic rolling compaction, unless you
-explicitly disabled it. Durable memories retain selected facts; the original
-transcript remains searchable with the existing history tools and permissions,
-including older messages from the main conversation itself. The whole transcript
-is not sent to the model on every reply, and recall is not guaranteed. See
-[conversation history](history.md) for the retrieval limits.
+Unless you turn off automatic compaction, anima summarizes older exchanges
+as a conversation fills up. Background compaction keeps at least the last two
+exchanges intact and keeps more when there’s room. The original transcript
+remains searchable. See [conversation history](history.md) for retrieval limits.
+
+When space is tight, anima shortens tool output before replies and user
+messages. Long excerpts keep the beginning and end, so a final correction
+or error can survive. A large history can take up to four summary steps.
+Each step uses the previous result and can incur model charges. If a step
+fails or the history is too large, anima keeps the last saved summary.
 
 **What anima kept** expands the saved compaction summary above the transcript,
 even when its original boundary is outside the loaded messages. This is the
@@ -90,8 +94,7 @@ model-written running summary, not a guarantee that every earlier detail or
 durable memory was retained. It keeps fixed sections (goals, people and
 preferences, decisions and commitments, files, links and artifacts, open
 questions and unfinished work, and where things stand) and carries still-true
-details forward in their own words rather than rewriting them each time. A
-failed later compaction leaves the prior summary available.
+details forward in their own words.
 
 If a provider still rejects a reply's request as longer than its context, the
 request copy is made smaller once and retried on the same model: large earlier

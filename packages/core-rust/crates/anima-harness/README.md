@@ -38,8 +38,11 @@ Product profiles use `admit_persistent` and `run_persistent`, with a
 `MemoryProjectionReadiness` over its accepted-event outbox. Pending required
 effects or an unavailable memory store return `MemoryUnavailable`; the facade
 does not silently downgrade to a memoryless profile. Selected, sourced recall is
-bounded to 16 records/8 KiB and frozen with admission. Hosts validate and project
-accepted experiences; generated replies are not automatically committed as facts.
+frozen at admission. The harness checks up to 16 ranked records and includes
+complete records within 8 KiB, counting quoted text and provenance. It skips
+records that do not fit and checks the remaining hits. The host revalidates
+the selected records before model dispatch. Generated replies require a
+separate accepted experience before becoming facts.
 Memoryless `admit/run` is limited to kernel/helper fixtures with memory disabled.
 
 The `test-support` feature exposes shared persistent-host basic checks. These
@@ -63,6 +66,30 @@ let reply = harness.chat("And again?").await;     // keeps conversation history
 # Ok(())
 # }
 ```
+
+## Chat history and the context window
+
+`Harness::chat` keeps the full transcript in `messages()` and snapshots. Before
+each model call it selects the newest complete turns that fit beside system
+text, visible tools, the current request and its tool results. A correction
+sent during a turn stays with that turn. If the active work alone exceeds
+the window, the model can still reject it.
+
+Use `.context_window_tokens(16_384)` on the builder for a local or custom
+model with a smaller window. This setting survives snapshot restore. The
+default is the catalog window or 32,000 tokens for an unknown model.
+A configured window cannot increase a known model limit. The harness
+reserves 5% for framing and the requested `max_tokens` for the reply. Without
+an explicit reply limit it reserves a quarter of the window up to 4,096 tokens.
+
+`last_request_estimate()` returns the latest call's system, tool and message
+token estimates and the number of omitted messages. Its `input_tokens()`
+method totals the components. The estimate uses offline tokenization for
+known OpenAI and ChatGPT models with an identified encoding and a UTF-8
+byte estimate elsewhere. For long strings the tokenizer works in blocks of
+up to 64 KiB, so counts can vary slightly at block boundaries. User images
+reserve 4,096 tokens each on vision models before dimensions are available.
+Text-only models count bounded references. Use provider usage for billing.
 
 ## Tools
 

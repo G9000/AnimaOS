@@ -1,8 +1,10 @@
 #[cfg(test)]
 mod bounded_tests;
+mod chat;
 mod edit;
 #[cfg(test)]
 mod edit_tests;
+mod excerpt;
 mod reversible;
 #[cfg(test)]
 mod reversible_tests;
@@ -19,6 +21,7 @@ pub use self::edit::{
     EntityDeletion, MemoryConsolidation, MemoryConsolidationError, MemoryConsolidationSource,
     MemoryDeletion, MemoryPatch,
 };
+pub use self::excerpt::context_excerpt;
 pub use self::reversible::{MemoryConsolidationState, PreparedMemoryConsolidation};
 pub use self::types::{
     AgentRelationship, AgentRelationshipOptions, Memory, MemoryContextOptions, MemoryEntity,
@@ -38,32 +41,90 @@ static NEXT_RELATIONSHIP_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_TEMPORAL_FACT_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_TEMPORAL_RELATIONSHIP_ID: AtomicU64 = AtomicU64::new(0);
 
+/// Yield original character offsets and borrowed text. As in the multilingual
+/// search index, adjacent CJK characters can match within an unspaced sentence.
+/// For longer runs prefer pairs over individual characters to limit weak hits.
+fn context_words(text: &str) -> impl Iterator<Item = (usize, usize, &str)> {
+    use crate::bm25::is_cjk;
+
+    let mut chars = text.char_indices().enumerate().peekable();
+    let mut in_pair = false;
+    std::iter::from_fn(move || loop {
+        let (start, (first, ch)) = chars.next()?;
+        if is_cjk(ch) {
+            if let Some(&(_, (byte, next))) = chars.peek().filter(|(_, (_, c))| is_cjk(*c)) {
+                in_pair = true;
+                return Some((start, start + 2, &text[first..byte + next.len_utf8()]));
+            }
+            // The final character of a pair was already matched. A standalone
+            // character like 茶 remains searchable on its own.
+            if std::mem::take(&mut in_pair) {
+                continue;
+            }
+            return Some((start, start + 1, &text[first..first + ch.len_utf8()]));
+        }
+        if !ch.is_alphanumeric() {
+            continue;
+        }
+
+        let mut end = start + 1;
+        let mut last = first + ch.len_utf8();
+        while let Some((index, (byte, ch))) =
+            chars.next_if(|(_, (_, c))| c.is_alphanumeric() && !is_cjk(*c))
+        {
+            end = index + 1;
+            last = byte + ch.len_utf8();
+        }
+        // Do not turn an English possessive or contraction into a separate
+        // one-letter cue. A standalone technical identifier "s" is valid.
+        if end == start + 1
+            && ch.eq_ignore_ascii_case(&'s')
+            && text[..first]
+                .strip_suffix(['\'', '’'])
+                .is_some_and(|prefix| prefix.ends_with(char::is_alphanumeric))
+        {
+            continue;
+        }
+        return Some((start, end, &text[first..last]));
+    })
+}
+
 fn context_query_terms(query: &str) -> BTreeSet<String> {
-    // Small English grammar/question list only; short and non-English terms survive.
-    const STOP_WORDS: &[&str] = &[
-        "a", "an", "and", "are", "as", "at", "be", "can", "could", "do", "does", "for", "from",
-        "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "please", "tell", "that",
-        "the", "this", "to", "was", "what", "when", "where", "which", "who", "why", "will", "with",
-        "would", "you", "your",
-    ];
     let bounded: String = query.chars().take(512).collect();
     let mut terms = BTreeSet::new();
-    for term in bounded.split(|character: char| !character.is_alphanumeric()) {
+    for (_, _, term) in context_words(&bounded) {
         let term = term.to_lowercase();
-        if !term.is_empty() && !STOP_WORDS.contains(&term.as_str()) {
+        if !crate::bm25::conversation_stop_word(&term) {
             terms.insert(term);
             if terms.len() == 32 {
                 break;
             }
         }
     }
+    crate::bm25::remove_question_framing(&mut terms, &bounded);
     terms
 }
 
+fn matched_term<'a>(terms: &'a BTreeSet<String>, word: &str) -> Option<&'a String> {
+    // The query is capped at 512 characters. Avoid allocating a lowercase
+    // copy for each pair, ordinary lowercase word, or very long opaque blob.
+    if word.len() > 512 * 4 {
+        return None;
+    }
+    if word.chars().any(char::is_uppercase) {
+        terms.get(&word.to_lowercase())
+    } else {
+        terms.get(word)
+    }
+}
+
 fn context_term_overlap(content: &str, query_terms: &BTreeSet<String>) -> usize {
+    if query_terms.is_empty() {
+        return 0;
+    }
     let mut matches = BTreeSet::new();
-    for term in content.split(|character: char| !character.is_alphanumeric()) {
-        if let Some(matched) = query_terms.get(&term.to_lowercase()) {
+    for (_, _, term) in context_words(content) {
+        if let Some(matched) = matched_term(query_terms, term) {
             matches.insert(matched);
             if matches.len() == query_terms.len() {
                 break;
@@ -92,6 +153,21 @@ fn compare_context_candidates(
         .then_with(|| right.0.importance.total_cmp(&left.0.importance))
         .then_with(|| right.0.created_at.cmp(&left.0.created_at))
         .then_with(|| left.0.id.cmp(&right.0.id))
+}
+
+impl Memory {
+    /// Chat messages carry room authority only. Archived source records
+    /// remain available through the underlying store for review and undo.
+    pub fn available_in_chat(&self, agent_id: &str, room_id: Option<&str>) -> bool {
+        self.agent_id == agent_id
+            && self.world_id.is_none()
+            && self.session_id.is_none()
+            && (self.scope != MemoryScope::Room
+                || room_id.is_some_and(|room| {
+                    !room.trim().is_empty() && self.room_id.as_deref() == Some(room)
+                }))
+            && !self.is_archived_source()
+    }
 }
 
 #[derive(Default)]
@@ -124,24 +200,20 @@ impl MemoryManager {
         if opts.limit == 0 {
             return Vec::new();
         }
-        let terms = context_query_terms(&opts.query);
+        let mut terms = context_query_terms(&opts.query);
         if terms.is_empty() && vector_index.is_none() {
             return Vec::new();
         }
         let eligible = |memory: &Memory| {
-            memory.agent_id == opts.agent_id
+            memory.available_in_chat(&opts.agent_id, opts.room_id.as_deref())
                 && matches!(
                     memory.memory_type,
                     MemoryType::Fact | MemoryType::Reflection
                 )
-                && memory.world_id.is_none()
-                && memory.session_id.is_none()
-                && (memory.scope != MemoryScope::Room
-                    || opts.room_id.as_ref().is_some_and(|room| {
-                        !room.is_empty() && memory.room_id.as_ref() == Some(room)
-                    }))
                 && visible(memory)
         };
+        self.index
+            .remove_common_cue(&mut terms, |id| self.memories.get(id).is_some_and(eligible));
         let mut selected: Vec<(&Memory, usize)> = Vec::new();
         for memory in self.memories.values() {
             if !eligible(memory) {
@@ -275,8 +347,7 @@ impl MemoryManager {
         };
 
         self.memories.insert(full.id.clone(), full.clone());
-        self.index
-            .add_document(full.id.clone(), build_index_text(&full));
+        self.index_memory(&full);
         self.ensure_entity_from_parts(
             RelationshipEndpointKind::Agent,
             &full.agent_id,
@@ -368,6 +439,32 @@ impl MemoryManager {
         self.recall_with_vector_index_filtered(query, opts, vector_index, |_| true)
     }
 
+    /// Search in the caller's chat scope. The room is an authorization
+    /// boundary for room memories, not an equality filter on private facts.
+    /// Apply it to every recall source before selection and normalization.
+    pub fn recall_for_chat(
+        &self,
+        query: &str,
+        agent_id: &str,
+        room_id: Option<&str>,
+        mut opts: MemoryRecallOptions,
+        vector_index: Option<&dyn MemoryVectorIndex>,
+        visible: impl Fn(&Memory) -> bool,
+    ) -> Vec<MemoryRecallResult> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        opts.search.agent_id = Some(agent_id.to_owned());
+        opts.agent_id = None;
+        opts.recent_limit.get_or_insert(0);
+        let chat = chat::ChatRecall::new(query, room_id);
+        opts.weights.get_or_insert_with(|| chat.default_weights());
+        self.recall_ranked(query, opts, vector_index, Some(&chat), |memory| {
+            memory.available_in_chat(agent_id, room_id) && visible(memory)
+        })
+    }
+
     pub fn recall_with_vector_index_filtered(
         &self,
         query: &str,
@@ -375,15 +472,38 @@ impl MemoryManager {
         vector_index: Option<&dyn MemoryVectorIndex>,
         visible: impl Fn(&Memory) -> bool,
     ) -> Vec<MemoryRecallResult> {
+        self.recall_ranked(query, opts, vector_index, None, visible)
+    }
+
+    fn recall_ranked(
+        &self,
+        query: &str,
+        opts: MemoryRecallOptions,
+        vector_index: Option<&dyn MemoryVectorIndex>,
+        chat: Option<&chat::ChatRecall<'_>>,
+        visible: impl Fn(&Memory) -> bool,
+    ) -> Vec<MemoryRecallResult> {
         let limit = opts.limit.unwrap_or(10);
+        if limit == 0 {
+            return Vec::new();
+        }
         let lexical_limit = opts
             .lexical_limit
             .unwrap_or(limit.saturating_mul(4).max(limit));
         let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
 
-        let mut lexical_opts = opts.search.clone();
-        lexical_opts.limit = Some(lexical_limit);
-        let lexical_results = self.search_filtered(query, lexical_opts, &visible);
+        // Work with IDs and scores until a candidate survives selection.
+        let eligible = |memory_id: &str| {
+            self.memories.get(memory_id).is_some_and(|memory| {
+                memory_matches_search_options(memory, &opts.search) && visible(memory)
+            })
+        };
+        let lexical_results = if chat.is_some() {
+            self.index
+                .search_chat_filtered(query, lexical_limit, eligible)
+        } else {
+            self.index.search_filtered(query, lexical_limit, eligible)
+        };
         let max_lexical_score = lexical_results
             .iter()
             .map(|result| result.score)
@@ -396,11 +516,6 @@ impl MemoryManager {
         }
 
         if let Some(vector_index) = vector_index {
-            let eligible = |memory_id: &str| {
-                self.memories.get(memory_id).is_some_and(|memory| {
-                    memory_matches_search_options(memory, &opts.search) && visible(memory)
-                })
-            };
             // Bound and recheck adapter output before it can affect candidate scores.
             let vector_hits: Vec<_> = vector_index
                 .search_filtered(query, lexical_limit, &eligible)
@@ -440,20 +555,28 @@ impl MemoryManager {
 
         let relationship_agent_id = opts.agent_id.as_ref().or(opts.search.agent_id.as_ref());
         if opts.entity_id.is_some() || relationship_agent_id.is_some() {
-            let relationships = self.list_agent_relationships(AgentRelationshipOptions {
-                entity_id: opts.entity_id.clone(),
-                agent_id: relationship_agent_id.cloned(),
-                room_id: opts.search.room_id.clone(),
-                world_id: opts.search.world_id.clone(),
-                session_id: opts.search.session_id.clone(),
-                limit: Some(opts.relationship_limit.unwrap_or(20)),
-                ..AgentRelationshipOptions::default()
-            });
+            let relationships = self.relationships_matching(
+                AgentRelationshipOptions {
+                    entity_id: opts.entity_id.clone(),
+                    agent_id: relationship_agent_id.cloned(),
+                    room_id: opts.search.room_id.clone(),
+                    world_id: opts.search.world_id.clone(),
+                    session_id: opts.search.session_id.clone(),
+                    limit: Some(opts.relationship_limit.unwrap_or(20)),
+                    ..AgentRelationshipOptions::default()
+                },
+                |link| {
+                    chat.is_none_or(|profile| {
+                        profile.matches_relationship(link, opts.entity_id.as_deref(), &candidates)
+                            && link.evidence_memory_ids.iter().any(|id| eligible(id))
+                    })
+                },
+            );
 
             for relationship in relationships {
                 let relationship_score = (relationship.strength * relationship.confidence).min(1.0);
-                for memory_id in relationship.evidence_memory_ids {
-                    let Some(memory) = self.memories.get(&memory_id) else {
+                for memory_id in &relationship.evidence_memory_ids {
+                    let Some(memory) = self.memories.get(memory_id) else {
                         continue;
                     };
                     if !memory_matches_search_options(memory, &opts.search) || !visible(memory) {
@@ -467,21 +590,39 @@ impl MemoryManager {
         }
 
         let temporal_limit = opts.temporal_limit.unwrap_or(limit);
+        let mut active = Vec::new();
         if temporal_limit > 0 {
-            let facts = self.list_temporal_facts(TemporalFactOptions {
-                subject_id: opts.entity_id.clone(),
-                status: Some(TemporalRecordStatus::Active),
-                valid_at: Some(now_millis()),
-                room_id: opts.search.room_id.clone(),
-                world_id: opts.search.world_id.clone(),
-                session_id: opts.search.session_id.clone(),
-                limit: Some(temporal_limit),
-                ..TemporalFactOptions::default()
-            });
-
-            for fact in facts.iter().filter(|fact| {
+            let relevant = |fact: &TemporalFact| {
                 temporal_fact_relevant_to_query(query, fact, &opts.temporal_intent_terms)
-            }) {
+            };
+            let facts = self.facts_matching(
+                TemporalFactOptions {
+                    subject_id: opts.entity_id.clone(),
+                    status: Some(TemporalRecordStatus::Active),
+                    valid_at: Some(now_millis()),
+                    room_id: opts.search.room_id.clone(),
+                    world_id: opts.search.world_id.clone(),
+                    session_id: opts.search.session_id.clone(),
+                    limit: Some(temporal_limit),
+                    ..TemporalFactOptions::default()
+                },
+                |fact| {
+                    chat.is_none_or(|profile| {
+                        profile.allows_fact(fact)
+                            && relevant(fact)
+                            && (fact.evidence_memory_ids.is_empty()
+                                || fact.evidence_memory_ids.iter().any(|id| eligible(id)))
+                    })
+                },
+            );
+
+            for fact in facts {
+                if chat.is_none() && !relevant(fact) {
+                    continue;
+                }
+                if chat.is_some() && !fact.supersedes_fact_ids.is_empty() {
+                    active.push(fact);
+                }
                 let temporal_score = fact.confidence.clamp(0.0, 1.0);
                 for memory_id in &fact.evidence_memory_ids {
                     let Some(memory) = self.memories.get(memory_id) else {
@@ -519,6 +660,9 @@ impl MemoryManager {
             }
         }
 
+        if let Some(profile) = chat {
+            profile.rank_evidence(&mut candidates, &self.temporal_facts, &active);
+        }
         let mut results: Vec<_> = candidates
             .into_values()
             .map(|candidate| {
@@ -851,6 +995,17 @@ impl MemoryManager {
         &self,
         opts: AgentRelationshipOptions,
     ) -> Vec<AgentRelationship> {
+        self.relationships_matching(opts, |_| true)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    fn relationships_matching(
+        &self,
+        opts: AgentRelationshipOptions,
+        include: impl Fn(&AgentRelationship) -> bool,
+    ) -> Vec<&AgentRelationship> {
         let min_strength = opts.min_strength.unwrap_or(0.0);
         let min_confidence = opts.min_confidence.unwrap_or(0.0);
         let mut relationships: Vec<_> = self
@@ -914,9 +1069,10 @@ impl MemoryManager {
                 ) {
                     return false;
                 }
-                relationship.strength >= min_strength && relationship.confidence >= min_confidence
+                relationship.strength >= min_strength
+                    && relationship.confidence >= min_confidence
+                    && include(relationship)
             })
-            .cloned()
             .collect();
 
         relationships.sort_by(|left, right| {
@@ -1012,12 +1168,24 @@ impl MemoryManager {
     }
 
     pub fn list_temporal_facts(&self, opts: TemporalFactOptions) -> Vec<TemporalFact> {
+        self.facts_matching(opts, |_| true)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    fn facts_matching(
+        &self,
+        opts: TemporalFactOptions,
+        include: impl Fn(&TemporalFact) -> bool,
+    ) -> Vec<&TemporalFact> {
         let min_confidence = opts.min_confidence.unwrap_or(0.0);
         let mut facts: Vec<_> = self
             .temporal_facts
             .values()
-            .filter(|fact| temporal_fact_matches_options(fact, &opts, min_confidence))
-            .cloned()
+            .filter(|fact| {
+                temporal_fact_matches_options(fact, &opts, min_confidence) && include(fact)
+            })
             .collect();
         facts.sort_by(|left, right| {
             right
@@ -1429,14 +1597,13 @@ impl MemoryManager {
         self.clear(None);
 
         for memory in snapshot.memories {
-            self.memories.insert(memory.id.clone(), memory.clone());
-            self.index
-                .add_document(memory.id.clone(), build_index_text(&memory));
+            self.index_memory(&memory);
             self.ensure_entity_from_parts(
                 RelationshipEndpointKind::Agent,
                 &memory.agent_id,
                 &memory.agent_name,
             );
+            self.memories.insert(memory.id.clone(), memory);
         }
         for entity in snapshot.memory_entities {
             self.memory_entities
@@ -1605,20 +1772,22 @@ impl MemoryManager {
     }
 }
 
-fn build_index_text(memory: &Memory) -> String {
-    let mut parts = vec![
-        memory.content.clone(),
-        memory.memory_type.as_str().to_string(),
-        memory.scope.as_str().to_string(),
-        memory.agent_name.clone(),
-    ];
-    parts.extend(memory.room_id.iter().cloned());
-    parts.extend(memory.world_id.iter().cloned());
-    parts.extend(memory.session_id.iter().cloned());
-    if let Some(tags) = &memory.tags {
-        parts.extend(tags.iter().cloned());
+impl MemoryManager {
+    fn index_memory(&mut self, memory: &Memory) {
+        let mut metadata = vec![
+            memory.memory_type.as_str(),
+            memory.scope.as_str(),
+            memory.agent_name.as_str(),
+        ];
+        metadata.extend(memory.room_id.as_deref());
+        metadata.extend(memory.world_id.as_deref());
+        metadata.extend(memory.session_id.as_deref());
+        if let Some(tags) = &memory.tags {
+            metadata.extend(tags.iter().map(String::as_str));
+        }
+        self.index
+            .add_with_metadata(memory.id.clone(), &memory.content, &metadata.join(" "));
     }
-    parts.join(" ")
 }
 
 #[derive(Clone)]
@@ -1629,6 +1798,7 @@ struct RecallCandidate {
     relationship_score: f64,
     temporal_score: f64,
     recency_score: f64,
+    superseded_confidence: f64,
 }
 
 impl RecallCandidate {
@@ -1640,6 +1810,7 @@ impl RecallCandidate {
             relationship_score: 0.0,
             temporal_score: 0.0,
             recency_score: 0.0,
+            superseded_confidence: 0.0,
         }
     }
 
@@ -1672,7 +1843,7 @@ impl RecallCandidate {
 
         MemoryRecallResult {
             memory: self.memory,
-            score,
+            score: score * (1.0 - self.superseded_confidence),
             lexical_score,
             vector_score,
             relationship_score,

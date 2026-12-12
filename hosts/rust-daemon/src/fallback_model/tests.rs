@@ -533,6 +533,31 @@ fn long_request() -> ModelGenerateRequest {
 }
 
 #[tokio::test]
+async fn fallback_refits_history_before_the_call_and_on_sticky_reuse() {
+    let inner = Scripted::new(&[("openai/gpt-a", vec![Outcome::Fail(RATE_LIMITED)])]);
+    let adapter = FallbackModelAdapter::new(inner.clone());
+    let frames = Frames::default();
+    let mut primary = config(&[("custom", "smaller")]);
+    primary
+        .settings
+        .get_or_insert_with(Default::default)
+        .additional
+        .insert(
+            anima_model_adapters::CONTEXT_WINDOW_SETTING.into(),
+            anima_core::DataValue::Number(4096.0),
+        );
+    let original = long_request();
+    adapter.stream(&primary, &original, &frames).await.unwrap();
+    adapter.stream(&primary, &original, &frames).await.unwrap();
+    assert_eq!(*inner.sizes.lock().unwrap(), vec![3, 1, 1]);
+    assert_eq!(original.messages.len(), 3);
+    assert_eq!(
+        inner.calls(),
+        vec!["openai/gpt-a", "custom/smaller", "custom/smaller"]
+    );
+}
+
+#[tokio::test]
 async fn an_overflow_retries_once_on_the_same_model_with_a_smaller_request() {
     let inner = Scripted::new(&[("openai/gpt-a", vec![Outcome::Fail(TOO_LONG)])]);
     let adapter = FallbackModelAdapter::new(inner.clone());

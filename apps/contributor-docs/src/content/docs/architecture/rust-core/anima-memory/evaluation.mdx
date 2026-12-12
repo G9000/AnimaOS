@@ -87,7 +87,7 @@ The abilities follow published taxonomies, checked against the papers:
 - **Code graders only.** No model judges are used.
 - **Deterministic seeding.** Each case seeds a fresh `MemoryManager` through `replace_snapshot`, with explicit ids and `created_at`. Day 0 is 2024-01-01. The case then applies steps (`add`, `add_evaluated`, `tool_add`, `update`, `forget`, `fact`, `consolidate`, `retention`, `roundtrip`) and grades exactly one probe.
 - **Retrieval is probed the way the product calls it.**
-  - The `tool` profile mirrors `memory_search`: agent filter, `recent_limit` 0, top 3.
+  - The `tool` profile calls the same `recall_for_chat` entry as native `memory_search`, using the agent and room, no recent-only candidates and a default of three results.
   - The `context` profile mirrors prompt injection: `select_context`, top 6.
   - The `recall` profile calls the HTTP recall with explicit filters.
 - **Write decisions are graded on outcomes.** The evaluated HTTP path is graded against what a careful note-taker would keep. The `memory_add` tool path (exact Fact lookup, then add) is graded the same way.
@@ -103,51 +103,32 @@ Recall scores are normalised to the best hit, so no calibrated score threshold s
 
 ### Measured results and gates
 
-Measured on this tree, which branched from `ff699692`. Ten repeated runs produced identical case outcomes.
+The chat retrieval run passed 137 of 173 cases. The prior run passed 115. All 22 newly passing cases now act as regression tests. No previously passing case failed, and each case returned the same outcome on three fresh managers. The existing thresholds and expected answers stayed fixed.
 
 | Ability (eval) | Cases (+/-) | Passed | Known gaps | Key metrics measured | Gate thresholds |
 | --- | --- | --- | --- | --- | --- |
-| `information_extraction` | 24 (21/3) | 19 | 5 | pass 0.792, hit 0.826, MRR 0.739 | pass ≥ 0.77, hit ≥ 0.80, MRR ≥ 0.71 |
-| `multi_session` | 19 (17/2) | 9 | 10 | hit 0.895, all-evidence 0.474, recall@k 0.684, MRR 0.689 | hit ≥ 0.87, all-evidence ≥ 0.45, recall@k ≥ 0.66, MRR ≥ 0.66 |
-| `temporal_reasoning` | 20 (15/5) | 17 | 3 | pass 0.850, hit 0.818, MRR 0.773 | pass ≥ 0.83, hit ≥ 0.79, MRR ≥ 0.75 |
-| `knowledge_updates` | 19 (14/5) | 10 | 9 | pass 0.526, hit 0.917, MRR 0.667, forbidden-in-k 0.750 | pass ≥ 0.50, hit ≥ 0.89, MRR ≥ 0.64 |
-| `abstention` | 22 (4/18) | 6 | 16 | false-positive rate 0.889, control hit 1.000 | FPR ≤ 0.91, control hit ≥ 0.98 |
+| `information_extraction` | 24 (21/3) | 21 | 3 | pass 0.875, hit 0.870, MRR 0.812 | pass ≥ 0.77, hit ≥ 0.80, MRR ≥ 0.71 |
+| `multi_session` | 19 (17/2) | 14 | 5 | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | hit ≥ 0.87, all-evidence ≥ 0.45, recall@k ≥ 0.66, MRR ≥ 0.66 |
+| `temporal_reasoning` | 20 (15/5) | 18 | 2 | pass 0.900, hit 0.818, MRR 0.818 | pass ≥ 0.83, hit ≥ 0.79, MRR ≥ 0.75 |
+| `knowledge_updates` | 19 (14/5) | 13 | 6 | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750 | pass ≥ 0.50, hit ≥ 0.89, MRR ≥ 0.64 |
+| `abstention` | 22 (4/18) | 13 | 9 | false-positive rate 0.500, control hit 1.000 | FPR ≤ 0.91, control hit ≥ 0.98 |
 | `write_decisions` | 23 (11/12) | 14 | 9 | decision accuracy 0.591 | accuracy ≥ 0.57 |
-| `scope_isolation` | 21 (4/17) | 19 | 2 | pass 0.905, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02, hit ≥ 0.98 |
-| `retention` | 14 (8/6) | 10 | 4 | pass 0.714 | pass ≥ 0.69 |
+| `scope_isolation` | 21 (4/17) | 21 | 0 | pass 1.000, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02, hit ≥ 0.98 |
+| `retention` | 14 (8/6) | 12 | 2 | pass 0.857 | pass ≥ 0.69 |
 | `persistence` | 11 (6/5) | 11 | 0 | pass 1.000 | pass ≥ 0.98 |
 
-The deterministic tier measures the lexical core only. The daemon adds embeddings, but only to fill spare prompt-context slots and as a 0.15-weighted recall channel. Semantic paraphrase gaps marked "lexical-only" below are therefore expected here and belong to the live tier. Retrieval-format gaps such as stop words, metadata indexing, recency and scope filters are not semantic, and embeddings do not remove them.
+The deterministic tier exercises lexical, relationship and temporal retrieval. In the daemon, a configured vector index can also contribute to tool results and fill unused prompt slots. These tests do not measure the behavior of a live model or embeddings on real chats.
 
 ### Known gaps
 
-Each gap is a case that fails on this tree and is marked `known_gap` in its file. Product code was not changed to make any of them pass.
+The remaining 36 cases carry a `known_gap` annotation. A passing annotated case fails its gate until the annotation is removed.
 
-- **No relevance floor or stop-word handling in recall** (`ab-02`, `ab-10`, `ie-01`, `ms-02`, `ms-03`, `ms-06`, `ms-07`, `ms-14`).
-  - BM25 keeps every token, and the scores are normalised.
-  - A question that shares only "is", "what" or the user's name still returns three memories.
-  - Low-importance Observation chatter (greetings, thanks) fills top-k slots ahead of evidence.
-- **Index text includes metadata** (`ab-11`, `ab-12`, `ab-13`). `build_index_text` adds memory type, scope and agent name, so "observation", "fact" or "private" alone matches every memory of that kind.
-- **Near-miss distractors are returned for unanswerable questions** (`ab-03` to `ab-09`, `ab-16`). For example, Maya's allergy comes back for a question about Tomas's allergy.
-- **Prompt context has no relevance floor** (`ab-14`, `ab-15`, `ab-17`). `select_context` injects on any single shared non-stop word. "Hi, it's Maya again" injects six arbitrary facts.
-- **Lexical-only recall: no stemming, synonyms or hypernyms** (`ie-03`, `ie-07`, `ie-18`, `ie-20`, `ms-01`, `ms-10`, `ms-11`, `ms-12`, `ms-18`). Examples: work vs works, dog vs greyhound, car vs Honda.
-- **No recency or supersession between conflicting memories** (`ku-02`, `ku-04`, `ku-06`, `ku-17`, `ku-18`; prompt context `ku-03`). The older statement wins when it shares more words with the question. `tr-15` shows "latest" has no effect.
-- **Temporal facts do not affect recall at default weights** (`ku-11`). `MemoryRecallWeights::temporal` defaults to 0.00. `ku-19`, `tr-18` and `tr-19` pass at 0.10.
-- **No time- or session-aware recall** (`tr-16`): "first conversation" cannot select by `created_at`. Multi-hop also fails (`tr-14`): no coreference or same-session adjacency.
-- **Store never supersedes** (`ku-13`). A changed preference leaves both statements live.
-- **Merge does not apply its suggested importance** (`ku-14`). A repeated, more important statement leaves the stored importance at 0.30.
-- **Duplicate detection is exact** (`wd-06`, `wd-07`, `wd-08`). It folds only case and whitespace, so punctuation changes and paraphrases are stored again.
-- **Ignore is too narrow** (`wd-12`, `wd-13`, `wd-14`). It requires content under 12 characters and importance under 0.15, so longer low-value chatter is always stored.
-- **The `memory_add` tool has no value gate (only hidden-text and threat-scan refusals) and byte-exact dedupe** (`wd-20`, `wd-21`, `wd-22`). It never calls the evaluator. Case or spacing variants create duplicates.
-- **Retention ignores importance for age and decay** (`rt-03`, `rt-05`).
-  - `max_age_millis` deletes a 0.95-importance allergy by age alone.
-  - A 30-day half-life with a 0.2 floor deletes it after about five half-lives.
-  - Only a caller-supplied predicate protects a memory (`rt-04` passes with one).
-- **Archived consolidation sources stay live** (`rt-10`, `rt-12`).
-  - Sources are archived as Reflections, which stay indexed.
-  - They can outrank their own summary in recall.
-  - `select_context` admits Reflections, so the sources are injected next to the summary.
-- **`memory_search` ignores room and world** (`si-11`, `si-12`). The tool filters by agent only, so a Room-scoped memory from a group chat and a world-bound memory are returned in any other conversation. HTTP recall and prompt context do respect these filters (`si-04` to `si-10` pass).
+- **Plausible distractors** still surface for some unanswerable questions (`ab-03` through `ab-09`, `ab-14`, `ab-16`). For instance, asking about one person’s allergies can retrieve someone else’s allergy.
+- **Vocabulary and implicit connections** still cause misses (`ie-03`, `ie-18`, `ie-20`, `ms-01`, `ms-07`, `ms-10`, `ms-12`, `ms-18`). Word variants alone cannot connect “dog” to “greyhound” or infer travel from every event.
+- **Time and conversations** still need links between separate records (`tr-14`) and a way to select a whole earlier session (`tr-16`).
+- **Unlinked corrections** can lose to older records with stronger word overlap (`ku-02`, `ku-03`, `ku-06`, `ku-18`). Storing a new preference does not automatically retire the old one (`ku-13`). A merge does not apply the higher suggested importance (`ku-14`).
+- **Write decisions** still admit punctuation variants and paraphrases (`wd-06` through `wd-08`), long low-value chatter (`wd-12` through `wd-14`) and some duplicates through the exact-match `memory_add` tool (`wd-20` through `wd-22`).
+- **Retention** can remove an important fact by age or decay (`rt-03`, `rt-05`). The caller can protect records explicitly.
 
 Not covered:
 - The sqlite store crate (`anima-memory-store-sqlite`). Persistence is tested through the JSON snapshot round-trip only.

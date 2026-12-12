@@ -54,11 +54,19 @@ Temporal evidence is collected and reported, but contributes nothing to the scor
 
 Results are sorted by `score` descending (ties: newer `created_at`, then id) and truncated to `limit` (default 10). Each `MemoryRecallResult` carries the `memory`, the `score` and the six components (`lexical_score`, `vector_score`, `relationship_score`, `temporal_score`, `recency_score`, `importance_score`), each clamped to 0 to 1.
 
+## Chat tool recall
+
+`MemoryManager::recall_for_chat` checks the current agent and room for every candidate. It filters links and their evidence before applying graph limits. A relationship must match the question, a requested entity or a candidate already found. See [chat retrieval](/architecture/rust-core/anima-memory/search/#chat-retrieval) for the lexical rules.
+
+The default chat profile adds no unrelated recent memories. Among matches, it uses the age relative to the newest hit, with a one-day half-life for the tie breaker. For “latest” or “newest” queries the default weights share the lexical and recency allocation equally. An explicit set of weights takes precedence.
+
+For questions about current state, a relevant active fact can explicitly supersede an older fact about the same subject and predicate. When both have visible citations in the same scope, the old evidence score is multiplied by one minus the new fact’s confidence. Historical queries such as “previous” skip this adjustment and the recency tie breaker. Original records stay available.
+
 ## Context Selection
 
 `select_context(opts, visible)` and `select_context_with_vector_index(opts, vector_index, visible)` choose memories to put in an agent's prompt, with different rules from `recall`:
 
-- Eligible: the agent's own `Fact` and `Reflection` memories with no `world_id` or `session_id`, `Room`-scoped ones only for the current room, and whatever `visible` allows.
+- The selector accepts the agent's own Facts and Reflections without world or session bindings. Room records must match the current room. Archived consolidation sources and records rejected by the host visibility check are excluded.
 - **Lexical first:** rank by how many distinct query terms (stop words removed, at most 32) a memory contains, then importance, then newest. Memories with zero overlap are skipped. Duplicates (same text after whitespace and case normalization) collapse to the best one.
 - **Then semantic:** spare slots, up to `limit`, are filled with eligible vector hits with positive finite scores that are not duplicates.
 

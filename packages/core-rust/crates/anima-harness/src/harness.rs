@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use anima_core::execution_limits::{ExecutionContext, ExecutionLimits};
+use anima_core::request_budget::{model_input_budget, RequestBudget, RequestEstimate};
 use anima_core::turn_recovery::{TurnBinding, TurnCheckpointSink};
 use anima_core::{
     AgentConfig, AgentRuntime, AgentRuntimeSnapshot, AgentState, Content, EngineEvent, Message,
@@ -66,6 +67,7 @@ impl Harness {
             }
         }
         let mut runtime = AgentRuntime::new(config, adapter.clone());
+        configure_request_budget(&mut runtime);
         if let Some(listener) = event_listener {
             runtime.set_event_listener(listener);
         }
@@ -126,8 +128,10 @@ impl Harness {
         adapter: Arc<dyn ModelAdapter>,
         tools: ToolSet,
     ) -> Self {
+        let mut runtime = AgentRuntime::from_snapshot(snapshot, adapter.clone());
+        configure_request_budget(&mut runtime);
         Self {
-            runtime: AgentRuntime::from_snapshot(snapshot, adapter.clone()),
+            runtime,
             adapter,
             tools,
             tool_policy: None,
@@ -279,8 +283,14 @@ impl Harness {
         self.run_input(Vec::new(), text_content(input)).await
     }
 
-    /// Like [`Harness::run`], but includes all previously recorded messages as
-    /// conversation history, so the model sees the whole session.
+    /// The latest model request's estimated input costs and omitted message count.
+    pub fn last_request_estimate(&self) -> Option<RequestEstimate> {
+        self.runtime.last_request_estimate()
+    }
+
+    /// Like [`Harness::run`], with the newest complete turns that fit alongside
+    /// the current task, system text, visible tools and reply reserve.
+    /// [`Harness::messages`] and snapshots keep the full transcript.
     pub async fn chat(&mut self, input: impl Into<String>) -> TaskResult<Content> {
         let history = self.runtime.messages().to_vec();
         self.run_input(history, text_content(input)).await
@@ -345,6 +355,17 @@ impl Harness {
             })
             .await
     }
+}
+
+fn configure_request_budget(runtime: &mut AgentRuntime) {
+    let config = runtime.config();
+    let settings = config.settings.as_ref();
+    let window = anima_model_adapters::context_window_tokens(config).map_or(32_000, u64::from);
+    let tokens = model_input_budget(window, settings.and_then(|s| s.max_tokens));
+    runtime.set_request_budget(RequestBudget::new(
+        tokens,
+        anima_model_adapters::ModelTokenEstimator::for_config(config),
+    ));
 }
 
 fn validate_run_id(id: &str) -> Result<(), String> {

@@ -14,9 +14,9 @@ use crate::live::{LiveEvent, LiveEventBody, LiveRun};
 use crate::runs::RunRecord;
 use crate::sessions::checkpoint::{CheckpointInputs, SessionCheckpoint};
 use crate::sessions::compaction::{
-    auto_compact_enabled, automatic_summary_is_effective, compaction_input_chars,
-    compaction_source_tokens, pruned_turns, summarize_with_focus, CompactionOptions, PrunedSpan,
-    AUTO_COMPACTION_RETRY_MS, COMPACTING_PHASE, COMPACTION_TIMED_OUT,
+    auto_compact_enabled, automatic_summary_is_effective, batches, compaction_input_chars,
+    compaction_source_tokens, pruned_turns, summarize, transcript_budget, CompactionOptions,
+    PrunedSpan, SummaryInput, AUTO_COMPACTION_RETRY_MS, COMPACTING_PHASE, COMPACTION_TIMED_OUT,
 };
 use crate::sessions::context::{mark_context_trimmed, newest_left_out, ContextBudget};
 use crate::sessions::{SessionCompactionError, SessionRecord, SessionSummary};
@@ -123,7 +123,8 @@ impl AgentRunCoordinator {
 
     pub(super) async fn compact_if_idle(&self, agent: &str, session: &str, run: &str) {
         use crate::sessions::{
-            compaction::manual_compaction_input_with_keep, context::conversation_context_usage,
+            compaction::idle_compaction_input,
+            context::{conversation_context_usage, uncovered_history, ProjectedCosts},
         };
         if self.is_draining() || self.is_shutting_down() {
             return;
@@ -166,20 +167,24 @@ impl AgentRunCoordinator {
                 return;
             };
             let history = state.model_visible_history(agent, record.room_id());
-            let pruning = state.tool_output_pruning(
-                agent,
-                record.room_id(),
-                &idle.config,
-                crate::sessions::context::uncovered_history(&history, record.summary.as_ref()),
-            );
+            let uncovered = uncovered_history(&history, record.summary.as_ref());
+            let pruning =
+                state.tool_output_pruning(agent, record.room_id(), &idle.config, uncovered);
             let usage = conversation_context_usage(&idle.config, record, &history, &pruning);
-            let input = manual_compaction_input_with_keep(&history, record.summary.as_ref(), 2);
-            if input.is_empty()
-                || !crate::sessions::compaction::wants_idle_compaction(
-                    usage.estimated_tokens,
-                    usage.budget_tokens,
-                )
-            {
+            if !crate::sessions::compaction::wants_idle_compaction(
+                usage.estimated_tokens,
+                usage.budget_tokens,
+            ) {
+                return;
+            }
+            let estimator = anima_service_adapters::ServiceTokenEstimator::new(
+                record
+                    .context_calibration_permille
+                    .map_or(1.0, |n| f64::from(n) / 1000.0),
+            );
+            let costs = ProjectedCosts::new(&estimator, &pruning, uncovered);
+            let input = idle_compaction_input(uncovered, usage.budget_tokens, &costs);
+            if input.is_empty() {
                 return;
             }
             (idle, input)
@@ -466,11 +471,7 @@ impl AgentRunCoordinator {
             Ok(execution) => execution,
             Err(error) => return Compacted::Failed(error),
         };
-        let (meter, model) = crate::controlled_model::metered(
-            adapter,
-            execution,
-            format!("compaction:{}", uuid::Uuid::new_v4()),
-        );
+        let meter = Arc::new(crate::usage::metered::Metered::new(adapter));
         // Controller ruling 3 (audit M7): a stop ends the run at once. Fix
         // round 1: the read and the call end by the compaction's deadline,
         // or a helper's earlier one; the save below is never cut short.
@@ -482,15 +483,9 @@ impl AgentRunCoordinator {
             let turns: Cow<'_, [Message]> = match &pruned {
                 None => Cow::Borrowed(dropped),
                 Some(span) => {
-                    let mut turns = pruned_turns(
-                        store.as_ref(),
-                        agent_id,
-                        session_id,
-                        span,
-                        compaction_input_chars(budget_tokens),
-                    )
-                    .await
-                    .map_err(|error| format!("Earlier turns could not be read: {error}"))?;
+                    let mut turns = pruned_turns(store.as_ref(), agent_id, session_id, span)
+                        .await
+                        .map_err(|error| format!("Earlier turns could not be read: {error}"))?;
                     // A turn pruned after the caller read it is summarized once.
                     let hot: HashSet<&str> =
                         dropped.iter().map(|message| message.id.as_str()).collect();
@@ -504,61 +499,88 @@ impl AgentRunCoordinator {
             if turns.is_empty() {
                 return Err(NO_EARLIER_TURNS.to_string());
             }
-            let mut turns = turns.into_owned();
             let source_tokens = compaction_source_tokens(
                 previous.as_ref().map(|summary| summary.text.as_str()),
                 &turns,
             );
-            // Capture source identities/digests before document hydration changes
-            // these prompt copies. The admitted current input never joins turns.
-            let checkpoint_inputs = CheckpointInputs::capture(
-                agent_id,
-                session_id,
-                &session_identity.1,
-                previous_checkpoint.as_ref(),
-                &turns,
-            );
-            let checkpoint_inputs = tokio::task::spawn_blocking(move || {
-                checkpoint_inputs.verify_artifacts(artifact_store.as_ref(), workspace.as_deref())
-            })
-            .await
-            .map_err(|_| "Historical artifact validation failed".to_string())?;
-            documents.prepare_compaction_documents(&mut turns).await;
-            let previous = previous.as_ref().map(|summary| summary.text.as_str());
-            let output = side_call(&self.state, &config, deadline, |config| {
-                let (model, turns, inputs, checkpoint) = (
-                    &model,
-                    &turns,
-                    &checkpoint_inputs,
-                    previous_checkpoint.as_ref(),
-                );
-                async move {
-                    summarize_with_focus(
-                        model.as_ref(),
-                        &config,
-                        previous,
-                        turns,
-                        budget_tokens,
-                        checkpoint,
-                        inputs,
-                        focus,
-                    )
-                    .await
+            let input_chars = compaction_input_chars(budget_tokens);
+            let budget = transcript_budget(input_chars);
+            // Hydrate once across the entire span. Digests and artifact
+            // validation below always use the original stored messages.
+            let mut rendered = turns.to_vec();
+            documents.prepare_compaction_documents(&mut rendered).await;
+            let plan = batches(&rendered, budget)?;
+            drop(rendered);
+
+            let mut text = previous.as_ref().map(|summary| summary.text.clone());
+            let mut checkpoint = previous_checkpoint.clone();
+            for batch in plan {
+                // A foreground reply can supersede idle work while a batch
+                // is running. Avoid paying for another pass on stale data.
+                if let Some(snapshot) = idle {
+                    let state = self.state.read().await;
+                    if !snapshot.current(&state) || self.is_draining() || self.is_shutting_down() {
+                        return Err("Background compaction was superseded".to_string());
+                    }
                 }
-            })
-            .await?;
+                let originals = &turns[batch.range.clone()];
+                let inputs = CheckpointInputs::capture(
+                    agent_id,
+                    session_id,
+                    &session_identity.1,
+                    checkpoint.as_ref(),
+                    originals,
+                );
+                let store = artifact_store.clone();
+                let workspace = workspace.clone();
+                let inputs = tokio::task::spawn_blocking(move || {
+                    inputs.verify_artifacts(store.as_ref(), workspace.as_deref())
+                })
+                .await
+                .map_err(|_| "Historical artifact validation failed".to_string())?;
+                let data = inputs.request_data(checkpoint.as_ref(), input_chars - budget);
+                let input = SummaryInput {
+                    previous: text.as_deref(),
+                    dropped: originals,
+                    transcript: &batch.transcript,
+                    source_data: &data,
+                    focus,
+                };
+                // Each batch has its own logical call, with the original
+                // execution limits, deadline and meter shared by all attempts.
+                let model = crate::controlled_model::bind(
+                    meter.clone(),
+                    execution.clone(),
+                    format!("compaction:{}", uuid::Uuid::new_v4()),
+                );
+                let output = side_call(&self.state, &config, deadline, |config| {
+                    let (model, input) = (&model, &input);
+                    async move { summarize(model.as_ref(), &config, input).await }
+                })
+                .await?;
+                let boundary = if batch.range.end == turns.len() {
+                    &through
+                } else {
+                    &originals.last().expect("a nonempty batch").id
+                };
+                if let Some(accepted) = output
+                    .checkpoint
+                    .and_then(|draft| inputs.accept(draft, boundary, now_millis()))
+                {
+                    checkpoint = Some(accepted);
+                }
+                text = Some(output.text);
+            }
+            let text = text.ok_or_else(|| NO_EARLIER_TURNS.to_string())?;
             if (run.is_some() || idle.is_some())
-                && !automatic_summary_is_effective(source_tokens, &output.text)
+                && !automatic_summary_is_effective(source_tokens, &text)
             {
                 return Err(
                     "The summary did not free enough context; automatic retry is delayed"
                         .to_string(),
                 );
             }
-            let checkpoint = output
-                .checkpoint
-                .and_then(|draft| checkpoint_inputs.accept(draft, &through, now_millis()));
-            Ok::<_, String>((output.text, turns.len(), checkpoint))
+            Ok::<_, String>((text, turns.len(), checkpoint))
         };
         let acceptance_cancel = cancel.clone();
         let stopped = async move {

@@ -4,7 +4,7 @@
 //! which cites the official page each value was read from on 2026-09-23.
 //! Prices are micro-USD per one million tokens at the standard base tier.
 
-use anima_core::TokenUsage;
+use anima_core::{AgentConfig, DataValue, TokenUsage};
 
 use crate::catalog::resolve_provider;
 
@@ -1079,6 +1079,29 @@ pub fn model_table() -> &'static [ModelInfo] {
     MODELS
 }
 
+/// A locally negotiated window may be smaller than a hosted model's catalog
+/// maximum. Standalone adapters can supply a window even without a catalog row.
+pub const CONTEXT_WINDOW_SETTING: &str = "contextWindowTokens";
+
+pub fn context_window_tokens(config: &AgentConfig) -> Option<u32> {
+    let known = config
+        .provider
+        .as_deref()
+        .and_then(|provider| model_info(provider, &config.model))
+        .and_then(|info| info.context_window);
+    let configured = config
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.additional.get(CONTEXT_WINDOW_SETTING))
+        .and_then(|value| match value {
+            DataValue::Number(n) if n.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(n) => {
+                Some(*n as u32)
+            }
+            _ => None,
+        });
+    known.into_iter().chain(configured).min()
+}
+
 pub fn model_info(provider: &str, model: &str) -> Option<&'static ModelInfo> {
     let provider = canonical_provider(provider)?;
     // The ChatGPT subscription runs OpenAI models under the hood; look up context/vision
@@ -1180,6 +1203,34 @@ mod tests {
     use super::*;
     use crate::provider_definitions;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn configured_windows_can_constrain_a_catalog_or_describe_a_custom_model() {
+        let mut config: AgentConfig = serde_json::from_value(serde_json::json!({
+            "name": "local", "model": "unknown", "provider": "custom"
+        }))
+        .unwrap();
+        assert_eq!(context_window_tokens(&config), None);
+        for (value, expected) in [(0.0, None), (2.5, None), (8192.0, Some(8192))] {
+            config
+                .settings
+                .get_or_insert_with(Default::default)
+                .additional
+                .insert(CONTEXT_WINDOW_SETTING.into(), DataValue::Number(value));
+            assert_eq!(context_window_tokens(&config), expected);
+        }
+        config.provider = Some("openai".into());
+        config.model = "gpt-5.5".into();
+        assert_eq!(context_window_tokens(&config), Some(8192));
+        config.settings.as_mut().unwrap().additional.insert(
+            CONTEXT_WINDOW_SETTING.into(),
+            DataValue::Number(f64::from(u32::MAX)),
+        );
+        assert_eq!(
+            context_window_tokens(&config),
+            model_info("openai", "gpt-5.5").unwrap().context_window
+        );
+    }
 
     const PRICED: ModelPricing = ModelPricing {
         input_micros_per_mtok: 2_000_000,

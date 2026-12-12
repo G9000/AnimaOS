@@ -7,7 +7,8 @@
 //! the current turn other than the newest. Saved history is never changed.
 use std::collections::BTreeMap;
 
-use anima_core::{turn_starts, DataValue, Message, MessageRole, ModelGenerateRequest};
+use anima_core::request_budget::active_turn_start;
+use anima_core::{DataValue, Message, MessageRole, ModelGenerateRequest};
 
 /// Tool output smaller than this is never replaced.
 const MIN_OMITTED_BYTES: usize = 2_048;
@@ -18,19 +19,39 @@ fn bytes(message: &Message) -> usize {
     serde_json::to_vec(&message.content).map_or(message.content.text.len(), |bytes| bytes.len())
 }
 
-fn total(messages: &[Message]) -> usize {
-    messages.iter().map(bytes).sum()
-}
-
-/// Replaces a large tool result's output, and its duplicate under
-/// `taskResult`, with a marker. False when there is nothing to replace.
-fn omit(message: &mut Message) -> bool {
-    if message.role != MessageRole::Tool || bytes(message) < MIN_OMITTED_BYTES {
-        return false;
+/// A retry can omit settled output, but must preserve explicit failure,
+/// incomplete and approval evidence, and must actually shrink the request.
+fn omit(message: &mut Message, size: &mut usize, total: &mut usize) {
+    if message.role != MessageRole::Tool
+        || *size < MIN_OMITTED_BYTES
+        || message.content.text.len() < MIN_OMITTED_BYTES
+        || message
+            .content
+            .attachments
+            .as_ref()
+            .is_some_and(|a| !a.is_empty())
+    {
+        return;
+    }
+    if let Some(meta) = &message.content.metadata {
+        if meta
+            .get("toolStatus")
+            .is_some_and(|status| !matches!(status, DataValue::String(s) if s == "success"))
+            || meta.get("taskResult").is_some_and(|result| {
+                let DataValue::Object(result) = result else {
+                    return true;
+                };
+                !matches!(result.get("status"), Some(DataValue::String(s)) if s == "success")
+                    || result.get("error").is_some_and(|v| v != &DataValue::Null)
+            })
+            || anima_core::tool_output_pruning::has_protected_metadata(meta)
+        {
+            return;
+        }
     }
     let marker = format!(
         "[Earlier tool output omitted: the request was longer than the model's context. {} bytes were left out of this request only. Do not repeat settled actions to recover it.]",
-        bytes(message)
+        *size
     );
     message.content.text = marker.clone();
     message.content.attachments = None;
@@ -42,60 +63,62 @@ fn omit(message: &mut Message) -> bool {
     {
         result.insert(
             "data".into(),
-            DataValue::Object(BTreeMap::from([(
-                "text".into(),
-                DataValue::String(marker.clone()),
-            )])),
+            DataValue::Object(BTreeMap::from([("text".into(), DataValue::String(marker))])),
         );
-        if matches!(result.get("error"), Some(DataValue::String(_))) {
-            result.insert("error".into(), DataValue::String(marker));
-        }
     }
-    true
+    let projected = bytes(message);
+    *total = total.saturating_sub(size.saturating_sub(projected));
+    *size = projected;
 }
 
-/// `request` made smaller for one retry, or `None` when nothing can be left out.
+/// Compute sizes once and cut the history prefix once. The original input,
+/// any later steering and the newest tool batch belong to one active turn.
 pub(crate) fn shrink_overflowing_request(
     request: &ModelGenerateRequest,
 ) -> Option<ModelGenerateRequest> {
-    let mut messages = request.messages.clone();
-    let target = total(&messages) * TARGET_PERCENT / 100;
-    let current = turn_starts(&messages).last().unwrap_or(0);
-    let mut changed = false;
-
-    // 1. Large tool output in earlier turns, oldest first.
+    let mut smaller = request.clone();
+    let messages = &mut smaller.messages;
+    let mut sizes = messages.iter().map(bytes).collect::<Vec<_>>();
+    let original = sizes.iter().sum::<usize>();
+    let target = original.saturating_mul(TARGET_PERCENT) / 100;
+    let mut total = original;
+    let current = active_turn_start(messages);
     for index in 0..current {
-        if total(&messages) <= target {
+        if total <= target {
             break;
         }
-        changed |= omit(&mut messages[index]);
+        omit(&mut messages[index], &mut sizes[index], &mut total);
     }
-    // 2. Earlier whole turns, oldest first; a request still opens a turn.
-    while total(&messages) > target {
-        let starts: Vec<usize> = turn_starts(&messages).collect();
-        let &[_, next, ..] = starts.as_slice() else {
+
+    let mut drop_until = 0;
+    for next in anima_core::turn_starts(messages).skip(1) {
+        if total <= target {
             break;
+        }
+        total -= sizes[drop_until..next].iter().sum::<usize>();
+        drop_until = next;
+    }
+
+    if let Some(newest) = messages.iter().rposition(|m| m.role == MessageRole::Tool) {
+        let step = |m: &Message| {
+            m.content
+                .metadata
+                .as_ref()
+                .and_then(|meta| meta.get(anima_core::STEP_ID_METADATA_KEY))
+                .cloned()
         };
-        messages.drain(..next);
-        changed = true;
-    }
-    // 3. Large tool output in the current turn, except the newest result.
-    let current = turn_starts(&messages).last().unwrap_or(0);
-    let newest_tool = messages
-        .iter()
-        .rposition(|message| message.role == MessageRole::Tool);
-    for index in current..messages.len() {
-        if total(&messages) <= target {
-            break;
-        }
-        if Some(index) != newest_tool {
-            changed |= omit(&mut messages[index]);
+        let newest_step = step(&messages[newest]);
+        for index in current..newest {
+            if total <= target {
+                break;
+            }
+            if newest_step.is_none() || step(&messages[index]) != newest_step {
+                omit(&mut messages[index], &mut sizes[index], &mut total);
+            }
         }
     }
-    changed.then(|| ModelGenerateRequest {
-        messages,
-        ..request.clone()
-    })
+    messages.drain(..drop_until);
+    (total < original).then_some(smaller)
 }
 
 #[cfg(test)]
@@ -175,6 +198,61 @@ mod tests {
         let smaller = shrink_overflowing_request(&original).unwrap();
         assert_eq!(ids(&smaller), ["u2", "a2", "u3"]);
         assert_eq!(smaller.messages[0].role, MessageRole::User);
+    }
+
+    #[test]
+    fn steering_failure_and_the_latest_parallel_batch_remain_in_the_original_turn() {
+        let mut steer = message("steer", MessageRole::User, "preserve edits");
+        steer.content.metadata = Some(BTreeMap::from([(
+            anima_core::STEER_METADATA_KEY.into(),
+            DataValue::Bool(true),
+        )]));
+        let mut failure = message("failed", MessageRole::Tool, &"f".repeat(8_000));
+        failure.content.metadata = Some(BTreeMap::from([(
+            "toolStatus".into(),
+            DataValue::String("error".into()),
+        )]));
+        let parallel = |id: &str| {
+            let mut tool = message(id, MessageRole::Tool, &"q".repeat(8_000));
+            tool.content.metadata = Some(BTreeMap::from([(
+                anima_core::STEP_ID_METADATA_KEY.into(),
+                DataValue::String("batch".into()),
+            )]));
+            tool
+        };
+        let original = request(vec![
+            message("prior", MessageRole::User, "past"),
+            message("answer", MessageRole::Assistant, "ok"),
+            message("task", MessageRole::User, "do this"),
+            failure,
+            parallel("first"),
+            parallel("second"),
+            steer,
+        ]);
+        let smaller = shrink_overflowing_request(&original).unwrap();
+        assert_eq!(smaller.messages, original.messages[2..]);
+        assert!(shrink_overflowing_request(&smaller).is_none());
+    }
+
+    #[test]
+    fn overflow_will_not_rewrite_attachments_or_uncertain_tool_outcomes() {
+        let mut tool = message("prior", MessageRole::Tool, &"z".repeat(10_000));
+        let mut attached = tool.clone();
+        attached.content.attachments = Some(vec![anima_core::Attachment {
+            attachment_type: anima_core::AttachmentType::Image,
+            name: "evidence.png".into(),
+            data: "uploads/evidence.png".into(),
+            mime_type: None,
+        }]);
+        tool.content.metadata = Some(BTreeMap::from([("taskResult".into(), DataValue::Null)]));
+        for result in [tool, attached] {
+            let original = request(vec![
+                message("task", MessageRole::User, "review this"),
+                result,
+                message("latest", MessageRole::Tool, "last result"),
+            ]);
+            assert!(shrink_overflowing_request(&original).is_none());
+        }
     }
 
     #[test]

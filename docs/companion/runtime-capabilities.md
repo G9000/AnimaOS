@@ -2,6 +2,16 @@
 
 These controls run in Rust. Tool selection and stored instructions do not grant extra permissions. Existing Strict/Custom approvals, action receipts, Stop and file checkpoint controls continue to apply.
 
+## Chat context and memory
+
+The daemon picks recent complete turns and carries a saved summary and checkpoint when available. It checks each outgoing request again after loading instructions, current memories and visible tool schemas. A newly discovered tool can leave less room for old turns. The current request, corrections and active tool exchanges stay together. The chat history stays available even when older turns no longer fit.
+
+Local recall shares 3,200 characters across up to six selected records, including labels and quoted text. Short records leave room for longer ones. Long records show a passage around the strongest group of matching words, with later passages winning ties. Semantic matches without matching words show the beginning. Use `memory_search` for the complete record before editing it. Always-on core memory and optional external recall have separate budgets.
+
+Native `memory_search` and `recent_memories` use the current agent and room. They omit world and session records and archived consolidation sources. Search can still find a literal tag by itself. For longer questions, the ranking favors matching content and accounts for explicit corrections. A reply includes up to 16 complete records within 32 KiB. If the tool reports omissions, use a more specific query before editing a memory.
+
+Use `settings.contextWindowTokens` to tell the daemon about a smaller local or custom model window. `settings.contextBudgetTokens` controls the earlier history selection. The context preview is an estimate. The usage ledger records provider-reported tokens.
+
 ## Background memory maintenance
 
 Maintenance is separately disabled by default. The owner must enable the policy and approve exact Fact sources before background consolidation. Strict/Custom produce a pending decision; Free can apply only while the current policy and source approvals still permit it. Manual source review can inspect older untrusted facts without granting automatic trust. The operation history keeps exact before-images for Undo and restart recovery. See [learning](learning.md).
@@ -18,14 +28,16 @@ This first version supports direct same-origin sign-in. It refuses redirects, SS
 
 ## Deferred tool discovery
 
-Set settings.toolDiscovery to true or grant both search_tools and describe_tool on an agent to opt in. The Run commands access profile includes both discovery controls and web search. The first model request exposes the permitted essentials and search_tools/describe_tool. Search or describe hydrates exact selected schemas into the next request. A run retains at most eight hydrated names and 64 KiB of schema data. Discovery results are bounded to 4 KiB.
+Set `settings.toolDiscovery` to `true` or grant both `search_tools` and `describe_tool` to opt in. The Run commands profile includes both controls and web search. The first request includes permitted essentials, discovery and required host controls. Owner chats also preload relevant skill or chart controls and explicitly named native tools when available.
 
-The canonical grants remain intact. Actual calls still pass ordinary native or MCP permission, approval, generation and receipt checks. Reconnection, changed schemas and revoked grants invalidate captured catalog entries. Disabled discovery preserves the existing direct-tool behavior; no universal token or cost saving is promised.
+Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
+
+Actual calls still require current native or MCP permissions, approvals and receipt checks. Reconnecting, changing a schema or revoking a grant invalidates the old entry. Disabling discovery keeps direct tool visibility.
 
 ## Research and set up integrations from chat
 
-Direct owner web/API chats expose `inspect_skill_source`, `import_skill` and
-`manage_skill_setup`, including with deferred discovery. The compatible GitHub
+Direct owner web/API chats can use `inspect_skill_source`, `import_skill` and
+`manage_skill_setup` through direct grants or discovery. The compatible GitHub
 importer and managed Python runtime remain available, and `manage_mcp` is exposed
 when its manager is available. The agent reads original documentation, chooses
 the project's documented method, performs authorized setup and verifies the

@@ -6,8 +6,8 @@ use anima_core::{
 use serde_json::{json, Map, Value};
 
 use super::common::{
-    data_value_to_json, json_value_to_data_map, required_data_string, tool_call_id,
-    tool_parameters_schema_json, value_to_u64,
+    data_value_to_json, json_value_to_data_map, required_data_string, tool_call_id, value_to_u64,
+    ToolFormat,
 };
 
 pub(super) fn build_anthropic_body(
@@ -22,8 +22,9 @@ pub(super) fn build_anthropic_body(
         Value::Array(build_anthropic_messages(config, request)?),
     );
 
-    if let Some(tools) = build_anthropic_tools(config)? {
-        body.insert("tools".into(), Value::Array(tools));
+    if let Some(tools) = ToolFormat::Anthropic.schemas(config.tools.as_deref().unwrap_or_default())
+    {
+        body.insert("tools".into(), tools);
     }
 
     if let Some(temperature) = request.temperature {
@@ -143,24 +144,6 @@ fn anthropic_assistant_tool_use(message: &Message) -> Result<Vec<Value>, String>
             }))
         })
         .collect()
-}
-
-fn build_anthropic_tools(config: &AgentConfig) -> Result<Option<Vec<Value>>, String> {
-    let Some(tools) = config.tools.as_ref().filter(|tools| !tools.is_empty()) else {
-        return Ok(None);
-    };
-
-    tools
-        .iter()
-        .map(|tool| {
-            Ok(json!({
-                "name": tool.name,
-                "description": tool.description,
-                "input_schema": tool_parameters_schema_json(tool),
-            }))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
 }
 
 pub(super) fn parse_anthropic_response(payload: &Value) -> Result<ModelGenerateResponse, String> {

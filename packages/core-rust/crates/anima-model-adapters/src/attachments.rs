@@ -83,36 +83,9 @@ pub(crate) fn prepared_image(attachment: &Attachment) -> Result<Option<PreparedI
     }))
 }
 
-/// Safe, bounded notes never interpolate an inline payload or an absolute workspace path.
+/// Use the same bounded references as history selection.
 pub fn image_reference_text(name: &str, path: &str, reason: &str) -> String {
-    fn label(value: &str, limit: usize) -> String {
-        if value
-            .trim_start()
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
-        {
-            return "[inline image]".into();
-        }
-        value
-            .chars()
-            .filter(|character| !character.is_control())
-            .take(limit)
-            .collect()
-    }
-    let path = if path.starts_with(['/', '\\'])
-        || path.as_bytes().get(1) == Some(&b':')
-        || path.contains("://")
-    {
-        "[untrusted image reference]".into()
-    } else {
-        label(path, 1024)
-    };
-    format!(
-        "[Image {} at {}: {}]",
-        label(name, 256),
-        path,
-        label(reason, 160)
-    )
+    anima_core::context_window::image_reference_text(name, path, Some(reason))
 }
 
 pub(crate) struct PreparedUserContent<'a> {

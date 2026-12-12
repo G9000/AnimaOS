@@ -20,6 +20,7 @@ pub use completion::{CompletionObservation, CompletionReview};
 pub mod context_window;
 pub mod definition;
 pub mod delegation;
+pub mod request_budget;
 pub use delegation::{DelegationPolicy, DelegationRoute};
 pub mod engine;
 pub mod events;

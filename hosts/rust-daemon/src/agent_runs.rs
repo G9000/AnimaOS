@@ -2575,7 +2575,7 @@ impl AgentRunCoordinator {
         let run_origin = if discovery_enabled {
             format!(
                 "{run_origin}\n{}",
-                crate::tools::catalog::CONTINUATION_GUIDANCE
+                crate::tools::catalog::discovery_guidance(&tools)
             )
         } else {
             run_origin
@@ -2722,6 +2722,9 @@ impl AgentRunCoordinator {
                 .with_discord_guild(discord_guild.clone()),
             )
         });
+        if let Some(catalog) = tool_catalog.as_ref().filter(|_| owner_chat) {
+            catalog.preload_owner_tools(&content.text);
+        }
         let tool_refresh = (owner_chat
             && !crate::workspace_context::any_configured(&original_config))
         .then(|| mcp_for_run.clone())
@@ -3033,26 +3036,41 @@ impl AgentRunCoordinator {
             // Controller ruling m2: settled `stopped` in this run's own save.
             let orphaned_approvals =
                 guard.stop_orphaned_approvals(&run_id, anima_core::primitives::now_millis());
-            // The next run's estimates follow this provider's count (spec
-            // §5.2): the first model call's reported prompt tokens over this
-            // run's uncalibrated estimate, which leaves out the system prompt
-            // and the tool schemas (the factor absorbs them, audit M10),
-            // clamped to 0.5–2.0. A provider that reports no prompt tokens
-            // leaves the previous factor. A rejected or unsaved commit keeps
-            // the new factor on purpose (the rollback does not undo it): it
-            // measures a model call that really happened, and the next save
-            // persists it.
+            // Compare first-call usage against that same request, including
+            // live context and only its advertised tool schemas. This measures
+            // an actual call even if the subsequent commit is rolled back.
             let reported_prompt_tokens = guard
                 .live
                 .runs()
                 .steps(&run_id)
                 .first()
+                // A fallback can have a different tokenizer and a shorter
+                // prompt. Its usage cannot calibrate the primary request.
+                .filter(|step| step.provider.is_none() && step.model.is_none())
                 .map(|step| step.usage.prompt_tokens)
                 .filter(|tokens| *tokens > 0);
             if let Some(reported) = reported_prompt_tokens {
-                let factor = anima_core::calibration_factor(reported, context.raw_estimate_tokens);
+                let raw = runtime
+                    .first_request_estimate()
+                    .map_or(context.raw_estimate_tokens, |estimate| {
+                        estimate.input_tokens()
+                    });
+                let factor = anima_core::calibration_factor(reported, raw);
                 if let Some(session) = guard.sessions.get_mut(&agent_id, &session_id) {
                     session.context_calibration_permille = Some((factor * 1000.0).round() as u32);
+                }
+            }
+            if let Some(omitted) = runtime
+                .last_request_estimate()
+                .and_then(|estimate| estimate.omitted_messages.checked_sub(1))
+                .and_then(|index| runtime.messages().get(index))
+            {
+                if let Some(session) = guard.sessions.get_mut(&agent_id, &session_id) {
+                    crate::sessions::context::mark_context_trimmed(
+                        session,
+                        Some(&omitted.id),
+                        anima_core::primitives::now_millis(),
+                    );
                 }
             }
             if let Err(error) = commit(&mut guard, &outcome) {

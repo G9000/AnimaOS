@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use anima_core::execution_limits::{ExecutionContext, ExecutionLimits};
 use anima_core::turn_recovery::{TurnBinding, TurnCheckpointSink};
-use anima_core::{AgentConfig, AgentSettings, EngineEvent, ModelAdapter, RunControl, RunObserver};
+use anima_core::{
+    AgentConfig, AgentSettings, DataValue, EngineEvent, ModelAdapter, RunControl, RunObserver,
+};
 use anima_model_adapters::{
     provider_definitions, ProviderAdapterConfig, ProviderCredential, ProviderDefinition,
-    ProviderModelAdapter,
+    ProviderModelAdapter, CONTEXT_WINDOW_SETTING,
 };
 
 use crate::harness::Harness;
@@ -74,6 +76,7 @@ pub struct HarnessBuilder {
     base_url: Option<String>,
     temperature: Option<f64>,
     max_tokens: Option<u32>,
+    context_window_tokens: Option<u32>,
     max_tool_iterations: Option<usize>,
     tools: ToolSet,
     adapter: Option<Arc<dyn ModelAdapter>>,
@@ -92,6 +95,7 @@ impl HarnessBuilder {
             base_url: None,
             temperature: None,
             max_tokens: None,
+            context_window_tokens: None,
             max_tool_iterations: None,
             tools: ToolSet::new(),
             adapter: None,
@@ -144,6 +148,14 @@ impl HarnessBuilder {
 
     pub fn max_tokens(mut self, max_tokens: u32) -> Self {
         self.max_tokens = Some(max_tokens);
+        self
+    }
+
+    /// Set the complete model context window (including the reply). Useful for
+    /// a custom adapter or a local model running with a smaller window.
+    /// Defaults to the catalog window, or 32,000 tokens if unknown.
+    pub fn context_window_tokens(mut self, tokens: u32) -> Self {
+        self.context_window_tokens = Some(tokens);
         self
     }
 
@@ -274,7 +286,15 @@ impl HarnessBuilder {
         };
 
         let has_tools = !self.tools.is_empty();
+        let mut additional = BTreeMap::new();
+        if let Some(window) = self.context_window_tokens {
+            additional.insert(
+                CONTEXT_WINDOW_SETTING.into(),
+                DataValue::Number(f64::from(window)),
+            );
+        }
         let has_settings = self.temperature.is_some()
+            || !additional.is_empty()
             || self.max_tokens.is_some()
             || self.max_tool_iterations.is_some();
 
@@ -299,10 +319,21 @@ impl HarnessBuilder {
                 max_tool_iterations: self.max_tool_iterations,
                 execution_limits: Some(self.controls.execution_limits.clone()),
                 delegation: None,
-                additional: BTreeMap::new(),
+                additional,
             }),
             fallbacks: Vec::new(),
         };
+
+        if let Some(requested) = self.context_window_tokens {
+            let window = anima_model_adapters::context_window_tokens(&config).unwrap_or(requested);
+            let available =
+                anima_core::request_budget::model_input_budget(u64::from(window), self.max_tokens);
+            if requested == 0 || available <= anima_core::MESSAGE_OVERHEAD_TOKENS {
+                return Err(HarnessError::InvalidExecutionOptions(
+                    "The context window must leave room for input after the reply and framing reserves".into(),
+                ));
+            }
+        }
 
         Harness::new(
             config,

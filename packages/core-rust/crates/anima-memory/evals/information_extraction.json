@@ -10,7 +10,7 @@
   "corpus": "user_profile",
   "thresholds": {"pass_rate_min": 0.77, "hit_rate_min": 0.8, "mrr_min": 0.71},
   "cases": [
-    { "id": "ie-01", "known_gap": "No stemming: 'work' does not match 'works'; stop-word overlap ranks unrelated memories first", "polarity": "positive", "description": "User-stated workplace, asked with a different verb form",
+    { "id": "ie-01", "polarity": "positive", "description": "User-stated workplace, asked with a different verb form",
       "probe": { "kind": "recall", "query": "Where does Maya work?", "relevant": ["job"] } },
     { "id": "ie-02", "polarity": "positive", "description": "User-stated allergy asked with the same key term",
       "probe": { "kind": "recall", "query": "What is Maya allergic to?", "relevant": ["allergy"] } },
@@ -22,7 +22,7 @@
       "probe": { "kind": "recall", "query": "Which race did Maya sign up for?", "relevant": ["half_marathon"] } },
     { "id": "ie-06", "polarity": "positive", "description": "Assistant-stated training plan",
       "probe": { "kind": "recall", "query": "What training plan did Juniper suggest?", "relevant": ["plan_suggested"] } },
-    { "id": "ie-07", "known_gap": "No stemming: 'recommend' does not match 'recommended'; 'book club' terms favour the current-book memory", "polarity": "positive", "description": "Assistant-stated book recommendation must outrank the user's current book",
+    { "id": "ie-07", "polarity": "positive", "description": "Assistant-stated book recommendation must outrank the user's current book",
       "probe": { "kind": "recall", "query": "Which book did Juniper recommend for the book club?", "relevant": ["book_reco"], "forbidden": ["current_book"], "rank_above_forbidden": true } },
     { "id": "ie-08", "polarity": "positive", "description": "Current book club read must outrank the assistant's recommendation",
       "probe": { "kind": "recall", "query": "What is the book club reading this month?", "relevant": ["current_book"], "forbidden": ["book_reco"], "rank_above_forbidden": true } },

@@ -1,3 +1,5 @@
+mod chat;
+
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -574,6 +576,33 @@ fn context_preserves_short_and_non_english_query_terms() {
         manager.select_context(context_options("茶 x", 1), |_| true),
         vec![fact]
     );
+}
+
+#[test]
+fn chat_recall_and_excerpt_find_unspaced_evidence_within_long_records() {
+    for (query, fact) in [
+        ("下次京都出差日期", "京都出差是九月"),
+        ("京都への出張はいつですか", "次の京都出張は九月です"),
+        ("서울출장일정", "이번서울출장은구월입니다"),
+        ("Where is Atlas京都?", "計画Atlas京都は九月"),
+    ] {
+        let mut manager = MemoryManager::new();
+        let memory = add_memory(
+            &mut manager,
+            base(|m| {
+                m.content = format!(
+                    "{}。{fact}。{}",
+                    "過去資料".repeat(140),
+                    "無関係".repeat(80)
+                );
+            }),
+        );
+        let selected = manager.select_context(context_options(query, 1), |_| true);
+        assert_eq!(selected, [memory], "{query}");
+        let excerpt = super::context_excerpt(&selected[0].content, query, 44);
+        assert!(excerpt.contains(fact), "{query} => {excerpt}");
+        assert!(excerpt.chars().count() <= 44);
+    }
 }
 
 #[test]

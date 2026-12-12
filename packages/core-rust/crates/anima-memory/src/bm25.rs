@@ -1,3 +1,6 @@
+mod chat;
+
+pub(crate) use chat::{conversation_stop_word, remove_question_framing};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -120,18 +123,24 @@ impl QueryExpansionContext<'_> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct Frequency {
+    content: usize,
+    total: usize,
+}
+
 #[derive(Clone, Debug)]
 struct DocEntry {
     id: String,
-    terms: Vec<String>,
-    term_freqs: HashMap<String, usize>,
+    len: usize,
+    term_freqs: HashMap<String, Frequency>,
 }
 
 #[derive(Clone, Debug)]
 pub struct BM25 {
     docs: HashMap<String, DocEntry>,
     doc_freq: HashMap<String, usize>,
-    avg_doc_len: f64,
+    total_terms: usize,
     k1: f64,
     b: f64,
     query_expander: QueryExpander,
@@ -182,7 +191,7 @@ impl BM25 {
         Self {
             docs: HashMap::new(),
             doc_freq: HashMap::new(),
-            avg_doc_len: 0.0,
+            total_terms: 0,
             k1,
             b,
             query_expander,
@@ -191,32 +200,37 @@ impl BM25 {
     }
 
     pub fn add_document(&mut self, id: impl Into<String>, text: impl Into<String>) {
-        let id = id.into();
-        let text = text.into();
+        self.add_with_metadata(id.into(), &text.into(), "");
+    }
 
-        if self.docs.contains_key(&id) {
-            self.remove_document(&id);
+    // Keep one index. Raw queries can still match scope, type, tags or agent
+    // name. For chat questions we can require evidence in the content itself.
+    pub(crate) fn add_with_metadata(&mut self, id: String, text: &str, metadata: &str) {
+        self.remove_document(&id);
+        let terms = self.text_analyzer.tokenize(text);
+        let extra = self.text_analyzer.tokenize(metadata);
+        let len = terms.len() + extra.len();
+        let mut term_freqs: HashMap<String, Frequency> = HashMap::new();
+        for term in terms {
+            let count = term_freqs.entry(term).or_default();
+            count.total += 1;
+            count.content += 1;
         }
-
-        let terms = self.text_analyzer.tokenize(&text);
-        let mut term_freqs = HashMap::new();
-        for term in &terms {
-            *term_freqs.entry(term.clone()).or_insert(0) += 1;
+        for term in extra {
+            term_freqs.entry(term).or_default().total += 1;
         }
-
         for term in term_freqs.keys() {
             *self.doc_freq.entry(term.clone()).or_insert(0) += 1;
         }
-
+        self.total_terms += len;
         self.docs.insert(
             id.clone(),
             DocEntry {
                 id,
-                terms,
+                len,
                 term_freqs,
             },
         );
-        self.update_avg_len();
     }
 
     pub fn remove_document(&mut self, id: &str) {
@@ -238,7 +252,7 @@ impl BM25 {
             }
         }
 
-        self.update_avg_len();
+        self.total_terms -= doc.len;
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchResult> {
@@ -251,43 +265,71 @@ impl BM25 {
         limit: usize,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<SearchResult> {
-        let query_terms = tokenize_query(query, &self.query_expander, &self.text_analyzer);
-        if query_terms.is_empty() || self.docs.is_empty() || limit == 0 {
+        let terms = tokenize_query(query, &self.query_expander, &self.text_analyzer);
+        self.rank(
+            terms.into_iter().map(|term| (term, 1.0)),
+            limit,
+            false,
+            eligible,
+        )
+    }
+
+    fn rank(
+        &self,
+        terms: impl IntoIterator<Item = (String, f64)>,
+        limit: usize,
+        content_only: bool,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Vec<SearchResult> {
+        if self.total_terms == 0 || limit == 0 {
+            return Vec::new();
+        }
+        // IDF depends only on the corpus. Calculate it once per term, not
+        // once per matching document. Never renormalize using filtered hits.
+        let total_docs = self.docs.len() as f64;
+        let avg_len = self.total_terms as f64 / total_docs;
+        let terms: Vec<_> = terms
+            .into_iter()
+            .filter_map(|(term, weight)| {
+                let df = *self.doc_freq.get(&term)? as f64;
+                let idf = (1.0 + (total_docs - df + 0.5) / (df + 0.5)).ln();
+                Some((term, idf * weight))
+            })
+            .collect();
+        if terms.is_empty() {
             return Vec::new();
         }
 
-        let total_docs = self.docs.len() as f64;
         let mut scores = Vec::new();
-
         for doc in self.docs.values() {
-            if !eligible(&doc.id) {
-                continue;
-            }
+            let norm = self.k1 * (1.0 - self.b + self.b * (doc.len as f64 / avg_len));
             let mut score = 0.0;
-            let doc_len = doc.terms.len() as f64;
-
-            for term in &query_terms {
-                let tf = doc.term_freqs.get(term).copied().unwrap_or_default() as f64;
-                if tf == 0.0 {
+            for (term, weight) in &terms {
+                let Some(freq) = doc.term_freqs.get(term) else {
                     continue;
+                };
+                let tf = if content_only {
+                    freq.content
+                } else {
+                    freq.total
+                } as f64;
+                if tf > 0.0 {
+                    score += weight * ((tf * (self.k1 + 1.0)) / (tf + norm));
                 }
-
-                let df = self.doc_freq.get(term).copied().unwrap_or_default() as f64;
-                let idf = (1.0 + (total_docs - df + 0.5) / (df + 0.5)).ln();
-                let tf_norm = (tf * (self.k1 + 1.0))
-                    / (tf + self.k1 * (1.0 - self.b + self.b * (doc_len / self.avg_doc_len)));
-                score += idf * tf_norm;
             }
-
-            if score > 0.0 {
+            if score > 0.0 && eligible(&doc.id) {
                 scores.push(SearchResult {
                     id: doc.id.clone(),
                     score,
                 });
             }
         }
-
-        scores.sort_by(|left, right| right.score.total_cmp(&left.score));
+        scores.sort_by(|left, right| {
+            right
+                .score
+                .total_cmp(&left.score)
+                .then_with(|| left.id.cmp(&right.id))
+        });
         scores.truncate(limit);
         scores
     }
@@ -295,21 +337,11 @@ impl BM25 {
     pub fn clear(&mut self) {
         self.docs.clear();
         self.doc_freq.clear();
-        self.avg_doc_len = 0.0;
+        self.total_terms = 0;
     }
 
     pub fn size(&self) -> usize {
         self.docs.len()
-    }
-
-    fn update_avg_len(&mut self) {
-        if self.docs.is_empty() {
-            self.avg_doc_len = 0.0;
-            return;
-        }
-
-        let total_terms: usize = self.docs.values().map(|doc| doc.terms.len()).sum();
-        self.avg_doc_len = total_terms as f64 / self.docs.len() as f64;
     }
 }
 
@@ -384,7 +416,7 @@ fn push_unique_terms(terms: &mut Vec<String>, expansions: &[&str], text_analyzer
     }
 }
 
-fn is_cjk(character: char) -> bool {
+pub(crate) fn is_cjk(character: char) -> bool {
     matches!(
         character as u32,
         0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af

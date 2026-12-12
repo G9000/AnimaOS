@@ -1002,13 +1002,13 @@ fn run_query(world: &World, query: &Query) -> Result<Vec<Ranked>, String> {
             });
             let options = MemoryRecallOptions {
                 search: MemorySearchOptions {
-                    agent_id: (tool || query.filter_agent).then_some(agent),
+                    agent_id: query.filter_agent.then(|| agent.clone()),
                     scope: query
                         .scope
                         .as_deref()
                         .map(|scope| parse_scope(Some(scope), &None))
                         .transpose()?,
-                    room_id: query.room.clone(),
+                    room_id: if tool { None } else { query.room.clone() },
                     world_id: query.world.clone(),
                     session_id: query.session.clone(),
                     limit: Some(k),
@@ -1021,9 +1021,21 @@ fn run_query(world: &World, query: &Query) -> Result<Vec<Ranked>, String> {
                 weights,
                 ..MemoryRecallOptions::default()
             };
-            Ok(world
-                .manager
-                .recall(&query.query, options)
+            // Exercise the same authorization and ranking path as memory_search.
+            // The raw recall profile retains explicit owner-scoped filters.
+            let results = if tool {
+                world.manager.recall_for_chat(
+                    &query.query,
+                    &agent,
+                    query.room.as_deref(),
+                    options,
+                    None,
+                    |_| true,
+                )
+            } else {
+                world.manager.recall(&query.query, options)
+            };
+            Ok(results
                 .into_iter()
                 .map(|result| Ranked {
                     evidence: result.lexical_score > 0.0

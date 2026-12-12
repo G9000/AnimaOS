@@ -20,7 +20,8 @@ entry. Native or overriding indexes can apply them before candidate selection;
 `InMemoryVectorIndex` applies the predicate before cosine scoring and top-k,
 preserving descending score and ID tie order.
 Recall still checks returned hits defensively and normalizes only eligible
-finite positive scores; fusion weights and exact-lexical suppression are unchanged.
+finite positive scores. Raw recall preserves existing fusion weights and
+exact-lexical suppression.
 
 Existing custom indexes need not implement the new method: its default makes one
 ordinary bounded `search` request, examines at most that many returned hits and
@@ -31,12 +32,19 @@ entry returns empty at zero limit without an embedding request. Direct legacy
 Existing caller authorization remains authoritative. Persistent formats stay
 unchanged; embedding quality needs separate acceptance.
 
-Automatic context can use `select_context_with_vector_index` with a configured
-index. It preserves the lexical selector's order, then fills spare slots with
-finite positive vector matches. Canonical own Facts, caller visibility, the
-current room and absence of world/session scoping govern both paths. Context
-content is deduplicated; similarity is not a truth or confidence score. The
-existing `select_context` entry retains lexical behavior.
+Use `recall_for_chat` for an agent tool. Pass the current room from the input
+message and the host's visibility predicate. Chat recall requires the same
+agent, an exact room for Room records and no world or session binding. It
+also checks relationship and temporal evidence in scope, keeps archived
+consolidation sources out of chat and uses timestamps to separate close
+matches. A relevant active fact can demote evidence it explicitly supersedes.
+The owner can still inspect source records using raw `search` or `recall`.
+
+Automatic context uses `select_context` or `select_context_with_vector_index`.
+They select eligible Facts and Reflections with the same chat boundaries and
+deduplicate normalized content. The host can further restrict Reflections.
+The vector path preserves lexical order and fills spare slots with finite
+positive matches. Similarity alone cannot establish truth.
 
 `consolidate_facts` validates an exact reviewed cohort of two to eight own visible
 durable Facts before changing anything. It creates one new summary Fact and

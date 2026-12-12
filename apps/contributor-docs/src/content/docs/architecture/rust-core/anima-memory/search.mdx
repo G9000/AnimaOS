@@ -11,7 +11,7 @@ Recall is built from several candidate sources (see [Recall Fusion](/architectur
 
 ### What is indexed
 
-`build_index_text` joins the memory content, its type name, its scope name, the agent name, the room, world and session ids and every tag. A search for a tag or an agent name therefore matches.
+The index keeps separate term counts for content and for the full record, including type, scope, agent name, room, world, session and tags. Raw keyword searches and single-keyword chat lookups can find metadata. Multiword chat search requires lexical matches in the content or evidence from another retrieval source.
 
 ### BM25
 
@@ -30,9 +30,15 @@ Defaults: `k1 = 1.5`, `b = 0.75` (`BM25::new(k1, b)` takes others). The index ke
 - Drops single-character words.
 - Treats CJK ranges (Hiragana/Katakana `U+3040..30FF`, CJK extension A and unified ideographs, Hangul syllables) as runs and emits every **character plus every adjacent pair** as terms.
 
-There is no stop-word removal and no stemming. Arabic scriptio continua, Thai dictionary segmentation and Indic grapheme/word-boundary handling are not implemented. The daemon reads `ANIMAOS_RS_MEMORY_TEXT_ANALYZER` (values `multilingual`, `unicode`, `default` or empty all select this profile; unknown values warn and fall back).
+Raw search preserves stop words and literal forms. The daemon reads `ANIMAOS_RS_MEMORY_TEXT_ANALYZER`. The values `multilingual`, `unicode`, `default` and an empty value select this profile. Unknown values trigger a warning and fall back. Dictionary segmentation for Thai, continuous Arabic script and Indic grapheme boundaries remain limitations.
 
-Separately, **automatic context selection** (`select_context`) uses its own small English stop-word list to extract up to 32 query terms from the first 512 characters of the query. Non-English and short terms survive.
+### Chat retrieval
+
+`recall_for_chat` uses the agent and room from the current message. It filters by that scope and the host visibility predicate before selecting hits. It excludes world and session data, other rooms and archived consolidation sources. The normal owner APIs still expose explicit scope filters.
+
+For multiword queries the lexical channel drops common English question words, deduplicates terms and weights a small set of English suffix variants at 0.65. The vector channel receives the original trimmed query. Single-keyword lookups preserve literal matching.
+
+Automatic context uses up to 32 distinct terms from the first 512 characters. It keeps short terms and matches adjacent CJK characters within long runs. Both chat paths ignore a single common term in a multiword query when it appears in at least eight visible records and at least two thirds of the eligible corpus. This limits matches based on a frequently repeated name. The filter stays off if several terms are that frequent.
 
 ## Query Expansion
 

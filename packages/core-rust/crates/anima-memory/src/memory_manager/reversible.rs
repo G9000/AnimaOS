@@ -3,7 +3,7 @@
 use anima_core::primitives::now_millis;
 
 use super::{
-    build_index_text, validate_importance, Memory, MemoryConsolidation, MemoryConsolidationError,
+    validate_importance, Memory, MemoryConsolidation, MemoryConsolidationError,
     MemoryConsolidationSource, MemoryManager, MemoryScope, MemoryType,
 };
 
@@ -250,8 +250,7 @@ impl MemoryManager {
             .iter()
             .chain(std::iter::once(&prepared.summary))
         {
-            self.index
-                .add_document(memory.id.clone(), build_index_text(memory));
+            self.index_memory(memory);
             self.memories.insert(memory.id.clone(), memory.clone());
         }
         Ok(MemoryConsolidation {
@@ -294,14 +293,29 @@ impl MemoryManager {
             return Err(MemoryConsolidationError::SummaryCited);
         }
         for memory in &prepared.sources_before {
-            self.index
-                .add_document(memory.id.clone(), build_index_text(memory));
+            self.index_memory(memory);
             self.memories.insert(memory.id.clone(), memory.clone());
         }
         self.memories.remove(&prepared.summary.id);
         self.index.remove_document(&prepared.summary.id);
         Ok(())
     }
+}
+
+impl Memory {
+    pub(super) fn is_archived_source(&self) -> bool {
+        self.memory_type == MemoryType::Reflection
+            && self
+                .tags
+                .as_ref()
+                .is_some_and(|tags| tags.iter().any(|tag| is_consolidation_group(tag)))
+    }
+}
+
+fn is_consolidation_group(tag: &str) -> bool {
+    tag.strip_prefix("cg:").is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
 }
 
 fn validate_request(
@@ -314,9 +328,7 @@ fn validate_request(
         || content.len() > 8000 * 4
         || content.chars().count() > 8000
         || content.trim().is_empty()
-        || !group_tag.strip_prefix("cg:").is_some_and(|suffix| {
-            suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-        })
+        || !is_consolidation_group(group_tag)
         || summary_id.len() > 256
         || summary_id.trim().is_empty()
     {

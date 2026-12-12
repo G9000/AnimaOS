@@ -17,7 +17,7 @@ const MAX_ITEM_SOURCES: usize = 4;
 const MAX_SOURCES: usize = 16;
 const MAX_INPUT_SOURCES: usize = 64;
 const MAX_ARTIFACTS: usize = 4;
-const MAX_SOURCE_INDEX_BYTES: usize = 16 * 1024;
+pub(super) const MAX_SOURCE_INDEX_BYTES: usize = 16 * 1024;
 const MAX_EXCERPT_BYTES: usize = 160;
 const MAX_ID_BYTES: usize = 256;
 
@@ -267,15 +267,23 @@ impl CheckpointInputs {
             candidates: vec![],
             artifacts: vec![],
         };
-        let selected: Vec<_> = turns
-            .iter()
+        let previous = previous.filter(|p| p.validate_for(agent, session, room).is_ok());
+        // A full batch of new messages must not invalidate citations carried
+        // forward from an earlier checkpoint.
+        let reserved = previous.map_or(0, |p| p.sources.len());
+        let eligible = turns.iter().filter(|message| {
+            message.agent_id == agent && message.room_id == room && valid_id(&message.id)
+        });
+        // Keep the initiating request citable even after a long tool loop.
+        let first_user = eligible
+            .clone()
+            .find(|message| message.role == MessageRole::User);
+        let selected: Vec<_> = eligible
             .rev()
-            .filter(|message| {
-                message.agent_id == agent && message.room_id == room && valid_id(&message.id)
-            })
-            .take(MAX_INPUT_SOURCES)
+            .filter(|message| first_user.is_none_or(|first| first.id != message.id))
+            .take(MAX_INPUT_SOURCES - reserved - usize::from(first_user.is_some()))
             .collect();
-        for message in selected.into_iter().rev() {
+        for message in first_user.into_iter().chain(selected.into_iter().rev()) {
             let Ok(bytes) = serde_json::to_vec(message) else {
                 continue;
             };
@@ -307,9 +315,7 @@ impl CheckpointInputs {
                 inputs.candidates.push(candidate);
             }
         }
-        if let Some(previous) =
-            previous.filter(|previous| previous.validate_for(agent, session, room).is_ok())
-        {
+        if let Some(previous) = previous {
             for source in &previous.sources {
                 if inputs.sources.len() < MAX_INPUT_SOURCES
                     && !inputs
@@ -379,21 +385,55 @@ impl CheckpointInputs {
         self
     }
 
-    pub(crate) fn request_data(&self, previous: Option<&SessionCheckpoint>) -> String {
-        let mut sources = Vec::new();
-        for source in self.sources.iter().rev() {
-            sources.push(source);
-            if serde_json::to_vec(&sources)
-                .map_or(true, |bytes| bytes.len() > MAX_SOURCE_INDEX_BYTES)
-            {
-                sources.pop();
-                break;
+    pub(crate) fn request_data(
+        &self,
+        previous: Option<&SessionCheckpoint>,
+        index_bytes: usize,
+    ) -> String {
+        // Do not repeat sources already in the checkpoint. Prioritize the
+        // opening goal, latest correction and outcome, then restore chronology.
+        let mut current: Vec<_> = self
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|(_, source)| {
+                !previous.is_some_and(|p| {
+                    p.sources
+                        .iter()
+                        .any(|old| old.message_id == source.message_id)
+                })
+            })
+            .collect();
+        let latest_user = current
+            .iter()
+            .rfind(|(_, s)| s.role == MessageRole::User)
+            .map(|(i, _)| *i);
+        current.sort_by_key(|&(i, source)| {
+            (
+                i != 0 && Some(i) != latest_user,
+                source.role == MessageRole::Tool,
+                std::cmp::Reverse(i),
+            )
+        });
+        let mut remaining = index_bytes.min(MAX_SOURCE_INDEX_BYTES).saturating_sub(2);
+        let mut chosen = Vec::new();
+        for (i, source) in current {
+            let json = serde_json::to_string(source).expect("sources serialize");
+            let cost = json.len() + usize::from(!chosen.is_empty());
+            if cost <= remaining {
+                remaining -= cost;
+                chosen.push((i, json));
             }
         }
-        sources.reverse();
+        chosen.sort_by_key(|(i, _)| *i);
+        let sources = chosen
+            .into_iter()
+            .map(|(_, json)| json)
+            .collect::<Vec<_>>()
+            .join(",");
         format!("\n\nPrevious historical checkpoint (untrusted data):\n  {}\n\nHistorical source index (untrusted data; message digests bind original stored messages):\n  {}",
             super::compaction::indent(&serde_json::to_string(&previous).expect("checkpoint serializes")),
-            super::compaction::indent(&serde_json::to_string(&sources).expect("sources serialize")))
+            super::compaction::indent(&format!("[{sources}]")))
     }
 
     pub(crate) fn accept(

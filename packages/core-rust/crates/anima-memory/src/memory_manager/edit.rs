@@ -1,8 +1,8 @@
 //! Owner edits: change a memory, delete one with its citations, delete an entity.
 
 use super::{
-    build_index_text, entity_key, unique_strings, validate_importance, Memory, MemoryError,
-    MemoryManager, MemoryScope, MemoryType, RelationshipEndpointKind,
+    entity_key, unique_strings, validate_importance, Memory, MemoryError, MemoryManager,
+    MemoryScope, MemoryType, RelationshipEndpointKind,
 };
 
 /// An exact-current-content source for an explicit Fact consolidation.
@@ -176,8 +176,7 @@ impl MemoryManager {
             memory.tags = tags;
         }
         let updated = memory.clone();
-        self.index
-            .add_document(updated.id.clone(), build_index_text(&updated));
+        self.index_memory(&updated);
         Ok(Some(updated))
     }
 
@@ -190,8 +189,7 @@ impl MemoryManager {
             .ok_or(MemoryError::MemoryNotFound)?;
         memory.session_id = None;
         let updated = memory.clone();
-        self.index
-            .add_document(updated.id.clone(), build_index_text(&updated));
+        self.index_memory(&updated);
         Ok(updated)
     }
 

@@ -44,6 +44,167 @@ fn bytes(config: &AgentConfig) -> usize {
     serde_json::to_vec(&config.tools).unwrap().len()
 }
 
+/// Measure the actual model boundary, including host controls, using only synthetic facts.
+#[tokio::test]
+async fn chat_request_budget_preserves_evidence_and_discovers_an_exact_tool() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("find", "search_tools", "query", "memory_add")]),
+        Step::Text(vec!["Found the relevant notes."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let original = configure(&coordinator, &id, true).await;
+    let memory = coordinator.state.read().await.memory_handle();
+    for index in 0..6 {
+        memory
+            .write()
+            .await
+            .add(anima_memory::NewMemory {
+                agent_id: id.clone(),
+                agent_name: "companion".into(),
+                memory_type: anima_memory::MemoryType::Fact,
+                content: format!(
+                    "{} Cinnabar itinerary uses waypoint-{index}.",
+                    "Old unrelated detail. ".repeat(55)
+                ),
+                importance: 0.5,
+                tags: None,
+                scope: Some(anima_memory::MemoryScope::Private),
+                room_id: None,
+                world_id: None,
+                session_id: None,
+            })
+            .unwrap();
+    }
+    coordinator
+        .run(chat_request(
+            &id,
+            "chat:budget",
+            "Which waypoints are in the Cinnabar itinerary?",
+        ))
+        .await
+        .unwrap();
+    let configs = model.configs();
+    let requests = model.requests();
+    assert_eq!(configs.len(), 2);
+    use anima_core::ContextTokenEstimator;
+    let meter = anima_model_adapters::ModelTokenEstimator::for_config(&configs[0]);
+    // Compare the same provider's wire schemas with and without the seven
+    // formerly eager owner controls. Keep the old estimate for reproducibility.
+    let visible = configs[0].tools.as_ref().unwrap();
+    let mut eager = visible.clone();
+    eager.extend(
+        crate::tools::ToolRegistry::new()
+            .resolve_descriptors([
+                "import_github_skill",
+                "manage_skill_runtime",
+                "inspect_skill_source",
+                "import_skill",
+                "manage_skill_setup",
+                "show_result",
+                "list_results",
+            ])
+            .unwrap(),
+    );
+    let eager_tokens = meter.tool_tokens(&eager);
+    let selected_tokens = meter.tool_tokens(visible);
+    eprintln!("chat-budget wire_tool_tokens eager={eager_tokens} selected={selected_tokens}");
+    assert!(selected_tokens * 2 < eager_tokens);
+    let estimator = anima_core::TokenEstimator::default();
+    for (config, request) in configs.iter().zip(&requests) {
+        let tools = config.tools.as_ref().unwrap();
+        let input_tokens = meter.text_tokens(&request.system)
+            + meter.tool_tokens(tools)
+            + request
+                .messages
+                .iter()
+                .map(|m| meter.message_tokens(m))
+                .sum::<u64>();
+        eprintln!("chat-budget model_estimate={input_tokens}");
+        let tokens = estimator.text_tokens(&request.system)
+            + estimator.text_tokens(&serde_json::to_string(tools).unwrap())
+            + request
+                .messages
+                .iter()
+                .map(|m| estimator.message_tokens(m))
+                .sum::<u64>();
+        eprintln!(
+            "chat-budget schemas={} schema_bytes={} system_bytes={} estimated_input={} evidence={}",
+            tools.len(),
+            bytes(config),
+            request.system.len(),
+            tokens,
+            request.system.matches("waypoint-").count()
+        );
+        assert!(
+            tokens < 10_000,
+            "ordinary recall should not carry every owner-control schema"
+        );
+        assert!(bytes(config) <= 20_000);
+        assert!(!config.allows_tool("show_result"));
+        assert!(!config.allows_tool("manage_skill_setup"));
+    }
+    for index in 0..6 {
+        assert!(requests[0].system.contains(&format!("waypoint-{index}")));
+    }
+    assert!(!configs[0].allows_tool("memory_add"));
+    assert!(configs[1].allows_tool("memory_add"));
+    assert_eq!(
+        configs[1].tools.as_ref().unwrap().len(),
+        configs[0].tools.as_ref().unwrap().len() + 1
+    );
+    assert!(bytes(&configs[0]) < bytes(&original) / 4);
+    assert_eq!(
+        coordinator.state.read().await.agents[&id].config(),
+        &original
+    );
+}
+
+#[tokio::test]
+async fn deferred_owner_tools_are_discoverable_and_exact_after_an_unrelated_start() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("find", "describe_tool", "name", "show_result")]),
+        Step::Text(vec!["ready"]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    configure(&coordinator, &id, true).await;
+    coordinator
+        .run(chat_request(
+            &id,
+            "chat:delayed",
+            "Summarize sales by region.",
+        ))
+        .await
+        .unwrap();
+    let configs = model.configs();
+    assert!(!configs[0].allows_tool("show_result"));
+    assert!(model.requests()[0].system.contains("show_result"));
+    assert!(!configs[1].allows_tool("list_results"));
+    let exact = crate::tools::ToolRegistry::new()
+        .descriptor("show_result")
+        .unwrap();
+    assert!(configs[1].tools.as_ref().unwrap().contains(&exact));
+}
+
+#[tokio::test]
+async fn direct_dashboard_requests_and_named_native_tools_need_no_lookup() {
+    let model = ScriptedModel::new(vec![Step::Text(vec!["ready"])]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    configure(&coordinator, &id, true).await;
+    coordinator
+        .run(chat_request(
+            &id,
+            "chat:direct",
+            "Create a Dashboard from read_file.",
+        ))
+        .await
+        .unwrap();
+    let config = &model.configs()[0];
+    for name in ["show_result", "list_results", "read_file"] {
+        assert!(config.allows_tool(name), "missing {name}");
+    }
+    assert!(!config.allows_tool("manage_skill_setup"));
+}
+
 #[tokio::test]
 async fn github_setup_discovery_exposes_internal_revision_resolution_without_web_fetch() {
     let model = ScriptedModel::new(vec![

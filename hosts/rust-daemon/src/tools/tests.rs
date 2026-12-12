@@ -4295,6 +4295,138 @@ async fn memory_retrieval_read(
 }
 
 #[tokio::test]
+async fn memory_tools_bound_oversized_requests_without_cutting_editable_content() {
+    let (context, agent, message) = memory_correction_fixture(None);
+    let read = |name: &'static str| {
+        let call = ToolCall {
+            id: "bounded-read".into(),
+            name: name.into(),
+            args: BTreeMap::from([
+                ("query".into(), DataValue::String("needle".into())),
+                ("limit".into(), DataValue::Number(1e20)),
+            ]),
+        };
+        if name == "memory_search" {
+            super::memory::execute_memory_search(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                call,
+            )
+        } else {
+            super::memory::execute_recent_memories(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                call,
+            )
+        }
+    };
+    for i in 0..20 {
+        seed_correction_memory(&context, &agent.id, &format!("needle {i}")).await;
+    }
+    for name in ["memory_search", "recent_memories"] {
+        let result = read(name).await.data.unwrap();
+        assert_eq!(result.text.matches("Memory ID: ").count(), 16);
+        let meta = result.metadata.unwrap();
+        assert_eq!(meta["limited"], DataValue::Bool(true));
+        assert_eq!(meta["matchCount"], DataValue::Number(16.0));
+    }
+
+    context.memory.write().await.clear(None);
+    let mut bodies = Vec::new();
+    for i in 0..3 {
+        let content = format!("needle {i} {}!", "🟢".repeat(7990));
+        seed_correction_memory(&context, &agent.id, &content).await;
+        bodies.push(content);
+    }
+    for name in ["memory_search", "recent_memories"] {
+        let result = read(name).await.data.unwrap();
+        assert!(result.text.len() <= 32 * 1024);
+        assert!(result.text.starts_with("Some memories were omitted"));
+        assert_eq!(result.text.matches("Memory ID: ").count(), 1);
+        assert!(bodies.iter().any(|body| result.text.ends_with(body)));
+        assert_eq!(
+            result.metadata.unwrap()["matchCount"],
+            DataValue::Number(1.0)
+        );
+    }
+}
+
+#[tokio::test]
+async fn memory_tools_bind_reads_and_changes_to_the_current_chat_before_ranking() {
+    use anima_memory::{MemoryScope, MemoryType};
+
+    let (context, agent, message) = memory_correction_fixture(None);
+    let same_room =
+        seed_correction_memory(&context, &agent.id, "visible needle for this room").await;
+    for index in 0..8 {
+        seed_correction_memory(
+            &context,
+            &agent.id,
+            &format!("needle needle needle {index}"),
+        )
+        .await;
+    }
+    let mut snapshot = context.memory.read().await.snapshot();
+    for (index, record) in snapshot.memories.iter_mut().enumerate() {
+        if record.id == same_room.id {
+            record.scope = MemoryScope::Room;
+            record.room_id = Some(message.room_id.clone());
+            continue;
+        }
+        record.created_at = same_room.created_at + 10;
+        match index % 4 {
+            0 => {
+                record.scope = MemoryScope::Room;
+                record.room_id = Some("unrelated".into());
+            }
+            1 => record.world_id = Some("other-world".into()),
+            2 => record.session_id = Some("other-session".into()),
+            _ => {
+                record.memory_type = MemoryType::Reflection;
+                record.tags = Some(vec!["cg:00112233445566778899aabbccddeeff".into()]);
+            }
+        }
+    }
+    context.memory.write().await.replace_snapshot(snapshot);
+    let before = context.memory.read().await.snapshot();
+    for tool in ["memory_search", "recent_memories"] {
+        let result =
+            memory_retrieval_read(context.clone(), agent.clone(), message.clone(), tool).await;
+        let text = result.data.unwrap().text;
+        assert!(text.contains(&same_room.id), "{tool}: {text}");
+        assert!(!text.contains("needle needle"));
+    }
+    for record in before
+        .memories
+        .iter()
+        .filter(|memory| memory.id != same_room.id)
+    {
+        let update = super::memory::execute_memory_update(
+            context.clone(),
+            agent.clone(),
+            message.clone(),
+            memory_correction_call(&record.id, &record.content, "changed"),
+        )
+        .await;
+        assert_eq!(update.error.as_deref(), Some("memory not found"));
+        let removal = super::memory::execute_memory_remove(
+            context.clone(),
+            agent.clone(),
+            message.clone(),
+            memory_remove_call(&record.id, &record.content),
+        )
+        .await;
+        assert_eq!(
+            removal.error.as_deref(),
+            Some("memory not found or not eligible for removal")
+        );
+    }
+    assert_eq!(context.memory.read().await.snapshot(), before);
+}
+
+#[tokio::test]
 async fn memory_search_vector_only_owned_fact_survives_higher_foreign_and_hidden_top_k() {
     use anima_memory::{MemorySearchOptions, MemoryVectorIndex};
     let (context, mut agent, message) = memory_correction_fixture(None);
@@ -4311,10 +4443,19 @@ async fn memory_search_vector_only_owned_fact_survives_higher_foreign_and_hidden
     for _ in 0..4 {
         excluded.push(seed_correction_memory(&context, "foreign-agent", query).await);
     }
+    let other_room = seed_correction_memory(&context, &agent.id, query).await;
     let hidden_tag = seed_correction_memory(&context, &agent.id, query).await;
     let hidden_content =
         seed_correction_memory(&context, &agent.id, &format!("{query}\u{202E}")).await;
     let mut snapshot = context.memory.read().await.snapshot();
+    let foreign = snapshot
+        .memories
+        .iter_mut()
+        .find(|record| record.id == other_room.id)
+        .unwrap();
+    foreign.scope = anima_memory::MemoryScope::Room;
+    foreign.room_id = Some("other-room".into());
+    excluded.push(foreign.clone());
     let tagged = snapshot
         .memories
         .iter_mut()
@@ -4342,7 +4483,7 @@ async fn memory_search_vector_only_owned_fact_survives_higher_foreign_and_hidden
         for record in std::iter::once(&eligible).chain(excluded.iter()) {
             embeddings.upsert_memory(record).unwrap();
         }
-        let all = embeddings.search(query, 7);
+        let all = embeddings.search(query, excluded.len() + 1);
         let own_score = all
             .iter()
             .find(|hit| hit.memory_id == eligible.id)
