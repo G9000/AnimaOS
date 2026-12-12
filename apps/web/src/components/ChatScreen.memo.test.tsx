@@ -15,7 +15,6 @@ vi.mock('./MarkdownMessage', () => ({
 
 import { MessageList } from './ChatScreen';
 
-const onSuggestion = vi.fn();
 
 const initialAgent: AgentDetail = {
   id: 'agent-1',
@@ -70,7 +69,6 @@ function DraftHarness() {
       </button>
       <MessageList
         agent={agent}
-        onSuggestion={onSuggestion}
         scrollerRef={scrollerRef}
         sending={sending}
       />
@@ -113,7 +111,6 @@ describe('MessageList memoization', () => {
       <MessageList
         agent={updatedAgent}
         actions={actions}
-        onSuggestion={onSuggestion}
         scrollerRef={{ current: null }}
         sending={false}
       />,

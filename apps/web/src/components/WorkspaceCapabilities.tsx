@@ -76,7 +76,20 @@ export function WorkspaceCapabilities({ online }: { online: boolean }) {
       void daemon.capabilities().then(
         (result) => {
           if (!cancelled) {
-            setInventory(result);
+            // Older daemons may advertise only individual features. Keep the
+            // rest of Settings usable even when the inventory is incomplete.
+            if (
+              !Array.isArray(result?.tools) ||
+              !result.tools.every((tool) => Array.isArray(tool?.requirements)) ||
+              !result.persistence ||
+              !Array.isArray(result.extensions) ||
+              !Array.isArray(result.limitations) ||
+              (result.runtime && (!result.runtime.images?.configuration || !result.runtime.pdfPages))
+            ) {
+              setError('The daemon returned an incomplete tool list.');
+            } else {
+              setInventory(result);
+            }
             setLoading(false);
           }
         },

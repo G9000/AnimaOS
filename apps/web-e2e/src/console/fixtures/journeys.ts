@@ -1,10 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 import type { Run } from '@animaos/sdk';
 import { installConsoleFixture } from './api';
-export async function openConsole(page: Page) {
-  const fixture = await installConsoleFixture(page);
+import { createState } from './state';
+
+export async function openConsole(page: Page, state = createState()) {
+  // Daily chat resolves the agent's persistent main conversation before send.
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
   await page.goto('/');
-  await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
+  await expect(page.getByPlaceholder('Message Anima…')).toBeEditable();
   await fixture.waitForStream();
   return fixture;
 }
@@ -17,7 +20,9 @@ export async function send(
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => fixture.state.runs.length).toBe(1);
   const run = fixture.state.runs[0];
-  await expect(page.getByText('Queued', { exact: true })).toBeVisible();
+  expect(run.status).toBe('queued');
+  await expect(page.locator('.chat-turn.is-user').last()).toContainText(text);
+  await expect(page.getByPlaceholder('Message Anima…')).toHaveValue('');
   fixture.start(run);
   await fixture.emit({ type: 'run.started', ...about(run), run });
   return run;

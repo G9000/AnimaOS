@@ -1,6 +1,6 @@
 /* The settings kit (components/settings/SettingsKit.tsx): sections and rows
- * every settings page shares. A section is a short heading, then one soft
- * card of rows divided by single inset lines. Imported after
+ * every settings page shares. A section is a short heading followed by
+ * rows divided by single lines. Imported after
  * scenic.css so it is the last word on these classes. */
 
 .sk-page {
@@ -53,11 +53,12 @@
 
 .sk-section-action {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
 }
 
-/* A group of rows: one soft card, single lines between rows. */
+/* Dividers keep groups readable without nesting another panel. */
 .sk-card {
   display: flex;
   flex-direction: column;
@@ -65,9 +66,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--sk-hairline);
-  border-radius: var(--panel-radius);
-  background: var(--settings-card, var(--color-panel-2));
+  border-block: 1px solid var(--sk-hairline);
 }
 
 .sk-card > * + * {
@@ -121,6 +120,7 @@
 }
 
 .sk-row-desc {
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.45;
   color: var(--color-ink-3);
@@ -197,8 +197,8 @@
   }
 }
 
-/* A switch, wherever a kit row has one. */
-.sk-row input[role='switch'] {
+/* Switches represent immediate changes. Use ordinary checkboxes for options. */
+:root .scenic-shell .settings-window input[role='switch'] {
   position: relative;
   flex: none;
   width: 34px;
@@ -206,58 +206,47 @@
   margin: 0;
   padding: 0;
   appearance: none;
-  border: 0;
-  border-radius: 10px;
-  background: rgb(var(--ink-rgb) / 0.16);
+  border: 1px solid var(--control-line-hover);
+  border-radius: var(--chip-radius);
+  background: var(--control-fill);
   cursor: pointer;
   transition: background-color 140ms ease;
 }
 
-.sk-row input[role='switch']::after {
+:root .scenic-shell .settings-window input[role='switch']::after {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: rgb(var(--ink-rgb) / 0.65);
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--color-ink-2);
   content: '';
-  transition:
-    transform 140ms ease,
-    background-color 140ms ease;
+  transition: transform 140ms ease;
 }
 
-.sk-row input[role='switch']:checked {
-  background: rgb(var(--color-accent-rgb) / 0.6);
+:root .scenic-shell .settings-window input[role='switch']:checked {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
 }
 
-.sk-row input[role='switch']:checked::after {
-  background: #fff;
+:root .scenic-shell .settings-window input[role='switch']:checked::after {
+  background: var(--color-accent-fg);
   transform: translateX(14px);
 }
 
-/* Some of a group on: the knob rests in the middle. */
-.sk-row input[role='switch'][data-mixed]::after {
+:root .scenic-shell .settings-window input[role='switch'][data-mixed]::after {
   transform: translateX(7px);
 }
 
-.sk-row input[role='switch']:disabled {
+:root .scenic-shell .settings-window input[role='switch']:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
 
-.sk-row input[role='switch']:focus-visible {
+:root .scenic-shell .settings-window input[role='switch']:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
-}
-
-:root[data-appearance-theme='light'] .sk-row input[role='switch'] {
-  background: rgb(23 23 26 / 0.14);
-}
-
-:root[data-appearance-theme='light'] .sk-row input[role='switch']::after {
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
 }
 
 /* A row you pick (a radio): the whole row is the target. */
@@ -619,10 +608,6 @@
   height: var(--control-height);
 }
 
-:root[data-appearance-theme='light'] .sk-row input[role='switch']:checked {
-  background: var(--color-accent);
-}
-
 :root[data-appearance-theme='light']
   .sk-segmented
   > button[aria-pressed='true'][data-tone='allow'] {
@@ -683,6 +668,12 @@
 
 .settings-window .work-agent-filter {
   flex: 0 1 220px;
+  min-width: 0;
+}
+
+.settings-window .work-toolbar:not(:has(.work-search)) .work-agent-filter {
+  flex: 1 1 144px;
+  max-width: 220px;
 }
 
 .settings-window .work-search {
@@ -955,15 +946,15 @@
 }
 
 
-/* ── Lists outside the kit (Profile, Notifications…) read the same way:
- * one soft card, single lines between rows, no decorative row icons. ── */
+/* Match the same row dividers in Profile and Notifications. */
 .settings-window .settings-form .settings-list,
 .settings-window .settings-form.settings-profile .settings-list,
 :root[data-appearance-theme='light'] .settings-window .settings-form .settings-list {
   overflow: visible;
-  border: 1px solid var(--sk-hairline);
-  border-radius: var(--panel-radius);
-  background: var(--settings-card, var(--color-panel-2));
+  border: 0;
+  border-block: 1px solid var(--sk-hairline);
+  border-radius: 0;
+  background: transparent;
 }
 
 .settings-window .settings-form .settings-list > * + *,
@@ -1347,8 +1338,9 @@
   gap: 16px;
   min-height: 56px;
   margin: 0;
-  padding: 12px 16px;
+  padding: 12px 2px;
 }
+
 
 .settings-window
   .sk-card
@@ -1378,10 +1370,20 @@
   color: var(--color-ink-3);
 }
 
-.settings-window .appearance-display-group .appearance-segmented-options {
-  justify-self: auto;
-}
+@container appearance (max-width: 540px) {
+  .settings-window .sk-card > .settings-fieldset.appearance-display-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
 
+  .appearance-segmented-options label {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+}
 
 /* ── Permissions: one width, tight rhythm, nothing pressed to an edge ── */
 .settings-window .approvals-page {

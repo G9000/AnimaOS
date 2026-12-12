@@ -131,7 +131,6 @@ function renderList(
       agent={agent}
       sending={false}
       scrollerRef={{ current: null }}
-      onSuggestion={vi.fn()}
       items={buildTranscript({ messages, runs: [emptyLiveRun(run)] })}
       actions={{ taskReviews: api }}
     />,

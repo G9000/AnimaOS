@@ -10,6 +10,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { BackButton } from './ui-bits';
 import { AgentProactiveView, AgentTasksView } from './AgentWork';
 import { useLatest } from '../hooks/useLatest';
+import { useMenuButton } from '../hooks/useMenuButton';
 import { useRenderScope } from '../hooks/useRenderScope';
 
 type Section = 'Notes' | 'Tasks' | 'Schedules' | 'Runs' | 'Workflows' | 'Goals';
@@ -136,6 +137,8 @@ export function WorkspaceHub({
   initialSection?: Section;
 }) {
   const [section, setSection] = useState<Section>(initialSection);
+  const more = useMenuButton();
+  const showingMore = section !== 'Tasks' && section !== 'Workflows';
   const [taskStatusFilter, setTaskStatusFilter] =
     useState<TaskStatusFilter>('All');
   const [workflowCount, setWorkflowCount] = useState<number | null>(null);
@@ -246,6 +249,13 @@ export function WorkspaceHub({
     (error) => !selectedId || error.agentId === selectedId,
   );
 
+  const selectSection = (next: Section) => {
+    setSection(next);
+    setTaskStatusFilter('All');
+    setQuery('');
+    setManagedId(null);
+  };
+
   return (
     <section className="work-page" aria-label="Work">
       <div className="work-stack">
@@ -289,7 +299,7 @@ export function WorkspaceHub({
                     id={`hub-tab-${item}`}
                     type="button"
                     role="tab"
-                    tabIndex={section === item ? 0 : -1}
+                    tabIndex={section === item || (showingMore && item === 'Tasks') ? 0 : -1}
                     onKeyDown={(event) => {
                       const tabs = ['Tasks', 'Workflows'] as const;
                       const offset =
@@ -308,21 +318,13 @@ export function WorkspaceHub({
                               : null;
                       if (!next) return;
                       event.preventDefault();
-                      setSection(next);
-                      setTaskStatusFilter('All');
-                      setQuery('');
-                      setManagedId(null);
+                      selectSection(next);
                       document.getElementById(`hub-tab-${next}`)?.focus();
                     }}
                     aria-selected={section === item}
                     aria-controls="hub-panel"
                     className="work-tab"
-                    onClick={() => {
-                      setSection(item);
-                      setTaskStatusFilter('All');
-                      setQuery('');
-                      setManagedId(null);
-                    }}
+                    onClick={() => selectSection(item)}
                   >
                     {item === 'Tasks'
                       ? `Tasks · ${taskCounts.All}`
@@ -330,30 +332,34 @@ export function WorkspaceHub({
                   </button>
                 ))}
               </div>
-              <details className="work-more-views">
-                <summary>{['Notes', 'Schedules', 'Runs', 'Goals'].includes(section) ? `More · ${section}` : 'More'}</summary>
-                <div role="group" aria-label="More work views">
-                  {(['Notes', 'Schedules', 'Runs', 'Goals'] as const).map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      aria-current={section === item ? 'page' : undefined}
-                      onClick={() => {
-                        setSection(item);
-                        setQuery('');
-                        setManagedId(null);
-                      }}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </details>
+              <div className="work-more-views">
+                <button {...more.triggerProps} id="hub-more" type="button">
+                  {showingMore ? section : 'More'}
+                </button>
+                {more.open && (
+                  <div {...more.menuProps} aria-label="More work views">
+                    {(['Notes', 'Schedules', 'Runs', 'Goals'] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={section === item}
+                        onClick={() => {
+                          more.close();
+                          selectSection(item);
+                        }}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div
               role="tabpanel"
               id="hub-panel"
-              aria-labelledby={`hub-tab-${section}`}
+              aria-labelledby={showingMore ? 'hub-more' : `hub-tab-${section}`}
               className="space-y-6"
             >
               {section === 'Tasks' && (

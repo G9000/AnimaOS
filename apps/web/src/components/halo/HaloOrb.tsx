@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { PRESENCE_FRAGMENT, PRESENCE_VERTEX } from './presence-shader';
 import { useLatest } from '../../hooks/useLatest';
+import { accentHex, useAppearancePreferences } from '../../lib/appearance-preferences';
 
 function rgb(hex: string): [number, number, number] {
   const value = parseInt(hex.replace('#', ''), 16);
@@ -9,13 +10,6 @@ function rgb(hex: string): [number, number, number] {
     ((value >> 8) & 255) / 255,
     (value & 255) / 255,
   ];
-}
-
-function reducedMotion(): boolean {
-  return (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
 }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
@@ -49,7 +43,7 @@ export interface HaloPortrait {
 }
 
 export function HaloOrb({
-  accent = '#E94DAB',
+  accent: agentAccent,
   core = '#F4F3EF',
   accent2 = '#8C93FF',
   mix = 0,
@@ -77,7 +71,11 @@ export function HaloOrb({
   style?: CSSProperties;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [appearance] = useAppearancePreferences();
+  const accent = agentAccent ?? accentHex(appearance);
+  const { reduceMotion } = appearance;
   const uniforms = useLatest({
+    reduceMotion,
     accent,
     core,
     accent2,
@@ -205,7 +203,7 @@ export function HaloOrb({
       next.src = src;
     };
 
-    const still = reducedMotion();
+    const systemMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let smoothed = uniforms.current.energy;
     const start = performance.now();
@@ -213,11 +211,15 @@ export function HaloOrb({
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
+      // The conversation stays mounted behind Settings and Projects. Its
+      // orbs can wait for the resize notification when it becomes visible.
+      if (observer && (!width || !height)) return;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
       }
       const u = uniforms.current;
+      const still = u.reduceMotion || systemMotion?.matches;
       // Energy eases toward its target so state changes feel alive, not abrupt.
       smoothed += (u.energy - smoothed) * 0.06;
       gl!.viewport(0, 0, width, height);
@@ -249,20 +251,21 @@ export function HaloOrb({
       gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
       if (!still && !document.hidden) frame = requestAnimationFrame(draw);
     };
-    const resume = () => {
+    const redraw = () => {
       cancelAnimationFrame(frame);
       if (!document.hidden) frame = requestAnimationFrame(draw);
     };
-    const redraw = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    document.addEventListener('visibilitychange', resume);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(redraw) : null;
+    observer?.observe(canvas);
+    systemMotion?.addEventListener?.('change', redraw);
+    document.addEventListener('visibilitychange', redraw);
     canvas.addEventListener('halo-redraw', redraw);
+    redraw();
     return () => {
       cancelAnimationFrame(frame);
-      document.removeEventListener('visibilitychange', resume);
+      observer?.disconnect();
+      systemMotion?.removeEventListener?.('change', redraw);
+      document.removeEventListener('visibilitychange', redraw);
       canvas.removeEventListener('halo-redraw', redraw);
       gl!.deleteProgram(program);
       gl!.deleteShader(vs);
@@ -272,11 +275,14 @@ export function HaloOrb({
     };
   }, [uniforms]);
 
-  // A still frame under reduced motion still has to show colour changes.
+  // A still frame must update with the preview and resume when motion returns.
   useEffect(() => {
-    if (!reducedMotion()) return;
     canvasRef.current?.dispatchEvent(new Event('halo-redraw'));
-  }, [accent, energy, mix, zoom, cx, cy, portraitSrc, portrait?.reveal]);
+  }, [
+    reduceMotion, accent, accent2, core, energy, pixel, mix, zoom, cx, cy,
+    portraitSrc, portrait?.reveal, portrait?.zoom, portrait?.cx, portrait?.cy,
+    portrait?.contrast, portrait?.mask,
+  ]);
 
   return (
     <div

@@ -78,6 +78,20 @@ it('does not request inventory offline and allows retry after failure', async ()
   expect(await screen.findByText('read_file')).toBeVisible();
 });
 
+it('keeps Tools available when the daemon omits the inventory and can retry', async () => {
+  vi.mocked(daemon.capabilities)
+    .mockResolvedValueOnce({} as DaemonCapabilities)
+    .mockResolvedValue(inventory);
+  render(<WorkspaceCapabilities online />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The daemon returned an incomplete tool list.',
+  );
+  expect(screen.queryByText('No tools match your search.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh capabilities' }));
+  expect(await screen.findByText('read_file')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('discards an in-flight response when the daemon disconnects', async () => {
   let finish!: (value: typeof inventory) => void;
   vi.mocked(daemon.capabilities).mockImplementation(

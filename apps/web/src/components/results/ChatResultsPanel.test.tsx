@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ChatResult } from '@animaos/sdk';
@@ -233,6 +234,34 @@ it('calculates only closed arithmetic and handles missing, nonfinite, and zero d
   expect(
     evaluateCalculation({ op: 'input', key: 'x' }, { x: Infinity }),
   ).toBeNull();
+});
+
+it('filters a comparison and pins the full saved report in the results layout', async () => {
+  const comparison: ChatResult = {
+    ...report,
+    payload: {
+      kind: 'comparison',
+      columns: ['Item', 'Ready'],
+      rows: [['Agenda', 'Yes'], ['Notebook', 'Yes']],
+    },
+  };
+  const api = {
+    list: vi.fn().mockResolvedValue({ results: [comparison], clearGeneration: 0 }),
+    pin: vi.fn().mockResolvedValue({ result: { ...comparison, pinned: true, revision: 2 } }),
+  };
+  render(
+    <ChatResultsLayout agentId="a" sessionId="chat:one" clearGeneration={0} api={api}>
+      {(inline) => <main>{inline}</main>}
+    </ChatResultsLayout>,
+  );
+  const filter = await screen.findByRole('searchbox', { name: 'Filter comparison' });
+  fireEvent.change(filter, { target: { value: 'Agenda' } });
+  expect(screen.getByRole('cell', { name: 'Agenda' })).toBeVisible();
+  expect(screen.queryByRole('cell', { name: 'Notebook' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Pin report' }));
+  const shelf = within(await screen.findByRole('complementary', { name: 'Pinned reports' }));
+  expect(shelf.getByText('Pinned report · revision 2')).toBeVisible();
+  expect(shelf.getByRole('cell', { name: 'Notebook' })).toBeVisible();
 });
 
 it('keeps inline and pinned side reports on the same saved revision', async () => {

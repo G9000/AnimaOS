@@ -18,22 +18,32 @@ for (const viewport of [
     await expect(
       page.getByText('What matters most today?', { exact: true }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Profile', exact: true })).toBeAttached();
+    await settings.getByRole('button', { name: 'Open companion chat' }).click();
+    await expect(page.getByText('What matters most today?', { exact: true })).toBeInViewport();
     fixture.assertClean();
   });
 }
 test('first run creates one companion without a team wizard', async ({
   page,
 }) => {
-  const fixture = await installConsoleFixture(page, createState(true));
+  const fixture = await installConsoleFixture(page, createState(true), { chatSuite: {} });
+  await page.setViewportSize({ width: 320, height: 610 });
   await page.goto('/');
-  await expect(
-    page.getByRole('heading', { name: 'Set up your companion' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Start chatting' }).click();
-  await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
+  await page.getByRole('button', { name: 'Set it up' }).click();
+  const next = page.getByRole('button', { name: 'Continue', exact: true });
+  await next.click();
+  const name = page.getByRole('textbox', { name: 'Agent name' });
+  await expect(name).toHaveValue('Anima');
+  await next.click();
+  await next.click();
+  await page.getByRole('button', { name: "Skip, I'll type" }).click();
+  await expect(page.getByPlaceholder('Message Anima…')).toBeEditable();
   expect(fixture.state.agents).toHaveLength(1);
+  expect(fixture.calls.filter(call => call.method === 'POST' && call.path === '/api/workspace/bootstrap')).toHaveLength(1);
+  expect(fixture.state.runs).toHaveLength(0);
   fixture.assertClean();
 });

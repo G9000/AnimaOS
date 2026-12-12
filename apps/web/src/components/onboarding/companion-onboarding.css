@@ -62,7 +62,7 @@
 }
 
 .onboarding[data-step='welcome'] {
-  --ob-top: 176;
+  --ob-top: 226;
 }
 
 /* The dock gives the form a definite box to sit and scroll within. */
@@ -216,8 +216,8 @@
 }
 
 .onboarding__heading--hero h1 {
-  font-size: 48px;
-  line-height: 1.06;
+  font-size: clamp(34px, 3.3vw, 42px);
+  line-height: 1.1;
   letter-spacing: -0.03em;
 }
 
@@ -893,6 +893,27 @@ textarea.onboarding__input {
 
 .onboarding[data-step='welcome'] .onboarding__footer {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.onboarding__reopen {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+
+.onboarding__reopen .onboarding__link {
+  margin: 0;
+  padding-inline: 6px;
+  font-size: inherit;
+  color: var(--ob-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .onboarding__status {
@@ -914,59 +935,6 @@ textarea.onboarding__input {
 
 .onboarding__status[data-tone='pending']::before {
   background: rgb(var(--ink-rgb) / 0.35);
-}
-
-/* Under the welcome form: bringing an older agent along, and reopening a
- * workspace that already exists. One card, two rows. */
-.ob-more {
-  pointer-events: auto;
-  box-sizing: border-box;
-  width: min(var(--ob-form), calc(100% - 32px));
-  margin-top: 20px;
-  overflow: hidden;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-card);
-}
-
-.ob-more__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 32px;
-  padding: 12px 16px;
-  font-size: 13px;
-  color: var(--color-ink-3);
-}
-
-.ob-more__row + .ob-more__row {
-  border-top: 1px solid var(--hairline);
-}
-
-.ob-more__row div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ob-more__row strong {
-  font-weight: 500;
-  color: var(--ob-ink);
-}
-
-.ob-more__row em {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 500;
-  color: var(--color-ink-3);
-}
-
-.ob-more__row .onboarding__link--action {
-  height: 32px;
 }
 
 .onboarding__alert {
@@ -1137,22 +1105,12 @@ textarea.onboarding__input {
 .ob-stage .ob-note,
 .ob-stage .ob-frame,
 .ob-stage .ob-float,
-.ob-stage .ob-stage__orb,
-.ob-stage .ob-stage__glow {
+.ob-stage .ob-stage__orb {
   position: absolute;
   left: calc(var(--x) * var(--u));
   top: calc(var(--y) * var(--u));
   width: calc(var(--w) * var(--u));
   height: calc(var(--h) * var(--u));
-}
-
-.ob-stage .ob-stage__glow {
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgb(var(--color-accent-rgb) / 0.19) 0%,
-    rgb(var(--color-accent-rgb) / 0) 70%
-  );
 }
 
 .ob-stage .ob-stage__orb {
@@ -1625,11 +1583,8 @@ textarea.onboarding__input {
     padding: 56px 16px 16px;
     overflow-y: auto;
   }
-  .onboarding__panel,
-  .ob-more {
-    width: auto;
-  }
   .onboarding__panel {
+    width: auto;
     flex: none;
     padding: 8px 0 24px;
   }
@@ -1668,8 +1623,7 @@ textarea.onboarding__input {
       .ob-mono,
       .ob-outside,
       .ob-tag,
-      .ob-float,
-      .ob-stage__glow
+      .ob-float
     ) {
     display: none;
   }
@@ -1690,17 +1644,21 @@ textarea.onboarding__input {
     translate: none;
   }
 
+  .onboarding__heading h1 {
+    font-size: 26px;
+  }
+
   .onboarding__heading--hero h1 {
-    font-size: 40px;
+    font-size: clamp(30px, 9vw, 36px);
   }
 }
 
 /* A tall narrow screen has room under the welcome for the orb at full size. */
 @media (max-width: 900px) and (min-height: 800px) {
-  .onboarding__scene:is([data-step='welcome'], [data-step='existing'])
+  .onboarding__scene[data-step='welcome']
     .ob-stage
     .ob-stage__orb {
-    --ob-orb: min(76cqw, 340px, 100cqh - 580px);
+    --ob-orb: min(76cqw, 340px, 100cqh - 506px);
     top: auto;
     right: auto;
     bottom: 16px;

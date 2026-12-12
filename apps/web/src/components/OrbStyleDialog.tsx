@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
+import { useModalDialog } from '../hooks/useModalDialog';
 import type { AgentDetail } from '../lib/types';
+import { XIcon } from './icons';
 import {
   assignedOrbColors,
   DEFAULT_AGENT_ORB_STYLE,
@@ -13,14 +15,14 @@ import {
 import { HaloOrb } from './halo/HaloOrb';
 
 const MOTIONS = [
-  ['calm', 'Calm', 'SLOW DRIFT'],
-  ['lively', 'Lively', 'DEFAULT'],
-  ['restless', 'Restless', 'ALWAYS BUSY'],
+  ['calm', 'Calm', 'Slow drift'],
+  ['lively', 'Lively', 'Default'],
+  ['restless', 'Restless', 'Fast'],
 ] as const;
 const GRAINS = [
-  ['smooth', 'Smooth', 'PIXEL 1'],
-  ['fine', 'Fine', 'PIXEL 1.5'],
-  ['chunky', 'Chunky', 'PIXEL 4'],
+  ['smooth', 'Smooth', '1 px'],
+  ['fine', 'Fine', '1.5 px'],
+  ['chunky', 'Chunky', '4 px'],
 ] as const;
 
 export function OrbStyleDialog({
@@ -33,6 +35,7 @@ export function OrbStyleDialog({
   onClose: () => void;
 }) {
   const titleId = useId();
+  const dialog = useModalDialog();
   const saved = useAgentOrbStyle(agent.id);
   const [draft, setDraft] = useState<AgentOrbStyle>(saved);
   const assignments = assignedOrbColors();
@@ -40,22 +43,21 @@ export function OrbStyleDialog({
     setDraft((current) => ({ ...current, [key]: value }));
 
   return (
-    <div className="orb-style-backdrop" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
-      <section
-        className="orb-style-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
+    <dialog
+      ref={dialog}
+      className="orb-style-backdrop"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onCancel={onClose}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="orb-style-dialog">
         <header className="orb-style-header">
-          <div>
-            <p>ORB STYLE · {agent.name.toUpperCase()}</p>
-            <h2 id={titleId}>Make it yours</h2>
-          </div>
+          <h2 id={titleId}>Orb style for {agent.name}</h2>
           <button type="button" aria-label="Close orb style" onClick={onClose}>
-            ×
+            <XIcon size={16} />
           </button>
         </header>
 
@@ -66,12 +68,20 @@ export function OrbStyleDialog({
             pixel={orbPixel(draft.grain)}
             className="orb-style-preview-orb"
           />
-          <span>LIVE PREVIEW · LISTENING</span>
         </div>
 
         <fieldset className="orb-style-fieldset">
-          <legend>COLOUR</legend>
+          <legend>Colour</legend>
           <div className="orb-style-colors">
+            <button
+              type="button"
+              className="orb-style-color orb-style-default"
+              aria-pressed={!draft.color}
+              onClick={() => set('color', undefined)}
+            >
+              <i style={{ backgroundColor: 'var(--color-accent)' }} />
+              Workspace accent
+            </button>
             {ORB_COLORS.map((color) => {
               const users = agents.filter(
                 (item) =>
@@ -82,15 +92,15 @@ export function OrbStyleDialog({
                 <button
                   key={color.id}
                   type="button"
-                  className={`orb-style-color${selected ? ' is-selected' : ''}`}
+                  className="orb-style-color"
                   disabled={users.length > 0 && !selected}
-                  aria-label={`${color.name}${selected ? ', current' : ''}${users.length ? `, used by ${users.map((item) => item.name).join(', ')}` : ', free'}`}
+                  aria-label={users.length ? `${color.name}, used by ${users.map((item) => item.name).join(', ')}` : color.name}
                   aria-pressed={selected}
                   title={users.length ? `Used by ${users.map((item) => item.name).join(', ')}` : color.name}
                   onClick={() => set('color', color.hex)}
                 >
                   <i style={{ backgroundColor: color.hex }} />
-                  <span>{selected ? 'CURRENT' : users.length ? `USED BY ${users.map((item) => item.name.toUpperCase()).join(', ')}` : 'FREE'}</span>
+                  <span>{color.name}{users.length > 0 && <small>Used by {users.map((item) => item.name).join(', ')}</small>}</span>
                 </button>
               );
             })}
@@ -98,13 +108,13 @@ export function OrbStyleDialog({
         </fieldset>
 
         <ChoiceGroup
-          title="MOTION"
+          title="Motion"
           values={MOTIONS}
           value={draft.motion}
           onChange={(value) => set('motion', value)}
         />
         <ChoiceGroup
-          title="GRAIN"
+          title="Grain"
           values={GRAINS}
           value={draft.grain}
           onChange={(value) => set('grain', value)}
@@ -131,8 +141,8 @@ export function OrbStyleDialog({
             Save look
           </button>
         </footer>
-      </section>
-    </div>
+      </div>
+    </dialog>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useMenuButton } from '../hooks/useMenuButton';
 import { MODEL_SUGGESTIONS } from '../lib/daemon-api';
 import { BoltIcon, CheckIcon, ChevronIcon, ListChecksIcon } from './icons';
 
@@ -50,29 +50,7 @@ export function ComposerMode({
   mode?: ComposerModeState;
   model?: ComposerModelState;
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, [open]);
+  const { open, close, triggerProps, menuProps } = useMenuButton();
 
   if (!mode && !model) return null;
 
@@ -87,17 +65,13 @@ export function ComposerMode({
     : [];
 
   return (
-    <div ref={root} className="composer-mode">
+    <div className="composer-mode">
       <button
-        ref={trigger}
+        {...triggerProps}
         type="button"
         className="composer-chip"
         data-plan={planning || undefined}
         aria-label={`${mode ? (planning ? 'Plan' : 'Do') : 'Model'}, ${model ? model.current || model.provider : 'mode'}. Change how it works`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
       >
         {mode &&
           (planning ? <ListChecksIcon size={13} /> : <BoltIcon size={13} />)}
@@ -111,7 +85,7 @@ export function ComposerMode({
         <ChevronIcon size={12} />
       </button>
       {open && (
-        <div id={menuId} role="menu" className="composer-menu">
+        <div {...menuProps} className="composer-menu">
           {mode && (
             <div role="group" aria-label="How it works">
               <span className="composer-menu-label">How it works</span>
@@ -122,7 +96,7 @@ export function ComposerMode({
                 className="composer-menu-item"
                 onClick={() => {
                   mode.onChange(false);
-                  setOpen(false);
+                  close();
                 }}
               >
                 <BoltIcon size={14} />
@@ -141,7 +115,7 @@ export function ComposerMode({
                 className="composer-menu-item"
                 onClick={() => {
                   mode.onChange(true);
-                  setOpen(false);
+                  close();
                 }}
               >
                 <ListChecksIcon size={14} />
@@ -169,7 +143,7 @@ export function ComposerMode({
                   disabled={model.busy}
                   className="composer-menu-item composer-menu-item--model"
                   onClick={() => {
-                    setOpen(false);
+                    close();
                     if (name !== model.current) model.onPick(name);
                   }}
                 >
@@ -209,7 +183,7 @@ export function ComposerMode({
                   role="menuitem"
                   className="composer-menu-item composer-menu-more"
                   onClick={() => {
-                    setOpen(false);
+                    close();
                     model.onMore?.();
                   }}
                 >

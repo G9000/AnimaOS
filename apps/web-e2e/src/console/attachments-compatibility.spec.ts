@@ -8,9 +8,9 @@ test('attachment-only send retains upload IDs and owner Blob thumbnail request',
   await page.goto('/');
   await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
   await fixture.waitForStream();
-  await page.getByRole('button', { name: 'More input options' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files' }).click();
+  await page.getByRole('menuitem', { name: /Attach files/ }).click();
   await (await chooser).setFiles({
     name: 'pixel.png',
     mimeType: 'image/png',

@@ -165,7 +165,6 @@ const centred = (w: number, h = w) =>
 
 /** The bare orb of the welcome and voice steps, and the glow behind it. */
 const HERO = centred(640);
-const GLOW = centred(940);
 /** The square the orb thinks in, and the tall one that is its home folder. */
 const FRAME = centred(500);
 const HOME = centred(280, 420);
@@ -194,15 +193,12 @@ export function OnboardingScene({
   children?: ReactNode;
 }) {
   const hero = (energy: number) => (
-    <>
-      <i className="ob-stage__glow" style={at(...GLOW)} />
-      <HaloOrb
-        energy={energy}
-        mix={0.18}
-        className="ob-stage__orb"
-        style={at(...HERO)}
-      />
-    </>
+    <HaloOrb
+      energy={energy}
+      mix={0.18}
+      className="ob-stage__orb"
+      style={at(...HERO)}
+    />
   );
   const frame = (
     <div className="ob-frame" style={at(...FRAME)}>
@@ -226,9 +222,6 @@ export function OnboardingScene({
           <Caption x={HERO[0] + 626} y={HERO[1] + 78} index="02">
             4×
           </Caption>
-          <span className="ob-mono" style={at(176, 812)}>
-            Two minutes. No sign-up.
-          </span>
         </div>
       )}
       {step === 'model' && (

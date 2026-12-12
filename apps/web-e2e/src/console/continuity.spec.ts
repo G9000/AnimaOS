@@ -136,7 +136,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       const retry = card.getByRole('button', { name: 'Retry task', exact: true });
       await expect(retry).toBeDisabled();
       await card.getByRole('button', { name: 'Inspect saved attempt 1', exact: true }).click();
-      await expect(card.getByRole('region', { name: 'Saved evidence', exact: true })).toContainText('send_message · Outcome unknown');
+      const evidence = card.getByRole('region', { name: 'Saved evidence', exact: true });
+      await expect(evidence.getByText('Send message', { exact: true })).toBeVisible();
+      await expect(evidence.getByText('Outcome unknown', { exact: true })).toBeVisible();
+      await expect(evidence).toContainText('send_message');
       await expect(card.getByText('Saved evidence may be incomplete. Check effects before continuing.', { exact: true })).toBeVisible();
       await expect(retry).toBeDisabled();
       await card.getByRole('checkbox', { name: /I have reviewed the uncertain effects/ }).check();

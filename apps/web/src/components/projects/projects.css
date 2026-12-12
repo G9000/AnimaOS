@@ -1,34 +1,85 @@
-/* Projects: a page header, a list of project tiles, and one panel per task.
+/* Projects: a page header, a list of shared projects, and one panel per task.
  * Controls come from the shared set in styles.css (.field, .ui-button,
  * checkbox); plain buttons here take the secondary button look. */
 .project-home { overflow: auto; height: 100%; padding: 40px clamp(16px, 5vw, 72px) 72px; color: var(--color-ink, inherit); max-width: 1040px; margin: auto; }
-.project-home h1 { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; margin: 0; overflow-wrap: anywhere; }
+.project-home h1 { font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; margin: 0; overflow-wrap: anywhere; }
 .project-home h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin: 0 0 12px; }
 .project-home h3 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
 .project-home p { margin: 10px 0; font-size: 13px; line-height: 1.6; }
 .project-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
 .project-heading-title { min-width: 0; }
 .project-home .project-working-as { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; color: var(--control-muted); white-space: nowrap; }
-.project-working-as .field { width: auto; min-width: 140px; }
-.project-lede { max-width: 60ch; color: var(--control-muted); margin: 16px 0 28px !important; }
+.project-working-as .field { min-width: 0; width: clamp(120px, 42vw, 190px); }
+.project-lede { max-width: 66ch; color: var(--control-muted); margin: 16px 0 28px !important; }
 .project-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.project-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.project-section-head h2 { margin: 0; }
+.project-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.project-section-head h2 { margin: 0; overflow-wrap: anywhere; }
 .project-count { min-width: 20px; padding: 1px 6px; border: 1px solid var(--control-line); border-radius: var(--chip-radius); font-family: var(--font-mono); font-size: 11px; font-weight: 400; text-align: center; color: var(--control-muted); }
 .project-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .project-footer { display: flex; justify-content: flex-start; margin-top: 20px; }
 .project-footer .ui-button { margin-left: -12px; }
 .project-home fieldset + button { margin-top: 16px; }
 
-/* Panels and tiles */
+/* Project details and the index */
 .project-card { border: 1px solid rgb(var(--ink-rgb) / 0.12); border-radius: var(--panel-radius); padding: 20px; margin: 16px 0; background: var(--color-panel); text-align: left; }
-.project-create { margin-top: 0; }
-.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.project-home .project-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 112px; padding: 16px; border: 1px solid rgb(var(--ink-rgb) / 0.12); border-radius: var(--panel-radius); background: var(--color-panel); text-align: left; white-space: normal; color: var(--color-ink); }
-.project-home .project-tile:hover:not(:disabled) { border-color: var(--control-line-hover); background: var(--color-panel-2); }
-.project-tile strong { font-size: 15px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-.project-tile-meta { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--control-muted); }
-.project-tile-members { margin-top: auto; font-size: 13px; color: var(--control-muted); }
+.project-create {
+  max-width: 620px;
+  padding-block: 20px;
+  border-block: 1px solid var(--hairline);
+}
+
+.project-create .project-actions {
+  justify-content: flex-start;
+}
+
+.project-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-list li {
+  border-block-start: 1px solid var(--hairline);
+}
+
+.project-list li:last-child {
+  border-block-end: 1px solid var(--hairline);
+}
+
+.project-home .project-list-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 4px 14px;
+  padding: 14px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--control-muted);
+}
+
+.project-home .project-list-link:hover:not(:disabled) {
+  background: var(--control-fill);
+}
+
+.project-list-link > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-list-link strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.project-list-counts {
+  font-variant-numeric: tabular-nums;
+}
 
 /* Fields */
 .project-home label:not(.project-check):not(.project-message-choice):not(.project-working-as), .project-move label { display: grid; gap: 6px; margin: 14px 0; font-size: 13px; font-weight: 500; color: var(--control-ink); }
@@ -40,8 +91,7 @@
 .project-home legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 500; color: var(--control-ink); }
 .project-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-check { display: inline-flex; align-items: center; gap: 8px; margin: 6px 16px 6px 0; font-size: 13px; cursor: pointer; }
-.project-chips .project-check { margin: 0; padding: 7px 12px 7px 10px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); }
-.project-chips .project-check:has(:checked) { border-color: rgb(var(--color-accent-rgb) / 0.55); background: rgb(var(--color-accent-rgb) / 0.08); }
+.project-chips .project-check { margin: 0; min-height: 34px; padding-right: 12px; max-width: 100%; overflow-wrap: anywhere; }
 
 /* Buttons: secondary by default, matching .ui-button */
 .project-home button, .project-move button, .project-citation-dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--control-fill); font-size: 13px; font-weight: 500; line-height: 1.2; color: var(--control-ink); cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; }
@@ -72,7 +122,6 @@
 .project-home details summary { margin-top: 12px; font-size: 13px; color: var(--color-danger); cursor: pointer; }
 .project-move { padding: 24px; width: min(500px, calc(100vw - 32px)); background: var(--color-panel, #17171a); color: var(--color-ink); border: 1px solid rgb(var(--ink-rgb) / 0.12); border-radius: var(--panel-radius); }
 .project-move-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: #0009; }
-.session-project-line { display: flex; gap: 12px; padding: 8px 20px; font-size: 13px; }
 .project-knowledge-search { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .project-knowledge-search label { flex: 1 1 240px; min-width: 0; }
 .project-knowledge-search button { margin-bottom: 14px; }
@@ -86,12 +135,16 @@
 .project-citation-dialog pre { max-height: 70dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.7; margin: 24px 0; }
 .project-citation-locator { color: var(--control-muted); }
 
-:root[data-appearance-theme='light'] :is(.project-card, .project-home .project-tile) { border-color: rgb(23 23 26 / 0.12); }
-:root[data-appearance-theme='light'] .project-home .project-tile:hover:not(:disabled) { background: #ffffff; }
+:root[data-appearance-theme='light'] .project-card { border-color: rgb(23 23 26 / 0.12); }
 :root[data-appearance-theme='light'] :is(.project-heading, .project-tabs) { border-color: rgb(23 23 26 / 0.1); }
 
 @media (max-width: 560px) {
   .project-home { padding-top: 24px; }
+  .project-home .project-list-link { grid-template-columns: auto minmax(0, 1fr); padding-inline: 2px; }
+  .project-list-link > svg { align-self: start; margin-top: 2px; }
+  .project-list-counts { grid-column: 2; }
+  .project-card { padding: 14px; }
+  .project-section-head h2 { flex-wrap: wrap; }
   .project-heading { align-items: flex-start; }
   .project-knowledge-search button { width: 100%; }
   .project-actions > button { flex: 1; }

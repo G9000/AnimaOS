@@ -1,6 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { ChatResult } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
 import { AGENT, ORIGIN, createState, session } from './fixtures/state';
@@ -31,63 +29,94 @@ function ownerState() {
 }
 
 async function screenshot(page: Page, name: string) {
-  const directory = resolve(__dirname, '../../../../.tmp');
-  await mkdir(directory, { recursive: true });
-  await page.screenshot({ path: resolve(directory, `chat-suite-${name}.png`), fullPage: true, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath(`chat-suite-${name}.png`), fullPage: true, animations: 'disabled' });
 }
 
 for (const [name, viewport] of [
   ['desktop', { width: 1440, height: 1000 }],
   ['mobile', { width: 390, height: 844 }],
 ] as const) {
-  test(`chat-suite owner controls and pinned report at ${name}`, async ({ page }) => {
+  test(`chat-suite owner controls and draft-safe sharing at ${name}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { state, result } = ownerState();
     const fixture = await installConsoleFixture(page, state, { chatSuite: { ownerApiKey: OWNER_KEY, results: [result], viewer: { ...viewer } } });
+    await page.addInitScript(() => {
+      localStorage.setItem('anima.appearance', JSON.stringify({ advancedInput: true }));
+    });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Open your Anima console' })).toBeVisible();
     expect(fixture.calls.every(call => call.path === '/api/capabilities')).toBe(true);
     await page.getByLabel('Owner API key').fill(OWNER_KEY);
     await page.getByRole('button', { name: 'Unlock owner console' }).click();
-    const controls = page.getByRole('navigation', { name: 'Chat controls' });
+    const controls = page.getByRole('navigation', { name: 'Console' });
     await expect(controls).toBeVisible();
     await expect(page.getByText('Bring the agenda and a notebook.', { exact: true })).toBeVisible();
 
-    await controls.getByRole('button', { name: 'Model & thinking' }).click();
-    const settings = page.getByRole('region', { name: 'Chat model settings' });
-    await expect(settings.getByLabel('Chat model', { exact: true })).toHaveValue('');
-    await settings.getByLabel('Chat model', { exact: true }).selectOption('openai:alternate-model');
-    await settings.getByLabel('Chat reasoning effort', { exact: true }).selectOption('high');
-    await settings.getByRole('button', { name: 'Save model settings' }).click();
-    await expect(settings.getByText('Current chat choice: openai / alternate-model · high')).toBeVisible();
-    expect(fixture.calls.find(call => call.method === 'PATCH' && call.path.endsWith('/model-preferences'))?.body).toEqual({
-      primary: { mode: 'override', provider: 'openai', model: 'alternate-model', reasoningEffort: 'high' }, clearGeneration: 0,
+    const picker = page.getByRole('button', { name: /Change how it works/ });
+    await picker.click();
+    await expect(page.getByRole('menuitemradio', { name: 'test-model', exact: true })).toBeChecked();
+    await page.getByRole('menuitemradio', { name: 'alternate-model' }).click();
+    await expect(picker).toHaveAccessibleName(/alternate-model/);
+    await picker.click();
+    await page.getByRole('radio', { name: 'High' }).click();
+    await expect(page.getByRole('radio', { name: 'High' })).toBeChecked();
+    const updates = fixture.calls.filter(call => call.method === 'PATCH' && call.path.endsWith('/model-preferences'));
+    expect(updates.map(update => update.body)).toEqual([
+      { primary: { mode: 'override', provider: 'openai', model: 'alternate-model' }, clearGeneration: 0 },
+      { primary: { mode: 'override', provider: 'openai', model: 'alternate-model', reasoningEffort: 'high' }, clearGeneration: 0 },
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeFocused();
+
+    // The tools command now opens the agent's settings and the daemon inventory.
+    await page.route('**/api/capabilities', route => {
+      expect(route.request().headers()['x-api-key']).toBe(OWNER_KEY);
+      return route.fulfill({ json: {
+        schemaVersion: 1, tools: [{ name: 'read_file', description: 'Read workspace files', category: 'workspace', requirements: [] }],
+        extensions: [], limitations: [], persistence: { controlPlane: 'durable', memory: 'durable', executionJournal: true },
+      } });
     });
+    const field = page.getByPlaceholder('Message Anima…');
+    await field.fill('/tools');
+    await field.press('Enter');
+    await page.getByText('Registered tools and runtime details', { exact: true }).click();
+    await expect(page.getByText('read_file', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Open companion chat' }).click();
 
-    await controls.getByRole('button', { name: 'Tools', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current chat tools' }).getByText('read_file', { exact: true })).toBeVisible();
-    await controls.getByRole('button', { name: 'Second opinion' }).click();
-    await page.getByLabel('Review focus', { exact: true }).fill('Check the preparation advice.');
-    await page.getByRole('button', { name: 'Review latest answer' }).click();
-    await expect(page.getByRole('article', { name: 'Review completed' })).toContainText('Repository and live state were not inspected.');
+    await page.getByRole('button', { name: 'Second opinion' }).click();
+    await expect(page.getByRole('region', { name: 'Second opinion' })).toContainText('Repository and live state were not inspected.');
+    const reviews = () => fixture.calls
+      .filter(call => call.method === 'POST' && call.path.endsWith('/reviews'))
+      .map(call => call.body);
+    expect(reviews()).toMatchObject([{ messageId: 'answer-1', clearGeneration: 0 }]);
+    await field.fill('/review Check the preparation advice.');
+    await field.press('Enter');
+    await expect.poll(reviews).toMatchObject([
+      { messageId: 'answer-1', clearGeneration: 0 },
+      { focus: 'Check the preparation advice.', clearGeneration: 0 },
+    ]);
 
-    await controls.getByRole('button', { name: 'Share', exact: true }).click();
+    await field.fill('A note for later');
+    await controls.getByRole('button', { name: 'Open command menu' }).click();
+    await page.getByLabel('Search commands').fill('share');
+    await page.getByRole('option', { name: /Share this conversation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Share conversation' });
     await dialog.getByLabel('Viewer name').fill('Guest reviewer');
     await dialog.getByRole('button', { name: 'Create viewer access' }).click();
     await expect(dialog.getByLabel('Share link', { exact: true })).toHaveValue(`${ORIGIN}${sharedPath}`);
     expect(await dialog.getByLabel('Share link', { exact: true }).inputValue()).not.toContain(viewer.secret);
     await expect(dialog.getByLabel('Viewer secret', { exact: true })).toHaveValue(viewer.secret);
-    await dialog.getByRole('button', { name: 'Close sharing' }).click();
-    const inline = page.getByRole('region', { name: 'Conversation results' });
-    await inline.getByRole('searchbox', { name: 'Filter comparison' }).fill('Agenda');
-    await expect(inline.getByRole('cell', { name: 'Notebook', exact: true })).toHaveCount(0);
-    await inline.getByRole('searchbox', { name: 'Filter comparison' }).fill('');
-    await inline.getByRole('button', { name: 'Pin report', exact: true }).click();
-    const shelf = page.getByRole('complementary', { name: 'Pinned reports' });
-    await expect(shelf.getByRole('heading', { name: 'Meeting preparation' })).toBeVisible();
-    await expect(shelf.getByText('Pinned report · revision 2')).toBeVisible();
-    await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
+    await expect(dialog.getByRole('region', { name: 'New viewer access' })).toBeFocused();
+    await expect(dialog.getByLabel('Viewer secret', { exact: true })).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(field).toBeInViewport();
+    await expect(field).toHaveValue('A note for later');
+    // Only a file opened by the owner should take space beside the chat.
+    await expect(page.getByRole('region', { name: 'Conversation results' })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Pinned reports' })).toHaveCount(0);
+    expect(fixture.calls.some(call => call.path.endsWith('/results'))).toBe(false);
+    expect(state.runs).toHaveLength(0);
     await screenshot(page, name);
     expect(fixture.calls.filter(call => call.path !== '/api/capabilities').every(call => call.headers['x-api-key'] === OWNER_KEY)).toBe(true);
     fixture.assertClean();
@@ -95,11 +124,17 @@ for (const [name, viewport] of [
 }
 
 test('chat-suite standalone viewer uses credentials without mounting owner controls', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 360 });
+  await page.addInitScript(() => {
+    localStorage.setItem('anima.appearance', JSON.stringify({ theme: 'light', reduceMotion: true }));
+  });
   const grant = { ...viewer };
   const fixture = await installConsoleFixture(page, createState(), { chatSuite: { ownerApiKey: OWNER_KEY, viewer: grant } });
   await context.addCookies([{ name: 'owner-cookie-fixture', value: 'must-not-be-sent', url: ORIGIN }]);
   await page.goto(sharedPath);
   await expect(page.getByRole('button', { name: 'Open conversation' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance-reduce-motion', 'true');
   expect(fixture.calls).toEqual([]);
   await page.getByLabel('Viewer ID', { exact: true }).fill(viewer.viewerId);
   await page.getByLabel('Viewer secret', { exact: true }).fill('incorrect-fixture-secret');
@@ -110,7 +145,10 @@ test('chat-suite standalone viewer uses credentials without mounting owner contr
   await page.getByLabel('Viewer secret', { exact: true }).fill(viewer.secret);
   await page.getByRole('button', { name: 'Open conversation' }).click();
   await expect(page.getByRole('region', { name: 'Shared transcript' })).toContainText('Bring the agenda and a notebook.');
-  await expect(page.getByRole('navigation', { name: 'Chat controls' })).toHaveCount(0);
+  const reply = page.getByText('Bring the agenda and a notebook.', { exact: true });
+  await reply.scrollIntoViewIfNeeded();
+  await expect(reply).toBeInViewport();
+  await expect(page.getByRole('navigation', { name: 'Console' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Message Anima…')).toHaveCount(0);
   expect(fixture.calls.every(call => call.method === 'GET' && call.path.startsWith('/api/shared/conversations/'))).toBe(true);
   expect(fixture.calls.every(call => !call.headers['x-api-key'] && !call.headers.cookie)).toBe(true);
@@ -129,7 +167,7 @@ test('chat-suite owner to viewer transition clears owner credentials and bootstr
   await page.goto('/');
   await page.getByLabel('Owner API key').fill(OWNER_KEY);
   await page.getByRole('button', { name: 'Unlock owner console' }).click();
-  await expect(page.getByRole('navigation', { name: 'Chat controls' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Console' })).toBeVisible();
   await fixture.waitForStream();
   await page.evaluate(hash => { location.hash = hash; }, `/shared/${viewer.shareId}`);
   await expect(page.getByRole('button', { name: 'Open conversation' })).toBeVisible();

@@ -4,6 +4,7 @@ import { useProjects } from '../../hooks/useProjects';
 import { daemon } from '../../lib/daemon-api';
 import type { Navigate } from '../../lib/hash-route';
 import { BackButton } from '../ui-bits';
+import { FolderIcon } from '../icons';
 import { ProjectSourcePicker } from './ProjectSourcePicker';
 import { ProjectKnowledge } from './ProjectKnowledge';
 import { ProjectFolderGrant } from './ProjectFolderGrant';
@@ -92,12 +93,14 @@ export function ProjectHome({ agentId, agents, projectId, onSelectAgent, navigat
         if (isCurrent()) setAddingFolder(false);
       }} />}
     {!projectId ? <>
-      <p className="project-lede">Give selected agents a shared brief and selected sources. Each agent keeps its own chats, memory, and permissions.</p>
-      <div className="project-section-head">
-        <h2>Projects with {name(agentId)}{view.projects.length ? <span className="project-count">{view.projects.length}</span> : null}</h2>
+      <p className="project-lede">
+        Share a brief and sources with the agents you choose. Each agent keeps its own chats, memory and permissions.
+      </p>
+      {view.projects.length > 0 && <div className="project-section-head">
+        <h2>Projects with {name(agentId)} <span className="project-count">{view.projects.length}</span></h2>
         {!showCreate && <button className="ui-button is-primary" onClick={() => setCreating(true)}>New project</button>}
-      </div>
-      {showCreate && <form className="project-card project-create" aria-label="New project" onSubmit={(event) => { event.preventDefault(); void perform(async (current) => {
+      </div>}
+      {showCreate && <form className="project-create" aria-label="New project" onSubmit={(event) => { event.preventDefault(); void perform(async (current) => {
         const created = await view.mutate((api) => api.create({ requestKey: createKey.current, title: createTitle, memberAgentIds: createMembers }));
         if (!current()) return;
         createKey.current = crypto.randomUUID(); setCreateTitle(''); setCreating(false);
@@ -105,8 +108,7 @@ export function ProjectHome({ agentId, agents, projectId, onSelectAgent, navigat
         if (member) onSelectAgent(member.agentId);
         navigate({ kind: 'project', projectId: created.id });
       }); }}>
-        <h3>New project</h3>
-        {!view.projects.length && <p className="project-note">No projects with {name(agentId)} yet. Name one and pick who shares it.</p>}
+        <h2>New project</h2>
         <label>Project name<input className="field" required maxLength={120} placeholder="e.g. House research" value={createTitle} onChange={(event) => {
           setCreateTitle(event.target.value); createKey.current = crypto.randomUUID();
         }} /></label>
@@ -120,17 +122,35 @@ export function ProjectHome({ agentId, agents, projectId, onSelectAgent, navigat
           <button className="ui-button is-primary" disabled={busy || !createTitle.trim() || !createMembers.length}>Create project</button>
         </div>
       </form>}
-      {view.projects.length > 0 && <div className="project-grid">{view.projects.map((item) => <button className="project-tile" key={item.id}
-        onClick={() => navigate({ kind: 'project', projectId: item.id })}>
-        <strong>{item.title}</strong>
-        <span className="project-tile-meta">{item.chatCount} {item.chatCount === 1 ? 'chat' : 'chats'} · {item.resourceCount} {item.resourceCount === 1 ? 'source' : 'sources'}</span>
-        <span className="project-tile-members">{item.members.map((member) => name(member.agentId)).join(', ')}</span>
-      </button>)}</div>}
+      {view.projects.length > 0 && (
+        <ul className="project-list">
+          {view.projects.map((item) => (
+            <li key={item.id}>
+              <button
+                className="project-list-link"
+                onClick={() => navigate({ kind: 'project', projectId: item.id })}
+              >
+                <FolderIcon size={18} />
+                <span>
+                  <strong>{item.title}</strong>
+                  <span>{item.members.map((member) => name(member.agentId)).join(', ')}</span>
+                </span>
+                <span className="project-list-counts">
+                  {item.chatCount} {item.chatCount === 1 ? 'chat' : 'chats'} ·{' '}
+                  {item.resourceCount} {item.resourceCount === 1 ? 'source' : 'sources'}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {view.loading && !view.projects.length && <p className="project-note" role="status">Loading projects…</p>}
       <div className="project-footer">
         <button className="ui-button is-quiet" onClick={() => void perform(async (current) => { const items = await view.api.manage(); if (current()) setManage(items); })}>Manage all projects</button>
       </div>
-      {manage && <div className="project-card"><h2>All projects</h2>{manage.map((item) => <div className="project-row project-manage-row" key={item.id}>
+      {manage && <div className="project-card"><h2>All projects</h2>
+        {!manage.length && <p role="status">No projects in this workspace yet.</p>}
+        {manage.map((item) => <div className="project-row project-manage-row" key={item.id}>
         <span><strong>{item.title}</strong> · {item.status} · {item.members.length} {item.members.length === 1 ? 'member' : 'members'}</span>
         {item.members.length ? <button onClick={() => { onSelectAgent(item.members[0].agentId); navigate({ kind: 'project', projectId: item.id }); }}>Open</button>
           : <button disabled={busy} onClick={() => void perform(async (current) => {

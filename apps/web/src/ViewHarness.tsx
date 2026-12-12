@@ -1793,7 +1793,6 @@ export function ViewHarness() {
       telegramAvailable={activeConnector !== null}
       discordAvailable={discordReady}
       scrollerRef={scrollerRef}
-      onSuggestion={setDraft}
       composer={{
         draft,
         literalDraft: chat.literalDraft,

@@ -108,6 +108,23 @@ describe('agent switcher in the top bar', () => {
     ).toBeVisible();
   });
 
+  it('opens from either end with the keyboard and lets Tab leave the menu', async () => {
+    const { user, onSelect } = setup({}, [nova, agent('a2', 'Scout')]);
+    const name = screen.getByRole('button', { name: 'Nova, menu' });
+    const stack = screen.getByRole('button', { name: 'Nova, switch agent' });
+    name.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('menuitem', { name: "Nova's settings" })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Other conversations' })).toHaveFocus();
+    await user.tab();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(stack).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(onSelect).toHaveBeenCalledWith('a2');
+    expect(stack).toHaveFocus();
+  });
+
   it('keeps the two menus apart and closes either on Escape', async () => {
     const { user } = setup();
     const name = screen.getByRole('button', { name: 'Nova, menu' });

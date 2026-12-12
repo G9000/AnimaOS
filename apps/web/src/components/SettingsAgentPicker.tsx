@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useMenuButton } from '../hooks/useMenuButton';
 import { companionAgents } from '../lib/active-agent';
 import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
 import { PenIcon } from './PenIcon';
 import { HaloOrb } from './halo/HaloOrb';
+import { CheckIcon, PlusIcon } from './icons';
 
 export function SettingsAgentPicker({
   agent,
@@ -18,48 +19,22 @@ export function SettingsAgentPicker({
   onCreateAgent?: () => void;
   locked: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
+  const { open, close, triggerProps, menuProps } = useMenuButton();
   const companions = companionAgents(agents);
 
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open]);
-
   const choose = (id: string) => {
-    setOpen(false);
-    trigger.current?.focus();
+    close();
     if (id !== agent.id) onSelect?.(id);
   };
 
   return (
-    <div ref={root} className="settings-agent-picker">
+    <div className="settings-agent-picker">
       <button
-        ref={trigger}
+        {...triggerProps}
         type="button"
         className="settings-agent-picker-trigger"
         aria-label={`Settings agent: ${agent.name}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
         disabled={locked}
-        onClick={() => setOpen((value) => !value)}
       >
         <AgentAvatar
           id={agent.id}
@@ -72,9 +47,8 @@ export function SettingsAgentPicker({
       </button>
       {open && (
         <div
-          id={menuId}
+          {...menuProps}
           className="settings-agent-picker-menu"
-          role="menu"
           aria-label="Choose an agent for settings"
         >
           {companions.map((item) => (
@@ -96,7 +70,7 @@ export function SettingsAgentPicker({
               <span>{item.name}</span>
               {item.id === agent.id && (
                 <span className="settings-agent-picker-check" aria-hidden>
-                  ✓
+                  <CheckIcon size={14} />
                 </span>
               )}
             </button>
@@ -108,11 +82,11 @@ export function SettingsAgentPicker({
             className="settings-agent-picker-create"
             disabled={locked || !onCreateAgent}
             onClick={() => {
-              setOpen(false);
+              close();
               onCreateAgent?.();
             }}
           >
-            <span aria-hidden="true">+</span>
+            <PlusIcon size={14} />
             New agent…
           </button>
         </div>

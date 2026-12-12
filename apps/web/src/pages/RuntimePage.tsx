@@ -18,15 +18,14 @@ const HOME_OPTIONS: readonly RuntimeOption[] = [
     id: 'local',
     title: 'This computer',
     detail:
-      'Memory, skills, and connections live in the workspace folder here. Telegram and Discord answer while this computer is awake.',
+      'Your workspace, memory and skills live here. Telegram and Discord can reply while this computer is awake.',
     icon: HardDriveIcon,
     current: true,
   },
   {
     id: 'server',
     title: 'A server you own',
-    detail:
-      'Move the companion to a VPS so chats, check-ins, and connections keep running when this computer sleeps. This app then connects to it.',
+    detail: 'Keep chats and check-ins running while this computer sleeps.',
     icon: GlobeIcon,
   },
 ];
@@ -36,15 +35,14 @@ const COMMAND_OPTIONS: readonly RuntimeOption[] = [
     id: 'workspace',
     title: 'In the workspace folder',
     detail:
-      'Commands and file edits run on the same machine, inside the workspace folder, within the access set in Permissions.',
+      'Commands and file edits use the access you set in Permissions.',
     icon: TerminalIcon,
     current: true,
   },
   {
     id: 'sandbox',
     title: 'In an isolated sandbox',
-    detail:
-      'Run commands in a disposable container, so nothing outside it can change.',
+    detail: 'Run commands in a disposable container.',
     icon: HardDriveIcon,
   },
   {
@@ -57,10 +55,10 @@ const COMMAND_OPTIONS: readonly RuntimeOption[] = [
 
 /** The `anima` commands the installed program really has. */
 const COMMANDS: readonly { command: string; note: string }[] = [
-  { command: 'anima', note: 'open the app' },
-  { command: 'anima status', note: 'see whether it is running' },
-  { command: 'anima logs --follow', note: 'watch the server log' },
-  { command: 'anima update', note: 'install the latest release' },
+  { command: 'anima', note: 'Open the app' },
+  { command: 'anima status', note: 'Check whether anima is running' },
+  { command: 'anima logs --follow', note: 'Watch the server log' },
+  { command: 'anima update', note: 'Install the latest release' },
 ];
 
 function OptionList({
@@ -82,19 +80,19 @@ function OptionList({
             className={`runtime-option${option.current ? ' is-current' : ''}`}
             aria-current={option.current ? 'true' : undefined}
           >
-            <span className="runtime-option-head">
-              <Icon size={14} />
-              <span className="runtime-option-state">
-                {option.current ? 'Current' : 'Not available yet'}
-              </span>
+            <Icon size={16} />
+            <div className="runtime-option-text">
+              <strong>{option.title}</strong>
+              <p>{option.detail}</p>
+            </div>
+            <span className="runtime-option-state">
+              {option.current ? 'Current' : 'Not available yet'}
+              {option.current && running !== undefined && (
+                <span className="runtime-option-running" data-running={running}>
+                  {running ? 'Running' : 'Not reachable'}
+                </span>
+              )}
             </span>
-            <strong>{option.title}</strong>
-            <p>{option.detail}</p>
-            {option.current && running !== undefined && (
-              <span className="runtime-option-running" data-running={running}>
-                {running ? 'Running' : 'Not reachable'}
-              </span>
-            )}
           </li>
         );
       })}
@@ -149,14 +147,14 @@ export function RuntimePage({
 
       <section className="runtime-section" aria-labelledby="runtime-cli">
         <h2 id="runtime-cli">Command line</h2>
-        <pre className="runtime-cli">
+        <ul className="runtime-cli">
           {COMMANDS.map(({ command, note }) => (
-            <code key={command}>
-              <span className="runtime-cli-prompt">$</span> {command}
-              <span className="runtime-cli-note"> # {note}</span>
-            </code>
+            <li key={command}>
+              <code>{command}</code>
+              <span>{note}</span>
+            </li>
           ))}
-        </pre>
+        </ul>
       </section>
 
       {configured && (

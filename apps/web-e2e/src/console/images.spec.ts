@@ -248,6 +248,7 @@ for (const [size, viewport] of [
     await preview.getByRole('button', { name: 'Edit in chat' }).click();
     await expect(page.getByRole('list', { name: 'Message attachments' })).toContainText('Original.png');
     if (size === 'desktop') await preview.getByRole('button', { name: 'Close artifact preview' }).click();
+    await expect(page.getByPlaceholder('Message Anima…')).toBeFocused();
     await page.getByRole('button', { name: 'Anima, menu' }).click();
     await page.getByRole('menuitem', { name: 'Other conversations' }).click();
     await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: other.title, exact: true }).click();

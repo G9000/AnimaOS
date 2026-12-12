@@ -54,10 +54,13 @@ it('keeps Runs inside Work and scopes queueing to the selected agent', async () 
   const schedules = vi.spyOn(daemon, 'listSchedules');
   render(<WorkspaceHub agents={agents} online initialSection="Runs" />);
   // Runs sits under More, beside the Tasks and Workflows tabs.
-  expect(screen.getByRole('button', { name: 'Runs' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  const trigger = screen.getByRole('button', { name: 'Runs' });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  expect(screen.getByRole('menuitemradio', { name: 'Runs' })).toBeChecked();
+  expect(screen.getByRole('menuitemradio', { name: 'Notes' })).toHaveFocus();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   expect(await screen.findByText('No runs yet.')).toBeVisible();
   expect(list).toHaveBeenCalledWith('alpha', expect.anything());
   fireEvent.change(screen.getByLabelText('Agent'), {
@@ -272,7 +275,11 @@ it('ignores a stale notes response after switching to schedules', async () => {
   );
   vi.spyOn(daemon, 'listSchedules').mockResolvedValue({ schedules: [] });
   render(<WorkspaceHub agents={[agents[0]]} online />);
-  fireEvent.click(screen.getByRole('button', { name: 'Schedules' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Schedules' }));
+  expect(screen.getByRole('button', { name: 'Schedules' })).toHaveFocus();
+  expect(screen.getByRole('tabpanel', { name: 'Schedules' })).toBeVisible();
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   expect(await screen.findByText('No schedules yet.')).toBeVisible();
   resolveNotes({ memories: [] });
   await waitFor(() =>

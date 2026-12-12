@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CopyMessage } from './CopyMessage';
+import { AgentAvatar } from './AgentAvatar';
 import { SaveToMemory } from './memory/SaveToMemory';
 import {
   SecondOpinionAction,
@@ -23,8 +24,9 @@ import type { ActionReceipt, SessionSummary } from '@animaos/sdk';
 import type { AgentDetail, ChatMessage } from '../lib/types';
 import {
   AlertIcon,
-  BoltIcon,
-  PulseIcon,
+  CalendarClockIcon,
+  ClockIcon,
+  ListChecksIcon,
   SendIcon,
   StopIcon,
 } from './icons';
@@ -240,25 +242,21 @@ const Bubble = memo(function Bubble({
 
 const SUGGESTIONS = [
   {
-    icon: <Sparkle />,
+    icon: <ListChecksIcon size={15} />,
     text: 'What can you do for me?',
-    label: 'Explore together',
+    label: 'What can you do?',
   },
   {
-    icon: <BoltIcon size={13} />,
+    icon: <CalendarClockIcon size={15} />,
     text: 'Help me plan my day',
     label: 'Plan my day',
   },
   {
-    icon: <PulseIcon size={13} />,
+    icon: <ClockIcon size={15} />,
     text: 'Check in on me every hour',
     label: 'Set a check-in',
   },
 ];
-
-function Sparkle() {
-  return <BoltIcon size={13} />;
-}
 
 function greetingForNow(): string {
   const hour = new Date().getHours();
@@ -267,42 +265,32 @@ function greetingForNow(): string {
   return 'Good evening.';
 }
 
-function EmptyState({
-  agentName,
-  onPick,
-}: {
-  agentName: string;
-  onPick: (text: string) => void;
-}) {
+function EmptyState({ agent }: { agent: AgentDetail }) {
   return (
-    <div className="studio-welcome scenic-welcome animate-rise-in">
-      <h2
-        aria-label={`Say something to ${agentName}`}
-        className="studio-hero-title"
-      >
+    <div className="chat-greeting">
+      <AgentAvatar id={agent.id} name={agent.name} size={62} />
+      <h2 aria-label={`Say something to ${agent.name}`}>
         {greetingForNow()}
       </h2>
-      <p className="studio-hero-description">
-        A thought, a question, a little help with your day.
-        <span className="welcome-invitation">
-          Start anywhere. {agentName} is here.
-        </span>
-      </p>
-      <div className="studio-suggestions">
-        {SUGGESTIONS.map((s) => (
-          <button
-            key={s.text}
-            aria-label={`${s.label}. ${s.text}`}
-            onClick={() => onPick(s.text)}
-            className="studio-suggestion group text-left"
-          >
-            <span className="studio-suggestion-icon" aria-hidden>
-              {s.icon}
-            </span>
-            <span>{s.label}</span>
-          </button>
-        ))}
-      </div>
+    </div>
+  );
+}
+
+function ConversationStarters({ onPick }: { onPick: (text: string) => void }) {
+  return (
+    <div className="chat-starters" role="group" aria-label="Conversation starters">
+      {SUGGESTIONS.map((s) => (
+        <button
+          type="button"
+          key={s.text}
+          aria-label={`${s.label}. ${s.text}`}
+          onClick={() => onPick(s.text)}
+          className="studio-suggestion"
+        >
+          {s.icon}
+          {s.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -619,7 +607,6 @@ export const MessageList = memo(function MessageList({
   agent,
   sending,
   scrollerRef,
-  onSuggestion,
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
@@ -642,7 +629,6 @@ export const MessageList = memo(function MessageList({
   agent: AgentDetail;
   sending: boolean;
   scrollerRef: React.RefObject<HTMLDivElement | null>;
-  onSuggestion: (text: string) => void;
   /** Older history exists: show a control and load it on scroll to the top. */
   hasOlder?: boolean;
   loadingOlder?: boolean;
@@ -681,17 +667,20 @@ export const MessageList = memo(function MessageList({
   }, [awayFromBottom, onAtBottomChange]);
   const highlightedMessageId = jumpReady ? highlightMessageId : null;
   const atBottom = useRef(true);
+  const viewport = useRef<{ width: number; height: number } | null>(null);
   const tailRef = useRef<HTMLDivElement>(null);
   const hasTail = tail != null;
   useLayoutEffect(() => {
-    const element = tailRef.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
+    const scroller = scrollerRef.current;
+    if (!scroller || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      const scroller = scrollerRef.current;
-      if (atBottom.current && scroller)
-        scroller.scrollTop = scroller.scrollHeight;
+      viewport.current = { width: scroller.clientWidth, height: scroller.clientHeight };
+      if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
     });
-    observer.observe(element);
+    // Wrapping changes when the window or keyboard changes size, even
+    // without a new message. Leave older history where the owner put it.
+    observer.observe(scroller);
+    if (tailRef.current) observer.observe(tailRef.current);
     return () => observer.disconnect();
   }, [hasTail, scrollerRef]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
@@ -946,7 +935,7 @@ export const MessageList = memo(function MessageList({
       <div className="studio-conversation-body">
         {dayStops.length > 1 && (
           <nav className="day-rail" aria-label="Jump to a day">
-            {dayStops.map((stop, index) => (
+            {dayStops.map((stop) => (
               <button
                 key={stop.key}
                 type="button"
@@ -966,6 +955,13 @@ export const MessageList = memo(function MessageList({
           aria-label={`Conversation with ${agent.name}`}
           onScroll={(event) => {
             const element = event.currentTarget;
+            // A scroll from the last layout can arrive after the viewport
+            // changed, before its resize notification. It isn't a scroll up.
+            const size = viewport.current;
+            if (
+              atBottom.current && size &&
+              (size.width !== element.clientWidth || size.height !== element.clientHeight)
+            ) return;
             atBottom.current =
               element.scrollHeight - element.scrollTop - element.clientHeight <
               80;
@@ -986,9 +982,7 @@ export const MessageList = memo(function MessageList({
               <span className="sr-only">Loading conversation…</span>
             </div>
           ) : transcript.length === 0 && !sending ? (
-            (emptyState ?? (
-              <EmptyState agentName={agent.name} onPick={onSuggestion} />
-            ))
+            (emptyState ?? <EmptyState agent={agent} />)
           ) : (
             <TaskReviewProvider
               agentId={agent.id}
@@ -1100,6 +1094,7 @@ let composerFocusHandoff = false;
 
 export function Composer({
   agentName,
+  showStarters = false,
   label,
   draft,
   setDraft,
@@ -1125,6 +1120,8 @@ export function Composer({
   model,
 }: {
   agentName: string;
+  /** Suggestions belong to the editable input, only in an empty chat. */
+  showStarters?: boolean;
   /** The textarea's name and placeholder; defaults to "Message <agent>". */
   label?: string;
   draft: string;
@@ -1273,6 +1270,9 @@ export function Composer({
     !attachmentsBlocked &&
     (draft.trim().length > 0 || hasAttachments);
   const canPick = !disabled && !sending && !offline;
+  const showStarterArea =
+    showStarters && !transcriptionOpen && !disabled &&
+    !sending && !hasAttachments && !attachmentsBlocked && !context && !recovery;
   const steerable = runActive && onSteer !== undefined;
 
   useResetOnChange([draft], () => setActiveIndex(0));
@@ -1317,7 +1317,7 @@ export function Composer({
   };
 
   return (
-    <div className="studio-composer safe-composer sticky bottom-0 z-10 bg-gradient-to-t from-abyss via-abyss/95 to-transparent px-4 pt-3 sm:px-6">
+    <div className="studio-composer safe-composer" data-starting={showStarterArea || undefined}>
       <div className="composer-inner mx-auto w-full max-w-3xl">
         {recovery && (
           <div className="studio-draft-recovery">
@@ -1415,21 +1415,6 @@ export function Composer({
         <AttachmentDropZone disabled={!canPick} onAdd={attachments?.onAdd}>
           <div className="studio-composer-box composer-bar glass-strong flex flex-col p-1.5 transition-[background-color,border-color,box-shadow] duration-200">
             <div className="composer-row">
-              <ComposerAdd
-                onTranscription={nativeVoice && attachments && !voiceDisabled ? () => setTranscriptionOpen(true) : undefined}
-                attachments={
-                  attachments && { disabled: !canPick, onAdd: attachments.onAdd }
-                }
-                commands={
-                  commands && {
-                    disabled: disabled || draft.trim() !== '',
-                    onStart: () => {
-                      changeDraft('/');
-                      taRef.current?.focus();
-                    },
-                  }
-                }
-              />
               <textarea
                 data-workspace-composer
                 ref={taRef}
@@ -1525,6 +1510,21 @@ export function Composer({
                 placeholder={`${inputLabel}…`}
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
+              <ComposerAdd
+                onTranscription={nativeVoice && attachments && !voiceDisabled ? () => setTranscriptionOpen(true) : undefined}
+                attachments={
+                  attachments && { disabled: !canPick, onAdd: attachments.onAdd }
+                }
+                commands={
+                  commands && {
+                    disabled: disabled || draft.trim() !== '',
+                    onStart: () => {
+                      changeDraft('/');
+                      taRef.current?.focus();
+                    },
+                  }
+                }
+              />
               <div className="composer-controls">
                 <ComposerMode mode={mode} model={model} />
                 <DictationControl
@@ -1560,6 +1560,14 @@ export function Composer({
             </div>
           </div>
         </AttachmentDropZone>
+        {showStarterArea && !shownDraft && (
+          <ConversationStarters
+            onPick={(text) => {
+              changeDraft(text);
+              taRef.current?.focus();
+            }}
+          />
+        )}
       </div>
     </div>
   );

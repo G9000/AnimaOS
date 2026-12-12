@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type {
   MemorySearchResult,
   SessionMessageSearchHit,
@@ -13,12 +13,14 @@ import {
   HistoryIcon,
   ReturnKeyIcon,
   SearchIcon,
+  XIcon,
 } from './icons';
 
 export interface StudioCommand {
   id: string;
   title: string;
   description: string;
+  icon?: ReactNode;
   group: string;
   run: () => void;
 }
@@ -251,7 +253,7 @@ export function CommandMenu({
             }
             placeholder={
               searchMessages || searchMemories
-                ? 'Search commands, messages and memories…'
+                ? 'Search this workspace…'
                 : 'Where do you want to go?'
             }
             maxLength={200}
@@ -286,7 +288,8 @@ export function CommandMenu({
             aria-label="Close command menu"
             onClick={close}
           >
-            Esc
+            <span>Esc</span>
+            <XIcon size={16} />
           </button>
         </div>
         <div
@@ -313,15 +316,15 @@ export function CommandMenu({
                 onClick={() => choose(command)}
               >
                 <span className="studio-command-symbol" aria-hidden>
-                  {command.group === 'Navigate' || command.group === 'Settings' ? (
+                  {command.icon ?? (command.group === 'Navigate' ? (
                     <ArrowRightIcon size={14} />
                   ) : (
                     <BoltIcon size={14} />
-                  )}
+                  ))}
                 </span>
                 <span>
                   <strong>{command.title}</strong>
-                  <small>{command.description}</small>
+                  {command.group !== 'Settings' && <small>{command.description}</small>}
                 </span>
                 <span className="studio-command-group">{command.group}</span>
                 <span className="studio-command-enter" aria-hidden>
@@ -472,8 +475,8 @@ export function CommandMenu({
           </div>
         )}
         <footer>
-          <span>↑↓ move · ↵ run</span>
-          <span>Prompts fill your draft. You decide when to send.</span>
+          <span>↑ ↓ Select · Enter Open</span>
+          <span>Prompts go into your draft.</span>
         </footer>
       </div>
     </div>

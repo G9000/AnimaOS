@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 export const APPEARANCE_THEMES = ['dark', 'light', 'system'] as const;
 export type AppearanceTheme = (typeof APPEARANCE_THEMES)[number];
@@ -192,4 +192,51 @@ export function useAppearancePreferences(): [
     () => DEFAULT_APPEARANCE_PREFERENCES,
   );
   return [preferences, saveAppearancePreferences];
+}
+
+const CUSTOM_ACCENT_VARIABLES = Object.keys(
+  customAccentVariables(DEFAULT_CUSTOM_ACCENT),
+);
+
+/** Apply only this browser's display choices. Also used before sign-in and
+ * by the read-only viewer, where the owner workspace must stay unmounted. */
+export function useDocumentAppearance(): AppearancePreferences {
+  const [appearance] = useAppearancePreferences();
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const apply = (systemIsLight = false) => {
+      const effectiveTheme: Exclude<AppearanceTheme, 'system'> =
+        appearance.theme === 'system'
+          ? systemIsLight
+            ? 'light'
+            : 'dark'
+          : appearance.theme;
+      root.dataset.appearanceTheme = effectiveTheme;
+      root.dataset.appearanceThemeChoice = appearance.theme;
+      root.dataset.appearanceAccent = appearance.accent;
+      // The presets live in CSS; the owner's own colour is set here.
+      const custom =
+        appearance.accent === 'custom'
+          ? customAccentVariables(appearance.customAccent)
+          : null;
+      for (const name of CUSTOM_ACCENT_VARIABLES) {
+        if (custom) root.style.setProperty(name, custom[name]);
+        else root.style.removeProperty(name);
+      }
+      root.dataset.appearanceTextSize = appearance.textSize;
+      root.dataset.appearanceDensity = appearance.density;
+      root.dataset.appearanceReduceMotion = String(appearance.reduceMotion);
+    };
+    const media =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: light)')
+        : null;
+    apply(media?.matches ?? false);
+    const onSystemThemeChange = (event: MediaQueryListEvent) => {
+      if (appearance.theme === 'system') apply(event.matches);
+    };
+    media?.addEventListener('change', onSystemThemeChange);
+    return () => media?.removeEventListener('change', onSystemThemeChange);
+  }, [appearance]);
+  return appearance;
 }

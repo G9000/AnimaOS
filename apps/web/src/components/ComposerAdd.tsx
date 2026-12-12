@@ -1,11 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useRef } from 'react';
+import { useMenuButton } from '../hooks/useMenuButton';
 import { MicIcon, PaperclipIcon, PlusIcon, TerminalIcon } from './icons';
 
-/**
- * The + at the start of the composer: attach files, or start a command.
- * Either half may be missing (a chat without attachments, or without
- * commands); with neither there is no button.
- */
+/** Show only the actions available in this conversation. */
 export function ComposerAdd({
   attachments,
   commands,
@@ -15,50 +12,24 @@ export function ComposerAdd({
   onTranscription?: () => void;
   commands?: { disabled: boolean; onStart(): void };
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const { open, close, triggerProps, menuProps } = useMenuButton();
   const input = useRef<HTMLInputElement>(null);
-  const menuId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, [open]);
-
-  if (!attachments && !commands) return null;
+  if (!attachments && !commands && !onTranscription) return null;
 
   return (
-    <div ref={root} className="composer-add">
+    <div className="composer-add">
       <button
-        ref={trigger}
+        {...triggerProps}
         type="button"
         className="composer-icon composer-attach"
         aria-label="Add"
         title="Add"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
       >
         <PlusIcon size={16} />
       </button>
       {open && (
-        <div id={menuId} role="menu" className="composer-menu">
+        <div {...menuProps} className="composer-menu">
           {attachments && (
             <button
               type="button"
@@ -66,7 +37,7 @@ export function ComposerAdd({
               disabled={attachments.disabled}
               className="composer-menu-item"
               onClick={() => {
-                setOpen(false);
+                close();
                 input.current?.click();
               }}
             >
@@ -78,10 +49,18 @@ export function ComposerAdd({
             </button>
           )}
           {onTranscription && (
-            <button type="button" role="menuitem" className="composer-menu-item"
+            <button
+              type="button"
+              role="menuitem"
+              className="composer-menu-item"
               disabled={attachments?.disabled}
-              onClick={() => { setOpen(false); onTranscription(); }}>
-              <MicIcon size={14} /><strong>Transcribe audio</strong>
+              onClick={() => {
+                close();
+                onTranscription();
+              }}
+            >
+              <MicIcon size={14} />
+              <strong>Transcribe audio</strong>
             </button>
           )}
           {commands && (
@@ -91,7 +70,7 @@ export function ComposerAdd({
               disabled={commands.disabled}
               className="composer-menu-item"
               onClick={() => {
-                setOpen(false);
+                close();
                 commands.onStart();
               }}
             >
