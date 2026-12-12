@@ -27,6 +27,14 @@ describe('appearance page', () => {
     ).not.toBeChecked();
   });
 
+  it('describes the system theme without guessing which theme the computer uses', async () => {
+    render(<AppearancePage />);
+    await userEvent.click(screen.getByRole('radio', { name: /Match system/ }));
+    expect(screen.getByRole('radio', { name: /Match system/ })).toBeChecked();
+    expect(screen.getByText('Follows your computer theme')).toBeVisible();
+    expect(screen.queryByText(/now dark/)).toBeNull();
+  });
+
   it('takes any colour as the accent and keeps it while a preset is chosen', async () => {
     const user = userEvent.setup();
     saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);

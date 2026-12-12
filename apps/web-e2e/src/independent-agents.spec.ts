@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { installConsoleFixture } from './console/fixtures/api';
 import { createState } from './console/fixtures/state';
-import { about, send } from './console/fixtures/journeys';
+import { about, openConsole, send } from './console/fixtures/journeys';
 
 for (const width of [1280, 390])
   test(`retained independent agent is not the companion at ${width}px`, async ({
@@ -21,10 +20,7 @@ for (const width of [1280, 390])
       },
       createdAtMs: 1,
     });
-    const fixture = await installConsoleFixture(page, state);
-    await page.goto('/');
-    await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
-    await fixture.waitForStream();
+    const fixture = await openConsole(page, state);
     await expect(page.getByText('Retained independent history')).toHaveCount(0);
     const run = await send(page, fixture);
     expect(run.agentId).toBe('companion');

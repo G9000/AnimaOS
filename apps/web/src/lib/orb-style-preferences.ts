@@ -14,13 +14,13 @@ export const ORB_COLORS = [
 export type OrbMotion = 'calm' | 'lively' | 'restless';
 export type OrbGrain = 'smooth' | 'fine' | 'chunky';
 export interface AgentOrbStyle {
-  color: string;
+  /** Absent until the owner assigns a colour to this agent. */
+  color?: string;
   motion: OrbMotion;
   grain: OrbGrain;
 }
 
 export const DEFAULT_AGENT_ORB_STYLE: AgentOrbStyle = {
-  color: '#E94DAB',
   motion: 'lively',
   grain: 'fine',
 };
@@ -43,9 +43,7 @@ function readAll(): Record<string, Partial<AgentOrbStyle>> {
 export function readAgentOrbStyle(agentId: string): AgentOrbStyle {
   const stored = readAll()[agentId];
   return {
-    color:
-      ORB_COLORS.find((item) => item.hex === stored?.color)?.hex ??
-      DEFAULT_AGENT_ORB_STYLE.color,
+    color: ORB_COLORS.find((item) => item.hex === stored?.color)?.hex,
     motion:
       stored?.motion === 'calm' ||
       stored?.motion === 'lively' ||

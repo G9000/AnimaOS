@@ -34,9 +34,18 @@ test('accepted run streams UTF-16 deltas, tools and one persisted reply', async 
     argumentsPreview: '{}',
     argumentsTruncated: false,
   });
-  await expect(
-    page.getByText('read_file', { exact: true }).first(),
-  ).toBeVisible();
+  await expect(page.getByText('Reading through it…', { exact: true })).toBeVisible();
+  const step = page.getByRole('button', { name: /Read file/ });
+  await expect(step).toHaveCount(0);
+  // The same live run can be inspected if Show work is enabled in another tab.
+  await page.evaluate(() => {
+    const key = 'anima.appearance';
+    const newValue = JSON.stringify({ showWork: true });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+  });
+  await expect(step).toHaveAccessibleName(/Read file.*running/);
+  await expect(step.getByTitle('read_file')).toBeVisible();
   await fixture.emit({
     type: 'tool.finished',
     ...about(run),
@@ -60,7 +69,9 @@ test('accepted run streams UTF-16 deltas, tools and one persisted reply', async 
     page.getByText('Your day is planned.', { exact: true }),
   ).toHaveCount(1);
   await page.getByRole('button', { name: /· 1 step$/ }).click();
-  await expect(page.getByRole('button', { name: /read_file/ })).toBeVisible();
+  await expect(step).toHaveAccessibleName(/Read file.*done/);
+  await step.click();
+  await expect(page.getByText('read complete', { exact: true })).toBeVisible();
   expect(
     fixture.calls.filter(
       (c) => c.method === 'POST' && c.path.endsWith('/runs'),

@@ -195,17 +195,17 @@ const SOURCES: Record<
 > = {
   local: {
     title: 'Run it locally',
-    summary: 'Ollama, vLLM, LM Studio, anything OpenAI-compatible.',
+    summary: 'Use Ollama, vLLM, LM Studio or another compatible server.',
     icon: <HardDriveIcon size={15} />,
   },
   chatgpt: {
     title: 'Use my ChatGPT plan',
-    summary: 'Sign in with the plan you already pay for.',
+    summary: 'Sign in with your existing ChatGPT account.',
     icon: <UserRoundIcon size={15} />,
   },
   key: {
     title: 'Paste an API key',
-    summary: 'OpenAI, Anthropic, Google, OpenRouter. They bill you, not us.',
+    summary: 'Your provider bills you directly for usage.',
     icon: <KeyRoundIcon size={15} />,
   },
 };
@@ -213,8 +213,8 @@ const SOURCE_GROUPS: readonly {
   label: string;
   sources: readonly ModelSource[];
 }[] = [
-  { label: 'Total freedom · your machine', sources: ['local'] },
-  { label: 'Join the corpo · cloud', sources: ['chatgpt', 'key'] },
+  { label: 'On your computer', sources: ['local'] },
+  { label: 'Cloud providers', sources: ['chatgpt', 'key'] },
 ];
 
 const PERSONALITIES: Record<
@@ -951,7 +951,6 @@ export function CompanionSetup({
 
   let body: ReactNode;
   let footer: ReactNode;
-  let extras: ReactNode = null;
   // Keyed so React never turns a Back button into the submit button in place:
   // a click on Back would then also submit the step it lands on.
   const primary = (label: string, enabled: boolean) => (
@@ -1181,7 +1180,7 @@ export function CompanionSetup({
       <>
         {heading(
           "I'm at your command",
-          "It runs on your own machine and answers to you. No account with us, no data sold, no rules you didn't set. Call it whatever you want.",
+          'Your workspace lives on your computer. Give your agent a name, choose its model and decide what it can do.',
           true,
         )}
         {workspaceError && (
@@ -1206,23 +1205,12 @@ export function CompanionSetup({
             Loading your workspace…
           </p>
         )}
-      </>
-    );
-    extras = (
-      <div className="ob-more">
-        <div className="ob-more__row" aria-disabled="true">
-          <div>
-            <strong>Leaving OpenClaw or Hermes?</strong>
-            <span>Bring its memory, skills and chats.</span>
-          </div>
-          <em>Soon</em>
-        </div>
         {!workspace?.configured && (
-          <div className="ob-more__row">
+          <div className="onboarding__reopen">
             <span>Already have a workspace?</span>
             <button
               type="button"
-              className="onboarding__link onboarding__link--action"
+              className="onboarding__link"
               disabled={!workspaceReady}
               onClick={() => goTo('existing')}
             >
@@ -1230,7 +1218,7 @@ export function CompanionSetup({
             </button>
           </div>
         )}
-      </div>
+      </>
     );
   } else if (step === 'existing') {
     body = (
@@ -1253,8 +1241,8 @@ export function CompanionSetup({
     body = (
       <>
         {heading(
-          'Choose a brain.',
-          'Total freedom on your own machine, or join the corpo in the cloud. Swap it whenever.',
+          'Choose a model',
+          'Pick what powers your agent’s replies. You can change this in Settings.',
         )}
         {catalogState === 'loading' ||
         (catalogState === 'retrying' && !providers?.length) ? (
@@ -1840,7 +1828,6 @@ export function CompanionSetup({
             <div className="onboarding__footer">{footer}</div>
           </form>
         </section>
-        {extras}
       </div>
       {!embedded && (
         <OnboardingScene

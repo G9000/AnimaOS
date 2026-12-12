@@ -317,6 +317,22 @@ it('skips fullscreen animations when reduced motion is preferred', async () => {
   ).toBeInTheDocument();
 });
 
+it('honours the console motion setting even when it changes with a preview open', async () => {
+  const { animate, frame } = await animatedPreview();
+  const saved = localStorage.getItem('anima.appearance');
+  try {
+    localStorage.setItem('anima.appearance', JSON.stringify({ reduceMotion: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
+    expect(screen.getByRole('dialog', { name: 'Artifact preview' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close artifact preview' }));
+    expect(animate).not.toHaveBeenCalled();
+    expect(frame).not.toBeInTheDocument();
+  } finally {
+    if (saved === null) localStorage.removeItem('anima.appearance');
+    else localStorage.setItem('anima.appearance', saved);
+  }
+});
+
 it('still enters and restores fullscreen if the browser cannot start an animation', async () => {
   const { animate } = await animatedPreview();
   animate.mockImplementation(() => {
@@ -520,18 +536,23 @@ it('keeps the file mounted through its exit, then releases it completely', () =>
   const download = vi
     .spyOn(daemon, 'downloadWorkspaceFile')
     .mockImplementation(() => new Promise(() => {}));
-  render(layout());
-  fireEvent.click(screen.getByRole('button', { name: `Open ${path}` }));
+  render(<>{layout()}<button>Another action</button></>);
+  const opener = screen.getByRole('button', { name: `Open ${path}` });
+  fireEvent.click(opener);
   const panel = screen.getByRole('complementary');
   const signal = download.mock.calls[0][1]!;
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Close artifact preview' }),
-  );
+  const close = screen.getByRole('button', { name: 'Close artifact preview' });
+  close.focus();
+  fireEvent.click(close);
   expect(panel).toBeInTheDocument();
   expect(panel).toHaveAttribute('aria-hidden', 'true');
+  expect(opener).toHaveFocus();
   expect(signal.aborted).toBe(false);
+  const next = screen.getByRole('button', { name: 'Another action' });
+  next.focus();
   act(() => vi.advanceTimersByTime(500));
   expect(panel).not.toBeInTheDocument();
+  expect(next).toHaveFocus();
   expect(signal.aborted).toBe(true);
 });
 

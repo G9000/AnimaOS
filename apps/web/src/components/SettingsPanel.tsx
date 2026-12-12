@@ -1057,30 +1057,6 @@ export function SettingsPanel({
                 disabled={controlsDisabled}
                 compactProfile
               />
-              <WorkspaceContextPanel agentId={agent.id} disabled={controlsDisabled} />
-              <button
-                type="button"
-                className="settings-item profile-soul-open"
-                onClick={() => setPersonalityEditing(true)}
-              >
-                <span className="settings-item-icon" aria-hidden="true">
-                  <PenIcon name="file-text-fill" size={16} />
-                </span>
-                <span className="settings-item-text">
-                  <strong>SOUL.md</strong>
-                  <small>
-                    The personality file {agent.name} reads before every reply
-                  </small>
-                </span>
-                <span className="settings-item-action profile-row-open">
-                  Edit
-                </span>
-              </button>
-              <TaskRegressionPanel
-                agentId={agent.id}
-                disabled={controlsDisabled}
-                hasUnsavedChanges={dirty}
-              />
             </div>
           </section>
           {!shows('model') && (
@@ -1228,6 +1204,37 @@ export function SettingsPanel({
               </label>
             </>
           )}
+          <section className="settings-group" aria-labelledby="settings-context-title">
+            <h3 id="settings-context-title" className="settings-group-title">
+              Context and testing
+            </h3>
+            <div className="settings-list">
+              <WorkspaceContextPanel agentId={agent.id} disabled={controlsDisabled} />
+              <button
+                type="button"
+                className="settings-item profile-soul-open"
+                onClick={() => setPersonalityEditing(true)}
+              >
+                <span className="settings-item-icon" aria-hidden="true">
+                  <PenIcon name="file-text-fill" size={16} />
+                </span>
+                <span className="settings-item-text">
+                  <strong>SOUL.md</strong>
+                  <small>
+                    The personality file {agent.name} reads before every reply
+                  </small>
+                </span>
+                <span className="settings-item-action profile-row-open">
+                  Edit
+                </span>
+              </button>
+              <TaskRegressionPanel
+                agentId={agent.id}
+                disabled={controlsDisabled}
+                hasUnsavedChanges={dirty}
+              />
+            </div>
+          </section>
           <section
             className="settings-group"
             aria-labelledby="settings-advanced-title"

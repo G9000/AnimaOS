@@ -4,6 +4,7 @@ import {
   type SharedConversation as SharedConversationInfo,
   type SharedConversationPage,
 } from '@animaos/sdk';
+import { ConsoleEntry } from '../ConsoleEntry';
 import './conversation-sharing.css';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 
@@ -128,11 +129,7 @@ function ViewerAccess({
   };
 
   return (
-    <main className="shared-conversation">
-      <header>
-        <span className="share-eyebrow">Anima · shared conversation</span>
-        <h1>{info?.title ?? 'Shared conversation'}</h1>
-      </header>
+    <ConsoleEntry title={info?.title ?? 'Shared conversation'} reading={client !== null}>
       <p className="share-scope">
         Read-only access to one conversation. Attachments, tool output, and
         private activity are omitted.
@@ -160,6 +157,7 @@ function ViewerAccess({
           <label>
             Viewer ID
             <input
+              className="field"
               value={viewerId}
               onChange={(event) => setViewerId(event.target.value)}
               autoComplete="off"
@@ -169,6 +167,7 @@ function ViewerAccess({
           <label>
             Viewer secret
             <input
+              className="field"
               type="password"
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
@@ -178,7 +177,7 @@ function ViewerAccess({
           </label>
           <button
             type="submit"
-            className="studio-button-primary"
+            className="ui-button is-primary"
             disabled={!viewerId.trim() || !secret.trim()}
           >
             Open conversation
@@ -192,7 +191,7 @@ function ViewerAccess({
             </span>
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               disabled={busy}
               onClick={() => setRefresh((value) => value + 1)}
               aria-label="Refresh conversation"
@@ -201,7 +200,7 @@ function ViewerAccess({
             </button>
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               onClick={signOut}
             >
               Sign out
@@ -210,7 +209,7 @@ function ViewerAccess({
           {page?.nextBefore && (
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               disabled={busy}
               onClick={() => void loadEarlier()}
             >
@@ -238,6 +237,6 @@ function ViewerAccess({
       )}
       {busy && <p role="status">Loading conversation…</p>}
       {error && <p role="alert">{error}</p>}
-    </main>
+    </ConsoleEntry>
   );
 }

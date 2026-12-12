@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import type { RefObject } from 'react';
+import { useMenuButton } from '../hooks/useMenuButton';
 import type { AgentDetail } from '../lib/types';
 import { companionAgents } from '../lib/active-agent';
 import { AgentAvatar } from './AgentAvatar';
@@ -7,6 +8,7 @@ import { presenceLook } from './halo/presence-look';
 import type { PresenceMode } from '../lib/presence';
 import { APPEARANCE_ACCENT_HEX } from '../lib/appearance-preferences';
 import {
+  AgentsIcon,
   BrainIcon,
   ChevronIcon,
   DownloadIcon,
@@ -26,8 +28,6 @@ const AVATAR_ACCENTS = [
 
 /** Coins shown in the stack before the rest collapse into "+N". */
 const MAX_COINS = 4;
-
-type Open = 'menu' | 'agents' | null;
 
 /** The header names who you are talking with: a ringed avatar, the name and
  *  what it is doing, then the other agents as a stack of coins. The name opens
@@ -82,13 +82,8 @@ export function AgentSwitcher({
   /** The name button, so the opener of a panel can take focus back. */
   menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const [open, setOpen] = useState<Open>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const ownTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = menuTriggerRef ?? ownTrigger;
-  const stackTrigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const agentsId = useId();
+  const actionsMenu = useMenuButton(menuTriggerRef);
+  const agentsMenu = useMenuButton();
   const companions = companionAgents(agents);
   const others = companions.filter((item) => item.id !== agent.id);
   const accentFor = (id: string) => {
@@ -103,33 +98,13 @@ export function AgentSwitcher({
   const coins = others.slice(0, MAX_COINS);
   const hidden = others.length - coins.length;
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(null);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const from = open === 'menu' ? trigger : stackTrigger;
-      setOpen(null);
-      from.current?.focus();
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open, trigger]);
-
   const choose = (id: string) => {
-    setOpen(null);
-    stackTrigger.current?.focus();
+    agentsMenu.close();
     if (id !== agent.id) onSelect?.(id);
   };
-  const act = (action: (() => void) | undefined) => () => {
-    setOpen(null);
-    action?.();
+  const manage = (action: () => void) => () => {
+    agentsMenu.close();
+    action();
   };
   const menuItems = [
     onOpenConversations && {
@@ -155,24 +130,20 @@ export function AgentSwitcher({
   ].filter((item): item is NonNullable<typeof item> => Boolean(item));
 
   return (
-    <div ref={root} className="agent-switch">
+    <div className="agent-switch">
       <h1 className="sr-only">{agent.name}</h1>
       <div className="agent-switch-who">
         <button
-          ref={trigger}
+          {...actionsMenu.triggerProps}
           type="button"
           className="agent-switch-trigger"
           aria-label={`${agent.name}, menu`}
-          aria-haspopup="menu"
-          aria-expanded={open === 'menu'}
-          aria-controls={open === 'menu' ? menuId : undefined}
-          onClick={() => setOpen((value) => (value === 'menu' ? null : 'menu'))}
         >
           <span className={`agent-switch-ring${thread ? ' is-thread' : ''}`}>
             <AgentAvatar
               id={agent.id}
               name={agent.name}
-              size={30}
+              size={38}
               fallback={
                 <HaloOrb
                   accent={thread ? accentFor(agent.id) : look.accent}
@@ -193,26 +164,28 @@ export function AgentSwitcher({
             <span
               className={`companion-status ${online ? 'is-online' : 'is-offline'}${busy && !thread ? ' is-busy' : ''}`}
               role="status"
+              title={thread ? subtitle : status}
             >
               {thread ? subtitle : status}
             </span>
           </span>
         </button>
-        {open === 'menu' && (
+        {actionsMenu.open && (
           <div
-            id={menuId}
+            {...actionsMenu.menuProps}
             className="agent-menu"
-            role="menu"
             aria-label={`${agent.name} menu`}
           >
-            {menuItems.map((item, index) => (
+            {menuItems.map((item) => (
               <button
                 key={item.label}
                 type="button"
                 role="menuitem"
                 className="agent-menu-item"
-                data-first={index === 0 || undefined}
-                onClick={act(item.run)}
+                onClick={() => {
+                  actionsMenu.close();
+                  item.run();
+                }}
               >
                 {item.icon}
                 <span>{item.label}</span>
@@ -224,16 +197,11 @@ export function AgentSwitcher({
       <i className="agent-switch-divider" aria-hidden />
       <div className="agent-switch-others">
         <button
-          ref={stackTrigger}
+          {...agentsMenu.triggerProps}
           type="button"
           className="agent-stack"
           aria-label={`${agent.name}, switch agent`}
-          aria-haspopup="menu"
-          aria-expanded={open === 'agents'}
-          aria-controls={open === 'agents' ? agentsId : undefined}
-          onClick={() =>
-            setOpen((value) => (value === 'agents' ? null : 'agents'))
-          }
+          title="Switch or add an agent"
         >
           {coins.map((item) => (
             <span key={item.id} className="agent-coin" title={item.name}>
@@ -254,17 +222,12 @@ export function AgentSwitcher({
           {hidden > 0 && (
             <span className="agent-coin is-more">+{hidden}</span>
           )}
-          {others.length === 0 && (
-            <span className="agent-coin is-more">
-              <PlusIcon size={11} />
-            </span>
-          )}
+          {others.length === 0 && <AgentsIcon size={17} />}
         </button>
-        {open === 'agents' && (
+        {agentsMenu.open && (
           <div
-            id={agentsId}
+            {...agentsMenu.menuProps}
             className="agent-switch-menu"
-            role="menu"
             aria-label="Your agents"
           >
             <p className="agent-switch-heading" aria-hidden>
@@ -351,7 +314,7 @@ export function AgentSwitcher({
               role="menuitem"
               className="agent-switch-item is-action"
               disabled={locked}
-              onClick={act(onNewAgent)}
+              onClick={manage(onNewAgent)}
             >
               <PlusIcon size={14} />
               <span>New agent</span>
@@ -361,7 +324,7 @@ export function AgentSwitcher({
               role="menuitem"
               className="agent-switch-item is-action"
               disabled={locked}
-              onClick={act(onManageAgents)}
+              onClick={manage(onManageAgents)}
             >
               <GearIcon size={14} />
               <span>Manage agents</span>

@@ -135,7 +135,6 @@ export interface SessionViewProps {
   telegramAvailable: boolean;
   discordAvailable?: boolean;
   scrollerRef: RefObject<HTMLDivElement | null>;
-  onSuggestion: (text: string) => void;
   composer: SessionComposerState;
   onNewChat: () => void;
   onOpenWork: () => void;
@@ -230,6 +229,7 @@ export function sessionFooter(
 
 function SessionHeader({
   session,
+  projectActions,
   onRename,
   onToggleArchived,
   onExport,
@@ -238,6 +238,7 @@ function SessionHeader({
   usageLine,
 }: {
   session: Session;
+  projectActions: ReactNode;
   onRename: (title: string) => Promise<boolean>;
   onToggleArchived: () => void;
   onExport: () => void;
@@ -330,6 +331,7 @@ function SessionHeader({
           Edit automation
         </button>
       )}
+      {projectActions}
     </header>
   );
 }
@@ -361,7 +363,6 @@ export function SessionView({
   telegramAvailable,
   discordAvailable = false,
   scrollerRef,
-  onSuggestion,
   composer,
   onNewChat,
   onOpenWork,
@@ -672,7 +673,6 @@ export function SessionView({
       actions={transcriptActions}
       sending={thinking}
       scrollerRef={scrollerRef}
-      onSuggestion={onSuggestion}
       hasOlder={hasOlder}
       loadingOlder={loadingOlder}
       onLoadOlder={onLoadOlder}
@@ -739,6 +739,17 @@ export function SessionView({
       }
     />
   );
+  const projectId = session?.projectId;
+  const projectActions = session && (onMoveToProject || (projectId && onOpenProject)) ? (
+    <>
+      {projectId && onOpenProject && (
+        <button type="button" onClick={() => onOpenProject(projectId)}>Open project</button>
+      )}
+      {onMoveToProject && (
+        <button type="button" onClick={onMoveToProject}>Move to project</button>
+      )}
+    </>
+  ) : null;
   const view = (
     <section
       ref={viewRef}
@@ -751,6 +762,7 @@ export function SessionView({
       {session && session.mainChat !== true ? (
         <SessionHeader
           session={session}
+          projectActions={projectActions}
           onRename={onRename}
           onToggleArchived={onToggleArchived}
           onExport={onExport}
@@ -758,13 +770,9 @@ export function SessionView({
           onEditAutomation={onEditAutomation}
           usageLine={sessionUsageLine(sessionDetails.usage)}
         />
+      ) : projectActions ? (
+        <div className="session-view-header">{projectActions}</div>
       ) : null}
-      {session && (
-        <div className="session-project-line">
-          {session.projectId && onOpenProject && <button onClick={() => onOpenProject(session.projectId!)}>Open project</button>}
-          {onMoveToProject && <button onClick={onMoveToProject}>Move to project</button>}
-        </div>
-      )}
       {session && (
         <SessionContinuity
           key={`${session.agentId}\u0000${session.id}`}
@@ -852,6 +860,10 @@ export function SessionView({
       {footer.kind === 'composer' ? (
         <Composer
           agentName={agent.name}
+          showStarters={
+            (!session || session.kind === 'chat') &&
+            !loadingHistory && !thinking && items.length === 0
+          }
           label={footer.label}
           draft={composer.draft}
           setDraft={composer.setDraft}

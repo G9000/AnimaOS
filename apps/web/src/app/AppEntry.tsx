@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { App } from './app';
 import { SharedConversation } from '../components/sessions/SharedConversation';
 import { claimConsoleSession } from '../lib/console-session';
+import { ConsoleEntry } from '../components/ConsoleEntry';
 import { OwnerApiKeyGate } from '../components/OwnerApiKeyGate';
 import { clearOwnerApiKey, ownerApiKeyHeaders } from '../lib/owner-api-key';
 import { isViewerHash } from '../lib/hash-route';
@@ -19,7 +20,13 @@ export function AppEntry() {
   useEffect(() => { if (isViewerHash(hash)) clearOwnerApiKey(); }, [hash]);
   if (isViewerHash(hash)) {
     const id = /^#\/shared\/(share-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(hash)?.[1];
-    return id ? <SharedConversation key={id} shareId={id} /> : <main><p>This shared conversation link is invalid.</p></main>;
+    return id ? (
+      <SharedConversation key={id} shareId={id} />
+    ) : (
+      <ConsoleEntry title="Shared conversation">
+        <p role="alert">This shared conversation link is invalid.</p>
+      </ConsoleEntry>
+    );
   }
   ownerClaim ??= claimConsoleSession(window, (url, init) => globalThis.fetch(url, {
     ...init, headers: { ...ownerApiKeyHeaders(), ...Object.fromEntries(new Headers(init?.headers).entries()) },

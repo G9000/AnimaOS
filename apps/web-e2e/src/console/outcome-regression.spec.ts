@@ -222,7 +222,7 @@ test('saved-task form keeps the oracle private and dispatches only on explicit R
   await expect(entry).toHaveAttribute('aria-expanded', 'false');
   expect(fixture.calls.filter((call) => call.path.startsWith('/api/task-regression'))).toEqual([]);
   await entry.click();
-  const panel = page.getByRole('region', { name: 'Saved task comparisons' });
+  const panel = page.getByRole('group', { name: 'Saved task comparisons' });
   await expect(panel.getByRole('textbox', { name: 'Candidate model', exact: true })).toHaveValue('test-model');
   await panel.getByRole('button', { name: 'Create task suite' }).click();
   await expect(panel.getByLabel('Synthetic suite JSON')).toBeHidden();

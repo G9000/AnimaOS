@@ -194,6 +194,33 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('keeps the same draft across direct visits to projects, settings and history', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell
+        conversation={<textarea aria-label="Draft" />}
+        projectPage={<div>Project list</div>}
+        sidebar={<div>Other chats</div>}
+      />,
+    );
+    const draft = screen.getByRole('textbox', { name: 'Draft' });
+    await user.type(draft, 'Keep this');
+    await user.click(screen.getByRole('button', { name: 'Projects' }));
+    expect(screen.getByText('Project list')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(draft).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Open settings' }));
+    expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+    const history = screen.getByRole('button', { name: 'History' });
+    await user.click(history);
+    expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(history).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
+    expect(draft).toHaveValue('Keep this');
+  });
+
   it('opens the inbox from the header and offers the weekly report in commands', async () => {
     const user = userEvent.setup();
     const onOpenReport = vi.fn();
@@ -432,10 +459,18 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('inserts a prompt from commands without invoking a send', async () => {
+  it('returns from Projects to the draft when inserting a prompt without sending', async () => {
     const user = userEvent.setup();
     const pick = vi.fn();
-    render(<Shell onPickPrompt={pick} />);
+    render(
+      <Shell
+        onPickPrompt={pick}
+        projectPage={<div>Project list</div>}
+        conversation={<textarea aria-label="Draft" data-workspace-composer />}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Projects' }));
+    expect(screen.getByText('Project list')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Open command menu' }));
     await user.type(
       screen.getByRole('combobox', { name: 'Search commands' }),
@@ -445,7 +480,9 @@ describe('WorkspaceShell', () => {
     expect(pick).toHaveBeenCalledWith(
       expect.stringContaining('Help me plan my next hour'),
     );
-    expect(screen.getByText('Workspace canvas')).toBeVisible();
+    const draft = screen.getByRole('textbox', { name: 'Draft' });
+    expect(draft).toBeVisible();
+    await waitFor(() => expect(draft).toHaveFocus());
   });
 
   it('keeps helpers out of the navigation', () => {
@@ -544,13 +581,13 @@ describe('WorkspaceShell', () => {
     );
   });
 
-  it('says whose a page is under its title', () => {
+  it('shows whether a page applies to one agent or the whole workspace', () => {
     const { unmount } = render(
       <Shell initialRoute={{ kind: 'page', page: 'model' }} />,
     );
     expect(screen.getByText(/only this agent/)).toBeInTheDocument();
     expect(
-      screen.getByText(/what to fall back on\. Each agent has its own\./),
+      screen.getByText(/main model for .* and what to use if it’s unavailable/),
     ).toBeInTheDocument();
     unmount();
     render(<Shell initialRoute={{ kind: 'page', page: 'runtime' }} />);

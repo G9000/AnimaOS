@@ -148,12 +148,12 @@ export const SETTINGS_PAGE_META: Partial<
     description: (agent, _mainAgent, isHelper) =>
       isHelper
         ? `Who ${agent} is, what it's for, and what it can touch.`
-        : `Who ${agent} is, what it thinks with, and how it sounds.`,
+        : `Change ${agent}’s name, personality, model and voice.`,
   },
   model: {
     scope: 'agent',
     description: (agent) =>
-      `What powers ${agent}'s thinking, and what to fall back on. Each agent has its own.`,
+      `Choose the main model for ${agent} and what to use if it’s unavailable.`,
   },
   approvals: {
     scope: 'agent',
@@ -163,7 +163,7 @@ export const SETTINGS_PAGE_META: Partial<
   skills: {
     scope: 'agent',
     description: (agent) =>
-      `What ${agent} has learned to do. It writes skills from experience and improves them as it uses them.`,
+      `Review what ${agent} has learned and decide which skills it can use.`,
   },
   memory: {
     scope: 'agent',
@@ -173,12 +173,12 @@ export const SETTINGS_PAGE_META: Partial<
   capabilities: {
     scope: 'agent',
     description: (agent) =>
-      `Everything ${agent} can use: built-in tool groups, and tools from servers you connect.`,
+      `Manage ${agent}’s built-in tools and the servers you connect.`,
   },
   connectors: {
     scope: 'agent',
     description: (agent) =>
-      `Services ${agent} can work with, and the chat apps it can reach you on. Set up per agent.`,
+      `Choose the services and chat apps ${agent} can use.`,
   },
   automations: {
     scope: 'agent',
@@ -197,7 +197,7 @@ export const SETTINGS_PAGE_META: Partial<
   appearance: {
     scope: 'all',
     description: () =>
-      'How anima looks on this computer. Your chats and settings stay the same.',
+      'Choose how anima looks and behaves on this computer.',
   },
   notifications: {
     scope: 'all',

@@ -9,6 +9,7 @@ import {
   type AppearanceTextSize,
   type AppearanceTheme,
 } from '../lib/appearance-preferences';
+import { CheckIcon } from './icons';
 
 const THEMES: Record<
   AppearanceTheme,
@@ -64,25 +65,13 @@ export function AppearancePage() {
                     checked={preferences.theme === theme}
                     onChange={() => setPreferences({ theme })}
                   />
-                  <span className="appearance-theme-preview" data-theme={theme}>
-                    <span className="appearance-theme-preview-sidebar" />
-                    <span className="appearance-theme-preview-content">
-                      <i />
-                      <i />
-                      <i />
-                      <b />
-                    </span>
-                  </span>
+                  <span className="appearance-theme-preview" data-theme={theme} aria-hidden />
                   <span className="appearance-choice-copy">
                     <strong>{item.name}</strong>
-                    <small>
-                      {theme === 'system' && preferences.theme === 'system'
-                        ? `${item.summary} · now dark`
-                        : item.summary}
-                    </small>
+                    <small>{item.summary}</small>
                   </span>
                   {preferences.theme === theme && (
-                    <span className="appearance-current">Current</span>
+                    <CheckIcon size={16} className="appearance-current" />
                   )}
                 </label>
               );

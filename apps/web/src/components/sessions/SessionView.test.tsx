@@ -56,7 +56,6 @@ function renderView(overrides: Partial<SessionViewProps> = {}) {
     missing: false,
     telegramAvailable: true,
     scrollerRef: createRef<HTMLDivElement>(),
-    onSuggestion: vi.fn(),
     composer: {
       draft: '',
       setDraft: vi.fn(),

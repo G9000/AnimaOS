@@ -44,6 +44,7 @@ It runs on the owner's machine and answers to the owner. No account with the ven
 - The pink accent (`#e94dab`) and the dithered orb and portrait art are the brand and stay. Confirmed 2026-12-04.
 - Voice: plain, direct, slightly wry. "I'm at your command." "Or don't. Typing works just as well."
 - Visual direction, chosen 2026-12-04: the category standard, played straight. Near-black, rounded, softly lit, conventional controls. Linear is the craft benchmark. No quirk layered on top.
+- Keep the console quiet and recognisably anima. Avoid generic AI landing-page patterns and iOS styling. Give the conversation, the active agent and decisions that need the owner priority.
 - Not commitments, confirmed 2026-12-04 as open to change: square corners, the onboarding arrangement of form left and stage right, dark as the default theme.
 
 ## Evidence on Hand

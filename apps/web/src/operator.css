@@ -96,52 +96,6 @@ button.bg-accent {
   box-shadow: none;
   backdrop-filter: none;
 }
-.studio-welcome {
-  max-width: 880px;
-  padding: 32px 28px;
-}
-.studio-hero {
-  display: block;
-  min-height: 0;
-}
-.studio-hero-title {
-  font-size: clamp(24px, 3vw, 36px);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-}
-.studio-eyebrow {
-  margin-bottom: 14px;
-}
-.studio-hero-description {
-  max-width: 600px;
-  margin-top: 14px;
-  line-height: 1.6;
-}
-.studio-hero-signature,
-.studio-sculpture {
-  display: none;
-}
-.studio-suggestion,
-.studio-suggestion:nth-child(2),
-.studio-suggestion:nth-child(3) {
-  background: var(--color-panel);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  box-shadow: none;
-}
-.studio-suggestion:hover {
-  background: var(--color-panel-2);
-  box-shadow: none;
-}
-.studio-suggestion-detail,
-.studio-suggestion-top {
-  color: var(--color-ink-3);
-}
-.studio-suggestion-icon {
-  background: var(--color-panel-2);
-  border-color: var(--color-line);
-  color: var(--color-ink-2);
-}
 .studio-chat .safe-composer {
   background: var(--color-abyss);
 }
@@ -651,12 +605,6 @@ button.bg-accent {
   .operator-notice {
     padding: 8px 14px;
     font-size: 12px;
-  }
-  .studio-welcome {
-    padding: 24px 18px;
-  }
-  .studio-hero-title {
-    font-size: 26px;
   }
   .studio-navigation[data-placement='bottom-dock'] {
     border-radius: 8px;

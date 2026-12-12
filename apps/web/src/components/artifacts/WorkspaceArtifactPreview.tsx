@@ -22,7 +22,7 @@ import {
   workspaceArtifactPath,
 } from './artifact-document';
 import { useArtifactResize } from './useArtifactResize';
-import { useArtifactFullscreenMotion } from './useArtifactFullscreenMotion';
+import { reduceArtifactMotion, useArtifactFullscreenMotion } from './useArtifactFullscreenMotion';
 import { ArtifactContentPreview } from './ArtifactContentPreview';
 import { WorkspaceFileDownload, workspaceFileTarget } from '../WorkspaceFileDownload';
 import {
@@ -159,10 +159,19 @@ function ArtifactSession({
     setImage(selection);
   }, [cancelFullscreen, onEditSelection]);
   useEffect(() => {
-    if (hasPreview && !closing) panel.current?.focus();
-    else if (!focusDraft.current && opener.current?.isConnected && !opener.current.closest('[inert]'))
-      opener.current.focus();
-  }, [hasPreview, closing]);
+    if (hasPreview && !closing) {
+      panel.current?.focus();
+      return;
+    }
+    // Fullscreen keeps the conversation inert until its transition ends.
+    // Restore once so the delayed unmount can't steal a later selection.
+    if (!opener.current || opener.current.closest('[inert]')) return;
+    const target = focusDraft.current
+      ? layoutRef.current?.querySelector<HTMLElement>('[data-workspace-composer]')
+      : opener.current;
+    opener.current = null;
+    if (target?.isConnected) target.focus();
+  }, [hasPreview, closing, layoutRef]);
   const finishClose = useCallback(() => {
     cancelFullscreen();
     setPath(null);
@@ -237,6 +246,9 @@ function ArtifactSession({
   }, [fullscreen]);
   const close = useCallback(() => {
     if (closing) return;
+    // Release focus before hiding the still-mounted panel during its exit.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && panel.current?.contains(focused)) focused.blur();
     onEditSelection?.(null);
     stopResizing();
     if (fullscreen) {
@@ -245,8 +257,7 @@ function ArtifactSession({
       return;
     }
     cancelFullscreen();
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
-      finishClose();
+    if (reduceArtifactMotion()) finishClose();
     else setClosing(true);
   }, [
     closing,

@@ -1,7 +1,9 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentAvatar } from './AgentAvatar';
 import { clearOwnerApiKey, setOwnerApiKey } from '../lib/owner-api-key';
+import { DEFAULT_APPEARANCE_PREFERENCES, saveAppearancePreferences } from '../lib/appearance-preferences';
+import { DEFAULT_AGENT_ORB_STYLE, saveAgentOrbStyle } from '../lib/orb-style-preferences';
 
 afterEach(() => { localStorage.clear(); clearOwnerApiKey(); vi.unstubAllGlobals(); });
 
@@ -63,4 +65,18 @@ it('uses the design presence orb when no authenticated uploaded avatar is availa
   const view = render(<AgentAvatar id="nova" name="Nova" size={72} />);
   expect(view.container.querySelector('img')).toBeNull();
   expect(view.container.querySelector('.halo-orb')).toBeInTheDocument();
+});
+
+it('follows the workspace accent until the owner picks an agent colour and again after reset', () => {
+  const view = render(<AgentAvatar id="nova" name="Nova" />);
+  const orb = view.container.querySelector<HTMLElement>('.halo-orb')!;
+  const accent = () => orb.style.getPropertyValue('--halo-accent');
+  act(() => saveAppearancePreferences({ accent: 'sage' }));
+  expect(accent()).toBe('#7FCB8A');
+  act(() => saveAgentOrbStyle('nova', { ...DEFAULT_AGENT_ORB_STYLE, color: '#E94DAB' }));
+  act(() => saveAppearancePreferences({ accent: 'custom', customAccent: '#283aba' }));
+  expect(accent()).toBe('#E94DAB');
+  act(() => saveAgentOrbStyle('nova', DEFAULT_AGENT_ORB_STYLE));
+  expect(accent()).toBe('#283aba');
+  act(() => saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES));
 });

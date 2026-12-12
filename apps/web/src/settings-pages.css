@@ -1182,7 +1182,7 @@
   .scenic-shell.friendly-shell
   .settings-window
   :is(
-    .runtime-option > strong,
+    .runtime-option-text > strong,
     .settings-list .settings-item-text > h4,
     .oauth-head h3
   ) {
@@ -1280,22 +1280,117 @@
   margin: 2px 0 10px;
 }
 
-/* ── Runtime ──
- * Every option card starts at the top; facts read label, then value. */
-:root .scenic-shell.friendly-shell .settings-window .runtime-option {
-  justify-content: flex-start;
+/* Runtime is read-only. Keep current and unavailable locations in a list
+ * and separate each command from its explanation so it can be copied. */
+.runtime-section {
+  min-width: 0;
+  container: runtime / inline-size;
 }
 
-:root .scenic-shell.friendly-shell .settings-window .runtime-fact {
+.runtime-options,
+.runtime-facts,
+.runtime-cli {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--hairline);
+}
+
+.runtime-option,
+.runtime-fact,
+.runtime-cli li {
   display: grid;
-  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+  grid-template-columns: 150px minmax(0, 1fr);
   align-items: baseline;
-  gap: 16px;
-  padding: 10px 16px;
+  gap: 4px 16px;
+  padding: 12px 16px;
+  color: var(--color-ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-:root .scenic-shell.friendly-shell .settings-window .runtime-fact dd {
-  text-align: left;
+.runtime-option + li,
+.runtime-fact + div,
+.runtime-cli li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.runtime-option {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+}
+
+.runtime-option > svg {
+  margin-top: 2px;
+}
+
+.runtime-option-text p {
+  margin: 3px 0 0;
+  max-width: 62ch;
+}
+
+.runtime-option-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12px;
+}
+
+.runtime-option.is-current .runtime-option-state {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.runtime-option-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.runtime-option-running::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+
+.runtime-option-running[data-running='true']::before {
+  background: var(--color-mint);
+}
+
+.runtime-cli code {
+  font: 12px/1.6 var(--font-mono);
+  color: var(--color-ink);
+  user-select: all;
+}
+
+.runtime-fact dd {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+@container runtime (max-width: 480px) {
+  .runtime-option {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .runtime-option-state {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .runtime-cli li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .runtime-fact {
+    grid-template-columns: minmax(76px, 30%) minmax(0, 1fr);
+  }
 }
 
 /* ── Usage ──
@@ -1374,7 +1469,7 @@
   flex: 1 1 220px;
 }
 
-:root .scenic-shell.friendly-shell .settings-window .work-more-views > summary {
+:root .scenic-shell.friendly-shell .settings-window .work-more-views > button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1389,7 +1484,7 @@
   .scenic-shell.friendly-shell
   .settings-window
   .work-more-views
-  > summary::after {
+  > button::after {
   content: '';
   width: 6px;
   height: 6px;
@@ -1403,12 +1498,12 @@
   .scenic-shell.friendly-shell
   .settings-window
   .work-more-views
-  > summary:hover,
+  > button:hover,
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  .work-more-views[open]
-  > summary {
+  .work-more-views
+  > button[aria-expanded='true'] {
   background: rgb(var(--ink-rgb) / 0.06);
   color: var(--friendly-ink);
 }

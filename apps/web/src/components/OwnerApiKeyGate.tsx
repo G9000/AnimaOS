@@ -1,3 +1,4 @@
+import { ConsoleEntry } from './ConsoleEntry';
 import { consoleSessionHeaders, type ConsoleSessionClaim } from '../lib/console-session';
 import {
   useCallback,
@@ -107,12 +108,10 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
 
   if (phase === 'ready') return <>{children}</>;
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-4 px-6 py-12 text-ink">
-      <h1 className="text-3xl font-semibold tracking-tight">Open your Anima console</h1>
+    <ConsoleEntry title="Open your Anima console" checking={phase === 'checking'}>
       {phase === 'checking' && <p role="status">Checking owner access…</p>}
       {phase === 'login' && (
         <form
-          className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy && key.trim()) startVerify(key.trim());
@@ -123,7 +122,7 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
             page’s memory until you close or reload it, or open a shared
             conversation.
           </p>
-          <label className="grid gap-2">
+          <label>
             Owner API key
             <input
               className="field"
@@ -136,7 +135,7 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
             />
           </label>
           <button
-            className="studio-button-primary"
+            className="ui-button is-primary"
             type="submit"
             disabled={busy || !key.trim()}
           >
@@ -153,7 +152,7 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
       )}
       {(phase === 'approval' || phase === 'unavailable') && (
         <button
-          className="studio-tool-button"
+          className="ui-button"
           type="button"
           disabled={busy}
           onClick={() => startVerify()}
@@ -162,6 +161,6 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-    </main>
+    </ConsoleEntry>
   );
 }

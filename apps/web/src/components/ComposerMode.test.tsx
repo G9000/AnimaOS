@@ -91,6 +91,25 @@ describe('ComposerMode', () => {
     ).toBeChecked();
   });
 
+  it('skips an unavailable mode while moving through the model menu', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <ComposerMode
+        mode={{ plan: false, canPlan: false, onChange: vi.fn() }}
+        model={model({ choices: ['gpt-4o'], onPick })}
+      />,
+    );
+    const chip = screen.getByRole('button', { name: /^Do, gpt-4\.1/ });
+    await user.click(chip);
+    expect(screen.getByRole('menuitemradio', { name: /^Do/ })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitemradio', { name: 'gpt-4.1' })).toHaveFocus();
+    await user.keyboard('{End}{Enter}');
+    expect(onPick).toHaveBeenCalledWith('gpt-4o');
+    expect(chip).toHaveFocus();
+  });
+
   it('closes on Escape and gives the focus back to the chip', async () => {
     const user = userEvent.setup();
     render(

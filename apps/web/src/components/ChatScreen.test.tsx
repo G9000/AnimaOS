@@ -117,7 +117,6 @@ describe('outcome task recovery controls', () => {
           agent={{ ...agent, id: run.agentId, messages: [] }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
           actions={{ onSendAgain: vi.fn() }}
           items={buildTranscript({ messages: [], runs: [emptyLiveRun(run)], olderHistory: false })}
         />,
@@ -150,7 +149,6 @@ describe('outcome task recovery controls', () => {
         agent={{ ...agent, id: run.agentId, messages: [] }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         actions={{ onSendAgain: vi.fn() }}
         items={buildTranscript({ messages: [], runs: [emptyLiveRun(run)], olderHistory: false })}
       />,
@@ -214,7 +212,6 @@ describe('m83 visible search provenance', () => {
         agent={{ ...agent, messages: sourceMessages }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={buildTranscript({ messages: sourceMessages })}
       />,
     );
@@ -242,7 +239,6 @@ describe('m83 visible search provenance', () => {
         agent={{ ...agent, messages: onlyAnswer }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(screen.getByRole('link', { name: 'Answer link' })).toBeVisible();
@@ -311,7 +307,6 @@ describe('m83 visible search provenance', () => {
           agent={{ ...agent, messages: [] }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
           items={buildTranscript({
             messages: [],
             runs: Object.values(live.runs),
@@ -337,7 +332,6 @@ describe('m83 visible search provenance', () => {
           agent={{ ...agent, messages: captured }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
           items={buildTranscript({ messages: captured })}
         />,
       );
@@ -401,7 +395,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         summary={summary}
         hasOlder
         onLoadOlder={onLoadOlder}
@@ -426,7 +419,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[
           {
             kind: 'receipts',
@@ -467,7 +459,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[
           {
             kind: 'receipts',
@@ -517,7 +508,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[
           {
             kind: 'receipts',
@@ -555,7 +545,6 @@ describe('MessageList', () => {
         const props = {
           sending: false,
           scrollerRef,
-          onSuggestion: vi.fn(),
           tail: <div>Resizing workflow</div>,
         };
         const view = render(<MessageList {...props} agent={agent} />);
@@ -618,7 +607,6 @@ describe('MessageList', () => {
           agent={agent}
           sending={false}
           scrollerRef={scrollerRef}
-          onSuggestion={vi.fn()}
           tail={<div>Workflow tail</div>}
         />,
       );
@@ -741,7 +729,6 @@ describe('MessageList', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(screen.getByText('Hello⟨U+200B⟩ friend')).toBeVisible();
@@ -763,7 +750,6 @@ describe('MessageList', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(screen.getByText('brief.txt')).toBeVisible();
@@ -776,7 +762,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={scrollerRef}
-        onSuggestion={vi.fn()}
       />,
     );
     const scroller = screen.getByLabelText('Conversation with Nova');
@@ -794,7 +779,6 @@ describe('MessageList', () => {
         }}
         sending={false}
         scrollerRef={scrollerRef}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(scroller.scrollTop).toBe(100);
@@ -810,7 +794,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(
@@ -830,7 +813,6 @@ describe('MessageList', () => {
       const props = {
         sending: false,
         scrollerRef,
-        onSuggestion: vi.fn(),
         hasOlder: true,
         onLoadOlder,
         highlightMessageId: 'deep-hit',
@@ -916,7 +898,6 @@ describe('MessageList', () => {
         agent: savedAgent,
         sending: false,
         scrollerRef: { current: null as HTMLDivElement | null },
-        onSuggestion: vi.fn(),
         highlightMessageId: 'saved-hit',
         jumpRequestKey: 1,
       };
@@ -955,7 +936,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     await user.click(
@@ -974,7 +954,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(
@@ -986,7 +965,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         actions={{ onSaveToMemory }}
       />,
     );
@@ -1007,7 +985,6 @@ describe('MessageList', () => {
         agent={{ ...agent, messages: messages.slice(2) }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         actions={{ onSaveToMemory: vi.fn() }}
       />,
     );
@@ -1023,7 +1000,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         actions={{
           onSaveToMemory: vi.fn(),
           savedToMemory: (id) =>
@@ -1047,7 +1023,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={scrollerRef}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1085,7 +1060,6 @@ describe('MessageList', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1111,7 +1085,6 @@ describe('MessageList', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1150,7 +1123,6 @@ describe('MessageList', () => {
           }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
         />,
       );
 
@@ -1179,7 +1151,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[{ kind: 'trimmed', key: 'trimmed' }]}
         actions={{ onCompact }}
       />,
@@ -1197,7 +1168,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[{ kind: 'trimmed', key: 'trimmed' }]}
         actions={{ onCompact, compacting: true }}
       />,
@@ -1215,7 +1185,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[
           {
             kind: 'delegated',
@@ -1243,7 +1212,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={scrollerRef}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1263,7 +1231,6 @@ describe('MessageList', () => {
         agent={agent}
         sending={false}
         scrollerRef={scrollerRef}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1298,7 +1265,6 @@ describe('M53 accepted budget wrap-up notice', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1330,7 +1296,6 @@ describe('M53 accepted budget wrap-up notice', () => {
         agent={{ ...agent, messages: [messages[1]] }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
 
@@ -1384,7 +1349,6 @@ describe('M53 accepted budget wrap-up notice', () => {
           }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
         />,
       );
       expect(
@@ -1422,7 +1386,6 @@ describe('M53 accepted budget wrap-up notice', () => {
         agent={{ ...agent, messages: [] }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         items={[
           { kind: 'revised', key: revised.id, message: revised },
           ...buildTranscript({
@@ -1486,7 +1449,6 @@ describe('M53 accepted budget wrap-up notice', () => {
           agent={{ ...agent, messages: history }}
           sending={false}
           scrollerRef={{ current: null }}
-          onSuggestion={vi.fn()}
           items={buildTranscript({ messages: history, runs })}
         />
       );
@@ -1546,7 +1508,6 @@ describe('M53 accepted budget wrap-up notice', () => {
       agent: { ...agent, messages: [saved] },
       sending: false,
       scrollerRef: { current: null },
-      onSuggestion: vi.fn(),
       actions: { onSaveToMemory, taskReviews, onOpenSession },
       readAloud,
     };
@@ -1782,6 +1743,17 @@ describe('Composer commands and live replies', () => {
     };
   }
 
+  it('puts a starter in the input for editing and never replaces an existing draft', async () => {
+    const props = composerProps({ showStarters: true });
+    const view = render(<Composer {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: /Plan my day/ }));
+    expect(props.setDraft).toHaveBeenCalledWith('Help me plan my day');
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus();
+    view.rerender(<Composer {...props} draft="Half a thought" />);
+    expect(screen.queryByRole('button', { name: /Plan my day/ })).toBeNull();
+  });
+
   it('offers attachments and commands under + and closes it with Escape', async () => {
     const onAdd = vi.fn();
     const props = composerProps({
@@ -1791,7 +1763,7 @@ describe('Composer commands and live replies', () => {
     const add = screen.getByRole('button', { name: 'Add' });
     await userEvent.click(add);
     expect(add).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('menuitem', { name: /Attach files/ })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: /Attach files/ })).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Record audio' })).not.toBeInTheDocument();
     const file = new File(['hello'], 'hello.txt', { type: 'text/plain' });
     await userEvent.upload(screen.getByLabelText('Choose attachments'), file);
@@ -1802,7 +1774,7 @@ describe('Composer commands and live replies', () => {
 
     // Commands starts a / in the empty message, which opens their menu.
     await userEvent.click(add);
-    await userEvent.click(screen.getByRole('menuitem', { name: /Commands/ }));
+    await userEvent.keyboard('{End}{Enter}');
     expect(props.setDraft).toHaveBeenCalledWith('/');
     expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus();
   });
@@ -2069,7 +2041,6 @@ it('tags an owner message that arrived from Telegram in the main chat', () => {
       }}
       sending={false}
       scrollerRef={{ current: null }}
-      onSuggestion={vi.fn()}
     />,
   );
   expect(screen.getAllByText('via Telegram')).toHaveLength(1);
@@ -2213,7 +2184,6 @@ describe('automation cards in the main chat', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(
@@ -2242,7 +2212,6 @@ describe('automation cards in the main chat', () => {
         }}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
       />,
     );
     expect(screen.getByText('Automation · Weekly review')).toBeVisible();
@@ -2259,7 +2228,6 @@ describe('automation cards in the main chat', () => {
         agent={agent}
         sending={false}
         scrollerRef={{ current: null }}
-        onSuggestion={vi.fn()}
         onAtBottomChange={onAtBottomChange}
       />,
     );
@@ -2278,7 +2246,6 @@ describe('MessageList while history loads', () => {
       agent: { ...agent, messages: [] },
       sending: false,
       scrollerRef: { current: null },
-      onSuggestion: vi.fn(),
       items: [],
     };
     const view = render(<MessageList {...props} loading />);
@@ -2318,7 +2285,6 @@ describe('Second opinion on a reply', () => {
       agent={{ ...agent, messages: [reply] }}
       sending={false}
       scrollerRef={{ current: null }}
-      onSuggestion={vi.fn()}
       actions={{ secondOpinions } as never}
     />
   );

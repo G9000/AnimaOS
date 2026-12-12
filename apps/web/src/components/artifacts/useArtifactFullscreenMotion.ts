@@ -5,6 +5,14 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { readAppearancePreferences } from '../../lib/appearance-preferences';
+
+/** Web Animations and the delayed unmount run outside CSS. Check the
+ * current choice on each action, just like the motion rules in the shell. */
+export function reduceArtifactMotion() {
+  return readAppearancePreferences().reduceMotion ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
 
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 type Motion =
@@ -36,10 +44,7 @@ export function useArtifactFullscreenMotion(
     (next: boolean) => {
       const slot = slotRef.current;
       const layout = layoutRef.current;
-      const reduced = window.matchMedia?.(
-        '(prefers-reduced-motion: reduce)',
-      ).matches;
-      if (!slot || !layout || reduced || typeof slot.animate !== 'function') {
+      if (!slot || !layout || reduceArtifactMotion() || typeof slot.animate !== 'function') {
         setMotion(null);
         setFullscreen(next);
         return;
@@ -87,13 +92,10 @@ export function useArtifactFullscreenMotion(
   const closeFullscreen = useCallback(
     (onComplete: () => void) => {
       const slot = slotRef.current;
-      const reduced = window.matchMedia?.(
-        '(prefers-reduced-motion: reduce)',
-      ).matches;
       const from = slot?.getBoundingClientRect();
       if (
         !slot ||
-        reduced ||
+        reduceArtifactMotion() ||
         typeof slot.animate !== 'function' ||
         !from ||
         from.width <= 0 ||

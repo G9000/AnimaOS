@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openConsole, send, about } from './fixtures/journeys';
+import { createState, session } from './fixtures/state';
 
 test('reload and reconnect rejoin retained run without duplicate sends or deltas', async ({
   page,
@@ -52,35 +53,42 @@ test('mobile sessions drawer selects a retained session and preserves home draft
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const fixture = await openConsole(page);
-  await page.getByPlaceholder('Message Anima…').fill('Keep my draft');
-  await page
-    .getByRole('button', { name: 'Open sessions', exact: true })
-    .click();
-  await expect(
-    page.getByRole('button', { name: 'Close sessions' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Close sessions' }).click();
-  await expect(page.getByPlaceholder('Message Anima…')).toHaveValue(
-    'Keep my draft',
-  );
+  const state = createState();
+  const retained = { ...session('chat:workshop', 'Workshop notes'), messageCount: 1 };
+  state.sessions = [retained];
+  state.messages[retained.id] = [{
+    id: 'note-1', role: 'assistant', text: 'Bring the agenda.',
+    attachments: [], metadata: {}, createdAtMs: 1,
+  }];
+  const fixture = await openConsole(page, state);
+  const field = page.getByPlaceholder('Message Anima…');
+  const agent = page.getByRole('button', { name: 'Anima, menu' });
+  const history = async () => {
+    await agent.click();
+    await page.getByRole('menuitem', { name: 'Other conversations' }).click();
+    await expect(page.getByRole('button', { name: 'Close history' })).toBeVisible();
+  };
+  await field.fill('Keep my draft');
+  await history();
+  await page.getByRole('button', { name: 'Close history' }).click();
+  await expect(agent).toBeFocused();
+  await expect(field).toHaveValue('Keep my draft');
+  await history();
+  await page.getByRole('button', { name: 'Workshop notes', exact: true }).click();
+  await expect(page.getByText('Bring the agenda.', { exact: true })).toBeVisible();
+  await expect(field).toHaveValue('');
   const run = await send(page, fixture, 'Mobile message');
+  expect(run.sessionId).toBe(retained.id);
   fixture.finish(run, 'Mobile response');
   await fixture.emit({ type: 'run.completed', ...about(run), run });
   await expect(
     page.getByText('Mobile response', { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Open sessions', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'New chat', exact: true }).click();
-  await page.getByPlaceholder('Message Anima…').fill('Another draft');
-  await page
-    .getByRole('button', { name: 'Open sessions', exact: true })
-    .click();
-  await page
-    .getByRole('button', { name: 'Mobile message', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Main chat', exact: true }).click();
+  await expect(field).toHaveValue('Keep my draft');
+  await history();
+  await page.getByRole('navigation', { name: 'Sessions' })
+    .getByRole('button', { name: /Workshop notes|Mobile message/ }).first().click();
   await expect(
     page.getByText('Mobile response', { exact: true }),
   ).toBeVisible();

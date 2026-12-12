@@ -39,7 +39,17 @@ import { WorkspaceCapabilities } from './WorkspaceCapabilities';
 import { CommandMenu, type StudioCommand } from './CommandMenu';
 import { PROMPT_LIBRARY } from '../lib/prompt-library';
 import { sessionKey, shouldShowSession } from '../lib/session-groups';
-import { ChevronIcon, GlobeIcon, SearchIcon, XIcon } from './icons';
+import {
+  ChevronIcon,
+  DownloadIcon,
+  FolderIcon,
+  GearIcon,
+  GlobeIcon,
+  HistoryIcon,
+  InboxIcon,
+  SearchIcon,
+  XIcon,
+} from './icons';
 import { ImportConversationDialog } from './sessions/ImportConversationDialog';
 import { onOpenInbox } from '../lib/inbox-events';
 import { HeaderContextProvider } from '../lib/header-context';
@@ -48,18 +58,7 @@ import { AppearancePage } from './AppearancePage';
 import { AgentFilesPanel } from './AgentFilesPanel';
 import { SettingsSection } from './settings/SettingsKit';
 import { NotificationsPage } from './NotificationsPage';
-import {
-  accentHex,
-  customAccentVariables,
-  DEFAULT_CUSTOM_ACCENT,
-  useAppearancePreferences,
-  type AppearanceTheme,
-} from '../lib/appearance-preferences';
-
-/** The variables a custom accent sets on the page root. */
-const CUSTOM_ACCENT_VARIABLES = Object.keys(
-  customAccentVariables(DEFAULT_CUSTOM_ACCENT),
-);
+import { accentHex, useDocumentAppearance } from '../lib/appearance-preferences';
 
 /** Pages this release renders; the other hash pages open the conversation
  *  until their milestones build them. */
@@ -196,10 +195,10 @@ function SessionDrawer({
       <div
         ref={panel}
         tabIndex={-1}
-        className="session-drawer-panel studio-sidebar"
+        className="session-drawer-panel"
       >
         <div className="session-drawer-head">
-          <strong className="session-drawer-title">Other conversations</strong>
+          <h2 className="session-drawer-title">History</h2>
           <button
             type="button"
             className="studio-tool-button"
@@ -213,13 +212,9 @@ function SessionDrawer({
             aria-label="Close history"
             onClick={onClose}
           >
-            <XIcon size={14} />
+            <XIcon size={16} />
           </button>
         </div>
-        <p className="session-drawer-note">
-          Your main chat is where you talk to anima. These are side threads it
-          started, group chats, and conversations from before it.
-        </p>
         {children}
         {onImport && (
           <button
@@ -227,6 +222,7 @@ function SessionDrawer({
             className="session-drawer-import"
             onClick={onImport}
           >
+            <DownloadIcon size={14} />
             Import from Claude Code or Codex
           </button>
         )}
@@ -399,43 +395,7 @@ export function WorkspaceShell({
     typeof connectors === 'function'
       ? connectors(page === 'capabilities' ? 'tools' : 'connections')
       : connectors;
-  const [appearance] = useAppearancePreferences();
-  useEffect(() => {
-    const root = document.documentElement;
-    const apply = (systemIsLight = false) => {
-      const effectiveTheme: Exclude<AppearanceTheme, 'system'> =
-        appearance.theme === 'system'
-          ? systemIsLight
-            ? 'light'
-            : 'dark'
-          : appearance.theme;
-      root.dataset.appearanceTheme = effectiveTheme;
-      root.dataset.appearanceThemeChoice = appearance.theme;
-      root.dataset.appearanceAccent = appearance.accent;
-      // The presets live in CSS; the owner's own colour is set here.
-      const custom =
-        appearance.accent === 'custom'
-          ? customAccentVariables(appearance.customAccent)
-          : null;
-      for (const name of CUSTOM_ACCENT_VARIABLES) {
-        if (custom) root.style.setProperty(name, custom[name]);
-        else root.style.removeProperty(name);
-      }
-      root.dataset.appearanceTextSize = appearance.textSize;
-      root.dataset.appearanceDensity = appearance.density;
-      root.dataset.appearanceReduceMotion = String(appearance.reduceMotion);
-    };
-    const media =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: light)')
-        : null;
-    apply(media?.matches ?? false);
-    const onSystemThemeChange = (event: MediaQueryListEvent) => {
-      if (appearance.theme === 'system') apply(event.matches);
-    };
-    media?.addEventListener('change', onSystemThemeChange);
-    return () => media?.removeEventListener('change', onSystemThemeChange);
-  }, [appearance]);
+  const appearance = useDocumentAppearance();
   const presenceSignals = usePresenceSignals();
   const presence = presenceMode({
     signals: presenceSignals,
@@ -449,15 +409,23 @@ export function WorkspaceShell({
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState('');
   const settingsSearchRef = useRef<HTMLInputElement>(null);
+  const settingsPageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (settingsPageRef.current) settingsPageRef.current.scrollTop = 0;
+  }, [page, settingsAgent.id]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const desktopNavigation = useDesktopNavigation();
   const drawerShown = drawerOpen && sidebar !== null;
   const sessionsButtonRef = useRef<HTMLButtonElement>(null);
+  const historyOpener = useRef<HTMLButtonElement | null>(null);
   const drawerWasShown = useRef(false);
   useEffect(() => {
-    if (drawerWasShown.current && !drawerShown)
-      sessionsButtonRef.current?.focus();
+    if (drawerWasShown.current && !drawerShown) {
+      const opener = historyOpener.current;
+      (opener?.isConnected ? opener : sessionsButtonRef.current)?.focus();
+      historyOpener.current = null;
+    }
     drawerWasShown.current = drawerShown;
   }, [drawerShown]);
   const companyName = workspaceState?.configured
@@ -520,6 +488,7 @@ export function WorkspaceShell({
       ? [
           {
             id: 'projects',
+            icon: <FolderIcon size={15} />,
             title: 'Projects',
             description: 'Shared work across selected agents',
             group: 'Navigate',
@@ -559,6 +528,7 @@ export function WorkspaceShell({
       ? [
           {
             id: 'export-conversation',
+            icon: <DownloadIcon size={15} />,
             title: 'Export this conversation',
             description: 'Download it as Markdown',
             group: 'Conversation',
@@ -579,6 +549,7 @@ export function WorkspaceShell({
       : []),
     ...SETTINGS_DESTINATIONS.map((item) => ({
       id: item.page,
+      icon: item.icon,
       title: `Go to ${item.label}`,
       description: `Open ${item.label.toLowerCase()}`,
       group: 'Settings',
@@ -590,6 +561,7 @@ export function WorkspaceShell({
           .slice(0, MAX_SESSION_COMMANDS)
           .map((session) => ({
             id: `session:${sessionKey(session)}`,
+            icon: <HistoryIcon size={15} />,
             title: session.title,
             description: 'Open this conversation',
             group: 'Sessions',
@@ -603,7 +575,7 @@ export function WorkspaceShell({
           description: prompt.description,
           group: prompt.category,
           run: () => {
-            if (page !== null) openConversation();
+            if (page !== null || projectShown) openConversation();
             onPickPrompt(prompt.prompt);
             requestAnimationFrame(() =>
               document
@@ -635,12 +607,14 @@ export function WorkspaceShell({
       >
         <div className="studio-frame relative flex min-h-0 flex-1">
           <main className="studio-main workspace-mobile-safe relative min-h-0 min-w-0 flex-1">
-            <div className="studio-topbar scenic-topbar">
+            <header className="studio-topbar scenic-topbar">
               <div className="scenic-identity">
-                {sideThread && (
+                {sideThread && !projectShown && page === null && (
                   <button
                     type="button"
                     className="scenic-back"
+                    aria-label="Main chat"
+                    title="Main chat"
                     onClick={newChat}
                   >
                     <ChevronIcon size={12} className="rotate-90" />
@@ -661,7 +635,7 @@ export function WorkspaceShell({
                   onManageAgents={() =>
                     navigate({ kind: 'page', page: 'agents' })
                   }
-                  title={sideThread?.title}
+                  title={page === null && !projectShown ? sideThread?.title : undefined}
                   subtitle={
                     sideThread
                       ? sideThread.kind === 'telegram'
@@ -688,19 +662,7 @@ export function WorkspaceShell({
                 />
               </div>
               {page === null && !projectShown && <HeaderContextLine />}
-              <div className="studio-topbar-actions">
-                {projectPage !== null && (
-                  <button
-                    type="button"
-                    className="studio-tool-button"
-                    aria-pressed={projectShown}
-                    onClick={() =>
-                      navigate({ kind: 'project', projectId: null })
-                    }
-                  >
-                    Projects
-                  </button>
-                )}
+              <nav className="studio-topbar-actions" aria-label="Console">
                 {inbox ? (
                   <InboxButton inbox={inbox} />
                 ) : (
@@ -713,23 +675,79 @@ export function WorkspaceShell({
                         navigate({ kind: 'page', page: 'approvals' })
                       }
                     >
-                      <i aria-hidden />
-                      {pendingApprovals} waiting
+                      <InboxIcon size={16} />
+                      {pendingApprovals} <span>waiting</span>
                     </button>
                   )
+                )}
+                {projectShown ? (
+                  <button
+                    type="button"
+                    className="studio-tool-button"
+                    aria-label="Back to chat"
+                    title="Back to chat"
+                    onClick={openConversation}
+                  >
+                    <ChevronIcon size={16} className="rotate-90" />
+                    <span>Back to chat</span>
+                  </button>
+                ) : sidebar !== null && (
+                  <button
+                    type="button"
+                    className="studio-tool-button console-history"
+                    aria-label="History"
+                    aria-haspopup="dialog"
+                    title="Other conversations"
+                    disabled={locked}
+                    onClick={(event) => {
+                      historyOpener.current = event.currentTarget;
+                      setDrawerOpen(true);
+                    }}
+                  >
+                    <HistoryIcon size={16} />
+                    <span>History</span>
+                  </button>
+                )}
+                {projectPage !== null && !projectShown && (
+                  <button
+                    type="button"
+                    className="studio-tool-button"
+                    aria-label="Projects"
+                    title="Projects"
+                    disabled={locked}
+                    onClick={() =>
+                      navigate({ kind: 'project', projectId: null })
+                    }
+                  >
+                    <FolderIcon size={16} />
+                    <span>Projects</span>
+                  </button>
                 )}
                 <button
                   type="button"
                   className="studio-command-trigger"
                   onClick={() => setCommandsOpen(true)}
                   aria-label="Open command menu"
+                  title="Search commands, messages and memories"
                 >
-                  <SearchIcon size={12} />
+                  <SearchIcon size={16} />
                   <span className="studio-command-trigger-label">Search</span>
-                  <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>
+                  {page === null && <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>}
                 </button>
-              </div>
-            </div>
+                {page === null && (
+                  <button
+                    type="button"
+                    className="studio-tool-button console-settings"
+                    aria-label="Open settings"
+                    title="Settings"
+                    disabled={locked}
+                    onClick={() => navigate({ kind: 'page', page: 'profile' })}
+                  >
+                    <GearIcon size={17} />
+                  </button>
+                )}
+              </nav>
+            </header>
             <div className="studio-view">
               {/* Keep the conversation mounted so drafts and scroll survive page visits. */}
               <div
@@ -765,7 +783,26 @@ export function WorkspaceShell({
                   )}
                   <div className="settings-window-content">
                     <div className="settings-window-head">
-                      <div>
+                      <div className="settings-heading">
+                        {!desktopNavigation && (
+                          <DestinationNavigation
+                            page={page}
+                            navigate={navigate}
+                            placement="mobile"
+                            pendingApprovals={pendingApprovals}
+                            pendingSkills={pendingSkills}
+                            locked={locked}
+                          />
+                        )}
+                        <h2
+                          className={
+                            desktopNavigation || page === 'agents' || page === 'new-agent'
+                              ? 'settings-page-title'
+                              : 'sr-only'
+                          }
+                        >
+                          {pageLabel}
+                        </h2>
                         {page && SETTINGS_PAGE_META[page] && (
                           <span
                             className="settings-scope"
@@ -791,9 +828,6 @@ export function WorkspaceShell({
                             )}
                           </span>
                         )}
-                        <strong className="settings-page-title">
-                          {pageLabel}
-                        </strong>
                         {page && SETTINGS_PAGE_META[page] && (
                           <p className="settings-profile-description">
                             {SETTINGS_PAGE_META[page]?.description(
@@ -813,6 +847,7 @@ export function WorkspaceShell({
                         type="button"
                         className="studio-tool-button"
                         aria-label="Open companion chat"
+                        title="Back to chat"
                         aria-describedby={
                           locked ? 'settings-window-locked' : undefined
                         }
@@ -822,17 +857,7 @@ export function WorkspaceShell({
                         <XIcon size={18} />
                       </button>
                     </div>
-                    {!desktopNavigation && (
-                      <DestinationNavigation
-                        page={page}
-                        navigate={navigate}
-                        placement="mobile"
-                        pendingApprovals={pendingApprovals}
-                        pendingSkills={pendingSkills}
-                        locked={locked}
-                      />
-                    )}
-                    <div className="settings-window-page">
+                    <div className="settings-window-page" ref={settingsPageRef}>
                       {page === 'new-agent' ? (
                         newAgent
                       ) : page === 'agents' ? (
@@ -982,8 +1007,7 @@ export function WorkspaceShell({
   );
 }
 
-/** The inbox's header button: amber with a count when something waits on
- *  the owner, a quiet icon otherwise. Its panel opens under it. */
+/** Keep the inbox out of the way until it needs the owner's attention. */
 function InboxButton({
   inbox,
 }: {
@@ -1020,6 +1044,7 @@ function InboxButton({
     setContentClose((version) => version + 1);
   };
   const waiting = inbox.count > 0;
+  if (!waiting && !open) return null;
   return (
     <div ref={root} className="needs-you-anchor">
       {waiting && (
@@ -1032,8 +1057,8 @@ function InboxButton({
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
-          <i aria-hidden />
-          Needs you · {inbox.count}
+          <InboxIcon size={16} />
+          <span>Needs you</span> {inbox.count}
         </button>
       )}
       {open && (
