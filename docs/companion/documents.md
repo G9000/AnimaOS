@@ -219,10 +219,20 @@ editing and full Office visual fidelity remain separate.
 
 ## Documents selected in chat
 
+With **Files & documents** enabled, attach supported UTF-8 text or source files
+up to 1 MiB each, including `.html`, `.htm`, `.hpp` and `.sh`. The agent receives a
+saved path and can use `read_file` to read the source as document data. Uploading
+a file does not run it or grant the agent access. When the agent reads a selected
+text attachment, Anima verifies the saved bytes against the original upload.
+If you edit the file, attach the new version to share those changes.
+
 On Windows, send a DOCX, PDF or XLSX attachment with a message in your own web chat.
 Anima extracts bounded DOCX main-body text, PDF text-layer content or XLSX
 stored-cell data for that message. The saved attachment shows the outcome and keeps its original download.
-The original message and document bytes are preserved.
+The original message and document bytes are preserved. Each excerpt is linked
+to its filename by an attachment ID. When a file has no excerpt, the agent is
+told that explicitly. To request extraction, send the document with a new
+message. Adding a file to a running task saves it without starting extraction.
 
 The first two supported documents in selected order can be parsed, each up to
 2 MiB, counting all three formats together. A failed or oversized supported file

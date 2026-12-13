@@ -201,7 +201,7 @@ impl From<&Attachment> for AttachmentResponse {
 impl From<&Content> for ContentResponse {
     fn from(value: &Content) -> Self {
         Self {
-            text: value.text.clone(),
+            text: crate::attachments::metadata::display_text(value).to_owned(),
             attachments: value
                 .attachments
                 .as_ref()

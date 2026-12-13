@@ -4484,15 +4484,12 @@ impl DaemonState {
 
     /// The run copy owns this session/workspace binding and its fallback
     /// position; secondary calls keep the base adapter.
-    fn session_model_adapter(&self, agent_id: &str, room_id: &str) -> Arc<dyn ModelAdapter> {
-        self.session_model_adapter_with_project(agent_id, room_id, None)
-    }
-
-    fn session_model_adapter_with_project(
+    fn session_model_adapter(
         &self,
         agent_id: &str,
         room_id: &str,
         lease: Option<crate::projects::ProjectAccessLease>,
+        tools: &mut crate::tools::ToolExecutionContext,
     ) -> Arc<dyn ModelAdapter> {
         let workspace_read = self.workspace_document_authority.lease(
             agent_id,
@@ -4513,6 +4510,7 @@ impl DaemonState {
         )
         .with_workspace_read_lease(workspace_read)
         .with_workspace_scope_lease(self.workspace_document_authority.scope_lease());
+        tools.text_attachments = Some(attachments.text_reads());
         Arc::new(crate::fallback_model::FallbackModelAdapter::new(
             crate::projects::bind_model_adapter(Arc::new(attachments), lease),
         ))

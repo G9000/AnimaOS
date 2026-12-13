@@ -132,6 +132,29 @@ it('classifies bounded WAV by extension only and keeps audio as an ordinary file
   });
 });
 
+it.each(['call prep.html', 'call prep.HTM', 'header.HPP', 'setup.sh', 'notes.txt. '])(
+  'classifies %s as a bounded text attachment',
+  (name) => {
+    const file = new File(['<h1>Call prep</h1>'], name, {
+      type: 'application/octet-stream',
+    });
+    expect(classifyAttachmentFile(file)).toEqual({ kind: 'text' });
+    Object.defineProperty(file, 'size', { value: 1024 * 1024 + 1 });
+    expect(classifyAttachmentFile(file)).toEqual({
+      error: ATTACHMENT_ERRORS.tooLarge,
+    });
+  },
+);
+
+it.each(['txt', 'pdf', 'SH', 'txt. ', 'folder.txt/README'])(
+  'requires an actual filename extension for %s',
+  (name) => {
+    expect(classifyAttachmentFile(new File(['sample'], name))).toEqual({
+      error: ATTACHMENT_ERRORS.unsupported,
+    });
+  },
+);
+
 it('maps HTTP failure before accepting metadata', async () => {
   const pending = uploadAttachmentWithProgress(
     'a',

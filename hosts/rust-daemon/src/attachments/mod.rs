@@ -2,6 +2,7 @@ pub(crate) mod documents;
 pub(crate) mod files;
 pub(crate) mod metadata;
 pub(crate) mod model;
+pub(crate) mod prompt;
 pub(crate) mod validation;
 // Private durable upload identity. HTTP callers project the public metadata only.
 use serde::{Deserialize, Serialize};

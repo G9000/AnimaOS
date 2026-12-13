@@ -114,30 +114,7 @@ pub(crate) fn attachment_content(
         if !message.is_empty() {
             message.push_str("\n\n");
         }
-        message.push_str(&match row.kind {
-            AttachmentKind::Text => format!(
-                "Attached text: {} ({}). Use read_file to read the saved file.",
-                row.name, row.path
-            ),
-            AttachmentKind::Document
-                if crate::attachments::documents::document_format(row)
-                    == Some(anima_service_adapters::document_content::DocumentFormat::Pdf) =>
-            {
-                format!(
-                    "Attached document: {} ({}). Original saved. Text-layer excerpts omit OCR and visual layout; separately supplied page evidence identifies the pages actually inspected.",
-                    row.name, row.path
-                )
-            }
-            AttachmentKind::Document => format!(
-                "Attached document: {} ({}). Original saved; any admitted text excerpt covers main-body text only.",
-                row.name, row.path
-            ),
-            AttachmentKind::Image => format!("Attached image: {} ({}).", row.name, row.path),
-            AttachmentKind::Audio => format!(
-                "Attached audio: {} ({}). Original saved; audio has not been transcribed and the model cannot hear this file.",
-                row.name, row.path
-            ),
-        });
+        message.push_str(&crate::attachments::prompt::saved_note(&row.metadata()));
     }
     Content {
         text: message,

@@ -1,9 +1,26 @@
 //! Metadata projection is descriptive only. File authority always comes from
 //! a scoped durable record, checked by serve and request hydration.
-use super::{AttachmentKind, AttachmentMetadata, ATTACHMENT_RECORDS_KEY};
+use super::{
+    AttachmentKind, AttachmentMetadata, ATTACHMENT_INPUT_TEXT_KEY, ATTACHMENT_RECORDS_KEY,
+};
 use anima_core::{Attachment, AttachmentType, Content, DataValue};
 
 pub(crate) const MAX_ATTACHMENT_ID_BYTES: usize = 128;
+
+/// The model's generated attachment notes are not part of the owner's message.
+/// Use only a prefix already present in the text, never expose private metadata
+/// as new text on a shared or historical view.
+pub(crate) fn display_text(content: &Content) -> &str {
+    let Some(metadata) = content.metadata.as_ref() else {
+        return &content.text;
+    };
+    string(metadata, ATTACHMENT_INPUT_TEXT_KEY)
+        .filter(|owner| {
+            metadata.contains_key(ATTACHMENT_RECORDS_KEY) && content.text.starts_with(*owner)
+        })
+        .unwrap_or(&content.text)
+}
+
 pub(crate) fn valid_attachment_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ATTACHMENT_ID_BYTES

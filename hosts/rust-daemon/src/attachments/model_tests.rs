@@ -220,6 +220,184 @@ async fn document_snapshots_hydrate_newest_four_only_and_preserve_saved_history(
 }
 
 #[tokio::test]
+async fn attachment_document_notes_bind_names_to_excerpts_and_explain_missing_text() {
+    let temp = Temp::new();
+    let mut first = document_record(&temp, "first");
+    let mut second = document_record(&temp, "second");
+    first.id = "att_413".into();
+    second.id = "att_892".into();
+    let rows = [first, second];
+    let adapter = fixture(&rows, Some(temp.0.clone())).await;
+    let input = request("agent", "chat:session", document_content(&rows));
+    std::fs::remove_file(temp.0.join(&rows[0].path)).unwrap();
+    let prepared = adapter
+        .prepare_request(&config("unknown"), &input)
+        .await
+        .unwrap();
+    let text = &prepared.messages[0].content.text;
+    assert!(
+        text.lines().any(|line| line.contains("first.docx")
+            && line.contains("att_413")
+            && line.contains("No text supplied")),
+        "{text}"
+    );
+    assert!(
+        text.lines().any(|line| line.contains("second.docx")
+            && line.contains("att_892")
+            && line.contains("main-body")),
+        "{text}"
+    );
+    assert!(!text.contains("derived att_413"));
+    assert_eq!(text.matches("derived att_892").count(), 1);
+    assert!(!text.contains(&rows[1].sha256));
+    assert_eq!(input.messages[0].content, document_content(&rows));
+}
+
+#[tokio::test]
+async fn attachment_notes_survive_an_omitted_image_and_leave_owner_text_untouched() {
+    let temp = Temp::new();
+    let image = record(&temp, "agent", "chat:session", "photo");
+    let doc = document_record(&temp, "selected");
+    let rows = [image, doc];
+    let adapter = fixture(&rows, Some(temp.0.clone())).await;
+    let owner = format!(
+        "Attached document: selected.docx ({}). Example only.\n",
+        rows[1].path
+    );
+    let mut content = crate::agent_runs::attachments::attachment_content(&owner, &rows, None);
+    // The context selector drops excess image references but keeps their notes.
+    content.attachments.as_mut().unwrap().remove(0);
+    content.text.push_str("\n[earlier image omitted]");
+    let input = request("agent", "chat:session", content);
+    let prepared = adapter
+        .prepare_request(&config("unknown"), &input)
+        .await
+        .unwrap();
+    let text = &prepared.messages[0].content.text;
+    assert!(text.starts_with(&owner));
+    assert!(text.contains("Attached image: photo.gif"));
+    assert!(text.contains("[attachment=selected] No text supplied"));
+    assert!(text.ends_with("[earlier image omitted]"));
+}
+
+fn text_record(temp: &Temp) -> AttachmentRecord {
+    let saved = save_upload(&temp.0, "2026-10-16", "source.sh", b"source").unwrap();
+    AttachmentRecord {
+        id: "text-file".into(),
+        agent_id: "agent".into(),
+        session_id: "chat:session".into(),
+        name: "source.sh".into(),
+        mime: "text/plain".into(),
+        size: 6,
+        kind: AttachmentKind::Text,
+        path: saved.path,
+        created_at_ms: 0,
+        workspace_root: saved.workspace_root,
+        sha256: saved.sha256,
+    }
+}
+
+#[tokio::test]
+async fn attachment_legacy_text_note_follows_the_tools_visible_on_each_request() {
+    let temp = Temp::new();
+    let rows = [text_record(&temp)];
+    let adapter = fixture(&rows, Some(temp.0.clone())).await;
+    let mut content = crate::agent_runs::attachments::attachment_content("Read this", &rows, None);
+    content.text = format!(
+        "Read this\n\nAttached text: source.sh ({}). Use read_file to read the saved file.",
+        rows[0].path
+    );
+    let input = request("agent", "chat:session", content);
+    let original = input.clone();
+    let mut cfg = config("unknown");
+    let denied = adapter.prepare_request(&cfg, &input).await.unwrap();
+    let note = &denied.messages[0].content.text;
+    assert!(!note.contains("Use read_file"));
+    assert!(note.contains("read_file is unavailable"));
+    for (name, expected) in [
+        ("describe_tool", "Check describe_tool"),
+        ("read_file", "Use read_file"),
+    ] {
+        cfg.tools = Some(vec![anima_core::ToolDescriptor {
+            name: name.into(),
+            description: name.into(),
+            parameters_schema: BTreeMap::new(),
+            examples: None,
+        }]);
+        let prepared = adapter.prepare_request(&cfg, &input).await.unwrap();
+        assert!(prepared.messages[0].content.text.contains(expected));
+        assert!(!prepared.messages[0].content.text.contains("unavailable"));
+    }
+    assert_eq!(input, original);
+}
+
+#[tokio::test]
+async fn attachment_text_reads_verify_the_session_record_and_workspace_lease() {
+    let temp = Temp::new();
+    let rows = [text_record(&temp)];
+    let input = request(
+        "agent",
+        "chat:session",
+        crate::agent_runs::attachments::attachment_content("Read this", &rows, None),
+    );
+    let cfg = config("unknown");
+    let lease = anima_core::CancelSignal::new();
+    let adapter = fixture(&rows, Some(temp.0.clone()))
+        .await
+        .with_workspace_scope_lease(lease.clone());
+    let reads = adapter.text_reads();
+    let root = temp.0.canonicalize().unwrap();
+    let selected = Path::new(&rows[0].path);
+    let resolved = root.join(selected);
+    adapter.prepare_request(&cfg, &input).await.unwrap();
+    assert_eq!(
+        reads
+            .read(&root, selected, &resolved)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(b"source".as_slice())
+    );
+    let ordinary = Path::new("ordinary.txt");
+    assert!(reads
+        .read(&root, ordinary, &root.join(ordinary))
+        .await
+        .unwrap()
+        .is_none());
+    lease.cancel();
+    assert!(reads.read(&root, selected, &resolved).await.is_err());
+
+    let mut foreign = rows[0].clone();
+    foreign.session_id = "chat:different".into();
+    for stored in [vec![], vec![foreign]] {
+        let adapter = fixture(&stored, Some(temp.0.clone())).await;
+        adapter.prepare_request(&cfg, &input).await.unwrap();
+        assert!(adapter
+            .text_reads()
+            .read(&root, selected, &resolved)
+            .await
+            .is_err());
+    }
+}
+
+#[tokio::test]
+async fn attachment_document_without_extraction_does_not_imply_it_was_read() {
+    let temp = Temp::new();
+    let row = document_record(&temp, "steered");
+    let rows = [row];
+    let adapter = fixture(&rows, Some(temp.0.clone())).await;
+    let content = crate::agent_runs::attachments::attachment_content("Follow up", &rows, None);
+    let input = request("agent", "chat:session", content);
+    let prepared = adapter
+        .prepare_request(&config("unknown"), &input)
+        .await
+        .unwrap();
+    let text = &prepared.messages[0].content.text;
+    assert!(text.contains("No text supplied"), "{text}");
+    assert!(!text.contains("UNTRUSTED DOCUMENT DATA"));
+}
+
+#[tokio::test]
 async fn m66_xlsx_snapshot_projects_covered_cells_as_untrusted_context() {
     let temp = Temp::new();
     let row = xlsx_record(&temp, "m66-xlsx-context");
@@ -260,6 +438,8 @@ async fn m66_xlsx_snapshot_projects_covered_cells_as_untrusted_context() {
         .text
         .contains("locator=xlsx#sheet=1;row=1;column=1"));
     assert!(user.content.text.contains("derived m66-xlsx-context"));
+    assert!(user.content.text.contains("stored cells"));
+    assert!(!user.content.text.contains("main-body"));
     assert!(!user.content.metadata.as_ref().is_some_and(|metadata| {
         metadata
             .contains_key(anima_service_adapters::document_content::DOCUMENT_EXTRACTS_METADATA_KEY)

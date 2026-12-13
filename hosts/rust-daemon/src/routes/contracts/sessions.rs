@@ -568,7 +568,7 @@ impl From<&PageMessage> for SessionMessageResponse {
                 MessageRole::Tool => "tool",
             }
             .into(),
-            text: message.content.text.clone(),
+            text: crate::attachments::metadata::display_text(&message.content).to_owned(),
             attachments: message
                 .content
                 .attachments

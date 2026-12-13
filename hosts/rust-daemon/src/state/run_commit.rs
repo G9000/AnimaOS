@@ -179,22 +179,10 @@ impl DaemonState {
         run_id: Option<&str>,
     ) -> Option<RunBuild> {
         let lease = project.as_ref().map(|context| context.lease().clone());
+        let mut tools = self.tool_execution_context();
+        let adapter = self.session_model_adapter(agent_id, room_id, lease, &mut tools);
         self.build_run_runtime_with_project_bindings(
-            agent_id,
-            room_id,
-            input,
-            config,
-            files,
-            self.tool_execution_context(),
-            match lease {
-                Some(lease) => {
-                    self.session_model_adapter_with_project(agent_id, room_id, Some(lease))
-                }
-                None => self.session_model_adapter(agent_id, room_id),
-            },
-            project,
-            true,
-            run_id,
+            agent_id, room_id, input, config, files, tools, adapter, project, true, run_id,
         )
     }
 
