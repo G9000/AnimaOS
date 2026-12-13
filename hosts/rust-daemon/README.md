@@ -303,6 +303,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/usage/pricing`                                                                         |
 | `GET`    | `/api/usage/records`                                                                         |
 | `GET`    | `/api/usage/summary`                                                                         |
+| `GET`    | `/api/voice/local/capabilities`                                                              |
 | `GET`    | `/api/workspace`                                                                             |
 | `GET`    | `/api/workspace/avatar`                                                                      |
 | `GET`    | `/api/workspace/file`                                                                        |
@@ -803,7 +804,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 391 operations, including owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 392 operations, including owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -877,12 +878,17 @@ Enable `toolDiscovery` or grant both `search_tools` and `describe_tool` to load 
 
 Native `generate_image` and `edit_image` require exact owner review of each OpenAI request and its possible API charge. Editing uses exactly one image attached to the accepted owner message and preserves the original. Successful outputs have immutable attachment/version identities in the conversation's Images gallery; owner-only `GET /api/agents/{agent_id}/sessions/{session_id}/images` reads their local ledger without generating again. Interrupted requests remain uncertain and are never automatically retried. See [image creation and editing](../../docs/companion/images.md) for setup, bounds and verification limits.
 
-Selected WAV audio remains a File reference unless the owner explicitly requests
-transcription. Native transcription is disabled by default; enable
-`ANIMAOS_STT_ENABLED=true` with the server OpenAI Platform API-key configuration.
-It returns an ephemeral editable draft, with separate Use/Send, fixed authority,
-strict bounds and local cancellation. Upload/chat never invoke it automatically.
-ChatGPT subscription/OAuth credentials are excluded. See
+Selected WAV audio remains a file reference until the owner requests transcription.
+Native transcription is disabled by default. For local Whisper, enable
+`ANIMAOS_STT_ENABLED=true`, select `ANIMAOS_STT_PROVIDER=local`, and configure
+the Python and model paths. The owner can check configuration before starting
+a chat with `GET /api/voice/local/capabilities`. Microphone dictation uses
+local Whisper and returns draft text without saving an attachment or sending
+a message. The optional `language` query parameter selects a spoken language.
+
+For OpenAI attachment transcription, configure a server OpenAI Platform API
+key and review the transfer before requesting transcription. ChatGPT
+subscription and OAuth credentials are excluded. See
 [voice configuration and limits](../../docs/companion/voice.md).
 
 Native speech output is independently disabled by default. Enable

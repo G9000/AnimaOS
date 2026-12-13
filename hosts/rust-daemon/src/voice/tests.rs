@@ -29,7 +29,7 @@ struct FakePort {
     calls: AtomicUsize,
     entered: Arc<Semaphore>,
     release: Arc<Semaphore>,
-    text: String,
+    result: Result<String, TranscriptionError>,
 }
 impl FakePort {
     fn new(permits: usize) -> Arc<Self> {
@@ -37,7 +37,7 @@ impl FakePort {
             calls: AtomicUsize::new(0),
             entered: Arc::new(Semaphore::new(0)),
             release: Arc::new(Semaphore::new(permits)),
-            text: "  a private draft  \n".into(),
+            result: Ok("  a private draft  \n".into()),
         })
     }
     async fn entered(&self) {
@@ -63,7 +63,7 @@ impl TranscriptionPort for FakePort {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.entered.add_permits(1);
         self.release.acquire().await.unwrap().forget();
-        Ok(self.text.clone())
+        self.result.clone()
     }
 }
 
@@ -174,6 +174,143 @@ async fn microphone_dictation_requires_local_provider_and_returns_draft_text() {
         }
     }
     assert_eq!(port.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn silence_has_a_distinct_owner_response_and_does_not_mask_invalid_results() {
+    use axum::{
+        body::{to_bytes, Body},
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    let (_temp, state, _, _) = fixture().await;
+    for (failure, status) in [
+        (
+            TranscriptionError::NoSpeech,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (TranscriptionError::InvalidResponse, StatusCode::BAD_GATEWAY),
+    ] {
+        let mut port = FakePort::new(1);
+        Arc::get_mut(&mut port).unwrap().result = Err(failure);
+        let mut voice = service(port);
+        voice.local = true;
+        let app = crate::app::app_with_state_and_voice(state.clone(), Default::default(), voice);
+        let request = crate::routes::owner_test_support::authenticate(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/voice/local/preview/{}", uuid::Uuid::new_v4()))
+                .header("content-type", "audio/wav"),
+        )
+        .body(Body::from(WAV))
+        .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            data["code"] == "no_speech",
+            failure == TranscriptionError::NoSpeech
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires an installed local Whisper model and ANIMAOS_STT_TEST_WAV with speech"]
+async fn local_dictation_distinguishes_silence_then_accepts_speech() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    let path = |name| PathBuf::from(std::env::var_os(name).expect(name));
+    let adapter = anima_model_adapters::LocalTranscriptionAdapter::new(
+        path("ANIMAOS_STT_PYTHON"),
+        path("ANIMAOS_STT_MODEL_DIR"),
+    )
+    .unwrap();
+    let speech = std::fs::read(path("ANIMAOS_STT_TEST_WAV")).unwrap();
+    let (_temp, state, agent, _) = fixture().await;
+    let app = crate::app::app_with_state_and_voice(
+        state.clone(),
+        Default::default(),
+        VoiceService::configured_local(Some(adapter)),
+    );
+    for (wav, query, expected) in [
+        (WAV.to_vec(), "", StatusCode::UNPROCESSABLE_ENTITY),
+        (speech, "?language=en", StatusCode::OK),
+    ] {
+        let request = crate::routes::owner_test_support::authenticate(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/agents/{agent}/sessions/chat%3Avoice/voice/dictation/{}{query}",
+                    uuid::Uuid::new_v4()
+                ))
+                .header("content-type", "audio/wav"),
+        )
+        .body(Body::from(wav))
+        .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        if expected == StatusCode::OK {
+            assert!(value.as_str().is_some_and(|text| !text.trim().is_empty()));
+        } else {
+            assert_eq!(value["code"], "no_speech");
+        }
+    }
+    assert!(state
+        .read()
+        .await
+        .get_agent(&agent)
+        .unwrap()
+        .messages
+        .is_empty());
+}
+
+#[tokio::test]
+async fn rejects_invalid_language_before_local_transcription() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    let (_temp, state, _, _) = fixture().await;
+    let port = FakePort::new(1);
+    let mut voice = service(port.clone());
+    voice.local = true;
+    let app = crate::app::app_with_state_and_voice(state, Default::default(), voice);
+    for query in [
+        "language=xx",
+        "language=en&language=de",
+        "language=",
+        "prompt=hello",
+    ] {
+        let request = crate::routes::owner_test_support::authenticate(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/voice/local/preview/{}?{query}",
+                    uuid::Uuid::new_v4()
+                ))
+                .header("content-type", "audio/wav"),
+        )
+        .body(Body::from(WAV))
+        .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    }
+    assert_eq!(port.calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -404,7 +541,7 @@ async fn host_revalidates_provider_text_and_returns_only_static_failure() {
     ] {
         let (_temp, state, agent, _) = fixture().await;
         let mut port = FakePort::new(1);
-        Arc::get_mut(&mut port).unwrap().text = text;
+        Arc::get_mut(&mut port).unwrap().result = Ok(text);
         assert_eq!(
             spawn(&service(port), &state, &agent, uuid::Uuid::new_v4())
                 .await
@@ -630,6 +767,27 @@ async fn owner_routes_validate_consent_closed_body_scope_and_expose_only_safe_ca
         value,
         serde_json::json!({"version":1,"provider":"openai","model":"whisper-1","available":true,"reason":"available"})
     );
+    for (owner, status) in [(false, StatusCode::FORBIDDEN), (true, StatusCode::OK)] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "GET",
+                "/api/voice/local/capabilities",
+                String::new(),
+                owner,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if owner {
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let preview: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap())
+                    .unwrap();
+            assert_eq!(value, preview);
+        }
+    }
+    assert_eq!(port.calls.load(Ordering::SeqCst), 0);
     let post = format!("{prefix}/transcriptions");
     let valid = serde_json::json!({"operationId":uuid::Uuid::new_v4().to_string(),"attachmentId":"att-voice","provider":"openai","consent":true});
     for field in ["url", "path", "key", "model", "language", "prompt"] {

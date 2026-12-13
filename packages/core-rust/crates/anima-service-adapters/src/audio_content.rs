@@ -105,7 +105,8 @@ fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, AudioValidationError> {
 }
 
 fn parse_pcm_format(bytes: &[u8]) -> Result<PcmFormat, AudioValidationError> {
-    if bytes.len() != 16 {
+    // Windows WAVEFORMATEX writers may include a zero cbSize for ordinary PCM.
+    if bytes.len() != 16 && !(bytes.len() == 18 && bytes[16..] == [0, 0]) {
         return Err(AudioValidationError::Unsupported);
     }
     let format = read_u16(bytes, 0)?;
@@ -240,6 +241,7 @@ pub enum TranscriptionAvailability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TranscriptionError {
     Busy,
+    NoSpeech,
     Unavailable,
     Cancelled,
     TimedOut,
@@ -251,6 +253,7 @@ impl fmt::Display for TranscriptionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Busy => "Transcription is busy",
+            Self::NoSpeech => "No speech detected",
             Self::Unavailable => "Transcription is unavailable",
             Self::Cancelled => "Transcription was cancelled",
             Self::TimedOut => "Transcription timed out",

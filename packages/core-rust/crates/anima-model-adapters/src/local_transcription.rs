@@ -1,5 +1,6 @@
 //! Persistent, local-only faster-whisper worker. Its pipes carry a length-prefixed
-//! WAV request and UTF-8 reply. Losing the request drops the child and its pipes.
+//! WAV request with a two-byte language hint, and a length-prefixed UTF-8 reply.
+//! Losing a request drops the child and its pipes.
 use anima_core::CancelSignal;
 use anima_service_adapters::audio_content::{
     validate_transcript_text, TranscriptionAvailability, TranscriptionError, TranscriptionPort,
@@ -19,6 +20,22 @@ use tokio::{
 };
 
 const IDLE: Duration = Duration::from_secs(300);
+
+/// Supported microphone language hints. An absent hint lets Whisper detect it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WhisperLanguage([u8; 2]);
+
+impl WhisperLanguage {
+    pub fn parse(code: &str) -> Option<Self> {
+        match code {
+            "ar" | "de" | "en" | "es" | "fr" | "hi" | "id" | "it" | "ja" | "ko" | "ms" | "nl"
+            | "pl" | "pt" | "ru" | "sv" | "ta" | "th" | "tl" | "tr" | "uk" | "vi" | "zh" => {
+                Some(Self(code.as_bytes().try_into().ok()?))
+            }
+            _ => None,
+        }
+    }
+}
 
 pub struct LocalTranscriptionAdapter {
     python: PathBuf,
@@ -50,7 +67,30 @@ impl LocalTranscriptionAdapter {
         }
     }
 
-    async fn request(&self, audio: Option<WavAudio>) -> Result<String, TranscriptionError> {
+    pub async fn transcribe_with_language(
+        &self,
+        audio: WavAudio,
+        language: Option<WhisperLanguage>,
+        cancel: CancelSignal,
+        deadline: Instant,
+    ) -> Result<String, TranscriptionError> {
+        let text = tokio::select! { biased;
+            _ = cancel.cancelled() => return Err(TranscriptionError::Cancelled),
+            _ = tokio::time::sleep_until(deadline.into()) => return Err(TranscriptionError::TimedOut),
+            result = self.request(Some((audio, language))) => result?,
+        };
+        // Only the local worker emits an empty frame for a silent clip. Empty
+        // cloud responses and malformed text remain invalid provider responses.
+        if text.is_empty() {
+            return Err(TranscriptionError::NoSpeech);
+        }
+        validate_transcript_text(&text)
+    }
+
+    async fn request(
+        &self,
+        audio: Option<(WavAudio, Option<WhisperLanguage>)>,
+    ) -> Result<String, TranscriptionError> {
         if self.availability() != TranscriptionAvailability::Available {
             return Err(TranscriptionError::Unavailable);
         }
@@ -89,7 +129,7 @@ impl LocalTranscriptionAdapter {
             }
         };
         let mut text = Vec::new();
-        if let Some(audio) = audio {
+        if let Some((audio, language)) = audio {
             let bytes = audio.into_bytes();
             let stdin = child.stdin.as_mut().ok_or(TranscriptionError::Failed)?;
             let io_error = |_| TranscriptionError::Failed;
@@ -97,6 +137,8 @@ impl LocalTranscriptionAdapter {
                 .write_u32_le(bytes.len() as u32)
                 .await
                 .map_err(io_error)?;
+            let hint = language.map_or([0; 2], |code| code.0);
+            stdin.write_all(&hint).await.map_err(io_error)?;
             stdin.write_all(&bytes).await.map_err(io_error)?;
             stdin.flush().await.map_err(io_error)?;
             let stdout = child.stdout.as_mut().ok_or(TranscriptionError::Failed)?;
@@ -142,11 +184,8 @@ impl TranscriptionPort for LocalTranscriptionAdapter {
         cancel: CancelSignal,
         deadline: Instant,
     ) -> Result<String, TranscriptionError> {
-        tokio::select! { biased;
-            _ = cancel.cancelled() => Err(TranscriptionError::Cancelled),
-            _ = tokio::time::sleep_until(deadline.into()) => Err(TranscriptionError::TimedOut),
-            result = self.request(Some(audio)) => validate_transcript_text(&result?),
-        }
+        self.transcribe_with_language(audio, None, cancel, deadline)
+            .await
     }
 }
 

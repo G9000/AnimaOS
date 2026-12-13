@@ -61,6 +61,19 @@ describe('explicit native voice client', () => {
     expect(calls[2][1].signal).toBeUndefined();
   });
 
+  it('checks the configured provider before a chat exists without sending audio or loading a model', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(capabilities));
+    const client = createDaemonClient({ baseUrl: '', fetch });
+    const signal = new AbortController().signal;
+    expect(await client.voice.previewCapabilities({ signal })).toEqual(capabilities);
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('/api/voice/local/capabilities');
+    expect(init.method ?? 'GET').toBe('GET');
+    expect(init.body).toBeUndefined();
+    expect(init.signal).toBe(signal);
+  });
+
   it('posts microphone audio to the local draft endpoint without creating an attachment', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(' draft text '));
     const client = createDaemonClient({ fetch });
@@ -69,6 +82,24 @@ describe('explicit native voice client', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][0]).toContain('/a%2Fb/sessions/chat%3Ax/voice/dictation/' + operationId);
     expect(fetch.mock.calls[0][1].body).toBe(wav);
+  });
+
+  it('scopes a language hint to local microphone audio and rejects unsupported codes', async () => {
+    const fetch = vi.fn(async () => Response.json('hello'));
+    const client = createDaemonClient({ baseUrl: '', fetch });
+    const wav = new Blob(['test'], { type: 'audio/wav' });
+    await client.voice.dictate('a', 's', operationId, wav, { language: 'ms' });
+    await client.voice.previewLocal(operationId, wav, { language: 'zh' });
+    expect(fetch).toHaveBeenNthCalledWith(1,
+      `/api/agents/a/sessions/s/voice/dictation/${operationId}?language=ms`,
+      expect.objectContaining({ body: wav }),
+    );
+    expect(fetch).toHaveBeenNthCalledWith(2,
+      `/api/voice/local/preview/${operationId}?language=zh`,
+      expect.objectContaining({ body: wav }),
+    );
+    await expect(client.voice.previewLocal(operationId, wav, { language: 'xx' as 'en' })).rejects.toThrow(/language/);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('checks, previews, and cancels Local Whisper without using a chat route', async () => {

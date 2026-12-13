@@ -26,10 +26,14 @@ sink.write(struct.pack("<I", 0))
 sink.flush()
 while header := source.read(4):
     size, = struct.unpack("<I", header)
+    hint = source.read(2)
+    if len(hint) != 2:
+        break
+    language = None if hint == b"\0\0" else hint.decode("ascii")
     audio = source.read(size)
     if len(audio) != size:
         break
-    segments, _ = model.transcribe(pcm_samples(audio), vad_filter=True)
+    segments, _ = model.transcribe(pcm_samples(audio), language=language, vad_filter=True)
     text = " ".join(segment.text.strip() for segment in segments).strip().encode("utf-8")
     sink.write(struct.pack("<I", len(text)) + text)
     sink.flush()

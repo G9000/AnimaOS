@@ -6,111 +6,184 @@ import {
   type MicrophoneCaptureController,
 } from '../lib/audio-capture';
 import { daemon } from '../lib/daemon-api';
+import {
+  LOCAL_RESPONSE_TIMEOUT_MS,
+  localVoiceFailure,
+  MIC_START_TIMEOUT_MESSAGE,
+  MIC_START_TIMEOUT_MS,
+} from '../lib/local-voice';
+import type { VoiceSettings } from '../lib/voice-settings';
 import type { NativeVoiceScope } from '../components/voice/NativeTranscription';
+import { useVoiceMeter } from '../components/voice/VoiceMeter';
 import { useLatest } from './useLatest';
 
 type Phase = 'idle' | 'starting' | 'listening' | 'stopping';
+
 interface Operation {
-  capture: MicrophoneCaptureController;
+  capture?: MicrophoneCaptureController;
   abort: AbortController;
-  phase: Phase;
   cancelRequest?: () => void;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export function useLocalDictation(
   scope: NativeVoiceScope | undefined,
   onTranscript: (text: string) => void,
+  { language, microphoneId }: Pick<VoiceSettings, 'language' | 'microphoneId'>,
 ) {
   const [state, setState] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [retryFile, setRetryFile] = useState<File | null>(null);
+  const [device, setDevice] = useState('');
+  const meter = useVoiceMeter();
   const active = useRef<Operation | null>(null);
   const transcript = useLatest(onTranscript);
-  const cancel = useCallback(() => {
+  const release = useCallback(() => {
     const op = active.current;
     active.current = null;
-    if (op) {
-      op.capture.dispose();
-      op.cancelRequest?.();
-      op.abort.abort();
-    }
-    setState('idle');
+    if (!op) return;
+    clearTimeout(op.timer);
+    op.capture?.dispose();
+    op.cancelRequest?.();
+    op.abort.abort();
   }, []);
-  useLayoutEffect(() => cancel, [cancel]);
+  // The button is keyed to the current chat, input device and language.
+  useLayoutEffect(() => release, [release]);
 
-  const start = () => {
-    if (active.current || !scope) return false;
+  const cancel = useCallback(() => {
+    release();
+    setState('idle');
     setError(null);
-    const abort = new AbortController();
-    const finish = async (file: File) => {
-      try {
-        const session = scope.sessionId ?? (await scope.ensureSession());
-        if (abort.signal.aborted) return;
-        const id = crypto.randomUUID();
-        op.cancelRequest = () => {
-          void daemon.voice.cancel(scope.agentId, session, id).catch(() => {});
-        };
-        const words = await daemon.voice.dictate(
-          scope.agentId,
-          session,
-          id,
-          file,
-          { signal: abort.signal },
-        );
-        if (!abort.signal.aborted) transcript.current(words);
-      } catch {
-        if (!abort.signal.aborted)
-          setError(
-            'Local transcription failed. Check the local Whisper configuration on your daemon and try again.',
-          );
-      } finally {
-        if (active.current === op) {
-          active.current = null;
-          setState('idle');
-        }
-      }
-    };
-    const capture = createMicrophoneCapture((event) => {
+    setRetryFile(null);
+  }, [release]);
+
+  async function transcribe(op: Operation, file: File) {
+    if (!scope || active.current !== op) return;
+    setState('stopping');
+    const { agentId, sessionId } = scope;
+    try {
+      const id = crypto.randomUUID();
+      const options = {
+        signal: op.abort.signal,
+        ...(language === 'auto' ? {} : { language }),
+      };
+      // An unsent draft has no session yet. The local preview path does not
+      // create a chat, and an existing chat always uses its scoped endpoint.
+      op.cancelRequest = () => {
+        const request = sessionId
+          ? daemon.voice.cancel(agentId, sessionId, id)
+          : daemon.voice.cancelPreview(id);
+        void request.catch(() => {});
+      };
+      op.timer = setTimeout(() => {
+        if (active.current !== op) return;
+        release();
+        setState('idle');
+        setError('Local Whisper timed out.');
+        setRetryFile(file);
+      }, LOCAL_RESPONSE_TIMEOUT_MS);
+      const words = sessionId
+        ? await daemon.voice.dictate(agentId, sessionId, id, file, options)
+        : await daemon.voice.previewLocal(id, file, options);
+      if (active.current === op) transcript.current(words);
+    } catch (cause) {
       if (active.current !== op) return;
-      if (event.status === 'error') {
-        setError(captureErrorMessages[event.reason]);
-        cancel();
-      } else if (event.status === 'ready') {
-        const file = capture.takeRecording();
-        capture.dispose();
-        op.phase = 'stopping';
-        setState('stopping');
-        if (file) void finish(file);
-        else {
-          setError(captureErrorMessages.empty);
-          cancel();
-        }
-      } else if (event.status !== 'idle') {
-        op.phase =
-          event.status === 'requesting'
-            ? 'starting'
-            : event.status === 'recording'
-              ? 'listening'
-              : 'stopping';
-        setState(op.phase);
+      const failure = localVoiceFailure(cause);
+      setError(failure.message);
+      if (failure.retry) setRetryFile(file);
+    } finally {
+      clearTimeout(op.timer);
+      if (active.current === op) {
+        active.current = null;
+        setState('idle');
       }
-    });
-    const op: Operation = { capture, abort, phase: 'starting' };
+    }
+  }
+
+  function begin(): Operation | null {
+    if (active.current || !scope) return null;
+    setError(null);
+    setRetryFile(null);
+    const op = { abort: new AbortController() };
     active.current = op;
+    return op;
+  }
+
+  function start() {
+    const op = begin();
+    if (!op) return false;
+    meter.reset();
+    setDevice('');
+    op.timer = setTimeout(() => {
+      if (active.current !== op) return;
+      release();
+      setState('idle');
+      setError(MIC_START_TIMEOUT_MESSAGE);
+    }, MIC_START_TIMEOUT_MS);
+    const capture = createMicrophoneCapture(
+      (event) => {
+        if (active.current !== op) return;
+        switch (event.status) {
+          case 'requesting':
+            setState('starting');
+            break;
+          case 'recording':
+            clearTimeout(op.timer);
+            setDevice(event.deviceLabel || 'Default microphone');
+            setState('listening');
+            break;
+          case 'stopping':
+            setState('stopping');
+            break;
+          case 'ready': {
+            const file = capture.takeRecording();
+            capture.dispose();
+            op.capture = undefined;
+            if (file) void transcribe(op, file);
+            else {
+              release();
+              setError(captureErrorMessages.empty);
+              setState('idle');
+            }
+            break;
+          }
+          case 'error':
+            release();
+            setError(captureErrorMessages[event.reason]);
+            setState('idle');
+            break;
+        }
+      },
+      { deviceId: microphoneId, onLevel: meter.onLevel },
+    );
+    op.capture = capture;
     capture.start();
     return active.current === op;
-  };
-  const stop = () => {
-    const op = active.current;
-    if (op?.phase === 'starting') cancel();
-    else if (op?.phase === 'listening') op.capture.stop();
-  };
+  }
+
+  function retry() {
+    if (!retryFile) return false;
+    const op = begin();
+    if (!op) return false;
+    void transcribe(op, retryFile);
+    return true;
+  }
+
+  function stop() {
+    if (state === 'starting') cancel();
+    else if (state === 'listening') active.current?.capture?.stop();
+  }
+
   return {
     state,
     error,
+    device,
+    levels: meter.levels,
     interim: '',
     supported: Boolean(scope) && isMicrophoneCaptureSupported(),
     start,
     stop,
     cancel,
+    retry: retryFile ? retry : undefined,
   };
 }

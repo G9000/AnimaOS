@@ -1,156 +1,424 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { NativeVoiceScope } from './NativeTranscription';
 import { useLocalDictation } from '../../hooks/useLocalDictation';
 import { useBrowserDictation } from '../../hooks/useBrowserDictation';
+import { useDictationEngine } from '../../hooks/useDictationEngine';
+import { useLatest } from '../../hooks/useLatest';
 import { revealInvisible } from '../../lib/skills';
-import { useVoiceSettings } from '../../lib/voice-settings';
+import {
+  allowBrowserSpeech,
+  browserSpeechAllowed,
+  SPEECH_LOCALES,
+  useVoiceSettings,
+  type VoiceSettings,
+} from '../../lib/voice-settings';
 import { MicIcon } from '../icons';
+import { VoiceMeter } from './VoiceMeter';
 
 export interface DictationControlProps {
-  /** An icon button for the composer bar; its status floats above the bar. */
   scope?: NativeVoiceScope;
+  statusTarget?: HTMLElement | null;
   compact?: boolean;
   disabled?: boolean;
   conversationKey?: string | null;
+  onStart?(): void;
+  onFinish?(discard: boolean): void;
   onTranscript(text: string): void;
-  /** Words still being heard; the composer shows them in the input. */
   onInterim?(text: string): void;
   onPushToTalkStop?: () => void;
 }
-export function DictationControl(props: DictationControlProps) {
-  const { dictationEngine, pushToTalk } = useVoiceSettings();
-  const key = JSON.stringify([dictationEngine, pushToTalk, props.disabled, props.conversationKey, props.scope?.agentId, props.scope?.sessionId]);
-  return <MicrophoneButton key={key} {...props} local={dictationEngine === 'local'} pushToTalk={pushToTalk} />;
-}
-function MicrophoneButton({
-  scope,
-  local,
-  pushToTalk,
-  compact = false,
-  disabled = false,
-  conversationKey,
-  onTranscript,
-  onInterim,
-  onPushToTalkStop,
-}: DictationControlProps & { local: boolean; pushToTalk: boolean }) {
-  const heldBy = useRef<number | 'keyboard' | null>(null);
-  const browser = useBrowserDictation(onTranscript, { conversationKey, disabled: disabled || local });
-  const whisper = useLocalDictation(scope, onTranscript);
-  const dictation = local ? whisper : browser;
-  const active = dictation.state !== 'idle';
 
-  function beginHold(input: number | 'keyboard') {
-    if (!dictation.start()) return false;
-    heldBy.current = input;
-    return true;
-  }
-
-  function releaseHold(input: number | 'keyboard') {
-    if (heldBy.current !== input) return;
-    heldBy.current = null;
-    if (local) whisper.stop();
-    else browser.stop(onPushToTalkStop);
-  }
-
-  function interruptHold(input: number | 'keyboard') {
-    if (heldBy.current !== input) return;
-    heldBy.current = null;
-    dictation.cancel();
-  }
-
-  const cancel = dictation.cancel;
+function ElapsedTime() {
+  const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    if (!pushToTalk || !active) return;
-    const interrupt = () => {
-      if (heldBy.current === null) return;
-      heldBy.current = null;
-      cancel();
-    };
-    window.addEventListener('blur', interrupt);
-    return () => window.removeEventListener('blur', interrupt);
-  }, [pushToTalk, active, cancel]);
-  // The composer shows the words being heard in the input itself.
-  const interim = active ? dictation.interim : '';
-  useEffect(() => {
-    onInterim?.(interim);
-  }, [onInterim, interim]);
-  if (!dictation.supported) {
-    if (local && scope) return <span role="status" className="text-xs text-ink-3">Microphone capture unavailable</span>;
-    return null;
-  }
-  const label =
-    pushToTalk && !active
-      ? 'Hold to talk'
-      : dictation.state === 'starting'
-      ? 'Cancel dictation'
-      : dictation.state === 'stopping'
-        ? 'Finishing dictation…'
-        : active
-          ? 'Stop dictation'
-          : 'Dictate message';
+    const start = performance.now();
+    const timer = setInterval(
+      () => setSeconds(Math.floor((performance.now() - start) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, []);
   return (
-    <div className={`studio-dictation-control${compact ? ' is-compact' : ''}`}>
+    <span className="voice-elapsed" aria-hidden="true">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+    </span>
+  );
+}
+
+export function DictationControl(props: DictationControlProps) {
+  const settings = useVoiceSettings();
+  const key = JSON.stringify([
+    settings.dictationEngine,
+    settings.pushToTalk,
+    settings.language,
+    settings.microphoneId,
+    props.conversationKey,
+    props.scope?.agentId,
+    props.scope?.sessionId,
+  ]);
+  return <DictationInput key={key} {...props} settings={settings} />;
+}
+
+type InputProps = DictationControlProps & { settings: VoiceSettings };
+
+function DictationInput(props: InputProps) {
+  const { settings, scope, disabled, compact } = props;
+  const [showHelp, setShowHelp] = useState(false);
+  const { engine, retry } = useDictationEngine(
+    settings.dictationEngine,
+    scope,
+    disabled,
+  );
+  if (engine === 'off') return null;
+  if (engine === 'browser' || engine === 'local') {
+    return (
+      <MicrophoneButton
+        key={String(disabled)}
+        {...props}
+        local={engine === 'local'}
+      />
+    );
+  }
+
+  const checking = engine === 'checking';
+  const label = checking ? 'Checking dictation' : 'Retry dictation check';
+  const message =
+    engine === 'unknown'
+      ? 'Could not check local dictation.'
+      : 'Local Whisper is unavailable. Check the model in Profile.';
+  const help = showHelp && !checking && !disabled && (
+    <div className="voice-capture-bar" role="alert">
+      <span>{message}</span>
+      <a href="#/profile">Voice settings</a>
+      <button type="button" onClick={() => setShowHelp(false)}>
+        Dismiss
+      </button>
+    </div>
+  );
+  return (
+    <>
       <button
         type="button"
-        disabled={disabled || dictation.state === 'stopping'}
-        aria-pressed={active}
-        aria-label={compact ? label : undefined}
-        title={compact ? label : undefined}
-        onClick={pushToTalk ? undefined : () => {
-          if (active) dictation.stop();
-          else dictation.start();
+        className={compact ? 'composer-icon' : 'studio-dictation-button'}
+        disabled={checking || disabled}
+        aria-label={label}
+        title={checking ? label : message + ' Click to retry.'}
+        onClick={() => {
+          setShowHelp(true);
+          retry();
         }}
-        onPointerDown={pushToTalk ? (event) => {
-          if (event.button !== 0 || !beginHold(event.pointerId)) return;
-          event.preventDefault();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // The browser may have already canceled this pointer.
-            interruptHold(event.pointerId);
-          }
-        } : undefined}
-        onPointerUp={pushToTalk ? (event) => releaseHold(event.pointerId) : undefined}
-        onPointerCancel={pushToTalk ? (event) => interruptHold(event.pointerId) : undefined}
-        onLostPointerCapture={pushToTalk ? (event) => interruptHold(event.pointerId) : undefined}
-        onBlur={pushToTalk ? () => interruptHold('keyboard') : undefined}
-        onKeyDown={pushToTalk ? (event) => {
-          if (event.code === 'Space' || event.key === ' ') {
-            event.preventDefault();
-            if (!event.repeat) beginHold('keyboard');
-          }
-        } : undefined}
-        onKeyUp={pushToTalk ? (event) => {
-          if (event.code === 'Space' || event.key === ' ') {
-            event.preventDefault();
-            releaseHold('keyboard');
-          }
-        } : undefined}
-        className={`studio-dictation-button${compact ? ' composer-icon' : ''}`}
       >
         {compact ? <MicIcon size={16} /> : label}
       </button>
-      {active && (!compact || pushToTalk || local) && (
-        <div role="status" className="mt-2 text-xs text-ink-3">
-          {local && dictation.state === 'stopping' ? 'Transcribing locally.' : pushToTalk
-            ? (local ? 'Release to transcribe into your draft.' : 'Hold the microphone or focus it and hold Space. Release to send.')
-            : dictation.state === 'starting'
-            ? 'Waiting for microphone access…'
-            : dictation.state === 'stopping'
-              ? 'Finishing the last words…'
-              : 'Listening…'}
-          {dictation.interim && (
-            <p className="break-words">
-              {revealInvisible(dictation.interim).text}
-            </p>
-          )}
-        </div>
+      {help && props.statusTarget
+        ? createPortal(help, props.statusTarget)
+        : help}
+    </>
+  );
+}
+
+function MicrophoneButton({
+  scope,
+  settings,
+  local,
+  compact = false,
+  disabled = false,
+  conversationKey,
+  statusTarget,
+  onStart,
+  onFinish,
+  onTranscript,
+  onInterim,
+  onPushToTalkStop,
+}: InputProps & { local: boolean }) {
+  const { pushToTalk, language } = settings;
+  const button = useRef<HTMLButtonElement>(null);
+  const heldBy = useRef<number | 'keyboard' | null>(null);
+  const [mode, setMode] = useState<'toggle' | 'hold'>('toggle');
+  const [offerBrowser, setOfferBrowser] = useState(false);
+  const started = useRef(false);
+  const finish = useLatest(onFinish);
+  const browser = useBrowserDictation(onTranscript, {
+    conversationKey,
+    disabled: disabled || local,
+    language: language === 'auto' ? undefined : SPEECH_LOCALES[language][1],
+  });
+  const whisper = useLocalDictation(scope, onTranscript, settings);
+  const dictation = local ? whisper : browser;
+  const { state, interim, error, supported } = dictation;
+  const active = state !== 'idle';
+
+  function begin(hold: number | 'keyboard' | null = null, retry = false) {
+    if (disabled || started.current || !supported) return false;
+    // Capture the selection before the recognizer can deliver its first words.
+    onStart?.();
+    if (!(retry ? whisper.retry?.() : dictation.start())) {
+      finish.current?.(true);
+      return false;
+    }
+    heldBy.current = hold;
+    setMode(hold === null ? 'toggle' : 'hold');
+    started.current = true;
+    return true;
+  }
+
+  function cancel() {
+    heldBy.current = null;
+    setOfferBrowser(false);
+    dictation.cancel();
+    if (started.current) finish.current?.(true);
+    started.current = false;
+  }
+
+  function requestStart(hold: number | 'keyboard' | null = null) {
+    if (
+      !local &&
+      settings.dictationEngine === 'auto' &&
+      !browserSpeechAllowed()
+    ) {
+      setOfferBrowser(true);
+      return false;
+    }
+    return begin(hold);
+  }
+
+  function toggle() {
+    if (state === 'starting') cancel();
+    else if (state === 'listening') dictation.stop();
+    else if (!active) requestStart();
+  }
+
+  function release(input: number | 'keyboard', interrupted = false) {
+    if (heldBy.current !== input) return;
+    heldBy.current = null;
+    if (interrupted || state === 'starting') cancel();
+    else if (local) whisper.stop();
+    else browser.stop(onPushToTalkStop);
+  }
+
+  useLayoutEffect(() => {
+    onInterim?.(interim);
+    if (active || !started.current) return;
+    heldBy.current = null;
+    started.current = false;
+    finish.current?.(false);
+  }, [active, interim, onInterim, finish]);
+
+  useLayoutEffect(
+    () => () => {
+      if (started.current) finish.current?.(true);
+    },
+    [finish],
+  );
+
+  const handlers = useLatest({ toggle, cancel });
+  useEffect(() => {
+    if (disabled || !supported) return;
+    function keydown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('[aria-modal="true"]')
+      )
+        return;
+      if (event.key === 'Escape' && (started.current || offerBrowser)) {
+        event.preventDefault();
+        event.stopPropagation();
+        handlers.current.cancel();
+        return;
+      }
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        !event.shiftKey ||
+        event.altKey ||
+        (event.code !== 'KeyD' && event.key.toLowerCase() !== 'd')
+      )
+        return;
+      const field = button.current
+        ?.closest('.composer-bar')
+        ?.querySelector('[data-workspace-composer]');
+      if (event.target !== field && event.target !== button.current) return;
+      event.preventDefault();
+      if (!event.repeat) handlers.current.toggle();
+    }
+    function blur() {
+      if (heldBy.current !== null) handlers.current.cancel();
+    }
+    window.addEventListener('keydown', keydown, true);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', keydown, true);
+      window.removeEventListener('blur', blur);
+    };
+  }, [disabled, supported, handlers, offerBrowser]);
+
+  if (!supported) {
+    if (!scope) return null;
+    const help = local
+      ? 'Microphone capture unavailable'
+      : 'Browser dictation unavailable';
+    return (
+      <a
+        className={compact ? 'composer-icon' : undefined}
+        href="#/profile"
+        title={help + '. Open voice settings'}
+        aria-label={help + '. Open voice settings'}
+      >
+        {compact ? <MicIcon size={16} /> : help}
+      </a>
+    );
+  }
+  const label =
+    state === 'starting'
+      ? 'Cancel dictation'
+      : state === 'stopping'
+        ? 'Finishing dictation…'
+        : active
+          ? 'Stop dictation'
+          : pushToTalk
+            ? 'Hold to talk'
+            : 'Dictate message';
+  const holding = mode === 'hold';
+  const status =
+    state === 'starting'
+      ? 'Waiting for microphone access…'
+      : state === 'stopping'
+        ? local
+          ? 'Transcribing locally…'
+          : 'Finishing the last words…'
+        : holding
+          ? 'Release to insert'
+          : local
+            ? 'Listening locally'
+            : 'Listening';
+  const engine = local ? 'Local Whisper' : 'Browser speech service';
+  const panel = offerBrowser ? (
+    <div className="voice-capture-bar" role="alert">
+      <span>
+        Local dictation is unavailable here. Your browser may send audio to its
+        online speech service.
+      </span>
+      <a href="#/profile">Voice settings</a>
+      <button
+        type="button"
+        onClick={() => {
+          allowBrowserSpeech(true);
+          setOfferBrowser(false);
+          begin();
+        }}
+      >
+        Use browser in this tab
+      </button>
+      <button type="button" onClick={cancel}>
+        Cancel
+      </button>
+    </div>
+  ) : active ? (
+    <div
+      className="voice-capture-bar"
+      role={compact ? 'group' : 'status'}
+      aria-label="Dictation"
+    >
+      <span
+        className="voice-status"
+        aria-live="polite"
+        title={local ? whisper.device : engine}
+      >
+        {status}
+      </span>
+      {state === 'listening' && (
+        <>
+          {local && <VoiceMeter levels={whisper.levels} />}
+          <ElapsedTime />
+        </>
       )}
-      {dictation.error && (
-        <p role="alert" className="mt-2 text-xs text-danger">
-          {dictation.error}
-        </p>
+      <button type="button" onClick={cancel} aria-keyshortcuts="Escape">
+        Cancel <kbd>Esc</kbd>
+      </button>
+      {!compact && interim && (
+        <p className="break-words">{revealInvisible(interim).text}</p>
       )}
+    </div>
+  ) : error ? (
+    <div className="voice-capture-bar" role="alert">
+      <span>{error}</span>
+      {local && whisper.retry && (
+        <button type="button" onClick={() => begin(null, true)}>
+          Retry transcription
+        </button>
+      )}
+      <button type="button" onClick={cancel}>
+        {local && whisper.retry ? 'Discard' : 'Dismiss'}
+      </button>
+    </div>
+  ) : null;
+  return (
+    <div
+      className={'studio-dictation-control' + (compact ? ' is-compact' : '')}
+    >
+      <button
+        type="button"
+        ref={button}
+        disabled={disabled || state === 'stopping'}
+        aria-pressed={active}
+        aria-label={compact ? label : undefined}
+        aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
+        title={label + ' · ' + engine + ' · Ctrl/⌘ + Shift + D'}
+        onClick={pushToTalk && (!active || holding) ? undefined : toggle}
+        onPointerDown={
+          pushToTalk
+            ? (event) => {
+                if (event.button !== 0 || !requestStart(event.pointerId))
+                  return;
+                event.preventDefault();
+                try {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                  release(event.pointerId, true);
+                }
+              }
+            : undefined
+        }
+        onPointerUp={
+          pushToTalk ? (event) => release(event.pointerId) : undefined
+        }
+        onPointerCancel={
+          pushToTalk ? (event) => release(event.pointerId, true) : undefined
+        }
+        onLostPointerCapture={
+          pushToTalk ? (event) => release(event.pointerId, true) : undefined
+        }
+        onBlur={pushToTalk ? () => release('keyboard', true) : undefined}
+        onKeyDown={
+          pushToTalk
+            ? (event) => {
+                if (event.code === 'Space' || event.key === ' ') {
+                  event.preventDefault();
+                  if (!event.repeat) requestStart('keyboard');
+                }
+              }
+            : undefined
+        }
+        onKeyUp={
+          pushToTalk
+            ? (event) => {
+                if (event.code === 'Space' || event.key === ' ') {
+                  event.preventDefault();
+                  release('keyboard');
+                }
+              }
+            : undefined
+        }
+        className={
+          'studio-dictation-button' +
+          (compact ? ' composer-icon' : '') +
+          (pushToTalk ? ' is-hold' : '')
+        }
+      >
+        {compact ? <MicIcon size={16} /> : label}
+      </button>
+      {panel && statusTarget ? createPortal(panel, statusTarget) : panel}
     </div>
   );
 }

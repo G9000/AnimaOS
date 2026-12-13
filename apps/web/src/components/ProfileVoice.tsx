@@ -6,7 +6,7 @@ import {
 import { saveVoiceSettings, useVoiceSettings } from '../lib/voice-settings';
 import { PenIcon } from './PenIcon';
 import { StopIcon } from './icons';
-import { LocalVoicePreview } from './voice/LocalVoicePreview';
+import { VoiceInputSettings } from './voice/VoiceInputSettings';
 
 function synthesisOrNull(): SpeechSynthesis | null {
   if (
@@ -18,10 +18,7 @@ function synthesisOrNull(): SpeechSynthesis | null {
   return window.speechSynthesis;
 }
 
-/**
- * The voice replies are read aloud in: one of this computer's voices, kept in
- * this browser. Nothing here asks the daemon.
- */
+/** Browser playback preferences and device-wide microphone controls. */
 export function ProfileVoice({
   agentName,
   inheritedFrom,
@@ -133,42 +130,7 @@ export function ProfileVoice({
           </button>
         )}
       </div>
-      {!inheritedFrom && (
-        <label className="settings-item settings-preference-row profile-setting-row">
-          <span className="settings-item-icon" aria-hidden="true">
-            <PenIcon name="microphone-fill" size={16} />
-          </span>
-          <strong className="settings-item-text">Chat microphone</strong>
-          <select value={voiceSettings.dictationEngine} onChange={(event) =>
-            saveVoiceSettings({ dictationEngine: event.target.value === 'local' ? 'local' : 'browser' })}>
-            <option value="browser">Browser dictation</option>
-            <option value="local">Local Whisper</option>
-          </select>
-        </label>
-      )}
-      {!inheritedFrom && voiceSettings.dictationEngine === 'local' && <LocalVoicePreview />}
-      {!inheritedFrom && (
-        <div className="settings-item settings-preference-row profile-setting-row">
-          <span className="settings-item-icon" aria-hidden="true">
-            <PenIcon name="microphone-fill" size={16} />
-          </span>
-          <span className="settings-item-text">
-            <strong>Push to talk</strong>
-            <small>{voiceSettings.dictationEngine === 'local' ? 'Release to add words to the draft' : 'Hold to talk, let go to send'}</small>
-          </span>
-          <button
-            type="button"
-            className="settings-preference-value profile-keycap"
-            aria-pressed={voiceSettings.pushToTalk}
-            aria-label="Push to talk"
-            onClick={() =>
-              saveVoiceSettings({ pushToTalk: !voiceSettings.pushToTalk })
-            }
-          >
-            Space
-          </button>
-        </div>
-      )}
+      {!inheritedFrom && <VoiceInputSettings settings={voiceSettings} />}
       {!inheritedFrom && (
         <label className="settings-item settings-preference-row profile-setting-row">
           <span className="settings-item-icon" aria-hidden="true">

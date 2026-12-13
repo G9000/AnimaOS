@@ -1,0 +1,128 @@
+/* Keep the recording controls above the draft, including when it wraps. */
+.voice-capture-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.composer-voice-status:empty {
+  display: none;
+}
+
+.composer-voice-status .voice-capture-bar {
+  padding: 0 0 6px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--control-line);
+}
+
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: var(--color-ink);
+}
+
+.voice-status::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.voice-capture-bar[role='alert'] > span {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+.voice-capture-bar a {
+  color: var(--color-action);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.voice-elapsed {
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  color: var(--color-action);
+}
+
+.voice-level > span {
+  flex: none;
+  width: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.studio-dictation-button.is-hold {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.studio-composer-box .composer-voice-status .voice-capture-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.studio-composer-box .composer-voice-status .voice-capture-bar button:hover {
+  border-color: var(--control-line-hover);
+  background: rgb(var(--ink-rgb) / 10%);
+}
+
+.voice-capture-bar kbd {
+  color: var(--color-ink-3);
+  font: 11px var(--font-mono);
+}
+
+.voice-sample .settings-item-text :is(p, label) {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--color-ink-2);
+  font-size: 13px;
+}
+
+.voice-sample .settings-item-text [role='alert'] {
+  color: var(--color-danger);
+}
+
+.voice-sample p:empty {
+  display: none;
+}
+
+@container (max-width: 450px) {
+  .composer-voice-status .voice-capture-bar {
+    column-gap: 8px;
+    padding-inline: 4px;
+  }
+  .voice-capture-bar kbd,
+  .voice-capture-bar .voice-level > span:nth-child(-n + 12) {
+    display: none;
+  }
+}

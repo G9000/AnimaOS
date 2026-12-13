@@ -5,11 +5,13 @@ const WAV_HEADER_BYTES = 44;
 const MAX_BYTES = WAV_HEADER_BYTES + MAX_FRAMES * 2;
 
 class AnimaPcmCaptureProcessor extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
     this.buffer = new ArrayBuffer(MAX_BYTES);
     this.view = new DataView(this.buffer);
     this.frames = 0;
+    this.meter = options?.processorOptions?.meter === true;
+    this.energy = 0;
     this.terminal = false;
     this.port.onmessage = (event) => {
       if (this.terminal) return;
@@ -107,6 +109,17 @@ class AnimaPcmCaptureProcessor extends AudioWorkletProcessor {
         return true;
       }
       const clamped = Math.max(-1, Math.min(1, sample));
+      if (this.meter) {
+        this.energy += clamped * clamped;
+        // Only a scalar level crosses the port before the finished WAV.
+        const windowFrames = SAMPLE_RATE / 10;
+        if ((this.frames + i + 1) % windowFrames === 0) {
+          this.port.postMessage({
+            version: 1, type: 'level', rms: Math.sqrt(this.energy / windowFrames),
+          });
+          this.energy = 0;
+        }
+      }
       const pcm = Math.round(clamped * (clamped < 0 ? 32768 : 32767));
       this.view.setInt16(WAV_HEADER_BYTES + (this.frames + i) * 2, pcm, true);
     }

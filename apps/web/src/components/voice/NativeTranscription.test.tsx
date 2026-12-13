@@ -8,7 +8,8 @@ import {
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { VoiceCapabilities, VoiceTranscription } from '@animaos/sdk';
+import { DaemonHttpError, type VoiceCapabilities, type VoiceTranscription } from '@animaos/sdk';
+import { saveVoiceSettings } from '../../lib/voice-settings';
 import { Composer } from '../ChatScreen';
 import {
   NativeTranscription,
@@ -126,6 +127,37 @@ it('transcribes locally through the composer Add menu', async () => {
   expect(api.transcribe.mock.calls[0][2].provider).toBe('local');
   await userEvent.click(await screen.findByRole('button', { name: 'Use transcript' }));
   expect(setDraft).toHaveBeenCalledWith('Hello from audio');
+});
+
+it('preserves explicitly edited file transcripts even with microphone cleanup enabled', async () => {
+  saveVoiceSettings({ autoClean: true, dictionary: 'tea three = T3' });
+  try {
+    const setDraft = vi.fn();
+    render(<Composer agentName="Nova" draft="Text" setDraft={setDraft} disabled={false} sending={false}
+      onSend={vi.fn()} error={null} onDismissError={vi.fn()} conversationKey="chat-a" nativeVoice={scope}
+      attachments={{ items: [audio], onAdd: vi.fn(), onRemove: vi.fn() }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Transcribe audio' }));
+    await userEvent.click(await selectAudio());
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Transcript preview' }), {
+      target: { value: 'um, tea three' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Use transcript' }));
+    expect(setDraft).toHaveBeenCalledWith('Text um, tea three');
+  } finally {
+    localStorage.removeItem('anima.voiceSettings');
+  }
+});
+
+it('recognizes a silent local file as an input issue without exposing daemon details', async () => {
+  api.capabilities.mockResolvedValue({ ...capabilities, provider: 'local', model: 'faster-whisper' });
+  api.transcribe.mockRejectedValueOnce(new DaemonHttpError(422, { code: 'no_speech', error: 'private error' }));
+  render(<NativeTranscription scope={scope} conversationKey="chat-a" items={[audio]} onUse={vi.fn()} />);
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Audio to transcribe' }), 'att-a');
+  await userEvent.click(await screen.findByRole('button', { name: 'Transcribe locally' }));
+  expect(await screen.findByText(/no speech/i)).toBeVisible();
+  expect(screen.queryByText(/private error|python installation/i)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Use transcript' })).toBeNull();
 });
 
 it('requires exact consent and delivers edited text to the current draft only on explicit Use in a component harness', async () => {

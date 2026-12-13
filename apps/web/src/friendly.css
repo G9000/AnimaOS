@@ -1790,6 +1790,74 @@
   max-width: min(320px, 100%);
 }
 
+/* Microphone controls use the same label and help rhythm as playback. */
+.settings-profile .voice-preferences-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  container: voice-input / inline-size;
+}
+
+.settings-profile .voice-preferences-body > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.settings-profile .voice-preferences-body > label:not(:first-child),
+.settings-profile .voice-preferences-body > .voice-sample {
+  margin-top: 10px;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.settings-profile .voice-preferences-body > small {
+  max-width: 68ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+
+:root .scenic-shell.friendly-shell .settings-window-page .voice-option select {
+  width: min(280px, 55%);
+  min-width: 0;
+}
+
+.settings-profile .voice-preferences-body > .voice-terms {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.settings-profile .voice-preferences-body textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  background: var(--control-fill);
+  color: var(--control-ink);
+  font: 400 13px/1.5 var(--font-sans);
+  resize: vertical;
+}
+
+@container voice-input (max-width: 400px) {
+  .settings-profile .voice-preferences-body .voice-option:has(select) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  :root .scenic-shell.friendly-shell .settings-window-page .voice-option select {
+    width: 100%;
+  }
+}
+
 /* A row that failed to load says so in the shared error notice. */
 :root
   .scenic-shell.friendly-shell
