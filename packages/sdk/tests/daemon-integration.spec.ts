@@ -12,7 +12,15 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { agent, createDaemonClient, swarm } from '../src/index.js';
+import {
+  AUTOMATION_PREVIEW_RUNS,
+  MAX_AUTOMATION_HISTORY,
+  MAX_AUTOMATION_NAME_CHARS,
+  MAX_AUTOMATIONS_PER_AGENT,
+  agent,
+  createDaemonClient,
+  swarm,
+} from '../src/index.js';
 import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
@@ -200,6 +208,81 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         }),
       ]);
     }, 90000);
+
+    it('previews and saves a Monday cron inside a Sunday UTC window', async () => {
+      const { state } = await client.agents.create(
+        agent({ name: 'sdk-cron-preview', model: 'gpt-5.4' }),
+      );
+      const trigger = {
+        type: 'cron' as const,
+        expression: '15 0 * * MON-FRI',
+        timeZone: 'Asia/Kuala_Lumpur',
+      };
+      const activeHours = {
+        start: '16:00',
+        end: '17:00',
+        days: [0],
+        timeZone: 'UTC',
+      };
+      const before = Date.now();
+      const runs = await client.automations.preview({ trigger, activeHours });
+      expect(runs).toHaveLength(AUTOMATION_PREVIEW_RUNS);
+      // Only Monday 00:15 in Kuala Lumpur falls on Sunday 16:15 UTC.
+      const week = 7 * 86_400_000;
+      const first = runs[0];
+      expect(first).toBeGreaterThan(before);
+      expect(first).toBeLessThanOrEqual(Date.now() + week);
+      expect(new Date(first).getUTCDay()).toBe(0);
+      expect(new Date(first).toISOString().slice(11)).toBe('16:15:00.000Z');
+      expect(runs).toEqual([first, first + week, first + 2 * week]);
+      expect(await client.automations.list(state.id)).toEqual([]);
+
+      const saved = await client.automations.create(state.id, {
+        prompt: 'Prepare the weekly digest',
+        trigger,
+        activeHours,
+        enabled: false,
+      });
+      expect(saved).toMatchObject({ trigger, activeHours, enabled: false });
+      // Creation might cross the scheduled minute after previewing.
+      expect(saved.nextDueAtMs).toBe(runs.find((at) => at > saved.createdAtMs));
+    });
+
+    it('matches the advertised name, history and per-agent limits at the daemon boundary', async () => {
+      const { state } = await client.agents.create(
+        agent({ name: 'sdk-automation-limits', model: 'gpt-5.4' }),
+      );
+      const draft = {
+        prompt: 'Check status',
+        trigger: { type: 'interval' as const, intervalMs: 60_000 },
+        enabled: false,
+      };
+      const name = '日'.repeat(MAX_AUTOMATION_NAME_CHARS);
+      const saved = await client.automations.create(state.id, {
+        ...draft,
+        name,
+      });
+      expect(saved.name).toBe(name);
+      await expect(
+        client.automations.update(state.id, saved.id, { name: name + 'x' }),
+      ).rejects.toMatchObject({ status: 400 });
+      const history = (limit: number) =>
+        client.automations.history(state.id, saved.id, { limit });
+      await expect(history(MAX_AUTOMATION_HISTORY)).resolves.toEqual([]);
+      await expect(history(MAX_AUTOMATION_HISTORY + 1)).rejects.toMatchObject({
+        status: 400,
+      });
+
+      for (let i = 1; i < MAX_AUTOMATIONS_PER_AGENT; i++) {
+        await client.automations.create(state.id, draft);
+      }
+      await expect(
+        client.automations.create(state.id, draft),
+      ).rejects.toMatchObject({ status: 409 });
+      const all = await client.automations.list(state.id);
+      expect(all).toHaveLength(MAX_AUTOMATIONS_PER_AGENT);
+      expect(all.find((entry) => entry.id === saved.id)?.name).toBe(name);
+    });
 
     it('runs a swarm and streams lifecycle events through the live daemon', async () => {
       const createdSwarm = await client.swarms.create(

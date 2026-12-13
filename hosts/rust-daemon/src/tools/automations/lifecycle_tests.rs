@@ -90,31 +90,11 @@ impl Fixture {
     }
 
     fn invoke(&self, name: &str) -> BoxFuture<'static, TaskResult<Content>> {
-        let mut args = BTreeMap::from([("id".into(), DataValue::String("mine".into()))]);
-        if name == "update_automation" {
-            args.insert(
-                "prompt".into(),
-                DataValue::String("This must require current authority".into()),
-            );
-        }
-        if name == "create_automation" {
-            args = BTreeMap::from([
-                (
-                    "prompt".into(),
-                    DataValue::String("Current authority required".into()),
-                ),
-                (
-                    "schedule".into(),
-                    DataValue::String("every 10 minutes".into()),
-                ),
-            ]);
-        }
-        let call = ToolCall {
-            id: format!("{name}-authority"),
-            name: name.into(),
-            args,
-        };
-        let handler = match name {
+        self.invoke_call(lifecycle_call(name))
+    }
+
+    fn invoke_call(&self, call: ToolCall) -> BoxFuture<'static, TaskResult<Content>> {
+        let handler = match call.name.as_str() {
             "create_automation" => create_automation,
             "pause_automation" => pause_automation,
             "update_automation" => update_automation,
@@ -136,11 +116,11 @@ impl Fixture {
         assert_eq!(
             std::fs::read(&self.snapshot).unwrap(),
             bytes,
-            "a refusal must not save any snapshot"
+            "the saved snapshot must stay unchanged"
         );
         tokio::select! {
             biased;
-            _ = stream.next() => panic!("a refused mutation must publish no automation event"),
+            _ = stream.next() => panic!("an unchanged automation must publish no event"),
             _ = std::future::ready(()) => {}
         }
     }
@@ -150,6 +130,33 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+#[tokio::test]
+async fn a_repeated_pause_and_a_missing_id_leave_the_snapshot_and_stream_unchanged() {
+    let fixture = Fixture::new().await;
+    let bytes = std::fs::read(&fixture.snapshot).unwrap();
+    let mut stream = fixture
+        .state
+        .read()
+        .await
+        .live
+        .subscribe(&fixture.agent.id)
+        .unwrap();
+
+    let result = fixture.invoke("pause_automation").await;
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert!(result.data.unwrap().text.contains("already paused"));
+    fixture.assert_unchanged(&bytes, &mut stream).await;
+
+    let mut missing = lifecycle_call("pause_automation");
+    missing.id = "pause-missing".into();
+    missing
+        .args
+        .insert("id".into(), DataValue::String("missing".into()));
+    let result = fixture.invoke_call(missing).await;
+    assert_eq!(result.error.as_deref(), Some(AUTOMATION_NOT_YOURS));
+    fixture.assert_unchanged(&bytes, &mut stream).await;
 }
 
 async fn authority_race(name: &str, revoke: bool) {

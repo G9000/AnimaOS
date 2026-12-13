@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  PHRASE_EXAMPLES,
-  parseClock,
-  parseSchedule,
-  zonedTimeToUtc,
-} from './schedule-parse';
+import { parseClock, parseSchedule, zonedTimeToUtc } from './schedule-parse';
 
 /** 2026-01-05 08:00 UTC, a Monday. */
 const NOW = Date.UTC(2026, 0, 5, 8, 0);
@@ -29,14 +24,7 @@ describe('parseClock', () => {
 });
 
 describe('parseSchedule', () => {
-  it('reads the spec examples', () => {
-    expect(PHRASE_EXAMPLES).toEqual([
-      'every 2 hours',
-      'weekdays at 9am',
-      'every monday at 8:30',
-      'tomorrow at 15:00',
-      'in 20 minutes',
-    ]);
+  it('turns editor phrases into interval, cron and one-time triggers', () => {
     expect(parseSchedule('every 2 hours', utc)).toEqual({
       type: 'interval',
       intervalMs: 7_200_000,
@@ -133,11 +121,38 @@ describe('parseSchedule', () => {
     );
   });
 
+  it('rejects nonexistent one-time hours instead of silently changing the time', () => {
+    const before = {
+      nowMs: Date.UTC(2026, 2, 7, 12),
+      timeZone: 'America/New_York',
+    };
+    expect(parseSchedule('tomorrow at 2:30', before)).toBeNull();
+    expect(parseSchedule('at 2:30', before)).toBeNull();
+    expect(parseSchedule('tomorrow at 3', before)).toEqual({
+      type: 'once',
+      atMs: Date.UTC(2026, 2, 8, 7),
+    });
+  });
+
+  it('chooses the earlier instant for a repeated one-time hour', () => {
+    expect(
+      parseSchedule('tomorrow at 2:30', {
+        nowMs: Date.UTC(2026, 9, 24, 12),
+        timeZone: 'Europe/Berlin',
+      }),
+    ).toEqual({ type: 'once', atMs: Date.UTC(2026, 9, 25, 0, 30) });
+  });
+
   it('returns null for what it does not understand', () => {
     for (const phrase of [
       '',
       'whenever',
       'every 0 minutes',
+      'every 99999999999999 days',
+      'in 99999999999999 hours',
+      'in 100000000 days',
+      'every constructor',
+      'every constructor at 9',
       'every 2 weeks',
       'tomorrow at 25:00',
       'every someday at 9',

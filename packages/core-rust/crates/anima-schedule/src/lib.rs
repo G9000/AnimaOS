@@ -2,8 +2,8 @@
 //! personal-assistant agents.
 //!
 //! The crate contains pure, deterministic logic only: no async runtime, no
-//! wall-clock access, no I/O beyond explicit file loading. A host (e.g. the
-//! Rust daemon) drives a [`Scheduler`] from its own event loop by calling
+//! wall-clock access, no I/O beyond explicit file loading. A host
+//! drives a [`Scheduler`] from its own event loop by calling
 //! [`Scheduler::due_jobs`] with the current time in milliseconds since the
 //! unix epoch.
 
@@ -12,8 +12,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-const MINUTE_MS: i64 = 60_000;
-const DAY_MS: i64 = 86_400_000;
+const MINUTE_MS: i128 = 60_000;
+const DAY_MS: i128 = 86_400_000;
 const MAX_TZ_OFFSET_MINUTES: i32 = 14 * 60;
 
 /// When a job fires.
@@ -48,27 +48,49 @@ fn default_enabled() -> bool {
     true
 }
 
-/// Per-job runtime state: when the job last fired.
-#[derive(Clone, Debug, Default)]
-struct FireState {
-    /// Last fire time in millis since the unix epoch (`Every` trigger).
-    last_fired_ms: Option<u64>,
-    /// Local calendar day (days since the unix epoch, in the job's timezone)
-    /// for which the job already fired (`DailyAt` trigger).
-    last_fired_day: Option<i64>,
+impl ScheduleTrigger {
+    // Use the same deadline for polling and sleep hints. A signed, wider
+    // timeline accommodates pre-epoch local dates and the full u64 input.
+    fn wait_ms(&self, now_ms: u64, last_fired_ms: Option<u64>) -> u64 {
+        let now = i128::from(now_ms);
+        let due = match *self {
+            Self::Every { interval_secs } => {
+                let Some(last) = last_fired_ms else { return 0 };
+                i128::from(last) + i128::from(interval_secs) * 1_000
+            }
+            Self::DailyAt {
+                hour,
+                minute,
+                tz_offset_minutes,
+            } => {
+                let offset = i128::from(tz_offset_minutes) * MINUTE_MS;
+                let today = (now + offset).div_euclid(DAY_MS);
+                // After a clock rollback, never revisit an already fired day.
+                let day = last_fired_ms.map_or(today, |last| {
+                    let last_day = (i128::from(last) + offset).div_euclid(DAY_MS);
+                    today.max(last_day + 1)
+                });
+                let target = (i128::from(hour) * 60 + i128::from(minute)) * MINUTE_MS;
+                day * DAY_MS + target - offset
+            }
+        };
+        u64::try_from((due - now).max(0)).unwrap_or(u64::MAX)
+    }
 }
 
 /// A deterministic, tick-driven scheduler for [`ScheduledJob`]s.
 #[derive(Debug)]
 pub struct Scheduler {
     jobs: Vec<ScheduledJob>,
-    state: Vec<FireState>,
+    last_fired_ms: Vec<Option<u64>>,
 }
 
 impl Scheduler {
     /// Create a scheduler from a set of jobs.
     ///
-    /// Validation rejects:
+    /// # Errors
+    ///
+    /// Validation rejects the following settings.
     /// - empty `name`, `agent_name`, or `prompt`
     /// - `Every` triggers with `interval_secs == 0`
     /// - `DailyAt` triggers with `hour >= 24`, `minute >= 60`, or
@@ -109,7 +131,8 @@ impl Scheduler {
                     if *minute >= 60 {
                         return Err(format!("job '{}': minute must be < 60", job.name));
                     }
-                    if tz_offset_minutes.abs() > MAX_TZ_OFFSET_MINUTES {
+                    if !(-MAX_TZ_OFFSET_MINUTES..=MAX_TZ_OFFSET_MINUTES).contains(tz_offset_minutes)
+                    {
                         return Err(format!(
                             "job '{}': tz_offset_minutes must be within +/-{}",
                             job.name, MAX_TZ_OFFSET_MINUTES
@@ -118,8 +141,11 @@ impl Scheduler {
                 }
             }
         }
-        let state = vec![FireState::default(); jobs.len()];
-        Ok(Self { jobs, state })
+        let last_fired_ms = vec![None; jobs.len()];
+        Ok(Self {
+            jobs,
+            last_fired_ms,
+        })
     }
 
     /// All registered jobs, in registration order.
@@ -132,46 +158,13 @@ impl Scheduler {
     /// - `Every`: due when `now_ms - last_fired >= interval_secs * 1000`.
     ///   Never-fired jobs are due immediately on the first tick.
     /// - `DailyAt`: due when the local time (`now_ms` shifted by the timezone
-    ///   offset) has reached or passed `hour:minute` and the job has not
-    ///   already fired for that local calendar day.
+    ///   offset) has reached or passed `hour:minute` on a day later than
+    ///   the last fire. Moving the clock back cannot replay a day.
     pub fn due_jobs(&mut self, now_ms: u64) -> Vec<ScheduledJob> {
         let mut due = Vec::new();
-        for (idx, job) in self.jobs.iter().enumerate() {
-            if !job.enabled {
-                continue;
-            }
-            let fired = match &job.trigger {
-                ScheduleTrigger::Every { interval_secs } => {
-                    let interval_ms = interval_secs.saturating_mul(1000);
-                    match self.state[idx].last_fired_ms {
-                        None => true,
-                        Some(last) => now_ms.saturating_sub(last) >= interval_ms,
-                    }
-                }
-                ScheduleTrigger::DailyAt {
-                    hour,
-                    minute,
-                    tz_offset_minutes,
-                } => {
-                    let local_ms = local_ms(now_ms, *tz_offset_minutes);
-                    let day = local_ms.div_euclid(DAY_MS);
-                    let reached = local_minutes_of_day(local_ms)
-                        >= u32::from(*hour) * 60 + u32::from(*minute);
-                    reached && self.state[idx].last_fired_day != Some(day)
-                }
-            };
-            if fired {
-                match &job.trigger {
-                    ScheduleTrigger::Every { .. } => {
-                        self.state[idx].last_fired_ms = Some(now_ms);
-                    }
-                    ScheduleTrigger::DailyAt {
-                        tz_offset_minutes, ..
-                    } => {
-                        let local_ms = local_ms(now_ms, *tz_offset_minutes);
-                        self.state[idx].last_fired_day = Some(local_ms.div_euclid(DAY_MS));
-                    }
-                }
+        for (job, last) in self.jobs.iter().zip(&mut self.last_fired_ms) {
+            if job.enabled && job.trigger.wait_ms(now_ms, *last) == 0 {
+                *last = Some(now_ms);
                 due.push(job.clone());
             }
         }
@@ -181,70 +174,26 @@ impl Scheduler {
     /// Millis until the next enabled job could be due (for sleep hints).
     ///
     /// Returns `None` when there are no enabled jobs. Returns `Some(0)` when a
-    /// job is due at `now_ms` itself.
+    /// job is due at `now_ms` itself. Longer waits saturate at `u64::MAX`.
     pub fn next_due_in_ms(&self, now_ms: u64) -> Option<u64> {
-        let mut best: Option<u64> = None;
-        for (idx, job) in self.jobs.iter().enumerate() {
-            if !job.enabled {
-                continue;
-            }
-            let wait = match &job.trigger {
-                ScheduleTrigger::Every { interval_secs } => {
-                    let interval_ms = interval_secs.saturating_mul(1000);
-                    match self.state[idx].last_fired_ms {
-                        None => 0,
-                        Some(last) => interval_ms.saturating_sub(now_ms.saturating_sub(last)),
-                    }
-                }
-                ScheduleTrigger::DailyAt {
-                    hour,
-                    minute,
-                    tz_offset_minutes,
-                } => {
-                    let local_ms = local_ms(now_ms, *tz_offset_minutes);
-                    let day = local_ms.div_euclid(DAY_MS);
-                    let target_min = i64::from(*hour) * 60 + i64::from(*minute);
-                    let fired_today = self.state[idx].last_fired_day == Some(day);
-                    let reached = local_minutes_of_day(local_ms) as i64 >= target_min;
-                    let fire_day = if !fired_today && reached {
-                        // Due right now.
-                        return Some(0);
-                    } else if !fired_today {
-                        // Later today.
-                        day
-                    } else {
-                        // Tomorrow.
-                        day + 1
-                    };
-                    let fire_local_ms = fire_day * DAY_MS + target_min * MINUTE_MS;
-                    (fire_local_ms - local_ms).max(0) as u64
-                }
-            };
-            best = Some(match best {
-                None => wait,
-                Some(current) => current.min(wait),
-            });
-        }
-        best
+        self.jobs
+            .iter()
+            .zip(&self.last_fired_ms)
+            .filter(|(job, _)| job.enabled)
+            .map(|(job, last)| job.trigger.wait_ms(now_ms, *last))
+            .min()
     }
-}
-
-/// Shift a unix-epoch timestamp into a local wall-clock timeline.
-fn local_ms(now_ms: u64, tz_offset_minutes: i32) -> i64 {
-    now_ms as i64 + i64::from(tz_offset_minutes) * MINUTE_MS
-}
-
-/// Minutes elapsed since local midnight for a local-timeline timestamp.
-fn local_minutes_of_day(local_ms: i64) -> u32 {
-    (local_ms.rem_euclid(DAY_MS) / MINUTE_MS) as u32
 }
 
 /// Load jobs from a JSON file.
 ///
 /// Accepts either a bare array of [`ScheduledJob`] or an object of the form
-/// `{ "jobs": [...] }`. A missing or unreadable file is an error; malformed
-/// JSON or a wrong shape is an [`std::io::ErrorKind::InvalidData`] error with
-/// the file path and parse context attached.
+/// `{ "jobs": [...] }`.
+///
+/// # Errors
+///
+/// Propagates file read errors. Malformed JSON or an invalid shape returns
+/// [`std::io::ErrorKind::InvalidData`] with the file path and parse context.
 pub fn load_jobs_file(path: &Path) -> std::io::Result<Vec<ScheduledJob>> {
     let text = std::fs::read_to_string(path)?;
     let value: serde_json::Value = serde_json::from_str(&text)
@@ -312,19 +261,31 @@ mod tests {
     // ---------- Every trigger ----------
 
     #[test]
-    fn every_is_due_immediately_on_first_tick() {
+    fn every_waits_for_full_interval_then_fires_again() {
         let mut s = Scheduler::new(vec![every_job("a", 60)]).unwrap();
-        assert_eq!(due_names(&mut s, 1_000_000), vec!["a"]);
+        let start = 1_000_000;
+        assert_eq!(due_names(&mut s, start), vec!["a"]);
+        assert!(due_names(&mut s, start + 59_999).is_empty());
+        assert_eq!(due_names(&mut s, start + 60_000), vec!["a"]);
+        assert_eq!(due_names(&mut s, start + 120_000), vec!["a"]);
     }
 
     #[test]
-    fn every_waits_for_full_interval_then_fires_again() {
-        let mut s = Scheduler::new(vec![every_job("a", 60)]).unwrap();
-        assert_eq!(due_names(&mut s, 0), vec!["a"]);
-        assert!(due_names(&mut s, 30_000).is_empty());
-        assert!(due_names(&mut s, 59_999).is_empty());
-        assert_eq!(due_names(&mut s, 60_000), vec!["a"]);
-        assert_eq!(due_names(&mut s, 120_000), vec!["a"]);
+    fn interval_wait_includes_the_time_lost_to_clock_rollback() {
+        let mut s = Scheduler::new(vec![every_job("poll", 60)]).unwrap();
+        assert_eq!(due_names(&mut s, 90_000), vec!["poll"]);
+        assert_eq!(s.next_due_in_ms(30_000), Some(120_000));
+        assert!(due_names(&mut s, 149_999).is_empty());
+        assert_eq!(due_names(&mut s, 150_000), vec!["poll"]);
+    }
+
+    #[test]
+    fn a_saturated_wait_does_not_make_an_unreachable_interval_due() {
+        let mut s = Scheduler::new(vec![every_job("long", u64::MAX)]).unwrap();
+        assert_eq!(due_names(&mut s, 0), vec!["long"]);
+        assert_eq!(s.next_due_in_ms(0), Some(u64::MAX));
+        assert!(due_names(&mut s, u64::MAX).is_empty());
+        assert_eq!(s.next_due_in_ms(u64::MAX), Some(u64::MAX));
     }
 
     #[test]
@@ -350,24 +311,10 @@ mod tests {
     }
 
     #[test]
-    fn daily_at_fires_late_if_tick_passes_target() {
-        let mut s = Scheduler::new(vec![daily_job("a", 9, 30, 0)]).unwrap();
-        // First tick of the day is already past the target: still due.
-        assert_eq!(due_names(&mut s, 12 * HOUR_MS), vec!["a"]);
-    }
-
-    #[test]
-    fn daily_at_does_not_fire_twice_same_day() {
+    fn a_late_daily_tick_fires_once_then_waits_for_tomorrows_target() {
         let mut s = Scheduler::new(vec![daily_job("a", 9, 30, 0)]).unwrap();
         assert_eq!(due_names(&mut s, 10 * HOUR_MS), vec!["a"]);
-        assert!(due_names(&mut s, 11 * HOUR_MS).is_empty());
         assert!(due_names(&mut s, 23 * HOUR_MS).is_empty());
-    }
-
-    #[test]
-    fn daily_at_fires_again_after_day_rollover() {
-        let mut s = Scheduler::new(vec![daily_job("a", 9, 30, 0)]).unwrap();
-        assert_eq!(due_names(&mut s, 10 * HOUR_MS), vec!["a"]);
         // Before target on day 1: not due.
         assert!(due_names(&mut s, DAY_MS as u64 + 9 * HOUR_MS).is_empty());
         // At target on day 1: due again.
@@ -375,6 +322,31 @@ mod tests {
             due_names(&mut s, DAY_MS as u64 + 9 * HOUR_MS + 30 * 60_000),
             vec!["a"]
         );
+    }
+
+    #[test]
+    fn rolling_back_across_local_midnight_does_not_replay_either_day() {
+        let mut s = Scheduler::new(vec![daily_job("midnight", 0, 0, 480)]).unwrap();
+        let first = 16 * HOUR_MS;
+        let second = first + 24 * HOUR_MS;
+        assert_eq!(due_names(&mut s, first), vec!["midnight"]);
+        assert_eq!(due_names(&mut s, second), vec!["midnight"]);
+        assert!(due_names(&mut s, second - 1).is_empty());
+        assert_eq!(s.next_due_in_ms(second - 1), Some(24 * HOUR_MS + 1));
+        assert!(due_names(&mut s, second).is_empty());
+        assert_eq!(due_names(&mut s, second + 24 * HOUR_MS), vec!["midnight"]);
+    }
+
+    #[test]
+    fn daily_ticks_and_hints_survive_the_signed_timestamp_boundary() {
+        let mut s = Scheduler::new(vec![daily_job("daily", 0, 0, 480)]).unwrap();
+        let now = i64::MAX as u64;
+        let day = 24 * HOUR_MS;
+        let until_midnight = day - (now + 8 * HOUR_MS) % day;
+        assert_eq!(due_names(&mut s, now), vec!["daily"]);
+        assert_eq!(s.next_due_in_ms(now), Some(until_midnight));
+        assert!(due_names(&mut s, now + until_midnight - 1).is_empty());
+        assert_eq!(due_names(&mut s, now + until_midnight), vec!["daily"]);
     }
 
     #[test]
@@ -474,8 +446,8 @@ mod tests {
     fn fp01_daily_delay_uses_elapsed_time_on_modern_days_and_fixed_offsets() {
         for offset in [-840, -300, 0, 480, 840] {
             let utc_at_local = |hour: u64, minute: u64| {
-                (20_000 * DAY_MS + hour as i64 * HOUR_MS as i64 + minute as i64 * MINUTE_MS
-                    - i64::from(offset) * MINUTE_MS) as u64
+                (20_000 * DAY_MS + i128::from(hour * HOUR_MS) + i128::from(minute) * MINUTE_MS
+                    - i128::from(offset) * MINUTE_MS) as u64
             };
             let mut scheduler = Scheduler::new(vec![daily_job("daily", 9, 30, offset)]).unwrap();
             assert_eq!(
@@ -499,7 +471,7 @@ mod tests {
     #[test]
     fn fp01_daily_delay_crosses_local_midnight_on_modern_days() {
         for offset in [-840, 0, 840] {
-            let utc_midnight = (20_000 * DAY_MS - i64::from(offset) * MINUTE_MS) as u64;
+            let utc_midnight = (20_000 * DAY_MS - i128::from(offset) * MINUTE_MS) as u64;
             let mut scheduler = Scheduler::new(vec![daily_job("midnight", 0, 0, offset)]).unwrap();
             assert_eq!(due_names(&mut scheduler, utc_midnight), vec!["midnight"]);
             assert_eq!(
@@ -551,6 +523,7 @@ mod tests {
         assert!(Scheduler::new(vec![daily_job("a", 0, 60, 0)]).is_err());
         assert!(Scheduler::new(vec![daily_job("a", 0, 0, 841)]).is_err());
         assert!(Scheduler::new(vec![daily_job("a", 0, 0, -841)]).is_err());
+        assert!(Scheduler::new(vec![daily_job("a", 0, 0, i32::MIN)]).is_err());
         // Boundary values are accepted.
         assert!(Scheduler::new(vec![daily_job("a", 23, 59, 840)]).is_ok());
         assert!(Scheduler::new(vec![daily_job("a", 0, 0, -840)]).is_ok());
@@ -629,17 +602,14 @@ mod tests {
     }
 
     #[test]
-    fn load_jobs_file_object_form() {
+    fn object_form_jobs_run_with_the_loaded_interval() {
         let path = write_temp(
             "object.json",
             r#"{"jobs":[{"name":"a","agentName":"x","prompt":"p","trigger":{"type":"every","intervalSecs":60}}]}"#,
         );
-        let jobs = load_jobs_file(&path).unwrap();
-        assert_eq!(jobs.len(), 1);
-        assert_eq!(
-            jobs[0].trigger,
-            ScheduleTrigger::Every { interval_secs: 60 }
-        );
+        let mut s = Scheduler::new(load_jobs_file(&path).unwrap()).unwrap();
+        assert_eq!(due_names(&mut s, 0), vec!["a"]);
+        assert_eq!(s.next_due_in_ms(0), Some(60_000));
         std::fs::remove_file(&path).ok();
     }
 
@@ -675,18 +645,6 @@ mod tests {
         let err = load_jobs_file(&path).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
         assert!(err.to_string().contains("invalid job definition"));
-        std::fs::remove_file(&path).ok();
-    }
-
-    #[test]
-    fn loaded_jobs_feed_scheduler() {
-        let path = write_temp(
-            "roundtrip.json",
-            r#"{"jobs":[{"name":"a","agentName":"x","prompt":"p","trigger":{"type":"every","intervalSecs":60}}]}"#,
-        );
-        let jobs = load_jobs_file(&path).unwrap();
-        let mut s = Scheduler::new(jobs).unwrap();
-        assert_eq!(due_names(&mut s, 0), vec!["a"]);
         std::fs::remove_file(&path).ok();
     }
 }

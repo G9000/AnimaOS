@@ -1403,31 +1403,19 @@ impl AutomationService {
         .await
     }
 
-    /// Turns an automation off; `(record, false)` when it already was.
+    /// Exercise the same patch an owner sends to pause an automation.
+    #[cfg(test)]
     pub(crate) async fn pause(
         &self,
         agent_id: &str,
         schedule_id: &str,
         now_ms: u64,
-    ) -> Result<(ScheduledPromptRecord, bool), ScheduleError> {
-        let current = self
-            .get(agent_id, schedule_id)
-            .await
-            .map_err(|error| match error {
-                ScheduleError::AgentNotFound => ScheduleError::NotFound,
-                other => other,
-            })?;
-        if !current.enabled && current.goal_check.as_ref().is_none_or(|c| c.cancelled) {
-            return Ok((current, false));
-        }
+    ) -> Result<ScheduledPromptRecord, ScheduleError> {
         let patch = AutomationPatch {
             enabled: Some(false),
             ..AutomationPatch::default()
         };
-        Ok((
-            self.update(agent_id, schedule_id, patch, now_ms).await?,
-            true,
-        ))
+        self.update(agent_id, schedule_id, patch, now_ms).await
     }
 
     pub(crate) async fn delete(
@@ -1550,7 +1538,6 @@ mod tests {
 
     #[test]
     fn creators_presets_and_counters_serialize_in_camel_case() {
-        assert_eq!(MAX_AUTOMATION_NAME_CHARS, 80);
         assert_eq!(
             serde_json::to_value(AutomationCreator::Owner).unwrap(),
             serde_json::json!({"kind": "owner"})
@@ -1749,42 +1736,6 @@ mod tests {
         path
     }
 
-    #[test]
-    fn the_limits_and_strings_are_the_specs() {
-        assert_eq!(MAX_AUTOMATIONS_PER_AGENT, 20);
-        assert_eq!(MIN_AGENT_AUTOMATION_GAP_MS, 5 * 60 * 1000);
-        assert_eq!(AGENT_GAP_CHECKED_FIRES, 10);
-        assert_eq!(MAX_AUTOMATION_HISTORY_SHOWN, 50);
-        assert_eq!(PREVIEW_FIRES, 3);
-        assert_eq!(HEARTBEAT_INTERVAL_MS, 30 * 60 * 1000);
-        assert_eq!((HEARTBEAT_START, HEARTBEAT_END), ("08:00", "22:00"));
-        assert_eq!(HEARTBEAT_NAME, "Heartbeat");
-        assert_eq!(
-            HEARTBEAT_PROMPT,
-            "Review my open tasks, goals, and recent messages, and tell me briefly about anything that needs my attention."
-        );
-        assert_eq!(
-            TOO_MANY_AUTOMATIONS,
-            "This companion already has 20 automations; delete one first"
-        );
-        assert_eq!(
-            AGENT_AUTOMATION_TOO_FREQUENT,
-            "Automations you create must run at least 5 minutes apart"
-        );
-        assert_eq!(
-            AUTOMATION_NAME_INVALID,
-            "name must be 1–80 characters on one line"
-        );
-        assert_eq!(
-            AUTOMATION_TEXT_HIDDEN,
-            "Automation text must not contain invisible tag or direction-override characters"
-        );
-        assert_eq!(
-            HEARTBEAT_NEEDS_TIME_ZONE,
-            "timeZone is required for the heartbeat preset"
-        );
-    }
-
     #[tokio::test]
     async fn create_names_validates_saves_and_announces() {
         let (service, state, agent) = service();
@@ -1825,7 +1776,7 @@ mod tests {
     #[tokio::test]
     async fn the_twenty_first_automation_is_refused() {
         let (service, _, agent) = service();
-        for _ in 0..MAX_AUTOMATIONS_PER_AGENT {
+        for _ in 0..20 {
             service.create(every(&agent, 60), NOW).await.unwrap();
         }
         assert_eq!(
@@ -1849,15 +1800,6 @@ mod tests {
                 .await,
             Err(ScheduleError::Invalid(AGENT_AUTOMATION_TOO_FREQUENT))
         );
-        let mut cron = as_agent(every(&agent, 60), &agent);
-        cron.trigger = ScheduleTrigger::Cron {
-            expression: "*/4 * * * *".into(),
-            time_zone: "UTC".into(),
-        };
-        assert_eq!(
-            service.create(cron, NOW).await,
-            Err(ScheduleError::Invalid(AGENT_AUTOMATION_TOO_FREQUENT))
-        );
         assert!(service
             .create(as_agent(every(&agent, 5), &agent), NOW)
             .await
@@ -1874,6 +1816,28 @@ mod tests {
             service.create(once, NOW).await.is_ok(),
             "one fire has no gap"
         );
+    }
+
+    #[tokio::test]
+    async fn agent_cron_checks_the_gap_to_the_tenth_fire_before_saving() {
+        let (service, state, agent) = service();
+        // The first nine fires are five minutes apart. Only the last gap differs.
+        let mut input = as_agent(every(&agent, 60), &agent);
+        input.trigger = ScheduleTrigger::Cron {
+            expression: "5-45/5,49 * * * *".into(),
+            time_zone: "UTC".into(),
+        };
+        assert_eq!(
+            service.create(input.clone(), NOW).await,
+            Err(ScheduleError::Invalid(AGENT_AUTOMATION_TOO_FREQUENT))
+        );
+        assert!(state.read().await.schedules.is_empty());
+        input.trigger = ScheduleTrigger::Cron {
+            expression: "5-45/5,50 * * * *".into(),
+            time_zone: "UTC".into(),
+        };
+        let (saved, _) = service.create(input, NOW).await.unwrap();
+        assert_eq!(saved.next_due_at_ms, NOW + 5 * MINUTE);
     }
 
     #[tokio::test]
@@ -2074,11 +2038,10 @@ mod tests {
 
         let earlier_now = NOW + MINUTE / 2;
         let updated = if pause {
-            let (paused, changed) = service
+            let paused = service
                 .pause(&agent, &record.id, earlier_now)
                 .await
                 .unwrap();
-            assert!(changed);
             assert!(!paused.enabled);
             paused
         } else {
@@ -2109,17 +2072,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pause_is_idempotent_and_delete_announces() {
+    async fn delete_announces_the_removal_and_rejects_a_second_delete() {
         let (service, state, agent) = service();
         let (record, _) = service.create(every(&agent, 60), NOW).await.unwrap();
-        let (paused, changed) = service.pause(&agent, &record.id, NOW).await.unwrap();
-        assert!(changed && !paused.enabled);
-        let (_, changed) = service.pause(&agent, &record.id, NOW).await.unwrap();
-        assert!(!changed, "already paused: nothing saved");
-        assert_eq!(
-            service.pause(&agent, "missing", NOW).await,
-            Err(ScheduleError::NotFound)
-        );
 
         let mut stream = state.read().await.live.subscribe(&agent).unwrap();
         service.delete(&agent, &record.id).await.unwrap();
@@ -2206,19 +2161,19 @@ mod tests {
         .unwrap();
         let (record, _) = service.create(input, NOW).await.unwrap();
         assert_eq!(record.preset, Some(AutomationPreset::Heartbeat));
-        assert_eq!(record.name, HEARTBEAT_NAME);
+        assert_eq!(record.name, "Heartbeat");
         assert_eq!(record.prompt, HEARTBEAT_PROMPT);
         assert_eq!(
             record.trigger,
             ScheduleTrigger::Interval {
-                interval_ms: HEARTBEAT_INTERVAL_MS
+                interval_ms: 30 * MINUTE
             }
         );
         assert_eq!(
             record.active_hours,
             Some(ActiveHours {
-                start: HEARTBEAT_START.into(),
-                end: HEARTBEAT_END.into(),
+                start: "08:00".into(),
+                end: "22:00".into(),
                 days: vec![0, 1, 2, 3, 4, 5, 6],
                 time_zone: "Asia/Kuala_Lumpur".into(),
             })

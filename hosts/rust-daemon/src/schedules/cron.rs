@@ -3,15 +3,16 @@
 //! Global Constraints). Day of month and day of week combine the Vixie way:
 //! when both are restricted, either may match.
 
-use chrono::{Datelike, LocalResult, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
+use chrono::{
+    Datelike, LocalResult, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Timelike, Utc,
+};
 use chrono_tz::Tz;
 
 /// The longest expression accepted, in characters.
 pub(crate) const MAX_CRON_EXPRESSION_CHARS: usize = 200;
-/// Days searched for the next fire: 28 years cover every pairing of a day
-/// of the month with a day of the week; anything rarer never fires. This
-/// bounds the search's work (M6 ruling 5): at most this many calendar days
-/// are checked, and a matching day tries at most 24 x 60 wall times.
+/// Search at most 28 × 366 calendar days, including the starting day
+/// (M6 ruling 5). Some leap-day combinations can fall beyond this horizon
+/// across a non-leap century. Each matching day tries at most 24 × 60 times.
 pub(crate) const CRON_SEARCH_DAYS: u32 = 28 * 366;
 
 pub(crate) const CRON_EMPTY: &str = "cron expression is empty";
@@ -252,13 +253,8 @@ impl CronSchedule {
         after_ms: u64,
         floor_ms: u64,
     ) -> Option<u64> {
-        let wall_of = |at_ms: u64| {
-            let at = Utc
-                .timestamp_millis_opt(i64::try_from(at_ms).ok()?)
-                .single()?;
-            Some(at.with_timezone(&time_zone).naive_local())
-        };
-        let local = wall_of(after_ms)?.max(wall_of(floor_ms)?);
+        let local =
+            local_wall_time(time_zone, after_ms)?.max(local_wall_time(time_zone, floor_ms)?);
         let first = local
             .date()
             .and_hms_opt(local.hour(), local.minute(), 0)?
@@ -287,6 +283,15 @@ impl CronSchedule {
         }
         None
     }
+}
+
+/// A valid UTC instant can still overflow the calendar in a positive offset.
+pub(super) fn local_wall_time(time_zone: Tz, at_ms: u64) -> Option<NaiveDateTime> {
+    let at = Utc
+        .timestamp_millis_opt(i64::try_from(at_ms).ok()?)
+        .single()?
+        .with_timezone(&time_zone);
+    at.naive_utc().checked_add_offset(at.offset().fix())
 }
 
 /// The instant of wall-clock `wall` in `time_zone` that comes after
@@ -324,103 +329,102 @@ mod tests {
             .next_after(zone.parse().unwrap(), after_ms)
     }
 
-    fn bits(values: &[u32]) -> u64 {
-        values.iter().fold(0, |bits, value| bits | 1u64 << value)
-    }
-
-    const DAY_MS: u64 = 24 * 60 * 60 * 1000;
-
     #[test]
-    fn the_limits_and_strings_are_the_specs() {
-        assert_eq!(MAX_CRON_EXPRESSION_CHARS, 200);
-        assert_eq!(CRON_SEARCH_DAYS, 28 * 366);
-        assert_eq!(CRON_EMPTY, "cron expression is empty");
+    fn expression_limit_counts_characters_after_trimming() {
+        // The 200th character still fits even with a multi-byte separator.
+        let expression = format!("0{}\u{2003}9 * * *", " ".repeat(191));
         assert_eq!(
-            CRON_TOO_LONG,
-            "cron expression must be at most 200 characters"
+            next(&format!(" {expression} "), "UTC", utc(2026, 1, 5, 8, 0)),
+            Some(utc(2026, 1, 5, 9, 0))
         );
         assert_eq!(
-            CRON_FIELD_COUNT,
-            "cron expression must have 5 fields: minute hour day-of-month month day-of-week"
-        );
-        assert_eq!(
-            CRON_MACRO_UNKNOWN,
-            "only @hourly, @daily, @midnight, @weekly, @monthly, @yearly, and @annually are supported"
-        );
-        assert_eq!(CRON_SPECIAL_UNSUPPORTED, "L, W, #, and ? are not supported");
-        assert_eq!(CRON_EMPTY_ITEM, "has an empty list item");
-        assert_eq!(CRON_STEP_INVALID, "a step must be a whole number from 1");
-        assert_eq!(CRON_RANGE_BACKWARDS, "a range must run from low to high");
-        assert_eq!(CRON_NOT_A_VALUE, "must be a number or a three-letter name");
-        assert_eq!(cron_out_of_range(0, 59), "must be from 0 to 59");
-        assert_eq!(cron_field_error("hour", "x"), "hour: x");
-    }
-
-    #[test]
-    fn fields_accept_numbers_names_ranges_steps_and_lists() {
-        let schedule = parse_cron("*/15 9-17 1,15 JAN,jul MON-FRI").unwrap();
-        assert_eq!(schedule.minutes, bits(&[0, 15, 30, 45]));
-        assert_eq!(schedule.hours, bits(&[9, 10, 11, 12, 13, 14, 15, 16, 17]));
-        assert_eq!(schedule.days_of_month, bits(&[1, 15]));
-        assert_eq!(schedule.months, bits(&[1, 7]));
-        assert_eq!(schedule.days_of_week, bits(&[1, 2, 3, 4, 5]));
-        assert!(schedule.dom_restricted && schedule.dow_restricted);
-
-        let every = parse_cron("* * * * *").unwrap();
-        assert_eq!(every.minutes, (1u64 << 60) - 1);
-        assert_eq!(every.days_of_week, bits(&[0, 1, 2, 3, 4, 5, 6]));
-        assert!(!every.dom_restricted && !every.dow_restricted);
-        assert_eq!(
-            parse_cron("  0   9 * * 1  ").unwrap(),
-            parse_cron("0 9 * * mon").unwrap()
+            parse_cron(&format!("0{expression}")),
+            Err("cron expression must be at most 200 characters".into())
         );
     }
 
     #[test]
-    fn seven_is_sunday_and_a_slash_runs_to_the_field_end() {
-        assert_eq!(parse_cron("0 0 * * 7").unwrap().days_of_week, bits(&[0]));
-        assert_eq!(
-            parse_cron("0 0 * * 5-7").unwrap().days_of_week,
-            bits(&[0, 5, 6])
-        );
-        assert_eq!(
-            parse_cron("5/20 * * * *").unwrap().minutes,
-            bits(&[5, 25, 45])
-        );
-        assert_eq!(
-            parse_cron("0-10/5 * * * *").unwrap().minutes,
-            bits(&[0, 5, 10])
-        );
-        // A huge step is one value, never an overflow.
-        assert_eq!(
-            parse_cron("*/4294967295 * * * *").unwrap().minutes,
-            bits(&[0])
-        );
-    }
-
-    #[test]
-    fn macros_expand_and_reboot_is_refused() {
-        for (shorthand, fields) in [
-            ("@hourly", "0 * * * *"),
-            ("@daily", "0 0 * * *"),
-            ("@midnight", "0 0 * * *"),
-            ("@Weekly", "0 0 * * 0"),
-            ("@monthly", "0 0 1 * *"),
-            ("@yearly", "0 0 1 1 *"),
-            ("@ANNUALLY", "0 0 1 1 *"),
+    fn lists_and_ranges_skip_closed_hours_weekends_and_unlisted_months() {
+        let work = "*/15 9-17 * JAN,jul MON-FRI";
+        for (expression, after, expected) in [
+            (work, utc(2026, 1, 9, 17, 30), utc(2026, 1, 9, 17, 45)),
+            (work, utc(2026, 1, 9, 17, 45), utc(2026, 1, 12, 9, 0)),
+            (work, utc(2026, 1, 30, 17, 45), utc(2026, 7, 1, 9, 0)),
+            (
+                "0 9 1,15 * *",
+                utc(2026, 1, 1, 9, 0),
+                utc(2026, 1, 15, 9, 0),
+            ),
+            (
+                "  0   9 * * 1  ",
+                utc(2026, 1, 4, 23, 0),
+                utc(2026, 1, 5, 9, 0),
+            ),
+            (
+                "* * * * *",
+                utc(2026, 1, 4, 23, 58),
+                utc(2026, 1, 4, 23, 59),
+            ),
         ] {
-            assert_eq!(parse_cron(shorthand), parse_cron(fields), "{shorthand}");
+            assert_eq!(
+                next(expression, "UTC", after),
+                Some(expected),
+                "{expression} after {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn steps_stop_at_the_range_end_and_restart_in_the_next_hour() {
+        for (expression, minutes) in [
+            ("5/20 * * * *", [5, 25, 45, 65]),
+            ("0-10/5 * * * *", [0, 5, 10, 60]),
+            ("5/4294967295 * * * *", [5, 65, 125, 185]),
+        ] {
+            let start = utc(2026, 1, 5, 0, 0);
+            let mut after = start - 1;
+            for minute in minutes {
+                after = next(expression, "UTC", after).unwrap();
+                assert_eq!(after, start + minute * 60_000, "{expression}");
+            }
+        }
+    }
+
+    #[test]
+    fn macros_and_sunday_aliases_roll_over_the_calendar() {
+        let saturday = utc(2026, 1, 31, 22, 45);
+        let sunday = utc(2026, 2, 1, 0, 0);
+        for expression in ["0 0 * * 7", "0 0 * * 5-7", "0 0 * * sun", "0 0 * * 0"] {
+            assert_eq!(
+                next(expression, "UTC", saturday),
+                Some(sunday),
+                "{expression}"
+            );
+        }
+        let monday = utc(2026, 1, 5, 10, 15);
+        for (shorthand, expected) in [
+            ("@hourly", utc(2026, 1, 5, 11, 0)),
+            ("@daily", utc(2026, 1, 6, 0, 0)),
+            ("@midnight", utc(2026, 1, 6, 0, 0)),
+            ("@Weekly", utc(2026, 1, 11, 0, 0)),
+            ("@monthly", utc(2026, 2, 1, 0, 0)),
+            ("@yearly", utc(2027, 1, 1, 0, 0)),
+            ("@ANNUALLY", utc(2027, 1, 1, 0, 0)),
+        ] {
+            assert_eq!(
+                next(shorthand, "UTC", monday),
+                Some(expected),
+                "{shorthand}"
+            );
         }
         assert_eq!(parse_cron("@reboot"), Err(CRON_MACRO_UNKNOWN.to_string()));
     }
 
     #[test]
     fn bad_expressions_name_their_problem() {
-        let too_long = format!("0 0 * * *{}x", " ".repeat(200));
         for (expression, problem) in [
             ("", CRON_EMPTY.to_string()),
             ("   ", CRON_EMPTY.to_string()),
-            (too_long.as_str(), CRON_TOO_LONG.to_string()),
             ("* * * *", CRON_FIELD_COUNT.to_string()),
             ("* * * * * *", CRON_FIELD_COUNT.to_string()),
             ("60 * * * *", "minute: must be from 0 to 59".to_string()),
@@ -602,16 +606,15 @@ mod tests {
     }
 
     #[test]
-    fn the_search_stops_after_cron_search_days() {
+    fn the_search_includes_the_starting_day_in_its_10248_day_limit() {
         // `*/7` starts with `*`, so day of week is unrestricted and both
         // fields must match: 29 February on a Sunday. 2100 is not a leap
         // year, so after 2088 the next one is 2128, 14,609 days later.
         let expression = "0 0 29 2 */7";
         let target = utc(2128, 2, 29, 0, 0);
-        let last_day_searched = target - u64::from(CRON_SEARCH_DAYS - 1) * DAY_MS;
-        assert_eq!(next(expression, "UTC", last_day_searched), Some(target));
-        let one_day_short = target - u64::from(CRON_SEARCH_DAYS) * DAY_MS;
-        assert_eq!(next(expression, "UTC", one_day_short), None);
+        let from = |day| next(expression, "UTC", utc(2100, 2, day, 0, 0));
+        assert_eq!(from(8), Some(target));
+        assert_eq!(from(7), None);
     }
 
     #[test]
@@ -627,13 +630,13 @@ mod tests {
                 );
             }
         }
-        // The latest instant chrono can show still answers.
-        let max_ms = chrono::DateTime::<Utc>::MAX_UTC.timestamp_millis() as u64;
-        assert_eq!(next("* * * * *", "UTC", max_ms), None);
     }
 
     #[test]
-    fn an_instant_outside_chronos_range_has_no_next_fire() {
+    fn an_instant_outside_the_local_calendar_has_no_next_fire() {
+        let max = chrono::DateTime::<Utc>::MAX_UTC.timestamp_millis() as u64;
+        assert_eq!(next("* * * * *", "UTC", max), None);
+        assert_eq!(next("* * * * *", "Asia/Kuala_Lumpur", max), None);
         assert_eq!(next("* * * * *", "UTC", u64::MAX), None);
     }
 }

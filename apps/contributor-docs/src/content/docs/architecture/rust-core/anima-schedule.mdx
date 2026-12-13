@@ -39,8 +39,9 @@ JSON uses camelCase and a `type` tag, for example `{ "type": "every", "intervalS
 
 - `Scheduler::new` rejects an empty `name`, `agent_name` or `prompt`, duplicate names, `Every` with `interval_secs == 0`, and `DailyAt` with `hour >= 24`, `minute >= 60` or `|tz_offset_minutes| > 840` (14 hours).
 - `Every`: due when `now - last_fired >= interval`. A job that has never fired is due on the first tick.
-- `DailyAt`: due when the local time (UTC plus the fixed offset) has reached `hour:minute` and the job has not already fired for that local calendar day. A fixed offset means no daylight-saving handling.
-- `due_jobs` records every returned job as fired at `now_ms`; state lives in memory only, so a restarted host re-fires `Every` jobs immediately.
+- `DailyAt` becomes due at or after `hour:minute` on a local day later than the last fire. Its fixed UTC offset stays the same throughout the year.
+- `due_jobs` and `next_due_in_ms` share one deadline calculation. If the clock moves back, an interval waits until the original deadline and a daily job never replays an earlier day.
+- `due_jobs` records every returned job as fired at `now_ms`. State lives in memory only, so a restarted host re-fires `Every` jobs immediately.
 - Disabled jobs are skipped.
 
 ## When to Use It
