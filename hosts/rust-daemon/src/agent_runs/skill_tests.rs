@@ -191,9 +191,19 @@ async fn owner_setup_context_researches_before_declaring_an_integration_unavaila
         .unwrap();
     let system = &model.requests()[0].system;
     assert!(system.contains("[integration_setup]"), "{system}");
-    assert!(system.contains("web_search") && system.contains("web_fetch"));
-    assert!(system.contains("README") && system.contains("import_github_skill"));
-    assert!(system.contains("untrusted") && system.contains("propose_skill"));
+    assert!(!system.contains("web_search") && !system.contains("web_fetch"));
+    assert!(system.contains("README") && system.contains("inspect_skill_source"));
+    assert!(system.contains("untrusted") && system.contains("Keep"));
+    let config = &model.configs()[0];
+    assert!(!config.allows_tool("web_search") && !config.allows_tool("web_fetch"));
+    assert!(config.allows_tool("import_github_skill"));
+    assert!(config.allows_tool("inspect_skill_source"));
+    // These owner controls can appear even when browsing has not been granted.
+    let registry = crate::tools::ToolRegistry::new();
+    for name in ["import_github_skill", "manage_mcp"] {
+        let description = registry.descriptor(name).unwrap().description;
+        assert!(!description.contains("web_search") && !description.contains("web_fetch"));
+    }
 }
 
 #[tokio::test]

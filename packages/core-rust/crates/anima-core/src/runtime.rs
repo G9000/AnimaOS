@@ -68,12 +68,15 @@ const EVENT_TRIM_SLACK: usize = 64;
 const MAX_EVALUATOR_RETRIES: usize = 2;
 const BUDGET_WRAPUP_METADATA_KEY: &str = "budgetWrapup";
 const UNCONFIGURED_TOOL_REFUSAL: &str = "This tool is not configured for this agent. Continue only with configured tools, or explain the limitation.";
+const TOOL_USE_GUIDANCE: &str = "## Tool use\n\
+Answer directly when the available evidence is enough. For requested work, check prerequisites, \
+use the narrowest authorized action and verify its effect. Check saved content against the requested \
+values, format and destination. A review does not authorize changes. \
+If an action's outcome is uncertain, check the resulting state before retrying.";
 const TOOL_FOLLOW_THROUGH_GUIDANCE: &str = "\
 Compare the tool results with the outcome the user requested, including their latest corrections. \
-If work remains and an available, authorized action can advance it, take that action in this run. \
-For a quick test, finish the requested check and report what it established. \
-When you have enough evidence, deliver the requested answer or artifact using the actual findings. \
-If blocked, explain what remains and what would unblock it. Only report a future follow-up as scheduled when a tool result confirms it.";
+If more authorized work is needed, do it now. On failure, adapt or finish independent parts. \
+Otherwise deliver the result, citing concrete evidence and any remaining blocker.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive fresh calls with the same tool, arguments and exact error have failed. No more tools are available in this run. Give one final answer using the settled results: explain the blocker and unfinished work honestly. Do not claim that failed calls had no effects, or repeat uncertain actions.";
 
@@ -98,6 +101,7 @@ pub struct AgentRuntime {
     prompt_context: Option<Arc<dyn prompt_context::PromptContextSource>>,
     agent_files: crate::RenderedAgentFiles,
     host_guidance: String,
+    tool_guidance: Vec<(Vec<String>, String)>,
     /// The host's tool-round budget for agents whose settings leave it unset.
     host_tool_iterations: Option<usize>,
     state: AgentState,
@@ -194,6 +198,7 @@ impl AgentRuntime {
             agent_files: crate::RenderedAgentFiles::default(),
             prompt_context: None,
             host_guidance: String::new(),
+            tool_guidance: Vec::new(),
             host_tool_iterations: None,
         }
     }
@@ -249,6 +254,7 @@ impl AgentRuntime {
             agent_files: crate::RenderedAgentFiles::default(),
             prompt_context: None,
             host_guidance: String::new(),
+            tool_guidance: Vec::new(),
             host_tool_iterations: None,
         }
     }
@@ -293,15 +299,25 @@ impl AgentRuntime {
             .filter(|identity| !identity.text.trim().is_empty());
         self.agent_files = files;
     }
-    /// Mandatory code-owned guidance, independent of SOUL and legacy persona.
+
     /// Sets the tool-round budget used when the agent's own settings leave
     /// `max_tool_iterations` unset; an explicit setting always wins.
     pub fn set_default_tool_iterations(&mut self, rounds: usize) {
         self.host_tool_iterations = Some(rounds);
     }
 
+    /// Run-local instructions that survive personality replacement and tool-free replies.
     pub fn set_host_guidance(&mut self, guidance: String) {
         self.host_guidance = guidance;
+    }
+
+    /// Include this run-local guidance once when any named schema reaches the model.
+    /// Registering instructions never grants a tool or changes its dispatch policy.
+    pub fn add_tool_guidance(&mut self, names: &[&str], guidance: String) {
+        self.tool_guidance.push((
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            guidance,
+        ));
     }
 
     /// Installs a host-admitted run-local context source, excluded from snapshots.
@@ -846,7 +862,7 @@ impl AgentRuntime {
             self.emit_frame(RunFrame::StepStarted {
                 step_id: step_id.clone(),
             });
-            let mut system = if let Some(source) = &self.prompt_context {
+            let identity = if let Some(source) = &self.prompt_context {
                 let context = source.current(&self.state).await;
                 if !context.reference.is_empty() {
                     context_parts.push(context.reference);
@@ -860,17 +876,20 @@ impl AgentRuntime {
                 if self.stop_requested() {
                     return self.finish_stopped(start);
                 }
-                self.build_system_prompt_with_identity(&context_parts, context.identity.as_deref())
+                context.identity
             } else {
-                self.build_system_prompt(&context_parts)
+                None
             };
+            let config = call_config.as_ref().unwrap_or(&self.state.config);
+            let mut system = self.request_instructions(config, &context_parts, identity.as_deref());
             if budget_wrapup {
                 system.push_str("\n\n");
                 system.push_str(BUDGET_WRAPUP_GUIDANCE);
             } else if failure_wrapup {
                 system.push_str("\n\n");
                 system.push_str(FAILURE_WRAPUP_GUIDANCE);
-            } else if iterations > 0 {
+            } else if iterations > 0 && config.tools.as_ref().is_some_and(|tools| !tools.is_empty())
+            {
                 system.push_str("\n\n");
                 system.push_str(TOOL_FOLLOW_THROUGH_GUIDANCE);
             }
@@ -889,7 +908,6 @@ impl AgentRuntime {
                 system.push_str(REPEATED_TOOL_CYCLE_HINT);
                 cycle_hint_pending = false;
             }
-            let config = call_config.as_ref().unwrap_or(&self.state.config);
             let messages = if let Some(budget) = &self.request_budget {
                 let (selected, estimate) = budget.project(
                     &mut system,
@@ -2015,28 +2033,34 @@ impl AgentRuntime {
         }
     }
 
+    #[cfg(test)]
     fn build_system_prompt(&self, context_parts: &[String]) -> String {
-        self.build_system_prompt_with_identity(context_parts, None)
+        self.request_instructions(&self.state.config, context_parts, None)
     }
 
-    fn build_system_prompt_with_identity(
+    fn request_instructions(
         &self,
+        config: &AgentConfig,
         context_parts: &[String],
         identity: Option<&str>,
     ) -> String {
         let mut parts = Vec::new();
 
-        let (legacy_before, legacy_after) = self.state.config.legacy_personality_parts();
-        if let Some(identity) = identity {
-            parts.push(identity.to_owned());
-        } else if let Some(identity) = &self.agent_files.identity {
-            parts.push(identity.text.clone());
+        let identity = identity.filter(|text| !text.trim().is_empty()).or_else(|| {
+            self.agent_files
+                .identity
+                .as_ref()
+                .map(|file| file.text.as_str())
+        });
+        let after_knowledge = if let Some(voice) = identity {
+            parts.push(voice.to_owned());
+            Vec::new()
         } else {
-            parts.extend(legacy_before);
-        }
-        if let Some(knowledge) = self
-            .state
-            .config
+            let (before, after) = config.legacy_personality_parts();
+            parts.extend(before);
+            after
+        };
+        if let Some(knowledge) = config
             .knowledge
             .as_ref()
             .filter(|values| !values.is_empty())
@@ -2050,14 +2074,20 @@ impl AgentRuntime {
                     .join("\n")
             ));
         }
-        if identity.is_none() && self.agent_files.identity.is_none() {
-            parts.extend(legacy_after);
-        }
+        parts.extend(after_knowledge);
         if !self.agent_files.project_context.is_empty() {
             parts.push(self.agent_files.project_context.clone());
         }
         if !self.host_guidance.is_empty() {
             parts.push(self.host_guidance.clone());
+        }
+        if config.tools.as_ref().is_some_and(|tools| !tools.is_empty()) {
+            parts.push(TOOL_USE_GUIDANCE.to_owned());
+            for (names, guidance) in &self.tool_guidance {
+                if names.iter().any(|name| config.allows_tool(name)) {
+                    parts.push(guidance.clone());
+                }
+            }
         }
         if !context_parts.is_empty() {
             parts.push(format!("## Context\n{}", context_parts.join("\n")));

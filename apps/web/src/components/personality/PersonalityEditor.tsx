@@ -6,6 +6,10 @@ import {
 } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import {
+  COMPANION_PRESETS as PRESETS,
+  type PersonalityPreset,
+} from '../../lib/companion-personality';
+import {
   personalitySection,
   updatePersonalitySection,
 } from '../../lib/personality-document';
@@ -28,12 +32,6 @@ const SOURCE_LABELS = {
   agent_config: 'Saved agent personality',
   workspace_soul: 'Workspace personality',
   profile_soul: 'Agent personality file',
-};
-type PersonalityPreset = 'quiet' | 'balanced' | 'driven';
-const PRESETS: Record<PersonalityPreset, string> = {
-  quiet: 'Wait for the owner to ask before suggesting more work. Keep answers short.',
-  balanced: 'Suggest a useful next step when it helps, and keep answers concise.',
-  driven: 'Take the lead on clearly useful next steps and briefly explain your reasoning, while staying within granted permissions.',
 };
 
 export function PersonalityEditor({

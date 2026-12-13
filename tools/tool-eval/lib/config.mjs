@@ -78,6 +78,15 @@ export function readConfig(env = process.env, cwd = process.cwd()) {
   if (keys.length && !keys.some((name) => nonEmpty(env, name))) {
     throw new Error(`Missing API key for provider ${provider}. Set one of: ${keys.join(', ')}.`);
   }
+  return runOptions(env, cwd, provider, model, keys);
+}
+
+/** The explicit workspace check never forwards a provider key to the daemon. */
+export function readWorkspaceConfig(env = process.env, cwd = process.cwd()) {
+  return runOptions(env, cwd, 'deterministic', 'deterministic', []);
+}
+
+function runOptions(env, cwd, provider, model, keys) {
   const categories = nonEmpty(env, 'TOOL_EVAL_CATEGORIES')
     ?.split(',')
     .map((value) => value.trim())

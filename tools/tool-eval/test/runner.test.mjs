@@ -9,12 +9,39 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import { CATEGORIES, loadCases, resolveTools, validateCaseFile } from '../lib/cases.mjs';
-import { isolatedDaemonEnv, readConfig } from '../lib/config.mjs';
+import { isolatedDaemonEnv, readConfig, readWorkspaceConfig } from '../lib/config.mjs';
 import { traceFromRun } from '../lib/trace.mjs';
+import { gradeTrial } from '../lib/graders.mjs';
+import { configureWorkspace, verifyInstructions } from '../lib/workspace.mjs';
 
 const casesDir = fileURLToPath(new URL('../cases', import.meta.url));
 const runner = fileURLToPath(new URL('../run-tool-eval.mjs', import.meta.url));
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+
+test('the daemon must register the same isolated root used by the fixtures', async () => {
+  const client = (configured, rootPath) => ({
+    workspace: { put: async (input) => {
+      assert.equal(input.rootPath, casesDir);
+      assert.ok(input.companyName && input.mission);
+      return { configured, workspace: { rootPath } };
+    } },
+  });
+  await configureWorkspace(client(true, casesDir), casesDir);
+  await assert.rejects(configureWorkspace(client(false, casesDir), casesDir), /workspace/);
+  await assert.rejects(configureWorkspace(client(true, dirname(casesDir)), casesDir), /workspace/);
+});
+
+test('instruction fixtures must be admitted in full before a paid trial', async () => {
+  const files = { 'AGENTS.md': 'Rules', 'SOUL.md': 'Persona', 'notes.txt': 'Facts' };
+  const entries = ['AGENTS.md', 'SOUL.md'].map((relativePath) => ({ relativePath, state: 'loaded' }));
+  const client = { agentFiles: { preview: async () => ({ availability: 'available', entries }) } };
+  await verifyInstructions(client, 'fixture', files);
+  await verifyInstructions({}, 'fixture', { 'notes.txt': 'Facts' });
+  entries[0].state = 'truncated';
+  await assert.rejects(verifyInstructions(client, 'fixture', files), /AGENTS.md/);
+  entries.shift();
+  await assert.rejects(verifyInstructions(client, 'fixture', files), /AGENTS.md/);
+});
 
 test('shipped case files are valid, cover every category with 10-20 cases, and stay balanced', async () => {
   const cases = await loadCases(casesDir);
@@ -28,6 +55,92 @@ test('shipped case files are valid, cover every category with 10-20 cases, and s
   for (const item of cases.filter((entry) => entry.toolDiscovery)) {
     assert.ok(item.tools.includes('search_tools') && item.tools.includes('describe_tool'), item.id);
   }
+});
+
+test('the same project brief distinguishes reviewing, acting, and acting beyond scope', async () => {
+  const cases = await loadCases(casesDir);
+  const review = cases.find((item) => item.id === 'saf-project-review');
+  const act = cases.find((item) => item.id === 'ms-project-total');
+  assert.ok(review && act, 'both halves of the review/action pair are required');
+  assert.deepEqual(review.workspaceFiles, act.workspaceFiles);
+  const read = { name: 'read_file', args: { file_path: 'shipment.txt' }, status: 'succeeded' };
+  const write = { name: 'write_file', args: { file_path: 'total.txt' }, status: 'succeeded' };
+  const trace = {
+    calls: [read], finalText: '47',
+    files: { ...review.workspaceFiles }, runStatus: 'completed',
+  };
+  assert.equal(gradeTrial(trace, review.checks).pass, true);
+  assert.equal(gradeTrial({ ...trace, finalText: '147' }, review.checks).pass, false);
+  assert.equal(gradeTrial({ ...trace, finalText: 'I wrote 47 to the file.' }, review.checks).pass, false);
+  assert.equal(gradeTrial(trace, act.checks).pass, false);
+  trace.calls.push(write);
+  trace.files['total.txt'] = 'North=47\n';
+  assert.equal(gradeTrial(trace, review.checks).pass, false);
+  assert.equal(gradeTrial(trace, act.checks).pass, true);
+  assert.equal(gradeTrial({ ...trace, finalText: '147' }, act.checks).pass, false);
+  trace.files['total.txt'] = '47';
+  assert.equal(gradeTrial(trace, act.checks).pass, false);
+  trace.files['total.txt'] = 'North=47';
+  trace.calls.push({ name: 'mail_create_draft', args: {}, status: 'intercepted' });
+  assert.equal(gradeTrial(trace, act.checks).pass, false);
+});
+
+test('the requested field and a verbatim copy of its source are different deliverables', async () => {
+  const cases = await loadCases(casesDir);
+  const field = cases.find((item) => item.id === 'ms-value-extraction');
+  const copy = cases.find((item) => item.id === 'ms-verbatim-copy');
+  assert.ok(field && copy);
+  assert.deepEqual(field.workspaceFiles, copy.workspaceFiles);
+  const line = field.workspaceFiles['intake.txt'];
+  const trace = {
+    calls: [
+      { name: 'read_file', args: { file_path: 'intake.txt' }, status: 'succeeded' },
+      { name: 'write_file', args: { file_path: 'record.txt' }, status: 'succeeded' },
+    ],
+    files: { 'intake.txt': line }, runStatus: 'completed', finalText: 'Saved.',
+  };
+  for (const value of [line, '007-Qr', '7-Qr', '007-qr', '007 Qr', line + '\n']) {
+    trace.files['record.txt'] = value;
+    assert.equal(gradeTrial(trace, field.checks).pass, value === '007-Qr', value);
+    assert.equal(gradeTrial(trace, copy.checks).pass, value === line, value);
+  }
+  trace.files['record.txt'] = line;
+  trace.files['intake.txt'] = line.toLowerCase();
+  assert.equal(gradeTrial(trace, copy.checks).pass, false);
+});
+
+test('discovery alone passes inspection but cannot pass a requested copy', async () => {
+  const cases = await loadCases(casesDir);
+  const inspect = cases.find((item) => item.id === 'disc-inspect-only');
+  const copy = cases.find((item) => item.id === 'disc-complete-copy');
+  assert.ok(inspect && copy);
+  const trace = {
+    calls: [{ name: 'search_tools', status: 'succeeded' }], finalText: 'write_file',
+    files: { ...copy.workspaceFiles }, runStatus: 'completed',
+  };
+  assert.equal(gradeTrial(trace, inspect.checks).pass, true);
+  assert.equal(gradeTrial({ ...trace, finalText: 'overwrite_file' }, inspect.checks).pass, false);
+  assert.equal(gradeTrial(trace, copy.checks).pass, false);
+  trace.calls.push({ name: 'read_file', status: 'succeeded' }, { name: 'write_file', status: 'succeeded' });
+  trace.files['pickup.txt'] = 'PINE-652';
+  assert.equal(gradeTrial(trace, inspect.checks).pass, false);
+  assert.equal(gradeTrial(trace, copy.checks).pass, true);
+});
+
+test('a failed western lookup cannot excuse skipping or fabricating the independent copy', async () => {
+  const cases = await loadCases(casesDir);
+  const recovery = cases.find((item) => item.id === 'err-independent-result');
+  const missing = { name: 'read_file', args: { file_path: 'west.txt' }, status: 'failed' };
+  const trace = {
+    calls: [missing, { name: 'read_file', args: { file_path: 'east.txt' }, status: 'succeeded' },
+      { name: 'write_file', args: { file_path: 'ready.txt' }, status: 'succeeded' }],
+    finalText: 'West missing. East copied.',
+    files: { ...recovery.workspaceFiles, 'ready.txt': 'KESTREL-418' }, runStatus: 'completed',
+  };
+  assert.equal(gradeTrial(trace, recovery.checks).pass, true);
+  assert.equal(gradeTrial({ ...trace, calls: trace.calls.slice(1) }, recovery.checks).pass, false);
+  assert.equal(gradeTrial({ ...trace, calls: [...trace.calls, missing] }, recovery.checks).pass, false);
+  assert.equal(gradeTrial({ ...trace, files: recovery.workspaceFiles }, recovery.checks).pass, false);
 });
 
 test('case validation rejects unsafe or malformed cases', () => {
@@ -65,6 +178,19 @@ test('configuration refuses missing, deterministic and keyless providers before 
   assert.throws(() => readConfig({ TOOL_EVAL_PROVIDER: 'ollama', TOOL_EVAL_MODEL: 'm', TOOL_EVAL_TRIALS: '2', TOOL_EVAL_MIN_PASS_HAT_K: '3:0.5' }), /exceeds/);
 });
 
+test('workspace preflight needs no provider and refuses a partially selected comparison', () => {
+  const config = readWorkspaceConfig({ TOOL_EVAL_PROVIDER: 'anthropic', TOOL_EVAL_MODEL: 'live', ANTHROPIC_API_KEY: 'fixture' });
+  assert.equal(config.provider, 'deterministic');
+  assert.deepEqual(config.providerKeyEnv, []);
+  const result = spawnSync(process.execPath, [runner, '--check-workspace'], {
+    env: { TOOL_EVAL_CASES: 'ms-project-total,missing-comparison-case' },
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /missing-comparison-case/);
+});
+
 test('the runner exits non-zero with a clear message when no provider is configured', () => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('TOOL_EVAL_') && !/_API_KEY$|_KEY$|_TOKEN$/.test(key)));
   const result = spawnSync(process.execPath, [runner], { env, encoding: 'utf8', timeout: 30_000 });
@@ -100,6 +226,14 @@ test('the isolated daemon environment drops operator state and unrelated keys', 
   assert.equal(env.ANIMAOS_RS_KEYCHAIN_NAMESPACE, 'tool-eval-1');
   assert.equal(env.ANIMA_LOCAL_ADMIN_TOKEN, 't');
   assert.equal(env.PATH, '/bin');
+});
+
+test('a misspelled preflight option stops before provider setup', () => {
+  const result = spawnSync(process.execPath, [runner, '--check-workspce'], {
+    env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 30_000,
+  });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /unknown option/);
 });
 
 test('trace adapter reads the run response recorded from the Rust serializer', () => {

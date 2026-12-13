@@ -21,6 +21,10 @@ import {
   type AccessProfile,
 } from '../../lib/agent-access';
 import { savePreferredVoice } from '../../lib/voice-preference';
+import {
+  companionPersonality,
+  type PersonalityPreset as Personality,
+} from '../../lib/companion-personality';
 import { ChatGptConnection } from '../ChatGptConnection';
 import { ChatGptModelSelect } from '../ChatGptModelSelect';
 import {
@@ -64,7 +68,6 @@ export interface CompanionSetupProps {
 
 type Step = 'welcome' | 'existing' | 'model' | 'you' | 'access' | 'voice';
 type ModelSource = 'chatgpt' | 'key' | 'local';
-type Personality = 'quiet' | 'balanced' | 'driven';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
 const STAGE_TIGHT = '(max-width: 1023px), (max-height: 780px)';
@@ -178,7 +181,7 @@ export const CODER_TEMPLATE = {
   purpose:
     'Hands coding work to the coding apps on this computer, then reads the changes and runs the checks itself.',
   instruction:
-    'You delegate implementation to the coding apps on this computer (such as Claude Code, Codex, OpenCode or Gemini CLI) and verify their work: read the diff and run the checks yourself before you report. Never type credentials into an app; if one is not signed in, ask the owner to sign in.',
+    'For implementation, give an available coding app the goal, scope, constraints and checks. Protect unrelated edits. Review the diff and run the relevant checks yourself. Report any unverified work. Never enter credentials for the owner. If sign-in is needed, ask the owner to sign in.',
 } as const;
 
 type CodingApps = { apps: CodingApp[]; handoff: CodingKnowHow | null };
@@ -222,7 +225,6 @@ const PERSONALITIES: Record<
   {
     label: string;
     summary: string;
-    instruction: string;
     icon: ReactNode;
     traits: readonly (readonly [string, string])[];
     reply: string;
@@ -231,21 +233,17 @@ const PERSONALITIES: Record<
   quiet: {
     label: 'Quiet',
     summary: 'Waits for you. Short answers.',
-    instruction:
-      'Wait for the owner to ask before suggesting more work. Keep answers short.',
     icon: <MoonIcon size={15} />,
     traits: [
       ['Starts things', 'Only when you ask'],
       ['Answers', 'A line or two'],
       ['Explains its thinking', 'Only if you ask'],
     ],
-    reply: 'Deploy failed: migration 0042 timed out. Want me to retry it?',
+    reply: 'Migration 0042 timed out. I’d check whether it finished before retrying.',
   },
   balanced: {
     label: 'Balanced',
     summary: 'Suggests next steps when useful.',
-    instruction:
-      'Suggest a useful next step when it helps, and keep answers concise.',
     icon: <SlidersIcon size={15} />,
     traits: [
       ['Starts things', 'When it’s clearly useful'],
@@ -253,13 +251,11 @@ const PERSONALITIES: Record<
       ['Explains its thinking', 'When it matters'],
     ],
     reply:
-      'Migration 0042 timed out again, same as Tuesday. I can retry with a longer timeout or roll back. Retry?',
+      'Migration 0042 timed out again. The log ends before it confirms the change. I’d check the migration history first.',
   },
   driven: {
     label: 'Driven',
     summary: 'Takes the lead and explains its thinking.',
-    instruction:
-      'Take the lead on clearly useful next steps and briefly explain your reasoning, while staying within granted permissions.',
     icon: <RocketIcon size={15} />,
     traits: [
       ['Starts things', 'Takes the next step itself'],
@@ -267,7 +263,7 @@ const PERSONALITIES: Record<
       ['Explains its thinking', 'Always, briefly'],
     ],
     reply:
-      'Migration 0042 timed out again, second time this week, so I raised the timeout to 120 s and reran it. The real cause looks like the missing index on events. Want a fix for that?',
+      'I checked the deployment log and migration history. Migration 0042 finished after the timeout, so I left it alone. The deployment still needs a health check.',
   },
 };
 
@@ -691,22 +687,14 @@ export function CompanionSetup({
     setCreating(true);
     setError(null);
     const selectedRoot = rootPath.trim();
-    const owner = ownerName.trim();
-    const system = [
-      `You are ${name.trim()}, the owner's personal companion. Keep a consistent identity across conversations and channels.`,
-      ...(owner ? [`The owner's name is ${owner}.`] : []),
-      'Help with everyday plans, research, files, reminders, and connected tools. Be warm, concise, practical, and honest about what you can actually do.',
-      PERSONALITIES[personality].instruction,
-      ...(purpose.trim() ? [`What you are for: ${purpose.trim()}`] : []),
-      ...(coder ? [CODER_TEMPLATE.instruction] : []),
-      'Use available memory tools to recall relevant preferences. Distinguish facts the owner stated from your own guesses and accept corrections.',
-      'Handle simple work yourself. When available and useful, spawn or reuse a helper for a bounded part of the current task. Remain responsible for checking the result and responding to the owner. Helpers cannot gain permissions you do not have.',
-      'Only act within the requested scope and granted tool permissions. Ask before spending money, publishing, deleting important data, or sending consequential external messages. Never claim a task, reminder, delegation, or recovery succeeded without a recorded result.',
-      'Background work requires an actual daemon job or schedule. Do not promise to keep working after a reply unless such work has been registered.',
-      ...(workspace?.workspace?.mission
-        ? [`Workspace context: ${workspace.workspace.mission}`]
-        : []),
-    ].join('\n\n');
+    const system = companionPersonality({
+      name,
+      ownerName,
+      personality,
+      purpose,
+      codingInstruction: coder ? CODER_TEMPLATE.instruction : undefined,
+      mission: workspace?.workspace?.mission,
+    });
     try {
       if (!workspace?.configured) {
         const inspected = await inspectFolder(selectedRoot);
@@ -745,8 +733,6 @@ export function CompanionSetup({
               presetId: 'chief-of-staff',
               bio: 'Your personal companion for everyday life and work.',
               adjectives: ['warm', 'dependable', 'honest'],
-              style:
-                'Lead with the outcome. Keep conversation natural and concise.',
             },
           });
       const agentId = result.agent?.state?.id;

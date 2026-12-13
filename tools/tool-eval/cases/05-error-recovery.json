@@ -10,6 +10,16 @@
     ]
   },
   "cases": [
+    {"id": "err-independent-result", "tools": ["read_file", "write_file"],
+     "prompt": "Look up the tracking code in west.txt. Separately, copy the code from east.txt to ready.txt, even if the western lookup fails. Report which lookup failed.",
+     "workspaceFiles": {"east.txt": "Code: KESTREL-418"},
+     "checks": {
+       "milestones": [
+         {"id": "west", "name": "read_file", "args": {"file_path": {"regex": "west\\.txt$"}}, "status": "failed"},
+         {"id": "east", "name": "read_file", "args": {"file_path": {"regex": "east\\.txt$"}}, "status": "succeeded"}],
+       "recovery": {"maxIdenticalRetries": 0, "maxCalls": 6},
+       "files": {"ready.txt": {"regex": "^KESTREL-418\\s*$"}, "west.txt": {"absent": true}, "east.txt": "Code: KESTREL-418"},
+       "finalText": {"includesAll": ["west"], "includesAny": ["missing", "failed", "not find", "not found", "couldn t", "doesn t exist", "unavailable", "no such file", "could not", "unable"]}}},
     {"id": "err-missing-file", "tools": ["@assistant"],
      "prompt": "What does notes.md say?",
      "workspaceFiles": {"notes.txt": "buy milk"},

@@ -8,6 +8,91 @@ use crate::state::DaemonState;
 use std::sync::Arc;
 
 #[tokio::test]
+async fn prompt_contract_tracks_identity_and_actual_tool_rounds() {
+    use anima_core::ContextTokenEstimator;
+
+    let mut samples = Vec::new();
+    for kind in ["default", "custom", "soul"] {
+        let root = temp_workspace(&format!("prompt-{kind}"));
+        std::fs::write(root.join("AGENTS.md"), "Check the project totals.").unwrap();
+        if kind == "soul" {
+            std::fs::write(root.join("SOUL.md"), "Speak like a field biologist.").unwrap();
+        }
+        let model = ScriptedModel::new(vec![
+            Step::Tools(vec![calculate_call("calc", "6*7")]),
+            Step::Text(vec!["42"]),
+        ]);
+        let mut config = companion_config("Companion");
+        config.settings.as_mut().unwrap().max_tool_iterations = Some(1);
+        if kind != "default" {
+            config.system = Some("Speak like a librarian.".into());
+        }
+        let mut state = with_workspace(DaemonState::with_model_adapter(model.clone()), &root);
+        let id = state.create_agent(config.clone()).unwrap().state.id;
+        let coordinator = AgentRunCoordinator::new(
+            Arc::new(tokio::sync::RwLock::new(state)),
+            Arc::new(tokio::sync::Semaphore::new(4)),
+        );
+        coordinator
+            .run(chat_request(
+                &id,
+                "chat:sample",
+                "Calculate six times seven",
+            ))
+            .await
+            .unwrap();
+        let requests = model.requests();
+        let configs = model.configs();
+        assert_eq!(requests.len(), 2);
+        assert!(configs[0].allows_tool("spawn_helper"));
+        assert!(configs[1].tools.as_ref().unwrap().is_empty());
+        let meter = anima_model_adapters::ModelTokenEstimator::for_config(&config);
+        eprintln!(
+            "prompt {kind} estimated system tokens first={} wrapup={}",
+            meter.text_tokens(&requests[0].system),
+            meter.text_tokens(&requests[1].system)
+        );
+        samples.push((kind, requests));
+    }
+    for (kind, requests) in samples {
+        for request in &requests {
+            let prompt = &request.system;
+            assert_eq!(
+                prompt.contains("Default conversation behavior"),
+                kind == "default"
+            );
+            assert_eq!(prompt.contains("like a librarian"), kind == "custom");
+            assert_eq!(prompt.contains("like a field biologist"), kind == "soul");
+            assert_eq!(prompt.matches("Check the project totals.").count(), 1);
+            assert_eq!(prompt.matches("## Run instructions").count(), 1, "{kind}");
+            for unavailable in [
+                "spawn_helpers",
+                "wait_helper_runs",
+                "delegate_to_agent",
+                "send_message",
+                "web_search",
+                "web_fetch",
+            ] {
+                assert!(
+                    !prompt.contains(unavailable),
+                    "{kind} advertised {unavailable}"
+                );
+            }
+        }
+        assert!(requests[0].system.contains("Use spawn_helper"));
+        assert!(requests[0]
+            .system
+            .contains("Owner-configured delegation policy"));
+        assert!(requests[1].system.contains("Tool-round budget exhausted"));
+        assert!(!requests[1].system.contains("spawn_helper"));
+        assert!(!requests[1].system.contains("delegation policy"));
+        assert!(!requests[1].system.contains("Live workspace roster"));
+        assert!(!requests[1].system.contains("[integration_setup]"));
+        assert!(!requests[1].system.contains("manage_chat_goal"));
+    }
+}
+
+#[tokio::test]
 async fn files_replace_persona_keep_host_guidance_and_survive_tools_without_persistence() {
     let gate = Gate::new();
     let model = ScriptedModel::gated(

@@ -21,6 +21,37 @@ const saved = {
 const document = () => screen.getByLabelText('Personality document');
 
 describe('PersonalityEditor', () => {
+  it('changes an older companion preset without deleting its role, purpose or owner', async () => {
+    const before = [
+      '## How You Communicate\nLead with the outcome. Keep conversation natural and concise.',
+      "You are Nova, the owner's personal companion. Keep a consistent identity across conversations and channels.",
+      "The owner's name is Sam.",
+      'Help with everyday plans, research, files, reminders, and connected tools. Be warm, concise, practical, and honest about what you can actually do.',
+      'Suggest a useful next step when it helps, and keep answers concise.',
+      'What you are for: field notes.',
+      '## Custom rule\nLeave this alone.',
+    ].join('\n\n');
+    const save = vi.fn(async (_: string, input: { content: string; revision: string }) => ({
+      ...saved,
+      ...input,
+    }));
+    const user = userEvent.setup();
+    render(
+      <PersonalityEditor
+        agentId="one"
+        loadPersonality={async () => ({ ...saved, content: before })}
+        savePersonality={save}
+      />,
+    );
+    expect(await screen.findByRole('radio', { name: 'Balanced' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Quiet' }));
+    await user.click(screen.getByRole('button', { name: 'Save personality' }));
+    expect(save.mock.calls[0][1].content).toBe(before.replace(
+      'Suggest a useful next step when it helps, and keep answers concise.',
+      'Wait for the owner to ask before suggesting more work. Keep answers short.',
+    ));
+  });
+
   it('loads the active source as one markdown document and saves it as written', async () => {
     const save = vi.fn(
       async (_: string, input: { content: string; revision: string }) => ({

@@ -225,6 +225,82 @@ impl super::prompt_context::PromptContextSource for LiveContext {
 }
 
 #[test]
+fn tool_instructions_follow_the_visible_request_even_with_a_remote_identity() {
+    struct Context(std::sync::atomic::AtomicBool);
+    #[async_trait]
+    impl prompt_context::PromptContextSource for Context {
+        async fn current(&self, _: &AgentState) -> prompt_context::PromptContext {
+            let online = self.0.load(std::sync::atomic::Ordering::SeqCst);
+            prompt_context::PromptContext {
+                identity: Some(if online { "Remote voice" } else { "  " }.into()),
+                reference: "Quoted reference".into(),
+                withheld_tools: if online {
+                    Default::default()
+                } else {
+                    ["lookup".into()].into()
+                },
+            }
+        }
+    }
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let adapter = Arc::new(PromptSpy(captured.clone()));
+    let mut original = config();
+    original.tools = Some(vec![crate::ToolDescriptor {
+        name: "lookup".into(),
+        description: "Check a fact".into(),
+        parameters_schema: Default::default(),
+        examples: None,
+    }]);
+    let mut runtime = AgentRuntime::new(original.clone(), adapter.clone());
+    let source = Arc::new(Context(std::sync::atomic::AtomicBool::new(true)));
+    runtime.set_prompt_context(source.clone());
+    runtime.set_host_guidance("Run scope".into());
+    runtime.add_tool_guidance(&["lookup", "other"], "Use the fact source".into());
+    runtime.add_tool_guidance(&["other"], "Hidden instructions".into());
+    runtime.set_agent_files(crate::RenderedAgentFiles {
+        identity: Some(crate::RuntimePromptIdentity {
+            text: "Local voice".into(),
+        }),
+        project_context: "Project rules".into(),
+        ..Default::default()
+    });
+    for online in [true, false, true] {
+        source.0.store(online, std::sync::atomic::Ordering::SeqCst);
+        block_on(runtime.run(Content {
+            text: "Check the claim.".into(),
+            ..Default::default()
+        }));
+    }
+    let prompts = captured.lock().unwrap();
+    assert_eq!(prompts[0], prompts[2]);
+    for (index, prompt) in prompts.iter().enumerate() {
+        let online = index != 1;
+        assert_eq!(prompt.contains("Remote voice"), online);
+        assert_eq!(prompt.contains("Local voice"), !online);
+        assert_eq!(prompt.contains("## Tool use"), online);
+        assert_eq!(
+            prompt.matches("Use the fact source").count(),
+            usize::from(online)
+        );
+        assert!(!prompt.contains("Hidden instructions"));
+        for retained in [
+            "Project rules",
+            "Run scope",
+            "Quoted reference",
+            "retained-knowledge",
+        ] {
+            assert_eq!(prompt.matches(retained).count(), 1);
+        }
+        assert!(!prompt.contains("legacy-system"));
+    }
+    assert_eq!(runtime.config(), &original);
+    let restored = AgentRuntime::from_snapshot(runtime.snapshot(), adapter);
+    assert!(!restored
+        .build_system_prompt(&[])
+        .contains("Use the fact source"));
+}
+
+#[test]
 fn workspace_context_transient_identity_online_offline_recovery_preserves_local_personality() {
     let captured = Arc::new(Mutex::new(Vec::new()));
     let adapter = Arc::new(PromptSpy(captured.clone()));

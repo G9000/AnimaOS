@@ -6,7 +6,7 @@
 
 const STRIP = /[,./\-_*^'"`!?;:()]/g;
 const EPSILON = 1e-9;
-const MATCHERS = new Set(['equals', 'any', 'absent', 'oneOf', 'number', 'date', 'dateTime', 'minutes', 'contains', 'containsAll', 'regex', 'unordered']);
+const MATCHERS = new Set(['equals', 'exactText', 'any', 'absent', 'oneOf', 'number', 'date', 'dateTime', 'minutes', 'contains', 'containsAll', 'regex', 'unordered']);
 
 export function normalizeString(value) {
   return String(value).normalize('NFKC').toLowerCase().replace(STRIP, ' ').replace(/\s+/g, ' ').trim();
@@ -110,7 +110,7 @@ function deepEqualNormalized(actual, expected) {
 /**
  * A matcher is either a literal (compared after normalisation) or one object
  * with exactly one of these keys, optionally with "optional": true:
- *   equals, oneOf, number {value, tolerance}, date, dateTime {wall | instant, toleranceMinutes},
+ *   equals, exactText (no normalization), oneOf, number {value, tolerance}, date, dateTime {wall | instant, toleranceMinutes},
  *   minutes {value, unit, tolerance}, contains, containsAll, regex, unordered, any, absent.
  */
 export function matchValue(actual, matcher) {
@@ -131,6 +131,10 @@ export function matchValue(actual, matcher) {
   switch (key) {
     case 'equals':
       return matchValue(actual, spec);
+    case 'exactText':
+      return typeof spec === 'string' && actual === spec
+        ? ok()
+        : fail(`expected exact text ${JSON.stringify(spec)}, got ${JSON.stringify(actual)}`);
     case 'any':
       return actual === undefined ? fail('expected a value') : ok();
     case 'absent':

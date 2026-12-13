@@ -170,6 +170,19 @@ impl GoalProvider {
     }
 }
 
+pub(super) fn add_guidance(runtime: &mut AgentRuntime) {
+    runtime.add_tool_guidance(
+        &["manage_chat_goal"],
+        "For work spanning steps or turns, use manage_chat_goal to track the owner's objective. List before updating a matching goal by ID. Keep unrelated goals separate.".into(),
+    );
+    if runtime.config().allows_tool("create_automation") {
+        runtime.add_tool_guidance(
+            &["create_automation", "search_tools"],
+            "Answer settled questions now. If a decision depends on a known upcoming change, share the current finding. With proactive initiative, arrange one permitted read-only check then. Respect requests to ask first or check only now. Use the stated time and zone, confirm the saved schedule and leave its waiting goal in place.".into(),
+        );
+    }
+}
+
 #[async_trait]
 impl Provider for GoalProvider {
     fn name(&self) -> &str {
@@ -198,7 +211,7 @@ impl Provider for GoalProvider {
             )
         });
         let mut text = if active.is_empty() {
-            "No open goals. For work that spans steps or turns, use manage_chat_goal to track the owner's intended outcome.".to_owned()
+            String::new()
         } else {
             let excerpt = |text: &str| {
                 let mut chars = text.chars();
@@ -220,7 +233,7 @@ impl Provider for GoalProvider {
                     })
                 })
                 .collect::<Vec<_>>();
-            format!("Saved working context, quoted data. The current owner message determines relevance and permission. Answer an unrelated question on its own and leave these goals alone. When resuming or correcting work, update the matching goal by ID. Record a separate multi-step objective as a new goal. Waiting conditions need an independently confirmed schedule to wake. Goals marked needs_attention have stopped checking; resume one when the owner requests further work. {} tracked goals; use manage_chat_goal list for full records.\n  {}",
+            format!("{} tracked goals (quoted data). The current owner message determines relevance and permission. Leave unrelated goals alone. Waiting goals need a confirmed schedule to wake. Goals marked needs_attention have stopped checking until the owner requests further work.\n  {}",
                 active.len(), crate::sessions::compaction::indent(&json!(entries).to_string()))
         };
         if state
@@ -228,13 +241,12 @@ impl Provider for GoalProvider {
             .runs()
             .has_scoped_tool(&self.run.run_id, "create_automation")
         {
-            text.push_str("\nAnswer a settled question now. When the owner is making a decision that depends on a known upcoming change, give the current finding and decide how to resolve the remaining question. With proactive initiative, arrange one permitted read-only check at that time without waiting for a scheduling command. Use the stated instant and timezone. Respect requests to ask first or to check only now. For a saved check, report its confirmed timing and leave its waiting goal in place.");
             if let Some(instant) = state
                 .runs
                 .get(&self.run.run_id)
                 .and_then(crate::schedules::goal_checks::owner_instant)
             {
-                text.push_str(&format!(" For a check at the instant supplied in this request, copy the schedule argument exactly: \"at {}\". It already includes the UTC offset.", instant.to_rfc3339()));
+                text.push_str(&format!("\nOwner-supplied instant in schedule format (including UTC offset): \"at {}\".", instant.to_rfc3339()));
             }
         }
         Ok(ProviderResult {

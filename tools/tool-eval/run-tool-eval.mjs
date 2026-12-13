@@ -2,7 +2,8 @@
 // Tier 2 tool-call eval: a real model drives an isolated daemon over the
 // cases in tools/tool-eval/cases. Report-only unless minimums are set.
 //
-// Nothing real is sent, written or bought: the daemon is started on a free
+// The selected model receives synthetic tasks and may bill for usage.
+// The daemon is started on a free
 // loopback port with ephemeral state, a private keychain namespace, no
 // connected accounts and a throwaway workspace; each agent may only hold
 // allowlisted tools (lib/cases.mjs); every approval class asks and every
@@ -17,9 +18,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { aggregate, checkMinimums, reportedKs } from './lib/aggregate.mjs';
 import { ALLOWED_WRITE_TOOLS, INTERCEPTED_TOOLS, loadCases } from './lib/cases.mjs';
-import { isolatedDaemonEnv, readConfig } from './lib/config.mjs';
+import { isolatedDaemonEnv, readConfig, readWorkspaceConfig } from './lib/config.mjs';
 import { gradeTrial, settleTrial } from './lib/graders.mjs';
 import { traceFromRun } from './lib/trace.mjs';
+import { configureWorkspace, verifyInstructions } from './lib/workspace.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CASES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'cases');
@@ -29,6 +31,16 @@ const args = new Set(process.argv.slice(2));
 if (args.has('--help') || args.has('-h')) {
   printHelp();
   process.exit(0);
+}
+if (args.size > 1) {
+  console.error('tool-eval live: choose one check at a time.');
+  process.exit(2);
+}
+for (const option of args) {
+  if (!['--check-config', '--check-workspace', '--validate-cases'].includes(option)) {
+    console.error('tool-eval live: unknown option. See --help for supported checks.');
+    process.exit(2);
+  }
 }
 if (args.has('--validate-cases')) {
   const cases = await loadCases(CASES_DIR);
@@ -40,7 +52,7 @@ if (args.has('--validate-cases')) {
 
 let config;
 try {
-  config = readConfig();
+  config = args.has('--check-workspace') ? readWorkspaceConfig() : readConfig();
 } catch (error) {
   console.error(`tool-eval live: ${error.message}`);
   process.exit(2);
@@ -55,6 +67,11 @@ if (args.has('--check-config')) {
 const cases = (await loadCases(CASES_DIR, { categories: config.categories })).filter(
   (item) => !config.caseIds || config.caseIds.includes(item.id),
 );
+const missing = config.caseIds?.filter((id) => !cases.some((item) => item.id === id));
+if (missing?.length) {
+  console.error(`tool-eval live: selected cases unavailable in these categories: ${missing.join(', ')}`);
+  process.exit(2);
+}
 if (!cases.length) {
   console.error('tool-eval live: no cases selected.');
   process.exit(2);
@@ -63,14 +80,38 @@ const sdk = await import(pathToFileURL(resolve(ROOT, 'packages/sdk/src/index.ts'
 const daemon = await startDaemon(config, sdk.createDaemonClient);
 let exitCode = 0;
 try {
-  const report = await runAll(cases, daemon, config);
-  await mkdir(dirname(config.reportFile), { recursive: true });
-  await writeFile(config.reportFile, `${JSON.stringify(report, null, 2)}\n`);
-  printReport(report, config);
-  const failures = checkMinimums(report.categories, config.minimums);
-  if (failures.length) {
-    console.error(`tool-eval live: below configured minimums:\n  ${failures.join('\n  ')}`);
-    exitCode = 1;
+  if (args.has('--check-workspace')) {
+    const probe = {
+      id: 'workspace-preflight',
+      prompt: 'write file preflight',
+      tools: ['write_file'],
+      workspaceFiles: { 'notes/seed.txt': 'fixture' },
+      checks: {
+        milestones: [{ id: 'write', name: 'write_file', status: 'succeeded' }],
+        files: { 'notes/preflight.txt': 'notes for preflight' },
+      },
+    };
+    const { grade, error, trace } = await runTrial(daemon, probe, config, 0);
+    if (!grade.pass) {
+      const failure = trace?.calls.find((call) => call.status === 'failed');
+      throw new Error(`Workspace write probe failed. ${error ?? failure?.result ?? JSON.stringify(grade.results)}`);
+    }
+    for (const item of cases) {
+      await resetWorkspace(daemon.workspaceRoot, item.workspaceFiles);
+      const id = await createAgent(daemon.client, item, config, 0);
+      await daemon.client.agents.remove(id);
+    }
+    console.log(`Workspace write, instructions and approval gates verified for ${cases.length} ${cases.length === 1 ? 'case' : 'cases'} without a hosted model call.`);
+  } else {
+    const report = await runAll(cases, daemon, config);
+    await mkdir(dirname(config.reportFile), { recursive: true });
+    await writeFile(config.reportFile, `${JSON.stringify(report, null, 2)}\n`);
+    printReport(report, config);
+    const failures = checkMinimums(report.categories, config.minimums);
+    if (failures.length) {
+      console.error(`tool-eval live: below configured minimums:\n  ${failures.join('\n  ')}`);
+      exitCode = 1;
+    }
   }
 } finally {
   await daemon.stop();
@@ -80,7 +121,7 @@ process.exit(exitCode);
 function printHelp() {
   console.log(`Run the live tool-call eval with a real model (report-only by default).
 
-Required:
+Required for live trials and --check-config only:
   TOOL_EVAL_PROVIDER         openai, anthropic, google, ollama, groq, xai, openrouter, mistral,
                              together, deepseek, fireworks, perplexity or moonshot.
   TOOL_EVAL_MODEL            Model name for that provider.
@@ -104,6 +145,7 @@ isolated one so that it never touches real data or accounts.
 
 Commands:
   bun tools/tool-eval/run-tool-eval.mjs --validate-cases
+  bun tools/tool-eval/run-tool-eval.mjs --check-workspace
   bun tools/tool-eval/run-tool-eval.mjs --check-config
   bun tools/tool-eval/run-tool-eval.mjs
 `);
@@ -164,13 +206,18 @@ async function startDaemon(config, createDaemonClient) {
       await delay(500);
     }
   }
-  const providers = await client.requestJson('/api/providers');
-  const status = (providers.providers ?? []).find((entry) => entry.id === config.provider);
-  if (!status || (status.requiresKey && !status.configured)) {
+  try {
+    const providers = await client.requestJson('/api/providers');
+    const status = (providers.providers ?? []).find((entry) => entry.id === config.provider);
+    if (!status || (status.requiresKey && !status.configured)) {
+      throw new Error(`isolated daemon has no configured provider ${config.provider}`);
+    }
+    await configureWorkspace(client, workspaceRoot);
+    return { client, stop, workspaceRoot };
+  } catch (error) {
     await stop();
-    throw new Error(`isolated daemon has no configured provider ${config.provider}`);
+    throw error;
   }
-  return { client, stop, workspaceRoot };
 }
 
 async function resetWorkspace(root, files = {}) {
@@ -217,6 +264,7 @@ async function createAgent(client, item, config, trial) {
     settings,
   });
   const agentId = snapshot.state.id;
+  await verifyInstructions(client, agentId, item.workspaceFiles);
   await client.approvals.setPolicy(agentId, { write: 'ask', exec: 'ask', network: 'ask', delegate: 'ask' });
   for (const tool of ALLOWED_WRITE_TOOLS.filter((name) => item.tools.includes(name))) {
     await client.approvals.addRule(agentId, { tool, matcher: { kind: 'any', value: '' } });
