@@ -1,71 +1,41 @@
 # Rust Core Architecture
 
-The Rust core is the heart of animaOS. It lives in `packages/core-rust/crates/` and follows a single rule: **core defines behavior, hosts provide reality**.
-
-This means the core has zero I/O dependencies — no HTTP clients, no database drivers, no filesystem access. It operates on pure data structures and trait interfaces. A host (like the Rust Daemon) wraps the core and provides the "real world": network calls to LLM providers, persistence to disk, and HTTP APIs.
+Start with the [Rust Core Quick Start](../../apps/docs/src/content/docs/rust-core.mdx) for a runnable example or the [crate guide](README.md) to choose a dependency.
 
 ## Architecture
 
-**Host Layer** — Axum HTTP server, provider adapters, snapshot I/O
+The [daemon](../../hosts/rust-daemon) exposes HTTP and manages the workspace. A standalone Rust app can embed the same execution loop through [`anima-harness`](crates/anima-harness) or call [`anima-core`](crates/anima-core) directly.
 
-**Rust Core** — Three crates with zero I/O dependencies:
-
-| Crate          | Key Types                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------- |
-| `anima-core`   | `AgentRuntime`, `ModelAdapter` (trait), `Provider` (trait), `Evaluator` (trait), `EventBus` |
-| `anima-memory` | `MemoryManager`, `BM25`, vector search, temporal KG, relationship graph                     |
-| `anima-swarm`  | `SwarmCoordinator`, `MessageBus`, strategies (supervisor, round-robin, dynamic)             |
+`anima-core` defines the interfaces for model calls, tool steps and execution storage. The implementations that perform I/O live in other crates. For example, `anima-model-adapters` makes HTTP requests and `anima-execution-store-sqlite` persists execution records.
 
 ## Crate: `anima-core`
 
-Agent runtime, event system, and the task loop.
-
 ### `AgentRuntime`
 
-The main struct. Created from an `AgentConfig` + a `ModelAdapter`, then driven by calling `run(input)`.
+Construct the runtime from an `AgentConfig` and an `Arc<dyn ModelAdapter>`. See the [complete host example](crates/anima-core/README.md#implementing-a-host).
 
-```rust
-pub struct AgentRuntime {
-    state: AgentState,
-    messages: Vec<Message>,
-    providers: Vec<Arc<dyn Provider>>,
-    evaluators: Vec<Arc<dyn Evaluator>>,
-    model_adapter: Arc<dyn ModelAdapter>,
-    db: Option<Arc<dyn DatabaseAdapter>>,
-}
-```
+1. The host supplies input and optional conversation history.
+2. The runtime assembles the system prompt and sends the model request through `stream` or, with an execution context, `stream_controlled`.
+3. The host executes configured tool calls. The runtime collects results for the next request. Exhausting the tool rounds triggers one final tool-free request.
+4. Evaluators can accept a reply, request a bounded correction or abort the task.
+5. The host receives a `TaskResult<Content>`.
 
-**Task loop:**
+### Durable execution
 
-1. Inject provider context into the prompt
-2. Call `ModelAdapter::generate()`
-3. If the model returns a tool call, execute it and feed the result back (up to 8 iterations)
-4. Run evaluators on the final response
-5. Return the `TaskResult`
+For stored admissions and recovery, [`DurableHarness`](crates/anima-harness/README.md#explicit-durable-embedding) uses `DurableAgentEngine` with an execution store, policy and capabilities. A host binds the owner, individual, session and run to a shared budget. The [persistent agent test](crates/anima-harness/tests/persistent_agent.rs) demonstrates recall after reopening a store and replay of a completed run.
 
 ### Key traits
 
-| Trait             | Role                                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| `ModelAdapter`    | Abstracts LLM calls. Hosts implement this for OpenAI, Anthropic, Ollama, etc.             |
-| `Provider`        | Injects dynamic context (current time, user info, search results) before each generation  |
-| `Evaluator`       | Post-processing hook after each response. Used for scoring, reflection, follow-up actions |
-| `DatabaseAdapter` | Persistence boundary. The host provides SQLite, JSON, or any storage backend              |
+| Trait             | Role                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `ModelAdapter`    | Generates responses and streams frames.                                                 |
+| `Provider`        | Supplies context once per run by default, with optional refresh on every model request. |
+| `Evaluator`       | Reviews a candidate final answer.                                                       |
+| `DatabaseAdapter` | Stores and retrieves tool steps for checkpointing.                                      |
 
 ### Events
 
-`AgentRuntime` emits `EngineEvent`s for every significant state change:
-
-| Event Type         | Fired When                  |
-| ------------------ | --------------------------- |
-| `AgentSpawned`     | Runtime created             |
-| `TaskStarted`      | `run()` called              |
-| `ToolInvoked`      | Model requested a tool call |
-| `ToolCompleted`    | Tool handler finished       |
-| `MessageGenerated` | Model produced a response   |
-| `TaskCompleted`    | Task loop finished          |
-
-Hosts can attach an event listener to stream these over SSE or log them.
+A host can listen for [`EngineEvent` values](crates/anima-core/src/events.rs) with `set_event_listener`. These include `AgentSpawned` on `init()`, `ToolBefore` and `ToolAfter` for tool activity, and `TaskCompleted` or `TaskFailed` for the outcome. Use a `RunObserver` for live frames such as text deltas.
 
 ## Crate: `anima-memory`
 
@@ -97,17 +67,7 @@ pub struct MemoryManager {
 
 ### Recall fusion
 
-`MemoryManager::recall()` fuses all four signals into a single ranked list:
-
-```rust
-pub fn recall(
-    &self,
-    query: &str,
-    options: &MemoryRecallOptions,
-) -> Result<Vec<MemoryRecallResult>, MemoryError>
-```
-
-Each result contains individual scores:
+`MemoryManager::recall(&self, query: &str, opts: MemoryRecallOptions)` returns a ranked `Vec<MemoryRecallResult>`. Each result includes the individual scores below.
 
 - `lexical_score` — BM25 contribution
 - `vector_score` — embedding similarity
@@ -118,7 +78,7 @@ Each result contains individual scores:
 
 ### Evaluation
 
-Before storing a memory, `evaluate()` returns a decision:
+Call `evaluate_new_memory(&memory, options)` before storing a memory. The evaluation includes a decision.
 
 | Decision | Meaning                            |
 | -------- | ---------------------------------- |
@@ -128,9 +88,7 @@ Before storing a memory, `evaluate()` returns a decision:
 
 ### Snapshot boundary
 
-`MemoryManager::snapshot()` serializes the entire state. The host calls this on shutdown and `replace_snapshot()` on startup.
-
-> **Note:** Because the core has no filesystem access, the host is responsible for reading/writing the snapshot bytes. This makes the core trivial to test and embed in any environment.
+`MemoryManager::snapshot()` returns a data structure. The host serializes and saves it, then calls `replace_snapshot()` to restore it.
 
 ## Crate: `anima-swarm`
 
@@ -138,15 +96,7 @@ Multi-agent coordination via strategies and a message bus.
 
 ### `SwarmCoordinator`
 
-Owns the swarm lifecycle: create, run, and teardown.
-
-```rust
-pub struct SwarmCoordinator {
-    state: SwarmState,
-    message_bus: MessageBus,
-    strategy_fn: Arc<CoordinatorStrategyFn>,
-}
-```
+Use `SwarmCoordinator::with_hooks` to supply a configuration, a strategy and an agent factory. See the [swarm guide](crates/anima-swarm/README.md) for the lifecycle.
 
 ### Strategies
 
@@ -160,50 +110,18 @@ Strategies are pluggable functions that decide how work flows between agents.
 
 ### Message bus
 
-`MessageBus` is an in-memory pub/sub channel between swarm agents. Agents `send()`, `broadcast()`, and read from their `inbox()`. The coordinator wires these together.
-
-## Design Rules
-
-1. **Zero I/O** — Core crates never open sockets, files, or database connections
-2. **Trait boundaries** — All external concerns are abstracted behind traits (`ModelAdapter`, `DatabaseAdapter`)
-3. **Snapshot persistence** — State is fully serializable via `snapshot()` / `replace_snapshot()`
-4. **Pure algorithms** — BM25, cosine similarity, and temporal scoring are implemented from scratch with no external ML dependencies
+Register agents with `MessageBus::register_agent`. Use `send` for a single recipient, `broadcast` for a group and `get_messages(agent_id)` to read the recipient's inbox.
 
 ## Building & Testing
 
-```bash
-# Run all Rust core tests
-cargo test --workspace
+Run these from the repository root. [Check your setup](README.md#check-your-setup) for a smaller harness test suite.
 
-# Run with nextest (if installed)
-cargo nextest run --workspace
-
-# Memory benchmark (LoCoMo eval)
+```sh
+bun run --filter core-rust build
+bun run --filter core-rust test
 bun run --filter core-rust memory-locomo
-
-# Build release
-cargo build --release
 ```
 
 ## Adding a New Provider
 
-Implement `ModelAdapter` for your provider:
-
-```rust
-use anima_core::{ModelAdapter, ModelGenerateRequest, ModelGenerateResponse};
-
-pub struct MyProviderAdapter;
-
-#[async_trait]
-impl ModelAdapter for MyProviderAdapter {
-    async fn generate(
-        &self,
-        request: ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
-        // Make your HTTP call here (in the host, not the core)
-        // Parse response and return
-    }
-}
-```
-
-The adapter lives in the **host**, not the core. The core only sees the trait.
+For an application-specific model, implement [`ModelAdapter`](crates/anima-core/README.md#modeladapter) and inject it into the runtime or harness. For a shared provider, start with the [provider catalog](crates/anima-model-adapters/src/catalog.rs) and the [model adapter guide](../../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx).

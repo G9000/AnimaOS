@@ -1,11 +1,14 @@
 ---
 title: AgentRuntime
 description: The agent execution loop, state machine, stop and steering controls
+last_edited: 2026-12-13
 ---
 
 `AgentRuntime` is the stateful executor at the center of `anima-core`. It lives in `packages/core-rust/crates/anima-core/src/runtime.rs`, with run control, live frames, run deltas and failure guards in `runtime/`. It drives one task at a time through the loop below.
 
 ## Creating a Runtime
+
+Try the [standalone echo agent](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) for a runnable example. The wiring below assumes your host has already constructed the adapter, tool descriptor, provider, evaluator and database.
 
 ```rust
 use anima_core::{AgentConfig, AgentRuntime};
@@ -39,28 +42,28 @@ runtime.set_database(Arc::new(my_db));           // optional step persistence
 
 ## Run Entry Points
 
-| Method | Behavior |
-|--------|----------|
-| `run(input)` | New room, no history, no tools. A tool call fails with `Unknown tool`. |
-| `run_with_context(history, input)` | New room, with earlier messages. |
-| `run_in_room_with_context(room, history, input)` | Host-chosen room. |
-| `run_with_tools(input, execute_tool)` | New room, with a tool executor closure. |
-| `run_with_context_and_tools(...)`, `run_in_room_with_context_and_tools(...)` | The general forms; the daemon uses the in-room one. |
+| Method                                                                       | Behavior                                                                    |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `run(input)`                                                                 | New room, no history. The default executor returns an error for tool calls. |
+| `run_with_context(history, input)`                                           | New room, with earlier messages.                                            |
+| `run_in_room_with_context(room, history, input)`                             | Host-chosen room.                                                           |
+| `run_with_tools(input, execute_tool)`                                        | New room, with a tool executor closure.                                     |
+| `run_with_context_and_tools(...)`, `run_in_room_with_context_and_tools(...)` | The general forms; the daemon uses the in-room one.                         |
 
 `execute_tool` is `Fn(AgentState, Message, ToolCall) -> Future<Output = TaskResult<Content>>`. All variants return `TaskResult<Content>`.
 
 ## Builder-Style Hooks
 
-| Setter | Purpose |
-|--------|---------|
-| `set_event_listener` | Synchronous callback for every `EngineEvent` |
-| `set_run_observer` | Live, non-recorded `RunFrame`s (text deltas, tool cards) |
-| `set_run_control` | `RunControl`: stop signal plus steering inbox |
-| `set_run_id`, `set_persistence_agent_id` | Scope persisted tool-step keys to a host run |
-| `set_agent_files` | Rendered `SOUL.md` / project instruction files for this run |
-| `set_host_guidance` | Mandatory host-owned prompt text |
-| `set_default_tool_iterations` | Tool-round budget when the agent's settings leave it unset |
-| `set_providers`, `set_evaluators`, `set_database` | Bulk or optional collaborators |
+| Setter                                            | Purpose                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------- |
+| `set_event_listener`                              | Synchronous callback for every `EngineEvent`                |
+| `set_run_observer`                                | Live, non-recorded `RunFrame`s (text deltas, tool cards)    |
+| `set_run_control`                                 | `RunControl`: stop signal plus steering inbox               |
+| `set_run_id`, `set_persistence_agent_id`          | Scope persisted tool-step keys to a host run                |
+| `set_agent_files`                                 | Rendered `SOUL.md` / project instruction files for this run |
+| `set_host_guidance`                               | Mandatory host-owned prompt text                            |
+| `set_default_tool_iterations`                     | Tool-round budget when the agent's settings leave it unset  |
+| `set_providers`, `set_evaluators`, `set_database` | Bulk or optional collaborators                              |
 
 ## The Task Loop
 
@@ -75,7 +78,7 @@ run_in_room_with_context_and_tools(room, history, input, execute_tool)
      ├─ drain the steering inbox        steered messages join as user messages
      ├─ build provider context          providers by priority; one snapshot per run
      ├─ build the system prompt
-     ├─ ModelAdapter::stream(...)       frames forwarded to the RunObserver
+     ├─ stream or stream_controlled    frames forwarded to the RunObserver
      ├─ record usage                    agent:tokens
      └─ on the stop reason:
           End | MaxTokens  → run evaluators → Accept: complete
@@ -91,12 +94,14 @@ run_in_room_with_context_and_tools(room, history, input, execute_tool)
 
 Built in this order, joined with blank lines:
 
-1. If a host accepted a SOUL / identity file, its text. Otherwise, the legacy persona: `bio` (Who You Are), `lore` (Your Backstory), `adjectives` (Your Personality), `topics` (Your Expertise).
-2. `knowledge` as a bullet list (What You Know). Always included.
-3. Without an identity file: `style` (How You Communicate), then `system` (default `You are a helpful task agent.`).
+1. The current prompt context identity or an accepted identity file such as `SOUL.md`. If neither supplies an identity, use `bio`, `lore`, `adjectives` and `topics`.
+2. Nonempty `knowledge` as a bullet list, including when an identity is present.
+3. When using the configured personality, `style` followed by `system`. If `system` is unset, the fallback comes from `default_personality.md`.
 4. Project context rendered from agent files.
 5. Host guidance.
-6. Provider output as `[provider_name]: text` lines under `## Context`.
+6. Tool guidance for the tools visible on this request.
+7. Provider output and any reference text from the prompt context under `## Context`.
+8. Applicable follow-through, failure or final-answer instructions for the current round.
 
 ### Providers
 
@@ -139,13 +144,13 @@ Message metadata the runtime sets (constants in `runtime/observer.rs` and `contr
 
 ## State Transitions
 
-| Method | Status change | Events |
-|--------|---------------|--------|
-| `mark_running()` | to `Running` | `agent:started`, `task:started` |
-| completion | to `Completed` | `agent:completed`, `task:completed` |
-| `mark_failed(...)` | to `Failed` | `agent:failed`, `task:failed` |
-| `mark_cancelled(...)` for an owner stop | to `Idle` | `task:failed` |
-| `stop()` | to `Terminated` | `agent:terminated` |
+| Method                                  | Status change   | Events                              |
+| --------------------------------------- | --------------- | ----------------------------------- |
+| `mark_running()`                        | to `Running`    | `agent:started`, `task:started`     |
+| completion                              | to `Completed`  | `agent:completed`, `task:completed` |
+| `mark_failed(...)`                      | to `Failed`     | `agent:failed`, `task:failed`       |
+| `mark_cancelled(...)` for an owner stop | to `Idle`       | `task:failed`                       |
+| `stop()`                                | to `Terminated` | `agent:terminated`                  |
 
 ## Snapshots
 
@@ -158,10 +163,11 @@ pub struct AgentRuntimeSnapshot {
     pub events: Vec<EngineEvent>,  // newest MAX_RETAINED_EVENTS (500)
     pub last_task: Option<TaskResult<Content>>,
     pub step_count: u64,
+    pub execution_binding: Option<ExecutionBindingHint>,
 }
 ```
 
-`AgentRuntime::snapshot()` captures it and `from_snapshot(snapshot, adapter)` rebuilds a runtime. The daemon stores snapshots in its control-plane store and, on restart, marks work that was running as interrupted rather than resuming it.
+`AgentRuntime::snapshot()` captures this data. `from_snapshot(snapshot, adapter)` rebuilds a runtime. If the snapshot has an execution binding, reattach its matching execution context with `set_execution_context` before starting work. A snapshot alone cannot resume an in-flight model request.
 
 ## Return Value
 

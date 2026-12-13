@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## 2026-12-13
+
+- Add a [Rust Core Quick Start](../apps/docs/src/content/docs/rust-core.mdx) for standalone agents, provider setup and tool use. Add a [direct runtime example](../packages/core-rust/crates/anima-core/README.md#implementing-a-host) and update the contributor guides for controlled model calls, snapshot restore and durable execution.
+
 ## 2026-10-30
 
 - Document bounded Windows PDF page evidence, optional local OCR, authenticated page previews, and OCR or page-only project citations. Record the observed decimal-recognition limitation and pending live-model accuracy checks. Align the daemon route inventory and capability descriptions with the two page-preview endpoints.

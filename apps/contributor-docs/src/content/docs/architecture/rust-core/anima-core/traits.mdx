@@ -1,6 +1,7 @@
 ---
 title: Traits
 description: ModelAdapter, Provider, Evaluator, DatabaseAdapter and related boundaries
+last_edited: 2026-12-13
 ---
 
 `anima-core` defines the traits that form the boundary between the engine and the host. Each is `Send + Sync` and uses `async_trait`, so hosts can implement them with async I/O without the core knowing.
@@ -30,7 +31,9 @@ pub trait ModelAdapter: Send + Sync {
 }
 ```
 
-`ModelAdapter` is the only required dependency of `AgentRuntime`. **The runtime always calls `stream`**; an adapter that only implements `generate` still works through the default.
+Without an execution context, `AgentRuntime` calls `stream`. Its default implementation calls `generate` and emits a final frame. The [echo adapter](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) uses this path.
+
+With an execution context, including [Harness](/architecture/rust-core/anima-harness/) runs, the runtime calls `stream_controlled`. The default controlled implementation requires `single_attempt_contract()` to return true. Only opt in when the adapter makes one physical attempt without hidden retries or detached work. A retrying adapter must reserve and settle each attempt at the transport boundary. Report complete usage only when the counters are known. See the [full trait](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/src/model.rs).
 
 ```rust
 pub struct ModelGenerateRequest {
@@ -145,13 +148,13 @@ pub struct Step {
 
 ## Other Boundaries
 
-| Trait | Where | Purpose |
-|-------|-------|---------|
-| `ContextTokenEstimator` | `context_window.rs` | Estimate message cost for `select_context` |
-| `RunObserver` | `runtime/observer.rs` | Receive live `RunFrame`s |
-| `ModelStreamSink` | `model.rs` | Where an adapter writes stream frames |
-| `MemoryPort`, `DocumentPort`, `RetrieverPort`, `ArtifactPort` | `memory.rs`, `evidence.rs` | Storage-neutral contracts for durable memory and evidence (not used by the daemon's `MemoryManager`) |
-| `ExecutionStore`, `CapabilityExecutor`, `CapabilityReferenceValidator` | `execution/`, `capability.rs` | The [durable engine](/architecture/rust-core/anima-core/durable-engine/) |
+| Trait                                                                  | Where                         | Purpose                                                                                              |
+| ---------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ContextTokenEstimator`                                                | `context_window.rs`           | Estimate message cost for `select_context`                                                           |
+| `RunObserver`                                                          | `runtime/observer.rs`         | Receive live `RunFrame`s                                                                             |
+| `ModelStreamSink`                                                      | `model.rs`                    | Where an adapter writes stream frames                                                                |
+| `MemoryPort`, `DocumentPort`, `RetrieverPort`, `ArtifactPort`          | `memory.rs`, `evidence.rs`    | Storage-neutral contracts for durable memory and evidence (not used by the daemon's `MemoryManager`) |
+| `ExecutionStore`, `CapabilityExecutor`, `CapabilityReferenceValidator` | `execution/`, `capability.rs` | The [durable engine](/architecture/rust-core/anima-core/durable-engine/)                             |
 
 ## Host vs Core
 

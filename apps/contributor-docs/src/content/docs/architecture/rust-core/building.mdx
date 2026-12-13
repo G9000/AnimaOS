@@ -1,36 +1,24 @@
 ---
 title: Building & Extending
 description: Building and testing the Rust crates, and adding providers, tools and strategies
+last_edited: 2026-12-13
 ---
 
 ## Building
 
-### Prerequisites
+Install stable Rust with [rustup](https://rustup.rs/) and Bun. Run from the repository root, which contains the workspace `Cargo.toml`.
 
-- Rust stable (via [rustup](https://rustup.rs))
-- [cargo-nextest](https://nexte.st) (optional)
-- Bun, for workspace scripts
-
-### Commands
-
-Run from the repo root. The Cargo workspace is the root `Cargo.toml`; there is no `packages/core-rust/Cargo.toml`.
-
-```bash
-# Preferred: workspace scripts build and test exactly the eleven core crates
+```sh
+bun install --frozen-lockfile
+bun run rust:cache:status
 bun run --filter core-rust build
 bun run --filter core-rust test
-bun run --filter core-rust lint        # cargo fmt --check for those crates
-
-# Direct cargo, one crate
-cargo check -p anima-core
-cargo test -p anima-memory
-cargo test -p anima-swarm
-
-# Everything, including the daemon and the packaged program
-cargo test --workspace
+bun run --filter core-rust lint
 ```
 
-`core-rust:build` and `core-rust:test` share the workspace Cargo cache under `target/cargo`, avoiding duplicate dependency builds. They build `anima-core`, `anima-service-adapters`, `anima-model-adapters`, `anima-memory`, `anima-schedule`, `anima-swarm`, `anima-harness`, `anima-document-content`, `anima-process`, `anima-acp` and `anima-worktree`. Adding a crate means updating the `-p` lists in `packages/core-rust/package.json` as well as the root `Cargo.toml` `members`.
+The package lint script checks formatting. `bun run core:check` runs formatting, strict Clippy and the `anima-core` tests. Use `bun run rust:test` and `bun run rust:lint` for broader changes involving the hosts.
+
+The wrapper monitors the shared build cache under `target/cargo` with a combined ceiling of 32 GiB. Validation uses `target/cargo/validation`. Keep focused checks on that target and run them sequentially when space is tight. When adding a crate, update the root workspace members and review the package selections in `packages/core-rust/package.json`.
 
 ### Workspace Facts
 
@@ -40,45 +28,25 @@ cargo test --workspace
 
 ## Testing
 
-```bash
-# Core crates through workspace scripts
-bun run --filter core-rust test
+The first command checks the harness with scripted model replies. The second checks execution controls and SQLite-backed recall. Neither needs provider credentials.
 
-# One module
-cargo test -p anima-memory memory_manager::tests
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test --locked -p anima-harness --test harness
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test --locked -p anima-harness --test persistent_agent --test controls
+```
 
-# Memory evaluation harness and benchmarks
+For memory retrieval and evaluation, use the package scripts.
+
+```sh
 bun run --filter core-rust memory-eval
 bun run --filter core-rust memory-locomo
 ```
 
-Other `core-rust` targets run Node test oracles: `browser-worker-test` and the `coding-acceptance-*`, `coding-reliability-test`, `provider-task-acceptance-test` and `research-acceptance-test` targets (see [Testing](/workflow/testing/)).
+See [Testing](/workflow/testing/) for acceptance suites and the Node-based checks.
 
-Testing rules: no real provider calls (use a mock `ModelAdapter` or `DeterministicModelAdapter`), no real credentials, deterministic assertions, and fake transports for anything networked. `anima-model-adapters` tests spin up local `axum` servers.
+### Mocking a model
 
-### Mocking a ModelAdapter
-
-```rust
-struct Scripted(Vec<ModelGenerateResponse>);
-
-#[async_trait]
-impl ModelAdapter for Scripted {
-    fn provider(&self) -> &str { "scripted" }
-    async fn generate(&self, _c: &AgentConfig, _r: &ModelGenerateRequest)
-        -> Result<ModelGenerateResponse, String> {
-        Ok(self.0[0].clone())
-    }
-}
-
-#[tokio::test]
-async fn run_returns_the_reply() {
-    let mut runtime = AgentRuntime::new(config, Arc::new(Scripted(vec![end_response("hi")])));
-    let result = runtime.run(Content { text: "hello".into(), ..Content::default() }).await;
-    assert_eq!(result.status, TaskStatus::Success);
-}
-```
-
-`stream` falls back to `generate`, so a `generate`-only mock exercises the full loop.
+Use [`DeterministicModelAdapter`](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-model-adapters/src/stream.rs) for a fixed reply, or the [scripted adapter](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/tests/harness.rs) for a sequence of tool calls and replies. Keep real credentials and provider requests out of tests. For custom adapters, check the [controlled call requirements](/architecture/rust-core/anima-core/traits/#modeladapter).
 
 ## Adding a Model Provider
 

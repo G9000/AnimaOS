@@ -67,13 +67,13 @@ For UI work, `bun dev --no-build` starts the last debug daemon without checking 
 
 Run the optional surfaces explicitly from the repository root:
 
-| Command | Starts |
-| --- | --- |
-| `bun dev` | Daemon/API and web console |
-| `bun run dev:docs` | User and contributor documentation sites |
-| `bun run dev:game` | Village game host and browser |
-| `bun run dev:playground` | Daemon/API and playground |
-| `bun run dev:all` | Daemon/API, web, playground, both docs sites, and game |
+| Command                  | Starts                                                 |
+| ------------------------ | ------------------------------------------------------ |
+| `bun dev`                | Daemon/API and web console                             |
+| `bun run dev:docs`       | User and contributor documentation sites               |
+| `bun run dev:game`       | Village game host and browser                          |
+| `bun run dev:playground` | Daemon/API and playground                              |
+| `bun run dev:all`        | Daemon/API, web, playground, both docs sites, and game |
 
 Docs and game commands run independently of the assistant daemon. The game keeps its own ports, saves, model-connection resolution and explicit durable-engine configuration; see the [Village instructions](poc/village/README.md). Install its dependencies once from `poc/village` with `bun install`.
 
@@ -83,6 +83,12 @@ Use `bun run rust:cache:status` to inspect cache size. For an explicit full rese
 
 - **Run it on a server:** the [VPS deployment guide](deploy/vps/README.md) covers HTTPS, owner authentication, credentials, backups and current limits.
 - **Day-to-day setup:** [Anima daily-use setup](docs/companion/daily-use.md) covers identity files, memory, approvals, schedules and connectors.
+
+## Use the Rust core in your app
+
+Follow the [Rust Core Quick Start](apps/docs/src/content/docs/rust-core.mdx) to run an agent without the daemon or an API key, then try the interactive chat example with your own model.
+
+Use [`anima-harness`](packages/core-rust/crates/anima-harness) for a builder with provider and tool support. Use [`anima-core`](packages/core-rust/crates/anima-core#implementing-a-host) directly when your host supplies the model adapter and manages history and tool dispatch. The [crate guide](packages/core-rust/README.md) covers memory, persistence and multi-agent coordination.
 
 ## Architecture
 

@@ -1,42 +1,50 @@
 ---
 title: Durable Engine
 description: The portable durable-execution engine, capability, policy and execution-store contracts in anima-core
+last_edited: 2026-12-13
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Besides `AgentRuntime`, `anima-core` carries a second, portable execution path: `DurableAgentEngine`. It runs an agent against a **store** with leases, checkpoints, an approval gate and explicit recovery, instead of an in-memory conversation.
+`DurableAgentEngine` runs an agent against an `ExecutionStore` with leases, checkpoints, approvals and explicit recovery. Start with the [DurableHarness walkthrough](/architecture/rust-core/anima-harness/#persist-a-run-across-restarts) for a host that persists requests and memory.
 
-<Aside type="note" title="Not wired into the daemon">
-  `hosts/rust-daemon` runs chat, job and swarm work on `AgentRuntime`. A search of the workspace finds `DurableAgentEngine` and `InMemoryExecutionStore` only inside `anima-core` and in the integration test `anima-model-adapters/tests/durable_engine_provider_loop.rs`. Treat this engine as a tested contract and reference implementation, not as the production path.
+<Aside type="note" title="Daemon routing">
+  For `POST /api/agents/{agent_id}/run`, the daemon checks whether its
+  configured engine bridge handles the agent. Matching requests go through the
+  bridge and `DurableHarness`. Other agents use the ordinary
+  [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/) path. See
+  [route
+  selection](https://github.com/G9000/AnimaOS/blob/main/hosts/rust-daemon/src/routes/mod.rs)
+  and the [bridge
+  implementation](https://github.com/G9000/AnimaOS/blob/main/hosts/rust-daemon/src/engine_bridge/mod.rs).
 </Aside>
 
 ## Pieces
 
-| Module | Key types | Role |
-|--------|-----------|------|
-| `definition.rs` | `AgentDefinition`, `AgentDefinitionDraft`, `DefinitionPublisher`, `ProfileRef`, `ResolvedCapability`, `ModelPolicy`, `MemoryPolicy`, `RuntimeLimits`, `LifecyclePolicy`, `HostRequirement` | A published, versioned agent definition that pins exact capability manifests by version and schema digest. `ModelPolicy` holds a credential *reference*, never a credential. |
-| `capability.rs` | `CapabilityManifest`, `CapabilityRegistry`, `ManifestCatalog`, `CapabilityExecutor`, `CapabilityKind`, `RiskLevel`, `RecoveryMode`, `LogicalInvocation`, `ExecutionFence` | A capability is a named, schema-validated action with a declared risk (`None` to `Critical`) and recovery mode (`InherentlyIdempotent`, `KeyedIdempotent`, `Reconcilable`, `NonRetryable`, plus legacy forms). Kinds: `Knowledge`, `Workspace`, `Communication`, `Automation`, `Custom`. Arguments are canonicalized, bounded and digested. |
-| `policy.rs` | `PolicyEngine::evaluate`, `PolicyContext`, `AutonomyGrant`, `PolicyDecision` (`Allow`, `RequireApproval`, `Deny`), `ApprovalRequest`, `ApprovalDecision` | Pure risk evaluation against grants. Records bind stable ids and argument digests, never arguments or credentials. |
-| `execution/` | `ExecutionStore` (trait), `InMemoryExecutionStore`, `Run`, `RunState`, `Session`, `CheckpointV1`, `Budget`, `ExecutionLease`, `RuntimeCommand`, `RuntimeEvent` | The durable state and the store port. Each store operation is atomic. `assert_execution_store_conformance` checks an adapter. |
-| `engine.rs` | `DurableAgentEngine`, `DurableEngineConfig`, `EngineRunOutcome`, `DefinitionResolver`, `CurrentPolicyResolver`, `EngineCapabilityRuntime`, `EngineControlSignal`, `EngineLiveEventSink` | The loop that ties them together. |
-| `evidence.rs`, `memory.rs` | `DocumentPort`, `RetrieverPort`, `ArtifactPort`, `MemoryPort` | Storage-neutral contracts for documents, retrieval, artifacts and revisioned memory. |
+| Module                     | Key types                                                                                                                                                                                  | Role                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `definition.rs`            | `AgentDefinition`, `AgentDefinitionDraft`, `DefinitionPublisher`, `ProfileRef`, `ResolvedCapability`, `ModelPolicy`, `MemoryPolicy`, `RuntimeLimits`, `LifecyclePolicy`, `HostRequirement` | A published, versioned agent definition that pins exact capability manifests by version and schema digest. `ModelPolicy` holds a credential _reference_, never a credential.                                                                                                                                                                |
+| `capability.rs`            | `CapabilityManifest`, `CapabilityRegistry`, `ManifestCatalog`, `CapabilityExecutor`, `CapabilityKind`, `RiskLevel`, `RecoveryMode`, `LogicalInvocation`, `ExecutionFence`                  | A capability is a named, schema-validated action with a declared risk (`None` to `Critical`) and recovery mode (`InherentlyIdempotent`, `KeyedIdempotent`, `Reconcilable`, `NonRetryable`, plus legacy forms). Kinds: `Knowledge`, `Workspace`, `Communication`, `Automation`, `Custom`. Arguments are canonicalized, bounded and digested. |
+| `policy.rs`                | `PolicyEngine::evaluate`, `PolicyContext`, `AutonomyGrant`, `PolicyDecision` (`Allow`, `RequireApproval`, `Deny`), `ApprovalRequest`, `ApprovalDecision`                                   | Pure risk evaluation against grants. Records bind stable ids and argument digests, never arguments or credentials.                                                                                                                                                                                                                          |
+| `execution/`               | `ExecutionStore` (trait), `InMemoryExecutionStore`, `Run`, `RunState`, `Session`, `CheckpointV1`, `Budget`, `ExecutionLease`, `RuntimeCommand`, `RuntimeEvent`                             | The durable state and the store port. Each store operation is atomic. `assert_execution_store_conformance` checks an adapter.                                                                                                                                                                                                               |
+| `engine.rs`                | `DurableAgentEngine`, `DurableEngineConfig`, `EngineRunOutcome`, `DefinitionResolver`, `CurrentPolicyResolver`, `EngineCapabilityRuntime`, `EngineControlSignal`, `EngineLiveEventSink`    | The loop that ties them together.                                                                                                                                                                                                                                                                                                           |
+| `evidence.rs`, `memory.rs` | `DocumentPort`, `RetrieverPort`, `ArtifactPort`, `MemoryPort`                                                                                                                              | Storage-neutral contracts for documents, retrieval, artifacts and revisioned memory.                                                                                                                                                                                                                                                        |
 
 ## Run States
 
 `RunState`: `Queued`, `Running`, `WaitingForApproval`, `Paused`, `RecoveryRequired`, `Completed`, `Failed`, `Cancelled`. The terminal states are `Completed`, `Failed` and `Cancelled`.
 
-`DurableAgentEngine::run(owner_id, run_id, signal)` returns an `EngineRunOutcome`:
+`DurableAgentEngine::run` and `run_controlled` return `Result<EngineRunOutcome, EngineError>`. Use `run_controlled` with a shared execution budget. Handle each successful outcome explicitly.
 
-| Outcome | Meaning |
-|---------|---------|
-| `Completed { content }` | The model finished with a final answer |
-| `WaitingForApproval` | A capability call needs an approval decision |
-| `PausedForBudget` | A `Budget` limit was reached |
-| `PausedByRequest` | The control signal asked for a pause |
-| `Cancelled` | The control signal cancelled the run |
-| `RecoveryRequired` | An invocation's outcome is uncertain and needs a recovery decision |
-| `Denied` | Policy denied a call |
+| Outcome                 | Meaning                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| `Completed { content }` | The model finished with a final answer                             |
+| `WaitingForApproval`    | A capability call needs an approval decision                       |
+| `PausedForBudget`       | A `Budget` limit was reached                                       |
+| `PausedByRequest`       | The control signal asked for a pause                               |
+| `Cancelled`             | The control signal cancelled the run                               |
+| `RecoveryRequired`      | An invocation's outcome is uncertain and needs a recovery decision |
+| `Denied`                | Policy denied a call                                               |
 
 The engine pins the definition and manifest versions at run start, acquires a lease (default `lease_duration_ms` of 30,000; zero is rejected), checkpoints after steps, and records every capability attempt before and after dispatch so a crash between dispatch and result leaves a reconcilable record.
 
@@ -55,6 +63,6 @@ A `CapabilityExecutor` has `manifest()`, `execute(context)` and `reconcile(...)`
 
 `EngineCrashInjector` and `EngineCrashPoint` (`AfterDispatchCommitBeforeExecutor`, `AfterExecutorBeforeResultCommit`) let tests simulate a crash at the two risky boundaries. `ManualExecutionClock` gives deterministic time.
 
-## When to Touch It
+## Storage implementations
 
-Changes here must keep the crate I/O-free and every record bounded and validated (see the `MAX_*` constants re-exported from `lib.rs`). If you are changing how the daemon runs agents today, you want [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/), not this engine.
+Use `InMemoryExecutionStore` for isolated tests. [`anima-execution-store-sqlite`](https://github.com/G9000/AnimaOS/tree/main/packages/core-rust/crates/anima-execution-store-sqlite) implements persistent execution storage. [`anima-memory-store-sqlite`](https://github.com/G9000/AnimaOS/tree/main/packages/core-rust/crates/anima-memory-store-sqlite) stores the individual's sourced memories separately. Keep database access in the adapters.

@@ -1,16 +1,17 @@
 ---
 title: Rust Core
 description: The reusable Rust crates behind the animaOS daemon
+last_edited: 2026-12-13
 ---
 
-`packages/core-rust` holds the reusable Rust crates. The governing rule is **core defines behavior, hosts provide reality**. `anima-core` has no HTTP client, database driver or async runtime, and `anima-memory`, `anima-swarm` and `anima-schedule` add no I/O of their own. A host (today `hosts/rust-daemon`) supplies the real world: provider calls, persistence, credentials, connectors.
+## Choose an entry point
 
-The crates live under `packages/core-rust/crates/` and build in the root Cargo workspace. From the repo root:
+- **Embed an agent.** Follow the [Rust Core Quick Start](https://github.com/G9000/AnimaOS/blob/main/apps/docs/src/content/docs/rust-core.mdx) to run a local example with [`anima-harness`](/architecture/rust-core/anima-harness/), then connect a provider.
+- **Build a host.** Use [`AgentRuntime`](/architecture/rust-core/anima-core/agent-runtime/) to supply model calls, tools, history and storage yourself. The [echo example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) only needs `anima-core`, `async-trait` and an executor.
+- **Recover persistent work.** Follow the [durable harness walkthrough](/architecture/rust-core/anima-harness/#persist-a-run-across-restarts) for stored requests, approvals and memory across sessions.
+- **Run the whole system.** See [local daemon setup](/hosts/rust-daemon/local/) for the API and web console.
 
-```bash
-bun run --filter core-rust build
-bun run --filter core-rust test
-```
+The crates live in `packages/core-rust/crates` and share the root Cargo workspace. See [Building & Extending](/architecture/rust-core/building/) for prerequisites and focused checks.
 
 ## Crates
 
@@ -24,23 +25,11 @@ bun run --filter core-rust test
 | [`anima-harness`](/architecture/rust-core/anima-harness/)         | Builder API that composes the agent loop with the provider catalog and your tools                                                                                                                                      | HTTP (through adapters)     |
 | [Supporting crates](/architecture/rust-core/supporting-crates/)   | `anima-service-adapters` (contracts), `anima-document-content` (DOCX/PDF/XLSX text), `anima-process` (process custody, PTY sessions), `anima-acp` (ACP client), `anima-worktree` (git worktrees)                       | Mixed                       |
 
-## Dependencies Between Crates
+## How the daemon uses the core
 
-```
-anima-core ◀── anima-memory ◀── anima-swarm
-    ▲   ▲
-    │   └── anima-service-adapters ◀── anima-document-content
-    │             ▲
-    └── anima-model-adapters ◀── anima-harness
-anima-process ◀── anima-acp          anima-worktree        anima-schedule
-```
+The daemon constructs `AgentRuntime` directly for ordinary agent work. It supplies the model adapter, tool executor, persistence and a `RunObserver` for live frames. The standalone `Harness` builder is a convenience for other hosts.
 
-Arrows point at the dependency: `anima-swarm` depends on `anima-core` and `anima-memory`; `anima-model-adapters` depends on `anima-core` and `anima-service-adapters`; `anima-process`, `anima-worktree` and `anima-schedule` do not depend on other animaOS crates (except `anima-acp` on `anima-process`).
-
-## Two Execution Paths in `anima-core`
-
-1. **`AgentRuntime`**, the loop the daemon uses today. It runs a task in a room, streams model output through a `RunObserver`, executes tools through a host-supplied closure, runs evaluators, and records events. See [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/).
-2. **`DurableAgentEngine`**, a portable engine over an `ExecutionStore`, `CapabilityRegistry` and `PolicyEngine` with leases, approvals, pause/resume and recovery records. It is covered by core tests and by an integration test in `anima-model-adapters`; the daemon does not use it. See [Durable Engine](/architecture/rust-core/anima-core/durable-engine/).
+The daemon also has an [engine bridge](https://github.com/G9000/AnimaOS/tree/main/hosts/rust-daemon/src/engine_bridge). When the bridge handles the requested agent, the agent run route uses `DurableHarness` over [`DurableAgentEngine`](/architecture/rust-core/anima-core/durable-engine/). The bridge owns the binding to the execution and memory stores.
 
 ## Design Rules
 
@@ -50,6 +39,6 @@ Arrows point at the dependency: `anima-swarm` depends on `anima-core` and `anima
 4. **Reusable code lives in `packages/`.** If another host could use it, it does not belong in `hosts/rust-daemon`.
 5. **Small, deterministic algorithms.** BM25, cosine similarity and recall fusion are implemented in `anima-memory` with no ML dependency; real embeddings are supplied by the host through `MemoryVectorIndex`.
 
-## Where Things Went
+## Model calls
 
-Anything that talks to a provider over HTTP is in `anima-model-adapters`, not in `anima-core` or in the daemon. The daemon's `RuntimeModelAdapter` routes a call to the right adapter; its provider key pool (`KeySource`) and `FallbackModelAdapter` add key rotation and per-agent fallback models. See [Model Adapters](/architecture/rust-core/model-adapters/).
+[`anima-model-adapters`](/architecture/rust-core/model-adapters/) provides the reusable catalog and provider transports. `anima-harness` accepts a catalog provider or an injected adapter. The daemon adds key rotation and per-agent fallback models.

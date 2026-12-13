@@ -32,20 +32,28 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'animaOS',
-      description: 'Agent runtime SDK and API documentation',
+      description:
+        'Rust core, TypeScript SDK, CLI and terminal UI documentation',
       logo: {
         src: './src/assets/anima-mark.svg',
         replacesTitle: false,
       },
       social: [
-        { icon: 'github', label: 'GitHub', href: 'https://github.com/G9000/animaos' },
+        {
+          icon: 'github',
+          label: 'GitHub',
+          href: 'https://github.com/G9000/animaos',
+        },
       ],
       plugins: [
-        lucode({ footerText: 'Built with [animaOS](https://github.com/G9000/animaos).' }),
+        lucode({
+          footerText: 'Built with [animaOS](https://github.com/G9000/animaos).',
+        }),
         docsSidebarOverride(),
       ],
       sidebar: [
         { label: 'Overview', link: '/overview/' },
+        { label: 'Rust Core Quick Start', link: '/rust-core/' },
         {
           label: 'SDK',
           collapsed: false,
@@ -76,7 +84,10 @@ export default defineConfig({
               items: [
                 { label: 'Overview', link: '/sdk/memories/' },
                 { label: 'Search & Recall', link: '/sdk/memories/recall/' },
-                { label: 'Evaluation & Retention', link: '/sdk/memories/operations/' },
+                {
+                  label: 'Evaluation & Retention',
+                  link: '/sdk/memories/operations/',
+                },
                 { label: 'Core Memory & Export', link: '/sdk/memories/core/' },
               ],
             },
@@ -114,7 +125,6 @@ export default defineConfig({
             { label: 'History & Resume', link: '/tui/history/' },
           ],
         },
-
       ],
       customCss: ['./src/styles/custom.css'],
       favicon: '/favicon.svg',

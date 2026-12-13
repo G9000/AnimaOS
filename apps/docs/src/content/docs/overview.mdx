@@ -1,6 +1,7 @@
 ---
 title: Overview
-description: What animaOS is, how its pieces fit together, and where the SDK, CLI and TUI fit in.
+description: Choose between embedding the Rust core in your app and using the SDK, CLI or TUI with the daemon.
+last_edited: 2026-12-13
 ---
 
 import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
@@ -9,7 +10,9 @@ import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
 
 You talk to your agent (anima) in the web console or through a connected chat app. You give it work, let it bring in helpers, and follow its plans, actions and results in one place. Its context carries across conversations through saved memory and reusable skills.
 
-This site documents the developer surfaces: the **TypeScript SDK**, the **`animaos` CLI** and the **terminal UI**. All three are thin clients of one process, the **Rust daemon**, which owns agents, memory, schedules, connectors and execution.
+To run an agent inside your own Rust process, start with the [Rust Core Quick Start](/rust-core/). Your app chooses the model, registers tools and decides what to save.
+
+To work with agents in an existing animaOS workspace, use the [TypeScript SDK](/sdk/quickstart/), [CLI](/cli/) or [terminal UI](/tui/). These clients talk to the Rust daemon, which owns agents, memory, schedules, connectors and execution.
 
 ## What you can do with it
 
@@ -91,7 +94,7 @@ bun run --filter @animaos/sdk build
 bun dev --host rust
 ```
 
-Then open `http://localhost:4200`, create your companion, select its workspace and connect a model provider. `bun run daemon` starts the daemon alone.
+The launcher opens an approved console page. Create your companion, select its workspace and connect a model provider. Use `bun dev --console` to reopen the page or `bun run daemon` to start the daemon alone.
 
 ## Key concepts
 

@@ -1,0 +1,110 @@
+---
+title: Rust Core Quick Start
+description: Run a Rust agent without a daemon or API key, then connect a provider and give the agent a tool.
+last_edited: 2026-12-13
+---
+
+Use `anima-harness` to run an agent in your own process. It builds an `anima_core::AgentRuntime`, connects a model adapter and dispatches the tools you register. The first example returns a fixed reply so you can check your integration without sending a prompt anywhere.
+
+| What you need                                               | Where to start                                                                                                                                      |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A task or conversation in a Rust app                        | [Build a harness](#run-your-first-turn)                                                                                                             |
+| Direct control of the model, room history and tool executor | [Implement a host with AgentRuntime](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) |
+| Persisted runs, approvals and recovery across restarts      | [DurableHarness](#choose-what-to-keep)                                                                                                              |
+| Agents, connectors and sessions already managed by animaOS  | [Use the daemon through the SDK](/sdk/quickstart/)                                                                                                  |
+
+## Get the source
+
+Install stable Rust with [rustup](https://rustup.rs/) and clone the [AnimaOS repository](https://github.com/G9000/AnimaOS). You can go straight to [your first turn](#run-your-first-turn) with Rust and a local checkout.
+
+To check the checkout first, install [Bun](https://bun.sh/) for the repository scripts. Run the following commands from the AnimaOS root.
+
+```sh
+bun install --frozen-lockfile
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test --locked -p anima-harness --test harness
+```
+
+Look for `test result: ok`. The tests use scripted replies to exercise text output, tool calls and chat history. The first build may need to download dependencies. You can leave the daemon stopped.
+
+## Run your first turn
+
+Create a binary project **beside** the checkout. These commands assume the checkout directory is named `AnimaOS`. Start in its parent directory.
+
+```sh
+cargo new --bin first-agent
+cd first-agent
+```
+
+Add these lines under the existing `[dependencies]` in `first-agent/Cargo.toml`. Adjust `../AnimaOS` to your checkout's name. The [Cargo path](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-path-dependencies) points to the individual crate directory.
+
+```toml
+anima-harness = { path = "../AnimaOS/packages/core-rust/crates/anima-harness" }
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+Replace `src/main.rs` in the new project with this program.
+
+```rust
+use std::sync::Arc;
+
+use anima_harness::anima_core::TaskStatus;
+use anima_harness::anima_model_adapters::DeterministicModelAdapter;
+use anima_harness::Harness;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = Harness::builder()
+        .name("greeter")
+        .model("demo")
+        .adapter(Arc::new(DeterministicModelAdapter::new("Hello from Rust!")))
+        .system("Greet the user in one sentence.")
+        .build()?;
+
+    let result = agent.run("Hello").await;
+    match result.status {
+        TaskStatus::Success => println!("{}", result.data.ok_or("missing reply")?.text),
+        TaskStatus::Error => return Err(result.error.unwrap_or_default().into()),
+    }
+    Ok(())
+}
+```
+
+Run `cargo run` in `first-agent`. The program should print the following line.
+
+```text
+Hello from Rust!
+```
+
+The adapter returns that string for every prompt. The run exercises the agent loop and result handling. `build()?` catches configuration errors such as a missing model. A model failure during the turn arrives in `TaskResult.error`.
+
+## Connect a model
+
+Choose a model ID available to your provider. For OpenAI, set `OPENAI_API_KEY` in the process environment and set `ANIMA_MODEL` to that ID. Keep the key out of source control. Sending a prompt to a hosted model can incur charges.
+
+In the program above, remove the imports for `Arc` and `DeterministicModelAdapter`. Replace the `.model("demo")` and `.adapter(...)` lines with these two builder calls.
+
+```rust
+        .provider("openai")
+        .model(std::env::var("ANIMA_MODEL")?)
+```
+
+Run `cargo run` again. The program reads the model ID, and the harness looks up the provider's credentials. The reply now depends on your model. If you get `UnknownProvider`, check the provider ID in the [catalog](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-model-adapters/src/catalog.rs). If the turn fails, inspect the reported error and check that the same shell has access to the key and model.
+
+## Try a tool in chat
+
+With the key and model set, return to the AnimaOS repository root. This step uses the [Bun workspace setup](#get-the-source). The bundled [chat example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/examples/chat.rs) defaults to `openai`. Set `ANIMA_PROVIDER` to select a different provider and supply its credentials.
+
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo run --locked -p anima-harness --example chat
+```
+
+At the prompt, try `Use get_current_time and tell me the Unix time in milliseconds.` Then ask `What number did you just give me?` Type `exit` to quit. Tool use depends on the model. The [harness tests](#get-the-source) check dispatch with a scripted model in `run_dispatches_tool_calls_then_returns_final_text`.
+
+The example implements `HarnessTool` and registers it with `.tool(CurrentTimeTool)`. Its descriptor tells the model what it can request. Its `execute` method runs in your process. Validate arguments and register only tools you intend to authorize. To require a decision on each call, attach a [ToolPolicy](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/README.md#tool-approval-and-stop).
+
+## Choose what to keep
+
+- **Independent input.** `agent.run(text)` sends no previous messages. It still records the exchange. Use a separate harness per conversation to keep transcripts isolated.
+- **Conversation.** `agent.chat(text)` includes the newest complete turns that fit the request budget. `agent.messages()` exposes the full transcript, including earlier `run` calls.
+- **Snapshot.** Your app saves `agent.snapshot()`. After `Harness::restore(snapshot, adapter, tools)`, [reattach the matching execution context and host controls](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/README.md#checkpoints-and-restore) before the next turn.
+- **Durable execution.** Use [`durable::DurableHarness`](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/README.md#explicit-durable-embedding) when the host needs to record an accepted request, track approvals and recover interrupted work. For an agent with persistent memory, start with the [reopen and recall test](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/tests/persistent_agent.rs).

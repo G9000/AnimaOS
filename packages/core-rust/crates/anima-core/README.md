@@ -1,6 +1,6 @@
 # anima-core
 
-The execution engine for AnimaOS agents. A pure Rust library with no HTTP server, no database driver, and no async runtime dependency. All host-specific concerns are injected through traits at construction time.
+Use `AgentRuntime` when your application owns model calls, history and tool dispatch. [Implement a host](#implementing-a-host) to run an offline echo agent. For a provider catalog and a tool registry, follow the [Rust Core Quick Start](../../../../apps/docs/src/content/docs/rust-core.mdx). For persisted admissions, approvals and recovery, see [`DurableHarness`](../anima-harness/README.md#explicit-durable-embedding).
 
 ## Contents
 
@@ -18,45 +18,18 @@ The execution engine for AnimaOS agents. A pure Rust library with no HTTP server
 
 ## Architecture
 
-`anima-core` owns the agent runtime and nothing else. It defines the shapes of things — traits for model providers, databases, context providers, and evaluators — and the `AgentRuntime` struct that drives agent execution.
-
-Hosts (anima-daemon, WASM, BEAM NIF, test harnesses) implement these traits and wire them in. The core never reaches out to anything on its own.
+`anima-core` defines the agent loop and the interfaces a host can implement. It has no HTTP client, database driver or async executor dependency. Your host supplies an executor and a model adapter. Context providers, evaluators and step storage are optional.
 
 ```mermaid
-graph TD
-    subgraph core["anima-core (this crate)"]
-        AR[AgentRuntime]
-        MA([ModelAdapter])
-        DA([DatabaseAdapter])
-        PR([Provider])
-        EV([Evaluator])
-        AR -- calls --> MA
-        AR -- calls --> DA
-        AR -- calls --> PR
-        AR -- calls --> EV
-    end
-
-    subgraph daemon["anima-daemon"]
-        SA[SqlxPostgresAdapter]
-        CA[ClaudeAdapter]
-        SA -- implements --> DA
-        CA -- implements --> MA
-    end
-
-    subgraph wasm["WASM host (future)"]
-        WM[BrowserModelAdapter]
-        WM -- implements --> MA
-    end
-
-    subgraph beam["BEAM NIF host (future)"]
-        BM[BeamModelAdapter]
-        BD[BeamPersistenceAdapter]
-        BM -- implements --> MA
-        BD -- implements --> DA
-    end
+graph LR
+    Host -->|config and input| Runtime[AgentRuntime]
+    Runtime -->|model request| Adapter[ModelAdapter]
+    Runtime -->|context| Provider
+    Runtime -->|review| Evaluator
+    Runtime -->|tool steps| DatabaseAdapter
+    Runtime -->|tool calls| Handler[Host executor]
+    Runtime -->|TaskResult| Host
 ```
-
-The arrow direction reads as dependency: the core defines the trait, the host provides the implementation. `anima-core` has zero knowledge of any host.
 
 ---
 
@@ -76,7 +49,7 @@ pub trait ModelAdapter: Send + Sync {
 }
 ```
 
-Wraps any LLM. The response carries a `ModelStopReason` — `End`, `MaxTokens`, or `ToolCall` — which determines what the runtime does next. Required at construction time; there is no default.
+The default `stream` implementation calls `generate` and emits a final frame. With an execution context attached, the runtime calls `stream_controlled`. The default controlled path requires `single_attempt_contract()` to return true. Only opt in for one physical attempt with no hidden retries or detached work. Adapters with retries must account for each attempt at the transport boundary. See the [full trait](src/model.rs).
 
 ### `DatabaseAdapter`
 
@@ -111,7 +84,7 @@ pub trait Provider: Send + Sync {
 }
 ```
 
-Enriches the system prompt before each LLM call. Common uses: memory retrieval, RAG, user profile injection. Providers run in descending priority order, with ties preserving registration order; their text output is appended to the system prompt.
+The runtime calls providers in descending priority order and preserves registration order for ties. It reuses their text for the rest of the run unless a provider opts into `refresh_each_model_request()`.
 
 ### `Evaluator`
 
@@ -137,7 +110,7 @@ Runs after the model returns a final answer (not after tool calls). Evaluators r
 
 ## Agent Execution Loop
 
-The loop lives in `AgentRuntime::run_with_tools`.
+All run methods share the [same loop](src/runtime.rs). Use `run_with_tools` to supply the tool executor.
 
 ```mermaid
 sequenceDiagram
@@ -153,8 +126,8 @@ sequenceDiagram
     Runtime->>Providers: get() — build context
     Providers-->>Runtime: context parts
 
-    loop up to MAX_TOOL_ITERATIONS (8)
-        Runtime->>Model: generate(system + context, messages)
+    loop until completion or a stop condition
+        Runtime->>Model: stream or stream_controlled
         Model-->>Runtime: ModelGenerateResponse
 
         alt stop_reason = End | MaxTokens
@@ -174,10 +147,10 @@ sequenceDiagram
         end
     end
 
-    Note over Runtime,Host: iteration cap exceeded → TaskResult ✗
+    Note over Runtime,Host: Tool round limit reached → one tool-free final request
 ```
 
-Tool calls within a single model response are dispatched in parallel. The model sees all results before generating its next response. The `DatabaseAdapter` steps are skipped when no database is injected.
+The runtime polls a batch of tool calls concurrently and feeds the results into the next request. It skips step storage when no database is attached. After the configured tool rounds (eight by default), the model gets one final request without tools. A tool request, empty text or truncation on that request fails the turn.
 
 ---
 
@@ -217,26 +190,26 @@ runtime.set_event_listener(Arc::new(|event| {
 }));
 ```
 
-All events are also stored in `runtime.events()` for later inspection.
+`runtime.events()` and `snapshot().events` expose at most the latest 500 events. Use the listener to retain a longer log in your host.
 
 Each event has a stable `id`, an `event_type`, an optional `agent_id`, an explicit epoch-millisecond `timestamp_ms`, and a `data` payload.
 
 ### Event types
 
-| Event string | When emitted |
-|---|---|
-| `agent:spawned` | After `init()` |
-| `agent:started` | When `run` begins |
-| `agent:completed` | Task finished successfully |
-| `agent:failed` | Task ended in error |
-| `agent:terminated` | `stop()` called |
-| `agent:message` | Every message recorded (user, assistant, tool) |
-| `agent:tokens` | After each LLM response |
-| `task:started` | Same tick as `agent:started` |
-| `task:completed` | Same tick as `agent:completed` |
-| `task:failed` | Same tick as `agent:failed` |
-| `tool:before` | Before tool dispatch |
-| `tool:after` | After tool result received |
+| Event string       | When emitted                                   |
+| ------------------ | ---------------------------------------------- |
+| `agent:spawned`    | After `init()`                                 |
+| `agent:started`    | When `run` begins                              |
+| `agent:completed`  | Task finished successfully                     |
+| `agent:failed`     | Task ended in error                            |
+| `agent:terminated` | `stop()` called                                |
+| `agent:message`    | Every message recorded (user, assistant, tool) |
+| `agent:tokens`     | After each LLM response                        |
+| `task:started`     | Same tick as `agent:started`                   |
+| `task:completed`   | Same tick as `agent:completed`                 |
+| `task:failed`      | Same tick as `agent:failed`                    |
+| `tool:before`      | Before tool dispatch                           |
+| `tool:after`       | After tool result received                     |
 
 ---
 
@@ -250,123 +223,99 @@ From the repository root, run `bun run core:check` for formatting, strict Clippy
 
 ## Implementing a Host
 
-A host is any process that constructs an `AgentRuntime`, implements the required traits, and drives tasks. Here is the minimal wiring:
+This example uses only `anima-core` from AnimaOS. The adapter echoes the latest message, so you can exercise the loop without a model server, API key or daemon.
+
+Create a binary crate next to the AnimaOS checkout with `cargo new --bin echo-agent`. In its `Cargo.toml`, add these lines under `[dependencies]`. Adjust the checkout directory name if needed.
+
+```toml
+anima-core = { path = "../AnimaOS/packages/core-rust/crates/anima-core" }
+async-trait = "0.1"
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+Put the following in the binary's `src/main.rs`.
 
 ```rust
 use std::sync::Arc;
-use anima_core::runtime::AgentRuntime;
-use anima_core::agent::AgentConfig;
 
-// 1. Implement ModelAdapter for your LLM
-struct MyModel;
+use anima_core::{
+    AgentConfig, AgentRuntime, Content, ModelAdapter, ModelGenerateRequest,
+    ModelGenerateResponse, ModelStopReason, TaskStatus, TokenUsage,
+};
+use async_trait::async_trait;
+
+struct Echo;
 
 #[async_trait]
-impl ModelAdapter for MyModel {
-    fn provider(&self) -> &str { "my-model" }
+impl ModelAdapter for Echo {
+    fn provider(&self) -> &str {
+        "local"
+    }
 
     async fn generate(
         &self,
         _config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
-        // call your LLM API here
-        todo!()
+        let last = request.messages.last().ok_or("missing input")?;
+        Ok(ModelGenerateResponse {
+            content: Content {
+                text: format!("Echo: {}", last.content.text),
+                attachments: None,
+                metadata: None,
+            },
+            tool_calls: None,
+            usage: TokenUsage::default(),
+            stop_reason: ModelStopReason::End,
+        })
     }
 }
 
-// 2. Optionally implement DatabaseAdapter
-// (skip if you don't need persistence)
-
-// 3. Construct and run
-let config = AgentConfig {
-    name: "my-agent".to_string(),
-    ..Default::default()
-};
-
-let mut runtime = AgentRuntime::new(config, Arc::new(MyModel));
-
-// Inject persistence (optional)
-runtime.set_database(Arc::new(my_db_adapter));
-
-// Inject context providers (optional)
-runtime.register_provider(Arc::new(my_provider));
-
-// Inject evaluators (optional)
-runtime.register_evaluator(Arc::new(my_evaluator));
-
-// Subscribe to events (optional)
-runtime.set_event_listener(Arc::new(|e| { /* ... */ }));
-
-runtime.init();
-
-// Run a task
-let result = runtime.run_with_tools(
-    Content { text: "What is 2 + 2?".to_string() },
-    |_state, _message, tool_call| async move {
-        match tool_call.name.as_str() {
-            "calculator" => { /* ... */ TaskResult::success(Content { text: "4".to_string() }, 0) }
-            name => TaskResult::error(format!("unknown tool: {name}"), 0),
-        }
-    },
-).await;
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), String> {
+    let config = AgentConfig {
+        name: "echo-agent".into(),
+        model: "echo".into(),
+        provider: Some("local".into()),
+        system: Some("Repeat the user's message.".into()),
+        bio: None,
+        lore: None,
+        knowledge: None,
+        topics: None,
+        adjectives: None,
+        style: None,
+        tools: None,
+        plugins: None,
+        settings: None,
+        fallbacks: Vec::new(),
+    };
+    let mut runtime = AgentRuntime::new(config, Arc::new(Echo));
+    runtime.init();
+    let input = Content {
+        text: "Hello".into(),
+        attachments: None,
+        metadata: None,
+    };
+    let result = runtime.run(input).await;
+    match result.status {
+        TaskStatus::Success => println!("{}", result.data.ok_or("missing reply")?.text),
+        TaskStatus::Error => return Err(result.error.unwrap_or_default()),
+    }
+    Ok(())
+}
 ```
 
-The `execute_tool` closure receives a cloned `AgentState` and the originating user `Message`, so it has everything needed to log, route, or audit the call.
+Run `cargo run` from `echo-agent`. You should see `Echo: Hello`. Change the input to verify that the adapter reads the request. This example uses the default `stream` path without an execution context. When embedding with a shared execution budget, implement the [controlled adapter contract](src/model.rs) as well.
 
----
+`init()` records the spawn event. `run(input)` starts a fresh room with no prior history. For a follow-up, supply the previous messages with `run_with_context(history, input)`, or choose the room explicitly with `run_in_room_with_context(room_id, history, input)`. Select history for the intended conversation before passing it to the runtime.
 
 ## Adding a New Tool
 
-Tools are not registered in `anima-core`. They are resolved at runtime inside the `execute_tool` closure you pass to `run_with_tools`. This keeps the core free of tool-specific dependencies.
+A host supplies both the description the model sees and the code that executes a call. For a complete working example with a registry, see [the harness chat tool](../anima-harness/examples/chat.rs).
 
-To add a tool:
-
-1. Add a branch to your `execute_tool` match:
-
-```rust
-"my_tool" => {
-    let arg = tool_call.args.get("input")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let output = do_my_thing(arg).await;
-    TaskResult::success(Content { text: output }, 0)
-}
-```
-
-2. Include the tool schema in your `AgentConfig` so the model knows to call it:
-
-```rust
-use std::collections::BTreeMap;
-
-use anima_core::{DataValue, ToolDescriptor};
-
-config.tools = Some(vec![
-    ToolDescriptor {
-        name: "my_tool".to_string(),
-        description: "Does my thing".to_string(),
-        parameters_schema: BTreeMap::from([
-            ("type".into(), DataValue::String("object".into())),
-            (
-                "properties".into(),
-                DataValue::Object(BTreeMap::from([(
-                    "input".into(),
-                    DataValue::Object(BTreeMap::from([(
-                        "type".into(),
-                        DataValue::String("string".into()),
-                    )])),
-                )])),
-            ),
-            (
-                "required".into(),
-                DataValue::Array(vec![DataValue::String("input".into())]),
-            ),
-        ]),
-        examples: None,
-    }
-]);
-```
-
-The runtime handles parallel dispatch, step checkpointing, and result injection automatically.
+1. Add a `ToolDescriptor` to `config.tools` before constructing the runtime. Give it a unique name, a description and a schema for the arguments.
+2. Call `run_with_tools(input, execute_tool)`. The closure receives `AgentState`, the originating `Message` and a `ToolCall`. Match the name and validate `call.args` against the expected `DataValue` variants. Check permission before performing an action.
+3. Return a future yielding `TaskResult::success(content, duration_ms)` or `TaskResult::error(reason, duration_ms)`. The runtime sends the result back to the model. Use `run_in_room_with_context_and_tools` to supply history and a stable room ID too.
 
 ---
 

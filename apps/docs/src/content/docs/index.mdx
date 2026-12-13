@@ -1,6 +1,7 @@
 ---
 title: animaOS Documentation
-description: 'animaOS is an agentic operating system: persistent agents with memory, tools and automations. Documentation for the TypeScript SDK, CLI and terminal UI that talk to its Rust daemon.'
+description: Embed the Rust core in your application or use the TypeScript SDK, CLI and terminal UI with the animaOS daemon.
+last_edited: 2026-12-13
 template: splash
 hero:
   tagline: An agentic operating system. Persistent agents with memory, tools, delegation and schedules, on your own machine.
@@ -22,24 +23,35 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 
 <CardGrid>
   <Card title="Overview" icon="seti:rust">
-    What animaOS is, how the Rust daemon, web console, SDK, CLI and TUI fit together, and how to run it.
+    What animaOS is, how the Rust daemon, web console, SDK, CLI and TUI fit
+    together, and how to run it.
+  </Card>
+  <Card title="Rust Core" icon="seti:rust">
+    [Run an agent in your Rust app](/rust-core/) with a fixed reply first, then
+    connect a model and try a tool.
   </Card>
   <Card title="SDK" icon="seti:typescript">
-    TypeScript client for the daemon: agents, swarms, memories, sessions and runs, approvals, automations, MCP and skills, usage and logs.
+    TypeScript client for the daemon: agents, swarms, memories, sessions and
+    runs, approvals, automations, MCP and skills, usage and logs.
   </Card>
   <Card title="Agents" icon="seti:html">
-    Persistent agents with tools, an approval policy, a main conversation and long-term memory.
+    Persistent agents with tools, an approval policy, a main conversation and
+    long-term memory.
   </Card>
   <Card title="Sessions & Runs" icon="seti:docker">
-    Send messages, follow runs on a live event stream, steer or stop them. The model the web console uses.
+    Send messages, follow runs on a live event stream, steer or stop them. The
+    model the web console uses.
   </Card>
   <Card title="Memories" icon="seti:db">
-    Keyword search, hybrid recall, always-on core memory, owner edits and export.
+    Keyword search, hybrid recall, always-on core memory, owner edits and
+    export.
   </Card>
   <Card title="CLI" icon="seti:powershell">
-    The `animaos` command: scaffold an agent workspace, run an agent or swarm, chat, and inspect agents on the daemon.
+    The `animaos` command: scaffold an agent workspace, run an agent or swarm,
+    chat, and inspect agents on the daemon.
   </Card>
   <Card title="TUI" icon="seti:terminal">
-    Terminal UI for watching a swarm run, with history, retry and daemon health checks.
+    Terminal UI for watching a swarm run, with history, retry and daemon health
+    checks.
   </Card>
 </CardGrid>

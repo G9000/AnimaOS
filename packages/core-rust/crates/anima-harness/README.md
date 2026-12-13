@@ -1,8 +1,16 @@
 # anima-harness
 
-An embeddable agent harness built on the animaOS Rust core. It composes
-`anima-core`'s agentic loop (`AgentRuntime`) with `anima-model-adapters`' provider
-catalog behind a small builder API: system prompt + tools + agentic loop + events.
+Use the [Rust Core Quick Start](../../../../apps/docs/src/content/docs/rust-core.mdx) for a complete Cargo project with a fixed reply. `Harness` combines the `anima-core` agent loop with a model adapter and your tools.
+
+## Run the chat example
+
+From the repository root, set `ANIMA_MODEL` to a model ID your provider accepts. The [chat example](examples/chat.rs) defaults to OpenAI and reads `OPENAI_API_KEY`. For another provider, set `ANIMA_PROVIDER` and the corresponding credentials. Each prompt goes to the selected model.
+
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo run --locked -p anima-harness --example chat
+```
+
+Ask the model to use `get_current_time`, then type `exit` to stop. The example calls `chat` to include recent history. Use `run` to send an input without earlier messages. Both methods record messages in the harness.
 
 ## Explicit durable embedding
 
@@ -51,22 +59,6 @@ identity. They supplement each host's separate approval, effect, actual process
 death, migration, streaming and domain tests; passing the basics does not certify
 the complete migration. See the [current evidence](../../../../docs/superpowers/reviews/2026-10-25-unified-engine-parity.md).
 
-```rust
-use anima_harness::Harness;
-
-# async fn example() -> Result<(), anima_harness::HarnessError> {
-let mut harness = Harness::builder()
-    .provider("anthropic") // resolves ANTHROPIC_API_KEY from the environment
-    .model("claude-sonnet-4-5")
-    .system("You are a helpful assistant.")
-    .build()?;
-
-let result = harness.run("Say hello").await;      // single-shot
-let reply = harness.chat("And again?").await;     // keeps conversation history
-# Ok(())
-# }
-```
-
 ## Chat history and the context window
 
 `Harness::chat` keeps the full transcript in `messages()` and snapshots. Before
@@ -93,7 +85,7 @@ Text-only models count bounded references. Use provider usage for billing.
 
 ## Tools
 
-Implement `HarnessTool` and register it on the builder:
+Add `async-trait = "0.1"` to your dependencies and register the following tool with `.tool(GetTime)` before `.build()`.
 
 ```rust
 use std::collections::BTreeMap;
@@ -115,7 +107,10 @@ impl HarnessTool for GetTime {
     }
 
     async fn execute(&self, _args: BTreeMap<String, DataValue>) -> Result<Content, String> {
-        Ok(Content { text: "0".into(), attachments: None, metadata: None })
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|err| err.to_string())?;
+        Ok(Content { text: now.as_millis().to_string(), attachments: None, metadata: None })
     }
 }
 ```
@@ -133,15 +128,15 @@ default base URL. For tests or bespoke providers, supply any
 The builder and the corresponding `Harness::set_*` methods attach the core
 runtime's host controls:
 
-| Builder method | Host responsibility |
-| --- | --- |
-| `.run_control(control)` | Supply Stop cancellation and the steering inbox. |
-| `.run_observer(observer)` | Receive streaming, usage and tool-result frames inline. |
-| `.run_id(id)` | Bind repeated inputs to one host run and its finite allowance. |
-| `.execution_limits(limits)` | Configure finite limits for newly created ephemeral scopes. |
-| `.execution_context(context)` | Attach an existing shared budget port, identity, deadline and consumption. |
-| `.turn_checkpoint(binding, sink)` | Persist acknowledged turn progress for one matching attempt. |
-| `.tool_policy(policy)` | Approve and revalidate each exact model-requested tool invocation. |
+| Builder method                    | Host responsibility                                                        |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `.run_control(control)`           | Supply Stop cancellation and the steering inbox.                           |
+| `.run_observer(observer)`         | Receive streaming, usage and tool-result frames inline.                    |
+| `.run_id(id)`                     | Bind repeated inputs to one host run and its finite allowance.             |
+| `.execution_limits(limits)`       | Configure finite limits for newly created ephemeral scopes.                |
+| `.execution_context(context)`     | Attach an existing shared budget port, identity, deadline and consumption. |
+| `.turn_checkpoint(binding, sink)` | Persist acknowledged turn progress for one matching attempt.               |
+| `.tool_policy(policy)`            | Approve and revalidate each exact model-requested tool invocation.         |
 
 ```rust
 use std::sync::Arc;
@@ -149,27 +144,29 @@ use anima_harness::Harness;
 use anima_harness::anima_core::{ModelAdapter, RunControl, RunObserver};
 use anima_harness::anima_core::execution_limits::ExecutionLimits;
 
-# fn example(adapter: Arc<dyn ModelAdapter>, observer: Arc<dyn RunObserver>)
-#     -> Result<(), anima_harness::HarnessError> {
-let control = RunControl::new();
-let limits = ExecutionLimits {
-    max_model_attempts: 8,
-    max_retries: 2,
-    ..ExecutionLimits::default()
-};
-let mut harness = Harness::builder()
-    .model("host-selected-model")
-    .adapter(adapter)
-    .run_control(control.clone())
-    .run_observer(observer)
-    .execution_limits(limits)
-    .build()?;
+fn build_agent(
+    adapter: Arc<dyn ModelAdapter>,
+    observer: Arc<dyn RunObserver>,
+) -> Result<(Harness, RunControl), anima_harness::HarnessError> {
+    let control = RunControl::new();
+    let limits = ExecutionLimits {
+        max_model_attempts: 8,
+        max_retries: 2,
+        ..ExecutionLimits::default()
+    };
+    let harness = Harness::builder()
+        .model("host-selected-model")
+        .adapter(adapter)
+        .run_control(control.clone())
+        .run_observer(observer)
+        .execution_limits(limits)
+        .build()?;
 
-// Another task holding this clone can request Stop while run/chat is pending.
-control.cancel.cancel();
-# Ok(())
-# }
+    Ok((harness, control))
+}
 ```
+
+Keep the returned `RunControl` in a separate task. Calling `control.cancel.cancel()` requests a stop while `run` or `chat` is pending.
 
 A fresh, unbound builder creates an independent finite in-memory scope for each
 `run` or `chat` input. `chat` retains conversation history without sharing that
@@ -231,10 +228,3 @@ running. A new in-memory context with the same run ID has a different scope and
 cannot replace the saved allowance. Restore never creates fresh allowance,
 including for legacy snapshots without a binding hint; the host must deliberately
 attach authority.
-
-## Example
-
-```bash
-ANIMA_PROVIDER=anthropic ANIMA_MODEL=claude-sonnet-4-5 \
-  cargo run -p anima-harness --example chat
-```

@@ -1,53 +1,50 @@
 ---
 title: anima-harness
 description: The embeddable agent harness builder over anima-core and anima-model-adapters
+last_edited: 2026-12-13
 ---
 
-`anima-harness` is a small convenience crate for embedding an agent in a Rust program without running the daemon. It composes `anima-core`'s `AgentRuntime` with `anima-model-adapters`' provider catalog behind a builder: system prompt, tools, credentials, agent loop and events. It is about 500 lines (`config.rs`, `harness.rs`, `tool.rs`) and depends only on `anima-core`, `anima-model-adapters` and `async-trait`.
+Start with the [Rust Core Quick Start](https://github.com/G9000/AnimaOS/blob/main/apps/docs/src/content/docs/rust-core.mdx) for a complete Rust program that runs without a provider key. For an application that already supplies a model adapter, see the [direct AgentRuntime example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host).
 
-The daemon does **not** use it. The daemon builds `AgentRuntime` itself with its own tool registry, approvals, persistence and run ledger. Use the harness for scripts, tests, examples and tools that want the agent loop without the host.
+## Run a task or a conversation
 
-## Usage
+`Harness` builds [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/) from a model, optional tools and host controls. It re-exports `anima_core` and `anima_model_adapters`. Use a separate instance for each conversation.
 
-```rust
-use anima_harness::Harness;
+- `run(input)` supplies an empty history. It records the exchange in `messages()`.
+- `chat(input)` considers that transcript and sends the newest complete turns that fit alongside the current task, system text, tools and reply reserve. `last_request_estimate()` reports the estimated cost and omitted message count.
+- Both return `TaskResult<Content>`. Check `status` before reading `data` or `error`.
 
-let mut harness = Harness::builder()
-    .provider("anthropic")              // resolves ANTHROPIC_API_KEY from the environment
-    .model("claude-sonnet-4-5")
-    .system("You are a helpful assistant.")
-    .build()?;
+The [chat example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/examples/chat.rs) registers a clock tool and handles both result states. Set `ANIMA_MODEL` and your provider credentials before starting it from the repository root. `ANIMA_PROVIDER` defaults to `openai`. Type `exit` to quit.
 
-let first = harness.run("Say hello").await;   // single task, no earlier history
-let next  = harness.chat("And again?").await; // includes all recorded messages as history
-```
-
-Run the bundled example from the repo root:
-
-```bash
-ANIMA_PROVIDER=anthropic ANIMA_MODEL=claude-sonnet-4-5 cargo run -p anima-harness --example chat
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo run --locked -p anima-harness --example chat
 ```
 
 ## Builder
 
 `Harness::builder()` returns a `HarnessBuilder`:
 
-| Method | Effect |
-|--------|--------|
-| `name(..)` | Agent name (default `harness-agent`) |
-| `provider(..)` | Provider id or alias from the model-adapter catalog (`anthropic`, `openai`, `ollama`, `gemini`, ...) |
-| `model(..)` | Model id passed to the provider (required) |
-| `system(..)` | System prompt |
-| `api_key(..)`, `base_url(..)` | Override the catalog credential |
-| `temperature(..)`, `max_tokens(..)`, `max_tool_iterations(..)` | Written to `AgentSettings`; zero tool iterations allows only the tool-free wrap-up text response |
-| `tool(..)`, `tool_shared(..)`, `tools(ToolSet)` | Register tools |
-| `adapter(Arc<dyn ModelAdapter>)` | Use your own adapter (tests, bespoke providers); the provider name defaults to the adapter's |
-| `on_event(..)` | Listen to every `EngineEvent` |
-| `build()` | `Result<Harness, HarnessError>` |
+| Method                                                         | Effect                                                                                               |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `name(..)`                                                     | Agent name (default `harness-agent`)                                                                 |
+| `provider(..)`                                                 | Provider id or alias from the model-adapter catalog (`anthropic`, `openai`, `ollama`, `gemini`, ...) |
+| `model(..)`                                                    | Model id passed to the provider (required)                                                           |
+| `system(..)`                                                   | System prompt                                                                                        |
+| `api_key(..)`, `base_url(..)`                                  | Override the catalog credential                                                                      |
+| `temperature(..)`, `max_tokens(..)`, `max_tool_iterations(..)` | Written to `AgentSettings`; zero tool iterations allows only the tool-free wrap-up text response     |
+| `tool(..)`, `tool_shared(..)`, `tools(ToolSet)`                | Register tools                                                                                       |
+| `adapter(Arc<dyn ModelAdapter>)`                               | Use your own adapter (tests, bespoke providers); the provider name defaults to the adapter's         |
+| `context_window_tokens(..)`                                    | Set a smaller request window or supply a window for an unknown model.                                |
+| `on_event(..)`, `run_observer(..)`                             | Listen to recorded events or receive live frames such as text deltas.                                |
+| `run_control(..)`                                              | Attach the Stop signal and steering inbox.                                                           |
+| `execution_limits(..)`, `run_id(..)`, `execution_context(..)`  | Set limits for new inputs or bind calls to the same execution budget.                                |
+| `turn_checkpoint(..)`                                          | Attach a matching turn binding and host checkpoint sink.                                             |
+| `tool_policy(..)`                                              | Approve and revalidate each tool invocation.                                                         |
+| `build()`                                                      | `Result<Harness, HarnessError>`                                                                      |
 
 Credential resolution for a catalog provider: explicit `api_key` / `base_url`, then the provider's environment variables, then its default base URL.
 
-`HarnessError`: `MissingModel`, `MissingProvider` (no provider and no adapter), `UnknownProvider(id)`.
+Handle `HarnessError::MissingModel`, `MissingProvider`, `UnknownProvider` and `InvalidExecutionOptions` when building. A custom adapter still needs a nonempty model ID. An invalid context window, invalid limits or mismatched execution and checkpoint bindings can cause `InvalidExecutionOptions`.
 
 ## Tools
 
@@ -59,8 +56,25 @@ pub trait HarnessTool: Send + Sync {
 }
 ```
 
-`ToolSet` is the registry (`register`, `register_shared`, `with_tool`, `extend`, `descriptors`, `execute`). A call to an unknown tool returns `Unknown tool: <name>`. `Ok` becomes a successful `TaskResult`, `Err` an error result the model sees. There are no approvals and no sandboxing: a tool does whatever its code does.
+Register a tool with `.tool(my_tool)` or a registry with `.tools(tool_set)`. With no policy, registration authorizes the harness to run that code in the host process. Validate all input. To gate a call, implement `ToolPolicy::approve` and use `revalidate` to check for revoked grants immediately before execution. Calling `ToolSet::execute` directly bypasses the harness policy and budget.
 
-## Harness API
+## Execution and restore
 
-`run`, `chat`, `snapshot` / `restore` (an `AgentRuntimeSnapshot`; the event listener is not part of it), `set_event_listener`, `id`, `config`, `state`, `messages`, `tools` and `adapter`. The crate re-exports `anima_core` and `anima_model_adapters` so one dependency is enough.
+A fresh, unbound harness creates a finite budget for each input. To share one budget across calls, bind a run ID or attach an execution context. The tool-round limit and the shared limit on physical attempts are separate.
+
+`snapshot()` captures the transcript and an execution binding hint. After `Harness::restore(snapshot, adapter, tools)`, call `set_execution_context` with the matching scope, run and remaining allowance. A fresh budget with the same run ID fails this check. Reattach any tool policy, controls, observer, listener and checkpoint sink before running. See the [restore tests](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/tests/controls.rs).
+
+## Persist a run across restarts
+
+Use `anima_harness::durable::DurableHarness` for [durable execution](/architecture/rust-core/anima-core/durable-engine/). The [persistent agent test](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-harness/tests/persistent_agent.rs) shows the full setup with SQLite.
+
+1. Construct the harness with an execution store, model, definition resolver, policy, capabilities, clock and live event sink.
+2. Create a `DurableRunBinding` for the owner, individual, session, run and application scope. Register the budget with the store and obtain an execution context from `DurableControl`.
+3. For a definition with memory enabled, bind `PersistentAgentMemory` to the same individual. Call `admit_persistent` with the input, then `run_persistent` with the same binding, context and memory. A host must make accepted memory changes available before admission. Definitions with memory disabled use `admit` and `run`.
+4. Inspect the returned `EngineRunOutcome`. Preserve the admitted binding and budget on retry. Exact completed replays return the stored result. Reconcile uncertain effects before attempting another dispatch.
+
+Run the controls and persistence checks from the repository root. They cover denied approvals, Stop, scope reattachment, and recall after reopening the memory store.
+
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test --locked -p anima-harness --test persistent_agent --test controls
+```
