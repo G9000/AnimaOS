@@ -94,7 +94,8 @@ pub(super) fn capture_list_snapshot(
                         agent_id: message.agent_id.clone(),
                         room_id: message.room_id.clone(),
                         content: anima_core::Content {
-                            text: message.content.text.clone(),
+                            text: crate::attachments::metadata::display_text(&message.content)
+                                .to_owned(),
                             metadata,
                             attachments: None,
                         },

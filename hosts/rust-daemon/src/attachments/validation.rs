@@ -75,7 +75,7 @@ pub(crate) fn validate_upload(
         "xml" => (AttachmentKind::Text, "application/xml"),
         "html" | "htm" => (AttachmentKind::Text, "text/html"),
         "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "c" | "h" | "cpp" | "css"
-        | "sql" | "toml" => (AttachmentKind::Text, "text/plain"),
+        | "hpp" | "sh" | "sql" | "toml" => (AttachmentKind::Text, "text/plain"),
         "pdf" => (AttachmentKind::Document, "application/pdf"),
         "doc" => (AttachmentKind::Document, "application/msword"),
         "xls" => (AttachmentKind::Document, "application/vnd.ms-excel"),
@@ -506,6 +506,22 @@ mod tests {
         assert!(validate_upload("x.svg", b"<svg/>").is_err());
         assert!(validate_upload("x.exe", b"MZ").is_err());
     }
+    #[test]
+    fn attachment_source_extensions_match_the_web_picker() {
+        for name in ["header.hpp", "header.HPP", "script.sh", "script.SH"] {
+            let upload = validate_upload(name, b"source text\n").unwrap();
+            assert_eq!(upload.kind, AttachmentKind::Text, "{name}");
+            assert_eq!(upload.mime, "text/plain", "{name}");
+            assert!(validate_upload(name, b"binary\0").is_err(), "{name}");
+            assert!(validate_upload(name, &[0xff]).is_err(), "{name}");
+            assert_eq!(
+                validate_upload(name, &vec![b'a'; MAX_TEXT_BYTES + 1]),
+                Err(AttachmentError::TooLarge),
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn attachment_text_and_document_validation_is_explicit() {
         for ext in [

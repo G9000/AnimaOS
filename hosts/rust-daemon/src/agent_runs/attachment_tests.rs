@@ -122,7 +122,10 @@ async fn attachment_only_acceptance_keeps_raw_input_and_scoped_refs() {
         .iter()
         .find(|m| m.role == anima_core::MessageRole::User)
         .unwrap();
-    assert!(message.content.text.contains("read_file"));
+    assert!(!model.configs()[0].allows_tool("read_file"));
+    assert!(message.content.text.contains("read_file is unavailable"));
+    assert!(!message.content.text.contains("Use read_file"));
+    assert!(!message.content.text.contains("hello"));
     let attachments = message.content.attachments.as_ref().unwrap();
     assert_eq!(attachments.len(), 2);
     assert_eq!(attachments[0].data, rows[0].path);
@@ -143,6 +146,77 @@ async fn attachment_only_acceptance_keeps_raw_input_and_scoped_refs() {
     assert!(!encoded.contains("workspaceRoot"));
     assert!(!encoded.contains("sha256"));
 }
+
+#[tokio::test]
+async fn attachment_read_file_rejects_a_same_size_replacement_after_acceptance() {
+    let gate = Gate::new();
+    let read = anima_core::ToolCall {
+        id: "read-selected".into(),
+        name: "read_file".into(),
+        args: [(
+            "file_path".into(),
+            anima_core::DataValue::String("uploads/2026-09-23/one.txt".into()),
+        )]
+        .into(),
+    };
+    let model = ScriptedModel::gated(
+        vec![Step::Tools(vec![read]), Step::Text(vec!["done"])],
+        gate.clone(),
+    );
+    let (temp, runs, agent, rows) = fixture(model.clone()).await;
+    {
+        let mut state = runs.state.write().await;
+        let tools = state
+            .tool_registry
+            .resolve_descriptors(["read_file"])
+            .unwrap();
+        state
+            .update_agent(
+                &agent,
+                anima_core::AgentConfigUpdate {
+                    tools: Some(tools),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let mut events = runs.state.read().await.live.subscribe(&agent).unwrap();
+    let accepted = app(&runs)
+        .oneshot(request(
+            &agent,
+            "check-read",
+            json!({"text":"Read my selection","attachmentIds":[rows[0].id]}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    gate.entered().await;
+    std::fs::write(temp.0.join(&rows[0].path), b"other").unwrap();
+    gate.release();
+    gate.entered().await;
+    gate.release();
+    events_until(&mut events, "run.completed").await;
+    let requests = model.requests();
+    let user = requests[0].messages.last().unwrap();
+    assert!(user.content.text.contains("Use read_file"));
+    let reply = requests[1]
+        .messages
+        .iter()
+        .find(|message| message.role == anima_core::MessageRole::Tool)
+        .unwrap();
+    assert!(
+        !reply.content.text.contains("other"),
+        "{}",
+        reply.content.text
+    );
+    assert!(
+        reply.content.text.contains("no longer matches its upload"),
+        "{}",
+        reply.content.text
+    );
+    assert!(user.content.text.contains("document content"));
+}
+
 #[tokio::test]
 async fn attachment_scope_order_skill_and_loss_replay_are_exact() {
     let gate = Gate::new();

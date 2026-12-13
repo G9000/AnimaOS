@@ -1244,6 +1244,45 @@ fn attachment_openapi_routes_and_schema_are_registered() {
 }
 
 #[test]
+fn attachment_chat_views_keep_owner_text_separate_from_file_instructions() {
+    let row = crate::history::conformance::attachment_record("att-notes", "agent", "chat:files");
+    for owner in ["", "Attached text: example\n\nKeep this exact wording.  "] {
+        let mut message = crate::sessions::test_support::message(
+            "agent",
+            "m",
+            "chat:files",
+            anima_core::MessageRole::User,
+            "",
+            1,
+        );
+        message.content = crate::agent_runs::attachments::attachment_content(
+            owner,
+            std::slice::from_ref(&row),
+            None,
+        );
+        let entry = crate::sessions::views::PageMessage {
+            message,
+            hidden: false,
+        };
+        assert_eq!(crate::history::display_text(&entry.message), owner);
+        assert_eq!(crate::history::searchable_text(&entry.message), owner);
+        let session = serde_json::to_value(crate::routes::contracts::SessionMessageResponse::from(
+            &entry,
+        ))
+        .unwrap();
+        assert_eq!(session["text"], owner);
+        assert_eq!(session["attachments"][0]["name"], "notes.txt");
+        let shared =
+            serde_json::to_value(crate::conversation_shares::project_message(&entry).unwrap())
+                .unwrap();
+        assert_eq!(shared["text"], owner);
+        assert!(!shared.to_string().contains("notes.txt"));
+        assert!(!shared.to_string().contains("att-notes"));
+        assert!(entry.message.content.text.contains(&row.path));
+    }
+}
+
+#[test]
 fn document_extraction_projection_is_user_selected_only_and_private_data_never_public() {
     use anima_service_adapters::document_content::*;
     let mut row = crate::history::conformance::attachment_record("att-doc", "agent", "chat:files");
@@ -1293,6 +1332,7 @@ fn document_extraction_projection_is_user_selected_only_and_private_data_never_p
         .unwrap()
     };
     let public = project(message.clone());
+    assert_eq!(public["text"], "original");
     assert_eq!(
         public["attachments"][0]["extraction"],
         json!({"version":1,"status":"ready","paragraphCount":1,"omissions":["main_body_only"]})

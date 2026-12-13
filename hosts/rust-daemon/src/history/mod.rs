@@ -475,18 +475,14 @@ pub(crate) fn role_name(role: MessageRole) -> &'static str {
     }
 }
 
-/// The text a person reads for one message: a check-in prompt's text without
-/// the scheduler's suffix, otherwise the message's own full text. It is never
-/// capped: the export (spec §3.3, the full transcript), previews, and search
-/// snippets show it. The suffix (`schedules::wrap_checkin_prompt`) is the
-/// scheduler's instruction to the model, not something the owner wrote, and
-/// it carries ordinary words ("scheduled", "reply", "exactly"...) that must
-/// not make a check-in prompt match every query (review fix, M2 fix round 1).
+/// Exports, previews and search snippets show the full message without the
+/// scheduler's suffix or generated attachment instructions. Searching those
+/// instructions would make unrelated messages match common words.
 pub(crate) fn display_text(message: &Message) -> &str {
     if crate::sessions::is_checkin_message(message) {
         crate::schedules::unwrap_checkin_prompt(&message.content.text)
     } else {
-        &message.content.text
+        crate::attachments::metadata::display_text(&message.content)
     }
 }
 

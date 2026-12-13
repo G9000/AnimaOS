@@ -161,7 +161,7 @@ pub(crate) fn project_message(entry: &PageMessage) -> Option<SharedMessage> {
     Some(SharedMessage {
         id: entry.message.id.clone(),
         role,
-        text: entry.message.content.text.clone(),
+        text: crate::attachments::metadata::display_text(&entry.message.content).to_owned(),
         created_at_ms: entry.message.created_at_ms,
     })
 }

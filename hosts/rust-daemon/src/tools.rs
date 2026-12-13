@@ -139,6 +139,7 @@ pub(crate) struct ToolExecutionContext {
     tool_registry: ToolRegistry,
     pub(super) process_manager: SharedProcessManager,
     pub(super) workspace_root: Option<PathBuf>,
+    pub(super) text_attachments: Option<Arc<crate::attachments::model::TextAttachmentReads>>,
     pub(super) tool_results: Option<crate::tool_results::ToolResultStore>,
     pub(super) tool_result_workspace: Option<PathBuf>,
     /// The workspace that holds the core memory file copy. Unlike
@@ -264,6 +265,7 @@ impl ToolExecutionContext {
             command_binding: None,
             mcp_stamp: None,
             workspace_context: None,
+            text_attachments: None,
             browser: None,
             browser_stamp: None,
             team: None,

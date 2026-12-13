@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 use regex::Regex;
@@ -15,31 +16,59 @@ pub(in super::super) struct FileRange {
     pub next_line: Option<usize>,
 }
 
-pub(in super::super) fn read_workspace_file(
+pub(in super::super) async fn read_workspace_file(
     configured_root: Option<&Path>,
+    attachments: Option<&crate::attachments::model::TextAttachmentReads>,
     file_path: &str,
     offset: isize,
     limit: usize,
 ) -> Result<FileRange, String> {
     let workspace_root = workspace_root_path("read_file", configured_root)?;
-    read_workspace_file_from_root(&workspace_root, file_path, offset, limit)
+    let path = resolve_read_path(&workspace_root, file_path)?;
+    if let Some(attachments) = attachments {
+        let root = canonical_workspace_root(&workspace_root, "read_file")?;
+        if let Some(bytes) = attachments.read(&root, Path::new(file_path), &path).await? {
+            // Serve the exact checked bytes. Reopening the path could read a replacement.
+            return read_range(Cursor::new(bytes), file_path, offset, limit);
+        }
+    }
+    read_path_range(&path, file_path, offset, limit)
 }
 
+#[cfg(test)]
 pub(in super::super) fn read_workspace_file_from_root(
     workspace_root: &Path,
     file_path: &str,
     offset: isize,
     limit: usize,
 ) -> Result<FileRange, String> {
-    use std::io::{BufRead, BufReader, Read, Seek};
+    let path = resolve_read_path(workspace_root, file_path)?;
+    read_path_range(&path, file_path, offset, limit)
+}
+
+fn resolve_read_path(workspace_root: &Path, file_path: &str) -> Result<std::path::PathBuf, String> {
     super::super::credential_paths::check_path(workspace_root, file_path)?;
-    let path = super::super::workspace::resolve_existing_workspace_file(
-        workspace_root,
-        file_path,
-        "read_file",
-    )?;
+    super::super::workspace::resolve_existing_workspace_file(workspace_root, file_path, "read_file")
+}
+
+fn read_path_range(
+    path: &Path,
+    file_path: &str,
+    offset: isize,
+    limit: usize,
+) -> Result<FileRange, String> {
+    let file = fs::File::open(path)
+        .map_err(|err| format!("read_file failed to read {file_path}: {err}"))?;
+    read_range(BufReader::new(file), file_path, offset, limit)
+}
+
+fn read_range(
+    mut input: impl BufRead + Seek,
+    file_path: &str,
+    offset: isize,
+    limit: usize,
+) -> Result<FileRange, String> {
     let read_error = |err| format!("read_file failed to read {file_path}: {err}");
-    let mut input = BufReader::new(fs::File::open(path).map_err(read_error)?);
     let start = if offset < 0 {
         let mut count = 0usize;
         while input.skip_until(b'\n').map_err(read_error)? != 0 {

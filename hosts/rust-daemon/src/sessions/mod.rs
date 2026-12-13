@@ -986,8 +986,9 @@ impl SessionRegistry {
             && record.title_source == TitleSource::FirstMessage
             && record.title == DEFAULT_CHAT_TITLE
         {
-            if let Some(title) = first_user.and_then(|message| derived_title(&message.content.text))
-            {
+            if let Some(title) = first_user.and_then(|message| {
+                derived_title(crate::attachments::metadata::display_text(&message.content))
+            }) {
                 record.title = title;
             }
         }

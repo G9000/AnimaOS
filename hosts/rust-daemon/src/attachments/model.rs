@@ -19,6 +19,9 @@ use super::{
 };
 use crate::history::HistoryStore;
 
+mod text;
+pub(crate) use text::TextAttachmentReads;
+
 const MAX_ENCODED_IMAGE_BYTES: usize = 4 * MAX_IMAGE_BYTES.div_ceil(3);
 /// Current input first, then newest history. Older snapshots remain saved and
 /// accounted conservatively, but do not trigger more source reads this request.
@@ -36,6 +39,7 @@ pub(crate) struct AttachmentModelAdapter {
     document_read_slots: Arc<Semaphore>,
     workspace_read_lease: Option<anima_core::CancelSignal>,
     workspace_scope_lease: anima_core::CancelSignal,
+    text_selection: Arc<text::TextSelection>,
 }
 
 impl AttachmentModelAdapter {
@@ -73,6 +77,7 @@ impl AttachmentModelAdapter {
             document_read_slots: super::documents::source_read::shared_read_slots(),
             workspace_read_lease: None,
             workspace_scope_lease: anima_core::CancelSignal::new(),
+            text_selection: Arc::default(),
         }
     }
 
@@ -218,8 +223,29 @@ impl AttachmentModelAdapter {
                 )
                 .await;
             image_count += page_images.len();
-            self.hydrate_documents(message, &reader, &mut document_count, &visual_sources)
+            let excerpts = self
+                .hydrate_documents(message, &reader, &mut document_count, &visual_sources)
                 .await;
+            let same_scope = message.role == MessageRole::User
+                && message.agent_id == self.agent_id
+                && crate::sessions::session_id_for_room(&message.room_id) == self.session_id;
+            if same_scope && message.content.attachments.is_some() {
+                let rows = message
+                    .content
+                    .attachments
+                    .iter()
+                    .flatten()
+                    .filter_map(|file| super::metadata::matching_metadata(&message.content, file))
+                    .collect::<Vec<_>>();
+                super::prompt::project_notes(
+                    &mut message.content,
+                    &rows,
+                    config,
+                    &excerpts,
+                    &visual_sources,
+                );
+                self.text_selection.remember(rows);
+            }
             let references = message
                 .content
                 .metadata
@@ -251,8 +277,6 @@ impl AttachmentModelAdapter {
                 }
                 let within_cap = image_count < MAX_CONTEXT_IMAGES;
                 image_count += 1;
-                let same_scope = message.agent_id == self.agent_id
-                    && crate::sessions::session_id_for_room(&message.room_id) == self.session_id;
                 if supports_images
                     && within_cap
                     && same_scope
@@ -379,7 +403,7 @@ impl AttachmentModelAdapter {
         reader: &AttachmentReader,
         count: &mut usize,
         skip: &[(String, String)],
-    ) {
+    ) -> Vec<anima_service_adapters::document_content::DocumentSnapshot> {
         use anima_service_adapters::document_content::{
             parse_document_snapshots, render_document_snapshots,
         };
@@ -387,13 +411,13 @@ impl AttachmentModelAdapter {
             || message.agent_id != self.agent_id
             || crate::sessions::session_id_for_room(&message.room_id) != self.session_id
         {
-            return;
+            return Vec::new();
         }
         let Some(root) = self.workspace_root.as_ref() else {
-            return;
+            return Vec::new();
         };
         let Ok(snapshots) = parse_document_snapshots(&message.content) else {
-            return;
+            return Vec::new();
         };
         let mut verified = Vec::new();
         for snapshot in snapshots {
@@ -459,7 +483,9 @@ impl AttachmentModelAdapter {
         }
         if let Ok(rendered) = render_document_snapshots(&verified) {
             message.content.text.push_str(&rendered);
+            return verified;
         }
+        Vec::new()
     }
 
     async fn hydrate_pdf_pages(

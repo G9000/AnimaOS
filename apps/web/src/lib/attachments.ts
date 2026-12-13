@@ -130,7 +130,10 @@ export function classifyAttachmentFile(
   | { kind: UploadedAttachment['kind']; error?: never }
   | { error: string; kind?: never } {
   if (!file.size) return { error: ATTACHMENT_ERRORS.empty };
-  const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+  // Match the daemon's basename and trailing-dot/space normalization.
+  const leaf = file.name.split(/[\\/]/).at(-1)?.replace(/[ .]+$/, '') ?? '';
+  const dot = leaf.lastIndexOf('.');
+  const extension = dot < 0 ? '' : leaf.slice(dot + 1).toLowerCase();
   const kind = IMAGE_EXTENSIONS.has(extension)
     ? 'image'
     : TEXT_EXTENSIONS.has(extension)

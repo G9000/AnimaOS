@@ -51,7 +51,15 @@ pub(super) fn execute_read_file(
             None => 2_000,
         };
 
-        match read_workspace_file(ctx_workspace_root(&context), &file_path, offset, limit) {
+        match read_workspace_file(
+            ctx_workspace_root(&context),
+            context.text_attachments.as_deref(),
+            &file_path,
+            offset,
+            limit,
+        )
+        .await
+        {
             Ok(range) => TaskResult::success(
                 Content {
                     text: range.text,
