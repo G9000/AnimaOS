@@ -44,6 +44,98 @@ fn bytes(config: &AgentConfig) -> usize {
     serde_json::to_vec(&config.tools).unwrap().len()
 }
 
+#[tokio::test]
+async fn helper_policy_arrives_with_the_discovered_helper_schema() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("find", "describe_tool", "name", "spawn_helper")]),
+        Step::Text(vec!["A helper can take a bounded assignment."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    configure(&coordinator, &id, true).await;
+    coordinator
+        .run(chat_request(&id, "chat:helpers", "What can a helper do?"))
+        .await
+        .unwrap();
+    let requests = model.requests();
+    let configs = model.configs();
+    assert_eq!(requests.len(), 2);
+    assert!(!configs[0].allows_tool("spawn_helper"));
+    assert!(configs[1].allows_tool("spawn_helper"));
+    for (index, request) in requests.iter().enumerate() {
+        for hint in [
+            "Use spawn_helper",
+            "Live workspace roster",
+            "Owner-configured delegation policy",
+        ] {
+            assert_eq!(request.system.contains(hint), index == 1, "{hint}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn file_output_guidance_only_accompanies_the_visible_writer() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("writer", "describe_tool", "name", "write_file")]),
+        Step::Tools(vec![call("reader", "describe_tool", "name", "read_file")]),
+        Step::Text(vec!["The file tools are available."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let mut config = configure(&coordinator, &id, true).await;
+    config.settings.as_mut().unwrap().max_tool_iterations = Some(2);
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    coordinator
+        .run(chat_request(&id, "chat:files", "Find the file tools."))
+        .await
+        .unwrap();
+    let requests = model.requests();
+    let configs = model.configs();
+    assert_eq!(requests.len(), 3);
+    for (index, request) in requests.iter().enumerate() {
+        assert_eq!(configs[index].allows_tool("write_file"), index == 1);
+        assert_eq!(request.system.contains("For a named field"), index == 1);
+        assert_eq!(request.system.contains("verbatim copy"), index == 1);
+    }
+}
+
+#[tokio::test]
+async fn final_answer_after_discovery_omits_unavailable_actions() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("find", "search_tools", "query", "memory_add")]),
+        Step::Text(vec!["The tool exists. Nothing was saved."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let mut config = configure(&coordinator, &id, true).await;
+    config.settings.as_mut().unwrap().max_tool_iterations = Some(1);
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    coordinator
+        .run(chat_request(&id, "chat:discovery", "Can you save a note?"))
+        .await
+        .unwrap();
+    let requests = model.requests();
+    let configs = model.configs();
+    assert_eq!(requests.len(), 2);
+    assert!(configs[0].allows_tool("search_tools"));
+    assert!(requests[0].system.contains("Use search_tools"));
+    assert!(!configs[0].allows_tool("inspect_skill_source"));
+    assert!(!requests[0].system.contains("Use inspect_skill_source"));
+    assert!(configs[1].tools.as_ref().unwrap().is_empty());
+    let wrapup = &requests[1].system;
+    assert!(wrapup.contains("Tool-round budget exhausted"));
+    assert!(!wrapup.contains("Use search_tools"));
+    assert!(!wrapup.contains("## Tool use"));
+    assert!(!wrapup.contains("Use spawn_helper"));
+    assert!(!wrapup.contains("[integration_setup]"));
+    assert!(!wrapup.contains("manage_chat_goal"));
+}
+
 /// Measure the actual model boundary, including host controls, using only synthetic facts.
 #[tokio::test]
 async fn chat_request_budget_preserves_evidence_and_discovers_an_exact_tool() {

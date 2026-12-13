@@ -1576,9 +1576,15 @@ Place UTF-8 `SOUL.md` in the configured workspace root to define the default
 identity for standalone agents. Every agent that is not a helper is standalone;
 no agent ranks above another. Helpers do not inherit that root identity. An accepted SOUL replaces
 legacy bio, lore, adjectives, topics, style and `system` persona for the isolated
-run; knowledge and the daemon's mandatory role/delegation/origin guidance remain.
+run. Knowledge, the caller's authority and the assigned role still apply.
 Missing, empty, blocked or excluded SOUL retains the complete legacy persona.
 Mandatory tool permissions and owner authority remain server policy.
+
+The daemon supplies run instructions separately from the editable personality.
+Tool guidance follows the schemas visible on each model call. A final answer
+after exhausting the tool budget retains the role and project instructions
+without prompts to discover tools or start helpers. A bounded helper gets its
+own assignment and playbook without the parent's roster or delegation policy.
 
 An optional boolean `settings.agentFilesProfileEnabled: true` selects only that
 agent's `.animaos-swarm/agent-profiles/<hex-agent-id>/SOUL.md`. Encode each UTF-8 byte

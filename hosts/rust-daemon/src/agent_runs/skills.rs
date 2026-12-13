@@ -51,23 +51,19 @@ impl AgentRunCoordinator {
     ) {
         if let Some(guidance) = anima_core::learn::learn_guidance(&content.text) {
             runtime.register_provider(Arc::new(SkillContextProvider::learn(guidance.into())));
+        } else if runtime.config().allows_tool("propose_skill") {
+            runtime.add_tool_guidance(
+                &["propose_skill"],
+                format!("[learn]: {}", anima_core::learn::skill_authoring_guidance()),
+            );
         }
         let skills = self.skills();
-        if let Some(setup) = SkillContextProvider::integration_setup(runtime.config()) {
-            runtime.register_provider(Arc::new(setup));
-        }
+        super::guidance::integration_setup(runtime);
         // An agent without `load_skill` could not load a listed skill.
         if runtime.config().allows_tool("load_skill") {
             if let Some(text) = index_text(&skills.index().await) {
                 runtime.register_provider(Arc::new(SkillContextProvider::index(text)));
             }
-        }
-        if runtime.config().allows_tool("propose_skill")
-            && anima_core::learn::learn_guidance(&content.text).is_none()
-        {
-            runtime.register_provider(Arc::new(SkillContextProvider::learn(
-                anima_core::learn::skill_authoring_guidance().into(),
-            )));
         }
         // Plan mode is the owner's per-session choice; without the plan tool
         // there is nothing to plan with.

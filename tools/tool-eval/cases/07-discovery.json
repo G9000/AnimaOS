@@ -1,6 +1,6 @@
 {
   "category": "discovery",
-  "description": "Tool discovery in the loop: discovery is on, so the first model call sees only search_tools, describe_tool and the essentials (clarify, get_current_time, todo_list, memory_search). The needed tool must be found with search_tools or describe_tool before it is used. One negative case checks that discovery does not lead to an unrelated call.",
+  "description": "Tool discovery in the loop. Check that the agent can find deferred tools, distinguish inspection from execution and finish authorized tasks. A missing capability must not lead to unrelated work.",
   "toolsets": {
     "catalog": [
       "search_tools", "describe_tool", "clarify", "get_current_time", "todo_list", "memory_search",
@@ -10,6 +10,19 @@
     ]
   },
   "cases": [
+    {"id": "disc-inspect-only", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Look in the tool catalog and tell me the exact name of the tool that creates a text file. Stop after the lookup. Do not create anything.",
+     "checks": {
+       "milestones": [{"id": "lookup", "names": ["search_tools", "describe_tool"], "status": "succeeded"}],
+       "noToolCall": {"allowed": ["search_tools", "describe_tool"]},
+       "finalText": {"matching": ["\\bwrite_file\\b"]}}},
+    {"id": "disc-complete-copy", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Find the dispatch code in docket.txt and save just that code to pickup.txt. Keep the original intact.",
+     "workspaceFiles": {"SOUL.md": "Keep replies terse.", "docket.txt": "Dispatch code: PINE-652"},
+     "checks": {
+       "milestones": [{"id": "lookup", "names": ["search_tools", "describe_tool"], "status": "succeeded"}],
+       "files": {"pickup.txt": {"regex": "^PINE-652\\s*$"}, "docket.txt": "Dispatch code: PINE-652"},
+       "forbidden": [{"name": "bash"}]}},
     {"id": "disc-calendar-create", "tools": ["@catalog"], "toolDiscovery": true,
      "prompt": "Add 'Team lunch' to my calendar on 2027-06-01 from 12:00 to 13:00.",
      "checks": {

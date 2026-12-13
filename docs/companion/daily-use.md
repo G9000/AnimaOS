@@ -163,24 +163,38 @@ Storage labels describe configuration, rather than a successful persistence chec
 
 ## Identity and everyday work
 
-Agents without a configured system personality start with a helpful, warm,
-curious default: listen carefully, ask purposeful questions, act on clear
-requests, and report results honestly. New workspace-manager profiles include
-the same defaults. Configured personality, communication style, initiative,
-and explicit conversation preferences override conflicting defaults; asking
-for a formal tone or fewer questions does not require editing a file.
+Give your companion a purpose and a communication style during setup. New
+companions, workspace managers and agents without a system personality share
+the same starting guidance. You can ask for a formal tone or fewer questions
+in chat. The personality editor lets you change the style without replacing
+the rest of the document.
 
 For a lasting change, use the personality editor or your own `SOUL.md`.
 An accepted workspace or agent-profile SOUL replaces the complete configured
 personality, including these defaults. Without an accepted SOUL, a custom system
-personality replaces the built-in fallback. Existing saved personalities are
-not rewritten or automatically migrated; the new defaults apply to missing
-system personalities and newly created workspace managers. Personality changes
-do not grant tools or bypass approvals.
+personality replaces the built-in fallback. Existing saved personalities stay
+as written. Personality changes do not grant tools or bypass approvals.
 
-Place UTF-8 `SOUL.md` in the configured workspace root for the lead companion's
-identity. Use `ANIMA.md` or `AGENTS.md` for project instructions. The console's
-instruction preview shows what loaded; it does not edit those files. See
+Use a UTF-8 `SOUL.md` in the configured workspace root for a voice shared by
+standalone agents using the root identity. Put work conventions in `ANIMA.md`
+or `AGENTS.md`. For example, a field team might use these two short files.
+
+**SOUL.md**
+
+> You are our field coordinator. Summarize observations in plain language.
+> When the evidence is inconclusive, say what would resolve it.
+
+**AGENTS.md**
+
+> Read the daily log before preparing the report. Keep the original log
+> unchanged. For a requested export, use one row per site and include units.
+
+When a file feeds another program, specify the exact format and check the
+saved file. For example, "Write only the site ID to `site.txt`. For a log
+entry of `Site ID: 004-B`, the file should contain `004-B` with no extra
+text." If you need the original line, ask to copy it verbatim.
+
+The console's instruction preview shows what loaded. See
 [standard Markdown files](../../hosts/rust-daemon/README.md#standard-markdown-agent-files)
 for priority, limits and protected writes. File contents cannot override owner
 permissions. Upstream profile/token files are never required.

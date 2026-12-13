@@ -17,6 +17,15 @@ const RUST = {
   discovery: ['tools::tool_eval::discovery'],
   harness: [
     'agent_runs::tool_call_harness_tests',
+    'agent_runs::agent_files_tests::prompt_contract_tracks_identity_and_actual_tool_rounds',
+    'agent_runs::self_clone_tests::self_clone_omits_main_soul_and_uses_its_own_playbook_through_the_native_tool',
+    'agent_runs::tool_discovery_tests::final_answer_after_discovery_omits_unavailable_actions',
+    'agent_runs::tool_discovery_tests::helper_policy_arrives_with_the_discovered_helper_schema',
+    'agent_runs::tool_discovery_tests::file_output_guidance_only_accompanies_the_visible_writer',
+    'agent_runs::tool_discovery_tests::github_setup_discovery_exposes_internal_revision_resolution_without_web_fetch',
+    'tools::github_skill::tests::github_import_is_a_write_with_no_execution_grant',
+    'agent_runs::skill_tests::owner_setup_context_researches_before_declaring_an_integration_unavailable',
+    'routes::profile::tests::profile_brief_keeps_owner_fields_distinct_from_the_generator_instructions',
     // Approval gating regression cases that already exist; run here by name.
     'agent_runs::approval_tests::a_denied_class_never_runs_and_the_model_hears_why',
     'agent_runs::approval_tests::an_asked_call_waits_for_the_owner_and_runs_once_allowed',
@@ -49,7 +58,8 @@ function graders() {
 // The fewest tests each selection must run. Cargo on a shared target directory
 // can reuse a test binary built from another checkout that lacks these tests,
 // and then exits 0 having run none; that must not count as a pass.
-const MIN_TESTS = { catalog: 2, discovery: 2, harness: 12 };
+// The harness module contributes five tests. Each remaining filter names one.
+const MIN_TESTS = { catalog: 2, discovery: 2, harness: 5 + RUST.harness.length - 1 };
 const REPORTS = { catalog: ['catalog'], discovery: ['discovery'], harness: [] };
 
 function rust(names) {

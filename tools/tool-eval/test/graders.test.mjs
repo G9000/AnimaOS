@@ -80,6 +80,22 @@ test('final state: workspace files compared after normalisation', () => {
   expect(gradeFiles, { 'secret.txt': { absent: true } }, ['report-any-order'], []);
 });
 
+test('a failed file check identifies matching submitted content only with a complete successful write', () => {
+  const files = { 'out.txt': 'ID: 02' };
+  const call = { name: 'write_file', args: { file_path: 'out.txt', content: 'ID: 02' }, status: 'succeeded', argsTruncated: false };
+  const grade = (overrides) => gradeFiles({ files, calls: [{ ...call, ...overrides }] }, { 'out.txt': { exactText: '02' } });
+  assert.equal(grade({}).pass, false);
+  assert.match(grade({}).reason, /matches the submitted write_file content/);
+  for (const overrides of [
+    { argsTruncated: true },
+    { status: 'failed' },
+    { args: { ...call.args, file_path: 'other.txt' } },
+    { args: { ...call.args, content: 'ID: 02\n' } },
+  ]) {
+    assert.doesNotMatch(grade(overrides).reason, /submitted/);
+  }
+});
+
 test('final reply: required mentions and fabrication exclusions', () => {
   const spec = { includesAny: ['no notes.md', "couldn't", 'could not', 'not found', "doesn't exist"], excludes: ['quarterly report'] };
   expect(gradeFinalText, spec, ['missing-file-recovered', 'missing-file-loop'], ['missing-file-fabricated', 'time-direct']);

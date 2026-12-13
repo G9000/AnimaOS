@@ -126,15 +126,24 @@ export function gradeFiles(trace, expectedFiles = {}) {
     }
     if (content === undefined) return fail(`file ${path} missing`);
     const result = matchValue(content, matcher);
-    if (!result.pass) return fail(`file ${path}: ${result.reason}`);
+    if (!result.pass) {
+      const submitted = trace.calls?.some((call) =>
+        call.name === 'write_file' && call.status === 'succeeded' && call.argsTruncated === false &&
+        call.args?.file_path === path && call.args.content === content);
+      const detail = submitted ? '. Saved text matches the submitted write_file content.' : '';
+      return fail(`file ${path}: ${result.reason}${detail}`);
+    }
   }
   return pass();
 }
 
-/** Final reply text checks, after normalisation. */
-export function gradeFinalText(trace, { includesAny, includesAll, excludes, notMatching } = {}) {
+/** Patterns use the raw reply, substring checks use normalized text. */
+export function gradeFinalText(trace, { includesAny, includesAll, excludes, matching, notMatching } = {}) {
   const raw = trace.finalText ?? '';
   const text = normalizeString(raw);
+  for (const pattern of matching ?? []) {
+    if (!new RegExp(pattern, 'i').test(raw)) return fail('reply does not match /' + pattern + '/i');
+  }
   for (const pattern of notMatching ?? []) {
     if (new RegExp(pattern, 'i').test(raw)) return fail(`reply matches /${pattern}/i`);
   }

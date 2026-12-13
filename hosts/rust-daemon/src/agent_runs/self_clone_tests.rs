@@ -108,6 +108,9 @@ async fn self_clone_omits_main_soul_and_uses_its_own_playbook_through_the_native
     assert!(!child.system.contains("Obsolete legacy sentinel"));
     assert!(!child.system.contains("Obsolete biography sentinel"));
     assert!(child.system.contains("bounded task helper"));
+    assert!(!child.system.contains("Live workspace roster"));
+    assert!(!child.system.contains("Owner-configured delegation policy"));
+    assert!(!child.system.contains("Use spawn_helper"));
     assert!(child
         .messages
         .iter()

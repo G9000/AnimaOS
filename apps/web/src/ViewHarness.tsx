@@ -46,6 +46,7 @@ import { useMainChat } from './hooks/useMainChat';
 import { useSessionCommands } from './hooks/useSessionCommands';
 import { useChatModelPreferences } from './hooks/useChatModelPreferences';
 import { parseChatModelCommand } from './lib/chat-model-command';
+import { companionPersonality } from './lib/companion-personality';
 import { ShareConversationDialog } from './components/sessions/ShareConversationDialog';
 import { useSessionPending } from './hooks/useSessionPending';
 import { useSessionSends } from './hooks/useSessionSends';
@@ -1120,18 +1121,8 @@ export function ViewHarness() {
       for (let index = 0; index < removals.length; index += 25) {
         await Promise.all(removals.slice(index, index + 25));
       }
-      const balanced = [
-        '# Soul',
-        `You are ${agent.name}, the owner’s personal companion. Keep a consistent identity across conversations and channels.`,
-        '',
-        '## How you talk',
-        'Suggest a useful next step when it helps, and keep answers concise.',
-        '',
-        '## Boundaries',
-        'Stay within granted permissions. Ask before spending money, publishing, deleting important data, or sending consequential external messages.',
-      ].join('\n');
       await daemon.saveAgentPersonality(targetAgentId, {
-        content: balanced,
+        content: companionPersonality({ name: agent.name }),
         revision: personality.revision,
       });
       window.dispatchEvent(

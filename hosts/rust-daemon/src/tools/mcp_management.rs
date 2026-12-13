@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 pub(crate) const NAME: &str = "manage_mcp";
 const OAUTH_SIGN_IN: &str = "Connectors > MCP > Sign in";
-const SETUP_GUIDANCE: &str = "A missing named service tool does not mean MCP setup is unavailable. Use permitted web_search/web_fetch to inspect official setup documentation, then configure the supported server URL. Browser OAuth sign-in is available in Connectors > MCP > Sign in; never request credentials in chat. Starting a local stdio MCP process from chat requires fresh exact owner approval even in Free, bound to the saved executable, arguments and connection version; this runs with the daemon user's OS access.";
+const SETUP_GUIDANCE: &str = "A service without a native tool may support MCP. Check its official setup documentation for the supported server URL. Use Connectors > MCP > Sign in for browser OAuth. Never request credentials in chat. Starting a local stdio MCP process from chat runs with the daemon user's OS access and requires fresh exact owner approval even in Free, bound to the saved executable, arguments and connection version.";
 const INVALID: &str = "Invalid MCP setup arguments. Use one supported server definition; do not include secrets, headers, env, cwd, OAuth parameters, or installer commands. Configure the server URL, then use Connectors > MCP > Sign in for browser OAuth. Enter static Bearer credentials only in the Connectors > MCP password control.";
 
 pub(super) fn register(registry: &mut ToolRegistry) {

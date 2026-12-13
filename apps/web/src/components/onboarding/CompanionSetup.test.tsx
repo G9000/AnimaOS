@@ -12,6 +12,10 @@ import {
 } from 'vitest';
 import { DEFAULT_APPROVAL_POLICY } from '@animaos/sdk';
 import {
+  personalitySection,
+  updatePersonalitySection,
+} from '../../lib/personality-document';
+import {
   communityBundlesOwnerApi,
   daemon,
   type DaemonProvider,
@@ -909,6 +913,13 @@ describe('CompanionSetup', () => {
     const agent = create.mock.calls[0][0].agent;
     expect(agent.system).toContain("The owner's name is Sam.");
     expect(agent.system).toContain('Take the lead');
+    expect(agent.style).toBeFalsy();
+    expect(personalitySection(agent.system, 'communication')).toContain('Take the lead');
+    const quieter = updatePersonalitySection(agent.system, 'communication', 'Be quiet.');
+    expect(quieter).not.toContain('Take the lead');
+    expect(quieter).toContain("The owner's name is Sam.");
+    expect(quieter).toContain('## Default conversation behavior');
+    expect(personalitySection(quieter, 'boundaries')).toContain('publishing');
     expect(agent.tools).toEqual(
       expect.arrayContaining([
         'bash',
