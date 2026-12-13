@@ -94,9 +94,17 @@ A **job** is a durable unit of delegated work (`jobs.rs`): `title`, `prompt`, a 
 
 ## Automations
 
-Prompts the daemon sends an agent on a trigger (`schedules.rs`, `schedules/`): `interval { intervalMs }`, `daily { hour, minute, timeZone }`, `cron { expression, timeZone }` (five fields, plus `@hourly`, `@daily` and friends), or `once { atMs }`. Times are wall clock in the IANA `timeZone`; `activeHours { start, end, days, timeZone }` keeps fires inside a window. Limits: 20 automations per agent, prompts up to 32 KiB, 8 scheduled jobs running at once, agent-created ones at least 5 minutes apart over their next 10 fires. Each occurrence is persisted before it runs and its outcome (`silent`, `spoke`, `failed`, `stopped`) is kept as a fire record mirrored to the history store. A claimed occurrence with no terminal outcome at startup disables that schedule (`schedule_run_interrupted`) for owner review. A check-in reply of exactly `CHECKIN_OK` means "nothing to say". `POST /api/schedules/preview` computes the next fire times so browsers never compute schedules.
+The daemon owns automations in `schedules.rs` and `schedules/`. The [anima-schedule crate](/architecture/rust-core/anima-schedule/) provides a separate in-memory scheduler for other hosts.
 
-This is separate from the `anima-schedule` crate; see [anima-schedule](/architecture/rust-core/anima-schedule/).
+- `schedules/cron.rs` evaluates five-field expressions and shortcuts such as `@hourly` and `@daily` on the selected IANA zone's clock. A skipped minute never fires. A repeated minute fires at most once.
+- `schedules/timing.rs` computes the next runs for `POST /api/schedules/preview` and for automatic claims. An interval waits for active hours to open. Cron and daily triggers skip times outside active hours. Windows include the start and exclude the end. Overnight windows belong to the day they start. If a clock change skips an entire window, the scheduler waits for the next valid opening.
+- A one-time trigger turns off when claimed. An event trigger waits for a matching event. Neither has a recurring time to preview.
+
+The daemon persists each claim before execution. A drain leaves unclaimed work pending. When the daemon resumes, it can run an overdue cron occurrence once, then advances to the next matching time after the current tick. For example, a job scheduled every 15 minutes that was due at 09:00 and claimed at 09:37 runs once and is next due at 09:45.
+
+Each outcome (`silent`, `spoke`, `failed`, `stopped`) goes into the fire history. A reply of exactly `CHECKIN_OK` is silent. At startup, an unfinished claim disables the schedule for owner review with `schedule_run_interrupted`, unless a saved owner stop explains the interruption.
+
+The daemon allows 20 automations per agent, prompts up to 32 KiB and 8 simultaneous scheduled runs. For agent-created recurring schedules it checks that the next 10 fire times are at least 5 minutes apart.
 
 ## Skills and Learning
 

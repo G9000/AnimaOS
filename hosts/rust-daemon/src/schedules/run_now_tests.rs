@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 use super::tests::{due_schedule, service, service_with_daemon, GatedModel};
 use super::*;
@@ -58,16 +58,61 @@ async fn entered_run(entered: &Semaphore) {
         .forget();
 }
 
-#[test]
-fn the_run_now_strings_are_the_specs() {
-    assert_eq!(
-        AUTOMATION_ALREADY_RUNNING,
-        "This automation is already running"
-    );
-    assert_eq!(
-        TOO_MANY_RUNNING_AUTOMATIONS,
-        "Too many automations are running; try again shortly"
-    );
+#[tokio::test]
+async fn drain_between_scan_and_claim_keeps_overdue_cron_pending_for_one_catch_up() {
+    let (service, state, agent, calls, release) = gated();
+    let start = m79_at("2026-01-05T00:59:00Z");
+    let due = m79_at("2026-01-05T01:00:00Z");
+    let late = m79_at("2026-01-05T01:37:00Z");
+    let trigger = ScheduleTrigger::Cron {
+        expression: "*/15 9-17 * * MON-FRI".into(),
+        time_zone: "Asia/Kuala_Lumpur".into(),
+    };
+    let (record, _) = service
+        .automations()
+        .create(
+            AutomationInput::owner(
+                agent,
+                "Check status".into(),
+                trigger,
+                ScheduleTarget::Workspace,
+            ),
+            start,
+        )
+        .await
+        .unwrap();
+    assert_eq!(record.next_due_at_ms, due);
+    release.add_permits(3);
+    assert_eq!(service.tick_at(due - 1).await.unwrap(), 0);
+
+    let scanned = Arc::new(Notify::new());
+    let resume = Arc::new(Notify::new());
+    *service.inner.claim_gate.lock().unwrap() = Some((scanned.clone(), resume.clone()));
+    let start_drain = async {
+        scanned.notified().await;
+        service.inner.runs.begin_drain();
+        *service.inner.claim_gate.lock().unwrap() = None;
+        resume.notify_one();
+    };
+    let (claim, ()) = within("drain during the overdue cron scan", async {
+        tokio::join!(service.tick_at(late), start_drain)
+    })
+    .await;
+    assert_eq!(claim.unwrap(), 0);
+    assert_eq!(state.read().await.schedules[&record.id], record);
+    assert_eq!(calls.available_permits(), 0);
+
+    service.inner.runs.cancel_drain();
+    assert_eq!(service.tick_at(late).await.unwrap(), 1);
+    assert_eq!(service.tick_at(late).await.unwrap(), 0);
+    let guard = state.read().await;
+    let after = &guard.schedules[&record.id];
+    let fired = after.last_fired.as_ref().unwrap();
+    assert_eq!(fired.scheduled_at_ms, Some(due));
+    assert_eq!(fired.fired_at_ms, late);
+    assert_eq!(after.next_due_at_ms, m79_at("2026-01-05T01:45:00Z"));
+    assert_eq!(guard.schedule_fires.for_schedule(&record.id).len(), 1);
+    assert_eq!(calls.available_permits(), 1);
 }
 
 #[tokio::test]

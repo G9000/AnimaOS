@@ -407,21 +407,19 @@ async fn history_merges_pending_and_stored_fires_newest_first() {
         .unwrap()
         .to_string();
     let store = state.read().await.history.store();
-    store
-        .upsert_schedule_runs(&[
-            fire_record("old", &id, &agent, 10),
-            fire_record("both", &id, &agent, 20),
-        ])
-        .await
-        .unwrap();
+    let mut stored = (1..=49)
+        .map(|at| fire_record(&format!("old-{at}"), &id, &agent, at))
+        .collect::<Vec<_>>();
+    stored.push(fire_record("both", &id, &agent, 50));
+    store.upsert_schedule_runs(&stored).await.unwrap();
     {
         let mut guard = state.write().await;
         guard
             .schedule_fires
-            .record(fire_record("both", &id, &agent, 20));
+            .record(fire_record("both", &id, &agent, 50));
         guard
             .schedule_fires
-            .record(fire_record("new", &id, &agent, 30));
+            .record(fire_record("new", &id, &agent, 51));
     }
 
     let page =
@@ -433,6 +431,16 @@ async fn history_merges_pending_and_stored_fires_newest_first() {
         .map(|run| run["id"].as_str().unwrap().to_string())
         .collect::<Vec<_>>();
     assert_eq!(ids, ["new", "both"]);
+
+    // Deduplicate the pending and stored copies before applying the page limit.
+    for query in ["", "?limit=50"] {
+        let path = format!("{base}/{id}/history{query}");
+        let page = json_body(send(&app, "GET", &path, None).await).await;
+        let runs = page["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 50, "{path}");
+        assert_eq!(runs[0]["id"], "new");
+        assert_eq!(runs[49]["id"], "old-2");
+    }
 
     for limit in ["0", "51", "x"] {
         let refused = send(

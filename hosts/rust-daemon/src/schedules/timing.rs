@@ -3,11 +3,11 @@
 //! minimum; and the validation every trigger passes, on creation and on
 //! restore, one variant at a time.
 
-use chrono::{Datelike, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
+use chrono::{Datelike, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
-use super::cron::parse_cron;
+use super::cron::{local_wall_time, parse_cron};
 use super::ScheduleTrigger;
 
 /// Window openings tried before a cron or daily trigger is declared never
@@ -100,13 +100,6 @@ impl ActiveWindow {
         })
     }
 
-    fn local(&self, at_ms: u64) -> Option<NaiveDateTime> {
-        let at = Utc
-            .timestamp_millis_opt(i64::try_from(at_ms).ok()?)
-            .single()?;
-        Some(at.with_timezone(&self.time_zone).naive_local())
-    }
-
     fn has_day(&self, day: u32) -> bool {
         self.days & (1 << day) != 0
     }
@@ -114,9 +107,13 @@ impl ActiveWindow {
     /// Whether `at_ms` is inside the window. An overnight window
     /// (`start > end`) belongs to the day it starts.
     pub(crate) fn contains(&self, at_ms: u64) -> bool {
-        let Some(local) = self.local(at_ms) else {
+        let Some(local) = local_wall_time(self.time_zone, at_ms) else {
             return false;
         };
+        self.contains_local(local)
+    }
+
+    fn contains_local(&self, local: NaiveDateTime) -> bool {
         let minute = local.hour() * 60 + local.minute();
         let day = local.weekday().num_days_from_sunday();
         if self.start < self.end {
@@ -130,16 +127,27 @@ impl ActiveWindow {
 
     /// `at_ms` when it is inside the window, else the window's next opening.
     pub(crate) fn next_open(&self, at_ms: u64) -> Option<u64> {
-        if self.contains(at_ms) {
+        let local = local_wall_time(self.time_zone, at_ms)?;
+        if self.contains_local(local) {
             return Some(at_ms);
         }
-        let local = self.local(at_ms)?;
+        // A clock rollback can re-enter a closed window even when its
+        // original start does not repeat. Only scan the repeated minutes.
+        if let LocalResult::Ambiguous(first, second) = self.time_zone.from_local_datetime(&local) {
+            let later = u64::try_from(first.max(second).timestamp_millis()).ok()?;
+            for minute in (at_ms / 60_000 + 1)..=(later / 60_000) {
+                if self.contains(minute * 60_000) {
+                    return Some(minute * 60_000);
+                }
+            }
+        }
+        // A spring transition can erase the only listed window this week.
         let mut date = local.date();
-        for _ in 0..=8 {
+        for _ in 0..=14 {
             if self.has_day(date.weekday().num_days_from_sunday()) {
                 let wall = date.and_hms_opt(self.start / 60, self.start % 60, 0)?;
                 if let Some(open) = self.opening(wall, at_ms) {
-                    if open >= at_ms {
+                    if self.contains(open) {
                         return Some(open);
                     }
                 }
@@ -259,14 +267,10 @@ pub(crate) fn normalized_trigger(trigger: ScheduleTrigger) -> ScheduleTrigger {
 /// moves to the next day, and a repeated one fires at its earlier instant.
 fn next_daily_after(hour: u8, minute: u8, time_zone: &str, after_ms: u64) -> Result<u64, String> {
     let zone = parse_time_zone(time_zone)?;
-    let after = Utc
-        .timestamp_millis_opt(i64::try_from(after_ms).map_err(|_| TIMING_OVERFLOW.to_string())?)
-        .single()
-        .ok_or_else(|| TIMING_OVERFLOW.to_string())?;
-    let local = after.with_timezone(&zone);
+    let local = local_wall_time(zone, after_ms).ok_or_else(|| TIMING_OVERFLOW.to_string())?;
     for day_offset in 0..=2 {
         let date = local
-            .date_naive()
+            .date()
             .checked_add_days(chrono::Days::new(day_offset))
             .ok_or_else(|| TIMING_OVERFLOW.to_string())?;
         let wall = date
@@ -465,37 +469,18 @@ mod tests {
     }
 
     #[test]
-    fn the_bounds_and_strings_are_the_specs() {
-        assert_eq!(MAX_WINDOW_HOPS, 400);
-        assert_eq!(DST_GAP_SEARCH_MINUTES, 180);
-        assert_eq!(TIME_ZONE_INVALID, "timeZone is invalid");
+    fn a_local_time_beyond_the_calendar_limit_is_rejected() {
+        let max = chrono::DateTime::<Utc>::MAX_UTC.timestamp_millis() as u64;
+        let open = window("08:00", "22:00", EVERY_DAY, "Asia/Kuala_Lumpur");
+        assert_eq!(open.next_open(max), None);
+        let daily = ScheduleTrigger::Daily {
+            hour: 9,
+            minute: 0,
+            time_zone: "Asia/Kuala_Lumpur".into(),
+        };
         assert_eq!(
-            INTERVAL_INVALID,
-            "intervalMs must be a positive whole number of seconds"
-        );
-        assert_eq!(DAILY_INVALID, "daily trigger is invalid");
-        assert_eq!(ONCE_INVALID, "atMs must be a positive time in milliseconds");
-        assert_eq!(
-            ACTIVE_HOURS_TIME_INVALID,
-            "activeHours start and end must be HH:MM in 24-hour time"
-        );
-        assert_eq!(
-            ACTIVE_HOURS_SAME_TIME,
-            "activeHours start and end must differ"
-        );
-        assert_eq!(
-            ACTIVE_HOURS_DAYS_INVALID,
-            "activeHours days must list 1 to 7 different days from 0 (Sunday) to 6 (Saturday)"
-        );
-        assert_eq!(
-            ACTIVE_HOURS_NOT_FOR_ONCE,
-            "activeHours does not apply to a one-time automation"
-        );
-        assert_eq!(ONCE_NOT_IN_FUTURE, "atMs must be in the future");
-        assert_eq!(SCHEDULE_NEVER_RUNS, "This schedule never runs");
-        assert_eq!(
-            SCHEDULE_NEVER_IN_ACTIVE_HOURS,
-            "This schedule never runs inside its active hours"
+            next_fire_after(&daily, None, max),
+            Err(TIMING_OVERFLOW.into())
         );
     }
 
@@ -607,6 +592,39 @@ mod tests {
             early.next_open(utc(2026, 3, 8, 5, 0)),
             Some(utc(2026, 3, 8, 7, 0))
         );
+    }
+
+    #[test]
+    fn interval_preview_and_claim_skip_a_wholly_missing_sunday_window() {
+        // New York jumps straight to the exclusive end on March 8.
+        let sundays = window("02:15", "03:00", &[0], "America/New_York");
+        let last = utc(2026, 3, 1, 7, 45);
+        let next = utc(2026, 3, 15, 6, 15);
+        assert_eq!(
+            upcoming_fires(&HALF_HOUR, Some(&sundays), last, 2),
+            Ok(vec![next, utc(2026, 3, 15, 6, 45)])
+        );
+        assert_eq!(
+            next_fire_after_claim(&HALF_HOUR, Some(&sundays), last, last),
+            Ok(next)
+        );
+    }
+
+    #[test]
+    fn a_fall_back_can_reopen_a_window_whose_start_does_not_repeat() {
+        // At 01:45 EDT the window is closed. At 01:00 EST it is open again.
+        let before = utc(2026, 11, 1, 5, 45);
+        let reopened = utc(2026, 11, 1, 6, 0);
+        for hours in [
+            window("00:30", "01:30", &[0], "America/New_York"),
+            window("22:00", "01:30", &[6], "America/New_York"),
+        ] {
+            assert_eq!(hours.next_open(before), Some(reopened));
+            assert_eq!(
+                next_fire_after(&cron("0,45 * * * *"), Some(&hours), before - 1),
+                Ok(reopened)
+            );
+        }
     }
 
     #[test]

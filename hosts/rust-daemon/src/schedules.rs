@@ -807,7 +807,9 @@ async fn claim_due(
             .closing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *closing {
+        // Draining can start while the due scan waits for the transaction.
+        // Leave the occurrence untouched for the first tick after the drain.
+        if *closing || inner.runs.is_draining() {
             return Ok(None);
         }
         let Some(previous) = state

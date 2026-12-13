@@ -109,7 +109,7 @@ function wallClock(ms: number, timeZone: string): WallClock {
   };
 }
 
-/** The instant of a wall-clock time in `timeZone` (month 1–12). */
+/** The earlier instant of a repeated wall time, or null for a skipped one. */
 export function zonedTimeToUtc(
   year: number,
   month: number,
@@ -117,7 +117,7 @@ export function zonedTimeToUtc(
   hour: number,
   minute: number,
   timeZone: string,
-): number {
+): number | null {
   const wall = Date.UTC(year, month - 1, day, hour, minute);
   const offset = (ms: number) => {
     const clock = wallClock(ms, timeZone);
@@ -132,8 +132,13 @@ export function zonedTimeToUtc(
       ) - ms
     );
   };
-  const first = wall - offset(wall);
-  return wall - offset(first);
+  // Try the offsets on both sides of a clock change. Round-trip each
+  // candidate so a missing hour cannot become a different appointment.
+  for (const sample of [wall - DAY_MS, wall + DAY_MS]) {
+    const candidate = wall - offset(sample);
+    if (candidate + offset(candidate) === wall) return candidate;
+  }
+  return null;
 }
 
 /** The instant of `clock` on the day `days` after today in `timeZone`. */
@@ -141,7 +146,7 @@ function onDay(
   options: ScheduleParseOptions,
   days: number,
   clock: { hour: number; minute: number },
-): number {
+): number | null {
   const today = wallClock(options.nowMs, options.timeZone);
   const date = new Date(
     Date.UTC(today.year, today.month - 1, today.day + days),
@@ -166,8 +171,8 @@ function weekdays(text: string, pluralOnly: boolean): number[] | null {
   if (raw.length === 0) return null;
   if (pluralOnly && raw.some((name) => !name.endsWith('s'))) return null;
   const days = raw.map((name) => WEEKDAYS[name.replace(/s$/, '')]);
-  if (days.some((day) => day === undefined)) return null;
-  return [...new Set(days as number[])].sort((left, right) => left - right);
+  if (days.some((day) => typeof day !== 'number')) return null;
+  return [...new Set(days)].sort((left, right) => left - right);
 }
 
 function cron(
@@ -186,11 +191,21 @@ function cron(
  *  name ("Europe/Lon") is not, and `Intl.DateTimeFormat` throws for it. */
 function knownTimeZone(timeZone: string): boolean {
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
+    Intl.DateTimeFormat('en-US', { timeZone });
     return true;
   } catch {
     return false;
   }
+}
+
+/** The editor must be able to display the first run as a JavaScript Date. */
+function durationMs(count: number, unit: string, nowMs: number): number | null {
+  const scale = UNITS[unit];
+  if (typeof scale !== 'number' || count < 1) return null;
+  const duration = count * scale;
+  return Number.isFinite(new Date(nowMs + duration).getTime())
+    ? duration
+    : null;
 }
 
 /** What a plain-language phrase means, or null (spec §15.4). */
@@ -223,33 +238,31 @@ export function parseSchedule(
     const clock = parseClock(match[2]);
     if (!clock) return null;
     const atMs = onDay(options, match[1] === 'tomorrow' ? 1 : 0, clock);
-    return atMs > options.nowMs ? { type: 'once', atMs } : null;
+    return atMs !== null && atMs > options.nowMs
+      ? { type: 'once', atMs }
+      : null;
   }
   match = /^at (.+)$/.exec(phrase);
   if (match) {
     const clock = parseClock(match[1]);
     if (!clock) return null;
     const today = onDay(options, 0, clock);
-    return {
-      type: 'once',
-      atMs: today > options.nowMs ? today : onDay(options, 1, clock),
-    };
+    if (today === null) return null;
+    const atMs = today > options.nowMs ? today : onDay(options, 1, clock);
+    return atMs === null ? null : { type: 'once', atMs };
   }
   match = /^in (\d+) ([a-z]+)$/.exec(phrase);
   if (match) {
-    const count = Number(match[1]);
-    const unit = UNITS[match[2]];
-    return count >= 1 && unit
-      ? { type: 'once', atMs: options.nowMs + count * unit }
-      : null;
+    const delay = durationMs(Number(match[1]), match[2], options.nowMs);
+    return delay === null
+      ? null
+      : { type: 'once', atMs: options.nowMs + delay };
   }
   match = /^every (?:(\d+) )?([a-z]+)$/.exec(phrase);
   if (match) {
     const count = match[1] === undefined ? 1 : Number(match[1]);
-    const unit = UNITS[match[2]];
-    return count >= 1 && unit
-      ? { type: 'interval', intervalMs: count * unit }
-      : null;
+    const intervalMs = durationMs(count, match[2], options.nowMs);
+    return intervalMs === null ? null : { type: 'interval', intervalMs };
   }
   // `every friday at 9`, or a plural day name (`fridays at 9`). A bare
   // `friday at 9` or `on friday at 9` could mean one day, so it is not read.

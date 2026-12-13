@@ -1,6 +1,6 @@
 # anima-schedule
 
-`anima-schedule` is the scheduling engine for proactive personal-assistant agents. A `Scheduler` tracks a set of `ScheduledJob`s and decides, for any timestamp passed in by the host, which jobs are due to run. The crate is host-agnostic and fully deterministic: no async runtime, no wall-clock access, no network — a daemon host drives it from its own tick loop and executes the returned jobs with `anima-core` agents.
+`anima-schedule` is a deterministic, in-memory scheduler for hosts that supply their own clock. Each call to `due_jobs(now_ms)` returns the jobs the host should run. The AnimaOS daemon implements cron, IANA time zones, active hours and persisted automations in [its scheduler](../../../../hosts/rust-daemon/src/schedules.rs).
 
 ---
 
@@ -10,6 +10,8 @@
 |---|---|---|
 | `Every { interval_secs }` | Fires every `interval_secs` seconds, measured from the last fire time. Never-fired jobs are due immediately on the first tick. | Recurring check-ins, polling, periodic summaries. |
 | `DailyAt { hour, minute, tz_offset_minutes }` | Fires once per local calendar day after the wall-clock time `hour:minute` in the given fixed timezone offset (minutes from UTC, ±840 max). If a tick first observes the job after the target time, it fires late rather than skipping the day. | Morning briefings, end-of-day digests, anything anchored to the user's local clock. |
+
+If the host clock moves backward, `Every` still measures from the last fire and `DailyAt` waits for a new local day after the last one it ran. `next_due_in_ms` uses the same deadlines. Creating a new scheduler resets that history.
 
 ---
 

@@ -218,7 +218,6 @@ mod tests {
 
     #[test]
     fn fire_records_serialize_in_camel_case() {
-        assert_eq!(MAX_UNMIRRORED_FIRES, 1_000);
         assert_eq!(
             serde_json::to_value(fire("schedule:s1:10", "agent-1", 10)).unwrap(),
             serde_json::json!({
@@ -249,10 +248,10 @@ mod tests {
         assert!(log.remove("a").is_some());
         assert_eq!(log.len(), 0);
 
-        for n in 0..=MAX_UNMIRRORED_FIRES as u64 {
+        for n in 0..=1_000 {
             log.record(fire(&format!("f{n}"), "agent-1", n + 1));
         }
-        assert_eq!(log.len(), MAX_UNMIRRORED_FIRES);
+        assert_eq!(log.len(), 1_000);
         assert!(
             log.snapshot().iter().all(|kept| kept.id != "f0"),
             "the oldest leaves first"

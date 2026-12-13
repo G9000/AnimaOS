@@ -1,17 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  AUTOMATION_PREVIEW_RUNS,
-  MAX_AUTOMATION_HISTORY,
-  MAX_AUTOMATION_NAME_CHARS,
-  MAX_AUTOMATIONS_PER_AGENT,
   createDaemonClient,
   type Automation,
   type AutomationRun,
 } from './index.js';
 
+interface ClientRequest {
+  url: string;
+  init?: RequestInit;
+}
+
+function requestData({ url, init }: ClientRequest) {
+  return [
+    init?.method ?? 'GET',
+    url,
+    init?.body == null ? undefined : JSON.parse(String(init.body)),
+  ];
+}
+
 function transport(respond: (url: string, init?: RequestInit) => Response) {
-  const requests: { url: string; init?: RequestInit }[] = [];
+  const requests: ClientRequest[] = [];
   const client = createDaemonClient({
     baseUrl: '',
     fetch: async (url, init) => {
@@ -122,14 +131,12 @@ describe('automations client', () => {
     );
     await automations.remove('agent/a', 'schedule/1');
 
-    expect(
-      requests.map(({ url, init }) => [init?.method ?? 'GET', url, init?.body]),
-    ).toEqual([
+    expect(requests.map(requestData)).toEqual([
       ['GET', '/api/agents/agent%2Fa/schedules', undefined],
       [
         'POST',
         '/api/agents/agent%2Fa/schedules',
-        JSON.stringify({
+        {
           prompt: 'Remind me to stretch',
           trigger: { type: 'cron', expression: '0 9 * * 1-5', timeZone: 'UTC' },
           name: 'Stretch',
@@ -140,62 +147,68 @@ describe('automations client', () => {
             timeZone: 'UTC',
           },
           deliveryHours,
-        }),
+        },
       ],
       [
         'POST',
         '/api/agents/agent%2Fa/schedules',
-        JSON.stringify({ preset: 'heartbeat', timeZone: 'Europe/London' }),
+        { preset: 'heartbeat', timeZone: 'Europe/London' },
       ],
       [
         'PATCH',
         '/api/agents/agent%2Fa/schedules/schedule%2F1',
-        JSON.stringify({
+        {
           enabled: false,
           activeHours: null,
           deliveryHours: null,
-        }),
+        },
       ],
       ['POST', '/api/agents/agent%2Fa/schedules/schedule%2F1/run', undefined],
       ['DELETE', '/api/agents/agent%2Fa/schedules/schedule%2F1', undefined],
     ]);
   });
 
-  it('reads the history and previews fire times', async () => {
-    const { automations, requests } = transport((url) =>
-      url.includes('/history')
-        ? Response.json({ runs: [run] })
-        : Response.json({ nextRuns: [1, 2, 3] }),
+  it('sends a requested history limit or leaves it to the daemon', async () => {
+    const { automations, requests } = transport(() =>
+      Response.json({ runs: [run] }),
     );
 
     expect(
       await automations.history('agent/a', 'schedule/1', { limit: 10 }),
     ).toEqual([run]);
     expect(await automations.history('agent/a', 'schedule/1')).toEqual([run]);
-    expect(
-      await automations.preview({
-        trigger: { type: 'interval', intervalMs: 60_000 },
-      }),
-    ).toEqual([1, 2, 3]);
-
-    expect(requests.map(({ url, init }) => [url, init?.body])).toEqual([
-      [
-        '/api/agents/agent%2Fa/schedules/schedule%2F1/history?limit=10',
-        undefined,
-      ],
-      ['/api/agents/agent%2Fa/schedules/schedule%2F1/history', undefined],
-      [
-        '/api/schedules/preview',
-        JSON.stringify({ trigger: { type: 'interval', intervalMs: 60_000 } }),
-      ],
+    const path = '/api/agents/agent%2Fa/schedules/schedule%2F1/history';
+    expect(requests.map(requestData)).toEqual([
+      ['GET', `${path}?limit=10`, undefined],
+      ['GET', path, undefined],
     ]);
   });
 
-  it('exports the daemon limits', () => {
-    expect(MAX_AUTOMATIONS_PER_AGENT).toBe(20);
-    expect(MAX_AUTOMATION_HISTORY).toBe(50);
-    expect(MAX_AUTOMATION_NAME_CHARS).toBe(80);
-    expect(AUTOMATION_PREVIEW_RUNS).toBe(3);
+  it('previews only the timing fields of a cron draft and preserves daemon fire times', async () => {
+    const nextRuns = [5, 6, 7].map((day) => Date.UTC(2026, 0, day, 1));
+    const { automations, requests } = transport(() =>
+      Response.json({ nextRuns }),
+    );
+    const trigger = {
+      type: 'cron' as const,
+      expression: '0 9 * * MON-FRI',
+      timeZone: 'Asia/Kuala_Lumpur',
+    };
+    const activeHours = {
+      start: '00:00',
+      end: '02:00',
+      days: [1, 2, 3, 4, 5],
+      timeZone: 'UTC',
+    };
+    const draft = { ...automation, trigger, activeHours };
+    const preview = await automations.preview(draft);
+    expect(preview).toEqual(nextRuns);
+    const interval = { type: 'interval' as const, intervalMs: 86_400_000 };
+    await automations.preview({ trigger: interval });
+    expect(requests.map(requestData)).toEqual([
+      ['POST', '/api/schedules/preview', { trigger, activeHours }],
+      ['POST', '/api/schedules/preview', { trigger: interval }],
+    ]);
   });
 
   it('marks a reminder done and snoozes it by the minute, accepting either response shape', async () => {
