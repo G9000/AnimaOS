@@ -136,11 +136,11 @@ impl StepSink {
     }
 
     /// Everything the call streamed so far.
-    pub(crate) fn streamed_text(&self) -> String {
+    pub(crate) fn take_streamed_text(&self) -> String {
         if self.repetition_detected() {
             return REPETITION_INTERRUPTED.to_string();
         }
-        self.text.lock_recover().clone()
+        std::mem::take(&mut *self.text.lock_recover())
     }
 
     pub(crate) fn repetition_detected(&self) -> bool {

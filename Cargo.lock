@@ -131,10 +131,12 @@ dependencies = [
  "futures-timer",
  "hex",
  "jsonschema",
+ "ra-ap-rustc_lexer",
  "serde",
  "serde_jcs",
  "serde_json",
  "sha2 0.11.1",
+ "slab",
  "tokio",
  "uuid",
 ]
@@ -4397,6 +4399,17 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "ra-ap-rustc_lexer"
+version = "0.170.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112fb9f9fe7412fb545f2b247ca922de31eeaa1b0befafce94b694a67a3a23f5"
+dependencies = [
+ "memchr",
+ "unicode-ident",
+ "unicode-properties",
+]
 
 [[package]]
 name = "rand"

@@ -4,10 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// Current Unix-epoch milliseconds as `u64`.
-///
-/// Saturates to `u64::MAX` if the system clock is before the Unix epoch
-/// (the only case where `SystemTime::duration_since` returns Err).
+/// Current Unix time in milliseconds, or zero before the epoch.
 pub fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -15,21 +12,8 @@ pub fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
-/// Locks a `Mutex`, recovering the inner guard if the mutex is poisoned.
-///
-/// Production runtimes embed user-supplied callbacks (model adapters, tool
-/// handlers, agent factories) that may panic. A panic while holding one of
-/// the runtime's internal mutexes poisons the lock — and the rest of the
-/// runtime still has useful state. Recovering the guard via `into_inner()`
-/// keeps a single bad actor from cascade-failing the entire process.
-///
-/// **Caveat:** recovering a poisoned guard does not restore broken
-/// invariants. If the panic occurred mid-update (a counter incremented but
-/// the matching list push never happened, for example), the inner state may
-/// be inconsistent. Callers that hold a lock should keep their critical
-/// sections short and atomic so partial updates are unlikely; this helper
-/// trades "guaranteed cascade panic" for "best-effort continuation," not for
-/// "guaranteed correctness."
+/// Recovers the guard after a callback panics. Callers must tolerate partial
+/// updates because recovering a poisoned lock cannot restore invariants.
 pub fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,

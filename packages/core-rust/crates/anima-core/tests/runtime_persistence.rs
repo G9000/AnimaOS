@@ -11,10 +11,15 @@ use anima_core::{
     RunControl, Step, StepStatus, TaskResult, TaskStatus, RUN_STOPPED_ERROR,
 };
 use async_trait::async_trait;
+use serde_json::json;
 
 #[derive(Clone, Debug)]
 enum Fault {
     Lookup,
+    StoppedLookup,
+    WrongAgent,
+    WrongKey,
+    WrongType,
     Terminal(StepStatus, Option<serde_json::Value>),
     Pending,
     PendingWrite,
@@ -53,11 +58,15 @@ impl DatabaseAdapter for FaultDatabase {
         }
         let (status, output) = match &self.fault {
             Fault::Lookup => return Err(PersistenceError::Query("injected lookup failure".into())),
-            Fault::PendingWrite => return Ok(None),
+            Fault::PendingWrite | Fault::StoppedLookup => return Ok(None),
+            Fault::WrongAgent | Fault::WrongKey | Fault::WrongType => (
+                StepStatus::Done,
+                Some(json!({"status":"success", "data":"unrelated result"})),
+            ),
             Fault::Pending => (StepStatus::Pending, None),
             Fault::Terminal(status, output) => (status.clone(), output.clone()),
         };
-        Ok(Some(Step {
+        let mut step = Step {
             id: "earlier-attempt".into(),
             agent_id: agent_id.into(),
             step_index: 1,
@@ -66,7 +75,14 @@ impl DatabaseAdapter for FaultDatabase {
             status,
             input: None,
             output,
-        }))
+        };
+        match self.fault {
+            Fault::WrongAgent => step.agent_id = "other".into(),
+            Fault::WrongKey => step.idempotency_key = "other".into(),
+            Fault::WrongType => step.step_type = "other".into(),
+            _ => {}
+        }
+        Ok(Some(step))
     }
 
     async fn list_agent_steps(&self, _: &str) -> PersistenceResult<Vec<Step>> {
@@ -210,6 +226,36 @@ async fn assert_batch_blocked(fault: Fault, expected_error: &str) {
 }
 
 #[tokio::test]
+async fn an_unrepresentable_step_index_rejects_the_whole_batch() {
+    for step_count in [i32::MAX as u64, u64::MAX] {
+        let model = Arc::new(BatchModel::default());
+        let mut snapshot = AgentRuntime::new(support::config(), model.clone()).snapshot();
+        snapshot.step_count = step_count;
+        let mut runtime = AgentRuntime::from_snapshot(snapshot, model.clone());
+        let database = Arc::new(support::RecordingDatabase::default());
+        runtime.set_database(database.clone());
+        runtime.register_provider(Arc::new(support::ClockProvider));
+        runtime.init();
+        let result = runtime
+            .run_with_tools(
+                Content {
+                    text: "Run the tool batch".into(),
+                    ..Default::default()
+                },
+                |_, _, _| async { panic!("a partial batch must not execute") },
+            )
+            .await;
+        assert!(result
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("step index")));
+        assert!(database.statuses().is_empty());
+        assert_eq!(runtime.snapshot().step_count, step_count);
+        assert_eq!(model.calls.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
 async fn lookup_failure_blocks_entire_tool_batch() {
     assert_batch_blocked(Fault::Lookup, "injected lookup failure").await;
 }
@@ -231,6 +277,53 @@ async fn unreadable_terminal_result_blocks_entire_tool_batch() {
 }
 
 #[tokio::test]
+async fn unrelated_persisted_step_blocks_entire_tool_batch() {
+    for fault in [Fault::WrongAgent, Fault::WrongKey, Fault::WrongType] {
+        assert_batch_blocked(fault, "does not match").await;
+    }
+}
+
+#[tokio::test]
+async fn contradictory_terminal_status_blocks_entire_tool_batch() {
+    for (status, output) in [
+        (StepStatus::Failed, json!({"status":"success", "data":"ok"})),
+        (
+            StepStatus::Done,
+            json!({"status":"error", "error":"failed"}),
+        ),
+    ] {
+        assert_batch_blocked(Fault::Terminal(status, Some(output)), "unreadable output").await;
+    }
+}
+
+#[tokio::test]
+async fn malformed_terminal_content_blocks_entire_tool_batch() {
+    for output in [
+        json!({"status":"success", "data":{"text":123}}),
+        json!({"status":"success", "data":{"text":"ok", "attachments":[
+            {"type":"file", "name":"a", "data":"file/a"}, {"type":"bad"}
+        ]}}),
+        json!({"status":"success", "data":{"text":"ok", "metadata":[]}}),
+        json!({"status":"success", "data":"ok", "error":"failed"}),
+        json!({"status":"success"}),
+    ] {
+        assert_batch_blocked(
+            Fault::Terminal(StepStatus::Done, Some(output)),
+            "unreadable output",
+        )
+        .await;
+    }
+    assert_batch_blocked(
+        Fault::Terminal(
+            StepStatus::Failed,
+            Some(json!({"status":"error", "error":42})),
+        ),
+        "unreadable output",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn pending_prior_attempt_blocks_entire_tool_batch() {
     assert_batch_blocked(Fault::Pending, "pending").await;
 }
@@ -242,9 +335,18 @@ async fn pending_write_failure_blocks_entire_tool_batch() {
 
 #[tokio::test]
 async fn owner_stop_during_failed_lookup_wins_over_persistence_failure() {
+    assert_stopped_lookup(Fault::Lookup).await;
+}
+
+#[tokio::test]
+async fn owner_stop_during_successful_lookup_prevents_pending_writes() {
+    assert_stopped_lookup(Fault::StoppedLookup).await;
+}
+
+async fn assert_stopped_lookup(fault: Fault) {
     let control = RunControl::new();
     let database = Arc::new(FaultDatabase {
-        fault: Fault::Lookup,
+        fault,
         lookups: AtomicUsize::new(0),
         writes: AtomicUsize::new(0),
         stop_on_fault: Some(control.cancel.clone()),
@@ -268,6 +370,10 @@ async fn owner_stop_during_failed_lookup_wins_over_persistence_failure() {
     assert_eq!(result.error.as_deref(), Some(RUN_STOPPED_ERROR));
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
     assert_eq!(database.writes.load(Ordering::SeqCst), 0);
+    assert!(!runtime
+        .events()
+        .iter()
+        .any(|event| event.event_type.as_str() == "tool:before"));
     assert_eq!(runtime.snapshot().state.status.as_str(), "idle");
     assert_eq!(
         runtime

@@ -93,9 +93,7 @@ pub trait DatabaseAdapter: Send + Sync {
 }
 ```
 
-Checkpoint store for tool call state. Optional — inject via `set_database()`. Without an adapter, the runtime does not persist tool steps. For fresh calls, `write_step` is called before execution (`Pending`) and after execution (`Done` or `Failed`). Readable terminal results are reused without executing or rewriting the step. Implementations must be idempotent by `(agent_id, idempotency_key)` and must not overwrite a terminal state.
-
-Before dispatching a batch, the runtime resolves every saved step and waits for every fresh pending write to succeed. Lookup failures, unreadable terminal results, existing pending steps, or pending-write failures fail the run without executing any tool in that batch. A pending record does not establish whether an earlier attempt had effects; the host must reconcile that evidence before retrying. Pending writes acknowledged before a later write fails are retained conservatively. This interface does not provide an atomic claim across concurrent runtimes or an exactly-once execution guarantee.
+Call `set_database()` to enable [tool checkpoints](#step-checkpointing). Adapters must make writes idempotent by `(agent_id, idempotency_key)` and preserve terminal results.
 
 ### `Provider`
 
@@ -185,22 +183,7 @@ Tool calls within a single model response are dispatched in parallel. The model 
 
 ## Step Checkpointing
 
-Every tool call is durably checkpointed before and after execution. This gives you exactly-once execution semantics across restarts.
-
-### Step structure
-
-```rust
-pub struct Step {
-    pub id: String,              // UUID, unique per write
-    pub agent_id: String,
-    pub step_index: i32,         // monotonically increasing per agent
-    pub idempotency_key: String, // "{agent_id}:{step_index}:{tool_call.id}"
-    pub step_type: String,       // "tool" (extensible)
-    pub status: StepStatus,      // Pending | Done | Failed
-    pub input: Option<Value>,    // { name, args }
-    pub output: Option<Value>,   // { status, data, error }
-}
-```
+With a database attached, the runtime checks every saved step before writing any new `Pending` records. Dispatch starts only after all pending writes succeed. Separate runtimes can race, so this interface cannot guarantee exactly-once execution.
 
 ### State machine
 
@@ -214,19 +197,13 @@ stateDiagram-v2
     Failed --> Failed : write_step (no-op)
 ```
 
-`Done` and `Failed` are terminal. A `write_step` call against a terminal step must be a no-op — both the `InMemoryAdapter` (tests) and `SqlxPostgresAdapter` (daemon) enforce this with conditional logic.
+Recovery reuses a terminal result only when the agent, key, step type, status and decoded output agree. A lookup error, mismatched record, unreadable result, existing pending step or failed pending write blocks the entire batch. Reconcile pending records before retrying because an earlier attempt may have had effects.
 
 ### Idempotency key
 
-```
-{agent_id}:{step_index}:{tool_call.id}
-```
+The key binds the agent, iteration, position in the batch, tool name and arguments to a durable retry key when supplied. Otherwise it uses the message, room and optional run ID. Concurrent runs can share a step index.
 
-Step index is positional — assigned by `enumerate()` over the tool calls batch, then atomically advanced via `step_counter`. This is stable regardless of what the model puts in `tool_call.id`.
-
-### Persistence errors are non-fatal
-
-A failure to write a step is logged as an `AgentMessage` event but does not abort the task. The agent keeps running. If the database is unavailable, the task completes without durability guarantees — the same behaviour as running without a `DatabaseAdapter` at all.
+After execution, a failed terminal write emits an `AgentMessage` event. The runtime retains the actual tool result and continues.
 
 ---
 
@@ -265,20 +242,9 @@ Each event has a stable `id`, an `event_type`, an optional `agent_id`, an explic
 
 ## Testing
 
-`anima-core` now uses two test layers:
+From the repository root, run `bun run core:check` for formatting, strict Clippy and all core tests. Run `bun run core:install-hook` once per clone to check core changes before pushing. The hook checks that the local inputs match the proposed commit.
 
-- Inline unit tests in `src/*.rs` for narrow type, helper, and runtime behavior checks.
-- Crate-level boundary tests in `tests/*.rs` for public API coverage.
-
-The proper place for first-release runtime confidence is the split boundary suite under `tests/`: `runtime_success.rs` for happy-path behavior, `runtime_failures.rs` for failure paths, and `support/mod.rs` for shared adapters, providers, evaluators, persistence doubles, and helpers. Those suites exercise `AgentRuntime` only through the public exported surface: `ModelAdapter`, `Provider`, `Evaluator`, `DatabaseAdapter`, event emission, and tool execution.
-
-Run the crate tests from the repo root with:
-
-```bash
-cargo test -p anima-core
-```
-
-If you want to keep expanding release-facing coverage, add new host-consumer scenarios in `tests/*.rs` and keep private implementation edge cases in the inline `#[cfg(test)]` modules.
+`bun run core:comments` runs the comment check used by `bun run typecheck` and `bun run rust:lint`. Ordinary Rust comments may span two lines and 160 characters per block, with up to four comment lines in any 20 lines. Rustdoc and string literals are exempt.
 
 ---
 
