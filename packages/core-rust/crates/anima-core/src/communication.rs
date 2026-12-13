@@ -1,9 +1,12 @@
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::Arc;
+
 /// Host-neutral lineage for synchronous agent-to-agent requests.
 /// Hosts retain responsibility for identity, permissions, scheduling and storage.
 #[derive(Clone, Debug)]
 pub struct AgentCommunicationRoute {
     participants: Vec<String>,
-    remaining: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    remaining: Arc<AtomicUsize>,
 }
 
 pub const MAX_AGENT_COMMUNICATION_HOPS: usize = 3;
@@ -13,9 +16,7 @@ impl AgentCommunicationRoute {
     pub fn start(sender: impl Into<String>) -> Self {
         Self {
             participants: vec![sender.into()],
-            remaining: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(
-                MAX_AGENT_COMMUNICATION_REQUESTS,
-            )),
+            remaining: Arc::new(AtomicUsize::new(MAX_AGENT_COMMUNICATION_REQUESTS)),
         }
     }
 
@@ -37,13 +38,19 @@ impl AgentCommunicationRoute {
         if self.participants.len() > MAX_AGENT_COMMUNICATION_HOPS {
             return Err("Agent communication hop limit reached");
         }
-        self.remaining
-            .fetch_update(
-                std::sync::atomic::Ordering::SeqCst,
-                std::sync::atomic::Ordering::SeqCst,
-                |remaining| remaining.checked_sub(1),
-            )
-            .map_err(|_| "Agent communication request budget exhausted")?;
+        let mut remaining = self.remaining.load(SeqCst);
+        loop {
+            let next = remaining
+                .checked_sub(1)
+                .ok_or("Agent communication request budget exhausted")?;
+            match self
+                .remaining
+                .compare_exchange_weak(remaining, next, SeqCst, SeqCst)
+            {
+                Ok(_) => break,
+                Err(actual) => remaining = actual,
+            }
+        }
         let mut next = self.clone();
         next.participants.push(recipient.into());
         Ok(next)
@@ -75,5 +82,29 @@ mod tests {
                 .unwrap();
         }
         assert!(route.forward("a", "extra").is_err());
+    }
+
+    #[test]
+    fn concurrent_forwards_can_only_claim_the_last_request_once() {
+        const CONTENDERS: usize = 4;
+        let route = AgentCommunicationRoute::start("a");
+        for _ in 1..MAX_AGENT_COMMUNICATION_REQUESTS {
+            route.forward("a", "b").unwrap();
+        }
+        let start = std::sync::Barrier::new(CONTENDERS);
+        let granted = std::thread::scope(|scope| {
+            let attempts = [(); CONTENDERS].map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    usize::from(route.forward("a", "b").is_ok())
+                })
+            });
+            attempts
+                .map(|attempt| attempt.join().unwrap())
+                .iter()
+                .sum::<usize>()
+        });
+        assert_eq!(granted, 1);
+        assert!(route.forward("a", "b").is_err());
     }
 }

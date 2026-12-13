@@ -2777,24 +2777,10 @@ fn encode_snapshot_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_snapshot_hex(value: &str, maximum_bytes: usize) -> Result<Vec<u8>, ExecutionStoreError> {
-    if !value.len().is_multiple_of(2) || value.len() > maximum_bytes.saturating_mul(2) {
+    if value.len() > maximum_bytes.saturating_mul(2) {
         return Err(invalid_snapshot());
     }
-    let mut decoded = Vec::with_capacity(value.len() / 2);
-    for pair in value.as_bytes().chunks_exact(2) {
-        let high = decode_snapshot_hex_nibble(pair[0]).ok_or_else(invalid_snapshot)?;
-        let low = decode_snapshot_hex_nibble(pair[1]).ok_or_else(invalid_snapshot)?;
-        decoded.push((high << 4) | low);
-    }
-    Ok(decoded)
-}
-
-fn decode_snapshot_hex_nibble(value: u8) -> Option<u8> {
-    match value {
-        b'0'..=b'9' => Some(value - b'0'),
-        b'a'..=b'f' => Some(value - b'a' + 10),
-        _ => None,
-    }
+    decode_hex(value).ok_or_else(invalid_snapshot)
 }
 
 fn decode_snapshot_wire(wire: SnapshotWire) -> Result<(State, [u8; 16]), ExecutionStoreError> {
@@ -3276,17 +3262,21 @@ impl ManualExecutionClock {
     }
 
     pub fn advance_ms(&self, duration_ms: u64) -> Result<(), ExecutionStoreError> {
-        let advanced = self
-            .now_ms
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
-                now.checked_add(duration_ms)
-            })
-            .map(|_| ())
-            .map_err(|_| ExecutionStoreError::new(ExecutionStoreErrorCode::ArithmeticOverflow));
-        if advanced.is_ok() {
-            self.waker.wake();
+        let mut now = self.now_ms();
+        loop {
+            let next = now.checked_add(duration_ms).ok_or_else(|| {
+                ExecutionStoreError::new(ExecutionStoreErrorCode::ArithmeticOverflow)
+            })?;
+            match self
+                .now_ms
+                .compare_exchange_weak(now, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => break,
+                Err(actual) => now = actual,
+            }
         }
-        advanced
+        self.waker.wake();
+        Ok(())
     }
 }
 
@@ -3316,6 +3306,18 @@ impl ExecutionClock for ManualExecutionClock {
         })
         .await;
     }
+}
+
+#[test]
+fn manual_clock_preserves_the_remaining_range_after_overflow() {
+    let clock = ManualExecutionClock::new(u64::MAX - 1);
+    assert_eq!(
+        clock.advance_ms(2).unwrap_err().code(),
+        ExecutionStoreErrorCode::ArithmeticOverflow
+    );
+    assert_eq!(clock.now_ms(), u64::MAX - 1);
+    clock.advance_ms(1).unwrap();
+    assert_eq!(clock.now_ms(), u64::MAX);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3438,14 +3440,14 @@ fn encode_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_hex(value: &str) -> Option<Vec<u8>> {
-    if !value.len().is_multiple_of(2) {
+    let (pairs, []) = value.as_bytes().as_chunks::<2>() else {
         return None;
+    };
+    let mut decoded = Vec::with_capacity(pairs.len());
+    for &[high, low] in pairs {
+        decoded.push((hex_value(high)? << 4) | hex_value(low)?);
     }
-    value
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| Some((hex_value(pair[0])? << 4) | hex_value(pair[1])?))
-        .collect()
+    Some(decoded)
 }
 
 fn hex_value(value: u8) -> Option<u8> {
@@ -5201,6 +5203,16 @@ mod snapshot_tests {
 
     fn no_secret_protection() -> PersistenceProtection {
         PersistenceProtection::payload_free(snapshot_seal_key()).expect("payload-free protection")
+    }
+
+    #[test]
+    fn cursor_and_snapshot_hex_require_complete_lowercase_pairs() {
+        assert_eq!(decode_snapshot_hex("00af", 2).unwrap(), [0, 175]);
+        assert!(decode_snapshot_hex("00af", 1).is_err());
+        for invalid in ["0", "012", "AF", "0g", "é"] {
+            assert!(decode_hex(invalid).is_none());
+            assert!(decode_snapshot_hex(invalid, 2).is_err());
+        }
     }
 
     #[test]

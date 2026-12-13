@@ -1862,7 +1862,7 @@ impl AgentRuntime {
     ) -> Result<Vec<String>, String> {
         let mut context_parts = Vec::new();
         let mut providers = self.providers.iter().enumerate().collect::<Vec<_>>();
-        providers.sort_by(|(_, left), (_, right)| right.priority().cmp(&left.priority()));
+        providers.sort_by_key(|(_, provider)| std::cmp::Reverse(provider.priority()));
 
         for (index, provider) in providers {
             if provider.refresh_each_model_request() || !snapshots.contains_key(&index) {
