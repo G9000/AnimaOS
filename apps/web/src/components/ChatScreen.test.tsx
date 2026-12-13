@@ -2103,6 +2103,9 @@ describe('Composer mic and send', () => {
       await userEvent.click(
         screen.getByRole('button', { name: 'Dictate message' }),
       );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Use browser in this tab' }),
+      );
       act(() => Recognition.instance.onstart?.());
       act(() =>
         Recognition.instance.onresult?.({

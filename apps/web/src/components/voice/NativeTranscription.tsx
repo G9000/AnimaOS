@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { VoiceCapabilities } from '@animaos/sdk';
 import type { AttachmentDraft } from '../../lib/attachments';
 import { daemon } from '../../lib/daemon-api';
+import { localVoiceFailure } from '../../lib/local-voice';
 import { revealInvisible } from '../../lib/skills';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
@@ -180,7 +181,7 @@ export function NativeTranscription({
           !op.controller.signal.aborted
         )
           setPreview({ boundary: current, text: result.text });
-      } catch {
+      } catch (cause) {
         if (
           live(op.boundary) &&
           operation.current === op &&
@@ -188,7 +189,9 @@ export function NativeTranscription({
         )
           setNotice({
             boundary: current,
-            text: local ? "Local transcription failed. Check the daemon's Whisper model and Python installation." : 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
+            text: local
+              ? localVoiceFailure(cause, 'attachment').message
+              : 'Transcription could not finish. You can try again explicitly. Remote processing and API charges may still occur.',
           });
       } finally {
         if (operation.current === op) {

@@ -36,16 +36,17 @@ type Processor = FakeProcessorBase & {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
 
-function createProcessor(): Processor {
+function createProcessor(meter = false): Processor {
   // Evaluate the actual deployable script under fake AudioWorklet globals.
-  const registration: { processorClass?: new () => Processor } = {};
+  type ProcessorConstructor = new (options: { processorOptions: { meter: boolean } }) => Processor;
+  const registration: { processorClass?: ProcessorConstructor } = {};
   const evaluate = new Function(
     'AudioWorkletProcessor',
     'registerProcessor',
     workletSource,
   ) as (
     base: typeof FakeProcessorBase,
-    register: (name: string, ctor: new () => Processor) => void,
+    register: (name: string, ctor: ProcessorConstructor) => void,
   ) => void;
   evaluate(FakeProcessorBase, (name, ctor) => {
     expect(name).toBe('anima-pcm-capture-v1');
@@ -53,7 +54,7 @@ function createProcessor(): Processor {
   });
   const processorClass = registration.processorClass;
   if (!processorClass) throw new Error('Worklet was not registered');
-  return new processorClass();
+  return new processorClass({ processorOptions: { meter } });
 }
 
 function process(
@@ -83,6 +84,19 @@ function completion(processor: Processor): Complete {
   expect(processor.view).toBeNull();
   return message;
 }
+
+it('sends only a bounded level ten times per second when the meter is requested', () => {
+  const processor = createProcessor(true);
+  for (let block = 0; block < 25; block++)
+    process(processor, new Float32Array(128).fill(0.25));
+  expect(processor.port.messages.map(({ data }) => data)).toEqual([
+    { version: 1, type: 'level', rms: 0.25 },
+    { version: 1, type: 'level', rms: 0.25 },
+  ]);
+  processor.port.messages.length = 0;
+  processor.port.send({ version: 1, type: 'stop' });
+  expect(completion(processor).frames).toBe(3200);
+});
 
 it('matches the independent M56 4,000-frame PCM16 silence fixture byte for byte', () => {
   const processor = createProcessor();

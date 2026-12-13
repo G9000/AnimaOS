@@ -18,6 +18,7 @@
 @import './components/console-entry.css';
 @import './friendly.css';
 @import './settings-pages.css';
+@import './components/voice/voice.css';
 
 @source '../../packages/ui/src/**/*.{ts,tsx}';
 

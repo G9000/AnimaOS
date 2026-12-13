@@ -30,6 +30,7 @@ class Recognition {
 beforeEach(() => {
   vi.stubGlobal('SpeechRecognition', Recognition);
   vi.stubGlobal('webkitSpeechRecognition', undefined);
+  saveVoiceSettings({ dictationEngine: 'browser' });
 });
 afterEach(() => {
   localStorage.removeItem('anima.voiceSettings');

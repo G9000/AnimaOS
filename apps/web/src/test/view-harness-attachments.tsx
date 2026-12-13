@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { Session } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import * as attachmentTransport from '../lib/attachments';
+import { allowBrowserSpeech } from '../lib/voice-settings';
 import { ViewHarness } from '../ViewHarness';
 import { deferred, snapshot } from './view-harness';
 import { sessionFixture } from './sessions';
@@ -159,6 +160,10 @@ export function registerAttachmentJourneys({
         await user.click(
           screen.getByRole('button', { name: 'Dictate message' }),
         );
+        expect(Recognition.current).toBeUndefined();
+        await user.click(
+          screen.getByRole('button', { name: 'Use browser in this tab' }),
+        );
         const recognition = Recognition.current;
         act(() => recognition.onstart?.());
         const lateResult = recognition.onresult;
@@ -193,6 +198,7 @@ export function registerAttachmentJourneys({
         });
         expect(input).not.toHaveValue('late words');
       } finally {
+        allowBrowserSpeech(false);
         vi.unstubAllGlobals();
       }
     },

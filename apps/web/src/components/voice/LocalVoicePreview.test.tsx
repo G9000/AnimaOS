@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
 import type { CaptureState } from '../../lib/audio-capture';
 import { LocalVoicePreview } from './LocalVoicePreview';
@@ -25,8 +25,45 @@ vi.mock('../../lib/audio-capture', async (importOriginal) => ({
 }));
 
 beforeEach(() => vi.resetAllMocks());
+afterEach(() => vi.useRealTimers());
 
 describe('local voice preview', () => {
+  it('releases a stalled mic request and ignores late permission events', () => {
+    vi.useFakeTimers();
+    mocks.start.mockImplementation(() => mocks.publish({ status: 'requesting' }));
+    render(<LocalVoicePreview />);
+    fireEvent.click(screen.getByRole('button', { name: 'Record sample' }));
+    const late = mocks.publish;
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(mocks.dispose).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toHaveTextContent(/microphone access/i);
+    expect(screen.getByRole('button', { name: 'Record sample' })).toBeEnabled();
+    act(() => late({ status: 'recording', startedAt: 0, deviceLabel: 'Late mic' }));
+    expect(screen.queryByText(/Late mic/)).toBeNull();
+    expect(mocks.previewLocal).not.toHaveBeenCalled();
+    expect(mocks.cancelPreview).not.toHaveBeenCalled();
+  });
+
+  it('cancels a stalled check and keeps its late reply out of the next check', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    mocks.checkLocal.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }))
+      .mockRejectedValueOnce(new DaemonHttpError(503, {}));
+    mocks.cancelPreview.mockResolvedValue(undefined);
+    render(<LocalVoicePreview />);
+    const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check local model' }));
+    check();
+    const [id, options] = mocks.checkLocal.mock.calls[0];
+    act(() => { vi.advanceTimersByTime(50_000); });
+    expect(options.signal.aborted).toBe(true);
+    expect(mocks.cancelPreview).toHaveBeenCalledExactlyOnceWith(id);
+    expect(screen.getByRole('alert')).toHaveTextContent(/timed out/i);
+    await act(async () => { check(); });
+    await act(async () => finish());
+    expect(screen.getByRole('alert')).toHaveTextContent(/unavailable/);
+    expect(screen.queryByText('Local Whisper is ready.')).toBeNull();
+  });
+
   it('checks the model separately, then previews editable text from the default microphone', async () => {
     mocks.checkLocal.mockResolvedValue(undefined);
     mocks.previewLocal.mockResolvedValue('sample words');

@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readPreferredVoice } from '../lib/voice-preference';
+import { readVoiceSettings } from '../lib/voice-settings';
 import { ProfileVoice } from './ProfileVoice';
 
 const voices = [
@@ -38,6 +39,64 @@ afterEach(() => {
 });
 
 describe('ProfileVoice', () => {
+  it('turns off the chat mic while keeping playback and saved dictation preferences', async () => {
+    stubSpeech();
+    const user = userEvent.setup();
+    render(<ProfileVoice agentName="Nova" />);
+    const engine = screen.getByLabelText('Chat microphone');
+    await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
+    await user.selectOptions(engine, 'off');
+    expect(readVoiceSettings()).toMatchObject({ dictationEngine: 'off', language: 'ms' });
+    expect(screen.queryByLabelText('Spoken language')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record sample' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+    await user.selectOptions(engine, 'local');
+    expect(screen.getByLabelText('Spoken language')).toHaveValue('ms');
+  });
+
+  it('keeps language, terminology and input on this device without starting a recording', async () => {
+    const user = userEvent.setup();
+    const getUserMedia = vi.fn();
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'audioinput', deviceId: 'desk', label: 'Desk microphone' },
+          { kind: 'videoinput', deviceId: 'camera', label: 'Camera' },
+        ]),
+        getUserMedia,
+      },
+    });
+    const { unmount } = render(<ProfileVoice agentName="Nova" />);
+    expect(screen.getByLabelText('Chat microphone')).toHaveValue('auto');
+    await user.selectOptions(screen.getByLabelText('Chat microphone'), 'local');
+    await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
+    expect(await screen.findByRole('option', { name: 'Desk microphone' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Camera' })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Microphone input'), 'desk');
+    await user.click(screen.getByRole('switch', { name: 'Clean up automatically' }));
+    fireEvent.change(screen.getByLabelText('Personal dictionary'), { target: { value: 'tea three code = T3 Code' } });
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(readVoiceSettings()).toMatchObject({
+      language: 'ms', microphoneId: 'desk', autoClean: true,
+      dictionary: 'tea three code = T3 Code', dictationEngine: 'local',
+    });
+    unmount();
+    render(<ProfileVoice agentName="Nova" />);
+    expect(await screen.findByRole('option', { name: 'Desk microphone' })).toBeVisible();
+    expect(screen.getByLabelText('Spoken language')).toHaveValue('ms');
+  });
+
+  it('retains an explicitly chosen browser and skips invalid saved speech settings', () => {
+    localStorage.setItem('anima.voiceSettings', JSON.stringify({
+      dictationEngine: 'browser', pushToTalk: true, language: 'bogus',
+      dictionary: {}, microphoneId: false, autoClean: 1,
+    }));
+    expect(readVoiceSettings()).toMatchObject({
+      dictationEngine: 'browser', pushToTalk: true, language: 'auto',
+      dictionary: '', microphoneId: '', autoClean: false,
+    });
+  });
+
   it('keeps the chosen voice for reading replies aloud', async () => {
     stubSpeech();
     const user = userEvent.setup();

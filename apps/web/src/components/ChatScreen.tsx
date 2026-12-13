@@ -1,4 +1,3 @@
-import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import {
   memo,
@@ -73,7 +72,7 @@ import { AttachmentChips } from './attachments/AttachmentChips';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
-import { cleanDictation } from '../lib/dictation-cleanup';
+import { useComposerDictation } from '../hooks/useComposerDictation';
 import { NativeTranscription, type NativeVoiceScope } from './voice/NativeTranscription';
 import { MicrophoneCapture } from './voice/MicrophoneCapture';
 import { ReadAloud } from './voice/ReadAloud';
@@ -1187,24 +1186,12 @@ export function Composer({
         textarea !== null && document.activeElement === textarea;
     };
   }, []);
-  const latestDraftRef = useLatest(draft);
-  const spokenDraftRef = useRef(false);
-  const [cleanup, setCleanup] = useState<{
-    start: number;
-    original: string;
-    cleaned: string;
-    applied: boolean;
-  } | null>(null);
-  const cleanupDraft = cleanup?.applied ? cleanup.cleaned : cleanup?.original;
-  if (cleanup && cleanupDraft !== draft) setCleanup(null);
   const historyKey = conversationKey ?? agentName;
+  const voice = useComposerDictation(taRef, historyKey, draft, setDraft);
+  const { changeDraft, shownDraft } = voice;
+  const [voiceStatus, setVoiceStatus] = useState<HTMLDivElement | null>(null);
   const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const recallRef = useRef<Recall>({ cursor: -1, stash: '' });
-  const changeDraft = (value: string) => {
-    setCleanup(null);
-    latestDraftRef.current = value;
-    setDraft(value);
-  };
   /** Shows a recalled message with the caret after its last character. */
   const showRecalled = (value: string) => {
     changeDraft(value);
@@ -1212,49 +1199,20 @@ export function Composer({
       taRef.current?.setSelectionRange(value.length, value.length),
     );
   };
-  const appendDictation = (text: string) => {
-    spokenDraftRef.current = true;
-    const previous = latestDraftRef.current;
-    const prefix = previous && !/\s$/.test(previous) ? previous + ' ' : previous;
-    const original = prefix + text;
-    latestDraftRef.current = original;
-    setDraft(original);
-    setCleanup((last) => {
-      // Recognition can finalize several phrases before React renders again.
-      const start = last && !last.applied && last.original === previous
-        ? last.start
-        : prefix.length;
-      return {
-        start,
-        original,
-        cleaned: original.slice(0, start) + cleanDictation(original.slice(start)),
-        applied: false,
-      };
-    });
-  };
   const send = (text?: string) => {
-    setCleanup(null);
-    if (spokenDraftRef.current) {
-      markSpokenInput(conversationKey);
-      spokenDraftRef.current = false;
-    }
-    pushSent(historyKey, text ?? latestDraftRef.current);
+    if (voice.active) return;
+    if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
+    pushSent(historyKey, text ?? draft);
     recallRef.current = { cursor: -1, stash: '' };
     onSend(text);
   };
   const menuId = useId();
-  // Words dictation is still hearing, shown after the draft until they
-  // settle into it.
-  const [heard, setHeard] = useState('');
-  const shownDraft = heard
-    ? `${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${heard}`
-    : draft;
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [blurred, setBlurred] = useState(false);
   const inputLabel = label ?? `Message ${agentName}`;
   const suggestions = commands ? slashSuggestions(draft, commands) : [];
-  const menuOpen = suggestions.length > 0 && dismissedFor !== draft && !blurred;
+  const menuOpen = !voice.active && suggestions.length > 0 && dismissedFor !== draft && !blurred;
   const selected = menuOpen
     ? suggestions[Math.min(activeIndex, suggestions.length - 1)]
     : null;
@@ -1264,6 +1222,7 @@ export function Composer({
     (attachments?.items.some((item) => item.status === 'ready') ?? false) ||
     savedAttachmentCount > 0;
   const canSend =
+    !voice.active &&
     !disabled &&
     !sending &&
     !offline &&
@@ -1271,14 +1230,13 @@ export function Composer({
     (draft.trim().length > 0 || hasAttachments);
   const canPick = !disabled && !sending && !offline;
   const showStarterArea =
-    showStarters && !transcriptionOpen && !disabled &&
+    showStarters && !voice.active && !transcriptionOpen && !disabled &&
     !sending && !hasAttachments && !attachmentsBlocked && !context && !recovery;
   const steerable = runActive && onSteer !== undefined;
 
   useResetOnChange([draft], () => setActiveIndex(0));
   useResetOnChange([historyKey], () => {
     setTranscriptionOpen(false);
-    setCleanup(null);
     recallRef.current = { cursor: -1, stash: '' };
   });
 
@@ -1390,30 +1348,24 @@ export function Composer({
           <section aria-label="Transcribe audio" className="mb-2">
             <MicrophoneCapture conversationKey={historyKey} disabled={!canPick || voiceDisabled} onAdd={attachments.onAdd} />
             <NativeTranscription scope={nativeVoice} conversationKey={historyKey} items={attachments.items}
-              disabled={!canPick || voiceDisabled} onUse={appendDictation} />
+              disabled={!canPick || voiceDisabled} onUse={voice.append} />
             <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>Close transcription</button>
           </section>
         )}
         {tools}
-        {cleanup && cleanup.original !== cleanup.cleaned && !heard && (
+        {voice.edit && !voice.active && (
           <button
             type="button"
             className="studio-tool-button mb-1"
             disabled={!canPick}
-            onClick={() => {
-              if (latestDraftRef.current !== cleanupDraft) return;
-              const value = cleanup.applied ? cleanup.original : cleanup.cleaned;
-              latestDraftRef.current = value;
-              setDraft(value);
-              setCleanup({ ...cleanup, applied: !cleanup.applied });
-              taRef.current?.focus();
-            }}
+            onClick={voice.toggleCleanup}
           >
-            {cleanup.applied ? 'Undo cleanup' : 'Clean up dictation'}
+            {voice.edit.applied ? 'Undo cleanup' : 'Clean up dictation'}
           </button>
         )}
         <AttachmentDropZone disabled={!canPick} onAdd={attachments?.onAdd}>
           <div className="studio-composer-box composer-bar glass-strong flex flex-col p-1.5 transition-[background-color,border-color,box-shadow] duration-200">
+            <div ref={setVoiceStatus} className="composer-voice-status" />
             <div className="composer-row">
               <textarea
                 data-workspace-composer
@@ -1421,7 +1373,7 @@ export function Composer({
                 value={shownDraft}
                 // Held still while words are being heard, so typing never
                 // races the transcript.
-                readOnly={heard !== ''}
+                readOnly={voice.active}
                 disabled={disabled}
                 onChange={(e) => {
                   // Typing makes a recalled message the user's own draft.
@@ -1429,6 +1381,10 @@ export function Composer({
                   changeDraft(e.target.value);
                 }}
                 onKeyDown={(e) => {
+                  if (voice.active) {
+                    if (e.key === 'Enter') e.preventDefault();
+                    return;
+                  }
                   const composing =
                     e.nativeEvent.isComposing || e.keyCode === 229;
                   // ↑ on the first line brings back the last message sent
@@ -1498,7 +1454,7 @@ export function Composer({
                     else send();
                   }
                 }}
-                onFocus={() => setBlurred(false)}
+                onFocus={() => { voice.onFocus(); setBlurred(false); }}
                 onBlur={() => setBlurred(true)}
                 rows={1}
                 aria-label={inputLabel}
@@ -1511,13 +1467,13 @@ export function Composer({
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
               <ComposerAdd
-                onTranscription={nativeVoice && attachments && !voiceDisabled ? () => setTranscriptionOpen(true) : undefined}
+                onTranscription={nativeVoice && attachments && !voiceDisabled && !voice.active ? () => setTranscriptionOpen(true) : undefined}
                 attachments={
                   attachments && { disabled: !canPick, onAdd: attachments.onAdd }
                 }
                 commands={
                   commands && {
-                    disabled: disabled || draft.trim() !== '',
+                    disabled: disabled || voice.active || draft.trim() !== '',
                     onStart: () => {
                       changeDraft('/');
                       taRef.current?.focus();
@@ -1529,12 +1485,14 @@ export function Composer({
                 <ComposerMode mode={mode} model={model} />
                 <DictationControl
                   scope={nativeVoice}
+                  statusTarget={voiceStatus}
                   compact
-                  disabled={!canPick || voiceDisabled}
-                  conversationKey={conversationKey}
-                  onTranscript={appendDictation}
-                  onInterim={setHeard}
-                  onPushToTalkStop={() => send(latestDraftRef.current)}
+                  disabled={!canPick || voiceDisabled || transcriptionOpen}
+                  conversationKey={historyKey}
+                  onStart={voice.begin}
+                  onFinish={voice.finish}
+                  onTranscript={voice.receive}
+                  onInterim={voice.setInterim}
                 />
                 {runActive && onStop ? (
                   <button

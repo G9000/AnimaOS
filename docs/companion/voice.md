@@ -8,18 +8,47 @@ audio for one selected saved assistant reply with its own server opt-in.
 
 ## Dictate into a chat draft
 
-Choose **Local Whisper** under **Chat microphone** in voice preferences. Click the
-chat mic to record, then click again to transcribe. With **Push to talk** enabled,
-hold the mic button or focus it and hold Space. Release to add the transcript to
-the draft. You can edit it before sending. The daemon processes the WAV in memory
-with its configured local provider. This path requires a microphone-capable
-browser and a daemon configured for local Whisper.
+Place the cursor in your message or select words to replace. Click the mic to
+start and stop, or press **Ctrl+Shift+D** (**⌘+Shift+D** on Mac) in the composer.
+**Esc** cancels and restores the original text. With **Push to talk** enabled,
+hold the mic or focus it and hold **Space**. Releasing inserts text into your
+draft. You decide when to send it.
 
-In the same preferences, choose **Check local model** to verify that the daemon
-can load Whisper. **Record sample** uses the browser's default microphone for up
-to six seconds. After recording, Whisper transcribes the sample locally and
-shows editable text in preferences. The preview creates no chat, message, or
-attachment. Microphone errors appear separately from model errors.
+Under **Profile → Chat microphone**, choose where speech is processed.
+
+- **Prefer local** is the default. On localhost with microphone capture support,
+  the console checks the daemon's configuration before requesting the mic.
+  It uses configured local Whisper when available. If the check fails, retry
+  it or select another engine explicitly. Elsewhere, or if the daemon uses
+  a different provider, **Use browser in this tab** asks before starting
+  browser dictation. Existing explicit choices are preserved.
+- **Local Whisper** processes a mono WAV in memory on the AnimaOS computer.
+  The meter shows microphone activity. Stop to transcribe the complete clip
+  (up to two minutes). The first draft works before creating a chat.
+  A busy or timed-out worker lets you **Retry transcription** from memory or
+  **Discard** the recording. Starting over, switching chats or leaving the
+  composer releases the pending recording. A failed clip stays local.
+- **Browser dictation** previews words while you speak. It uses the browser's
+  default microphone and may send speech to the browser vendor's online
+  service. If the service stops before confirming the last words, review the
+  recovered text. Choose Local Whisper to keep processing on your daemon.
+- **Off** hides the chat mic and disables the dictation shortcut on this
+  device. It keeps your language, dictionary and read-aloud preferences.
+
+**Spoken language** defaults to detection in Whisper and the browser language
+in browser dictation. Choose a language for short or ambiguous phrases.
+**Personal dictionary** applies literal corrections such as
+`tea three code = T3 Code` to dictated words. Enter one pair per line, up to
+100 pairs of 100 characters per side. The dictionary stays in this browser.
+**Clean up automatically** optionally removes common English hesitations and
+restarts. You can also choose **Clean up dictation** or **Undo cleanup** after
+recording. Edits to file transcripts and the surrounding draft are preserved.
+
+Use **Check local model** to verify that the daemon can load Whisper.
+**Record sample** uses the selected microphone for up to six seconds and
+returns editable sample text. If the browser hides input names, allow access
+with this sample, then choose a **Microphone input**. The preview creates no
+chat, attachment or message. A silent recording reports **No speech detected**.
 
 ## Speak a selected reply
 
@@ -59,12 +88,13 @@ speakers or play a preview. Once added, the recording follows the ordinary
 uploaded-attachment retention rules. No transcription credentials are needed to
 record locally.
 
-## Use it
+## Transcribe a WAV attachment
 
 1. Attach a supported `.wav` file in your own Web Chat session. The daemon checks
    its bytes, saves the original attachment, and returns its metadata.
-2. Select the audio attachment and review the remote transfer and API charges
-   notice. Choose **Transcribe with OpenAI API** to request transcription.
+2. Select the audio attachment under **Add → Transcribe audio**. Choose
+   **Transcribe locally** if Whisper is configured. For OpenAI, review the
+   transfer and API charge notice before choosing **Transcribe with OpenAI API**.
 3. Edit the returned preview, then choose **Use transcript** to append it to the
    current conversation's draft, or **Discard** to clear the preview.
 4. Review and send the draft normally. Uploading audio or sending an attachment
@@ -127,6 +157,7 @@ behavior; this is not a claim that it is the newest or best transcription model.
 ## Supported input and limits
 
 - Little-endian RIFF/WAVE PCM format 1, 16-bit samples, mono or stereo.
+  The `fmt ` chunk may be 16 bytes or 18 bytes with a zero-length extension.
 - Sample rates from 8,000 through 48,000 Hz, nonempty frame-aligned sample data.
 - At most 4 MiB per file and 120 seconds, with duration rounded up to milliseconds.
 - Strict container length, chunk bounds, format consistency and a 128-chunk cap.
@@ -149,6 +180,14 @@ early cancellation creates a tombstone. Restart clears this map and never
 replays transcription; this is not durable exactly-once delivery.
 
 ## Acceptance boundary
+
+The console dictation test uses a synthetic browser microphone, the built
+audio worklet and a simulated daemon response. It checks the PCM bytes,
+selection, cancellation, retry and draft behavior. To test a real installed
+model offline, configure the two local paths above, point
+`ANIMAOS_STT_TEST_WAV` to a supported WAV containing speech and run the ignored
+daemon test `local_dictation_distinguishes_silence_then_accepts_speech`.
+It checks the silent fixture and the spoken clip through the owner route.
 
 M56 validation uses synthetic PCM silence, deterministic transcription ports,
 and finite loopback HTTP peers. It can establish request shape, source authority,

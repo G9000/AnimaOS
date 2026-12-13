@@ -105,10 +105,12 @@ console.log(capabilities.limitations);
 
 ## Voice and Speech
 
-Both are opt-in, owner-triggered and server-configured; chat never invokes them automatically.
+The daemon processes speech on an explicit owner request. Dictation returns draft text without creating a message or attachment.
 
-- **Transcription** needs `ANIMAOS_STT_ENABLED=true` and a server OpenAI Platform API key. `client.voice.capabilities(agentId, sessionId)` reports `available` and a `reason`; `client.voice.transcribe(agentId, sessionId, { operationId, attachmentId, provider: 'openai', consent: true })` returns an editable draft text (`operationId` is a UUID v4); `voice.cancel()` acknowledges local cancellation.
-- **Speech output** needs `ANIMAOS_TTS_ENABLED=true` with the same key. `client.speech.capabilities()` reports limits (2,048 characters in, WAV out); `client.speech.generate(agentId, sessionId, { operationId, messageId, text, consent: true })` returns a WAV `Blob`; `speech.cancel()` cancels.
+- **Check availability** with `client.voice.capabilities(agentId, sessionId)` or `client.voice.previewCapabilities()` before creating a chat. This reports the configured provider, availability and reason without loading a model.
+- **Local dictation** requires `ANIMAOS_STT_ENABLED=true`, `ANIMAOS_STT_PROVIDER=local`, a Python executable with faster-whisper and local model files. Pass an `audio/wav` blob to `client.voice.dictate(agentId, sessionId, operationId, wav, { language: 'en' })` or `client.voice.previewLocal(operationId, wav)` for a new draft. Omit the language for automatic detection. Each attempt needs a fresh UUID v4. A silent clip returns HTTP 422 with code `no_speech`. Cancel with `voice.cancel(agentId, sessionId, operationId)` or `voice.cancelPreview(operationId)`.
+- **Attachment transcription** uses `client.voice.transcribe(agentId, sessionId, { operationId, attachmentId, provider, consent: true })` with the configured provider. The OpenAI provider requires a server OpenAI Platform API key and transfers the recording to OpenAI.
+- **Speech output** needs `ANIMAOS_TTS_ENABLED=true` and an OpenAI Platform API key. `client.speech.capabilities()` reports limits (2,048 characters in, WAV out). `client.speech.generate(agentId, sessionId, { operationId, messageId, text, consent: true })` returns a WAV `Blob`. Use `speech.cancel()` to cancel.
 
 ChatGPT subscription credentials are excluded from both. See `docs/companion/voice.md` and `docs/companion/speech-output.md` in the repository for details and limits.
 

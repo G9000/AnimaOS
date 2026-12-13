@@ -7,7 +7,7 @@ export { ImagesClient } from './images.js';
 export { DocumentInspectionsClient } from './document-inspections.js';
 export type { ArtifactInspectionReport, InspectionSubject, InspectionEnvelope, InspectionPageRef, InspectionRenderedPage, RasterInk } from './document-inspections.js';
 export type { ImageVersion, ImageOperation, ImageObservation, SessionImages } from './images.js';
-export { VoiceClient } from './voice.js';
+export { DICTATION_LANGUAGES, VoiceClient } from './voice.js';
 export { SpeechClient, speechTextIsValid } from './speech.js';
 export type {
   SpeechAvailabilityReason,
@@ -21,6 +21,8 @@ export type {
   VoiceTranscriptionInput,
   VoiceTranscription,
   VoiceRequestOptions,
+  DictationLanguage,
+  DictationOptions,
 } from './voice.js';
 export { BrowserScopesClient } from './browser.js';
 export type {

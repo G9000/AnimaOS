@@ -180,6 +180,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('uses the chosen microphone and ignores late or invalid meter updates without losing the clip', async () => {
+  const { api } = await controller();
+  const observe = vi.fn();
+  const onLevel = vi.fn();
+  const capture = api.createMicrophoneCapture(observe, { deviceId: 'desk', onLevel });
+  await recording(capture);
+  expect(getUserMedia).toHaveBeenCalledWith({
+    audio: expect.objectContaining({ deviceId: { exact: 'desk' } }), video: false,
+  });
+  expect(nodes[0].options.processorOptions).toEqual({ meter: true });
+  const level = { version: 1, type: 'level', rms: 0.25 };
+  nodes[0].message(level);
+  nodes[0].message({ ...level, rms: Number.NaN });
+  nodes[0].message({ ...level, rms: 9 });
+  expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'recording' }));
+  capture.stop();
+  nodes[0].message(level);
+  expect(onLevel.mock.calls).toEqual([[0.25]]);
+  capture.dispose();
+  close.resolve();
+  await flush();
+});
+
 it('factory and supported checks have no acquisition side effects', async () => {
   const { api, capture } = await controller();
   expect(api.isMicrophoneCaptureSupported()).toBe(true);

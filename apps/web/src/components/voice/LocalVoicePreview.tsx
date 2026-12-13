@@ -1,5 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { DaemonHttpError } from '@animaos/sdk';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import {
+  LOCAL_RESPONSE_TIMEOUT_MS,
+  localVoiceFailure,
+  MIC_START_TIMEOUT_MESSAGE,
+  MIC_START_TIMEOUT_MS,
+} from '../../lib/local-voice';
+import { useVoiceSettings } from '../../lib/voice-settings';
+import { useVoiceMeter, VoiceMeter } from './VoiceMeter';
 import {
   captureErrorMessages,
   createMicrophoneCapture,
@@ -25,7 +32,9 @@ function dispose(operation: PreviewOperation) {
   if (operation.sent) void daemon.voice.cancelPreview(operation.id).catch(() => {});
 }
 
-export function LocalVoicePreview() {
+export function LocalVoicePreview({ onMicrophoneReady }: { onMicrophoneReady?(): void }) {
+  const { microphoneId, language } = useVoiceSettings();
+  const meter = useVoiceMeter();
   const active = useRef<PreviewOperation | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [microphone, setMicrophone] = useState<string | null>(null);
@@ -34,13 +43,13 @@ export function LocalVoicePreview() {
   const [modelError, setModelError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
 
-  function release() {
+  const release = useCallback(() => {
     const operation = active.current;
     active.current = null;
     if (operation) dispose(operation);
-  }
+  }, []);
 
-  useLayoutEffect(() => release, []);
+  useLayoutEffect(() => release, [release]);
 
   function begin(): PreviewOperation {
     const operation = { abort: new AbortController(), id: crypto.randomUUID(), sent: false };
@@ -50,13 +59,24 @@ export function LocalVoicePreview() {
 
   async function request(operation: PreviewOperation, file?: File) {
     operation.sent = true;
+    clearTimeout(operation.timer);
+    operation.timer = setTimeout(() => {
+      if (active.current !== operation) return;
+      release();
+      setPending(null);
+      setModel('failed');
+      setModelError('Local Whisper timed out. Try again.');
+    }, LOCAL_RESPONSE_TIMEOUT_MS);
     setModelError(null);
     setModel('unchecked');
     setPending(file ? 'transcribing' : 'checking');
     try {
       const options = { signal: operation.abort.signal };
       if (file) {
-        const text = await daemon.voice.previewLocal(operation.id, file, options);
+        const text = await daemon.voice.previewLocal(operation.id, file, {
+          ...options,
+          ...(language === 'auto' ? {} : { language }),
+        });
         if (active.current === operation) setTranscript(text);
       } else {
         await daemon.voice.checkLocal(operation.id, options);
@@ -64,20 +84,16 @@ export function LocalVoicePreview() {
       if (active.current === operation) setModel('ready');
     } catch (error) {
       if (active.current !== operation) return;
-      const status = error instanceof DaemonHttpError ? error.status : null;
-      setModel('failed');
-      setModelError(
-        status === 503
-          ? 'Local Whisper is unavailable. Check that local transcription is enabled and the model files and Python executable are present on the daemon.'
-          : status === 429
-            ? 'Local Whisper is busy. Try again shortly.'
-            : status === 408 || status === 504
-              ? 'Local Whisper timed out.'
-              : file
-                ? 'Local Whisper could not transcribe the sample. Speak clearly or run Check local model.'
-                : 'Local Whisper could not load. Check the model and faster-whisper installation on the daemon.',
-      );
+      const failure = localVoiceFailure(error, 'preview');
+      if (failure.silent) {
+        setModel('ready');
+        setMicError(failure.message);
+      } else {
+        setModel('failed');
+        setModelError(failure.message);
+      }
     } finally {
+      clearTimeout(operation.timer);
       if (active.current === operation) {
         active.current = null;
         setPending(null);
@@ -88,9 +104,16 @@ export function LocalVoicePreview() {
   function record() {
     if (active.current) return;
     setMicError(null);
+    meter.reset();
     setMicrophone(null);
     setTranscript(null);
     const operation = begin();
+    operation.timer = setTimeout(() => {
+      if (active.current !== operation) return;
+      release();
+      setPending(null);
+      setMicError(MIC_START_TIMEOUT_MESSAGE);
+    }, MIC_START_TIMEOUT_MS);
     const capture = createMicrophoneCapture((event) => {
       if (active.current !== operation) return;
       switch (event.status) {
@@ -98,7 +121,9 @@ export function LocalVoicePreview() {
           setPending('requesting');
           break;
         case 'recording':
+          clearTimeout(operation.timer);
           setMicrophone(event.deviceLabel || 'Default microphone');
+          onMicrophoneReady?.();
           setPending('recording');
           operation.timer = setTimeout(() => capture.stop(), SAMPLE_MS);
           break;
@@ -109,6 +134,7 @@ export function LocalVoicePreview() {
         case 'ready': {
           const file = capture.takeRecording();
           capture.dispose();
+          operation.capture = undefined;
           if (file) void request(operation, file);
           else {
             release();
@@ -124,19 +150,20 @@ export function LocalVoicePreview() {
           setMicError(captureErrorMessages[event.reason]);
           break;
       }
-    });
+    }, { deviceId: microphoneId, onLevel: meter.onLevel });
     operation.capture = capture;
     capture.start();
   }
 
   return (
-    <section className="settings-item profile-setting-row" aria-label="Local voice preview">
+    <section className="settings-item profile-setting-row voice-sample" aria-label="Local voice preview">
       <div className="settings-item-text">
         <strong>Local voice preview</strong>
         <small>Speak for up to six seconds. Whisper processes the sample on the daemon.</small>
         <p role="status">
-          {pending === 'requesting' ? 'Requesting microphone access.' : pending === 'recording' ? `Recording with ${microphone}.` : pending === 'finishing' ? 'Finishing the sample.' : microphone ? `Sample input: ${microphone}.` : 'Input: browser default microphone.'}
+          {pending === 'requesting' ? 'Requesting microphone access.' : pending === 'recording' ? `Recording with ${microphone}.` : pending === 'finishing' ? 'Finishing the sample.' : microphone ? `Sample input: ${microphone}.` : null}
         </p>
+        {pending === 'recording' && <VoiceMeter levels={meter.levels} />}
         {micError && <p role="alert">{micError}</p>}
         <p role="status">
           {pending === 'checking' ? 'Checking local Whisper.' : pending === 'transcribing' ? 'Transcribing the sample locally.' : model === 'ready' ? 'Local Whisper is ready.' : model === 'unchecked' ? 'Local Whisper has not been checked.' : null}

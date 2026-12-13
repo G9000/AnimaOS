@@ -43,7 +43,12 @@ type Operations = Arc<Mutex<HashMap<OperationKey, Entry>>>;
 
 pub(crate) enum VoiceSource {
     Attachment(String),
-    Microphone(axum::body::Body),
+    Microphone(MicrophoneInput),
+}
+
+pub(crate) struct MicrophoneInput {
+    pub(crate) body: axum::body::Body,
+    pub(crate) language: Option<anima_model_adapters::WhisperLanguage>,
 }
 
 #[derive(Clone)]
@@ -68,6 +73,7 @@ pub(crate) enum VoiceError {
     TimedOut,
     InvalidSource,
     InvalidAudio,
+    NoSpeech,
     AudioTooLarge,
     Failed,
 }
@@ -287,7 +293,7 @@ impl VoiceService {
     pub(crate) async fn preview(
         &self,
         operation: uuid::Uuid,
-        body: axum::body::Body,
+        body: MicrophoneInput,
     ) -> Result<String, VoiceError> {
         let service = self.clone();
         // Empty identifiers are outside the valid chat scope namespace.
@@ -345,7 +351,7 @@ impl VoiceService {
         state: &SharedDaemonState,
         agent: &str,
         session: &str,
-        body: axum::body::Body,
+        body: MicrophoneInput,
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<String, VoiceError> {
@@ -371,7 +377,7 @@ impl VoiceService {
 
     async fn transcribe_microphone(
         &self,
-        body: axum::body::Body,
+        input: MicrophoneInput,
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<String, VoiceError> {
@@ -380,16 +386,23 @@ impl VoiceService {
         }
         let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
         let bytes = axum::body::to_bytes(
-            body,
+            input.body,
             anima_service_adapters::audio_content::MAX_AUDIO_INPUT_BYTES,
         )
         .await
         .map_err(|_| VoiceError::AudioTooLarge)?;
         let audio = parse_wav(bytes.to_vec())?;
-        let text = port
-            .transcribe(audio, cancel.clone(), deadline)
-            .await
-            .map_err(transcription_error)?;
+        let text = match input.language {
+            Some(language) => {
+                self.local_adapter
+                    .as_ref()
+                    .ok_or(VoiceError::Unavailable)?
+                    .transcribe_with_language(audio, Some(language), cancel.clone(), deadline)
+                    .await
+            }
+            None => port.transcribe(audio, cancel.clone(), deadline).await,
+        }
+        .map_err(transcription_error)?;
         validate_transcript_text(&text).map_err(transcription_error)
     }
 
@@ -559,6 +572,7 @@ fn parse_wav(bytes: Vec<u8>) -> Result<WavAudio, VoiceError> {
 fn transcription_error(error: TranscriptionError) -> VoiceError {
     match error {
         TranscriptionError::Busy => VoiceError::Busy,
+        TranscriptionError::NoSpeech => VoiceError::NoSpeech,
         TranscriptionError::Unavailable => VoiceError::Unavailable,
         TranscriptionError::Cancelled => VoiceError::Cancelled,
         TranscriptionError::TimedOut => VoiceError::TimedOut,

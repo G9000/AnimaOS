@@ -84,6 +84,25 @@ fn input_and_duration_limits_accept_exact_boundary_and_reject_one_over() {
 }
 
 #[test]
+fn accepts_windows_pcm_with_zero_extension_only() {
+    let wave = |extra: &[u8]| {
+        let mut format = pcm_format(16_000, 1);
+        format.extend_from_slice(extra);
+        riff(vec![(*b"fmt ", format), (*b"data", vec![0; 32])])
+    };
+    let windows_pcm = wave(&[0, 0]);
+    let parsed = WavAudio::parse(windows_pcm.clone()).unwrap();
+    assert_eq!(parsed.bytes(), windows_pcm);
+    assert_eq!(parsed.info().duration_ms, 1);
+    for extra in [&[1, 0][..], &[0], &[0, 0, 0]] {
+        assert_eq!(
+            WavAudio::parse(wave(extra)).unwrap_err(),
+            AudioValidationError::Unsupported
+        );
+    }
+}
+
+#[test]
 fn skips_bounded_unknown_chunks_with_required_odd_byte_padding() {
     let bytes = riff(vec![
         (*b"JUNK", vec![1, 2, 3]),

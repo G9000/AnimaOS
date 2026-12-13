@@ -39,7 +39,7 @@ pub use speech::OpenAiSpeechAdapter;
 pub use stream::DeterministicModelAdapter;
 pub use token_estimate::ModelTokenEstimator;
 mod local_transcription;
-pub use local_transcription::LocalTranscriptionAdapter;
+pub use local_transcription::{LocalTranscriptionAdapter, WhisperLanguage};
 pub use transcription::OpenAiTranscriptionAdapter;
 
 #[derive(Clone)]

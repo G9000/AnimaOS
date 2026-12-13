@@ -15,7 +15,7 @@ export const captureErrorMessages: Record<CaptureError, string> = {
   unsupported: 'Audio recording is unavailable in this browser.',
   busy: 'Another recording is still being cleaned up. Try again shortly.',
   permission_denied: 'Microphone access was denied.',
-  device_unavailable: 'No microphone is available.',
+  device_unavailable: 'No microphone is available. Check the selected input in Profile.',
   device_lost: 'The microphone became unavailable.',
   invalid_audio: 'The recording could not be read safely.',
   empty: 'No audio was captured.',
@@ -171,6 +171,7 @@ function candidateFromMessage(value: unknown): Candidate | null {
 
 export function createMicrophoneCapture(
   onState: (state: CaptureState) => void,
+  options: { deviceId?: string; onLevel?: (rms: number) => void } = {},
 ): MicrophoneCaptureController {
   let observer: typeof onState | null = onState;
   let state: CaptureState = { status: 'idle' };
@@ -342,6 +343,13 @@ export function createMicrophoneCapture(
     try {
       if (data && typeof data === 'object') {
         const message = data as Record<string, unknown>;
+        if (message.version === 1 && message.type === 'level' && options.onLevel) {
+          const level = message.rms;
+          if (state.status === 'recording' && typeof level === 'number' && level >= 0 && level <= 1) {
+            options.onLevel(level);
+          }
+          return;
+        }
         if (
           message.version === 1 &&
           message.type === 'error' &&
@@ -396,6 +404,7 @@ export function createMicrophoneCapture(
       source.channelCountMode = 'explicit';
       source.channelInterpretation = 'speakers';
       const node = new AudioWorkletNode(context, 'anima-pcm-capture-v1', {
+        ...(options.onLevel ? { processorOptions: { meter: true } } : {}),
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
@@ -495,7 +504,11 @@ export function createMicrophoneCapture(
       observe(
         owner,
         navigator.mediaDevices.getUserMedia({
-          audio: { channelCount: { ideal: 1 }, sampleRate: { ideal: RATE } },
+          audio: {
+            channelCount: { ideal: 1 },
+            sampleRate: { ideal: RATE },
+            ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : {}),
+          },
           video: false,
         }),
         (stream) => {

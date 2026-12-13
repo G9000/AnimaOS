@@ -8,7 +8,7 @@ use super::{
 use crate::{
     attachments::metadata::valid_attachment_id,
     sessions::is_valid_session_id,
-    voice::{check_scope, VoiceError},
+    voice::{check_scope, MicrophoneInput, VoiceError},
 };
 use anima_service_adapters::audio_content::TranscriptionAvailability;
 use axum::{
@@ -19,6 +19,12 @@ use axum::{
 
 fn error(error: VoiceError) -> Response {
     let (status, message) = match error {
+        VoiceError::NoSpeech => {
+            return no_store(json_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &serde_json::json!({"code":"no_speech","error":"No speech detected"}),
+            ));
+        }
         VoiceError::NotFound => (StatusCode::NOT_FOUND, "Voice scope or source was not found"),
         VoiceError::Duplicate => (
             StatusCode::CONFLICT,
@@ -79,6 +85,26 @@ fn is_wav(request: &Request) -> bool {
         == Some("audio/wav")
 }
 
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+struct MicrophoneQuery {
+    /// Optional two-letter Whisper language code. Omit to detect automatically.
+    language: Option<String>,
+}
+
+fn microphone_input(request: Request) -> Option<MicrophoneInput> {
+    let query = axum::extract::Query::<MicrophoneQuery>::try_from_uri(request.uri()).ok()?;
+    let language = match query.language.as_deref() {
+        Some(code) => Some(anima_model_adapters::WhisperLanguage::parse(code)?),
+        None => None,
+    };
+    Some(MicrophoneInput {
+        body: request.into_body(),
+        language,
+    })
+}
+
 #[utoipa::path(get, path="/api/agents/{agent_id}/sessions/{session_id}/voice", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path)), responses((status=200, description="Safe configured voice capability; no provider request",body=VoiceCapabilities),(status=403,description="Owner required"),(status=404,description="Own Web Chat scope not found")))]
 pub(super) async fn capabilities(
     State(state): State<AppState>,
@@ -94,6 +120,21 @@ pub(super) async fn capabilities(
     if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
         return error(e);
     }
+    configured_capabilities(&state)
+}
+
+#[utoipa::path(get, path="/api/voice/local/capabilities", tag="voice", responses((status=200,description="Configured provider before starting a chat. Does not load a model.",body=VoiceCapabilities),(status=403,description="Owner required")))]
+pub(super) async fn preview_capabilities(
+    State(state): State<AppState>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    configured_capabilities(&state)
+}
+
+fn configured_capabilities(state: &AppState) -> Response {
     let provider = VoiceProvider::configured(state.voice.local);
     let availability = state.voice.availability();
     let reason = match availability {
@@ -171,7 +212,7 @@ pub(super) async fn transcribe(
     }
 }
 
-#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path)), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Local microphone draft",body=String),(status=503,description="Local Whisper unavailable")))]
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path),MicrophoneQuery), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Local microphone draft",body=String),(status=400,description="Invalid request or language"),(status=422,description="Invalid audio or no speech detected"),(status=503,description="Local Whisper unavailable")))]
 pub(super) async fn dictate(
     State(state): State<AppState>,
     Path((agent, session, operation)): Path<(String, String, String)>,
@@ -189,6 +230,9 @@ pub(super) async fn dictate(
     if !is_wav(&request) {
         return error(VoiceError::InvalidSource);
     }
+    let Some(input) = microphone_input(request) else {
+        return invalid();
+    };
     if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
         return error(e);
     }
@@ -199,7 +243,7 @@ pub(super) async fn dictate(
             agent,
             session,
             operation,
-            crate::voice::VoiceSource::Microphone(request.into_body()),
+            crate::voice::VoiceSource::Microphone(input),
         )
         .await
     {
@@ -208,7 +252,7 @@ pub(super) async fn dictate(
     }
 }
 
-#[utoipa::path(post, path="/api/voice/local/preview/{operation_id}", tag="voice", params(("operation_id"=String,Path)), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Ephemeral Local Whisper preview",body=String),(status=403,description="Owner required"),(status=503,description="Local Whisper unavailable")))]
+#[utoipa::path(post, path="/api/voice/local/preview/{operation_id}", tag="voice", params(("operation_id"=String,Path),MicrophoneQuery), request_body(content=Vec<u8>, content_type="audio/wav"), responses((status=200,description="Ephemeral Local Whisper preview",body=String),(status=400,description="Invalid request or language"),(status=403,description="Owner required"),(status=422,description="Invalid audio or no speech detected"),(status=503,description="Local Whisper unavailable")))]
 pub(super) async fn preview_local(
     State(state): State<AppState>,
     Path(operation): Path<String>,
@@ -223,7 +267,10 @@ pub(super) async fn preview_local(
     if !is_wav(&request) {
         return error(VoiceError::InvalidSource);
     }
-    match state.voice.preview(operation, request.into_body()).await {
+    let Some(input) = microphone_input(request) else {
+        return invalid();
+    };
+    match state.voice.preview(operation, input).await {
         Ok(text) => no_store(json_response(StatusCode::OK, &text)),
         Err(e) => error(e),
     }
