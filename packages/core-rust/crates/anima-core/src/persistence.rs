@@ -1,10 +1,6 @@
 use async_trait::async_trait;
 use std::fmt;
 
-// ---------------------------------------------------------------------------
-// StepStatus
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum StepStatus {
     Pending,
@@ -22,10 +18,6 @@ impl StepStatus {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Step
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone)]
 pub struct Step {
     pub id: String,
@@ -37,10 +29,6 @@ pub struct Step {
     pub input: Option<serde_json::Value>,
     pub output: Option<serde_json::Value>,
 }
-
-// ---------------------------------------------------------------------------
-// PersistenceError
-// ---------------------------------------------------------------------------
 
 #[derive(Debug)]
 pub enum PersistenceError {
@@ -61,10 +49,6 @@ impl fmt::Display for PersistenceError {
 
 pub type PersistenceResult<T> = Result<T, PersistenceError>;
 
-// ---------------------------------------------------------------------------
-// DatabaseAdapter trait
-// ---------------------------------------------------------------------------
-
 #[async_trait]
 pub trait DatabaseAdapter: Send + Sync {
     async fn write_step(&self, step: &Step) -> PersistenceResult<()>;
@@ -77,10 +61,6 @@ pub trait DatabaseAdapter: Send + Sync {
 
     async fn list_agent_steps(&self, agent_id: &str) -> PersistenceResult<Vec<Step>>;
 }
-
-// ---------------------------------------------------------------------------
-// InMemoryAdapter (test-only)
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 pub mod in_memory {
@@ -111,9 +91,7 @@ pub mod in_memory {
                 .lock()
                 .map_err(|e| PersistenceError::Write(format!("Mutex poisoned: {}", e)))?;
 
-            // Upsert by logical idempotency key, like the Postgres `step_log`
-            // conflict target; concurrent runs can share a step index.
-            // preserve input, freeze terminal status+output
+            // Concurrent runs can share a step index.
             if let Some(existing) = steps
                 .iter_mut()
                 .find(|s| s.agent_id == step.agent_id && s.idempotency_key == step.idempotency_key)
@@ -170,10 +148,6 @@ pub mod in_memory {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
 mod tests {
     use super::in_memory::InMemoryAdapter;
@@ -220,14 +194,12 @@ mod tests {
     async fn write_step_upserts_status() {
         let adapter = InMemoryAdapter::new();
 
-        // Write initial step as Pending
         let step_pending = make_step("agent-2", 0, "key-xyz", StepStatus::Pending);
         adapter
             .write_step(&step_pending)
             .await
             .expect("initial write failed");
 
-        // Upsert with Done status — same (agent_id, step_index)
         let step_done = Step {
             id: step_pending.id.clone(),
             agent_id: "agent-2".to_string(),
@@ -243,7 +215,6 @@ mod tests {
             .await
             .expect("upsert write failed");
 
-        // List steps and confirm only one entry exists, with Done status
         let steps = adapter
             .list_agent_steps("agent-2")
             .await

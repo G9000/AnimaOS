@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
+use slab::Slab;
+
 use crate::primitives::{Content, LockRecover};
 
 /// The error of a stopped run's result (spec §4.6).
@@ -43,7 +45,7 @@ pub const EXECUTION_DEADLINE_ERROR: &str = "Shared execution deadline reached";
 #[derive(Debug, Default)]
 struct CancelState {
     cause: AtomicU8,
-    waiters: Mutex<Vec<Waker>>,
+    waiters: Mutex<Slab<Waker>>,
 }
 
 /// A one-way stop flag. Cancelling wakes every task waiting on it.
@@ -69,7 +71,7 @@ impl CancelSignal {
             .is_ok()
         {
             let waiters = std::mem::take(&mut *self.state.waiters.lock_recover());
-            for waiter in waiters {
+            for (_, waiter) in waiters {
                 waiter.wake();
             }
         }
@@ -118,6 +120,7 @@ impl CancelSignal {
     pub fn cancelled(&self) -> CancelWait {
         CancelWait {
             signal: self.clone(),
+            slot: None,
         }
     }
 }
@@ -126,30 +129,31 @@ impl CancelSignal {
 #[derive(Debug)]
 pub struct CancelWait {
     signal: CancelSignal,
+    slot: Option<usize>,
 }
 
 impl Future for CancelWait {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
-        if self.signal.is_cancelled() {
+        let this = self.get_mut();
+        let mut waker = context.waker().clone();
+        let mut waiters = this.signal.state.waiters.lock_recover();
+        if this.signal.is_cancelled() {
             return Poll::Ready(());
         }
-        {
-            let mut waiters = self.signal.state.waiters.lock_recover();
-            if !waiters
-                .iter()
-                .any(|waiter| waiter.will_wake(context.waker()))
-            {
-                waiters.push(context.waker().clone());
-            }
+        match this.slot {
+            Some(slot) => std::mem::swap(&mut waiters[slot], &mut waker),
+            None => this.slot = Some(waiters.insert(waker)),
         }
-        // `cancel` sets the flag before it takes the waiters, so a cancel
-        // racing the registration above is seen here.
-        if self.signal.is_cancelled() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
+        Poll::Pending
+    }
+}
+
+impl Drop for CancelWait {
+    fn drop(&mut self) {
+        if let Some(slot) = self.slot {
+            let _removed = self.signal.state.waiters.lock_recover().try_remove(slot);
         }
     }
 }

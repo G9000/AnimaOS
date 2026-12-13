@@ -2,6 +2,34 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn stored_results_preserve_legacy_text_and_structured_error_details() {
+    let legacy = json!({"status":"success", "data":"legacy"});
+    assert_eq!(
+        task_result_from_json(&legacy),
+        Some(TaskResult::success(
+            Content {
+                text: "legacy".into(),
+                ..Content::default()
+            },
+            0
+        ))
+    );
+    let failure = TaskResult {
+        status: TaskStatus::Error,
+        data: Some(Content {
+            text: "details".into(),
+            ..Content::default()
+        }),
+        error: Some("external tool failed".into()),
+        duration_ms: 42,
+    };
+    assert_eq!(
+        task_result_from_json(&tool_step_output_json(&failure)),
+        Some(failure)
+    );
+}
+
+#[test]
 fn runtime_serde_attachment_mime_preserves_serde_and_runtime_roundtrips() {
     for (kind, serde_kind, mime) in [
         ("image", "Image", Some("image/png")),

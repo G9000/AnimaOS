@@ -17,8 +17,11 @@ use crate::primitives::{
 use async_trait::async_trait;
 use futures::executor::block_on;
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Wake, Waker};
 use std::time::Duration;
 
 #[derive(Default)]
@@ -87,10 +90,7 @@ fn tool_request(ids: &[&str]) -> ModelGenerateResponse {
     }
 }
 
-/// Asks for tools (`ids`) until a tool result is in the conversation, then
-/// replies. Records every request; optionally cancels `cancel` inside its
-/// first call (after the final frame) and optionally streams `stall` text
-/// then waits forever after cancelling.
+/// Records requests and can cancel after the first final frame or stall mid-stream.
 struct ScriptedModel {
     ids: Vec<&'static str>,
     requests: Mutex<Vec<ModelGenerateRequest>>,
@@ -354,6 +354,61 @@ fn metadata<'a>(message: &'a Message, key: &str) -> Option<&'a DataValue> {
 }
 
 #[test]
+fn dropped_cancellation_waits_release_their_tasks_before_cancel() {
+    let signal = CancelSignal::new();
+    let tasks: Vec<_> = (0..1024)
+        .map(|_| {
+            let task = Arc::new(WakeCount::default());
+            let waker = Waker::from(task.clone());
+            let mut wait = signal.cancelled();
+            assert!(Pin::new(&mut wait)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending());
+            Arc::downgrade(&task)
+        })
+        .collect();
+    assert_eq!(
+        tasks.iter().filter(|task| task.upgrade().is_some()).count(),
+        0
+    );
+}
+
+#[derive(Default)]
+struct WakeCount(AtomicUsize);
+
+impl Wake for WakeCount {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn cancellation_only_wakes_the_latest_task_for_each_live_wait() {
+    let signal = CancelSignal::new();
+    let old = Arc::new(WakeCount::default());
+    let current = Arc::new(WakeCount::default());
+    let mut wait = signal.cancelled();
+    let mut sibling = signal.cancelled();
+    for task in [&old, &current, &current] {
+        let waker = Waker::from(task.clone());
+        assert!(Pin::new(&mut wait)
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending());
+    }
+    let waker = Waker::from(current.clone());
+    assert!(Pin::new(&mut sibling)
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending());
+    drop(sibling);
+    signal.cancel();
+    assert_eq!(old.0.load(Ordering::SeqCst), 0);
+    assert_eq!(current.0.load(Ordering::SeqCst), 1);
+    assert!(Pin::new(&mut wait)
+        .poll(&mut Context::from_waker(&waker))
+        .is_ready());
+}
+
+#[test]
 fn a_cancel_signal_wakes_every_waiter_and_is_shared_by_clones() {
     let signal = CancelSignal::new();
     let clone = signal.clone();
@@ -497,6 +552,31 @@ fn a_stop_before_the_tool_batch_answers_every_call_as_cancelled() {
 }
 
 #[test]
+fn a_stop_between_dispatches_preserves_the_first_result_and_marks_unstarted_calls() {
+    let control = RunControl::new();
+    let model = Arc::new(ScriptedModel::new(&["call-a", "call-b"]));
+    let (mut runtime, _) = controlled(model, &control);
+    let result = block_on(runtime.run_with_tools(text("look it up"), |_, _, call| {
+        assert_eq!(call.id, "call-a");
+        control.cancel.cancel();
+        async { TaskResult::success(text("already done"), 1) }
+    }));
+    assert_eq!(result.error.as_deref(), Some(RUN_STOPPED_ERROR));
+    let tools: Vec<_> = runtime
+        .messages()
+        .iter()
+        .filter(|message| message.role == MessageRole::Tool)
+        .collect();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0].content.text, "already done");
+    assert!(tools[1].content.text.contains(CANCELLED_TOOL_RESULT));
+    assert_eq!(
+        metadata(tools[1], "toolCallId"),
+        Some(&DataValue::String("call-b".into()))
+    );
+}
+
+#[test]
 fn tools_already_running_finish_and_the_run_stops_before_the_next_call() {
     let control = RunControl::new();
     let model = Arc::new(ScriptedModel::new(&["call-a"]));
@@ -595,9 +675,6 @@ fn steers_join_the_conversation_before_the_next_model_call() {
     assert!(control.steering.drain().is_empty());
 }
 
-/// Task 2 review carry-forward: a stop leaves the steers the run never
-/// drained in the inbox, so the host decides what becomes of them (spec
-/// §4.7; the daemon turns them into interrupted records, audit M8).
 #[test]
 fn a_stop_leaves_the_steers_it_never_drained_in_the_inbox_for_the_host() {
     let control = RunControl::new();

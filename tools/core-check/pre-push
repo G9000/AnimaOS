@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+remote=$1
+set -- packages/core-rust/crates/anima-core Cargo.toml Cargo.lock .cargo/config.toml \
+  package.json tools/core-check .github/workflows/core-check.yml \
+  tools/workspace-dev/scripts/run-task.ts tools/workspace-dev/task-temp.cjs \
+  tools/workspace-dev/src/task.ts tools/workspace-dev/src/process.ts \
+  tools/workspace-dev/src/rust-cache.ts tools/workspace-dev/src/rust-cache-maintenance.ts
+check=false
+while read -r ref tip destination base; do
+  [ "$ref" != "(delete)" ] || continue
+  case "$base" in
+    *[!0]*) ;;
+    *) base=$(git rev-parse --verify -q "refs/remotes/$remote/main" || :) ;;
+  esac
+  if [ -n "$base" ] && git diff --quiet "$base" "$tip" -- "$@"; then
+    continue
+  fi
+
+  untracked=$(git ls-files --others --exclude-standard -- "$@")
+  if [ -n "$untracked" ] || ! git diff --quiet "$tip" -- "$@"; then
+    echo "Cannot verify $destination. The core files or check configuration differ from the proposed commit." >&2
+    exit 1
+  fi
+  check=true
+done
+if [ "$check" = true ]; then
+  exec bun run core:check
+fi

@@ -1,0 +1,45 @@
+name: Anima core
+
+on:
+  pull_request:
+    paths: &core_paths
+      - 'packages/core-rust/crates/anima-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/config.toml'
+      - 'package.json'
+      - 'tools/core-check/**'
+      - 'tools/workspace-dev/scripts/run-task.ts'
+      - 'tools/workspace-dev/task-temp.cjs'
+      - 'tools/workspace-dev/src/task.ts'
+      - 'tools/workspace-dev/src/process.ts'
+      - 'tools/workspace-dev/src/rust-cache.ts'
+      - 'tools/workspace-dev/src/rust-cache-maintenance.ts'
+      - '.github/workflows/core-check.yml'
+  push:
+    paths: *core_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anima-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: bun run core:check

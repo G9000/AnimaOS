@@ -1825,9 +1825,7 @@ where
             Err(error)
                 if attempt_number > 1 && error.code() == crate::CapabilityErrorCode::Validation =>
             {
-                // A fresh default registry cannot reconstruct retry lineage.
-                // Retain the dispatch and accounting evidence for manual review;
-                // absence of local lineage never authorizes another effect.
+                // A fresh registry lacks retry history. Require review before repeating an effect.
                 RecoveryAction::RecoveryRequired
             }
             Err(_) => return Err(EngineError::new(EngineErrorCode::Capability)),

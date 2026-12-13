@@ -32,6 +32,13 @@ pub(crate) fn persisted_task_result(step: &Step) -> Result<Option<TaskResult<Con
                 )
             })?;
             task_result_from_json(output)
+                .filter(|result| {
+                    matches!(
+                        (&step.status, result.status),
+                        (StepStatus::Done, TaskStatus::Success)
+                            | (StepStatus::Failed, TaskStatus::Error)
+                    )
+                })
                 .ok_or_else(|| format!("persisted step {} has unreadable output", step.id))
                 .map(Some)
         }
@@ -47,11 +54,17 @@ fn task_result_from_json(value: &serde_json::Value) -> Option<TaskResult<Content
     };
     let data = match object.get("data") {
         Some(serde_json::Value::Null) | None => None,
-        Some(content) => content_from_json(content),
+        Some(content) => Some(content_from_json(content)?),
     };
-    let error = object
-        .get("error")
-        .and_then(|error| error.as_str().map(ToOwned::to_owned));
+    let error = match object.get("error") {
+        Some(serde_json::Value::Null) | None => None,
+        Some(error) => Some(error.as_str()?.to_owned()),
+    };
+    match status {
+        TaskStatus::Success if data.is_none() || error.is_some() => return None,
+        TaskStatus::Error if error.is_none() => return None,
+        _ => {}
+    }
     let duration_ms = object.get("durationMs").and_then(json_u64).unwrap_or(0);
 
     Some(TaskResult {
@@ -70,29 +83,23 @@ fn content_from_json(value: &serde_json::Value) -> Option<Content> {
             ..Content::default()
         }),
         serde_json::Value::Object(object) => Some(Content {
-            text: object
-                .get("text")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            attachments: object.get("attachments").and_then(attachments_from_json),
-            metadata: object.get("metadata").and_then(metadata_from_json),
+            text: object.get("text")?.as_str()?.to_owned(),
+            attachments: match object.get("attachments") {
+                Some(serde_json::Value::Null) | None => None,
+                Some(values) => Some(
+                    values
+                        .as_array()?
+                        .iter()
+                        .map(attachment_from_json)
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+            },
+            metadata: match object.get("metadata") {
+                Some(serde_json::Value::Null) | None => None,
+                Some(value) => Some(metadata_from_json(value)?),
+            },
         }),
         _ => None,
-    }
-}
-
-fn attachments_from_json(value: &serde_json::Value) -> Option<Vec<Attachment>> {
-    let values = value.as_array()?;
-    let attachments = values
-        .iter()
-        .filter_map(attachment_from_json)
-        .collect::<Vec<_>>();
-
-    if attachments.is_empty() {
-        None
-    } else {
-        Some(attachments)
     }
 }
 

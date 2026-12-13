@@ -256,9 +256,7 @@ pub(super) fn prepare_safe_restore_with_lineage_profile(
             }
             validate_transition(action.outcome, change)?;
         }
-        // Reuse the parent's canonical path/alias/topology validators on both
-        // complete preimages and the known postimages of this single action.
-        // Full input has already been encoded-byte bounded before these clones.
+        // The encoded input limit bounds both copies used for topology validation.
         let preimages: Vec<_> = action
             .changes
             .iter()

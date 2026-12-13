@@ -41,16 +41,7 @@ pub struct RuntimeRunDelta {
     pub status: AgentStatus,
 }
 
-/// What `apply_run_delta` replaced, so `revert_run_delta` can restore it.
-///
-/// Limits: reverting cannot bring back canonical events that `apply_run_delta`
-/// trimmed under the [`MAX_RETAINED_EVENTS`] cap — a cosmetic loss, since
-/// `event_total` and the other counters still revert exactly. And because
-/// `revert_run_delta` tells "this delta's result is still current" apart from
-/// "something else already replaced it" by comparing `TaskResult` values, two
-/// runs that happen to finish with an identical reply and duration are
-/// indistinguishable to it. Both limits are safe only because commits are
-/// applied and reverted in LIFO order under the control-plane transaction.
+/// The previous task and status for [`AgentRuntime::revert_run_delta`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct RuntimeRunUndo {
     last_task: Option<TaskResult<Content>>,
@@ -128,19 +119,11 @@ impl AgentRuntime {
         undo
     }
 
-    /// Removes exactly the delta's messages and events by id and subtracts its
-    /// usage and steps. The last task and status go back to their earlier
-    /// values only while no later delta has replaced this one's result.
+    /// Removes this run's messages and events by ID and restores the counters.
+    /// Events trimmed by the retention cap stay trimmed.
     ///
-    /// Limits: canonical events that `apply_run_delta` trimmed under the
-    /// [`MAX_RETAINED_EVENTS`] cap cannot come back — `events` is filtered by
-    /// id, so a trimmed event simply is not there to remove (cosmetic loss;
-    /// `event_total` still goes back to its exact earlier value). Whether the
-    /// last task and status are "still this run's" is decided by comparing
-    /// `TaskResult` values, so two runs that finish with an identical reply
-    /// and duration are indistinguishable — reverting either looks the same.
-    /// Both limits are safe only because commits are applied and reverted in
-    /// LIFO order under the control-plane transaction.
+    /// Revert in LIFO order within the transaction. Task and status are restored
+    /// by comparing results, so identical outcomes from different runs match.
     pub fn revert_run_delta(&mut self, delta: &RuntimeRunDelta, undo: RuntimeRunUndo) {
         let message_ids: HashSet<&str> = delta
             .messages

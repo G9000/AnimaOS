@@ -83,10 +83,8 @@ impl RequestBudget {
             total.saturating_add(estimator.message_tokens(m.borrow()))
         });
         let mut end = history.len();
-        // Keep the newest complete turns. Only charge the notice when needed.
         let mut kept = Vec::new();
-        // Include a host's leading context if it fits. Never start a shortened
-        // transcript at a tool result or a steering message.
+        // Index zero includes any leading host context when the full transcript fits.
         for start in turn_starts(history).rev().chain(std::iter::once(0)) {
             if start == end {
                 continue;
@@ -95,8 +93,7 @@ impl RequestBudget {
             if remaining == 0 {
                 break;
             }
-            // A single large result may already disqualify a multi-step
-            // turn. Stop there rather than tokenizing all its older outputs.
+            // Stop tokenizing as soon as one result rules out the entire turn.
             let Some(tokens) = history[start..end].iter().rev().try_fold(0u64, |total, m| {
                 let next = total.checked_add(estimator.message_tokens(m.borrow()))?;
                 (next <= remaining).then_some(next)

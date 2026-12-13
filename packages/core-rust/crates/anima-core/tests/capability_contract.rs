@@ -464,7 +464,7 @@ struct RecordingExecutor {
     manifest: CapabilityManifest,
     execute_result: CapabilityResult,
     reconcile_result: ReconcileOutcome,
-    failures_remaining: Arc<AtomicUsize>,
+    initial_failures: usize,
     executions: Arc<AtomicUsize>,
     reconciliations: Arc<AtomicUsize>,
     contexts: Arc<Mutex<Vec<CapabilityExecutionContext>>>,
@@ -476,7 +476,7 @@ impl RecordingExecutor {
             manifest,
             execute_result: CapabilityResult::new(json!({ "ok": true })),
             reconcile_result: ReconcileOutcome::Pending,
-            failures_remaining: Arc::new(AtomicUsize::new(0)),
+            initial_failures: 0,
             executions: Arc::new(AtomicUsize::new(0)),
             reconciliations: Arc::new(AtomicUsize::new(0)),
             contexts: Arc::new(Mutex::new(vec![])),
@@ -485,7 +485,7 @@ impl RecordingExecutor {
 
     fn failing_once(manifest: CapabilityManifest) -> Self {
         let mut executor = Self::new(manifest);
-        executor.failures_remaining.store(1, Ordering::SeqCst);
+        executor.initial_failures = 1;
         executor.reconcile_result = ReconcileOutcome::AuthoritativeAbsence;
         executor
     }
@@ -502,15 +502,9 @@ impl CapabilityExecutor for RecordingExecutor {
         context: CapabilityExecutionContext,
     ) -> Result<CapabilityResult, CapabilityError> {
         ensure_effect_fence(&context).await?;
-        self.executions.fetch_add(1, Ordering::SeqCst);
+        let attempt = self.executions.fetch_add(1, Ordering::SeqCst);
         self.contexts.lock().unwrap().push(context);
-        if self
-            .failures_remaining
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                remaining.checked_sub(1)
-            })
-            .is_ok()
-        {
+        if attempt < self.initial_failures {
             return Err(CapabilityError::execution());
         }
         Ok(self.execute_result.clone())
@@ -1394,7 +1388,7 @@ async fn retry_budget_blocks_authorization_after_an_uncertain_final_attempt() {
     let mut manifest = manifest("workspace.apply", 1, RecoveryMode::KeyedIdempotent);
     manifest.max_retries = 1;
     let mut executor = RecordingExecutor::new(manifest.clone());
-    executor.failures_remaining.store(2, Ordering::SeqCst);
+    executor.initial_failures = 2;
     executor.reconcile_result = ReconcileOutcome::AuthoritativeAbsence;
     let mut registry = registry(vec![manifest.clone()]);
     registry.register_executor(Arc::new(executor)).unwrap();

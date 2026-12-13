@@ -331,9 +331,7 @@ pub fn prepare_safe_restore(
     if witnesses.len() > MAX_CHECKPOINT_ENTRIES {
         return Err(CheckpointError::Budget);
     }
-    // Bound the complete encoded evidence before hashing referenced objects,
-    // examining receipts or cloning any output. A no-op proposal is no excuse
-    // for an oversized input containing otherwise valid metadata attributes.
+    // Even a no-op proposal must fit the evidence budget before hashing.
     bounded_json(witnesses)?;
     let inventory = validate_objects(objects)?;
     let mut targets = BTreeMap::new();
@@ -768,15 +766,11 @@ fn validate_entries_with_profile(
         previous = Some(&entry.path);
         validate_state_with_profile(&entry.state, &mut content_bytes, profile)?;
     }
-    // Check component prefixes after collecting all entries, so unordered
-    // current observations and case aliases receive exactly the same check.
-    // At most depth-1 hash lookups per entry; never compare all entry pairs.
+    // Checking prefixes after collection makes validation independent of entry order.
     for (path, present) in &seen {
         for (separator, _) in path.match_indices('/') {
             if let Some(ancestor_present) = seen.get(&path[..separator]) {
-                // A regular-file ancestor cannot contain a child of any kind.
-                // An absent ancestor also cannot contain a present child; two
-                // absent observations may simply describe a missing subtree.
+                // Two absent paths can describe the same missing subtree.
                 if *ancestor_present || *present {
                     return Err(CheckpointError::InvalidPath);
                 }
@@ -1454,10 +1448,7 @@ mod tests {
         let blob = object(b"file");
         let ascii = checkpoint(vec![entry("Case/File.txt", file(&blob, 0))]);
         validate_filesystem_checkpoint(&ascii, &scope(), std::slice::from_ref(&blob)).unwrap();
-        // Unicode lowercase is not Windows filesystem identity: sigma/final
-        // sigma can alias under Windows comparison while Rust keeps them apart.
-        // This initial portable Windows profile must refuse non-ASCII paths.
-        // Full Unicode support still requires a verified host comparison port.
+        // Windows may alias sigma and final sigma even though Rust lowercase keeps them distinct.
         for paths in [vec!["σ.txt", "ς.txt"], vec!["café.txt"]] {
             let cp = checkpoint(
                 paths

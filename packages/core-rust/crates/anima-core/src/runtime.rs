@@ -2,7 +2,7 @@ pub mod prompt_context;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use futures::future::{join_all, select, Either};
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use crate::primitives::{
 };
 use crate::runtime_serde::{
     data_value_json, persisted_task_result, task_result_data_value, tool_result_text_data_value,
-    tool_step_input_json, tool_step_output_json,
+    tool_step_input_json,
 };
 
 #[path = "runtime/run_delta.rs"]
@@ -29,12 +29,15 @@ pub use run_delta::{new_room_id, RuntimeRunBase, RuntimeRunDelta, RuntimeRunUndo
 
 #[path = "runtime/observer.rs"]
 mod observer;
+use observer::StepSink;
 pub use observer::{
     run_step_id, RunFrame, RunObserver, INCOMPLETE_METADATA_KEY, MODEL_STREAM_WITHOUT_FINAL,
     REVISED_METADATA_KEY, RUN_ID_METADATA_KEY, STEP_ID_METADATA_KEY, TOOL_DURATION_METADATA_KEY,
     TOOL_STATUS_METADATA_KEY,
 };
-use observer::{tool_result_text, StepSink};
+
+#[path = "runtime/tool_dispatch.rs"]
+mod tool_dispatch;
 
 #[path = "runtime/failure_guard.rs"]
 mod failure_guard;
@@ -203,19 +206,9 @@ impl AgentRuntime {
         }
     }
 
-    /// Reconstructs a runtime from a previously captured snapshot.
-    ///
-    /// **Adapters and listeners are not part of the snapshot** and must be
-    /// re-attached by the caller after construction: `set_event_listener`,
-    /// `set_database`, `set_persistence_agent_id`, `set_providers`,
-    /// `set_evaluators`. This is intentional — only `messages`, `events`,
-    /// `state`, `last_task`, and `step_count` round-trip through serialization.
-    ///
-    /// Note: when a tool result is recovered from persistence on a subsequent
-    /// `run()`, fresh `ToolBefore`/`ToolAfter` events are still emitted (with
-    /// `recovered: true` on `ToolAfter`). Snapshots taken across replays will
-    /// therefore contain duplicate event entries for the same logical step —
-    /// idempotency is enforced at the persistence layer, not the event log.
+    /// Restores recorded state. Reattach listeners, persistence, providers,
+    /// evaluators and any bound execution scope before running.
+    /// Replays emit fresh tool events with `recovered: true` on `ToolAfter`.
     pub fn from_snapshot(
         snapshot: AgentRuntimeSnapshot,
         model_adapter: Arc<dyn ModelAdapter>,
@@ -461,9 +454,7 @@ impl AgentRuntime {
         &mut self,
         mut context: crate::execution_limits::ExecutionContext,
     ) -> Result<(), String> {
-        // Attaching already admitted custody must also work after Stop or a
-        // deadline, so normal terminal recording can finish. Every dispatch
-        // still checks the attached context's live authority separately.
+        // Terminal recording must survive a stop. Dispatch checks live authority separately.
         if self
             .turn_checkpoint
             .as_ref()
@@ -764,11 +755,9 @@ impl AgentRuntime {
             .unwrap_or(MAX_TOOL_ITERATIONS);
 
         loop {
-            // Stop checkpoint before each model call (spec §4.6).
             if self.stop_requested() {
                 return self.finish_stopped(start);
             }
-            // Steering joins before each model call (spec §4.7).
             let before_steer = conversation.len();
             self.drain_steering(&room_id, &mut conversation);
             if conversation.len() != before_steer {
@@ -938,8 +927,6 @@ impl AgentRuntime {
                     .as_ref()
                     .and_then(|settings| settings.max_tokens),
             };
-            // Every model call streams (spec §4.5); an adapter that only
-            // generates emits its final response through the default stream.
             let sink = StepSink::new(self.observer.clone(), step_id.clone());
             let cancel = self.control.as_ref().map(|control| control.cancel.clone());
             let streamed = {
@@ -968,8 +955,6 @@ impl AgentRuntime {
                     }
                 });
                 match cancel {
-                    // Stop checkpoint while streaming: dropping the call drops
-                    // the in-flight request (spec §4.6).
                     Some(cancel) => match select(guarded_call, cancel.cancelled()).await {
                         Either::Left((streamed, _)) => Some(streamed),
                         Either::Right(((), _)) => None,
@@ -977,12 +962,8 @@ impl AgentRuntime {
                     None => Some(guarded_call.await),
                 }
             };
-            let partial = sink.streamed_text();
-            // A controlled adapter can observe the same Stop before the outer
-            // select does. Both completion orders use the stopped projection.
+            // An adapter can observe cancellation before the outer select does.
             let Some(streamed) = streamed.filter(|_| !self.stop_requested()) else {
-                // The partial text stays, marked stopped (spec §4.6); usage
-                // the provider already reported stays with the run.
                 if let Some(response) = sink.take_response() {
                     self.apply_token_usage(&response.usage);
                     self.emit_response_usage(&sink, &step_id, &response.usage);
@@ -992,7 +973,7 @@ impl AgentRuntime {
                     let message_id = self.record_unfinished_step(
                         &room_id,
                         &step_id,
-                        &partial,
+                        &sink.take_streamed_text(),
                         STOPPED_METADATA_KEY,
                     );
                     self.emit_frame(RunFrame::StepFinished {
@@ -1141,9 +1122,7 @@ impl AgentRuntime {
                             let evaluation = self
                                 .run_evaluators(&user_message, &response.content, !wrapup)
                                 .await;
-                            // A completion review can reopen the tool loop. A
-                            // terminal validator in a helper's timeout grace
-                            // may still deliver its already-produced answer.
+                            // Only a terminal validator may deliver an answer during timeout grace.
                             if self.stop_requested()
                                 && !wrapup
                                 && self
@@ -1313,9 +1292,7 @@ impl AgentRuntime {
                                     success_hint_pending = false;
                                     successful_cycle.reset_history();
                                     cycle_hint_pending = false;
-                                    // This is validation, not execution. Pair
-                                    // the original request without entering
-                                    // tool events, callbacks or step storage.
+                                    // Pair the refusal without dispatching or persisting a step.
                                     let assistant = self.tag_for_run(
                                         content_with_tool_calls(response.content, &tool_calls),
                                         Some(&step_id),
@@ -1376,58 +1353,13 @@ impl AgentRuntime {
                             });
                             conversation.push(assistant_message);
 
-                            // Stop checkpoint before the tool batch (spec §4.6):
-                            // every requested call still gets a result, so the
-                            // transcript never holds a call without one.
-                            if self.stop_requested() {
-                                for tool_call in &tool_calls {
-                                    let cancelled = self.tag_for_run(
-                                        content_from_tool_result(
-                                            tool_call,
-                                            TaskResult::error(
-                                                self.control
-                                                    .as_ref()
-                                                    .map_or(CANCELLED_TOOL_RESULT, |control| {
-                                                        control.cancel.tool_result()
-                                                    }),
-                                                0,
-                                            ),
-                                            false,
-                                        ),
-                                        Some(&step_id),
-                                        self.tool_markers(TaskStatus::Error, 0),
-                                    );
-                                    self.record_message_in_room(
-                                        room_id.clone(),
-                                        MessageRole::Tool,
-                                        cancelled,
-                                    );
-                                }
-                                self.record_token_event();
-                                return self.finish_stopped(start);
-                            }
-
-                            // Assign step indices by position (not by tool_call.id which may not be unique)
-                            let step_indices: Vec<i32> = tool_calls
-                                .iter()
-                                .enumerate()
-                                .map(|(i, _)| (self.step_counter + i as u64) as i32)
-                                .collect();
-                            self.step_counter += tool_calls.len() as u64;
-
                             let prepared_steps = match self
-                                .prepare_tool_steps(
-                                    &user_message,
-                                    iterations,
-                                    &tool_calls,
-                                    &step_indices,
-                                )
+                                .prepare_tool_steps(&user_message, iterations, &tool_calls)
                                 .await
                             {
                                 Ok(steps) => steps,
                                 Err(error) => {
-                                    // These are protocol results for this rejected batch,
-                                    // never persisted outcomes of the uncertain prior attempt.
+                                    // Pair rejected calls without recording them as executed.
                                     for tool_call in &tool_calls {
                                         let content = self.tag_for_run(
                                             content_from_tool_result(
@@ -1461,112 +1393,27 @@ impl AgentRuntime {
                                 );
                             }
 
-                            let execute_tool = &execute_tool;
-                            let observer = self.observer.clone();
-                            let execution_context = self.execution_context.clone();
-                            let run_cancel =
-                                self.control.as_ref().map(|control| control.cancel.clone());
-                            let budget_failure = Arc::new(std::sync::Mutex::new(None::<String>));
-                            let tool_results =
-                                join_all(prepared_steps.into_iter().map(|prepared_step| {
-                                    let tool_started = now_millis();
-                                    let state = self.state.clone();
-                                    let user_message = user_message.clone();
-                                    let observer = observer.clone();
-                                     let execution_context = execution_context.clone();
-                                      let run_cancel = run_cancel.clone();
-                                     let budget_failure = budget_failure.clone();
-                                    let frame_step_id = step_id.clone();
-                                    async move {
-                                        let recovered = prepared_step.recovered_result.is_some();
-                                        let admission = match (&execution_context, recovered) {
-                                            (Some(context), false) => context.reserve_tool(&prepared_step.idempotency_key).await.map(Some),
-                                            _ => Ok(None),
-                                        };
-                                        let tool_result = match prepared_step.recovered_result {
-                                            Some(tool_result) => {
-                                                if let Some(observer) = &observer {
-                                                    observer.on_frame(RunFrame::ToolStarted { step_id: frame_step_id.clone(), tool_call: prepared_step.tool_call.clone() });
-                                                }
-                                                tool_result
-                                            },
-                                            None => match admission {
-                                                Err(error) => {
-                                                    budget_failure.lock().unwrap().get_or_insert(error.clone());
-                                                    TaskResult::error(error, 0)
-                                                }
-                                                Ok(mut permit) => {
-                                                    let revalidated = match &permit {
-                                                        Some(permit) => permit.revalidate().await,
-                                                        None => Ok(()),
-                                                    };
-                                                    if let Err(error) = revalidated {
-                                                        if let Some(permit) = &mut permit {
-                                                            let _ = permit.finish(crate::execution_limits::SettlementOutcome::ProvenNeverSent).await;
-                                                        }
-                                                        budget_failure.lock().unwrap().get_or_insert(error.clone());
-                                                        TaskResult::error(error, 0)
-                                                    } else {
-                                                        if let Some(observer) = &observer {
-                                                            observer.on_frame(RunFrame::ToolStarted { step_id: frame_step_id.clone(), tool_call: prepared_step.tool_call.clone() });
-                                                        }
-                                                        let started = std::sync::atomic::AtomicBool::new(false);
-                                                        // Keep the tool future off the worker stack while retaining
-                                                        // custody through its real retirement below.
-                                                        let call = Box::pin(async {
-                                                            if run_cancel.as_ref().is_some_and(CancelSignal::is_cancelled) {
-                                                                return Err(run_cancel.as_ref().unwrap().run_error().to_string());
-                                                            }
-                                                            if let Some(context) = &execution_context { context.check_live()?; }
-                                                            started.store(true, std::sync::atomic::Ordering::SeqCst);
-                                                            Ok(execute_tool(state, user_message, prepared_step.tool_call.clone()).await)
-                                                        });
-                                                        let outcome = match &execution_context {
-                                                            Some(context) => context.until_retired(call, run_cancel.clone()).await.and_then(|result| result),
-                                                            None => call.await,
-                                                        };
-                                                        let result = outcome.unwrap_or_else(|error| {
-                                                            budget_failure.lock().unwrap().get_or_insert(error.clone());
-                                                            TaskResult::error(error, 0)
-                                                        });
-                                                        if let Some(permit) = &mut permit {
-                                                            let outcome = if started.load(std::sync::atomic::Ordering::SeqCst) {
-                                                                crate::execution_limits::SettlementOutcome::Unknown { observed: None }
-                                                            } else { crate::execution_limits::SettlementOutcome::ProvenNeverSent };
-                                                            if let Err(error) = permit.finish(outcome).await {
-                                                                budget_failure.lock().unwrap().get_or_insert(error.clone());
-                                                            }
-                                                        }
-                                                        result
-                                                    }
-                                                }
-                                            },
-                                        };
-                                        let tool_duration = if recovered {
-                                            0
-                                        } else {
-                                            now_millis().saturating_sub(tool_started)
-                                        };
-                                        (
-                                            prepared_step.tool_call,
-                                            prepared_step.step_index,
-                                            prepared_step.idempotency_key,
-                                            recovered,
-                                            tool_result,
-                                            tool_duration,
-                                        )
-                                    }
-                                }))
-                                .await;
+                            let budget_failure = OnceLock::new();
+                            let tool_results = join_all(prepared_steps.into_iter().map(|step| {
+                                self.execute_tool_step(
+                                    step,
+                                    &step_id,
+                                    &user_message,
+                                    &execute_tool,
+                                    &budget_failure,
+                                )
+                            }))
+                            .await;
 
-                            if tool_results.len() == 1 {
-                                let (call, _, _, recovered, result, _) = &tool_results[0];
+                            if let [step] = tool_results.as_slice() {
+                                let call = &step.tool_call;
+                                let result = &step.result;
                                 failure_hint_pending =
-                                    exact_failures.observe(call, result, *recovered);
+                                    exact_failures.observe(call, result, step.recovered);
                                 success_hint_pending =
-                                    successful_results.observe(call, result, *recovered);
+                                    successful_results.observe(call, result, step.recovered);
                                 cycle_hint_pending =
-                                    successful_cycle.observe(call, result, *recovered);
+                                    successful_cycle.observe(call, result, step.recovered);
                             } else {
                                 exact_failures.reset();
                                 failure_hint_pending = false;
@@ -1576,95 +1423,40 @@ impl AgentRuntime {
                                 cycle_hint_pending = false;
                             }
 
-                            // Write done/failed steps to database
-                            if let Some(db) = self.db.clone() {
-                                let persistence_agent_id = self.persistence_agent_id().to_string();
-                                for (
-                                    tool_call,
-                                    step_index,
-                                    idempotency_key,
-                                    recovered,
-                                    tool_result,
-                                    _,
-                                ) in tool_results.iter()
-                                {
-                                    if *recovered {
-                                        continue;
-                                    }
-                                    let status = if tool_result.error.is_none() {
-                                        StepStatus::Done
-                                    } else {
-                                        StepStatus::Failed
-                                    };
-                                    let step = Step {
-                                        id: Uuid::new_v4().to_string(),
-                                        agent_id: persistence_agent_id.clone(),
-                                        step_index: *step_index,
-                                        idempotency_key: idempotency_key.clone(),
-                                        step_type: "tool".to_string(),
-                                        status,
-                                        input: Some(tool_step_input_json(tool_call)),
-                                        output: Some(tool_step_output_json(tool_result)),
-                                    };
-                                    if let Err(err) = db.write_step(&step).await {
-                                        self.record_event(
-                                            EventType::AgentMessage,
-                                            DataValue::String(format!(
-                                                "failed to persist done/failed step: step_index={}, error={}",
-                                                step_index, err
-                                            )),
-                                        );
-                                    }
+                            self.persist_tool_results(&tool_results).await;
+                            let mut finished_frames = Vec::new();
+                            for step in tool_results {
+                                if self.observer.is_some() {
+                                    finished_frames.push(step.finished_frame(&step_id));
                                 }
-                            }
-
-                            let finished_frames: Vec<_> = tool_results
-                                .iter()
-                                .map(|(call, _, _, recovered, result, duration)| {
-                                    RunFrame::ToolFinished {
-                                        step_id: step_id.clone(),
-                                        tool_call_id: call.id.clone(),
-                                        name: call.name.clone(),
-                                        status: result.status,
-                                        duration_ms: *duration,
-                                        result: tool_result_text(result),
-                                        recovered: *recovered,
-                                    }
-                                })
-                                .collect();
-                            for (
-                                tool_call,
-                                _,
-                                idempotency_key,
-                                recovered,
-                                tool_result,
-                                tool_duration,
-                            ) in tool_results
-                            {
-                                if recovered {
+                                if step.recovered {
                                     self.record_event(
                                         EventType::AgentMessage,
                                         DataValue::String(format!(
                                             "reused persisted tool step: name={}, idempotency_key={}",
-                                            tool_call.name, idempotency_key
+                                            step.tool_call.name, step.idempotency_key
                                         )),
                                     );
                                 }
+                                let status = step.result.status;
                                 self.record_event(
                                     EventType::ToolAfter,
                                     tool_after_event_data(
-                                        &tool_call.name,
-                                        tool_result.status.as_str(),
-                                        tool_duration,
-                                        &tool_result,
-                                        recovered,
+                                        &step.tool_call.name,
+                                        status.as_str(),
+                                        step.duration_ms,
+                                        &step.result,
+                                        step.recovered,
                                     ),
                                 );
-                                let status = tool_result.status;
                                 let tool_content = self.tag_for_run(
-                                    content_from_tool_result(&tool_call, tool_result, recovered),
+                                    content_from_tool_result(
+                                        &step.tool_call,
+                                        step.result,
+                                        step.recovered,
+                                    ),
                                     Some(&step_id),
-                                    self.tool_markers(status, tool_duration),
+                                    self.tool_markers(status, step.duration_ms),
                                 );
                                 let tool_message = self.record_message_in_room(
                                     room_id.clone(),
@@ -1698,8 +1490,7 @@ impl AgentRuntime {
                             if self.stop_requested() {
                                 return self.finish_stopped(start);
                             }
-                            let budget_error = budget_failure.lock().unwrap().clone();
-                            if let Some(error) = budget_error {
+                            if let Some(error) = budget_failure.into_inner() {
                                 let duration = now_millis().saturating_sub(start);
                                 self.mark_failed(error.clone(), duration);
                                 return TaskResult::error(error, duration);
@@ -1708,14 +1499,12 @@ impl AgentRuntime {
                     }
                 }
                 Err(error) => {
-                    // Nothing streamed is retracted (spec §4.5): a call that
-                    // failed keeps the text it already showed and the usage
-                    // the provider already reported.
+                    // A failed stream still incurs the usage already reported.
                     self.record_partial_usage(&sink, &step_id);
                     return self.fail_step(
                         &room_id,
                         &step_id,
-                        &partial,
+                        &sink.take_streamed_text(),
                         INCOMPLETE_METADATA_KEY,
                         error,
                         start,
@@ -2103,7 +1892,7 @@ impl AgentRuntime {
     ) -> Result<Vec<String>, String> {
         let mut context_parts = Vec::new();
         let mut providers = self.providers.iter().enumerate().collect::<Vec<_>>();
-        providers.sort_by(|(_, left), (_, right)| right.priority().cmp(&left.priority()));
+        providers.sort_by_key(|(_, provider)| std::cmp::Reverse(provider.priority()));
 
         for (index, provider) in providers {
             if provider.refresh_each_model_request() || !snapshots.contains_key(&index) {
@@ -2152,34 +1941,47 @@ impl AgentRuntime {
     }
 
     async fn prepare_tool_steps(
-        &self,
+        &mut self,
         user_message: &Message,
         iteration: usize,
         tool_calls: &[ToolCall],
-        step_indices: &[i32],
     ) -> Result<Vec<PreparedToolStep>, String> {
+        if let Some(cancel) = self.winning_cancel() {
+            return Err(cancel.tool_result().into());
+        }
+        let first = self.step_counter;
+        self.step_counter = first
+            .checked_add(tool_calls.len() as u64)
+            .filter(|&next| next <= i32::MAX as u64 + 1)
+            .ok_or("Tool batch not executed: step index out of range")?;
         let mut prepared_steps = Vec::with_capacity(tool_calls.len());
-        let db = self.db.clone();
-        let persistence_agent_id = self.persistence_agent_id().to_string();
-        let run_id = self.run_id.clone();
+        let persistence_agent_id = self.persistence_agent_id();
 
         for (i, tool_call) in tool_calls.iter().cloned().enumerate() {
             let idempotency_key = tool_step_idempotency_key(
-                &persistence_agent_id,
-                run_id.as_deref(),
+                persistence_agent_id,
+                self.run_id.as_deref(),
                 user_message,
                 iteration,
                 i,
                 &tool_call,
             );
-            let recovered_result = if let Some(db) = db.as_ref() {
+            let recovered_result = if let Some(db) = &self.db {
                 let stored = db
-                    .get_step_by_idempotency_key(&persistence_agent_id, &idempotency_key)
+                    .get_step_by_idempotency_key(persistence_agent_id, &idempotency_key)
                     .await
                     .map_err(|error| format!(
                         "Tool batch not executed: failed to load persisted step {idempotency_key}: {error}. Prior effects are unknown; reconcile before retrying."
                     ))?;
+                if let Some(cancel) = self.winning_cancel() {
+                    return Err(cancel.tool_result().into());
+                }
                 match stored {
+                    Some(step) if step.agent_id != persistence_agent_id
+                        || step.idempotency_key != idempotency_key
+                        || step.step_type != "tool" => {
+                        return Err("Tool batch not executed: persisted step does not match the requested tool step. Reconcile before retrying.".into());
+                    }
                     Some(step) => Some(
                         persisted_task_result(&step)
                             .map_err(|error| format!(
@@ -2197,22 +1999,21 @@ impl AgentRuntime {
 
             prepared_steps.push(PreparedToolStep {
                 tool_call,
-                step_index: step_indices[i],
+                step_index: (first + i as u64) as i32,
                 idempotency_key,
                 recovered_result,
             });
         }
 
-        // Resolve the entire batch before changing any evidence. Acknowledging
-        // every pending write is required before any executor can be called.
-        if let Some(db) = db {
+        // All lookups must succeed before the first pending write.
+        if let Some(db) = &self.db {
             for prepared_step in prepared_steps
                 .iter()
                 .filter(|step| step.recovered_result.is_none())
             {
                 let step = Step {
                     id: Uuid::new_v4().to_string(),
-                    agent_id: persistence_agent_id.clone(),
+                    agent_id: persistence_agent_id.to_owned(),
                     step_index: prepared_step.step_index,
                     idempotency_key: prepared_step.idempotency_key.clone(),
                     step_type: "tool".to_string(),
@@ -2401,10 +2202,7 @@ fn tool_step_idempotency_key(
     );
 
     if let Some(retry_key) = message_retry_key(message) {
-        // A durable retry key names one logical unit of work across re-runs
-        // (for example a Telegram update re-run after a restart under a new
-        // host run), so the run id is deliberately left out: recovery must
-        // find the earlier run's steps.
+        // Omit the run ID so a retry can recover the original steps after a restart.
         let seed = format!("{}\n{}\n{}", agent_id, retry_key, step_seed);
         return Uuid::new_v5(&Uuid::NAMESPACE_OID, seed.as_bytes()).to_string();
     }

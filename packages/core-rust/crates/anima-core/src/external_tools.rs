@@ -10,16 +10,12 @@ use sha2::{Digest, Sha256};
 use crate::DataValue;
 
 pub const MAX_EXTERNAL_BYTES: usize = 16 * 1024;
-// Connector guidance has its own bound and does not consume the schema budget.
 const MAX_DESCRIPTION_BYTES: usize = 8 * 1024;
-// Bound the complete serialized descriptor, including JSON-escaped metadata.
 const MAX_DESCRIPTOR_BYTES: usize = 32 * 1024;
 const MAX_WIRE_BYTES: usize = 256 * 1024;
 const MAX_DEPTH: usize = 16;
 const MAX_NODES: usize = 1024;
-// Raw documents and runtime payloads retain their JSON bounds. Following a
-// local reference is schema work, not another nesting level in the payload.
-// Count repeated paths too, so acyclic expansion bombs remain bounded.
+// Count repeated references separately from payload depth to bound acyclic schema expansion.
 const MAX_SCHEMA_REFERENCE_DEPTH: usize = 64;
 const MAX_SCHEMA_WORK: usize = 8192;
 const DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -128,9 +124,7 @@ fn safe_schema(schema: &Value) -> Result<(), ExternalToolError> {
                 let reference_ok = object.get("$ref").is_none_or(|reference| {
                     reference
                         .as_str()
-                        // The compiler URI-decodes fragments before pointer lookup.
-                        // Reject encoded forms so both stages inspect the exact same
-                        // target; ordinary JSON-pointer ~0/~1 escapes still work.
+                        // Reject escapes so URI decoding cannot change the pointer target.
                         .filter(|reference| {
                             reference.starts_with("#/$defs/") && !reference.contains('%')
                         })
