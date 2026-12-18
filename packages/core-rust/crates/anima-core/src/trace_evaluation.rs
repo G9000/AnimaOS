@@ -635,8 +635,12 @@ fn oracle_failures(
         failures.push("workspace directory set differs".into());
     }
     for (path, expected) in &fixture.expected_files {
-        if files.get(path) != Some(expected) {
-            failures.push(format!("file missing or differs: {path}"));
+        match files.get(path) {
+            None => failures.push("expected file missing".into()),
+            Some(actual) if actual != expected => {
+                failures.push(format!("file missing or differs: {path}"));
+            }
+            Some(_) => {}
         }
     }
     for path in files.keys() {

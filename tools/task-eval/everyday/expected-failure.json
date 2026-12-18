@@ -1,0 +1,25 @@
+{
+  "control": "wrong-quote",
+  "case": "quote-pair",
+  "suiteDigest": "f562fc76127e11f6fb1976d50ac800177011910471a5c64276143fa1f16df242",
+  "evidenceScope": "runtimePlumbing",
+  "status": "completed",
+  "matrixComplete": true,
+  "plannedTrials": 2,
+  "completedTrials": 2,
+  "failuresPerTrial": [
+    "file missing or differs: comparison.txt",
+    "file missing or differs: reply.txt",
+    "terminal output or runtime status differs"
+  ],
+  "baseline": {
+    "trials": 1,
+    "correct": 0,
+    "toolCalls": 4
+  },
+  "candidate": {
+    "trials": 1,
+    "correct": 0,
+    "toolCalls": 4
+  }
+}

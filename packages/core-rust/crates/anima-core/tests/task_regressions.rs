@@ -209,6 +209,26 @@ fn full_observed_variant_pin_rejects_source_and_tool_policy_substitution() {
 }
 
 #[test]
+fn missing_private_files_fail_without_naming_the_expected_paths() {
+    let mut suite = suite();
+    let secret = "grader-only.txt";
+    suite.fixtures[0]
+        .oracle
+        .expected_files
+        .insert(secret.into(), "private result".into());
+    let plan = plan(&suite);
+    let mut trials = matrix(&suite, &plan);
+    for row in &mut trials {
+        row.graded.observed_files.remove(secret);
+        row.graded.oracle_failures =
+            regrade_observation(&suite.fixtures[0].task_fixture(), &row.graded).unwrap();
+    }
+    let result = compare_planned_tasks(&suite, &plan, &trials).unwrap();
+    assert_eq!((result.baseline.correct, result.candidate.correct), (0, 0));
+    assert!(!serde_json::to_string(&result).unwrap().contains(secret));
+}
+
+#[test]
 fn independent_regrading_detects_corrupted_extra_files_and_forged_verdicts() {
     let suite = suite();
     let plan = plan(&suite);

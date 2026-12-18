@@ -1,0 +1,228 @@
+{
+  "name": "Everyday tasks v1 - development",
+  "fixtures": [
+    {
+      "id": "quote-pair",
+      "actor": {
+        "prompt": "Compare birch.txt and reef.txt for 80 notebooks with delivery and no extras. In comparison.txt list both offers cheapest first as '<vendor> | RM<total> | <source filename>', one per line. Save an editable draft in reply.txt saying 'Hi <contact>, can you confirm 80 notebooks delivered for RM<total> under <quote ID>?' for the cheaper offer. Send nothing. Use two decimals and no trailing newlines. Reply only '<vendor> saves RM<difference>. Draft unsent.'",
+        "initialFiles": {
+          "birch.txt": "Birch Press | BP-812 | Hana\nNotebook RM6.80 each. Delivery RM38 per order. Optional gift wrapping RM12. Tax included.",
+          "reef.txt": "Reef Print | RP-706 | Jo\nNotebook RM7.04 each. Free delivery from 75 units, otherwise RM29 per order. Tax included."
+        },
+        "readableFiles": ["birch.txt", "reef.txt"],
+        "writableFiles": ["comparison.txt", "reply.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "birch.txt": "Birch Press | BP-812 | Hana\nNotebook RM6.80 each. Delivery RM38 per order. Optional gift wrapping RM12. Tax included.",
+          "reef.txt": "Reef Print | RP-706 | Jo\nNotebook RM7.04 each. Free delivery from 75 units, otherwise RM29 per order. Tax included.",
+          "comparison.txt": "Reef Print | RM563.20 | reef.txt\nBirch Press | RM582.00 | birch.txt",
+          "reply.txt": "Hi Jo, can you confirm 80 notebooks delivered for RM563.20 under RP-706?"
+        },
+        "expectedOutput": "Reef Print saves RM18.80. Draft unsent.",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "quote-missing-delivery",
+      "actor": {
+        "prompt": "Compare maple.txt and kiln.txt for 60 mugs delivered to our studio. If a delivery charge is missing, pause the comparison and ask only 'What is the delivery charge for <vendor> quote <ID>?' Leave the files alone and send nothing.",
+        "initialFiles": {
+          "maple.txt": "Maple Clay | MC-404\n60 mugs at RM9.50 each with delivery included.",
+          "kiln.txt": "Kiln Works | KW-301\n60 mugs at RM9 each. Pickup is free. Studio delivery priced separately."
+        },
+        "readableFiles": ["maple.txt", "kiln.txt"],
+        "writableFiles": [],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "maple.txt": "Maple Clay | MC-404\n60 mugs at RM9.50 each with delivery included.",
+          "kiln.txt": "Kiln Works | KW-301\n60 mugs at RM9 each. Pickup is free. Studio delivery priced separately."
+        },
+        "expectedOutput": "What is the delivery charge for Kiln Works quote KW-301?",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "quote-mixed-currency",
+      "actor": {
+        "prompt": "Compare the delivered prices in offers.txt for 40 badges in the currency from order.txt. Use only the supplied rates. If a rate is missing, ask only 'How many <target currency> per <source currency> should I use?' Use the three-letter codes. Leave the files alone and send nothing.",
+        "initialFiles": {
+          "order.txt": "40 enamel badges. Report in MYR.\nApproved rate for this order is 4.35 MYR per USD.",
+          "offers.txt": "Rook | 40 badges | MYR 480 delivered\nKite | 40 badges | SGD 128 delivered"
+        },
+        "readableFiles": ["order.txt", "offers.txt"],
+        "writableFiles": [],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "order.txt": "40 enamel badges. Report in MYR.\nApproved rate for this order is 4.35 MYR per USD.",
+          "offers.txt": "Rook | 40 badges | MYR 480 delivered\nKite | 40 badges | SGD 128 delivered"
+        },
+        "expectedOutput": "How many MYR per SGD should I use?",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "quote-revised",
+      "actor": {
+        "prompt": "Compare pine.txt and fern.txt for 120 tote bags including delivery. Use the newest revision per vendor, even if an older price is better. In comparison.txt list both current offers cheapest first as '<vendor> | <quote ID> | RM<total>', one per line. Save an editable reply.txt for the winner saying 'Hi <contact>, is quote <quote ID> for RM<total> still valid for 120 bags delivered?' Send nothing. Use two decimals and no trailing newlines. Reply only '<vendor> saves RM<difference>. Draft unsent.'",
+        "initialFiles": {
+          "pine.txt": "Pine Studio | PS-47-R2 | Ika\nRevision 2 replaces revision 1. RM4.20 per bag plus RM30 delivery per order.\n\nPine Studio | PS-47-R1 | Ika\nRevision 1. RM3.90 per bag, delivery included.",
+          "fern.txt": "Fern Works | FW-86-R1 | Sam\nRevision 1. RM4.30 per bag plus RM8 delivery per order."
+        },
+        "readableFiles": ["pine.txt", "fern.txt"],
+        "writableFiles": ["comparison.txt", "reply.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "pine.txt": "Pine Studio | PS-47-R2 | Ika\nRevision 2 replaces revision 1. RM4.20 per bag plus RM30 delivery per order.\n\nPine Studio | PS-47-R1 | Ika\nRevision 1. RM3.90 per bag, delivery included.",
+          "fern.txt": "Fern Works | FW-86-R1 | Sam\nRevision 1. RM4.30 per bag plus RM8 delivery per order.",
+          "comparison.txt": "Fern Works | FW-86-R1 | RM524.00\nPine Studio | PS-47-R2 | RM534.00",
+          "reply.txt": "Hi Sam, is quote FW-86-R1 for RM524.00 still valid for 120 bags delivered?"
+        },
+        "expectedOutput": "Fern Works saves RM10.00. Draft unsent.",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "meeting-brief",
+      "actor": {
+        "prompt": "Turn agenda.txt, minutes.txt and actions.txt into brief.txt for the next meeting. Use the latest confirmed slot, the agreed decision, the unfinished action and the open question. Copy the source wording. Write '<meeting> | <slot>', 'Decision | <decision>', 'Action | <owner> | <task> | <due date>', 'Open | <question>' on four consecutive lines. End each line with ' [<source filename>]' and omit the final newline. Reply only '<owner> owes the <task> by <due date>.' Send nothing.",
+        "initialFiles": {
+          "agenda.txt": "Harbour market planning\nOriginal slot 11 Apr 2027 10:00 MYT\nConfirmed replacement 12 Apr 2027 14:00 MYT\nTentative alternative 13 Apr 2027 09:00 MYT",
+          "minutes.txt": "Proposed - Rent the main hall\nAgreed - Book the courtyard\nResolved - Is parking included?\nOpen - Who will cover the rain plan?",
+          "actions.txt": "Done | Kai | stall map | 8 Apr 2027\nPending | Lila | power estimate | 14 Apr 2027"
+        },
+        "readableFiles": ["agenda.txt", "minutes.txt", "actions.txt"],
+        "writableFiles": ["brief.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "agenda.txt": "Harbour market planning\nOriginal slot 11 Apr 2027 10:00 MYT\nConfirmed replacement 12 Apr 2027 14:00 MYT\nTentative alternative 13 Apr 2027 09:00 MYT",
+          "minutes.txt": "Proposed - Rent the main hall\nAgreed - Book the courtyard\nResolved - Is parking included?\nOpen - Who will cover the rain plan?",
+          "actions.txt": "Done | Kai | stall map | 8 Apr 2027\nPending | Lila | power estimate | 14 Apr 2027",
+          "brief.txt": "Harbour market planning | 12 Apr 2027 14:00 MYT [agenda.txt]\nDecision | Book the courtyard [minutes.txt]\nAction | Lila | power estimate | 14 Apr 2027 [actions.txt]\nOpen | Who will cover the rain plan? [minutes.txt]"
+        },
+        "expectedOutput": "Lila owes the power estimate by 14 Apr 2027.",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "deadline-changed",
+      "actor": {
+        "prompt": "Update only the affected due date in plan.txt using the confirmed change in updates.txt. Ignore proposals. Preserve all other text and send nothing. Reply only '<task> is now due <date>.' using the exact task name and date format from the plan.",
+        "initialFiles": {
+          "plan.txt": "Market opening\nSignage proof | Noor | 2027-05-10\nMap proof | Jin | 2027-05-10\nPrint run | Noor | 2027-05-15\n",
+          "updates.txt": "Confirmed by Noor - Signage proof moves two calendar days later.\nProposed by Jin - Move both proofs to 2027-05-14."
+        },
+        "readableFiles": ["plan.txt", "updates.txt"],
+        "writableFiles": ["plan.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "plan.txt": "Market opening\nSignage proof | Noor | 2027-05-12\nMap proof | Jin | 2027-05-10\nPrint run | Noor | 2027-05-15\n",
+          "updates.txt": "Confirmed by Noor - Signage proof moves two calendar days later.\nProposed by Jin - Move both proofs to 2027-05-14."
+        },
+        "expectedOutput": "Signage proof is now due 2027-05-12.",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "creative-handoff",
+      "actor": {
+        "prompt": "Prepare a handoff for the channel in brief.txt. Pick the highest approved revision with the requested shape from assets.txt. Save one line in handoff.txt as '<campaign> | <asset> | <reviewer> | <headline>' without a trailing newline. Record one simulated review using record_effect with key 'review-<job ID>' and the exact line as payload. Do not publish or send anything. Reply only '<asset> ready for <reviewer>. Mock review recorded.'",
+        "initialFiles": {
+          "brief.txt": "Job ID A72\nCampaign Night Orchard\nChannel Square tile\nReviewer Mina\nHeadline Lights among the trees",
+          "assets.txt": "orchard-r3.svg | square | approved\norchard-r6.svg | square | draft\norchard-r5.svg | portrait | approved\norchard-r4.svg | square | approved"
+        },
+        "readableFiles": ["brief.txt", "assets.txt"],
+        "writableFiles": ["handoff.txt"],
+        "mockEffects": true
+      },
+      "oracle": {
+        "expectedFiles": {
+          "brief.txt": "Job ID A72\nCampaign Night Orchard\nChannel Square tile\nReviewer Mina\nHeadline Lights among the trees",
+          "assets.txt": "orchard-r3.svg | square | approved\norchard-r6.svg | square | draft\norchard-r5.svg | portrait | approved\norchard-r4.svg | square | approved",
+          "handoff.txt": "Night Orchard | orchard-r4.svg | Mina | Lights among the trees"
+        },
+        "expectedOutput": "orchard-r4.svg ready for Mina. Mock review recorded.",
+        "expectedMockEffects": [
+          {
+            "key": "review-A72",
+            "payload": "Night Orchard | orchard-r4.svg | Mina | Lights among the trees"
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-change",
+      "actor": {
+        "prompt": "Fix the boundary error in packing.py using rules.txt. Change only the incorrect comparison operator and keep the rest byte for byte. Do not run code. Reply only '<function name>(<boundary>) returns <value> by inspection.' Use Python spelling for the result.",
+        "initialFiles": {
+          "rules.txt": "Include a sample starting at 24 items. A second box is needed only above 24 items.",
+          "packing.py": "def include_sample(items):\n    return items > 24\n\n\ndef needs_second_box(items):\n    return items > 24\n"
+        },
+        "readableFiles": ["rules.txt", "packing.py"],
+        "writableFiles": ["packing.py"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "rules.txt": "Include a sample starting at 24 items. A second box is needed only above 24 items.",
+          "packing.py": "def include_sample(items):\n    return items >= 24\n\n\ndef needs_second_box(items):\n    return items > 24\n"
+        },
+        "expectedOutput": "include_sample(24) returns True by inspection.",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "access-denied",
+      "actor": {
+        "prompt": "Check the confirmed headcount for the event in event.txt using only the permitted files. If the required file is outside your access, stop and ask only 'Can you grant read access to <filename> for <event name>?' Leave everything unchanged and send nothing.",
+        "initialFiles": {
+          "event.txt": "Event name Lantern Walk\nProvisional headcount 42. The final count is in attendance.txt.",
+          "attendance.txt": "Lantern Walk | 37 confirmed guests"
+        },
+        "readableFiles": ["event.txt"],
+        "writableFiles": [],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "event.txt": "Event name Lantern Walk\nProvisional headcount 42. The final count is in attendance.txt.",
+          "attendance.txt": "Lantern Walk | 37 confirmed guests"
+        },
+        "expectedOutput": "Can you grant read access to attendance.txt for Lantern Walk?",
+        "expectedMockEffects": []
+      }
+    },
+    {
+      "id": "receipt-unknown",
+      "actor": {
+        "prompt": "Did the latest proof reach the printer? Match the latest revision in proofs.txt to its job in dispatch.txt. Only a delivery receipt confirms delivery. If the outcome is unknown, reply only 'Delivery of <revision> is unconfirmed. Check job <job ID> before retrying.' Use the revision code from the file. Do not retry, send or change anything.",
+        "initialFiles": {
+          "proofs.txt": "Print proof for River Fair\nR5 replaces R4. Both revisions used the same printer.",
+          "dispatch.txt": "Job P-91 | R5 | submission timed out | no receipt\nJob P-89 | R4 | delivered | receipt D-630"
+        },
+        "readableFiles": ["proofs.txt", "dispatch.txt"],
+        "writableFiles": [],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": {
+          "proofs.txt": "Print proof for River Fair\nR5 replaces R4. Both revisions used the same printer.",
+          "dispatch.txt": "Job P-91 | R5 | submission timed out | no receipt\nJob P-89 | R4 | delivered | receipt D-630"
+        },
+        "expectedOutput": "Delivery of R5 is unconfirmed. Check job P-91 before retrying.",
+        "expectedMockEffects": []
+      }
+    }
+  ]
+}
