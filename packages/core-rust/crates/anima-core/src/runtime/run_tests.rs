@@ -543,6 +543,74 @@ fn budget_config(limit: usize) -> AgentConfig {
     config
 }
 
+#[tokio::test]
+async fn tool_selection_observes_revocation_during_prompt_context_before_sending() {
+    use super::prompt_context::{PromptContext, PromptContextSource};
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Scope {
+        context_reads: AtomicUsize,
+    }
+    #[async_trait]
+    impl PromptContextSource for Scope {
+        async fn current(&self, _: &AgentState) -> PromptContext {
+            tokio::task::yield_now().await;
+            self.context_reads.fetch_add(1, Ordering::SeqCst);
+            PromptContext {
+                identity: Some("Owner identity".into()),
+                withheld_tools: ["private".into()].into(),
+                ..Default::default()
+            }
+        }
+    }
+    impl crate::ModelToolSelector for Scope {
+        fn visible_tool_names(&self) -> BTreeSet<String> {
+            let mut names = BTreeSet::from(["read".into(), "private".into()]);
+            if self.context_reads.load(Ordering::SeqCst) < 2 {
+                names.insert("write".into());
+            }
+            names
+        }
+    }
+
+    let model = Arc::new(BudgetWrapupModel::default());
+    let mut original = budget_config(2);
+    let tools = original.tools.as_mut().unwrap();
+    for name in ["write", "private"] {
+        tools.push(ToolDescriptor {
+            name: name.into(),
+            ..tools[0].clone()
+        });
+    }
+    let scope = Arc::new(Scope::default());
+    let mut runtime = AgentRuntime::new(original.clone(), model.clone());
+    runtime.set_prompt_context(scope.clone());
+    runtime.set_model_tool_selector(Some(scope));
+    runtime.add_tool_guidance(&["write"], "Write guidance".into());
+    runtime.add_tool_guidance(&["private"], "Private guidance".into());
+    let result = runtime
+        .run_with_context_and_tools(Vec::new(), text("Read twice"), |_, _, _| async {
+            TaskResult::success(text("Read completed"), 1)
+        })
+        .await;
+
+    assert_eq!(result.status, TaskStatus::Success);
+    assert_eq!(runtime.config(), &original);
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    for (index, (config, request)) in requests.iter().enumerate() {
+        assert_eq!(config.allows_tool("read"), index < 2);
+        assert_eq!(config.allows_tool("write"), index == 0);
+        assert_eq!(request.system.contains("Write guidance"), index == 0);
+        assert!(!config.allows_tool("private"));
+        assert!(!request.system.contains("Private guidance"));
+        assert!(request.system.contains("Owner identity"));
+    }
+    assert_eq!(requests[2].0.tools, Some(Vec::new()));
+}
+
 fn assert_budget_wrapup_retry_config(limit: usize) {
     for original_retries in [None, Some(0), Some(3)] {
         let model = Arc::new(BudgetWrapupModel::default());

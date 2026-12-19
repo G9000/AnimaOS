@@ -148,6 +148,7 @@ pub(crate) struct RunToolCatalog {
     agent: AgentState,
     entries: BTreeMap<String, Entry>,
     mcp: Option<crate::mcp::McpManager>,
+    native_configured: fn(&DaemonState, &str, &str) -> bool,
     hydrated: Mutex<VecDeque<String>>,
     discovery_enabled: bool,
     delegated_parent: Option<String>,
@@ -275,6 +276,7 @@ impl RunToolCatalog {
             agent: agent.clone(),
             entries,
             mcp,
+            native_configured: crate::agent_runs::tool_scope::readiness::candidate_configured,
             hydrated: Mutex::new(VecDeque::new()),
             discovery_enabled: crate::agent_runs::tool_scope::discovery_configured(original),
             delegated_parent: None,
@@ -285,6 +287,15 @@ impl RunToolCatalog {
     }
 
     /// Captures host origin ceilings before this catalog is shared with the run.
+    #[cfg(test)]
+    pub(super) fn with_native_setup_fixture(
+        mut self,
+        configured: fn(&DaemonState, &str, &str) -> bool,
+    ) -> Self {
+        self.native_configured = configured;
+        self
+    }
+
     pub(crate) fn with_origins(mut self, parent: Option<String>, peers: Vec<String>) -> Self {
         self.delegated_parent = parent;
         self.peer_sources = peers;
@@ -427,13 +438,14 @@ impl RunToolCatalog {
             }
             Origin::HostDerived => {} // Ordinary host-derived team grants remain unchanged.
             Origin::Mcp(stamp) => {
-                if crate::mcp::McpToolAccess::for_agent(state, &self.agent.id)
-                    != crate::mcp::McpToolAccess::Automatic
-                    && !canonical
-                        .tools
-                        .iter()
-                        .flatten()
-                        .any(|current| current == &entry.descriptor)
+                let access = crate::mcp::McpToolAccess::for_agent(state, &self.agent.id);
+                if access == crate::mcp::McpToolAccess::Denied
+                    || (access == crate::mcp::McpToolAccess::Review
+                        && !canonical
+                            .tools
+                            .iter()
+                            .flatten()
+                            .any(|current| current == &entry.descriptor))
                 {
                     return Err(REFUSED);
                 }
@@ -528,6 +540,24 @@ impl RunToolCatalog {
             .ok_or_else(|| REFUSED.into());
         }
         self.entry_current(state, name).map_err(str::to_string)
+    }
+
+    pub(crate) fn still_permitted(&self, state: &DaemonState, name: &str) -> bool {
+        self.check_current(state, &self.agent, &self.run, name)
+            .is_ok()
+    }
+
+    fn candidate_current(&self, state: &DaemonState, name: &str) -> bool {
+        let owner =
+            crate::agent_runs::config_helper_parent(&self.agent.config).unwrap_or(&self.agent.id);
+        self.entry_current(state, name).is_ok()
+            && state
+                .approvals
+                .policy(owner)
+                .action(crate::approvals::policy::risk_class(name))
+                != Some(crate::approvals::PolicyAction::Deny)
+            && (name.starts_with("mcp_")
+                || (self.native_configured)(state, &self.run.agent_id, name))
     }
 
     fn hydrate(&self, names: &[String]) {
@@ -641,21 +671,19 @@ impl RunToolCatalog {
                 .filter(|entry| entry.bytes <= MAX_SCHEMA_BYTES)
                 .collect(),
         };
-        let (runtime_observation, identities) = {
+        let identities: BTreeMap<_, _> = {
             let guard = state.read().await;
-            self.scope_current(&guard).map_err(str::to_string)?;
-            let identities: BTreeMap<_, _> = entries
+            self.check_current(&guard, agent, run, SEARCH)?;
+            entries
                 .iter()
                 .filter_map(|entry| {
                     mcp_identity(&guard, entry)
                         .map(|identity| (entry.descriptor.name.clone(), identity))
                 })
-                .collect();
-            (
-                crate::routes::capabilities::runtime_observation(&guard),
-                identities,
-            )
+                .collect()
         };
+        // Keep term weights stable across the captured catalog. Recheck access
+        // after ranking, before any entry consumes a result or schema slot.
         let ranked = if exact.is_some() {
             entries
         } else {
@@ -693,7 +721,17 @@ impl RunToolCatalog {
             });
             ranked.into_iter().map(|(_, entry)| entry).collect()
         };
+        let guard = state.read().await;
+        self.check_current(&guard, agent, run, SEARCH)?;
+        let runtime_observation = crate::routes::capabilities::runtime_observation(&guard);
+        let encode = |tools: &[serde_json::Value]| {
+            json!({"tools":tools,"runtimeObservation":runtime_observation,"schemaVisibility":SCHEMA_VISIBILITY}).to_string()
+        };
         let mut summaries = Vec::new();
+        let mut result = encode(&summaries);
+        if result.len() > MAX_RESULT_BYTES {
+            return Err("Runtime observation exceeds the result budget".into());
+        }
         let mut names = Vec::new();
         let mut schema_bytes = 0;
         for entry in ranked {
@@ -701,44 +739,21 @@ impl RunToolCatalog {
                 break;
             }
             if schema_bytes + entry.bytes > MAX_SCHEMA_BYTES
-                || self
-                    .check(agent, run, &entry.descriptor.name)
-                    .await
-                    .is_err()
+                || !self.candidate_current(&guard, &entry.descriptor.name)
             {
                 continue;
             }
             summaries.push(entry.summary(identities.get(&entry.descriptor.name)));
-            let result = json!({"tools":summaries,"runtimeObservation":runtime_observation,"schemaVisibility":SCHEMA_VISIBILITY}).to_string();
-            if result.len() > MAX_RESULT_BYTES {
+            let candidate = encode(&summaries);
+            if candidate.len() > MAX_RESULT_BYTES {
                 summaries.pop();
                 continue;
             }
+            result = candidate;
             names.push(entry.descriptor.name.clone());
             schema_bytes += entry.bytes;
         }
-        let result = {
-            let guard = state.read().await;
-            self.scope_current(&guard).map_err(str::to_string)?;
-            let mut retained = Vec::new();
-            for (name, summary) in names.into_iter().zip(summaries) {
-                if self.entry_current(&guard, &name).is_ok() {
-                    retained.push((name, summary));
-                }
-            }
-            let runtime_observation = crate::routes::capabilities::runtime_observation(&guard);
-            loop {
-                let tools: Vec<_> = retained.iter().map(|(_, summary)| summary).collect();
-                let result = json!({"tools":tools,"runtimeObservation":runtime_observation,"schemaVisibility":SCHEMA_VISIBILITY}).to_string();
-                if result.len() <= MAX_RESULT_BYTES {
-                    names = retained.into_iter().map(|(name, _)| name).collect();
-                    break result;
-                }
-                if retained.pop().is_none() {
-                    return Err("Runtime observation exceeds the result budget".into());
-                }
-            }
-        };
+        drop(guard);
         self.hydrate(&names);
         Ok(result)
     }
@@ -760,7 +775,10 @@ impl RunToolCatalog {
         let result = {
             let state = self.state.upgrade().ok_or(REFUSED)?;
             let guard = state.read().await;
-            self.check_current(&guard, agent, run, name)?;
+            self.check_current(&guard, agent, run, DESCRIBE)?;
+            if !self.candidate_current(&guard, name) {
+                return Err(REFUSED.into());
+            }
             let runtime_observation = crate::routes::capabilities::runtime_observation(&guard);
             let mut summary = entry.summary(mcp_identity(&guard, entry).as_ref());
             summary["runtimeObservation"] = json!(runtime_observation);
@@ -776,6 +794,9 @@ impl RunToolCatalog {
 }
 impl RunToolCatalog {
     fn candidate_names(&self) -> BTreeSet<String> {
+        if !self.discovery_enabled {
+            return self.entries.keys().cloned().collect();
+        }
         // Never hold the LRU mutex while reading daemon or MCP authority.
         let mut names: BTreeSet<String> = self
             .hydrated
@@ -833,7 +854,7 @@ impl RunToolCatalog {
                         crate::agent_runs::tool_scope::discovery_configured(agent.config())
                     })
             } else {
-                self.entry_current(guard, name).is_ok()
+                self.candidate_current(guard, name)
             }
         });
         names

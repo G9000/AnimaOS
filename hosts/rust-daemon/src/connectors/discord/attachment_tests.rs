@@ -500,13 +500,7 @@ async fn discord_attachment_file_tool_discovery_withdraws_when_its_scope_changes
     use anima_core::ModelToolSelector;
     let (manager, _, c, _) = rename_tests::rename_fixture(file_call("report.md")).await;
     let (link, scope, mut agent) = rename_tests::active_rename_scope(&manager, &c).await;
-    let mut original = agent.config.clone();
-    original
-        .settings
-        .as_mut()
-        .unwrap()
-        .additional
-        .insert("toolDiscovery".into(), DataValue::Bool(true));
+    let original = discovery_config(&manager.state, &agent).await;
     agent.config.tools = Some(
         crate::tools::ToolRegistry::new()
             .resolve_descriptors(["send_discord_file"])

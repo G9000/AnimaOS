@@ -283,6 +283,7 @@ export function WorkspaceShell({
   projectPage = null,
   sidebar = null,
   connectors = null,
+  chatTools = null,
   builtinTools = null,
   approvals = null,
   automations = null,
@@ -330,7 +331,9 @@ export function WorkspaceShell({
   sidebar?: ReactNode | null;
   connectors?:
     ReactNode | ((mode: 'connections' | 'tools') => ReactNode) | null;
-  /** Built-in tool permissions, shown at the top of Tools. */
+  /** Readiness for the actual open chat, even when filtered out of History. */
+  chatTools?: ReactNode | null;
+  /** Built-in tool permissions. */
   builtinTools?: ReactNode | null;
   /** The Approvals page, shown at `#/approvals` as Permissions. */
   approvals?: ReactNode | null;
@@ -936,6 +939,7 @@ export function WorkspaceShell({
                         <WorkspaceFiles online={connection === 'online'} />
                       ) : page === 'capabilities' ? (
                         <>
+                          {chatTools}
                           {builtinTools}
                           <details className="sk-disclosure tools-inventory-details">
                             <summary>

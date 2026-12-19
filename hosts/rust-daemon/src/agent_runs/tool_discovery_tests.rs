@@ -599,6 +599,63 @@ async fn tool_discovery_default_keeps_full_provider_catalog_and_no_discovery_too
     assert!(!sent[0].allows_tool("describe_tool"));
 }
 #[tokio::test]
+async fn full_catalog_rechecks_grants_between_requests_and_omits_disconnected_mail() {
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(
+        vec![
+            Step::Tools(vec![test_support::calculate_call("first", "2 + 2")]),
+            Step::Text(vec!["done"]),
+        ],
+        gate.clone(),
+    );
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let mut config = configure(&coordinator, &id, false).await;
+    let session = "chat:recheck";
+    let task = {
+        let coordinator = coordinator.clone();
+        let id = id.clone();
+        tokio::spawn(async move {
+            coordinator
+                .run(chat_request(&id, session, "calculate"))
+                .await
+        })
+    };
+    gate.entered().await;
+    config
+        .tools
+        .as_mut()
+        .unwrap()
+        .retain(|tool| tool.name != "memory_add");
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    gate.release();
+    gate.entered().await;
+    let current = coordinator.chat_capabilities(&id, session).await.unwrap();
+    gate.release();
+    task.await.unwrap().unwrap();
+    let sent = model.configs();
+    assert!(sent[0].allows_tool("memory_add"));
+    assert!(!sent[1].allows_tool("memory_add"));
+    assert!(sent.iter().all(|config| config.allows_tool("calculate")
+        && !config.allows_tool("mail_list_messages")
+        && !config.allows_tool("mail_create_draft")));
+    let current = serde_json::to_value(current).unwrap();
+    assert_eq!(current["basis"], "active_turn");
+    let revoked = current["readiness"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "memory_add")
+        .unwrap();
+    assert_eq!(revoked["permitted"], false);
+    assert_eq!(revoked["stale"], true);
+    assert_eq!(revoked["available"], false);
+}
+
+#[tokio::test]
 async fn tool_discovery_revoked_after_search_before_target_has_no_native_effect() {
     let gate = Gate::new();
     let model = ScriptedModel::gated(

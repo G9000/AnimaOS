@@ -3,6 +3,8 @@ use anima_core::{AgentConfig, DataValue, ToolDescriptor};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+pub(crate) mod readiness;
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChatToolCapability {
@@ -33,6 +35,7 @@ pub(crate) struct ChatCapabilities {
     run_id: Option<String>,
     preparing: bool,
     tools: Vec<ChatToolCapability>,
+    readiness: readiness::ChatReadiness,
     connections: Vec<ChatConnectionCapability>,
     notice: &'static str,
     runtime: crate::routes::capabilities::RuntimeCapabilityObservation,
@@ -299,22 +302,35 @@ impl super::AgentRunCoordinator {
             .for_session(agent_id, session_id)
             .into_iter()
             .find(|r| r.status.is_in_flight() && r.started_at_ms.is_some());
-        let (basis, run_id, preparing, ceiling) = match active {
+        let (basis, run_id, preparing, ceiling, catalog) = match active {
             Some(run) => {
                 let captured = state.live.runs().tool_scope(&run.id);
+                let preparing = captured.is_none();
+                let captured = captured.unwrap_or_default();
                 (
                     "active_turn",
                     Some(run.id.clone()),
-                    captured.is_none(),
-                    captured.unwrap_or_default(),
+                    preparing,
+                    captured.tools,
+                    captured.catalog,
                 )
             }
-            None => ("next_owner_turn", None, false, current.clone()),
+            None => ("next_owner_turn", None, false, current.clone(), None),
         };
         let agent = runtime.state();
-        let tools = ceiling.iter().map(|tool| {
-            let available = current.contains(tool) && active.is_none_or(|r| r.stop.is_none()
-                && state.live.runs().control(&r.id).is_some_and(|c| !c.cancel.is_cancelled()));
+        let running = active.is_none_or(|r| {
+            r.stop.is_none()
+                && state
+                    .live
+                    .runs()
+                    .control(&r.id)
+                    .is_some_and(|c| !c.cancel.is_cancelled())
+        });
+        let catalog = catalog.map(|weak| weak.upgrade());
+        let mut tools: Vec<_> = ceiling.iter().map(|tool| {
+            let available = running && current.contains(tool)
+                && catalog.as_ref().is_none_or(|catalog| catalog.as_ref()
+                    .is_some_and(|captured| captured.still_permitted(&state, &tool.name)));
             let risk = crate::approvals::policy::risk_class(&tool.name);
             let verdict = state.approval_policy_verdict(&agent, session_id, &anima_core::ToolCall {
                 id: "capabilities".into(), name: tool.name.clone(), args: Default::default(),
@@ -336,8 +352,18 @@ impl super::AgentRunCoordinator {
                     else if approval == "deny" { Some("Current owner policy denies this tool class") } else { None },
             }
         }).collect();
+        let runtime = crate::routes::capabilities::runtime_observation(&state);
+        let readiness = readiness::inspect(
+            &state,
+            agent_id,
+            &runtime,
+            &current,
+            &mut tools,
+            owner_chat && active.is_none(),
+        );
         Ok(ChatCapabilities {
-            runtime: crate::routes::capabilities::runtime_observation(&state),
+            runtime,
+            readiness,
             agent_id: agent_id.into(),
             session_id: session_id.into(),
             basis,
@@ -644,6 +670,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn readiness_separates_local_grants_from_disconnected_mail_without_exposing_accounts() {
+        use crate::connectors::mail::{MailConnector, MailRecord, Provider};
+        let (coordinator, agent) = fixture().await;
+        {
+            let mut state = coordinator.state.write().await;
+            let mut config = state.agents[&agent].config().clone();
+            config.tools = Some(
+                state
+                    .tool_registry
+                    .resolve_descriptors(["calculate", "mail_list_messages"])
+                    .unwrap(),
+            );
+            state.restore_agent_config(&agent, config);
+            let private = "account-private-canary";
+            for (id, owner, status) in [
+                ("private-1", agent.as_str(), "reauthRequired"),
+                ("private-2", "other-agent", "active"),
+            ] {
+                state.mail_records.insert(
+                    id.into(),
+                    MailRecord {
+                        connector: MailConnector {
+                            id: id.into(),
+                            agent_id: owner.into(),
+                            provider: Provider::Gmail,
+                            account_label: Some(private.into()),
+                            status: status.into(),
+                            created_at_ms: 1,
+                            updated_at_ms: 2,
+                            last_synced_at_ms: Some(1),
+                            error: Some(private.into()),
+                            email: None,
+                        },
+                        deleted: false,
+                        messages: vec![],
+                        auth_generation: private.into(),
+                        email: None,
+                    },
+                );
+            }
+        }
+        let view = coordinator
+            .chat_capabilities(&agent, "chat:capabilities")
+            .await
+            .unwrap();
+        assert!(!view.tools.iter().any(|t| t.name == "mail_create_draft"));
+        assert!(
+            !view
+                .tools
+                .iter()
+                .find(|t| t.name == "mail_list_messages")
+                .unwrap()
+                .available
+        );
+        let snapshot = serde_json::to_value(view.readiness).unwrap();
+        assert!(!snapshot.to_string().contains("private"));
+        assert!(snapshot["checkedAtMs"].as_u64().unwrap() > 0);
+        let row = |name: &str| {
+            snapshot["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["name"] == name)
+                .unwrap()
+        };
+        for flag in [
+            "installed",
+            "configured",
+            "permitted",
+            "verified",
+            "available",
+        ] {
+            assert_eq!(row("calculate")[flag], true, "{flag}");
+        }
+        assert_eq!(row("calculate")["stale"], false);
+        assert!(row("calculate")["repair"].is_null());
+        assert_eq!(row("mail_create_draft")["permitted"], false);
+        let mail = row("mail_list_messages");
+        assert_eq!(mail["permitted"], true);
+        assert_eq!(mail["configured"], false);
+        assert_eq!(mail["stale"], true);
+        assert_eq!(mail["verified"], false);
+        assert_eq!(mail["available"], false);
+        assert_eq!(mail["repair"], "connections");
+        assert!(mail.get("connectionId").is_none());
+        assert!(mail["reason"].is_string());
+        let ungranted = row("read_file");
+        assert_eq!(ungranted["installed"], true);
+        assert_eq!(ungranted["permitted"], false);
+        assert_eq!(ungranted["repair"], "permissions");
+        assert!(ungranted["approval"].is_null());
+    }
+
+    #[tokio::test]
     async fn active_capability_ceiling_cannot_gain_grants_and_rechecks_revocation_policy_and_cancel(
     ) {
         let (coordinator, agent) = fixture().await;
@@ -679,6 +799,7 @@ mod tests {
                 registry
                     .resolve_descriptors(["calculate", "write_file"])
                     .unwrap(),
+                None,
             );
             // Even a later caller cannot widen this live run's captured ceiling.
             state.live.runs().set_tool_scope(
@@ -686,6 +807,7 @@ mod tests {
                 registry
                     .resolve_descriptors(["calculate", "write_file", "read_file"])
                     .unwrap(),
+                None,
             );
             id
         };
@@ -743,6 +865,63 @@ mod tests {
             .unwrap();
         assert_eq!(cancelled.basis, "active_turn");
         assert!(cancelled.tools.iter().all(|tool| !tool.available));
+    }
+
+    #[tokio::test]
+    async fn owner_capability_http_is_uncached_and_does_not_start_a_run_or_change_grants() {
+        use axum::{
+            body::{to_bytes, Body},
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+        let (coordinator, agent) = fixture().await;
+        let app = crate::routes::router(
+            coordinator.state.clone(),
+            crate::app::DaemonConfig::default(),
+        );
+        let before =
+            serde_json::to_value(coordinator.state.read().await.control_plane_snapshot()).unwrap();
+        let response = app
+            .oneshot(
+                crate::routes::owner_test_support::authenticate(
+                    Request::builder()
+                        .uri(format!(
+                            "/api/agents/{agent}/sessions/chat%3Acapabilities/capabilities"
+                        ))
+                        .header("host", "127.0.0.1:8080")
+                        .header("origin", "http://localhost:4200"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+        let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(view["sessionId"], "chat:capabilities");
+        let tools = view["readiness"]["tools"].as_array().unwrap();
+        assert!(tools
+            .iter()
+            .any(|t| t["name"] == "calculate" && t["available"] == true));
+        assert!(tools
+            .iter()
+            .any(|t| t["name"] == "read_file" && t["permitted"] == false));
+        assert!(!view["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "read_file"));
+        let state = coordinator.state.read().await;
+        assert!(state
+            .runs
+            .for_session(&agent, "chat:capabilities")
+            .is_empty());
+        assert_eq!(
+            before,
+            serde_json::to_value(state.control_plane_snapshot()).unwrap()
+        );
     }
 
     #[tokio::test]

@@ -3,12 +3,13 @@ use super::*;
 use crate::tools::catalog::RunToolCatalog;
 use anima_core::ModelToolSelector;
 
-fn catalog(f: &Fixture) -> Arc<RunToolCatalog> {
+async fn catalog(f: &Fixture) -> Arc<RunToolCatalog> {
+    let original = crate::agent_runs::test_support::discovery_config(&f.state, &f.agent).await;
     Arc::new(RunToolCatalog::new(
         &f.state,
         f.run.clone(),
         f.cancel.clone(),
-        &f.agent.config,
+        &original,
         &f.agent,
         Some(f.manager.clone()),
     ))
@@ -82,7 +83,7 @@ async fn record_reader_catalog(remote: &str) -> Fixture {
 #[tokio::test]
 async fn tool_discovery_mcp_remote_name_beats_generic_native_readers() {
     let f = record_reader_catalog("mother_get_record").await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     let before = serde_json::to_value(f.state.read().await.control_plane_snapshot()).unwrap();
     for query in [
         "Mother shared checkpoint record-read",
@@ -112,7 +113,7 @@ async fn tool_discovery_mcp_remote_name_beats_generic_native_readers() {
 #[tokio::test]
 async fn tool_discovery_mcp_connection_label_is_searchable_without_remote_brand() {
     let f = record_reader_catalog("fetch_record").await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     for query in [
         "Mother read record",
         "M.O.T.H.E.R record",
@@ -130,7 +131,7 @@ async fn tool_discovery_mcp_connection_label_is_searchable_without_remote_brand(
 #[tokio::test]
 async fn tool_discovery_mcp_search_identity_does_not_survive_revocation() {
     let f = record_reader_catalog("mother_get_record").await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog
         .search(&f.agent, &f.run, "Mother record", 1)
         .await
@@ -164,7 +165,7 @@ async fn tool_discovery_mcp_search_identity_does_not_survive_revocation() {
 #[tokio::test]
 async fn tool_discovery_mcp_remote_name_cannot_shadow_an_exact_native_name() {
     let f = record_reader_catalog("read_file").await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     let native: Value = serde_json::from_str(
         &catalog
             .search(&f.agent, &f.run, "read_file", 1)
@@ -182,7 +183,7 @@ async fn tool_discovery_mcp_remote_name_cannot_shadow_an_exact_native_name() {
 #[tokio::test]
 async fn tool_discovery_mcp_revoke_and_regrant_cannot_refresh_catalog_epoch() {
     let f = Fixture::new(PolicyAction::Allow, false, false).await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog.describe(&f.agent, &f.run, &f.alias).await.unwrap();
     let current = f.manager.get(&f.agent.id, &f.connection_id).await.unwrap();
     f.manager
@@ -217,7 +218,7 @@ async fn tool_discovery_mcp_revoke_and_regrant_cannot_refresh_catalog_epoch() {
 #[tokio::test]
 async fn tool_discovery_mcp_reconnect_cannot_refresh_catalog_generation() {
     let f = Fixture::new(PolicyAction::Allow, false, false).await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog.describe(&f.agent, &f.run, &f.alias).await.unwrap();
     let current = f.manager.get(&f.agent.id, &f.connection_id).await.unwrap();
     f.manager
@@ -234,7 +235,7 @@ async fn tool_discovery_mcp_reconnect_cannot_refresh_catalog_generation() {
 #[tokio::test]
 async fn tool_discovery_mcp_replaced_review_version_cannot_refresh_catalog() {
     let f = Fixture::new(PolicyAction::Allow, false, false).await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog.describe(&f.agent, &f.run, &f.alias).await.unwrap();
     let current = f.manager.get(&f.agent.id, &f.connection_id).await.unwrap();
     f.manager
@@ -256,7 +257,7 @@ async fn tool_discovery_mcp_replaced_review_version_cannot_refresh_catalog() {
 #[tokio::test]
 async fn tool_discovery_mcp_replaced_schema_cannot_refresh_catalog_descriptor() {
     let f = Fixture::new(PolicyAction::Allow, false, false).await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog.describe(&f.agent, &f.run, &f.alias).await.unwrap();
     let replacement=prepare_external_tool("echo_record","Replaced reviewed schema",json!({"type":"object","properties":{"value":{"type":"integer"}},"required":["value"],"additionalProperties":false}),None).unwrap();
     *f.factory.discovery_descriptor.lock().unwrap() = Some(replacement);
@@ -284,7 +285,7 @@ async fn tool_discovery_mcp_replaced_schema_cannot_refresh_catalog_descriptor() 
 #[tokio::test]
 async fn tool_discovery_visibility_drops_mcp_schema_after_grant_epoch_changes() {
     let f = Fixture::new(PolicyAction::Allow, false, false).await;
-    let catalog = catalog(&f);
+    let catalog = catalog(&f).await;
     catalog.describe(&f.agent, &f.run, &f.alias).await.unwrap();
     assert!(catalog.visible_tool_names().contains(&f.alias));
     f.manager.note_agent_permissions_changed(&f.agent.id);

@@ -2879,6 +2879,13 @@ impl DaemonState {
         self.control_plane_store = control_plane_store;
     }
 
+    pub(crate) fn has_calendar_manager(&self) -> bool {
+        self.calendar_manager
+            .as_ref()
+            .and_then(|m| m.upgrade())
+            .is_some()
+    }
+
     pub(crate) fn set_calendar_manager(&mut self, calendar_manager: Option<CalendarManager>) {
         self.calendar_manager = calendar_manager.map(|manager| manager.weak());
     }

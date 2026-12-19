@@ -70,6 +70,23 @@ The two-argument `run(agentId, content)` call remains supported. `sendMessage(se
 
 `update(agentId, patch)` supports `name`, `model`, `provider`, `system`, and JSON tool descriptors. Empty `provider` or `system` strings restore defaults; an empty `tools` array clears tools. It returns the updated snapshot. `remove(agentId)` deletes the agent and resolves without a value.
 
+## Check tools for one chat
+
+Use the owner client with an existing direct web or API chat. The same local check appears in **Settings → Tools**. It does not open connections, start a helper or call a model.
+
+```ts
+const view = await client.chatCapabilities.get(agentId, sessionId);
+if (view.readiness && !view.preparing) {
+  const checked = new Date(view.readiness.checkedAtMs);
+  const mail = view.readiness.tools.find((tool) => tool.name === 'mail_list_messages');
+  console.log(checked, view.basis, mail?.available, mail?.reason, mail?.repair);
+}
+```
+
+`view.tools` contains the turn's tool list. `view.readiness.tools` also includes installed tools outside the chat's grants. Never use the inventory to construct model tool lists. Older daemons may omit `readiness`. While `preparing` is true, the active turn has yet to capture its tools.
+
+Each row names the local check. A saved grant can remain permitted while its server is disconnected. A stale binding is unavailable even when a replacement server advertises the same tool name. Local verification cannot prove that an external request will succeed. An available tool can still require approval. Fetch a fresh snapshot after a setup or permission change. Execution always rechecks authority.
+
 ## Connectors
 
 In a browser with same-origin daemon routing, use `createDaemonClient({ baseUrl: '' })`. A relative prefix such as `/daemon` is also supported. Node's default fetch requires an absolute base URL. Authentication can be supplied through the existing custom `fetch` option.

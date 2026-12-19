@@ -56,6 +56,13 @@ struct ConfigurationObservation {
     reason: &'static str,
 }
 
+impl RuntimeCapabilityObservation {
+    pub(crate) fn image_setup_problem(&self) -> Option<&'static str> {
+        let configuration = &self.images.configuration;
+        (configuration.state == ConfigurationState::Unconfigured).then_some(configuration.reason)
+    }
+}
+
 pub(crate) fn runtime_observation(state: &DaemonState) -> RuntimeCapabilityObservation {
     static INSTANCE: OnceLock<String> = OnceLock::new();
     let observed_at_ms = anima_core::primitives::now_millis();

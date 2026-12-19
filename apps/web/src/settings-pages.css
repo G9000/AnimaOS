@@ -560,6 +560,25 @@
 }
 
 /* ── Tools ── */
+.settings-window .chat-readiness {
+  margin-bottom: 32px;
+  overflow-wrap: anywhere;
+}
+
+.chat-readiness .sk-row {
+  gap: 4px;
+}
+
+.chat-readiness .sk-link {
+  align-self: flex-start;
+  min-height: 28px;
+  font-size: 13px;
+}
+
+.chat-readiness .tools-section-head {
+  align-items: center;
+}
+
 /* External tools and bundles are sections of the page: the same 32px
  * above each as between any two sections. */
 :root

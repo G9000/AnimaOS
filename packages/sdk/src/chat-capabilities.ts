@@ -13,6 +13,23 @@ export interface ChatToolCapability {
   reason: string | null;
 }
 
+/** Owner-only local checks. These never grant a tool or prove an external operation. */
+export interface ChatToolReadiness {
+  name: string;
+  origin: ChatToolCapability['origin'];
+  connectionId?: string;
+  installed: boolean;
+  configured: boolean;
+  permitted: boolean;
+  verified: boolean;
+  stale: boolean;
+  available: boolean;
+  approval: ChatToolCapability['approval'] | null;
+  check: string;
+  reason: string | null;
+  repair: 'connections' | 'mcp' | 'permissions' | 'refresh' | null;
+}
+
 export interface ChatCapabilities {
   runtime?: RuntimeCapabilityObservation;
   agentId: string;
@@ -22,12 +39,21 @@ export interface ChatCapabilities {
   preparing: boolean;
   tools: ChatToolCapability[];
   connections: { id: string; label: string; state: string }[];
+  /** Older hosts omit the scoped readiness snapshot. */
+  readiness?: { checkedAtMs: number; tools: ChatToolReadiness[] };
   notice: string;
 }
 
 export class ChatCapabilitiesClient {
   constructor(private readonly client: DaemonClient) {}
-  get(agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}): Promise<ChatCapabilities> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/capabilities`, { signal: options.signal });
+  get(
+    agentId: string,
+    sessionId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ChatCapabilities> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/capabilities`,
+      { signal: options.signal, cache: 'no-store' },
+    );
   }
 }

@@ -53,12 +53,16 @@ fn destination_id(
 }
 
 impl BrowserService {
+    pub(crate) fn runtime_available(&self) -> bool {
+        self.inner.factory.is_some() && self.inner.policies.installation.is_some()
+    }
+
     pub(crate) async fn setup_status(
         &self,
         agent: &str,
     ) -> Result<BrowserSetupView, BrowserServiceError> {
         Self::owner(&*self.state()?.read().await, agent)?;
-        let available = self.inner.factory.is_some() && self.inner.policies.installation.is_some();
+        let available = self.runtime_available();
         Ok(BrowserSetupView { available, reason: (!available).then(|| "Run browser setup, then restart AnimaOS to load the maintained full Chromium installation.".into()), setup_command: "bun run browser:setup".into() })
     }
 

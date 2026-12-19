@@ -85,6 +85,53 @@ async fn tool_discovery_search_is_ranked_bounded_and_hydrates_only_exact_descrip
     assert!(catalog.search(&agent, &run, "file", 6).await.is_err());
 }
 #[tokio::test]
+async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydration() {
+    let (state, agent, run, catalog) = fixture(&[
+        "mail_list_messages",
+        "calendar_list_events",
+        "drive_read",
+        "microsoft_files_read",
+        "write_file",
+        "read_file",
+    ])
+    .await;
+    catalog.describe(&agent, &run, "write_file").await.unwrap();
+    assert!(catalog.visible_tool_names().contains("write_file"));
+    state.write().await.approvals.set_policy(
+        &agent.id,
+        crate::approvals::ApprovalPolicy::default().with(
+            crate::approvals::RiskClass::Write,
+            crate::approvals::PolicyAction::Deny,
+        ),
+    );
+    for name in [
+        "mail_list_messages",
+        "calendar_list_events",
+        "drive_read",
+        "microsoft_files_read",
+        "write_file",
+    ] {
+        let reply = catalog.search(&agent, &run, name, 1).await.unwrap();
+        let result: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(result["tools"], serde_json::json!([]), "{name}");
+        assert!(
+            catalog.describe(&agent, &run, name).await.is_err(),
+            "{name}"
+        );
+        assert!(!catalog
+            .visible_tool_names_for_request()
+            .await
+            .contains(name));
+    }
+    let reply = catalog.search(&agent, &run, "read_file", 1).await.unwrap();
+    assert!(reply.contains("read_file"));
+    assert!(catalog
+        .visible_tool_names_for_request()
+        .await
+        .contains("read_file"));
+}
+
+#[tokio::test]
 async fn tool_discovery_revoke_before_target_or_discovery_fails_closed() {
     let (state, agent, run, catalog) = fixture(&["calculate", "memory_add"]).await;
     catalog.describe(&agent, &run, "calculate").await.unwrap();
@@ -108,6 +155,26 @@ async fn tool_discovery_revoke_before_target_or_discovery_fails_closed() {
     state.write().await.remove_agent(&agent.id);
     assert!(catalog.search(&agent, &run, "memory", 3).await.is_err());
 }
+#[tokio::test]
+async fn removing_discovery_access_withdraws_search_and_describe_even_for_a_retained_grant() {
+    let (state, agent, run, catalog) = fixture(&["calculate"]).await;
+    catalog.describe(&agent, &run, "calculate").await.unwrap();
+    let mut config = agent.config.clone();
+    config
+        .settings
+        .as_mut()
+        .unwrap()
+        .additional
+        .remove("toolDiscovery");
+    state.write().await.restore_agent_config(&agent.id, config);
+    assert!(catalog.check(&agent, &run, "calculate").await.is_ok());
+    assert!(catalog.search(&agent, &run, "calculate", 1).await.is_err());
+    assert!(catalog.describe(&agent, &run, "calculate").await.is_err());
+    let visible = catalog.visible_tool_names_for_request().await;
+    assert!(!visible.contains("search_tools"));
+    assert!(!visible.contains("describe_tool"));
+}
+
 #[tokio::test]
 async fn tool_discovery_hydration_lru_is_per_run_and_never_revokes_execution() {
     let names = [

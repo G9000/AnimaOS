@@ -209,6 +209,48 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       ]);
     }, 90000);
 
+    it('checks chat readiness and grant removal without calling the model', async () => {
+      const { state } = await client.agents.create({
+        name: 'Readiness owner',
+        model: 'sdk-readiness',
+        provider: 'openai',
+        tools: ['calculate', 'mail_list_messages'],
+      });
+      const chat = await client.sessions.create(state.id);
+      const calls = modelStub!.requests.length;
+      const get = () => client.chatCapabilities.get(state.id, chat.id);
+      const first = await get();
+      expect(first.basis).toBe('next_owner_turn');
+      expect(first.readiness?.checkedAtMs).toBeGreaterThan(0);
+      expect(first.readiness?.tools).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'calculate',
+            permitted: true,
+            verified: true,
+            available: true,
+          }),
+          expect.objectContaining({
+            name: 'mail_list_messages',
+            permitted: true,
+            configured: false,
+            available: false,
+            repair: 'connections',
+          }),
+        ]),
+      );
+      await client.agents.update(state.id, { tools: ['mail_list_messages'] });
+      const next = await get();
+      expect(next.tools.some((tool) => tool.name === 'calculate')).toBe(false);
+      expect(next.readiness?.tools.find((tool) => tool.name === 'calculate')).toMatchObject({
+        installed: true,
+        permitted: false,
+        available: false,
+        repair: 'permissions',
+      });
+      expect(modelStub!.requests).toHaveLength(calls);
+    });
+
     it('previews and saves a Monday cron inside a Sunday UTC window', async () => {
       const { state } = await client.agents.create(
         agent({ name: 'sdk-cron-preview', model: 'gpt-5.4' }),

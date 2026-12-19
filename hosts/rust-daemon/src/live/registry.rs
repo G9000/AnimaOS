@@ -2,7 +2,7 @@
 //! needs — the current step, its text so far, and the tool cards.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use anima_core::primitives::now_millis;
 use anima_core::{RunControl, TokenUsage, ToolDescriptor};
@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use super::{MAX_LIVE_TOOL_CARDS, MAX_SNAPSHOT_TEXT_BYTES};
 use crate::runs::{RunStepUsage, MAX_RUN_STEPS, MAX_RUN_TOOLS_STARTED};
+use crate::tools::catalog::RunToolCatalog;
 
 /// One tool card of a run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -41,11 +42,18 @@ pub(crate) struct LiveRunView {
     pub(crate) tools: Vec<LiveToolView>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LiveToolScope {
+    pub(crate) tools: Vec<ToolDescriptor>,
+    // Recheck the original binding even if a reconnect reused its name and schema.
+    pub(crate) catalog: Option<Weak<RunToolCatalog>>,
+}
+
 #[derive(Debug)]
 struct LiveRunState {
     control: RunControl,
     /// Exact execution descriptor ceiling, populated before the first model call.
-    tool_scope: Option<Vec<ToolDescriptor>>,
+    tool_scope: Option<LiveToolScope>,
     /// What `view` shows, except that `view.text` keeps up to twice
     /// `MAX_SNAPSHOT_TEXT_BYTES` (S2-J); `view` cuts it to the cap.
     view: LiveRunView,
@@ -123,26 +131,40 @@ impl LiveRuns {
         self.lock().get(run_id).map(|run| run.control.clone())
     }
 
-    pub(crate) fn set_tool_scope(&self, run_id: &str, tools: Vec<ToolDescriptor>) {
+    pub(crate) fn set_tool_scope(
+        &self,
+        run_id: &str,
+        tools: Vec<ToolDescriptor>,
+        catalog: Option<&Arc<RunToolCatalog>>,
+    ) {
         if let Some(run) = self.lock().get_mut(run_id) {
             // Initial publication stays frozen. Validated owner MCP refreshes
             // use the separate MCP-only replacement below.
             if run.tool_scope.is_none() {
-                run.tool_scope = Some(tools);
+                run.tool_scope = Some(LiveToolScope {
+                    tools,
+                    catalog: catalog.map(Arc::downgrade),
+                });
             }
         }
     }
 
     /// Called only after revalidating an owner run's MCP snapshot. This view
     /// grants no dispatch authority and cannot widen its native tool ceiling.
-    pub(crate) fn refresh_mcp_tool_scope(&self, run_id: &str, tools: &[ToolDescriptor]) {
+    pub(crate) fn refresh_mcp_tool_scope(
+        &self,
+        run_id: &str,
+        tools: &[ToolDescriptor],
+        catalog: Option<&Arc<RunToolCatalog>>,
+    ) {
         if let Some(scope) = self
             .lock()
             .get_mut(run_id)
             .and_then(|run| run.tool_scope.as_mut())
         {
-            scope.retain(|tool| !tool.name.starts_with("mcp_"));
-            scope.extend(
+            scope.catalog = catalog.map(Arc::downgrade);
+            scope.tools.retain(|tool| !tool.name.starts_with("mcp_"));
+            scope.tools.extend(
                 tools
                     .iter()
                     .filter(|tool| tool.name.starts_with("mcp_"))
@@ -151,7 +173,7 @@ impl LiveRuns {
         }
     }
 
-    pub(crate) fn tool_scope(&self, run_id: &str) -> Option<Vec<ToolDescriptor>> {
+    pub(crate) fn tool_scope(&self, run_id: &str) -> Option<LiveToolScope> {
         self.lock()
             .get(run_id)
             .and_then(|run| run.tool_scope.clone())
@@ -161,7 +183,7 @@ impl LiveRuns {
         self.lock()
             .get(run_id)
             .and_then(|run| run.tool_scope.as_ref())
-            .is_some_and(|tools| tools.iter().any(|tool| tool.name == name))
+            .is_some_and(|scope| scope.tools.iter().any(|tool| tool.name == name))
     }
 
     /// Forgets a finished run; false when it was not registered.

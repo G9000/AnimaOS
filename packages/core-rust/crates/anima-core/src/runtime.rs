@@ -807,19 +807,9 @@ impl AgentRuntime {
                     .get_or_insert_with(Default::default)
                     .max_retries = Some(0);
                 Some(config)
-            } else if let Some(selector) = &self.model_tool_selector {
-                let selected = selector.visible_tool_names_for_request().await;
-                let mut config = self.state.config.clone();
-                if let Some(tools) = &mut config.tools {
-                    tools.retain(|tool| selected.contains(&tool.name));
-                }
-                Some(config)
             } else {
                 None
             };
-            if self.stop_requested() {
-                return self.finish_stopped(start);
-            }
             let mut context_parts = match self
                 .build_provider_context(&user_message, &mut provider_snapshots)
                 .await
@@ -875,6 +865,17 @@ impl AgentRuntime {
             } else {
                 None
             };
+            // Grants can change while assembling context or saving the turn boundary.
+            if let Some(selector) = self.model_tool_selector.as_ref().filter(|_| !wrapup) {
+                let selected = selector.visible_tool_names_for_request().await;
+                if self.stop_requested() {
+                    return self.finish_stopped(start);
+                }
+                let config = call_config.get_or_insert_with(|| self.state.config.clone());
+                if let Some(tools) = &mut config.tools {
+                    tools.retain(|tool| selected.contains(&tool.name));
+                }
+            }
             let config = call_config.as_ref().unwrap_or(&self.state.config);
             let mut system = self.request_instructions(config, &context_parts, identity.as_deref());
             if budget_wrapup {

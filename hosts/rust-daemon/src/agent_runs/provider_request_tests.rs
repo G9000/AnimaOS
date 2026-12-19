@@ -54,7 +54,7 @@ const MAX_FIXTURE_BYTES: usize = 512 * 1024;
 const REAL_OPT_IN_ERROR: &str =
     "M48 real diagnostic is held; root must explicitly set ANIMAOS_M48_RUN_REAL_DIAGNOSTIC=1";
 
-async fn synthetic_first_request() -> Value {
+async fn synthetic_first_request(host_execution: bool) -> Value {
     let private = tempfile::tempdir().expect("private synthetic directory");
     let workspace = private.path().join("workspace");
     std::fs::create_dir(&workspace).expect("synthetic workspace");
@@ -64,6 +64,11 @@ async fn synthetic_first_request() -> Value {
     let modified = std::fs::metadata(&sentinel).unwrap().modified().unwrap();
     let model = ScriptedModel::new(vec![Step::Text(vec!["M48_CAPTURE_OK"])]);
     let mut daemon = DaemonState::with_model_adapter(model.clone());
+    if host_execution {
+        daemon.execution = Arc::new(
+            crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+        );
+    }
     daemon.workspace = Some(WorkspaceConfig {
         root_path: workspace.clone(),
         company_name: "M48 synthetic workspace".into(),
@@ -139,6 +144,7 @@ async fn synthetic_first_request() -> Value {
         .iter()
         .chain(AUGMENTED)
         .copied()
+        .filter(|name| host_execution || *name != "bash")
         .collect::<BTreeSet<_>>();
     assert_eq!(names, expected);
     assert_eq!(
@@ -190,9 +196,14 @@ async fn synthetic_first_request() -> Value {
 
 #[tokio::test]
 async fn m48_provider_request_manager_first_call_captures_augmented_tools() {
-    let envelope = synthetic_first_request().await;
+    let envelope = synthetic_first_request(true).await;
     assert_eq!(envelope["fixtureVersion"], 1);
     assert_eq!(envelope["config"]["model"], "gpt-5.5");
+}
+
+#[tokio::test]
+async fn manager_first_request_omits_granted_shell_when_host_execution_is_disabled() {
+    synthetic_first_request(false).await;
 }
 
 #[tokio::test]
@@ -206,7 +217,7 @@ async fn m48_provider_request_export_synthetic_first_call() {
         path.is_absolute(),
         "the private fixture path must be absolute"
     );
-    let envelope = synthetic_first_request().await;
+    let envelope = synthetic_first_request(true).await;
     let bytes = serde_json::to_vec(&envelope).unwrap();
     assert!(bytes.len() <= MAX_FIXTURE_BYTES);
     let mut output = std::fs::OpenOptions::new()

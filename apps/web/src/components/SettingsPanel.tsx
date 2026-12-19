@@ -1629,6 +1629,7 @@ export function SettingsPanel({
                           role="switch"
                           aria-label={group.label}
                           aria-checked={group.mixed ? 'mixed' : group.enabled}
+                          data-tool-grants={group.tools.join(' ')}
                           data-mixed={group.mixed || undefined}
                           checked={group.enabled}
                           disabled={

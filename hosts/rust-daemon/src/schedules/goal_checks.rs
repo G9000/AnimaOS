@@ -289,7 +289,8 @@ impl GoalCheck {
             .live
             .runs()
             .tool_scope(&link.run_id)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .tools;
         let lookup_tools: Vec<_> = LOOKUPS
             .iter()
             .filter(|name| tools.iter().any(|tool| tool.name == **name))

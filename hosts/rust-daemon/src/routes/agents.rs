@@ -718,11 +718,13 @@ mod tests {
     #[tokio::test]
     async fn create_then_run_passes_canonical_tool_schemas_to_model_adapter() {
         let configs = Arc::new(Mutex::new(Vec::new()));
-        let state = Arc::new(RwLock::new(DaemonState::with_model_adapter(Arc::new(
-            CapturingModelAdapter {
-                configs: Arc::clone(&configs),
-            },
-        ))));
+        let mut daemon = DaemonState::with_model_adapter(Arc::new(CapturingModelAdapter {
+            configs: Arc::clone(&configs),
+        }));
+        daemon.execution = Arc::new(
+            crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+        );
+        let state = Arc::new(RwLock::new(daemon));
         let created = handle_create_agent(
             br#"{"name":"Anima","model":"deterministic","tools":["read_file","write_file","bash"]}"#
                 .to_vec(),

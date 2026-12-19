@@ -83,6 +83,19 @@ use crate::state::SharedMemoryStore;
 
 pub(crate) use automations::is_automation_tool;
 pub(crate) use browser::is_browser_tool;
+
+pub(crate) fn requires_host_execution(name: &str) -> bool {
+    matches!(
+        name,
+        "bash"
+            | "bg_start"
+            | "execute_code"
+            | "app_start"
+            | "app_send"
+            | "acp_start"
+            | "acp_prompt"
+    )
+}
 pub(crate) use process::{
     background_process_count, new_shared_process_manager_with_limit, SharedProcessManager,
     DEFAULT_MAX_BACKGROUND_PROCESSES,
@@ -730,17 +743,7 @@ impl ToolExecutionContext {
         let Some(handler) = self.tool_registry.lookup(&tool_call.name) else {
             return TaskResult::error(format!("Unknown tool: {}", tool_call.name), 0);
         };
-        if matches!(
-            tool_call.name.as_str(),
-            "bash"
-                | "bg_start"
-                | "execute_code"
-                | "app_start"
-                | "app_send"
-                | "acp_start"
-                | "acp_prompt"
-        ) && !self.execution.allows_host_execution()
-        {
+        if requires_host_execution(&tool_call.name) && !self.execution.allows_host_execution() {
             return TaskResult::error("Host code execution is disabled. Use an isolated execution_run target. An operator may explicitly enable host execution with ANIMAOS_ALLOW_HOST_EXECUTION=1; ordinary grants and approvals still apply.", 0);
         }
         if matches!(

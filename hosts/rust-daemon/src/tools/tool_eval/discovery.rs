@@ -110,14 +110,19 @@ async fn full_catalog() -> (
     };
     state.runs.insert(record);
     let state = Arc::new(RwLock::new(state));
-    let catalog = Arc::new(RunToolCatalog::new(
-        &state,
-        run.clone(),
-        CancelSignal::default(),
-        &config,
-        &agent,
-        None,
-    ));
+    // Ranking needs every registered handler to be configured regardless of the
+    // developer's local accounts. The real catalog still enforces grants and policy.
+    let catalog = Arc::new(
+        RunToolCatalog::new(
+            &state,
+            run.clone(),
+            CancelSignal::default(),
+            &config,
+            &agent,
+            None,
+        )
+        .with_native_setup_fixture(|state, _, name| state.tool_registry.lookup(name).is_some()),
+    );
     // The catalog holds a weak reference; the caller keeps the state alive.
     (state, agent, run, catalog)
 }
@@ -303,6 +308,7 @@ async fn tool_eval_discovery() {
         "discovery",
         &json!({
             "eval": "discovery",
+            "scope": "native ranking with synthetic setup for every registered handler",
             "tier": "deterministic",
             "catalogTools": registry.tool_names().len(),
             "passRankAtMost": DEFAULT_LIMIT,

@@ -2555,12 +2555,6 @@ impl AgentRunCoordinator {
             runtime.set_prompt_context(context.clone());
         }
         let discovery_enabled = !goal_check_run && tool_scope::discovery(&original_config, scope);
-        self.state
-            .read()
-            .await
-            .live
-            .runs()
-            .set_tool_scope(&run_id, tools.clone());
         let run_origin = if goal_check_run {
             "This is a bounded follow-up to a saved owner goal. Use the authorized public lookup tools for fresh evidence, or the supplied trigger event. Report the finding with its source and time. If a lookup is unavailable, say so. Never claim a future check beyond the saved schedule.".to_string()
         } else if is_reminder_verification {
@@ -2708,7 +2702,7 @@ impl AgentRunCoordinator {
             } else {
                 None
             };
-        let tool_catalog = discovery_enabled.then(|| {
+        let tool_catalog = (discovery_enabled || owner_chat).then(|| {
             Arc::new(
                 crate::tools::catalog::RunToolCatalog::new(
                     &self.state,
@@ -2727,7 +2721,15 @@ impl AgentRunCoordinator {
                 .with_discord_guild(discord_guild.clone()),
             )
         });
-        if let Some(catalog) = tool_catalog.as_ref().filter(|_| owner_chat) {
+        self.state.read().await.live.runs().set_tool_scope(
+            &run_id,
+            runtime.config().tools.clone().unwrap_or_default(),
+            tool_catalog.as_ref(),
+        );
+        if let Some(catalog) = tool_catalog
+            .as_ref()
+            .filter(|_| owner_chat && discovery_enabled)
+        {
             catalog.preload_owner_tools(&content.text);
         }
         let tool_refresh = (owner_chat
@@ -2750,7 +2752,7 @@ impl AgentRunCoordinator {
         });
         if let Some(refresh) = &tool_refresh {
             runtime.set_tool_refresher(Some(refresh.clone()));
-            if discovery_enabled {
+            if tool_catalog.is_some() {
                 runtime.set_model_tool_selector(Some(refresh.clone()));
             }
         } else if let Some(catalog) = &tool_catalog {

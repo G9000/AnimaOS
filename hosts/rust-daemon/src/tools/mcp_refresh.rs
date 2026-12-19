@@ -111,7 +111,7 @@ impl RunToolRefresher for McpToolRefresh {
         state
             .live
             .runs()
-            .refresh_mcp_tool_scope(&self.run.run_id, &tools);
+            .refresh_mcp_tool_scope(&self.run.run_id, &tools, self.catalog().as_ref());
         Ok(Some(tools))
     }
 }

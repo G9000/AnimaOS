@@ -1,5 +1,6 @@
 //! Native runtime regressions use injected transport and vault; never live Discord.
 use super::*;
+use crate::agent_runs::test_support::discovery_config;
 #[path = "channel_tests.rs"]
 mod channel_tests;
 #[test]

@@ -989,13 +989,7 @@ async fn admin_catalog_discovery_withdraws_every_descriptor_after_revocation() {
         .get_agent(&c.agent_id)
         .unwrap()
         .state;
-    let mut original = agent.config.clone();
-    original
-        .settings
-        .as_mut()
-        .unwrap()
-        .additional
-        .insert("toolDiscovery".into(), DataValue::Bool(true));
+    let original = discovery_config(&manager.state, &agent).await;
     agent.config.tools = Some(
         crate::tools::ToolRegistry::new()
             .resolve_descriptors(ADMIN_TOOLS)

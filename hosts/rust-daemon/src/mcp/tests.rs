@@ -41,6 +41,7 @@ fn candidate() -> anima_core::ExternalToolDescriptor {
 
 #[derive(Default)]
 struct FakeFactory {
+    changed_schema_on_connect: bool,
     context_result: Arc<StdMutex<Option<serde_json::Value>>>,
     garden_records: Arc<StdMutex<Option<Vec<serde_json::Value>>>>,
     garden_search_fixture: Arc<StdMutex<Option<GardenSearchFixture>>>,
@@ -213,6 +214,7 @@ impl McpTransportFactory for FakeFactory {
             self.hold_calls.load(Ordering::SeqCst),
             self.context_result.clone(),
         );
+        session.changed_schema = AtomicBool::new(self.changed_schema_on_connect);
         session.garden_records = self.garden_records.clone();
         session.garden_search_fixture = self.garden_search_fixture.clone();
         session.garden_calls = self.garden_calls.clone();
@@ -245,9 +247,10 @@ impl McpTransportSession for FakeSession {
                 candidate()
             };
             if changed {
+                descriptor.input_schema["properties"]["revision"] = json!({"type":"integer"});
                 descriptor = prepare_external_tool(
                     &descriptor.remote_name,
-                    "Changed synthetic descriptor",
+                    &descriptor.description,
                     descriptor.input_schema,
                     descriptor.output_schema,
                 )
@@ -3704,6 +3707,152 @@ async fn rediscovery_changes_require_a_new_review_and_never_transfer_the_old_gra
     fixture.manager.shutdown().await;
 }
 
+async fn chat_mcp_readiness(
+    runs: &crate::agent_runs::AgentRunCoordinator,
+    record: &McpConnectionRecord,
+) -> serde_json::Value {
+    let view = runs
+        .chat_capabilities(&record.agent_id, "chat:mcp-fixture")
+        .await
+        .unwrap();
+    let response = serde_json::to_value(view).unwrap();
+    let readiness = &response["readiness"];
+    assert!(readiness["checkedAtMs"].as_u64().is_some_and(|ms| ms > 0));
+    let payload = readiness.to_string();
+    let reviewed = &record.reviewed_tools[0];
+    for private in [
+        record.endpoint.as_str(),
+        reviewed.descriptor.remote_name.as_str(),
+        reviewed.descriptor.description.as_str(),
+        reviewed.descriptor.descriptor_digest.as_str(),
+        "additionalProperties",
+    ] {
+        assert!(!payload.contains(private), "readiness leaked {private}");
+    }
+    let row = readiness["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == reviewed.alias)
+        .expect("the reviewed alias must remain visible even when unavailable");
+    assert_eq!(row["origin"], "mcp");
+    assert_eq!(row["connectionId"], record.id);
+    assert!(row["check"].as_str().is_some_and(|s| !s.is_empty()));
+    if row["available"] == false {
+        assert!(row["reason"].is_string() && row["repair"].is_string());
+    }
+    row.clone()
+}
+
+#[tokio::test]
+async fn chat_readiness_rejects_an_identical_mcp_tool_on_a_replaced_connection() {
+    use anima_core::ModelToolSelector;
+    let f = Fixture::new().await;
+    let runs =
+        crate::agent_runs::AgentRunCoordinator::new(f.state.clone(), Arc::new(Semaphore::new(1)))
+            .with_mcp(f.manager.clone());
+    let view = f.reviewed().await;
+    let stamp = f.grant_and_stamp(&view).await;
+    let catalog = {
+        let state = f.state.read().await;
+        let control = state.live.runs().register(&stamp.run_id);
+        let agent = state.agents[&f.agent].state();
+        let catalog = Arc::new(crate::tools::catalog::RunToolCatalog::new(
+            &f.state,
+            RunLink {
+                run_id: stamp.run_id.clone(),
+                session_id: stamp.session_id.clone(),
+                agent_id: f.agent.clone(),
+            },
+            control.cancel,
+            &agent.config,
+            &agent,
+            Some(f.manager.clone()),
+        ));
+        state.live.runs().set_tool_scope(
+            &stamp.run_id,
+            agent.config.tools.unwrap(),
+            Some(&catalog),
+        );
+        catalog
+    };
+    let before = chat_mcp_readiness(&runs, &view.record).await;
+    assert_eq!(before["available"], true);
+    assert!(catalog
+        .visible_tool_names_for_request()
+        .await
+        .contains(&stamp.alias));
+    f.manager
+        .disconnect(&f.agent, &view.record.id, view.record.version)
+        .await
+        .unwrap();
+    f.manager
+        .connect(&f.agent, &view.record.id, view.record.version)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.manager.ready_descriptors(&f.agent),
+        vec![view.record.reviewed_tools[0].tool_descriptor()]
+    );
+    let after = chat_mcp_readiness(&runs, &view.record).await;
+    assert_eq!(after["available"], false);
+    assert_eq!(after["stale"], true);
+    assert!(!catalog
+        .visible_tool_names_for_request()
+        .await
+        .contains(&stamp.alias));
+    assert!(f
+        .manager
+        .invoke(stamp, json!({"value":"violet"}), CancelSignal::new())
+        .await
+        .is_err());
+    assert_eq!(f.factory.connects.load(Ordering::SeqCst), 2);
+    assert!(f
+        .factory
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|s| s.calls.load(Ordering::SeqCst) == 0));
+    f.manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn chat_readiness_rechecks_mcp_grants_and_disconnect_without_transport() {
+    let f = Fixture::new().await;
+    let runs =
+        crate::agent_runs::AgentRunCoordinator::new(f.state.clone(), Arc::new(Semaphore::new(1)))
+            .with_mcp(f.manager.clone());
+    crate::agent_runs::test_support::add_chat(&runs, &f.agent, "chat:mcp-fixture").await;
+    let reviewed = f.reviewed().await;
+    let granted = f.grant(&reviewed, true).await.unwrap().connection;
+    let ready = chat_mcp_readiness(&runs, &granted.record).await;
+    assert_eq!(ready["installed"], true);
+    assert_eq!(ready["configured"], true);
+    assert_eq!(ready["permitted"], true);
+    assert_eq!(ready["verified"], true);
+    assert_eq!(ready["available"], true);
+    assert_eq!(ready["stale"], false);
+    let revoked = f.grant(&granted, false).await.unwrap().connection;
+    let blocked = chat_mcp_readiness(&runs, &revoked.record).await;
+    assert_eq!(blocked["permitted"], false);
+    assert_eq!(blocked["available"], false);
+    let granted = f.grant(&revoked, true).await.unwrap().connection;
+    f.manager
+        .disconnect(&f.agent, &granted.record.id, granted.record.version)
+        .await
+        .unwrap();
+    let offline = chat_mcp_readiness(&runs, &granted.record).await;
+    assert_eq!(offline["stale"], true);
+    assert_eq!(offline["verified"], false);
+    assert_eq!(offline["available"], false);
+    assert_eq!(f.factory.connects.load(Ordering::SeqCst), 1);
+    let session = f.factory.sessions.lock().unwrap()[0].clone();
+    assert_eq!(session.discoveries.load(Ordering::SeqCst), 1);
+    assert_eq!(session.calls.load(Ordering::SeqCst), 0);
+    f.manager.shutdown().await;
+}
+
 #[tokio::test]
 async fn actual_control_plane_restore_keeps_exact_grants_without_opening_connections() {
     let fixture = Fixture::new().await;
@@ -3730,7 +3879,10 @@ async fn actual_control_plane_restore_keeps_exact_grants_without_opening_connect
     assert_eq!(restarted.mcp_publication.read().unwrap().known.len(), 1);
     let publication = restarted.mcp_publication.clone();
     let state = Arc::new(RwLock::new(restarted));
-    let factory = Arc::new(FakeFactory::default());
+    let factory = Arc::new(FakeFactory {
+        changed_schema_on_connect: true,
+        ..Default::default()
+    });
     let manager = McpManager::new(
         Arc::downgrade(&state),
         Arc::new(Mutex::new(())),
@@ -3750,6 +3902,16 @@ async fn actual_control_plane_restore_keeps_exact_grants_without_opening_connect
         Some(reviewed.record.reviewed_tools[0].tool_descriptor())
     );
     assert!(manager.ready_descriptors(&fixture.agent).is_empty());
+    state.write().await.mcp_manager = Some(manager.clone());
+    let runs =
+        crate::agent_runs::AgentRunCoordinator::new(state.clone(), Arc::new(Semaphore::new(1)))
+            .with_mcp(manager.clone());
+    crate::agent_runs::test_support::add_chat(&runs, &fixture.agent, "chat:mcp-fixture").await;
+    let offline = chat_mcp_readiness(&runs, &reviewed.record).await;
+    assert_eq!(offline["permitted"], true);
+    assert_eq!(offline["stale"], true);
+    assert_eq!(offline["verified"], false);
+    assert_eq!(offline["available"], false);
     assert_eq!(factory.connects.load(Ordering::SeqCst), 0);
     let mut invalid = snapshot;
     invalid.mcp_connections[0].agent_id = "foreign-missing-owner".into();
@@ -3762,6 +3924,19 @@ async fn actual_control_plane_restore_keeps_exact_grants_without_opening_connect
         state.read().await.agents[&fixture.agent].config().tools,
         exact
     );
+    let changed = manager
+        .connect(&fixture.agent, &reviewed.record.id, reviewed.record.version)
+        .await
+        .unwrap();
+    assert_eq!(changed.state, McpConnectionState::NeedsReview);
+    let stale = chat_mcp_readiness(&runs, &reviewed.record).await;
+    assert_eq!(stale["stale"], true);
+    assert_eq!(stale["verified"], false);
+    assert_eq!(stale["available"], false);
+    assert_eq!(factory.connects.load(Ordering::SeqCst), 1);
+    let session = factory.sessions.lock().unwrap()[0].clone();
+    assert_eq!(session.discoveries.load(Ordering::SeqCst), 1);
+    assert_eq!(session.calls.load(Ordering::SeqCst), 0);
     manager.shutdown().await;
     fixture.manager.shutdown().await;
 }

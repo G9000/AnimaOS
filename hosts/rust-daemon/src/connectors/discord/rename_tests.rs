@@ -375,13 +375,7 @@ async fn discord_rename_tool_catalog_withdraws_the_exact_reconfigured_capability
         .guild_scope(&thread, Some(&receipt), epoch)
         .await
         .expect("verified owner guild capability");
-    let mut original = agent.config.clone();
-    original
-        .settings
-        .as_mut()
-        .unwrap()
-        .additional
-        .insert("toolDiscovery".into(), DataValue::Bool(true));
+    let original = discovery_config(&manager.state, &agent).await;
     agent.config.tools = Some(
         crate::tools::ToolRegistry::new()
             .resolve_descriptors([RENAME])

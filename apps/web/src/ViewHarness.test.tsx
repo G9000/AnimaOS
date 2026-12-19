@@ -25,6 +25,7 @@ import { toolNamesForProfile } from './lib/agent-access';
 import { deferred, snapshot } from './test/view-harness';
 import { communityBundle } from './test/community-bundles';
 import {
+  chatCapabilitiesApi,
   daemon,
   mcpOwnerApi,
   communityBundlesOwnerApi,
@@ -813,6 +814,10 @@ beforeEach(() => {
     revision: '1',
   });
   vi.spyOn(daemon, 'listConnectors').mockResolvedValue({ connectors: [] });
+  vi.spyOn(chatCapabilitiesApi, 'get').mockImplementation(async (agentId, sessionId) => ({
+    agentId, sessionId, basis: 'next_owner_turn', runId: null,
+    preparing: false, tools: [], connections: [], notice: '',
+  }));
   vi.spyOn(mcpOwnerApi, 'list').mockResolvedValue([]);
   vi.spyOn(mcpOwnerApi, 'toolNames').mockResolvedValue([]);
   vi.spyOn(communityBundlesOwnerApi, 'list').mockResolvedValue([]);
@@ -3790,6 +3795,55 @@ function mcpReviewFixture(agentId: string): McpConnection {
     ],
   };
 }
+
+it('checks the open side chat only in Tools and focuses its matching server without calling it', async () => {
+  const user = userEvent.setup();
+  const server = mcpReviewFixture('agent-main');
+  vi.mocked(mcpOwnerApi.list).mockResolvedValue([server]);
+  const connect = vi.spyOn(mcpOwnerApi, 'connect');
+  const discover = vi.spyOn(mcpOwnerApi, 'discover');
+  const grant = vi.spyOn(mcpOwnerApi, 'setGrant');
+  const get = vi.mocked(chatCapabilitiesApi.get).mockResolvedValue({
+    agentId: 'agent-main', sessionId: 'room-7', basis: 'next_owner_turn',
+    runId: null, preparing: false, tools: [], notice: '',
+    connections: [{ id: server.id, label: server.label, state: server.state }],
+    readiness: {
+      checkedAtMs: 1700000000000,
+      tools: [{
+        name: server.reviewedTools[0].alias, origin: 'mcp', connectionId: server.id,
+        installed: true, configured: true, verified: false, stale: false,
+        permitted: false, available: false, approval: null,
+        check: 'Checked local grants.', reason: 'Grant required.', repair: 'mcp',
+      }, {
+        name: 'write_file', origin: 'native',
+        installed: true, configured: true, verified: false, stale: false,
+        permitted: false, available: false, approval: null,
+        check: 'Checked local grants.', reason: 'Grant required.', repair: 'permissions',
+      }],
+    },
+  });
+  await openLiveSession();
+  expect(get).not.toHaveBeenCalled();
+  await goToPage(user, 'Tools');
+  const chatTools = await screen.findByRole('region', { name: 'Tools for this chat' });
+  expect(chatTools).toHaveTextContent('Weekend plans');
+  const review = await within(chatTools).findByRole('button', { name: /review mcp/i });
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledWith('agent-main', 'room-7', { signal: expect.any(AbortSignal) });
+  expect(screen.getByText('Registered tools and runtime details')).toBeVisible();
+  const files = screen.getByRole('switch', { name: 'Files & documents' });
+  const before = files.getAttribute('aria-checked');
+  await user.click(within(chatTools).getByRole('button', { name: /review tool access/i }));
+  expect(files).toHaveFocus();
+  expect(files).toHaveAttribute('aria-checked', before);
+  const card = await screen.findByRole('article', { name: 'External server Synthetic external tools' });
+  await user.click(review);
+  expect(card).toHaveFocus();
+  expect(connect).not.toHaveBeenCalled();
+  expect(discover).not.toHaveBeenCalled();
+  expect(grant).not.toHaveBeenCalled();
+  expect(daemon.startRun).not.toHaveBeenCalled();
+});
 
 it('M45 reconciles acknowledged bundle removal permissions without overwriting newer polled settings', async () => {
   const user = userEvent.setup();

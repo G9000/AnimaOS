@@ -26,6 +26,7 @@ import {
   type LearningReviewApi,
 } from './components/learning/LearningReviewPanel';
 import { ConnectorsView } from './components/ConnectorsView';
+import { ChatReadiness } from './components/ChatReadiness';
 import { SessionSidebar } from './components/sessions/SessionSidebar';
 import { ProjectHome } from './components/projects/ProjectHome';
 import { ProjectsSidebar } from './components/projects/ProjectsSidebar';
@@ -2126,6 +2127,17 @@ export function ViewHarness() {
           locked={settingsBusy}
           profile={settingsPage(['profile'])}
           model={settingsPage(['model'])}
+          chatTools={
+            <ChatReadiness
+              agent={agent}
+              session={conversationRoute.kind === 'home' ? mainChat.session : viewedSession}
+              online={connection === 'online' && live.status !== 'reconnecting'}
+              epoch={live.state.epoch}
+              runId={activeRun?.id}
+              busy={settingsBusy || mcpBusy}
+              navigate={navigate}
+            />
+          }
           builtinTools={settingsPage(['builtins'])}
           runtime={
             <RuntimePage

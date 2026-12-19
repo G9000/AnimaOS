@@ -306,7 +306,7 @@ export function McpConnectionsPanel({
     <section aria-label="External tools (MCP)" className="mcp-panel">
       <header className="mcp-head">
         <div>
-          <h2 className="mcp-title">External tools (MCP)</h2>
+          <h2 id="mcp-servers" tabIndex={-1} className="mcp-title">External tools (MCP)</h2>
           <p className="mcp-lede">
             Servers that give this agent more tools. A new server starts off;
             you connect it when you are ready. Whether its tools need your
@@ -787,6 +787,8 @@ function ConnectionCard({
   const tone = stale ? 'off' : statusTone(row);
   return (
     <article
+      id={`mcp-server-${row.id}`}
+      tabIndex={-1}
       aria-label={`External server ${row.label}`}
       className="mcp-server"
       data-tone={tone}

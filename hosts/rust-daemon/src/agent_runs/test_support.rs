@@ -33,6 +33,22 @@ pub(crate) fn coordinator_state(
     Arc::clone(&coordinator.state)
 }
 
+/// A discovery fixture needs the same setting in the captured and live configuration.
+pub(crate) async fn discovery_config(
+    state: &crate::app::SharedDaemonState,
+    agent: &anima_core::AgentState,
+) -> anima_core::AgentConfig {
+    let mut guard = state.write().await;
+    let mut original = guard.agents[&agent.id].config().clone();
+    original
+        .settings
+        .get_or_insert_with(Default::default)
+        .additional
+        .insert("toolDiscovery".into(), anima_core::DataValue::Bool(true));
+    guard.restore_agent_config(&agent.id, original.clone());
+    original
+}
+
 /// One scripted model call.
 #[derive(Clone, Debug)]
 pub(crate) enum Step {
