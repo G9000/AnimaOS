@@ -184,7 +184,8 @@ impl ModelAdapter for AttestedAdapter {
         let _consumer = ConsumerLease(eligible.clone());
         let service = self.service.clone();
         let id = self.report_id.clone();
-        let guarded = context.clone().with_dispatch_validator(move || {
+        let context = context.clone().with_response_model_reporting();
+        let guarded = context.with_dispatch_validator(move || {
             let service = service.clone();
             let id = id.clone();
             let eligible = eligible.clone();

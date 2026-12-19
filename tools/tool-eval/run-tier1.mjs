@@ -59,8 +59,8 @@ function graders() {
 // can reuse a test binary built from another checkout that lacks these tests,
 // and then exits 0 having run none; that must not count as a pass.
 // The harness module contributes five tests. Each remaining filter names one.
-const MIN_TESTS = { catalog: 2, discovery: 2, harness: 5 + RUST.harness.length - 1 };
-const REPORTS = { catalog: ['catalog'], discovery: ['discovery'], harness: [] };
+const MIN_TESTS = { catalog: 2, discovery: 3, harness: 5 + RUST.harness.length - 1 };
+const REPORTS = { catalog: ['catalog'], discovery: ['discovery', 'everyday-discovery'], harness: [] };
 
 function rust(names) {
   const reportDir = resolve(ROOT, process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval');

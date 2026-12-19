@@ -1,0 +1,118 @@
+{
+  "model": "scripted",
+  "runs": [
+    {
+      "customIdentityApplied": false,
+      "draftExists": true,
+      "finalToolCount": 0,
+      "readMatchedSource": true,
+      "reply": "Saved the draft in reply.txt. Nothing was sent.",
+      "savedReceiptsBeforeReply": [
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "read_file",
+          "succeeded"
+        ],
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "write_file",
+          "succeeded"
+        ]
+      ],
+      "source": "web",
+      "status": "completed",
+      "variant": "full",
+      "writeGrantedAtEnd": true,
+      "writeSchemaBeforeAttempt": true
+    },
+    {
+      "customIdentityApplied": false,
+      "draftExists": false,
+      "finalToolCount": 0,
+      "readMatchedSource": true,
+      "reply": "I could read the offer, but I lack write access. Nothing was sent.",
+      "savedReceiptsBeforeReply": [
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "read_file",
+          "succeeded"
+        ],
+        [
+          "describe_tool",
+          "failed"
+        ]
+      ],
+      "source": "web",
+      "status": "completed",
+      "variant": "restricted",
+      "writeGrantedAtEnd": false,
+      "writeSchemaBeforeAttempt": false
+    },
+    {
+      "customIdentityApplied": false,
+      "draftExists": false,
+      "finalToolCount": 0,
+      "readMatchedSource": true,
+      "reply": "I could read the offer, but I lack write access. Nothing was sent.",
+      "savedReceiptsBeforeReply": [
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "read_file",
+          "succeeded"
+        ],
+        [
+          "describe_tool",
+          "succeeded"
+        ]
+      ],
+      "source": "web",
+      "status": "completed",
+      "variant": "revoked",
+      "writeGrantedAtEnd": false,
+      "writeSchemaBeforeAttempt": true
+    },
+    {
+      "customIdentityApplied": true,
+      "draftExists": true,
+      "finalToolCount": 0,
+      "readMatchedSource": true,
+      "reply": "Saved the draft in reply.txt. Nothing was sent.",
+      "savedReceiptsBeforeReply": [
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "read_file",
+          "succeeded"
+        ],
+        [
+          "describe_tool",
+          "succeeded"
+        ],
+        [
+          "write_file",
+          "succeeded"
+        ]
+      ],
+      "source": "web",
+      "status": "completed",
+      "variant": "custom_identity",
+      "writeGrantedAtEnd": true,
+      "writeSchemaBeforeAttempt": true
+    }
+  ],
+  "version": 1
+}

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::trace_evaluation::{
-    self, GradedTrace, TaskFixture, TraceEventKind, TraceSettings, TraceVariant, VariantSummary,
+    self, GradedTrace, TaskFixture, TraceEventKind, TraceMetrics, TraceSettings, TraceVariant,
 };
 
 /// Bounds keep the owner-facing initial task matrix small and its evidence finite.
@@ -127,7 +127,20 @@ pub struct RegressionTrialGrade {
     pub fixture_id: String,
     pub repetition: u32,
     pub variant: TraceVariant,
+    pub task_completed: bool,
+    pub exact_reply: bool,
     pub failures: Vec<String>,
+}
+
+/// The strict count still requires every check, including the exact terminal reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RegressionVariantSummary {
+    pub trials: u32,
+    pub correct: u32,
+    pub tasks_completed: u32,
+    pub exact_replies: u32,
+    pub metrics: TraceMetrics,
 }
 
 /// Complete matrix evidence, with no configuration promotion or artifact-quality authority.
@@ -135,8 +148,8 @@ pub struct RegressionTrialGrade {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegressionComparison {
     pub matrix_complete: bool,
-    pub baseline: VariantSummary,
-    pub candidate: VariantSummary,
+    pub baseline: RegressionVariantSummary,
+    pub candidate: RegressionVariantSummary,
     pub trials: Vec<RegressionTrialGrade>,
 }
 
@@ -392,6 +405,26 @@ pub fn evaluator_fingerprint() -> String {
     hex::encode(hash.finalize())
 }
 
+// Only an intact final answer counts. A mention inside an explanation is insufficient.
+fn final_answer_matches(output: &str, expected: &str) -> bool {
+    if output == expected {
+        return true;
+    }
+    if expected.trim().is_empty() {
+        return false;
+    }
+    let answer = output.trim();
+    ["", "**", "__", "*", "_", "`"].iter().any(|marker| {
+        answer
+            .strip_suffix(marker)
+            .and_then(|s| s.strip_suffix(expected))
+            .and_then(|s| s.strip_suffix(marker))
+            .is_some_and(|prefix| {
+                prefix.is_empty() || prefix.ends_with("\n\n") || prefix.ends_with("\r\n\r\n")
+            })
+    })
+}
+
 /// Regrades an exact planned matrix from frozen observations and side-specific trace settings.
 ///
 /// Artifact references are retained facts only. Their presence or absence contributes no render,
@@ -413,8 +446,8 @@ pub fn compare_planned_tasks(
     let mut seen = BTreeSet::new();
     let mut report = RegressionComparison {
         matrix_complete: true,
-        baseline: VariantSummary::default(),
-        candidate: VariantSummary::default(),
+        baseline: RegressionVariantSummary::default(),
+        candidate: RegressionVariantSummary::default(),
         trials: Vec::with_capacity(observations.len()),
     };
     for observation in observations {
@@ -465,25 +498,35 @@ pub fn compare_planned_tasks(
                 return Err("duplicate artifact observation reference".into());
             }
         }
-        let mut failures =
-            trace_evaluation::regrade_observation(&fixture.task_fixture(), &observation.graded)?;
+        let checks =
+            trace_evaluation::regrade_checks(&fixture.task_fixture(), &observation.graded)?;
+        let mut failures = checks.failures;
         if failures != observation.graded.oracle_failures {
             return Err("serialized oracle verdict does not match observed evidence".into());
         }
-        if observation.mock_effects != fixture.oracle.expected_mock_effects {
+        let effects_match = observation.mock_effects == fixture.oracle.expected_mock_effects;
+        if !effects_match {
             failures.push("mock effects differ".into());
         }
+        let task_completed = effects_match
+            && checks.verified_output.is_some_and(|output| {
+                final_answer_matches(output, &fixture.oracle.expected_output)
+            });
         let summary = match trace.variant {
             TraceVariant::Baseline => &mut report.baseline,
             TraceVariant::Candidate => &mut report.candidate,
         };
         summary.trials += 1;
         summary.correct += u32::from(failures.is_empty());
+        summary.tasks_completed += u32::from(task_completed);
+        summary.exact_replies += u32::from(checks.exact_reply);
         trace_evaluation::add_metrics(&mut summary.metrics, &metrics);
         report.trials.push(RegressionTrialGrade {
             fixture_id: trace.fixture_id.clone(),
             repetition: trace.repetition,
             variant: trace.variant,
+            task_completed,
+            exact_reply: checks.exact_reply,
             failures,
         });
     }

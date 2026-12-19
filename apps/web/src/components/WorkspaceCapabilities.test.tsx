@@ -7,6 +7,34 @@ import { WorkspaceCapabilities } from './WorkspaceCapabilities';
 vi.mock('../lib/daemon-api', () => ({ daemon: { capabilities: vi.fn() } }));
 afterEach(() => vi.resetAllMocks());
 
+it.skipIf(!process.env.ANIMA_CAPABILITY_SNAPSHOT)(
+  'shows the observed host tool names, requirements and authority warning',
+  async () => {
+    const { readFile } = await import('node:fs/promises');
+    const host: DaemonCapabilities = JSON.parse(
+      await readFile(process.env.ANIMA_CAPABILITY_SNAPSHOT!, 'utf8'),
+    );
+    vi.mocked(daemon.capabilities).mockResolvedValueOnce(host);
+    const { container } = render(<WorkspaceCapabilities online />);
+    expect(await screen.findByText(/registration does not grant/i)).toBeVisible();
+    const rows = Array.from(container.querySelectorAll('.tools-row'));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(host.tools.length);
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const name = row.querySelector('.tools-row-name')?.textContent ?? '';
+      const tool = host.tools.find((item) => item.name === name);
+      expect(tool).toBeDefined();
+      expect(row.querySelector('.tools-row-help')?.textContent).toBe(tool?.description);
+      expect(
+        Array.from(row.querySelectorAll('.tools-row-needs span'), (node) => node.textContent),
+      ).toEqual(tool?.requirements);
+      seen.add(name);
+    }
+    expect(seen.size).toBe(host.tools.length);
+  },
+);
+
 const inventory = {
   schemaVersion: 1 as const,
   tools: [

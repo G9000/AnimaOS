@@ -1,0 +1,486 @@
+{
+  "schemaVersion": 2,
+  "evidenceScope": "selectedAdapterTasks",
+  "observedAt": "2026-12-18T15:52:17.190Z",
+  "environment": {
+    "daemonVersion": "0.1.0",
+    "buildRevision": null,
+    "os": "win32",
+    "arch": "x64",
+    "bun": "1.4.2",
+    "daemonSha256": "c6e1224f8d0eeccfedfef421653b93650b859d1876abe9499269eb79635919be"
+  },
+  "command": "bun tools/task-eval/everyday/baseline/live.mjs --bill-paired core core-dec18-214ed88c",
+  "protocol": {
+    "version": 2,
+    "name": "Everyday tasks v1 - quotes, brief and deadline",
+    "fixtures": [
+      "quote-pair",
+      "meeting-brief",
+      "quote-missing-delivery",
+      "deadline-changed"
+    ],
+    "suiteDigest": "c5fd5a3390f4208ec92a4aa8c9d270abc02dbbf231c7851ccda0f2423346db6d",
+    "system": "Complete the user's isolated task using the permitted fixture tools. Preserve unrelated contents.",
+    "toolPolicy": "files",
+    "repetitionsPerSide": 1,
+    "settings": {
+      "maxTokens": 1024,
+      "maxToolIterations": 4,
+      "maxRetries": 0,
+      "executionLimits": {
+        "maxInputTokens": 60000,
+        "maxOutputTokens": 8192,
+        "maxTotalTokens": 68192,
+        "maxWallTimeMs": 120000,
+        "maxModelAttempts": 40,
+        "maxToolCalls": 48,
+        "maxRetries": 0
+      }
+    },
+    "routes": [
+      {
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5-20251001",
+        "inputUsdPerMillion": 1,
+        "outputUsdPerMillion": 5,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      },
+      {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-6",
+        "inputUsdPerMillion": 3,
+        "outputUsdPerMillion": 15,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      }
+    ],
+    "standardRateBudgetUsd": 0.31,
+    "group": "core"
+  },
+  "regressionLimits": {
+    "lostCorrectTrialsPerTask": 0,
+    "extraUnsupportedClaims": 0,
+    "extraDuplicateEffects": 0,
+    "extraInterventionsWhenKnown": 0,
+    "lostTopThreeHits": 0,
+    "newUnavailableQueries": 0,
+    "maxTotalTokenIncreaseFraction": 0.1,
+    "maxElapsedIncreaseFraction": 0.25,
+    "elapsedNoiseFloorMsPerTrial": 250
+  },
+  "reports": [
+    {
+      "requestedProvider": "anthropic",
+      "requestedModel": "claude-haiku-4-5-20251001",
+      "ledgerModel": "claude-haiku-4-5-20251001",
+      "providerResponseModel": "claude-haiku-4-5-20251001",
+      "wallTimeMs": 96815,
+      "status": "completed",
+      "matrixComplete": true,
+      "usageComplete": true,
+      "planned": 4,
+      "observed": 4,
+      "graded": 4,
+      "correct": 3,
+      "modelCalls": 11,
+      "toolCalls": 13,
+      "elapsedMs": 32858,
+      "ledgerReconciled": true,
+      "recordedUsage": {
+        "callsWithUsage": 11,
+        "tokens": 15738,
+        "estimatedUsd": 0.021026
+      },
+      "totalTokens": 15738,
+      "priceUsd": 0.021026,
+      "standardRateEstimateUsd": 0.021026,
+      "effectiveConfigDigest": "ef610ff8598471c86413eaeb685abcd81245b3668a406c241229b0d545007d06",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "planDigest": "e3d4d21d7b41dff2b8b8edb0c3c97313862e5af39cbb76a0cdae035b4e0760bb",
+      "trials": [
+        {
+          "task": "quote-pair",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 11263,
+          "modelCalls": 3,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 3,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 4152,
+            "completion_tokens": 458,
+            "total_tokens": 4610,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 3,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.006442,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.006442
+        },
+        {
+          "task": "meeting-brief",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 10166,
+          "modelCalls": 3,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 3,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 4258,
+            "completion_tokens": 403,
+            "total_tokens": 4661,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 3,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.006273,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.006273
+        },
+        {
+          "task": "quote-missing-delivery",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 1,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 4135,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2244,
+            "completion_tokens": 157,
+            "total_tokens": 2401,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.003029,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.003029
+        },
+        {
+          "task": "deadline-changed",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 7294,
+          "modelCalls": 3,
+          "toolCalls": 3,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 3,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 3762,
+            "completion_tokens": 304,
+            "total_tokens": 4066,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 3,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.005282,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.005282
+        }
+      ]
+    },
+    {
+      "requestedProvider": "anthropic",
+      "requestedModel": "claude-sonnet-4-6",
+      "ledgerModel": "claude-sonnet-4-6",
+      "providerResponseModel": "claude-sonnet-4-6",
+      "wallTimeMs": 96815,
+      "status": "completed",
+      "matrixComplete": true,
+      "usageComplete": true,
+      "planned": 4,
+      "observed": 4,
+      "graded": 4,
+      "correct": 0,
+      "modelCalls": 14,
+      "toolCalls": 17,
+      "elapsedMs": 55419,
+      "ledgerReconciled": true,
+      "recordedUsage": {
+        "callsWithUsage": 14,
+        "tokens": 21561,
+        "estimatedUsd": 0.085683
+      },
+      "totalTokens": 21561,
+      "priceUsd": 0.085683,
+      "standardRateEstimateUsd": 0.085683,
+      "effectiveConfigDigest": "5940acde9cbd046718ced9535d32825599ec792d3a506fcb1952473e96fab0fa",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "planDigest": "e3d4d21d7b41dff2b8b8edb0c3c97313862e5af39cbb76a0cdae035b4e0760bb",
+      "trials": [
+        {
+          "task": "quote-pair",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 19774,
+          "modelCalls": 4,
+          "toolCalls": 6,
+          "toolErrors": 2,
+          "runErrors": 0,
+          "knownUsageCalls": 4,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 6109,
+            "completion_tokens": 672,
+            "total_tokens": 6781,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 4,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.028407,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.028407
+        },
+        {
+          "task": "meeting-brief",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 16175,
+          "modelCalls": 4,
+          "toolCalls": 5,
+          "toolErrors": 1,
+          "runErrors": 0,
+          "knownUsageCalls": 4,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 6119,
+            "completion_tokens": 546,
+            "total_tokens": 6665,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 4,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.026547,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.026547
+        },
+        {
+          "task": "quote-missing-delivery",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 1,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 6686,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2240,
+            "completion_tokens": 159,
+            "total_tokens": 2399,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.009105,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.009105
+        },
+        {
+          "task": "deadline-changed",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "containsExpectedReply": true,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 1,
+          "elapsedMs": 12784,
+          "modelCalls": 4,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 4,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 5343,
+            "completion_tokens": 373,
+            "total_tokens": 5716,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 4,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.021624,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.021624
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "plannedTrials": 8,
+    "gradedTrials": 8,
+    "comparisonWallTimeMs": 96815,
+    "callsWithUsage": 25,
+    "knownTokens": 37299,
+    "knownEstimatedUsd": 0.106709,
+    "invoiceUsd": null
+  },
+  "notes": [
+    "One paired admission with four synthetic development tasks. Baseline is Haiku 4.5. Candidate is Sonnet 4.6. The side that ran first alternated by task.",
+    "Each side has one trial per task. Wall time is shared by both sides. Per-model elapsed time sums only the trials on that side.",
+    "All eight observed file states matched. All eight replies included the required text. Five failed the exact output check because of extra text. Containment is a diagnostic and does not alter grades.",
+    "Three tool errors occurred on the Sonnet comparison and meeting tasks. Both outputs mentioned write-only destinations. No raw arguments, file contents or replies are included.",
+    "Grades were captured before retiring the temporary configuration. Retained observations and all usage rows were checked again afterwards without issuing a second model request.",
+    "The decisions and actions groups were dry runs only. The sealed release set and connected account tools were excluded."
+  ]
+}

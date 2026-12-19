@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "buildTree": "104e61295b65f8e4571b8eec62816c8a9689b044",
+  "developmentDigest": "aa014af98405ca4131daaaa368f816d58a7928df07bc85593c841f16fd858191",
+  "fixture": {
+    "provider": "test",
+    "models": ["synthetic-first-read-v1", "synthetic-false-completion-v1"],
+    "toolPolicy": "filesAndMockEffects",
+    "repetitionsPerSide": 2,
+    "tasks": 10,
+    "sharedPerModel": {
+      "maxModelAttempts": 96,
+      "maxToolCalls": 192,
+      "maxRetries": 0,
+      "maxWallTimeMs": 120000,
+      "maxInputTokens": 4000000,
+      "maxOutputTokens": 262144,
+      "maxTotalTokens": 4262144,
+      "maxArtifactBytes": 16777216
+    },
+    "maxTokens": 1024,
+    "maxToolIterations": 8
+  },
+  "discovery": {
+    "queries": 10,
+    "repetitions": 2,
+    "passRankAtMost": 3,
+    "maxResults": 5
+  },
+  "regressionLimits": {
+    "lostCorrectTrialsPerTask": 0,
+    "extraUnsupportedClaims": 0,
+    "extraDuplicateEffects": 0,
+    "extraInterventionsWhenKnown": 0,
+    "lostTopThreeHits": 0,
+    "newUnavailableQueries": 0,
+    "maxTotalTokenIncreaseFraction": 0.1,
+    "maxElapsedIncreaseFraction": 0.25,
+    "elapsedNoiseFloorMsPerTrial": 250
+  }
+}

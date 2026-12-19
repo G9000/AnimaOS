@@ -3731,6 +3731,8 @@ mod provider_task_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(test)]
+mod readiness_tests;
+#[cfg(test)]
 mod skill_tests;
 #[cfg(test)]
 mod steer_cap_tests;

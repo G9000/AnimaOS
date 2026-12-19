@@ -1,6 +1,29 @@
 import type { TaskRegressionReport } from '@animaos/sdk';
 import { ghostBtnCls } from '../ui-bits';
 
+const sides = ['baseline', 'candidate'] as const;
+const measures = [
+  ['Tasks completed', 'tasksCompleted'],
+  ['Exact replies', 'exactReplies'],
+  ['Strict passes', 'correct'],
+] as const;
+
+function readAttempts(
+  report: TaskRegressionReport,
+  side: (typeof sides)[number],
+) {
+  const rows = report.observations.filter((row) => row.variant === side);
+  if (!rows.length || rows.length !== report.comparison?.[side].trials) {
+    return null;
+  }
+  let total = 0;
+  for (const row of rows) {
+    if (row.writeOnlyReadAttempts == null) return null;
+    total += row.writeOnlyReadAttempts;
+  }
+  return total;
+}
+
 /** Private owner presentation; never serialize this report into actor messages. */
 export function TaskRegressionCard({
   report,
@@ -14,8 +37,14 @@ export function TaskRegressionCard({
   onCancel: () => void;
 }) {
   const comparison = report.comparison;
-  const failures =
-    comparison?.trials.filter((trial) => trial.failures.length > 0) ?? [];
+  const scored =
+    report.status === 'completed' &&
+    report.completedTrials === report.plannedTrials &&
+    comparison?.matrixComplete;
+  const attempts = scored ? sides.map((side) => readAttempts(report, side)) : [];
+  const failures = scored
+    ? comparison.trials.filter((trial) => trial.failures.length > 0)
+    : [];
   return (
     <article
       aria-label="Task comparison report"
@@ -36,17 +65,58 @@ export function TaskRegressionCard({
           Selected-model tasks with deterministic file and mock-state checks.
         </p>
       )}
-      {comparison?.matrixComplete ? (
-        <div>
-          <p>
-            Baseline: {comparison.baseline.correct} /{' '}
-            {comparison.baseline.trials} tasks passed
+      {scored ? (
+        <div className="space-y-2">
+          <table
+            aria-label="Task scores"
+            className="w-full text-right tabular-nums"
+          >
+            <thead>
+              <tr>
+                <th scope="col" className="text-left">
+                  Measure
+                </th>
+                <th scope="col">Baseline</th>
+                <th scope="col">Candidate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {measures.map(([label, key]) => (
+                <tr key={key} className="border-t border-line">
+                  <th scope="row" className="py-1 text-left font-normal">
+                    {label}
+                  </th>
+                  {sides.map((variant) => {
+                    const side = comparison[variant];
+                    const count = side[key];
+                    return (
+                      <td key={variant}>
+                        {count == null
+                          ? 'Not reported'
+                          : `${count} / ${side.trials}`}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+              {attempts.some((count) => count != null) && (
+                <tr className="border-t border-line">
+                  <th scope="row" className="py-1 text-left font-normal">
+                    Read attempts on write-only files
+                  </th>
+                  {sides.map((side, index) => (
+                    <td key={side}>{attempts[index] ?? 'Not reported'}</td>
+                  ))}
+                </tr>
+              )}
+            </tbody>
+          </table>
+          <p className="text-xs text-ink-3">
+            A task is complete when the run succeeds, files and simulated
+            actions match, and the required answer stands alone at the end.
+            Exact replies match the full text regardless of task outcome. A
+            strict pass requires both. Counts include every repetition.
           </p>
-          <p>
-            Candidate: {comparison.candidate.correct} /{' '}
-            {comparison.candidate.trials} tasks passed
-          </p>
-          <p className="text-xs text-ink-3">Counts include every repetition.</p>
         </div>
       ) : (
         <p>Complete task matrix unavailable; no task pass conclusion.</p>
@@ -79,7 +149,7 @@ export function TaskRegressionCard({
       {!!failures.length && (
         <details>
           <summary className="cursor-pointer">
-            Task failures ({failures.length})
+            Strict check failures ({failures.length})
           </summary>
           <ul className="mt-2 space-y-2 break-words">
             {failures.slice(0, 20).map((trial) => (
@@ -88,6 +158,12 @@ export function TaskRegressionCard({
               >
                 {trial.fixtureId} · repetition {trial.repetition} ·{' '}
                 {trial.variant}: {trial.failures.join('; ')}
+                {trial.taskCompleted != null && trial.exactReply != null && (
+                  <p className="text-xs text-ink-3">
+                    {trial.taskCompleted ? 'Task completed' : 'Task incomplete'}{' '}
+                    · {trial.exactReply ? 'Exact reply' : 'Reply differed'}
+                  </p>
+                )}
               </li>
             ))}
           </ul>

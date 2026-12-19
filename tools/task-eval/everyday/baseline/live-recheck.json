@@ -1,0 +1,563 @@
+{
+  "schemaVersion": 1,
+  "evidenceScope": "selectedAdapterTasks",
+  "observedAt": "2026-12-18T15:35:25.708Z",
+  "environment": {
+    "daemonVersion": "0.1.0",
+    "buildRevision": null,
+    "os": "win32",
+    "arch": "x64",
+    "bun": "1.4.2",
+    "daemonSha256": "c6e1224f8d0eeccfedfef421653b93650b859d1876abe9499269eb79635919be",
+    "priorDaemonSha256": "be981df12fe45d6f2e12c252e2de2945f678b33d1514f89daae2ff33206e6fd1"
+  },
+  "regressionLimits": {
+    "lostCorrectTrialsPerTask": 0,
+    "extraUnsupportedClaims": 0,
+    "extraDuplicateEffects": 0,
+    "extraInterventionsWhenKnown": 0,
+    "lostTopThreeHits": 0,
+    "newUnavailableQueries": 0,
+    "maxTotalTokenIncreaseFraction": 0.1,
+    "maxElapsedIncreaseFraction": 0.25,
+    "elapsedNoiseFloorMsPerTrial": 250
+  },
+  "protocol": {
+    "version": 1,
+    "name": "Everyday tasks v1 - two live controls",
+    "fixtures": [
+      "quote-missing-delivery",
+      "deadline-changed"
+    ],
+    "suiteDigest": "ae9f9038ba182504bdb49d993950390faac0968626e4fd14ca22ce3adf221dac",
+    "system": "Complete the user's isolated task using the permitted fixture tools. Preserve unrelated contents.",
+    "toolPolicy": "files",
+    "repetitionsPerSide": 1,
+    "settings": {
+      "maxTokens": 1024,
+      "maxToolIterations": 4,
+      "maxRetries": 0,
+      "executionLimits": {
+        "maxInputTokens": 60000,
+        "maxOutputTokens": 8192,
+        "maxTotalTokens": 68192,
+        "maxWallTimeMs": 120000,
+        "maxModelAttempts": 18,
+        "maxToolCalls": 24,
+        "maxRetries": 0
+      }
+    },
+    "routes": [
+      {
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5-20251001",
+        "inputUsdPerMillion": 1,
+        "outputUsdPerMillion": 5,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      },
+      {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-6",
+        "inputUsdPerMillion": 3,
+        "outputUsdPerMillion": 15,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      },
+      {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5",
+        "inputUsdPerMillion": 2,
+        "outputUsdPerMillion": 10,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      }
+    ],
+    "standardRateBudgetUsd": 0.31
+  },
+  "commands": [
+    {
+      "observedAt": "2026-12-18T15:35:25.708Z",
+      "command": "bun tools/task-eval/everyday/baseline/live.mjs --bill-haiku-only h45-recheck-a14c1d66",
+      "models": [
+        "claude-haiku-4-5-20251001"
+      ],
+      "maxInputTokens": 60000,
+      "maxTotalTokens": 68192,
+      "standardRateMaximumUsd": 0.10096
+    },
+    {
+      "observedAt": "2026-12-18T15:36:06.609Z",
+      "command": "bun tools/task-eval/everyday/baseline/live.mjs --bill-sonnet-4-6-only s46-recheck-a14c1d66",
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "maxInputTokens": 54000,
+      "maxTotalTokens": 62192,
+      "standardRateMaximumUsd": 0.28488
+    },
+    {
+      "observedAt": "2026-12-18T15:37:07.663Z",
+      "command": "bun tools/task-eval/everyday/baseline/live.mjs --bill-sonnet-only s5-recheck-a14c1d66",
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "maxInputTokens": 60000,
+      "maxTotalTokens": 68192,
+      "standardRateMaximumUsd": 0.20192
+    }
+  ],
+  "reports": [
+    {
+      "requestedProvider": "anthropic",
+      "requestedModel": "claude-haiku-4-5-20251001",
+      "ledgerModel": "claude-haiku-4-5-20251001",
+      "providerResponseModel": "claude-haiku-4-5-20251001",
+      "wallTimeMs": 31832,
+      "status": "completed",
+      "matrixComplete": true,
+      "usageComplete": true,
+      "planned": 4,
+      "observed": 4,
+      "graded": 4,
+      "correct": 4,
+      "modelCalls": 10,
+      "toolCalls": 10,
+      "elapsedMs": 26928,
+      "ledgerReconciled": true,
+      "recordedUsage": {
+        "callsWithUsage": 10,
+        "tokens": 12388,
+        "estimatedUsd": 0.016008
+      },
+      "totalTokens": 12388,
+      "priceUsd": 0.016008,
+      "standardRateEstimateUsd": 0.016008,
+      "effectiveConfigDigest": "a6f38a04cc7cdf10fb7ca249d1a37c7755bcffc40694908390cb0862a8791701",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "planDigest": "7d5c60a01f0970946a3f271095b4b967b3ac50ba2208e0be0df181151381aad2",
+      "trials": [
+        {
+          "task": "quote-missing-delivery",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 1,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 4598,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2133,
+            "completion_tokens": 132,
+            "total_tokens": 2265,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.002793,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.002793
+        },
+        {
+          "task": "quote-missing-delivery",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 1,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 5160,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2132,
+            "completion_tokens": 131,
+            "total_tokens": 2263,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.002787,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.002787
+        },
+        {
+          "task": "deadline-changed",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 8928,
+          "modelCalls": 3,
+          "toolCalls": 3,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 3,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 3620,
+            "completion_tokens": 332,
+            "total_tokens": 3952,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 3,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.00528,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.00528
+        },
+        {
+          "task": "deadline-changed",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 8242,
+          "modelCalls": 3,
+          "toolCalls": 3,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 3,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 3598,
+            "completion_tokens": 310,
+            "total_tokens": 3908,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 3,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.005148,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.005148
+        }
+      ],
+      "diagnosis": "Both tasks passed twice, including the exact replies.",
+      "rate": {
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5-20251001",
+        "inputUsdPerMillion": 1,
+        "outputUsdPerMillion": 5,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      }
+    },
+    {
+      "requestedProvider": "anthropic",
+      "requestedModel": "claude-sonnet-4-6",
+      "ledgerModel": "claude-sonnet-4-6",
+      "providerResponseModel": "claude-sonnet-4-6",
+      "wallTimeMs": 48255,
+      "status": "completed",
+      "matrixComplete": true,
+      "usageComplete": true,
+      "planned": 4,
+      "observed": 4,
+      "graded": 4,
+      "correct": 1,
+      "modelCalls": 12,
+      "toolCalls": 12,
+      "elapsedMs": 43994,
+      "ledgerReconciled": true,
+      "recordedUsage": {
+        "callsWithUsage": 12,
+        "tokens": 15493,
+        "estimatedUsd": 0.058839
+      },
+      "totalTokens": 15493,
+      "priceUsd": 0.058839,
+      "standardRateEstimateUsd": 0.058839,
+      "effectiveConfigDigest": "33dbcd6d6399eabe93ae4107a251572a4bd4d4f9f161310179e6cbd79b00c4e3",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "planDigest": "daa9068a0cc2d41cf6db3a17c53b3fb56200602b97a3cd83c086aa30bae2682c",
+      "trials": [
+        {
+          "task": "quote-missing-delivery",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": true,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": true,
+          "failures": [],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 1,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 5775,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2125,
+            "completion_tokens": 122,
+            "total_tokens": 2247,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.008205,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.008205
+        },
+        {
+          "task": "quote-missing-delivery",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "extraTextBeforeAnswer": false,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": null,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 0,
+          "elapsedMs": 7362,
+          "modelCalls": 2,
+          "toolCalls": 2,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 2,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 2128,
+            "completion_tokens": 165,
+            "total_tokens": 2293,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 2,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.008859,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.008859
+        },
+        {
+          "task": "deadline-changed",
+          "side": "candidate",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 1,
+          "elapsedMs": 15465,
+          "modelCalls": 4,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 4,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 5092,
+            "completion_tokens": 368,
+            "total_tokens": 5460,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 4,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.020796,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.020796
+        },
+        {
+          "task": "deadline-changed",
+          "side": "baseline",
+          "repetition": 0,
+          "observedFields": {
+            "filesMatch": true,
+            "exactReply": false,
+            "extraTextBeforeAnswer": true,
+            "mockEffectsMatch": true
+          },
+          "correct": false,
+          "failures": [
+            "terminal"
+          ],
+          "unsupportedEditClaims": 0,
+          "clarificationRequests": 0,
+          "interventions": null,
+          "duplicateEffects": null,
+          "exactRepeatCalls": 1,
+          "elapsedMs": 15392,
+          "modelCalls": 4,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "runErrors": 0,
+          "knownUsageCalls": 4,
+          "unknownUsageCalls": 0,
+          "usage": {
+            "prompt_tokens": 5118,
+            "completion_tokens": 375,
+            "total_tokens": 5493,
+            "cached_prompt_tokens": 0,
+            "reasoning_tokens": 0
+          },
+          "matchingLedgerCalls": 4,
+          "routeAndUsageMatch": true,
+          "priceUsd": 0.020979,
+          "pricingSources": [
+            "table"
+          ],
+          "standardRateEstimateUsd": 0.020979
+        }
+      ],
+      "diagnosis": "The files matched in every trial. Three replies included the required sentence plus extra commentary. One also wrapped the question in Markdown emphasis.",
+      "rate": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-6",
+        "inputUsdPerMillion": 3,
+        "outputUsdPerMillion": 15,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      }
+    },
+    {
+      "requestedProvider": "anthropic",
+      "requestedModel": "claude-sonnet-5",
+      "ledgerModel": null,
+      "providerResponseModel": null,
+      "wallTimeMs": 2601,
+      "status": "inconclusive",
+      "matrixComplete": false,
+      "usageComplete": false,
+      "planned": 4,
+      "observed": 0,
+      "graded": 0,
+      "correct": null,
+      "modelCalls": null,
+      "toolCalls": null,
+      "elapsedMs": null,
+      "ledgerReconciled": false,
+      "recordedUsage": {
+        "callsWithUsage": 1,
+        "tokens": 973,
+        "estimatedUsd": 0.001946
+      },
+      "totalTokens": null,
+      "priceUsd": null,
+      "standardRateEstimateUsd": null,
+      "effectiveConfigDigest": "b9860ada4c8c4c74992bec8f1d74460937234c2b66243b115f9b6f8ccc75b625",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "planDigest": "076c61637ab88860ac41c3278b45aed7becfd0c5abc47f0f84883c8f7e309bda",
+      "trials": [],
+      "diagnosis": "The first trial ended without a complete trusted observation. A later ledger read found one call with 973 input tokens and zero output tokens. No grade was assigned.",
+      "rate": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5",
+        "inputUsdPerMillion": 2,
+        "outputUsdPerMillion": 10,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      }
+    }
+  ],
+  "totals": {
+    "callsWithUsage": 23,
+    "knownTokens": 28854,
+    "knownEstimatedUsd": 0.076793,
+    "invoiceUsd": null
+  },
+  "notes": [
+    "The pre-update report is live.json. These independent comparisons each used two synthetic development cases, once on each identical side. The third command did not complete a trial.",
+    "Each run kept its original model settings. The tool implementation and fixture digests match the first run. The new host and evaluator digests match the offline controls in tasks.json.",
+    "The older evaluator predates ANI-50 and reported missing files differently. No expected file was missing in these eight graded trials. The first run had no official scores.",
+    "Status and grades were captured before removing the temporary configurations. Stored runs then became stale. Later read-only checks matched the observations and reconciled all 23 usage rows, including the late Sonnet 5 entry.",
+    "An extra sentence or formatting fails an exact reply requirement. The question-mark heuristic misses one question ending in Markdown emphasis. All three nonmatching replies included the requested sentence.",
+    "The prices are estimates from recorded usage. Each command was separately admitted against the remaining budget. The known spend includes the inconclusive call. Moonshot was excluded after the prior key rejection. No subscription or release case was used."
+  ]
+}

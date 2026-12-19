@@ -815,6 +815,50 @@ fn follow_through_guidance_reaches_the_next_tool_turn_with_current_scope_and_evi
 }
 
 #[test]
+fn reply_constraints_follow_steering_and_preserve_unedited_model_evidence() {
+    for limit in [1, 2] {
+        let output = "Here is what I found.\n\nReady";
+        let model = BudgetBoundaryModel::new(vec![
+            Ok(budget_reply(ModelStopReason::ToolCall, "", true)),
+            Ok(budget_reply(ModelStopReason::End, output, false)),
+        ]);
+        let mut runtime = AgentRuntime::new(budget_config(limit), model.clone());
+        let control = super::RunControl::new();
+        runtime.set_run_control(control.clone());
+        let correction = "Reply only with the status.";
+        let result = block_on(runtime.run_with_context_and_tools(
+            Vec::new(),
+            text("Read the status and explain it."),
+            |_, _, _| {
+                control.steering.push(text(correction)).unwrap();
+                async { TaskResult::success(text("Ready"), 1) }
+            },
+        ));
+        assert_eq!(result.data.unwrap().text, output);
+        let requests = model.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for (_, request) in requests.iter() {
+            assert_eq!(
+                request
+                    .system
+                    .matches("latest explicit length and format")
+                    .count(),
+                1
+            );
+            assert!(!request.system.contains("citing concrete evidence"));
+        }
+        let (config, request) = &requests[1];
+        assert_eq!(request.messages.last().unwrap().content.text, correction);
+        assert!(request
+            .system
+            .contains("only the requested answer or question"));
+        assert!(!request.system.contains(correction));
+        assert_eq!(config.tools.as_ref().unwrap().is_empty(), limit == 1);
+        assert_eq!(request.system.contains("write-only"), limit != 1);
+    }
+}
+
+#[test]
 fn model_output_truncated_max_tokens_marks_short_terminal_output_without_changing_success() {
     let model = BudgetBoundaryModel::new(vec![Ok(ModelGenerateResponse {
         content: text("short partial"),

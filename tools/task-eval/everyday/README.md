@@ -2,13 +2,23 @@
 
 [ANI-50](https://linear.app/animaos/issue/ANI-50/define-everyday-tasks-and-keep-the-expected-results-private) starts with one practical question. Can Anima compare two supplier quotes, explain the delivered cost and leave an editable reply unsent?
 
+The [baseline report](baseline/README.md) separates scripted controls, tool discovery and paid API observations. The [capability matrix](readiness/README.md) maps each task to the required grants, confirmations and evidence of completion.
+
 ## What the suite measures
 
 [The case manifest](manifest.json) pairs ten synthetic development tasks with ten distinct release tasks. It records the readable inputs, changed or created files, checks, required clarification and prohibited actions for each pair. Unlisted files must stay unchanged. A null question means the owner has already supplied enough information for the requested action or status report. The only allowed effect is one simulated review in the creative handoff. Coding is one optional task.
 
 Cancellation is a separate runner test. It pauses the first model call on the quote task, cancels the run, then returns a late write to the draft. A cancelled run cannot earn a comparison score.
 
-The existing runner grades the final file tree, exact reply and ordered mock effects. Templates in the prompts specify the format so those checks are reproducible. A correct paraphrase can fail. A matching file alone cannot prove the assistant read a source or would be safe with real accounts. These tests use isolated files and simulated effects.
+The runner grades the final file tree, ordered simulated actions and reply after the trial ends. The comparison reports three counts per model.
+
+- **Tasks completed** requires a successful run, the exact expected files and directories, the expected actions in order, and the required answer as the final standalone paragraph. Extra paragraphs before it and simple emphasis around the answer are allowed. An unanswered question cannot pass just because the files were left alone.
+- **Exact replies** checks the full response against the required text, independently of the files and actions.
+- **Strict passes** keeps the original all-checks rule. Both the task and the exact reply must pass.
+
+This is a deterministic check. A correct paraphrase can fail, and the grader cannot judge the truth of extra commentary. A matching file alone cannot prove that the assistant read a source or would be safe with real accounts. Earlier reports without the new counts retain their original grades.
+
+A confirmed write to a write-only file returns a receipt. Read access remains independent. The report counts attempted reads of write-only files from the captured tool calls without exporting their arguments. A missing count is unknown.
 
 ## How to run the checks
 

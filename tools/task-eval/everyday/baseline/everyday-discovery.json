@@ -1,0 +1,243 @@
+{
+  "baseline": {
+    "metrics": {
+      "cases": 10.0,
+      "hitAt1": 0.3,
+      "hitAt3": 0.7,
+      "hitAt5": 0.9,
+      "mrrAt5": 0.545
+    },
+    "missed": [
+      "access-denied",
+      "code-change",
+      "quote-missing-delivery"
+    ],
+    "results": {
+      "access-denied": {
+        "found": [
+          "read_file",
+          "edit_image",
+          "memory_consolidate",
+          "web_search",
+          "clarify"
+        ],
+        "rank": 5
+      },
+      "code-change": {
+        "found": [
+          "read_file",
+          "read_document_source",
+          "execute_code",
+          "read_document",
+          "write_document"
+        ],
+        "rank": null
+      },
+      "creative-handoff": {
+        "found": [
+          "write_document",
+          "propose_document_edit",
+          "apply_document_edit",
+          "read_document_source",
+          "read_document"
+        ],
+        "rank": 1
+      },
+      "deadline-changed": {
+        "found": [
+          "read_file",
+          "edit_file",
+          "memory_update",
+          "create_automation",
+          "doctor_undo"
+        ],
+        "rank": 2
+      },
+      "meeting-brief": {
+        "found": [
+          "microsoft_files_read",
+          "read_file",
+          "execute_code",
+          "read_document",
+          "calendar_create_event"
+        ],
+        "rank": 2
+      },
+      "quote-missing-delivery": {
+        "found": [
+          "create_automation",
+          "memory_remove",
+          "search_conversations",
+          "clarify",
+          "propose_plan"
+        ],
+        "rank": 4
+      },
+      "quote-mixed-currency": {
+        "found": [
+          "web_search",
+          "clarify",
+          "create_automation",
+          "memory_remove"
+        ],
+        "rank": 2
+      },
+      "quote-pair": {
+        "found": [
+          "read_file",
+          "write_file",
+          "write_document",
+          "read_document",
+          "wait_helper_runs"
+        ],
+        "rank": 2
+      },
+      "quote-revised": {
+        "found": [
+          "grep",
+          "glob",
+          "connected_search",
+          "drive_search",
+          "multi_edit"
+        ],
+        "rank": 1
+      },
+      "receipt-unknown": {
+        "found": [
+          "read_file",
+          "execute_code",
+          "read_document",
+          "memory_add",
+          "create_automation"
+        ],
+        "rank": 1
+      }
+    },
+    "unavailable": []
+  },
+  "candidate": {
+    "metrics": {
+      "cases": 10.0,
+      "hitAt1": 0.3,
+      "hitAt3": 0.7,
+      "hitAt5": 0.9,
+      "mrrAt5": 0.545
+    },
+    "missed": [
+      "access-denied",
+      "code-change",
+      "quote-missing-delivery"
+    ],
+    "results": {
+      "access-denied": {
+        "found": [
+          "read_file",
+          "edit_image",
+          "memory_consolidate",
+          "web_search",
+          "clarify"
+        ],
+        "rank": 5
+      },
+      "code-change": {
+        "found": [
+          "read_file",
+          "read_document_source",
+          "execute_code",
+          "read_document",
+          "write_document"
+        ],
+        "rank": null
+      },
+      "creative-handoff": {
+        "found": [
+          "write_document",
+          "propose_document_edit",
+          "apply_document_edit",
+          "read_document_source",
+          "read_document"
+        ],
+        "rank": 1
+      },
+      "deadline-changed": {
+        "found": [
+          "read_file",
+          "edit_file",
+          "memory_update",
+          "create_automation",
+          "doctor_undo"
+        ],
+        "rank": 2
+      },
+      "meeting-brief": {
+        "found": [
+          "microsoft_files_read",
+          "read_file",
+          "execute_code",
+          "read_document",
+          "calendar_create_event"
+        ],
+        "rank": 2
+      },
+      "quote-missing-delivery": {
+        "found": [
+          "create_automation",
+          "memory_remove",
+          "search_conversations",
+          "clarify",
+          "propose_plan"
+        ],
+        "rank": 4
+      },
+      "quote-mixed-currency": {
+        "found": [
+          "web_search",
+          "clarify",
+          "create_automation",
+          "memory_remove"
+        ],
+        "rank": 2
+      },
+      "quote-pair": {
+        "found": [
+          "read_file",
+          "write_file",
+          "write_document",
+          "read_document",
+          "wait_helper_runs"
+        ],
+        "rank": 2
+      },
+      "quote-revised": {
+        "found": [
+          "grep",
+          "glob",
+          "connected_search",
+          "drive_search",
+          "multi_edit"
+        ],
+        "rank": 1
+      },
+      "receipt-unknown": {
+        "found": [
+          "read_file",
+          "execute_code",
+          "read_document",
+          "memory_add",
+          "create_automation"
+        ],
+        "rank": 1
+      }
+    },
+    "unavailable": []
+  },
+  "catalogTools": 150,
+  "maxResults": 5,
+  "passRankAtMost": 3,
+  "plannedPerRepetition": 10,
+  "repetitions": 2,
+  "sameResults": true,
+  "schemaVersion": 1,
+  "scope": "native catalog ranking only",
+  "suiteDigest": "aa014af98405ca4131daaaa368f816d58a7928df07bc85593c841f16fd858191"
+}

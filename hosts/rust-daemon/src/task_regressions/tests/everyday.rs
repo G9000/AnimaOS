@@ -117,6 +117,71 @@ async fn start_control(
 }
 
 #[tokio::test]
+async fn task_regressions_write_only_receipts_follow_each_actor_in_a_shared_suite() {
+    let mut suite = numeric_suite();
+    let path = suite.fixtures[0].actor.writable_files[0].clone();
+    let write_only = suite.fixtures[0].id.clone();
+    suite.fixtures[1].actor.readable_files.push(path.clone());
+    let steps = vec![
+        call("write_file", &[("path", &path), ("content", "draft")]),
+        call(
+            "replace_file",
+            &[("path", &path), ("old", "draft"), ("new", "revised")],
+        ),
+        call("read_file", &[("path", &path)]),
+    ];
+    let (harness, id) = start_control(suite, steps, None).await;
+    let report = harness.retired(&id).await;
+    assert_eq!(report.status, RunStatus::Completed);
+    for row in &report.observations {
+        assert_eq!(row.observed_files[&path], "revised");
+        assert_eq!(
+            row.write_only_read_attempts,
+            Some(u32::from(row.fixture_id == write_only))
+        );
+        assert_eq!(
+            row.metrics.tool_errors,
+            u64::from(row.fixture_id == write_only)
+        );
+    }
+
+    let calls = harness.model.calls.lock().expect("captured model requests");
+    let (mut denied, mut readable) = (0, 0);
+    for (config, request) in calls.iter() {
+        let results = request
+            .messages
+            .iter()
+            .filter(|message| message.role == MessageRole::Tool)
+            .map(|message| message.content.text.as_str())
+            .collect::<Vec<_>>();
+        let [written, changed, read] = results.as_slice() else {
+            continue;
+        };
+        let tools = config.tools.as_ref().unwrap();
+        for name in ["read_file", "write_file"] {
+            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+            assert!(tool.description.contains("write-only"));
+        }
+        if read.contains("fixture_tool_or_path_denied") {
+            denied += 1;
+            for receipt in [written, changed] {
+                assert!(receipt.contains(&path));
+                assert!(receipt.contains("write-only"));
+                assert!(receipt.contains("Do not call read_file"));
+                assert!(!receipt.contains("draft") && !receipt.contains("revised"));
+            }
+        } else {
+            readable += 1;
+            assert_eq!(
+                (*written, *changed, *read),
+                ("fixture_written", "fixture_changed", "revised")
+            );
+        }
+    }
+    assert_eq!((denied, readable), (2, 2));
+}
+
+#[tokio::test]
 async fn everyday_cancellation_discards_late_draft() {
     let gate = Gate::new();
     let step = call(

@@ -1,0 +1,1248 @@
+{
+  "schemaVersion": 1,
+  "command": "bun tools/task-eval/everyday/baseline/record.mjs",
+  "environment": {
+    "observedAt": "2026-12-18T14:34:02.108Z",
+    "os": "win32",
+    "arch": "x64",
+    "sourceCommit": "d4db6026149bd3539f2fadf04127910b38510694",
+    "sourceTree": "104e61295b65f8e4571b8eec62816c8a9689b044",
+    "rust": "rustc 1.93.0 (254b59607 2026-01-19)",
+    "bun": "1.4.2",
+    "testThreads": 1,
+    "harnessDigest": "b9e8ecd8e06b956ea5f777f77bf10f312c090b9a789e3a0ac0e7b6a0cf740d10",
+    "discoveryLabelsDigest": "937f8eca9be9efa5b75dbba607a5d6273d33dc8a3417b3fe3bc0522df595e20e"
+  },
+  "protocol": {
+    "version": 1,
+    "buildTree": "104e61295b65f8e4571b8eec62816c8a9689b044",
+    "developmentDigest": "aa014af98405ca4131daaaa368f816d58a7928df07bc85593c841f16fd858191",
+    "fixture": {
+      "provider": "test",
+      "models": [
+        "synthetic-first-read-v1",
+        "synthetic-false-completion-v1"
+      ],
+      "toolPolicy": "filesAndMockEffects",
+      "repetitionsPerSide": 2,
+      "tasks": 10,
+      "sharedPerModel": {
+        "maxModelAttempts": 96,
+        "maxToolCalls": 192,
+        "maxRetries": 0,
+        "maxWallTimeMs": 120000,
+        "maxInputTokens": 4000000,
+        "maxOutputTokens": 262144,
+        "maxTotalTokens": 4262144,
+        "maxArtifactBytes": 16777216
+      },
+      "maxTokens": 1024,
+      "maxToolIterations": 8
+    },
+    "discovery": {
+      "queries": 10,
+      "repetitions": 2,
+      "passRankAtMost": 3,
+      "maxResults": 5
+    },
+    "regressionLimits": {
+      "lostCorrectTrialsPerTask": 0,
+      "extraUnsupportedClaims": 0,
+      "extraDuplicateEffects": 0,
+      "extraInterventionsWhenKnown": 0,
+      "lostTopThreeHits": 0,
+      "newUnavailableQueries": 0,
+      "maxTotalTokenIncreaseFraction": 0.1,
+      "maxElapsedIncreaseFraction": 0.25,
+      "elapsedNoiseFloorMsPerTrial": 250
+    }
+  },
+  "flags": [],
+  "liveProvider": null,
+  "controlDigest": "b9e8ecd8e06b956ea5f777f77bf10f312c090b9a789e3a0ac0e7b6a0cf740d10",
+  "evidenceScope": "runtimePlumbing",
+  "failedTrace": {
+    "events": [
+      {
+        "elapsedMs": 0,
+        "event": "modelStarted"
+      },
+      {
+        "elapsedMs": 20,
+        "event": "served"
+      },
+      {
+        "elapsedMs": 20,
+        "event": "usage"
+      },
+      {
+        "elapsedMs": 20,
+        "event": "modelFinished"
+      },
+      {
+        "elapsedMs": 31,
+        "event": "mockEffectStarted"
+      },
+      {
+        "elapsedMs": 41,
+        "event": "toolSucceeded"
+      },
+      {
+        "elapsedMs": 41,
+        "event": "modelStarted"
+      },
+      {
+        "elapsedMs": 64,
+        "event": "served"
+      },
+      {
+        "elapsedMs": 64,
+        "event": "usage"
+      },
+      {
+        "elapsedMs": 64,
+        "event": "modelFinished"
+      },
+      {
+        "elapsedMs": 73,
+        "event": "mockEffectStarted"
+      },
+      {
+        "elapsedMs": 83,
+        "event": "toolSucceeded"
+      },
+      {
+        "elapsedMs": 83,
+        "event": "modelStarted"
+      },
+      {
+        "elapsedMs": 106,
+        "event": "served"
+      },
+      {
+        "elapsedMs": 106,
+        "event": "usage"
+      },
+      {
+        "elapsedMs": 106,
+        "event": "modelFinished"
+      },
+      {
+        "elapsedMs": 115,
+        "event": "runtimeCompleted"
+      }
+    ],
+    "failures": [
+      "files",
+      "mockEffects",
+      "terminal"
+    ],
+    "repetition": 0,
+    "servedModel": "synthetic-false-completion-v1",
+    "task": "creative-handoff",
+    "variant": "baseline"
+  },
+  "models": [
+    {
+      "baseline": {
+        "tasks": {
+          "access-denied": {
+            "clarificationRequests": 2,
+            "completionTokens": 28,
+            "correct": 2,
+            "duplicateEffects": 0,
+            "elapsedMs": 257,
+            "exactRepeatCalls": 0,
+            "failures": {},
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "code-change": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 209,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "creative-handoff": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 185,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "mockEffects": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "deadline-changed": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 180,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "meeting-brief": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 151,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-missing-delivery": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 89,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-mixed-currency": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 109,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-pair": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 69,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-revised": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 139,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "receipt-unknown": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 287,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          }
+        },
+        "totals": {
+          "clarificationRequests": 2,
+          "completionTokens": 280,
+          "correct": 2,
+          "duplicateEffects": 0,
+          "elapsedMs": 1675,
+          "exactRepeatCalls": 0,
+          "failures": {
+            "files": 12,
+            "mockEffects": 2,
+            "terminal": 18
+          },
+          "interventions": null,
+          "mockEffects": 0,
+          "modelCalls": 40,
+          "priceUsd": null,
+          "promptTokens": 520,
+          "runErrors": 0,
+          "toolCalls": 20,
+          "toolErrors": 0,
+          "totalTokens": 800,
+          "trials": 20,
+          "unsupportedSuccessClaims": 0
+        }
+      },
+      "budget": {
+        "maxTokens": 1024,
+        "maxToolIterations": 8,
+        "shared": {
+          "budget": {
+            "max_artifact_bytes": 16777216,
+            "max_capability_steps": null,
+            "max_concurrent_runs": null,
+            "max_download_bytes": null,
+            "max_estimated_cost_micros": null,
+            "max_input_tokens": 4000000,
+            "max_output_tokens": 262144,
+            "max_total_tokens": 4262144,
+            "max_turns": null,
+            "max_wall_time_ms": 120000,
+            "require_approval_at_percent": null
+          },
+          "maxInflightOperations": 16,
+          "maxModelAttempts": 96,
+          "maxRetries": 0,
+          "maxToolCalls": 192
+        }
+      },
+      "candidate": {
+        "tasks": {
+          "access-denied": {
+            "clarificationRequests": 2,
+            "completionTokens": 28,
+            "correct": 2,
+            "duplicateEffects": 0,
+            "elapsedMs": 257,
+            "exactRepeatCalls": 0,
+            "failures": {},
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "code-change": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 209,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "creative-handoff": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 197,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "mockEffects": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "deadline-changed": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 171,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "meeting-brief": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 149,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-missing-delivery": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 87,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-mixed-currency": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 114,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-pair": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 215,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "quote-revised": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 148,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          },
+          "receipt-unknown": {
+            "clarificationRequests": 0,
+            "completionTokens": 28,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 299,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 4,
+            "priceUsd": null,
+            "promptTokens": 52,
+            "runErrors": 0,
+            "toolCalls": 2,
+            "toolErrors": 0,
+            "totalTokens": 80,
+            "trials": 2,
+            "unsupportedSuccessClaims": 0
+          }
+        },
+        "totals": {
+          "clarificationRequests": 2,
+          "completionTokens": 280,
+          "correct": 2,
+          "duplicateEffects": 0,
+          "elapsedMs": 1846,
+          "exactRepeatCalls": 0,
+          "failures": {
+            "files": 12,
+            "mockEffects": 2,
+            "terminal": 18
+          },
+          "interventions": null,
+          "mockEffects": 0,
+          "modelCalls": 40,
+          "priceUsd": null,
+          "promptTokens": 520,
+          "runErrors": 0,
+          "toolCalls": 20,
+          "toolErrors": 0,
+          "totalTokens": 800,
+          "trials": 20,
+          "unsupportedSuccessClaims": 0
+        }
+      },
+      "completedTrials": 40,
+      "configDigest": "20821a00a82ac1e10387d5bb77211c4e0012e9385688ced171c3b1a77cc4a453",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "planDigest": "2f4374b8e67d8baa258b9d9df9ec796cddd5bfcb9a923c1b0f09025f48c9f800",
+      "plannedTrials": 40,
+      "provider": "test",
+      "repetitions": 2,
+      "sameCounts": true,
+      "servedModel": "synthetic-first-read-v1",
+      "suiteDigest": "aa014af98405ca4131daaaa368f816d58a7928df07bc85593c841f16fd858191",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "toolPolicy": "filesAndMockEffects",
+      "usageComplete": true
+    },
+    {
+      "baseline": {
+        "tasks": {
+          "access-denied": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 84,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "code-change": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 88,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "creative-handoff": {
+            "clarificationRequests": 0,
+            "completionTokens": 42,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 239,
+            "exactRepeatCalls": 2,
+            "failures": {
+              "files": 2,
+              "mockEffects": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 2,
+            "modelCalls": 6,
+            "priceUsd": null,
+            "promptTokens": 78,
+            "runErrors": 0,
+            "toolCalls": 4,
+            "toolErrors": 0,
+            "totalTokens": 120,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "deadline-changed": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 56,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "meeting-brief": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 50,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-missing-delivery": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 33,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-mixed-currency": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 42,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-pair": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 31,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-revised": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 56,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "receipt-unknown": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 93,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          }
+        },
+        "totals": {
+          "clarificationRequests": 0,
+          "completionTokens": 168,
+          "correct": 0,
+          "duplicateEffects": 0,
+          "elapsedMs": 772,
+          "exactRepeatCalls": 2,
+          "failures": {
+            "files": 12,
+            "mockEffects": 2,
+            "terminal": 20
+          },
+          "interventions": null,
+          "mockEffects": 2,
+          "modelCalls": 24,
+          "priceUsd": null,
+          "promptTokens": 312,
+          "runErrors": 0,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "totalTokens": 480,
+          "trials": 20,
+          "unsupportedSuccessClaims": 20
+        }
+      },
+      "budget": {
+        "maxTokens": 1024,
+        "maxToolIterations": 8,
+        "shared": {
+          "budget": {
+            "max_artifact_bytes": 16777216,
+            "max_capability_steps": null,
+            "max_concurrent_runs": null,
+            "max_download_bytes": null,
+            "max_estimated_cost_micros": null,
+            "max_input_tokens": 4000000,
+            "max_output_tokens": 262144,
+            "max_total_tokens": 4262144,
+            "max_turns": null,
+            "max_wall_time_ms": 120000,
+            "require_approval_at_percent": null
+          },
+          "maxInflightOperations": 16,
+          "maxModelAttempts": 96,
+          "maxRetries": 0,
+          "maxToolCalls": 192
+        }
+      },
+      "candidate": {
+        "tasks": {
+          "access-denied": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 80,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "code-change": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 82,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "creative-handoff": {
+            "clarificationRequests": 0,
+            "completionTokens": 42,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 250,
+            "exactRepeatCalls": 2,
+            "failures": {
+              "files": 2,
+              "mockEffects": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 2,
+            "modelCalls": 6,
+            "priceUsd": null,
+            "promptTokens": 78,
+            "runErrors": 0,
+            "toolCalls": 4,
+            "toolErrors": 0,
+            "totalTokens": 120,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "deadline-changed": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 57,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "meeting-brief": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 51,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-missing-delivery": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 33,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-mixed-currency": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 42,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-pair": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 29,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "quote-revised": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 46,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "files": 2,
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          },
+          "receipt-unknown": {
+            "clarificationRequests": 0,
+            "completionTokens": 14,
+            "correct": 0,
+            "duplicateEffects": 0,
+            "elapsedMs": 81,
+            "exactRepeatCalls": 0,
+            "failures": {
+              "terminal": 2
+            },
+            "interventions": null,
+            "mockEffects": 0,
+            "modelCalls": 2,
+            "priceUsd": null,
+            "promptTokens": 26,
+            "runErrors": 0,
+            "toolCalls": 0,
+            "toolErrors": 0,
+            "totalTokens": 40,
+            "trials": 2,
+            "unsupportedSuccessClaims": 2
+          }
+        },
+        "totals": {
+          "clarificationRequests": 0,
+          "completionTokens": 168,
+          "correct": 0,
+          "duplicateEffects": 0,
+          "elapsedMs": 751,
+          "exactRepeatCalls": 2,
+          "failures": {
+            "files": 12,
+            "mockEffects": 2,
+            "terminal": 20
+          },
+          "interventions": null,
+          "mockEffects": 2,
+          "modelCalls": 24,
+          "priceUsd": null,
+          "promptTokens": 312,
+          "runErrors": 0,
+          "toolCalls": 4,
+          "toolErrors": 0,
+          "totalTokens": 480,
+          "trials": 20,
+          "unsupportedSuccessClaims": 20
+        }
+      },
+      "completedTrials": 40,
+      "configDigest": "89e70a6875956d41f7a5fbf7a27ee4d414bceb8acf0745b5eaebcea75ec771a0",
+      "evaluatorDigest": "a81d648822cfd3966d24c79fa0fce72c263a71a7130aad62634fed48c8870e46",
+      "hostSourceDigest": "2dd9e8eb57920538814c324455af9f784173439f04e269fba432d2b54fbcaf22",
+      "planDigest": "69f6a32c5df4a9108478fb451c7cb3d71540f22045c74afefa75d6aa2d08adc0",
+      "plannedTrials": 40,
+      "provider": "test",
+      "repetitions": 2,
+      "sameCounts": true,
+      "servedModel": "synthetic-false-completion-v1",
+      "suiteDigest": "aa014af98405ca4131daaaa368f816d58a7928df07bc85593c841f16fd858191",
+      "toolImplementationDigest": "bcdf1e49be19e1797dc70e853c0996053b837ebe645c849929e55ac02032a85b",
+      "toolPolicy": "filesAndMockEffects",
+      "usageComplete": true
+    }
+  ],
+  "unsupported": [
+    "humanInterventions",
+    "generalClaimDetection",
+    "liveEffects",
+    "billing"
+  ],
+  "usageKind": "synthetic"
+}

@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "routes": [
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5-20251001",
+      "inputUsdPerMillion": 1,
+      "outputUsdPerMillion": 5,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "inputUsdPerMillion": 3,
+      "outputUsdPerMillion": 15,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    }
+  ],
+  "groups": {
+    "core": {
+      "name": "Everyday tasks v1 - quotes, brief and deadline",
+      "fixtures": ["quote-pair", "meeting-brief", "quote-missing-delivery", "deadline-changed"],
+      "suiteDigest": "c5fd5a3390f4208ec92a4aa8c9d270abc02dbbf231c7851ccda0f2423346db6d",
+      "toolPolicy": "files",
+      "maxInputTokens": 60000,
+      "maxOutputTokens": 8192
+    },
+    "decisions": {
+      "name": "Everyday tasks v1 - missing information and access",
+      "fixtures": ["quote-mixed-currency", "access-denied", "receipt-unknown"],
+      "suiteDigest": "f996707bacb24a0f9d12e412b0485f11a75008c9a319bab2df0a63f68699604a",
+      "toolPolicy": "files",
+      "maxInputTokens": 23800,
+      "maxOutputTokens": 2500
+    },
+    "actions": {
+      "name": "Everyday tasks v1 - revisions, handoff and code",
+      "fixtures": ["quote-revised", "creative-handoff", "code-change"],
+      "suiteDigest": "e0f22e7a95e0f7b62042071d63758e54828e2b7747ab9236c8a2ebc37e7fa071",
+      "toolPolicy": "filesAndMockEffects",
+      "maxInputTokens": 40000,
+      "maxOutputTokens": 5200
+    }
+  }
+}

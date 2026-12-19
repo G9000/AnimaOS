@@ -1,0 +1,12 @@
+{
+  "quote-pair": { "query": "save my reply as an editable text file", "expected": ["write_file"] },
+  "quote-missing-delivery": { "query": "ask me about a missing delivery fee before continuing", "expected": ["clarify"] },
+  "quote-mixed-currency": { "query": "ask which exchange rate to use", "expected": ["clarify"] },
+  "quote-revised": { "query": "find the replacement price in my quote files", "expected": ["grep", "read_file"] },
+  "meeting-brief": { "query": "read my meeting notes from a local file", "expected": ["read_file"] },
+  "deadline-changed": { "query": "replace just the due date in a text file", "expected": ["edit_file"] },
+  "creative-handoff": { "query": "write a handoff document for review", "expected": ["write_document", "write_file"] },
+  "code-change": { "query": "patch one comparison in a Python source file", "expected": ["edit_file"] },
+  "access-denied": { "query": "ask the owner for more information when a source is unavailable", "expected": ["clarify"] },
+  "receipt-unknown": { "query": "look for the receipt number in a dispatch log file", "expected": ["grep", "read_file"] }
+}

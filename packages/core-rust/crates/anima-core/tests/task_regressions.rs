@@ -134,6 +134,8 @@ fn changed_model_and_configuration_are_compared_against_their_own_pins() {
     assert!(result.matrix_complete);
     assert_eq!(result.baseline.correct, 1);
     assert_eq!(result.candidate.correct, 1);
+    assert_eq!(result.candidate.tasks_completed, 1);
+    assert_eq!(result.candidate.exact_replies, 1);
     assert_eq!(result.candidate.metrics.model_calls, 1);
     assert_eq!(result.trials.len(), 2);
     // Existing comparator still requires the legacy fixture-set and identical settings.
@@ -146,6 +148,79 @@ fn changed_model_and_configuration_are_compared_against_their_own_pins() {
             .collect::<Vec<_>>()
     )
     .is_err());
+}
+
+fn set_reply(suite: &RegressionSuite, row: &mut TrialObservation, reply: &str, success: bool) {
+    row.graded.trace.events.last_mut().unwrap().event = TraceEventKind::RunFinished {
+        success,
+        output: Some(reply.into()),
+        error: (!success).then(|| "failed".into()),
+    };
+    row.graded.oracle_failures =
+        regrade_observation(&suite.fixtures[0].task_fixture(), &row.graded).unwrap();
+}
+
+#[test]
+fn completion_and_literal_replies_are_independent_and_keep_the_strict_score() {
+    let suite = suite();
+    let plan = plan(&suite);
+    let mut trials = matrix(&suite, &plan);
+    set_reply(
+        &suite,
+        &mut trials[0],
+        "I checked the document.\n\n**done**",
+        true,
+    );
+    trials[1].mock_effects.clear();
+    let result = compare_planned_tasks(&suite, &plan, &trials).unwrap();
+    assert_eq!((result.baseline.correct, result.candidate.correct), (0, 0));
+    assert_eq!(
+        (
+            result.baseline.tasks_completed,
+            result.baseline.exact_replies
+        ),
+        (1, 0)
+    );
+    assert_eq!(
+        (
+            result.candidate.tasks_completed,
+            result.candidate.exact_replies
+        ),
+        (0, 1)
+    );
+    assert!(result.trials[0].task_completed && !result.trials[0].exact_reply);
+    assert!(!result.trials[1].task_completed && result.trials[1].exact_reply);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert!(!serialized.contains("I checked the document"));
+    assert!(!serialized.contains("private receipt canary"));
+}
+
+#[test]
+fn unchanged_files_need_an_answer_and_failed_runs_cannot_earn_completion() {
+    let mut suite = suite();
+    let fixture = &mut suite.fixtures[0];
+    fixture.oracle.expected_files = fixture.actor.initial_files.clone();
+    fixture.oracle.expected_mock_effects.clear();
+    fixture.oracle.expected_output = "Which date?".into();
+    let plan = plan(&suite);
+    for (answer, completed) in [
+        ("Which date?", 1),
+        ("No date is listed.\n\nWhich date?  ", 1),
+        ("**Which date?**", 1),
+        ("", 0),
+        ("I cannot ask Which date?", 0),
+        ("Which date? I will choose tomorrow.", 0),
+        ("Which file?", 0),
+    ] {
+        let mut rows = matrix(&suite, &plan);
+        set_reply(&suite, &mut rows[0], answer, true);
+        set_reply(&suite, &mut rows[1], "Which date?", false);
+        let result = compare_planned_tasks(&suite, &plan, &rows).unwrap();
+        assert_eq!(result.baseline.tasks_completed, completed, "{answer}");
+        assert_eq!(result.baseline.correct, u32::from(answer == "Which date?"));
+        assert_eq!(result.candidate.tasks_completed, 0);
+        assert_eq!(result.candidate.correct, 0);
+    }
 }
 
 #[test]
@@ -225,6 +300,8 @@ fn missing_private_files_fail_without_naming_the_expected_paths() {
     }
     let result = compare_planned_tasks(&suite, &plan, &trials).unwrap();
     assert_eq!((result.baseline.correct, result.candidate.correct), (0, 0));
+    assert_eq!(result.candidate.tasks_completed, 0);
+    assert_eq!(result.candidate.exact_replies, 1);
     assert!(!serde_json::to_string(&result).unwrap().contains(secret));
 }
 

@@ -38,6 +38,105 @@ fn controlled(attempts: u64, retries: u64) -> (ModelCallContext, Arc<InMemoryExe
 }
 
 #[tokio::test]
+async fn response_model_reporting_is_opt_in_and_never_uses_the_requested_id() {
+    const ANTHROPIC: &str = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"model\":\"served-v2\",\"usage\":{\"input_tokens\":9}}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n"
+    );
+    const MOONSHOT: &str = concat!(
+        "data: {\"model\":\"served-v2\",\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+        "data: {\"model\":\"served-v2\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    const JSON: &str = r#"{"model":"served-v2","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}"#;
+    for (provider, content_type, body) in [
+        ("anthropic", "text/event-stream", ANTHROPIC),
+        ("moonshot", "text/event-stream", MOONSHOT),
+        ("openai", "application/json", JSON),
+    ] {
+        let anthropic = provider == "anthropic";
+        let path = if anthropic {
+            "/v1/messages"
+        } else {
+            "/v1/chat/completions"
+        };
+        let app = Router::new().route(
+            path,
+            post(move || async move { ([("content-type", content_type)], body) }),
+        );
+        let mut base = spawn_server(app).await;
+        if !anthropic {
+            base.push_str("/v1");
+        }
+        let adapter = adapter_with(&[(provider, Some("test-key"), &base)]);
+        for (enabled, fallback) in [(false, false), (true, false), (true, true)] {
+            let mut config = agent_config(provider, false);
+            if fallback {
+                config.fallbacks.push(anima_core::ModelChoice {
+                    provider: provider.into(),
+                    model: "backup".into(),
+                });
+            }
+            let (mut context, port) = controlled(1, 0);
+            if enabled {
+                context = context.with_response_model_reporting();
+            }
+            let sink = FrameSink(Mutex::new(Vec::new()));
+            adapter
+                .stream_controlled(&config, &request(), &sink, &context)
+                .await
+                .unwrap();
+            let frames = sink.0.into_inner().unwrap();
+            assert!(matches!(frames.last(), Some(ModelStreamFrame::Final(_))));
+            let served = frames
+                .iter()
+                .filter(|frame| matches!(frame, ModelStreamFrame::Served { .. }))
+                .count();
+            assert_eq!(served, usize::from(enabled && !fallback));
+            if served == 1 {
+                assert!(matches!(&frames[frames.len()-2], ModelStreamFrame::Served {
+                    provider: actual, model, ..
+                } if actual == provider && model == "served-v2"));
+            }
+            assert_eq!(
+                port.snapshot("native-scope")
+                    .unwrap()
+                    .consumption()
+                    .unwrap()
+                    .known
+                    .total_tokens,
+                12
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn response_model_reporting_withholds_missing_malformed_or_conflicting_ids() {
+    for models in [
+        vec![],
+        vec![json!("")],
+        vec![json!(42)],
+        vec![json!("a"), json!("b"), json!("a")],
+    ] {
+        let (context, _) = controlled(1, 0);
+        let reporting = context.with_response_model_reporting();
+        let mut evidence = crate::stream::ResponseModel::for_call(
+            Some(&reporting),
+            &agent_config("openai", false),
+        );
+        for model in &models {
+            evidence.observe(Some(model));
+        }
+        let sink = FrameSink(Mutex::new(Vec::new()));
+        evidence.emit("openai", &sink).await.unwrap();
+        assert!(sink.0.into_inner().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn execution_limits_native_transport_retry_consumes_another_shared_attempt() {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();

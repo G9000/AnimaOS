@@ -16,6 +16,7 @@ use crate::ollama::{build_ollama_body, parse_ollama_response};
 use crate::openai_compatible::{build_openai_compatible_body, parse_openai_compatible_response};
 use crate::stream::{
     consume_anthropic_sse, consume_google_sse, consume_ollama_ndjson, consume_openai_sse,
+    ResponseModel,
 };
 use crate::transport::{transport_error, with_retry_hint};
 use crate::ProviderDefinition;
@@ -329,6 +330,7 @@ impl ProviderModelAdapter {
                             )
                         })?;
                     if response.status().is_success() {
+                        let mut model = ResponseModel::for_call(self.execution.as_ref(), config);
                         if is_json_response(&response) {
                             let payload = response_payload(
                                 response,
@@ -337,9 +339,12 @@ impl ProviderModelAdapter {
                                 request_contains_images(request),
                             )
                             .await?;
+                            let parsed = parse_anthropic_response(&payload)?;
+                            model.observe(payload.get("model"));
+                            model.emit("anthropic", sink).await?;
                             return emit_final(
                                 sink,
-                                parse_anthropic_response(&payload)?,
+                                parsed,
                                 json_usage_complete(&payload, "anthropic"),
                             )
                             .await
@@ -349,6 +354,7 @@ impl ProviderModelAdapter {
                             response,
                             sink,
                             request_contains_images(request),
+                            model,
                         )
                         .await
                         .map(|()| true);
@@ -420,6 +426,7 @@ impl ProviderModelAdapter {
                         )
                     })?;
                     if response.status().is_success() {
+                        let mut model = ResponseModel::for_call(self.execution.as_ref(), config);
                         if is_json_response(&response) {
                             let payload = response_payload(
                                 response,
@@ -428,9 +435,12 @@ impl ProviderModelAdapter {
                                 request_contains_images(request),
                             )
                             .await?;
+                            let parsed = parse_openai_compatible_response(&payload, provider_name)?;
+                            model.observe(payload.get("model"));
+                            model.emit(provider.id, sink).await?;
                             return emit_final(
                                 sink,
-                                parse_openai_compatible_response(&payload, provider_name)?,
+                                parsed,
                                 json_usage_complete(&payload, "openai"),
                             )
                             .await
@@ -441,6 +451,7 @@ impl ProviderModelAdapter {
                             sink,
                             provider,
                             request_contains_images(request),
+                            model,
                         )
                         .await
                         .map(|()| true);

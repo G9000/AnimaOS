@@ -191,9 +191,15 @@ mod tests {
         ));
         let sink = Sink(Mutex::new(Vec::new()));
         let provider = crate::catalog::resolve_provider("openai").unwrap();
-        let error = crate::stream::consume_openai_sse(response, &sink, provider.definition, false)
-            .await
-            .unwrap_err();
+        let error = crate::stream::consume_openai_sse(
+            response,
+            &sink,
+            provider.definition,
+            false,
+            Default::default(),
+        )
+        .await
+        .unwrap_err();
         assert!(error.starts_with("provider stream read failed:"));
         let frames = sink.0.lock().unwrap();
         assert!(frames

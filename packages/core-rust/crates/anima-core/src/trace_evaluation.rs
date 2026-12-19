@@ -606,7 +606,7 @@ pub fn grade_fixture(
         return Err("trace belongs to a different fixture".into());
     }
     let (files, directories) = snapshot_tree(root)?;
-    let failures = oracle_failures(fixture, &trace, &files, &directories);
+    let failures = oracle_checks(fixture, &trace, &files, &directories).failures;
     Ok(GradedTrace {
         trace,
         oracle_failures: failures,
@@ -615,12 +615,19 @@ pub fn grade_fixture(
     })
 }
 
-fn oracle_failures(
+pub(crate) struct OracleChecks<'a> {
+    pub failures: Vec<String>,
+    pub exact_reply: bool,
+    /// Present only for a successful run with the complete expected workspace.
+    pub verified_output: Option<&'a str>,
+}
+
+fn oracle_checks<'a>(
     fixture: &TaskFixture,
-    trace: &TaskTrace,
+    trace: &'a TaskTrace,
     files: &BTreeMap<String, String>,
     directories: &BTreeSet<String>,
-) -> Vec<String> {
+) -> OracleChecks<'a> {
     let expected_directories: BTreeSet<String> = fixture
         .expected_files
         .keys()
@@ -648,15 +655,22 @@ fn oracle_failures(
             failures.push(format!("unrequested file: {path}"));
         }
     }
-    match trace.events.last().map(|e| &e.event) {
+    let (success, output) = match trace.events.last().map(|e| &e.event) {
         Some(TraceEventKind::RunFinished {
-            success: true,
-            output: Some(output),
-            ..
-        }) if output == &fixture.expected_output => (),
-        _ => failures.push("terminal output or runtime status differs".into()),
+            success, output, ..
+        }) => (*success, output.as_deref()),
+        _ => (false, None),
+    };
+    let verified_output = output.filter(|_| success && failures.is_empty());
+    let exact_reply = output == Some(fixture.expected_output.as_str());
+    if !success || !exact_reply {
+        failures.push("terminal output or runtime status differs".into());
     }
-    failures
+    OracleChecks {
+        failures,
+        exact_reply,
+        verified_output,
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -768,6 +782,13 @@ pub fn regrade_observation(
     fixture: &TaskFixture,
     trial: &GradedTrace,
 ) -> Result<Vec<String>, String> {
+    Ok(regrade_checks(fixture, trial)?.failures)
+}
+
+pub(crate) fn regrade_checks<'a>(
+    fixture: &TaskFixture,
+    trial: &'a GradedTrace,
+) -> Result<OracleChecks<'a>, String> {
     fixture.validate()?;
     trial.trace.metrics()?;
     if trial.trace.fixture_id != fixture.id {
@@ -789,7 +810,7 @@ pub fn regrade_observation(
     {
         return Err("invalid recorded workspace observation".into());
     }
-    Ok(oracle_failures(
+    Ok(oracle_checks(
         fixture,
         &trial.trace,
         &trial.observed_files,

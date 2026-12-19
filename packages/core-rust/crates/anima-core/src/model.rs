@@ -52,8 +52,8 @@ pub enum ModelStreamFrame {
     TextDelta(String),
     /// Provider-reported usage so far; each frame replaces the last. `Final` still carries the definitive usage.
     Usage(TokenUsage),
-    /// A fallback model answered instead of the agent's primary. Sent before
-    /// `Final`; `reason` says what happened to the primary (e.g. "was rate limited").
+    /// The fallback that answered, or the provider-reported identity when an
+    /// isolated caller requests response model reporting. Sent before `Final`.
     Served {
         provider: String,
         model: String,

@@ -89,6 +89,11 @@ fn default_personality_yields_to_custom_system_and_soul_without_changing_config(
     for prompt in prompts.iter() {
         assert!(prompt.contains("retained-knowledge"));
         assert!(prompt.contains("host-permissions-retained"));
+        assert_eq!(
+            prompt.matches("latest explicit length and format").count(),
+            1
+        );
+        assert!(!prompt.contains("write-only"));
     }
     drop(prompts);
 

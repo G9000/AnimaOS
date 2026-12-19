@@ -1,5 +1,6 @@
 use std::collections::{btree_map::Entry, BTreeMap};
 
+use anima_core::execution_limits::ModelCallContext;
 use anima_core::{
     AgentConfig, Content, DataValue, ModelAdapter, ModelGenerateRequest, ModelGenerateResponse,
     ModelStopReason, ModelStreamFrame, ModelStreamSink, TokenUsage, ToolCall,
@@ -74,17 +75,75 @@ impl ModelAdapter for DeterministicModelAdapter {
     }
 }
 
+#[derive(Default)]
+pub(crate) enum ResponseModel {
+    #[default]
+    Disabled,
+    Pending,
+    Reported(String),
+}
+
+impl ResponseModel {
+    pub(crate) fn for_call(context: Option<&ModelCallContext>, config: &AgentConfig) -> Self {
+        if config.fallbacks.is_empty()
+            && context.is_some_and(ModelCallContext::reports_response_model)
+        {
+            Self::Pending
+        } else {
+            Self::Disabled
+        }
+    }
+
+    // A conflicting or malformed ID invalidates the entire attempt, including later chunks.
+    pub(crate) fn observe(&mut self, value: Option<&Value>) {
+        let Some(value) = value else { return };
+        if matches!(self, Self::Disabled) {
+            return;
+        }
+        let Some(id) = value.as_str().filter(|id| {
+            !id.is_empty() && id.len() <= 256 && id.bytes().all(|b| b.is_ascii_graphic())
+        }) else {
+            *self = Self::Disabled;
+            return;
+        };
+        match self {
+            Self::Pending => *self = Self::Reported(id.to_owned()),
+            Self::Reported(previous) if previous.as_str() != id => *self = Self::Disabled,
+            _ => {}
+        }
+    }
+
+    pub(crate) async fn emit(
+        self,
+        provider: &str,
+        sink: &dyn ModelStreamSink,
+    ) -> Result<(), String> {
+        if let Self::Reported(model) = self {
+            sink.emit(ModelStreamFrame::Served {
+                provider: provider.into(),
+                model,
+                reason: "provider response".into(),
+            })
+            .await
+            .map_err(|_| "provider stream consumer failed".to_owned())?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) async fn consume_openai_sse(
     response: reqwest::Response,
     sink: &dyn ModelStreamSink,
     provider: &ProviderDefinition,
     image_request: bool,
+    mut model: ResponseModel,
 ) -> Result<(), String> {
     let mut accumulator = StreamAccumulator::new(provider.id, provider.label, image_request);
     let saw_done = consume_sse_events(
         response,
         |payload| {
             let delta = accumulator.openai(payload)?;
+            model.observe(payload.get("model"));
             Ok((delta, accumulator.usage.running()))
         },
         sink,
@@ -94,6 +153,7 @@ pub(crate) async fn consume_openai_sse(
     accumulator.terminal |= saw_done;
     let complete = accumulator.usage.prompt.is_some() && accumulator.usage.completion.is_some();
     let response = accumulator.finish()?;
+    model.emit(provider.id, sink).await?;
     if complete {
         sink.complete_usage(response.usage.clone()).await?;
     }
@@ -106,12 +166,16 @@ pub(crate) async fn consume_anthropic_sse(
     response: reqwest::Response,
     sink: &dyn ModelStreamSink,
     image_request: bool,
+    mut model: ResponseModel,
 ) -> Result<(), String> {
     let mut accumulator = StreamAccumulator::new("anthropic", "Anthropic", image_request);
     consume_sse_events(
         response,
         |payload| {
             let delta = accumulator.anthropic(payload)?;
+            if payload["type"] == "message_start" {
+                model.observe(payload["message"].get("model"));
+            }
             Ok((delta, accumulator.usage.running()))
         },
         sink,
@@ -119,6 +183,7 @@ pub(crate) async fn consume_anthropic_sse(
     .await?;
     let complete = accumulator.usage.prompt.is_some() && accumulator.usage.completion.is_some();
     let response = accumulator.finish()?;
+    model.emit("anthropic", sink).await?;
     if complete {
         sink.complete_usage(response.usage.clone()).await?;
     }

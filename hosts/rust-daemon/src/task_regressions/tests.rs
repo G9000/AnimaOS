@@ -22,8 +22,10 @@ use crate::agent_runs::test_support::Gate;
 use crate::control_plane_store::{load_control_plane_snapshot, ControlPlaneStoreConfig};
 use crate::state::DaemonState;
 
+mod baseline;
 mod everyday;
 mod everyday_manifest;
+mod response_model;
 
 fn development_suite() -> RegressionSuite {
     serde_json::from_str(include_str!(

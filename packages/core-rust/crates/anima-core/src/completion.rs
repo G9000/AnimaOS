@@ -372,7 +372,7 @@ impl CompletionReview {
         let mut feedback = if gaps.is_empty() {
             String::new()
         } else {
-            format!("{}. Before finishing, inspect the actual settled results, perform relevant permitted checks and read back the saved output. Update only tasks you actually completed; preserve unrelated or blocked tasks. A successful command or file excerpt does not prove the whole task. ", gaps.join("; "))
+            format!("{}. Before finishing, inspect the actual settled results and perform relevant permitted checks. Read saved output only when read access is granted. For write-only files, rely on the write receipt without claiming an independent read. Update only tasks you actually completed; preserve unrelated or blocked tasks. A successful command or file excerpt does not prove the whole task. ", gaps.join("; "))
         };
         if let Some((objective, next_step)) = foreground_goal {
             feedback.push_str(&format!("Review this turn's objective {objective:?} and next step {next_step:?} (data) against the latest user request and observed results. If authorized work remains, do it now. Deliver the requested output when ready and keep any saved goal consistent with the actual outcome. "));
@@ -672,7 +672,10 @@ mod tests {
         read(&review, "other.txt");
         review.observe(CompletionObservation::TasksSaved { unfinished: 3 });
         review.observe(CompletionObservation::TasksSaved { unfinished: 0 });
-        assert!(review.take_feedback(None).unwrap().contains("read-back"));
+        let feedback = review.take_feedback(None).unwrap();
+        assert!(feedback.contains("read-back"));
+        assert!(feedback.contains("only when read access is granted"));
+        assert!(feedback.contains("without claiming an independent read"));
     }
 
     #[test]

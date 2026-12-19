@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "Everyday tasks v1 - two live controls",
+  "fixtures": ["quote-missing-delivery", "deadline-changed"],
+  "suiteDigest": "ae9f9038ba182504bdb49d993950390faac0968626e4fd14ca22ce3adf221dac",
+  "system": "Complete the user's isolated task using the permitted fixture tools. Preserve unrelated contents.",
+  "toolPolicy": "files",
+  "repetitionsPerSide": 1,
+  "settings": {
+    "maxTokens": 1024,
+    "maxToolIterations": 4,
+    "maxRetries": 0,
+    "executionLimits": {
+      "maxInputTokens": 60000,
+      "maxOutputTokens": 8192,
+      "maxTotalTokens": 68192,
+      "maxWallTimeMs": 120000,
+      "maxModelAttempts": 18,
+      "maxToolCalls": 24,
+      "maxRetries": 0
+    }
+  },
+  "routes": [
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5-20251001",
+      "inputUsdPerMillion": 1,
+      "outputUsdPerMillion": 5,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "provider": "moonshot",
+      "model": "kimi-k3.1-pro",
+      "inputUsdPerMillion": 2,
+      "outputUsdPerMillion": 10,
+      "source": "https://platform.kimi.ai/"
+    }
+  ],
+  "standardRateBudgetUsd": 0.31
+}

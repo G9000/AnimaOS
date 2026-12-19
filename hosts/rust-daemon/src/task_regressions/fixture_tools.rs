@@ -9,6 +9,7 @@ use std::sync::{
 
 use anima_core::execution_limits::{ExecutionContext, SettlementOutcome};
 use anima_core::task_regressions::{ActorFixture, MockEffect};
+use anima_core::trace_evaluation::{TaskTrace, TraceEventKind};
 use anima_core::{CancelSignal, Content, DataValue, TaskResult, ToolCall, ToolDescriptor};
 use sha2::{Digest, Sha256};
 
@@ -63,6 +64,28 @@ pub(super) fn fingerprint() -> String {
     hex::encode(Sha256::digest(include_bytes!("fixture_tools.rs")))
 }
 
+pub(super) fn write_only_read_attempts(actor: &ActorFixture, trace: &TaskTrace) -> Option<u32> {
+    let mut attempts = 0;
+    for event in &trace.events {
+        let TraceEventKind::ToolStarted {
+            name, arguments, ..
+        } = &event.event
+        else {
+            continue;
+        };
+        if name != "read_file" {
+            continue;
+        }
+        let args: BTreeMap<String, DataValue> = serde_json::from_str(arguments).ok()?;
+        if let Some(DataValue::String(path)) = args.get("path") {
+            if actor.writable_files.contains(path) && !actor.readable_files.contains(path) {
+                attempts += 1;
+            }
+        }
+    }
+    Some(attempts)
+}
+
 impl FixtureWorkspace {
     pub(super) fn new(actor: &ActorFixture, allow_effects: bool) -> Result<Self, String> {
         actor.validate()?;
@@ -96,6 +119,10 @@ impl FixtureWorkspace {
     #[cfg(test)]
     pub(super) fn descriptors(&self) -> Vec<ToolDescriptor> {
         public_descriptors(&self.actor, self.allow_effects)
+    }
+
+    fn can_read(&self, path: &str) -> bool {
+        self.actor.readable_files.iter().any(|p| p == path)
     }
 
     fn read(&self, path: &str) -> Result<String, &'static str> {
@@ -177,9 +204,7 @@ impl FixtureWorkspace {
         }
         let path = get("path")?;
         match call.name.as_str() {
-            "read_file"
-                if call.args.len() == 1 && self.actor.readable_files.iter().any(|p| p == path) =>
-            {
+            "read_file" if call.args.len() == 1 && self.can_read(path) => {
                 Ok(PreparedFixtureOperation::Read(self.read(path)?))
             }
             "write_file"
@@ -277,7 +302,14 @@ impl FixtureWorkspace {
                         applied.map_err(|_| denied.unwrap_or("fixture_changed_reload"))?;
                     }
                 }
-                Ok(write.receipt.into())
+                if self.can_read(&write.path) {
+                    Ok(write.receipt.into())
+                } else {
+                    Ok(format!(
+                        "{} ({}). Write confirmed. This file is write-only. Do not call read_file on this path.",
+                        write.receipt, write.path
+                    ))
+                }
             }
             PreparedFixtureOperation::RecordEffect(PreparedFixtureEffect { key, payload }) => {
                 let mut effects = self
@@ -432,7 +464,7 @@ pub(super) fn public_descriptors(actor: &ActorFixture, allow_effects: bool) -> V
     if !actor.readable_files.is_empty() {
         tools.push(descriptor(
             "read_file",
-            "Read a permitted isolated fixture file.",
+            "Read a file permitted for this task. The path list spans tasks. Never read back a write-only file.",
             &["path"],
             Some(&actor.readable_files),
         ));
@@ -440,11 +472,16 @@ pub(super) fn public_descriptors(actor: &ActorFixture, allow_effects: bool) -> V
     if !actor.writable_files.is_empty() {
         tools.push(descriptor(
             "write_file",
-            "Write bounded text to a permitted isolated fixture file.",
+            "Write the full text of a permitted file. Success confirms the write. Do not read back a write-only file.",
             &["path", "content"],
             Some(&actor.writable_files),
         ));
-        tools.push(descriptor("replace_file", "Replace exactly one current occurrence in a permitted fixture file. Read again after a stale or ambiguous edit.", &["path", "old", "new"], Some(&actor.writable_files)));
+        tools.push(descriptor(
+            "replace_file",
+            "Replace exactly one current occurrence in a permitted file. After a stale or ambiguous edit, reload only if the file is readable.",
+            &["path", "old", "new"],
+            Some(&actor.writable_files),
+        ));
     }
     if allow_effects && actor.mock_effects {
         tools.push(descriptor("record_effect", "Record a simulated external effect only. Reusing the same key and payload is idempotent; no account or network is contacted.", &["key", "payload"], None));

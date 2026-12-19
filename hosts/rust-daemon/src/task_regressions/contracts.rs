@@ -208,6 +208,7 @@ pub(super) struct PublicTrial {
     pub(super) observed_files: BTreeMap<String, String>,
     pub(super) observed_mock_effects: Vec<anima_core::task_regressions::MockEffect>,
     pub(super) final_output: Option<String>,
+    pub(super) write_only_read_attempts: Option<u32>,
     pub(super) metrics: TraceMetrics,
     pub(super) artifact_refs: Vec<anima_core::task_regressions::ArtifactObservationRef>,
 }
@@ -238,8 +239,18 @@ pub(crate) struct RegressionReport {
     pub(super) error: Option<String>,
 }
 
-pub(super) fn observation_view(value: &TrialObservation) -> Result<PublicTrial, String> {
+pub(super) fn observation_view(
+    value: &TrialObservation,
+    suite: &RegressionSuite,
+) -> Result<PublicTrial, String> {
+    let trace = &value.graded.trace;
+    let write_only_read_attempts = suite
+        .fixtures
+        .iter()
+        .find(|f| f.id == trace.fixture_id)
+        .and_then(|fixture| super::fixture_tools::write_only_read_attempts(&fixture.actor, trace));
     Ok(PublicTrial {
+        write_only_read_attempts,
         fixture_id: value.graded.trace.fixture_id.clone(),
         repetition: value.graded.trace.repetition,
         variant: value.graded.trace.variant,

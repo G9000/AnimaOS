@@ -7,7 +7,11 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TaskRegressionReport, TraceMetrics } from '@animaos/sdk';
+import type {
+  TaskRegressionComparison,
+  TaskRegressionReport,
+  TraceMetrics,
+} from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import { TaskRegressionPanel } from './TaskRegressionPanel';
 import { TaskRegressionCard } from './TaskRegressionCard';
@@ -531,7 +535,7 @@ describe('owner task comparison', () => {
   });
 });
 
-it('shows pinned evidence, exact task counts, failures and unknown usage without claiming rendered quality', () => {
+it('shows strict passes from older hosts without inferring the other scores', () => {
   render(
     <TaskRegressionCard
       report={report({
@@ -557,8 +561,11 @@ it('shows pinned evidence, exact task counts, failures and unknown usage without
   );
   const card = screen.getByRole('article', { name: 'Task comparison report' });
   expect(card).toHaveTextContent('2 / 2 trials completed');
-  expect(card).toHaveTextContent('Baseline: 1 / 1 tasks passed');
-  expect(card).toHaveTextContent('Candidate: 0 / 1 tasks passed');
+  expect(
+    screen.getByRole('row', { name: 'Strict passes 1 / 1 0 / 1' }),
+  ).toBeVisible();
+  expect(screen.getAllByText('Not reported')).toHaveLength(4);
+  expect(screen.queryByText('Read attempts on write-only files')).toBeNull();
   expect(card).toHaveTextContent('result.txt differs');
   expect(card).toHaveTextContent('Usage incomplete');
   expect(card).toHaveTextContent('suite-v1');
@@ -571,3 +578,126 @@ it('shows pinned evidence, exact task counts, failures and unknown usage without
   ).toBeNull();
   expect(daemon.taskRegressions.compare).not.toHaveBeenCalled();
 });
+
+const comparison: TaskRegressionComparison = {
+  matrixComplete: true,
+  baseline: {
+    trials: 1,
+    correct: 0,
+    tasksCompleted: 1,
+    exactReplies: 0,
+    metrics,
+  },
+  candidate: {
+    trials: 1,
+    correct: 0,
+    tasksCompleted: 0,
+    exactReplies: 1,
+    metrics,
+  },
+  trials: [
+    {
+      fixtureId: 'file',
+      repetition: 1,
+      variant: 'baseline',
+      taskCompleted: true,
+      exactReply: false,
+      failures: ['terminal output or runtime status differs'],
+    },
+    {
+      fixtureId: 'file',
+      repetition: 1,
+      variant: 'candidate',
+      taskCompleted: false,
+      exactReply: true,
+      failures: ['result.txt differs'],
+    },
+  ],
+};
+
+it('separates task completion from exact replies and strict passes', () => {
+  render(
+    <TaskRegressionCard
+      report={report({
+        status: 'completed',
+        completedTrials: 2,
+        comparison,
+        observations: [
+          {
+            fixtureId: 'file',
+            repetition: 1,
+            variant: 'baseline',
+            observationDigest: 'digest',
+            observedFiles: { 'result.txt': 'private file contents' },
+            observedMockEffects: [],
+            finalOutput: 'private reply',
+            writeOnlyReadAttempts: 2,
+            metrics,
+            artifactRefs: [],
+          },
+          {
+            fixtureId: 'file',
+            repetition: 1,
+            variant: 'candidate',
+            observationDigest: 'other-digest',
+            observedFiles: {},
+            observedMockEffects: [],
+            finalOutput: 'private reply',
+            writeOnlyReadAttempts: 0,
+            metrics,
+            artifactRefs: [],
+          },
+        ],
+      })}
+      onRefresh={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole('row', { name: 'Measure Baseline Candidate' }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('row', { name: 'Tasks completed 1 / 1 0 / 1' }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('row', { name: 'Exact replies 0 / 1 1 / 1' }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('row', { name: 'Strict passes 0 / 1 0 / 1' }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole('row', { name: 'Read attempts on write-only files 2 0' }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByText('Strict check failures (2)'));
+  expect(screen.getByText('Task completed · Reply differed')).toBeVisible();
+  expect(screen.getByText('Task incomplete · Exact reply')).toBeVisible();
+  expect(screen.getByRole('article')).not.toHaveTextContent(
+    /private file|private reply/,
+  );
+});
+
+it.each([
+  { status: 'inconclusive', completedTrials: 2, matrixComplete: true },
+  { status: 'completed', completedTrials: 1, matrixComplete: true },
+  { status: 'completed', completedTrials: 2, matrixComplete: false },
+] as const)(
+  'withholds scores and failure counts for incomplete evidence %o',
+  ({ status, completedTrials, matrixComplete }) => {
+    render(
+      <TaskRegressionCard
+        report={report({
+          status,
+          completedTrials,
+          comparison: { ...comparison, matrixComplete },
+        })}
+        onRefresh={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Complete task matrix unavailable/)).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(
+      screen.queryByText(/Strict check failures|terminal output/),
+    ).toBeNull();
+  },
+);

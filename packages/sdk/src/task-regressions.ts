@@ -102,12 +102,18 @@ export interface TaskRegressionTrial {
   observedFiles: Record<string, string>;
   observedMockEffects: RegressionMockEffect[];
   finalOutput: string | null;
+  /** Attempted reads of writable files outside this task's read grant. */
+  writeOnlyReadAttempts?: number | null;
   metrics: TraceMetrics;
   artifactRefs: TaskRegressionArtifactObservationRef[];
 }
 export interface TaskRegressionVariantSummary {
   trials: number;
+  /** Strict passes require both the task result and the exact reply. */
   correct: number;
+  /** Older hosts omit the separate task and reply counts. */
+  tasksCompleted?: number;
+  exactReplies?: number;
   metrics: TraceMetrics;
 }
 export interface TaskRegressionComparison {
@@ -118,6 +124,8 @@ export interface TaskRegressionComparison {
     fixtureId: string;
     repetition: number;
     variant: TaskRegressionVariant;
+    taskCompleted?: boolean;
+    exactReply?: boolean;
     failures: string[];
   }[];
 }

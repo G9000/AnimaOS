@@ -20,6 +20,8 @@ use crate::state::DaemonState;
 use crate::tools::catalog::RunToolCatalog;
 use crate::tools::ToolRegistry;
 
+mod everyday;
+
 const CASES: &str = include_str!("discovery_cases.json");
 const MAX_LIMIT: usize = 5;
 const DEFAULT_LIMIT: usize = 3;

@@ -40,6 +40,8 @@ pub(super) fn source_fingerprint() -> String {
         include_bytes!("../../../../packages/core-rust/crates/anima-core/src/runtime.rs").as_slice(),
         include_bytes!("../../../../packages/core-rust/crates/anima-core/src/execution_limits.rs").as_slice(),
         include_bytes!("../../../../packages/core-rust/crates/anima-core/src/execution_limits/context.rs").as_slice(),
+        include_bytes!("../../../../packages/core-rust/crates/anima-model-adapters/src/adapter.rs").as_slice(),
+        include_bytes!("../../../../packages/core-rust/crates/anima-model-adapters/src/stream.rs").as_slice(),
         include_bytes!("../runtime_model.rs").as_slice(), include_bytes!("../owned_model.rs").as_slice(),
         include_bytes!("../execution_budgets.rs").as_slice(), include_bytes!("../execution_budgets/port.rs").as_slice(),
         include_bytes!("../routes/task_regressions.rs").as_slice(), include_bytes!("../../../../Cargo.lock").as_slice()] {
@@ -295,7 +297,7 @@ impl TaskRegressionService {
         let observations = run
             .observations
             .iter()
-            .map(observation_view)
+            .map(|observation| observation_view(observation, &run.suite.suite))
             .collect::<Result<Vec<_>, _>>()
             .map_err(RegressionError::Invalid)?;
         let usage_complete = run.status == RunStatus::Completed

@@ -502,6 +502,7 @@ pub struct ModelCallContext {
     pub logical_call_id: String,
     pub request_cancel: CancelSignal,
     dispatch_validators: Vec<DispatchValidator>,
+    report_response_model: bool,
 }
 
 impl ModelCallContext {
@@ -511,7 +512,16 @@ impl ModelCallContext {
             logical_call_id,
             request_cancel: CancelSignal::new(),
             dispatch_validators: Vec::new(),
+            report_response_model: false,
         }
+    }
+    /// Request a provider-reported model ID for an isolated, fallback-free trace.
+    pub fn with_response_model_reporting(mut self) -> Self {
+        self.report_response_model = true;
+        self
+    }
+    pub fn reports_response_model(&self) -> bool {
+        self.report_response_model
     }
     /// Appends host validation without replacing existing caller validators.
     /// Clones retain the complete chain across transport retries and fallbacks.

@@ -72,14 +72,20 @@ const MAX_EVALUATOR_RETRIES: usize = 2;
 const BUDGET_WRAPUP_METADATA_KEY: &str = "budgetWrapup";
 const UNCONFIGURED_TOOL_REFUSAL: &str = "This tool is not configured for this agent. Continue only with configured tools, or explain the limitation.";
 const TOOL_USE_GUIDANCE: &str = "## Tool use\n\
-Answer directly when the available evidence is enough. For requested work, check prerequisites, \
-use the narrowest authorized action and verify its effect. Check saved content against the requested \
-values, format and destination. A review does not authorize changes. \
+Answer directly when the available evidence is enough. Check prerequisites, use the narrowest \
+authorized action and verify its effect within your permissions. Check values, format and destination \
+before saving. For a write-only destination, use the write receipt and skip readback. \
+A review does not authorize changes. \
 If an action's outcome is uncertain, check the resulting state before retrying.";
 const TOOL_FOLLOW_THROUGH_GUIDANCE: &str = "\
 Compare the tool results with the outcome the user requested, including their latest corrections. \
 If more authorized work is needed, do it now. On failure, adapt or finish independent parts. \
-Otherwise deliver the result, citing concrete evidence and any remaining blocker.";
+Otherwise deliver the result and disclose any material blocker.";
+const REPLY_FORMAT_GUIDANCE: &str = "\
+Follow the user's latest explicit length and format requirements. When they ask for just the answer \
+or specify exact wording, return only the requested answer or question. In that case omit all extra \
+formatting, explanations, verification notes and copies of saved content. Never hide a blocker \
+or claim unconfirmed success to fit a format.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive fresh calls with the same tool, arguments and exact error have failed. No more tools are available in this run. Give one final answer using the settled results: explain the blocker and unfinished work honestly. Do not claim that failed calls had no effects, or repeat uncertain actions.";
 
@@ -882,6 +888,10 @@ impl AgentRuntime {
                 system.push_str("\n\n");
                 system.push_str(TOOL_FOLLOW_THROUGH_GUIDANCE);
             }
+            if !system.is_empty() {
+                system.push_str("\n\n");
+            }
+            system.push_str(REPLY_FORMAT_GUIDANCE);
             if failure_hint_pending {
                 system.push_str("\n\n");
                 system.push_str(EXACT_FAILURE_HINT);
