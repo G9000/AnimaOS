@@ -2695,6 +2695,14 @@ impl AgentRunCoordinator {
             live_run.control().cancel,
             helper_deadline.map(|(_, deadline)| deadline),
         );
+        if owner_chat {
+            if let Some(inner) = self.state.read().await.db.clone() {
+                runtime.set_database(Arc::new(crate::tools::handoff::step_log::StepLog {
+                    inner,
+                    references: action_journal.handoffs.clone(),
+                }));
+            }
+        }
         let mcp_for_run =
             if !goal_check_run && delegated_parent.is_none() && !is_helper_config(&original_config)
             {
@@ -2976,6 +2984,10 @@ impl AgentRunCoordinator {
                 agent_id.clone(),
                 room_id.clone(),
                 runtime.run_delta_since(&base),
+            );
+            crate::tools::handoff::redact_events(
+                &mut change_set.delta.events,
+                action_journal.handoffs.selected(),
             );
             if goal_check_run {
                 crate::schedules::goal_checks::verify_reply(&guard, &mut change_set, &mut result);
@@ -3720,6 +3732,8 @@ mod conversation_tests;
 mod core_memory_tests;
 #[cfg(test)]
 mod fallback_tests;
+#[cfg(test)]
+mod handoff_tests;
 #[cfg(test)]
 mod learning_tests;
 #[cfg(test)]

@@ -121,7 +121,7 @@ fn text_capture_complete(text: &str) -> bool {
         && !text.contains("[Output incomplete:")
         && !serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| incomplete(&v))
 }
-fn capture_complete(result: &TaskResult<Content>) -> bool {
+pub(crate) fn capture_complete(result: &TaskResult<Content>) -> bool {
     result.error.as_deref().is_none_or(text_capture_complete)
         && result
             .data
@@ -675,6 +675,7 @@ pub(crate) fn project_result(
             .is_ok_and(|bytes| bytes.len() + range_note_budget <= INLINE_LIMIT)
         || bounded_helper_management(call, &result)
         || bounded_web_search(call, &result)
+        || crate::tools::handoff::bounded_result(call, &result)
         || crate::tools::connected_search::bounded_result(call, &result)
         || crate::tools::generated_documents::bounded_source_result(call, &result)
     {

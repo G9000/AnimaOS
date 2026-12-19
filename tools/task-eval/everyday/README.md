@@ -4,6 +4,13 @@
 
 The [baseline report](baseline/README.md) separates scripted controls, tool discovery and paid API observations. The [capability matrix](readiness/README.md) maps each task to the required grants, confirmations and evidence of completion.
 
+The [source handoff checks](../../../hosts/rust-daemon/README.md#using-selected-sources-in-a-draft)
+run in `bun run --filter rust-daemon tool-eval`. They exercise quote selection,
+calculation and local drafting against synthetic files and an offline mailbox.
+They require a fresh read after a source or permission changes and check that a
+retry cannot create a second draft. These are deterministic regression tests.
+They do not contribute to a model's benchmark score.
+
 ## What the suite measures
 
 [The case manifest](manifest.json) pairs ten synthetic development tasks with ten distinct release tasks. It records the readable inputs, changed or created files, checks, required clarification and prohibited actions for each pair. Unlisted files must stay unchanged. A null question means the owner has already supplied enough information for the requested action or status report. The only allowed effect is one simulated review in the creative handoff. Coding is one optional task.

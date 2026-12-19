@@ -191,7 +191,7 @@ impl RunToolCatalog {
                 Origin::Mcp(stamp)
             } else {
                 // Only the host's registered exact native descriptors enter discovery.
-                if registry.descriptor(&descriptor.name).as_ref() != Some(descriptor) {
+                if !registry.matches_native(descriptor, original) {
                     continue;
                 }
                 match explicit {

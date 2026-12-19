@@ -28,9 +28,12 @@ pub(super) fn read_document(
     context: ToolExecutionContext,
     _agent: AgentState,
     _message: Message,
-    call: ToolCall,
+    mut call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
+        if context.handoff.is_some() {
+            call.args.remove("for_use");
+        }
         if call.args.contains_key("pages") {
             return read_pdf_pages(context, call).await;
         }

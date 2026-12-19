@@ -775,7 +775,7 @@ fn registry_defines_every_registered_tool_schema() {
         (
             "connected_search",
             &[][..],
-            &["query", "kind", "citationId"][..],
+            &["query", "kind", "citationId", "for_use"][..],
         ),
         ("rename_chat", &["title"][..], &[][..]),
         (
@@ -1071,7 +1071,7 @@ fn registry_defines_every_registered_tool_schema() {
             &["num_results", "include_text", "max_characters"][..],
         ),
         ("get_current_time", &[][..], &[][..]),
-        ("calculate", &["expression"][..], &[][..]),
+        ("calculate", &["expression"][..], &["source_refs"][..]),
         ("clear_main_chat", &[][..], &[][..]),
         (
             "search_conversations",
@@ -1129,9 +1129,13 @@ fn registry_defines_every_registered_tool_schema() {
         (
             "read_file",
             &["file_path"][..],
-            &["offset", "limit", "cursor"][..],
+            &["offset", "limit", "cursor", "for_use"][..],
         ),
-        ("read_document", &["file_path"][..], &["pages"][..]),
+        (
+            "read_document",
+            &["file_path"][..],
+            &["pages", "for_use"][..],
+        ),
         ("read_document_source", &["file_path"][..], &[][..]),
         ("generate_image", &["prompt"][..], &[][..]),
         ("edit_image", &["prompt"][..], &[][..]),
@@ -1164,7 +1168,11 @@ fn registry_defines_every_registered_tool_schema() {
         ("list_dir", &["path"][..], &[][..]),
         ("glob", &["pattern"][..], &["path"][..]),
         ("grep", &["pattern"][..], &["path", "include"][..]),
-        ("write_file", &["file_path", "content"][..], &[][..]),
+        (
+            "write_file",
+            &["file_path", "content"][..],
+            &["source_refs"][..],
+        ),
         (
             "write_document",
             &["file_path", "document"][..],
@@ -1209,7 +1217,7 @@ fn registry_defines_every_registered_tool_schema() {
         (
             "mail_create_draft",
             &["provider", "to", "subject", "body"][..],
-            &[][..],
+            &["source_refs"][..],
         ),
         (
             "calendar_list_events",
@@ -1364,6 +1372,23 @@ fn browser_navigation_schema_requires_exactly_one_typed_destination() {
 #[test]
 fn registry_encodes_parameter_constraints() {
     let registry = ToolRegistry::new();
+
+    for reader in ["read_file", "read_document", "connected_search"] {
+        assert_string_enum(
+            &registry,
+            reader,
+            "for_use",
+            &["write_file", "mail_create_draft"],
+        );
+    }
+    for tool in ["calculate", "write_file", "mail_create_draft"] {
+        let refs = parameter_schema(&registry, tool, "source_refs");
+        assert_eq!(refs.get("type"), Some(&DataValue::String("array".into())));
+        assert_eq!(refs.get("minItems"), Some(&DataValue::Number(1.0)));
+        assert_eq!(refs.get("maxItems"), Some(&DataValue::Number(8.0)));
+        assert_eq!(refs.get("uniqueItems"), Some(&DataValue::Bool(true)));
+        assert_non_blank_string(refs.get("items").and_then(data_object).unwrap());
+    }
 
     let pages = parameter_schema(&registry, "read_document", "pages");
     assert_eq!(pages.get("type"), Some(&DataValue::String("array".into())));

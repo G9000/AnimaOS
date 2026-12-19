@@ -1285,6 +1285,90 @@ impl SearchService {
         let s = state.read().await;
         item(&s, agent, id, Some(&self.0.instance))
     }
+    /// The caller holds the control-plane transaction and current state through admission.
+    pub(crate) fn handoff_item(
+        &self,
+        state: &DaemonState,
+        agent: &str,
+        id: &str,
+    ) -> Result<(SearchItem, String), SearchError> {
+        if !state
+            .agents
+            .get(agent)
+            .is_some_and(|r| r.config().allows_tool("connected_search"))
+        {
+            return Err(SearchError::Unavailable);
+        }
+        let item = item(state, agent, id, Some(&self.0.instance))?;
+        let hit = &item.hit;
+        let mut views = source_views(state, agent)?;
+        views.retain(|v| v.connector_id == hit.connector_id);
+        mark_instance_coverage(state, &mut views, &self.0.instance);
+        if !views.iter().any(|v| v.status == "ready")
+            || hit.citation_id != id
+            || hit.truncated
+            || item.text.trim().is_empty()
+            || hit
+                .omissions
+                .iter()
+                .any(|reason| !crate::tools::handoff::extraction_scope(reason))
+        {
+            return Err(SearchError::Unavailable);
+        }
+        let index = state
+            .connected_search
+            .sources
+            .get(&hit.connector_id)
+            .filter(|i| !i.grant_epoch.is_empty())
+            .ok_or(SearchError::Unavailable)?;
+        let parent_id = hit.parent_citation_id.as_deref().unwrap_or(id);
+        let parent = index
+            .documents
+            .iter()
+            .find(|d| d.citation_id == parent_id)
+            .ok_or(SearchError::NotFound)?;
+        let document = if hit.parent_citation_id.is_some() {
+            let entry = index
+                .attachments
+                .get(id)
+                .filter(|entry| {
+                    index.settings.attachment_text == AttachmentTextMode::SupportedText
+                        && entry.status == "ready"
+                        && entry.parent_revision == parent.revision
+                        && index.attachment_scanned.get(parent_id) == Some(&parent.revision)
+                })
+                .ok_or(SearchError::Unavailable)?;
+            &entry.document
+        } else {
+            parent
+        };
+        let selection = state.microsoft_file_records.get(&hit.connector_id);
+        if selection.is_some_and(|r| !r.selected_files.iter().any(|f| f.key == parent.external_id))
+        {
+            return Err(SearchError::Unavailable);
+        }
+        // An unchanged live poll advances indexed_at_ms without changing the reviewed source.
+        let binding = serde_json::to_string(&(
+            agent,
+            &hit.connector_id,
+            &hit.provider,
+            &index.generation,
+            &index.grant_epoch,
+            &index.stream_epoch,
+            index.settings_revision,
+            &index.settings,
+            selection.map(|r| r.selection_revision),
+            &parent.citation_id,
+            &parent.revision,
+            &hit.locators,
+            IndexedDocument {
+                indexed_at_ms: 0,
+                ..document.clone()
+            },
+        ))
+        .map_err(|_| SearchError::Invalid)?;
+        Ok((item, digest(&["connected-search-handoff-v1", &binding])))
+    }
     pub(crate) async fn model_query(
         &self,
         agent: &str,
@@ -1307,11 +1391,17 @@ impl SearchService {
         &self,
         agent: &str,
         id: &str,
-    ) -> Result<SearchItem, SearchError> {
+        selected: bool,
+    ) -> Result<(SearchItem, Option<String>), SearchError> {
         self.reconcile(agent).await?;
         let state = self.state()?;
         let _tx = self.0.transactions.lock().await;
         let s = state.read().await;
+        if selected {
+            return self
+                .handoff_item(&s, agent, id)
+                .map(|(item, version)| (item, Some(version)));
+        }
         if !s
             .agents
             .get(agent)
@@ -1319,7 +1409,7 @@ impl SearchService {
         {
             return Err(SearchError::Unavailable);
         }
-        item(&s, agent, id, Some(&self.0.instance))
+        item(&s, agent, id, Some(&self.0.instance)).map(|item| (item, None))
     }
 }
 

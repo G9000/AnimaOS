@@ -27,6 +27,7 @@ mod execution_policy_tests;
 mod filesystem;
 pub(crate) mod generated_documents;
 pub(crate) mod github_skill;
+pub(crate) mod handoff;
 mod helper_batch;
 mod images;
 mod mail;
@@ -126,6 +127,7 @@ struct ToolRegistration {
 
 #[derive(Clone)]
 pub(crate) struct ToolExecutionContext {
+    handoff: Option<Arc<handoff::Selection>>,
     pub(crate) goal_check_run: bool,
     workspace_context: Option<Arc<crate::workspace_context::WorkspaceRunContext>>,
     pub(super) mcp: Option<crate::mcp::McpManager>,
@@ -284,6 +286,7 @@ impl ToolExecutionContext {
             team: None,
             can_delegate: false,
             standing_owner_turn: false,
+            handoff: None,
             helper_starts: Arc::new(AtomicUsize::new(0)),
             delegated_parent: None,
             peer_route: None,
@@ -743,6 +746,10 @@ impl ToolExecutionContext {
         let Some(handler) = self.tool_registry.lookup(&tool_call.name) else {
             return TaskResult::error(format!("Unknown tool: {}", tool_call.name), 0);
         };
+        self.handoff = match handoff::prepare(&self, &agent, &tool_call).await {
+            Ok(selection) => selection.map(Arc::new),
+            Err(reason) => return TaskResult::error(reason, 0),
+        };
         if requires_host_execution(&tool_call.name) && !self.execution.allows_host_execution() {
             return TaskResult::error("Host code execution is disabled. Use an isolated execution_run target. An operator may explicitly enable host execution with ANIMAOS_ALLOW_HOST_EXECUTION=1; ordinary grants and approvals still apply.", 0);
         }
@@ -1060,6 +1067,14 @@ impl ToolExecutionContext {
                     .map_err(|error| TaskResult::error(error, 0))?;
                 self.live_checks(&agent, &tool_call).await?;
                 self.revalidate_browser().await?;
+                handoff::check_write(&self, &tool_call)
+                    .map_err(|reason| TaskResult::error(reason, 0))?;
+                if let Some(selection) = &self.handoff {
+                    selection
+                        .recheck(&self)
+                        .await
+                        .map_err(|reason| TaskResult::error(reason, 0))?;
+                }
                 if let Some(gate) = &self.approvals {
                     gate.revalidate_after_receipt(&agent, &tool_call, configured, approved)
                         .await?;
@@ -1175,11 +1190,21 @@ impl ToolExecutionContext {
             }
         }
         let project_lease = self.project_lease.clone();
+        let source_context = self
+            .handoff
+            .as_ref()
+            .filter(|_| handoff::produces(&call))
+            .map(|_| self.clone());
         handler_started.store(true, Ordering::Release);
         let mut result = handler(self, agent, user_message, tool_call).await;
         // Sanitize before durable action receipts, spill projections, observers
         // or subsequent model context can see the handler's output.
         output_safety::sanitize_result(&mut result);
+        if let Some(context) = source_context {
+            if let Err(reason) = handoff::publish(&context, &call, &mut result).await {
+                result = TaskResult::error(reason, 0);
+            }
+        }
         if let Some(journal) = journal {
             let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
             if let Err(error) = journal.finish(&call, &result, duration).await {
@@ -1771,10 +1796,13 @@ impl ToolRegistry {
             tool_descriptor(
                 "calculate",
                 "Evaluate a mathematical expression",
-                object_parameters(vec![required_parameter(
-                    "expression",
-                    non_blank_string_parameter("Mathematical expression to evaluate"),
-                )]),
+                object_parameters(vec![
+                    handoff::inputs(),
+                    required_parameter(
+                        "expression",
+                        non_blank_string_parameter("Mathematical expression to evaluate"),
+                    ),
+                ]),
             ),
             utility::execute_calculate,
         );
@@ -2060,6 +2088,7 @@ impl ToolRegistry {
                 "read_file",
                 "Read a UTF-8 workspace file with line numbers. Large results return one plain text page. Follow its cursor with the same file_path, offset and limit. After the last page of a line range, follow the indicated line offset if more lines are needed.",
                 object_parameters(vec![
+                    handoff::purpose(),
                     required_parameter(
                         "file_path",
                         non_blank_string_parameter("Workspace-relative path of the file to read"),
@@ -2080,7 +2109,7 @@ impl ToolRegistry {
         );
         document_path.insert("minLength".into(), DataValue::Number(1.0));
         document_path.insert("maxLength".into(), DataValue::Number(1024.0));
-        let mut document_parameters = object_parameters(vec![required_parameter(
+        let mut document_parameters = object_parameters(vec![handoff::purpose(), required_parameter(
             "file_path",
             DataValue::Object(document_path),
         ), optional_parameter("pages", DataValue::Object(std::collections::BTreeMap::from([
@@ -2155,6 +2184,7 @@ impl ToolRegistry {
                 "write_file",
                 "Create or overwrite a workspace file",
                 object_parameters(vec![
+                    handoff::inputs(),
                     required_parameter(
                         "file_path",
                         non_blank_string_parameter("Workspace-relative path of the file to write"),
@@ -2530,6 +2560,7 @@ impl ToolRegistry {
                 "mail_create_draft",
                 "Save a local email draft for owner review. This never sends email. The owner must review and approve sending in Connectors.",
                 object_parameters(vec![
+                    handoff::inputs(),
                     required_parameter("provider", non_empty_string_parameter("gmail, outlook or email")),
                     required_parameter("to", non_empty_string_parameter("Recipient email addresses separated by commas")),
                     required_parameter("subject", non_empty_string_parameter("Email subject")),

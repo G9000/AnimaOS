@@ -840,6 +840,17 @@ impl MailManager {
         p: Provider,
         input: DraftInput,
     ) -> Result<MailDraft, MailError> {
+        self.create_draft_checked(agent, id, p, input, |_| Ok(()))
+            .await
+    }
+    pub(crate) async fn create_draft_checked(
+        &self,
+        agent: &str,
+        id: &str,
+        p: Provider,
+        input: DraftInput,
+        authorize: impl FnOnce(&DaemonState) -> Result<(), MailError>,
+    ) -> Result<MailDraft, MailError> {
         if !input.valid() {
             return Err(MailError::Invalid);
         }
@@ -858,6 +869,7 @@ impl MailManager {
             {
                 return Err(MailError::Conflict);
             }
+            authorize(s)?;
             let draft = MailDraft {
                 id: uuid::Uuid::new_v4().to_string(),
                 connector_id: id.into(),

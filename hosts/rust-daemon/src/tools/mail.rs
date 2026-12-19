@@ -69,10 +69,23 @@ pub(super) fn execute_mail_create_draft(
                 subject: required_string(&call, "subject")?,
                 body: required_string(&call, "body")?,
             };
-            let manager = context.mail.ok_or("Mail is unavailable on this daemon")?;
+            let manager = context.mail.as_ref().ok_or("Mail is unavailable on this daemon")?;
             let connector = manager.connector_for_agent(&agent.id, provider).await.map_err(|e| e.to_string())?
                 .ok_or("Ask the owner to connect this mail account in Connectors")?;
-            let draft = manager.create_draft(&agent.id, &connector.id, provider, input).await.map_err(|e| e.to_string())?;
+            let mut refusal = None;
+            let draft = manager
+                .create_draft_checked(&agent.id, &connector.id, provider, input, |state| {
+                    let checked = match &context.handoff {
+                        Some(selection) => selection.claim_draft(&context, state, &call, &connector.id),
+                        None => super::handoff::check_write(&context, &call),
+                    };
+                    checked.map_err(|reason| {
+                        refusal = Some(reason);
+                        crate::connectors::mail::MailError::Unauthorized
+                    })
+                })
+                .await
+                .map_err(|error| refusal.unwrap_or_else(|| error.to_string()))?;
             Ok(format!("Draft saved (id: {}). No email was sent. Ask the owner to review and approve sending in Connectors.", draft.id))
         }.await;
         result_content(result)

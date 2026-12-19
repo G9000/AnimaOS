@@ -94,7 +94,7 @@ impl Fixture {
 }
 
 #[derive(Default)]
-struct RecordingParser(Mutex<Vec<(DocumentFormat, Vec<u8>)>>);
+pub(super) struct RecordingParser(Mutex<Vec<(DocumentFormat, Vec<u8>)>>);
 
 #[async_trait]
 impl DocumentExtractor for RecordingParser {

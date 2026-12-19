@@ -541,6 +541,304 @@ fn invoice_query() -> SearchQuery {
 }
 
 #[tokio::test]
+async fn handoff_from_an_indexed_item_rechecks_the_same_citation_before_writing() {
+    use crate::agent_runs::{
+        action_receipts::RunActionJournal,
+        test_support::{gated_context, ledger_run, tool_input},
+        AgentRunCoordinator,
+    };
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    use anima_core::{AgentConfigUpdate, DataValue, ToolCall};
+    let root = tempfile::tempdir().unwrap();
+    let (state, agent, reader, _) = fixture();
+    let coordinator =
+        AgentRunCoordinator::new(state.clone(), Arc::new(tokio::sync::Semaphore::new(1)));
+    let service =
+        SearchService::with_reader(&state, coordinator.control_plane_transactions(), reader);
+    enable(&service, &agent, "mail-gmail").await;
+    service.refresh(&agent, Some("mail-gmail")).await.unwrap();
+    let citation = {
+        let mut s = state.write().await;
+        s.workspace = Some(crate::control_plane_store::WorkspaceConfig {
+            root_path: root.path().to_owned(),
+            company_name: "Offline".into(),
+            mission: "Review selected quotes".into(),
+            values: vec![],
+        });
+        let tools = s
+            .tool_registry
+            .resolve_descriptors(["connected_search", "mail_list_messages", "write_file"])
+            .unwrap();
+        s.update_agent(
+            &agent,
+            AgentConfigUpdate {
+                tools: Some(tools),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        s.approvals.set_policy(
+            &agent,
+            ApprovalPolicy::default()
+                .with(RiskClass::Read, PolicyAction::Allow)
+                .with(RiskClass::Write, PolicyAction::Allow),
+        );
+        s.connected_search.sources["mail-gmail"].documents[0]
+            .citation_id
+            .clone()
+    };
+    let run = ledger_run(&coordinator, &agent, "chat:indexed").await;
+    let cancel = state.read().await.live.runs().register(&run.run_id).cancel;
+    let journal = RunActionJournal::new(
+        &state,
+        coordinator.control_plane_transactions(),
+        run.clone(),
+        cancel.clone(),
+        None,
+    );
+    let ctx = gated_context(&coordinator, &run, cancel)
+        .await
+        .with_action_journal(journal)
+        .with_connected_search(Some(service));
+    let actor = state.read().await.get_agent(&agent).unwrap().state;
+    let execute = |call| {
+        ctx.clone()
+            .execute_tool(actor.clone(), tool_input(&agent, &run.session_id), call)
+    };
+    let read = |id: &str| ToolCall {
+        id: id.into(),
+        name: "connected_search".into(),
+        args: BTreeMap::from([
+            ("citationId".into(), DataValue::String(citation.clone())),
+            ("for_use".into(), DataValue::String("write_file".into())),
+        ]),
+    };
+    let write = |id: &str, reference: &str| ToolCall {
+        id: id.into(),
+        name: "write_file".into(),
+        args: BTreeMap::from([
+            ("file_path".into(), DataValue::String("draft.txt".into())),
+            ("content".into(), DataValue::String("Confirm amount".into())),
+            (
+                "source_refs".into(),
+                DataValue::Array(vec![DataValue::String(reference.into())]),
+            ),
+        ]),
+    };
+    let reference = |result: anima_core::TaskResult<anima_core::Content>| {
+        assert!(result.error.is_none(), "{:?}", result.error);
+        let value: serde_json::Value = serde_json::from_str(&result.data.unwrap().text).unwrap();
+        value["sourceRef"].as_str().unwrap().to_owned()
+    };
+    let first = reference(execute(read("first")).await);
+    {
+        let mut s = state.write().await;
+        let authority = source_authority(&s, &agent, "mail-gmail").unwrap();
+        let index = s.connected_search.sources.get_mut("mail-gmail").unwrap();
+        apply_snapshot(
+            index,
+            &authority,
+            vec![document("gmail-opaque-id", "Updated quote")],
+            crate::connectors::gcalendar::now_ms(),
+        )
+        .unwrap();
+        assert_eq!(index.documents[0].citation_id, citation);
+    }
+    assert!(execute(write("stale", &first)).await.error.is_some());
+    assert!(!root.path().join("draft.txt").exists());
+    let second = reference(execute(read("second")).await);
+    let result = execute(write("current", &second)).await;
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("draft.txt")).unwrap(),
+        "Confirm amount"
+    );
+}
+
+#[tokio::test]
+async fn handoff_binds_same_citation_to_revision_and_enrollment_but_not_poll_time() {
+    let (state, agent, _, service) = fixture();
+    enable(&service, &agent, "mail-gmail").await;
+    service.refresh(&agent, Some("mail-gmail")).await.unwrap();
+    let mut state = state.write().await;
+    let id = state.connected_search.sources["mail-gmail"].documents[0]
+        .citation_id
+        .clone();
+    let binding = |s: &DaemonState| service.handoff_item(s, &agent, &id).unwrap().1;
+    let first = binding(&state);
+    let authority = source_authority(&state, &agent, "mail-gmail").unwrap();
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    index.documents[0].indexed_at_ms += 1;
+    assert_eq!(binding(&state), first);
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    apply_snapshot(
+        index,
+        &authority,
+        vec![document("gmail-opaque-id", "updated")],
+        crate::connectors::gcalendar::now_ms(),
+    )
+    .unwrap();
+    let revised = binding(&state);
+    assert_ne!(revised, first);
+    state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap()
+        .grant_epoch = "new-grant".into();
+    let reenrolled = binding(&state);
+    assert_ne!(reenrolled, revised);
+    state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap()
+        .settings_revision += 1;
+    assert_ne!(binding(&state), reenrolled);
+}
+
+#[tokio::test]
+async fn handoff_refuses_foreign_missing_stale_incomplete_or_revoked_items() {
+    let (state, agent, _, service) = fixture();
+    enable(&service, &agent, "mail-gmail").await;
+    service.refresh(&agent, Some("mail-gmail")).await.unwrap();
+    let mut state = state.write().await;
+    let id = state.connected_search.sources["mail-gmail"].documents[0]
+        .citation_id
+        .clone();
+    let read = |s: &DaemonState| service.handoff_item(s, &agent, &id);
+    assert!(read(&state).is_ok());
+    assert!(service.handoff_item(&state, "other-agent", &id).is_err());
+    assert!(service.handoff_item(&state, &agent, "unknown").is_err());
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    let original = index.documents[0].clone();
+    index.documents[0].truncated = true;
+    assert!(read(&state).is_err());
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    index.documents[0].truncated = false;
+    index.documents[0].text.clear();
+    assert!(read(&state).is_err());
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    index.documents[0] = original;
+    index.error = Some("sync failed".into());
+    assert!(read(&state).is_err());
+    state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap()
+        .error = None;
+    state
+        .mail_records
+        .get_mut("mail-gmail")
+        .unwrap()
+        .connector
+        .status = "disconnected".into();
+    assert!(read(&state).is_err());
+    state
+        .mail_records
+        .get_mut("mail-gmail")
+        .unwrap()
+        .connector
+        .status = "active".into();
+    let tools = state
+        .tool_registry
+        .resolve_descriptors(["mail_list_messages"])
+        .unwrap();
+    state
+        .update_agent(
+            &agent,
+            anima_core::AgentConfigUpdate {
+                tools: Some(tools),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(read(&state).is_err());
+}
+
+#[tokio::test]
+async fn handoff_requires_a_complete_attachment_with_a_live_parent() {
+    let (state, agent, reader, service) = fixture();
+    enable(&service, &agent, "mail-gmail").await;
+    reader
+        .inbox_ids
+        .lock()
+        .unwrap()
+        .insert("gmail-opaque-id".into());
+    state
+        .write()
+        .await
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap()
+        .settings
+        .attachment_text = AttachmentTextMode::SupportedText;
+    service.refresh(&agent, Some("mail-gmail")).await.unwrap();
+    let mut state = state.write().await;
+    let id = state.connected_search.sources["mail-gmail"]
+        .attachments
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    let read = |s: &DaemonState| service.handoff_item(s, &agent, &id);
+    assert!(read(&state).is_ok());
+    let omissions = |s: &mut DaemonState, labels| {
+        s.connected_search
+            .sources
+            .get_mut("mail-gmail")
+            .unwrap()
+            .attachments
+            .get_mut(&id)
+            .unwrap()
+            .omissions = labels;
+    };
+    omissions(&mut state, vec!["main_body_only".into()]);
+    assert!(read(&state).is_ok());
+    omissions(&mut state, vec!["text_limit".into()]);
+    assert!(read(&state).is_err());
+    omissions(&mut state, vec![]);
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    index.attachments.get_mut(&id).unwrap().status = "partial".into();
+    assert!(read(&state).is_err());
+    let index = state
+        .connected_search
+        .sources
+        .get_mut("mail-gmail")
+        .unwrap();
+    index.attachments.get_mut(&id).unwrap().status = "ready".into();
+    let parent = index.documents.pop().unwrap();
+    index.historical.insert(parent.citation_id.clone(), parent);
+    assert!(read(&state).is_err());
+}
+
+#[tokio::test]
 async fn all_native_sources_search_full_text_with_private_scoped_citations_and_restore() {
     let (state, agent, _, service) = fixture();
     for id in [

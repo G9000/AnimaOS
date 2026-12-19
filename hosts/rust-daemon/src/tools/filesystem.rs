@@ -57,10 +57,26 @@ pub(super) fn execute_read_file(
             &file_path,
             offset,
             limit,
+            context.handoff.is_some(),
         )
         .await
         {
-            Ok(range) => TaskResult::success(
+            Ok((range, Some(version))) => {
+                if range.text.is_empty()
+                    || (range.next_line.is_some() && !tool_call.args.contains_key("limit"))
+                {
+                    return TaskResult::error(super::handoff::INCOMPLETE, 0);
+                }
+                TaskResult::success(
+                    Content {
+                        text: range.text,
+                        attachments: None,
+                        metadata: Some(super::handoff::version_metadata(version)),
+                    },
+                    0,
+                )
+            }
+            Ok((range, None)) => TaskResult::success(
                 Content {
                     text: range.text,
                     attachments: None,
@@ -227,6 +243,27 @@ pub(super) fn execute_write_file(
             }
             Err(error) => return TaskResult::error(error, 0),
             Ok(None) => {}
+        }
+        let _source_authority = if let Some(selection) = &context.handoff {
+            let (Some(journal), Some(root)) = (context.action_journal.as_ref(), workspace) else {
+                return TaskResult::error("Re-read the source in its original workspace.", 0);
+            };
+            let authorize = || {
+                let tx = journal.source_transaction()?;
+                let guard =
+                    journal.document_revalidate_now(root, &tool_call, context.action_approved)?;
+                selection.claim(&context, &guard, &tool_call)?;
+                Ok::<_, String>((tx, guard))
+            };
+            match authorize() {
+                Ok(guard) => Some(guard),
+                Err(reason) => return TaskResult::error(reason, 0),
+            }
+        } else {
+            None
+        };
+        if let Err(reason) = super::handoff::check_write(&context, &tool_call) {
+            return TaskResult::error(reason, 0);
         }
         match write_workspace_file(workspace, &file_path, &content) {
             Ok((text, artifact)) => {

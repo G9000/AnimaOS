@@ -153,7 +153,23 @@ async fn synthetic_first_request(host_execution: bool) -> Value {
         "no duplicate advertised descriptors"
     );
     for tool in tools {
-        assert_eq!(tool, &canonical.descriptor(&tool.name).unwrap());
+        let mut expected = canonical.descriptor(&tool.name).unwrap();
+        if tool.name == "read_file" {
+            use anima_core::DataValue;
+            let Some(DataValue::Object(properties)) =
+                expected.parameters_schema.get_mut("properties")
+            else {
+                panic!("read_file has no parameters");
+            };
+            let Some(DataValue::Object(purpose)) = properties.get_mut("for_use") else {
+                panic!("read_file must advertise the granted file destination");
+            };
+            purpose.insert(
+                "enum".into(),
+                DataValue::Array(vec![DataValue::String("write_file".into())]),
+            );
+        }
+        assert_eq!(tool, &expected);
     }
     let mut unchanged = effective.clone();
     unchanged.tools = original.tools.clone();

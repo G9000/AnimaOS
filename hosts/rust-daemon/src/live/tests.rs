@@ -547,6 +547,43 @@ mod coalescing {
     }
 
     #[tokio::test]
+    async fn handoff_live_cards_hide_even_rejected_and_missing_reference_arguments() {
+        let hub = LiveHub::new(16);
+        let run = record("source-owner");
+        let mut subscription = hub.subscribe("source-owner").unwrap();
+        let active = LiveRun::register(hub.clone(), &run, None);
+        let observer = active.observer();
+        for (index, (name, key)) in [
+            ("read_file", "for_use"),
+            ("mail_create_draft", "sourceRef"),
+            ("write_file", "content"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let step = format!("{}:{index}", run.id);
+            observer.on_frame(RunFrame::StepStarted {
+                step_id: step.clone(),
+            });
+            observer.on_frame(RunFrame::ToolStarted {
+                step_id: step,
+                tool_call: anima_core::ToolCall {
+                    id: format!("call-{index}"),
+                    name: name.into(),
+                    args: std::collections::BTreeMap::from([(
+                        key.into(),
+                        anima_core::DataValue::String("private draft".into()),
+                    )]),
+                },
+            });
+            let event = next_event(&mut subscription).await.to_json(1);
+            let preview = event["argumentsPreview"].as_str().unwrap();
+            assert!(!preview.contains("private draft"));
+            assert!(preview.contains("private arguments"));
+        }
+    }
+
+    #[tokio::test]
     async fn m83_full_search_sources_survive_preview_clipping_and_reconnect_snapshot() {
         let hub = LiveHub::new(16);
         let run = record("m83-owner");

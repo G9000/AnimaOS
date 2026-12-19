@@ -7,7 +7,8 @@ pub(super) fn register(registry: &mut ToolRegistry) {
             string_enum_parameter("Optional source kind", &["file", "mail", "event"]),
         ),
     ]);
-    let mut read = object_parameters(vec![required_parameter(
+    let mut read =
+        object_parameters(vec![handoff::purpose(), required_parameter(
         "citationId",
         non_blank_string_parameter(
             "Exact citationId from a connected_search hit; reads the complete retained item",
@@ -16,6 +17,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
     search.insert("additionalProperties".into(), DataValue::Bool(false));
     read.insert("additionalProperties".into(), DataValue::Bool(false));
     let mut schema = object_parameters(vec![
+        handoff::purpose(),
         optional_parameter("query", non_blank_string_parameter("Literal search words")),
         optional_parameter(
             "kind",
@@ -40,6 +42,7 @@ pub(super) fn execute(
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
+        let mut version = None;
         let result = async {
             if !agent.config.allows_tool("connected_search") {
                 return Err("Connected search permission is required".to_string());
@@ -48,16 +51,17 @@ pub(super) fn execute(
                 .connected_search
                 .ok_or_else(|| "Connected search is unavailable".to_string())?;
             if let Some(citation) = call.args.get("citationId") {
-                if call.args.len() != 1 {
+                if call.args.len() != 1 + usize::from(context.handoff.is_some()) {
                     return Err("Use query or citationId separately".into());
                 }
                 let DataValue::String(id) = citation else {
                     return Err("citationId must be text".into());
                 };
-                let item = service
-                    .model_item(&agent.id, id)
+                let (item, source_version) = service
+                    .model_item(&agent.id, id, context.handoff.is_some())
                     .await
                     .map_err(|e| e.to_string())?;
+                version = source_version;
                 return serde_json::to_string(&item)
                     .map_err(|_| "Search item could not be encoded".into());
             }
@@ -107,6 +111,7 @@ pub(super) fn execute(
             Ok(json) => TaskResult::success(
                 Content {
                     text: format!("{PREFIX}{json}"),
+                    metadata: version.map(handoff::version_metadata),
                     ..Default::default()
                 },
                 0,

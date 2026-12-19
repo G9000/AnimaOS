@@ -1929,6 +1929,7 @@ pub(crate) struct DaemonState {
     pub(crate) workspace: Option<WorkspaceConfig>,
     pub(crate) workspace_document_authority:
         crate::attachments::documents::authority::WorkspaceDocumentAuthority,
+    pub(crate) handoff_grants: HashMap<String, uuid::Uuid>,
     /// An explicit fixture-owned pool keeps HTTP download tests independent.
     #[cfg(test)]
     pub(crate) workspace_download_read_slots: Option<Arc<tokio::sync::Semaphore>>,
@@ -2788,6 +2789,7 @@ impl DaemonState {
             mail_drafts: HashMap::new(),
             workspace: None,
             workspace_document_authority: Default::default(),
+            handoff_grants: HashMap::new(),
             #[cfg(test)]
             workspace_download_read_slots: None,
             model_adapter,
@@ -3183,6 +3185,7 @@ impl DaemonState {
             .try_lock()
             .map_err(|_| "Control plane cannot be restored during a pending save")?;
         self.workspace_document_authority.revoke_all();
+        self.handoff_grants.clear();
         self.document_inspections.revoke_all();
         self.execution_budgets = snapshot.execution_budgets.clone();
         self.execution_budget_candidate_snapshot = None;
@@ -4423,6 +4426,13 @@ impl DaemonState {
         if let Some(runtime) = self.agents.get_mut(agent_id) {
             let before = mcp_permissions(runtime.config());
             let after = mcp_permissions(&config);
+            if crate::tools::handoff::tools_changed(
+                runtime.config(),
+                config.tools.as_deref().unwrap_or_default(),
+            ) {
+                self.handoff_grants
+                    .insert(agent_id.to_owned(), uuid::Uuid::new_v4());
+            }
             runtime.replace_config(config);
             self.workspace_document_authority
                 .update(agent_id, runtime.config().allows_tool("read_document"));
@@ -4458,6 +4468,12 @@ impl DaemonState {
             .get_mut(agent_id)
             .expect("agent existence was checked before validation");
         let before = mcp_permissions(runtime.config());
+        if let Some(tools) = &patch.tools {
+            if crate::tools::handoff::tools_changed(runtime.config(), tools) {
+                self.handoff_grants
+                    .insert(agent_id.to_owned(), uuid::Uuid::new_v4());
+            }
+        }
         runtime.update_config(patch);
         let snapshot = runtime.snapshot();
         self.workspace_document_authority
@@ -4528,6 +4544,8 @@ impl DaemonState {
             self.resolve_restored_agent_tools(&snapshot.state.id, snapshot.state.config.tools)?;
         let agent_id = snapshot.state.id.clone();
         self.workspace_document_authority.revoke(&agent_id);
+        self.handoff_grants
+            .insert(agent_id.clone(), uuid::Uuid::new_v4());
         self.document_inspections.revoke(&agent_id);
         let mut runtime = AgentRuntime::from_snapshot(snapshot, self.profile_model_adapter());
         self.wire_runtime(&mut runtime);
@@ -4581,6 +4599,7 @@ impl DaemonState {
 
     pub(crate) fn remove_agent(&mut self, agent_id: &str) {
         self.workspace_document_authority.revoke(agent_id);
+        self.handoff_grants.remove(agent_id);
         self.document_inspections.revoke(agent_id);
         self.browser_permission_epochs.remove(agent_id);
         if let Some(manager) = &self.mcp_manager {

@@ -961,6 +961,43 @@ guarantee. Previews are UTF-8-safe, capped at 2048 bytes each; runs admit at mos
 50 unique recorded calls. Inspect effects before explicitly retrying. No automatic
 replay or historical backfill is added. See [daily use](../../docs/companion/daily-use.md).
 
+### Using selected sources in a draft
+
+In an owner chat, select a source with `for_use` set to `write_file` or
+`mail_create_draft`. The corresponding destination and the read tool must
+already be granted. A file selection can use an explicit line range. A document
+needs complete text extraction. For connected search, read the exact
+`citationId` of a current, complete indexed item. A search snippet or a
+pagination cursor cannot serve as a reference.
+
+For example, a quote check can use these three calls in the same run.
+
+1. Call `read_file(file_path="quote.txt", for_use="write_file")`.
+2. After reading the selected prices, call `calculate(expression="500+24", source_refs=[quote.sourceRef])`.
+3. Call `write_file(file_path="reply.txt", content="Is RM524 still valid?", source_refs=[total.sourceRef])`, using the reference returned by the calculation.
+
+Pass up to eight references per call. The host checks the original bytes or
+indexed revision, permissions and successful producing actions again at use.
+A calculation preserves that trail. It does not prove that the supplied
+expression or draft accurately represents the source. Tool data is untrusted,
+and the host never substitutes it into instructions, recipients or write arguments.
+
+The selected result is bounded to 8 KiB including its envelope. The selected
+text is visible to the model and follows ordinary conversation retention.
+Live tool cards and action receipts show the reference trail without the
+selected text or draft arguments. The owner can still review the actual write.
+When the database step log is enabled, it stores the tool name, retry key
+and status for these steps. A retry with the same key stops for review
+instead of replaying expired evidence.
+
+Once a run requests a selection or supplies a reference, even an invalid one,
+file writes and local mail drafts in that run require valid references.
+A successful or uncertain write consumes the selection, including
+its original inputs. Check the existing result before retrying. If a reference
+is missing or stale, re-read the source and check the new version. References
+expire with the run, including on restart. Saving mail leaves a pending draft.
+Sending it requires a separate owner decision.
+
 ### Approvals
 
 Every approval route requires local-owner authorization and answers `Cache-Control: no-store`, errors included. A coordinator run's tool call is judged by its agent's policy (`write`, `exec`, `network`, and `delegate` each `allow`, `ask`, or `deny`; by default only `exec` asks), then its rules and the session's allowances; read-class tools never ask, and a helper answers to its companion's policy and rules. A call that needs the owner waits up to 30 minutes (15 for a Telegram-started run) with its run `awaiting_approval`, announced as `run.awaiting_approval` and `approval.requested`. A decision or the timeout (a denial noted `Approval timed out`) settles it once, announced as `approval.resolved` and, when the run waits on nothing else, `run.started`. A Stop (and any other `stopped` settlement) is announced as `approval.resolved` and followed by the run's end instead, not `run.started`. Helpers never wait: a call that would ask is denied (`Needs owner approval; not available to helpers`). A restart expires every pending approval. Decided approvals move to the history store.

@@ -150,6 +150,9 @@ impl ScriptedModel {
     pub(crate) fn configs(&self) -> Vec<AgentConfig> {
         self.configs.lock().unwrap().clone()
     }
+    pub(crate) fn enqueue(&self, step: Step) {
+        self.steps.lock().unwrap().push_back(step);
+    }
 
     /// The config of every `generate` call, oldest first.
     pub(crate) fn secondary_configs(&self) -> Vec<AgentConfig> {

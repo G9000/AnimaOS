@@ -80,6 +80,16 @@ pub(crate) fn select(
     // Existing agents may retain older serialized history schemas. Refresh
     // definitions only for names they already hold; this adds no grant.
     for tool in &mut tools {
+        if crate::tools::handoff::participates(&tool.name) {
+            if let Some(mut current) = registry.descriptor(&tool.name) {
+                let mut legacy = current.clone();
+                crate::tools::handoff::scope_parameters(&mut legacy, config, false);
+                if *tool == legacy || *tool == current {
+                    crate::tools::handoff::scope_parameters(&mut current, config, scope.owner_chat);
+                    *tool = current;
+                }
+            }
+        }
         if matches!(
             tool.name.as_str(),
             "search_conversations" | "read_conversation_window" | "create_automation"
@@ -328,7 +338,12 @@ impl super::AgentRunCoordinator {
         });
         let catalog = catalog.map(|weak| weak.upgrade());
         let mut tools: Vec<_> = ceiling.iter().map(|tool| {
-            let available = running && current.contains(tool)
+            let same_grant = current.contains(tool) || (
+                crate::tools::handoff::participates(&tool.name)
+                && state.tool_registry.matches_native(tool, &agent.config)
+                && current.iter().any(|now| now.name == tool.name && state.tool_registry.matches_native(now,&agent.config))
+            );
+            let available = running && same_grant
                 && catalog.as_ref().is_none_or(|catalog| catalog.as_ref()
                     .is_some_and(|captured| captured.still_permitted(&state, &tool.name)));
             let risk = crate::approvals::policy::risk_class(&tool.name);
@@ -389,6 +404,47 @@ mod tests {
 
     fn names(tools: &[ToolDescriptor]) -> Vec<&str> {
         tools.iter().map(|tool| tool.name.as_str()).collect()
+    }
+
+    #[test]
+    fn handoff_parameters_follow_owner_grants_and_never_validate_a_modified_schema() {
+        let registry = crate::tools::ToolRegistry::new();
+        let mut config = crate::agent_runs::test_support::companion_config("scope");
+        config.tools = Some(
+            registry
+                .resolve_descriptors(["read_file", "connected_search", "calculate", "write_file"])
+                .unwrap(),
+        );
+        let selects = |owner_chat| {
+            select(
+                &config,
+                &[],
+                Scope {
+                    owner_chat,
+                    ..Scope::default()
+                },
+            )
+        };
+        for tool in selects(false)
+            .iter()
+            .filter(|t| crate::tools::handoff::participates(&t.name))
+        {
+            let schema = serde_json::to_string(&tool.parameters_schema).unwrap();
+            assert!(!schema.contains("for_use") && !schema.contains("source_refs"));
+            assert!(registry.matches_native(tool, &config));
+        }
+        let mut file = selects(true)
+            .into_iter()
+            .find(|t| t.name == "read_file")
+            .unwrap();
+        let schema = serde_json::to_string(&file.parameters_schema).unwrap();
+        assert!(schema.contains("write_file") && !schema.contains("mail_create_draft"));
+        assert!(registry.matches_native(&file, &config));
+        file.parameters_schema.insert(
+            "additionalProperties".into(),
+            DataValue::String("modified".into()),
+        );
+        assert!(!registry.matches_native(&file, &config));
     }
 
     #[test]

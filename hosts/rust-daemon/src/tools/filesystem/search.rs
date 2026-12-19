@@ -22,17 +22,27 @@ pub(in super::super) async fn read_workspace_file(
     file_path: &str,
     offset: isize,
     limit: usize,
-) -> Result<FileRange, String> {
+    selected: bool,
+) -> Result<(FileRange, Option<String>), String> {
     let workspace_root = workspace_root_path("read_file", configured_root)?;
     let path = resolve_read_path(&workspace_root, file_path)?;
+    let from_snapshot = |bytes: Vec<u8>| {
+        let version = selected.then(|| super::super::handoff::digest(&bytes));
+        read_range(Cursor::new(bytes), file_path, offset, limit, selected)
+            .map(|range| (range, version))
+    };
     if let Some(attachments) = attachments {
         let root = canonical_workspace_root(&workspace_root, "read_file")?;
         if let Some(bytes) = attachments.read(&root, Path::new(file_path), &path).await? {
             // Serve the exact checked bytes. Reopening the path could read a replacement.
-            return read_range(Cursor::new(bytes), file_path, offset, limit);
+            return from_snapshot(bytes);
         }
     }
-    read_path_range(&path, file_path, offset, limit)
+    if selected {
+        let bytes = super::super::handoff::snapshot(&workspace_root, file_path)?;
+        return from_snapshot(bytes);
+    }
+    read_path_range(&path, file_path, offset, limit).map(|range| (range, None))
 }
 
 #[cfg(test)]
@@ -46,7 +56,10 @@ pub(in super::super) fn read_workspace_file_from_root(
     read_path_range(&path, file_path, offset, limit)
 }
 
-fn resolve_read_path(workspace_root: &Path, file_path: &str) -> Result<std::path::PathBuf, String> {
+pub(in super::super) fn resolve_read_path(
+    workspace_root: &Path,
+    file_path: &str,
+) -> Result<std::path::PathBuf, String> {
     super::super::credential_paths::check_path(workspace_root, file_path)?;
     super::super::workspace::resolve_existing_workspace_file(workspace_root, file_path, "read_file")
 }
@@ -59,7 +72,7 @@ fn read_path_range(
 ) -> Result<FileRange, String> {
     let file = fs::File::open(path)
         .map_err(|err| format!("read_file failed to read {file_path}: {err}"))?;
-    read_range(BufReader::new(file), file_path, offset, limit)
+    read_range(BufReader::new(file), file_path, offset, limit, false)
 }
 
 fn read_range(
@@ -67,6 +80,7 @@ fn read_range(
     file_path: &str,
     offset: isize,
     limit: usize,
+    selected: bool,
 ) -> Result<FileRange, String> {
     let read_error = |err| format!("read_file failed to read {file_path}: {err}");
     let start = if offset < 0 {
@@ -89,7 +103,11 @@ fn read_range(
     let mut line = Vec::new();
     let mut next_line = start;
     // Bound both the selected range and a single unterminated line before allocating.
-    let max = crate::tool_results::MAX_ARTIFACT_BYTES;
+    let max = if selected {
+        super::super::handoff::MAX_RESULT
+    } else {
+        crate::tool_results::MAX_ARTIFACT_BYTES
+    };
     while next_line - start < limit && !input.fill_buf().map_err(read_error)?.is_empty() {
         line.clear();
         let remaining = max - text.len();
@@ -100,6 +118,9 @@ fn read_range(
         let body = line.strip_suffix(b"\n").unwrap_or(&line);
         let prefix = format!("{:>6}| ", next_line + 1);
         if n > remaining || body.len() + prefix.len() + usize::from(!text.is_empty()) > remaining {
+            if selected {
+                return Err(super::super::handoff::INCOMPLETE.into());
+            }
             if text.is_empty() {
                 return Err(format!(
                     "read_file line {} exceeds the 4 MiB capture limit",

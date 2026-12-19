@@ -294,8 +294,12 @@ pub(super) fn inspect(
                 state.tool_registry.lookup(&name).is_some()
             };
             let changed = !mcp
-                && descriptor
-                    .is_some_and(|d| state.tool_registry.descriptor(&name).as_ref() != Some(d));
+                && descriptor.is_some_and(|d| {
+                    !state
+                        .agents
+                        .get(agent)
+                        .is_some_and(|actor| state.tool_registry.matches_native(d, actor.config()))
+                });
             let permitted = !changed
                 && approval != Some("deny")
                 && (saved.contains(&name) || tool.as_ref().is_some_and(|t| t.available));

@@ -78,6 +78,11 @@ impl ToolExecutionContext {
             {
                 hook();
             }
+            let transaction = self
+                .handoff
+                .as_ref()
+                .map(|_| journal.source_transaction())
+                .transpose()?;
             let authority = journal.checkpoint_mutation_authority(
                 workspace,
                 store,
@@ -87,7 +92,11 @@ impl ToolExecutionContext {
             if let Some(witness) = &self.outcome_write {
                 crate::outcomes::validate_write_witness(&authority, run, call, witness)?;
             }
-            Ok(authority)
+            handoff::check_write(self, call)?;
+            if let Some(selection) = &self.handoff {
+                selection.claim(self, &authority, call)?;
+            }
+            Ok((authority, transaction))
         };
         let bound_transform = |source: Option<&[u8]>| {
             if self

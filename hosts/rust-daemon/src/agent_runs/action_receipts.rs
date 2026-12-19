@@ -28,6 +28,7 @@ struct SettledAction {
 
 #[derive(Clone)]
 pub(crate) struct RunActionJournal {
+    pub(crate) handoffs: Arc<crate::tools::handoff::References>,
     state: Weak<RwLock<DaemonState>>,
     transactions: Arc<Mutex<()>>,
     run: RunLink,
@@ -120,6 +121,7 @@ impl RunActionJournal {
         deadline: Option<tokio::time::Instant>,
     ) -> Self {
         Self {
+            handoffs: Arc::default(),
             state: Arc::downgrade(state),
             transactions,
             run,
@@ -223,6 +225,24 @@ impl RunActionJournal {
 
     pub(crate) fn bound_run(&self) -> &RunLink {
         &self.run
+    }
+
+    pub(crate) async fn with_source_state<T>(
+        &self,
+        inspect: impl FnOnce(&DaemonState) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.state.upgrade().ok_or("Source owner unavailable")?;
+        let _tx = self.transactions.lock().await;
+        let guard = state.read().await;
+        self.check_owner(&guard, true)?;
+        inspect(&guard)
+    }
+
+    pub(crate) fn source_transaction(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        self.transactions
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| "Source access is changing. Re-read the source before writing.".into())
     }
 
     /// Final, non-waiting authority snapshot after checkpoint publication.
@@ -599,7 +619,7 @@ impl RunActionJournal {
         self.check_owner(&guard, true)
     }
 
-    fn check_owner(&self, state: &DaemonState, starting: bool) -> Result<(), String> {
+    pub(crate) fn check_owner(&self, state: &DaemonState, starting: bool) -> Result<(), String> {
         state.ensure_profile_owned().map_err(|e| e.to_string())?;
         if starting {
             // State locks may have waited since the previous check. Recheck
@@ -657,6 +677,7 @@ impl RunActionJournal {
                 .map(|data| data.text.clone())
                 .unwrap_or_default()
         });
+        let text = crate::tools::handoff::result_preview(&text).unwrap_or(text);
         let artifact = if succeeded && call.name == "write_file" {
             result
                 .data
@@ -760,7 +781,11 @@ impl RunActionJournal {
                             "Native action witness limit reached; the tool will not run".into()
                         );
                     }
-                    let arguments = if call.name == crate::tools::mcp_management::NAME {
+                    let arguments = if let Some(preview) =
+                        crate::tools::handoff::arguments_preview(&call, self.handoffs.selected())
+                    {
+                        preview
+                    } else if call.name == crate::tools::mcp_management::NAME {
                         crate::tools::mcp_management::arguments_preview(&call)
                     } else if call.name == crate::tools::github_skill::NAME {
                         crate::tools::github_skill::arguments_preview(&call)

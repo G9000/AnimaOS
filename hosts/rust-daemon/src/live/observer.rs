@@ -104,6 +104,7 @@ struct RunInner {
     parent_agent_id: Option<String>,
     coalescer: Mutex<DeltaCoalescer>,
     timer_armed: AtomicBool,
+    source_selected: AtomicBool,
     /// Set once the run's terminal event is (being) published.
     ended: AtomicBool,
 }
@@ -227,7 +228,13 @@ impl RunObserver for RunEvents {
             }
             RunFrame::StepFinished { .. } => inner.publish_after_flush(None),
             RunFrame::ToolStarted { step_id, tool_call } => {
-                let arguments = if tool_call.name == crate::tools::mcp_management::NAME {
+                let arguments = if let Some(preview) = crate::tools::handoff::arguments_preview(
+                    &tool_call,
+                    inner.source_selected.load(Ordering::Acquire),
+                ) {
+                    inner.source_selected.store(true, Ordering::Release);
+                    preview
+                } else if tool_call.name == crate::tools::mcp_management::NAME {
                     crate::tools::mcp_management::arguments_preview(&tool_call)
                 } else if tool_call.name == crate::tools::github_skill::NAME {
                     crate::tools::github_skill::arguments_preview(&tool_call)
@@ -275,9 +282,11 @@ impl RunObserver for RunEvents {
                     Vec::new()
                 };
                 // App and coding-agent results keep a card-shaped preview.
-                let (result_preview, truncated) = if name.starts_with("app_")
-                    || name.starts_with("acp_")
+                let (result_preview, truncated) = if let Some(redacted) =
+                    crate::tools::handoff::result_preview(&result)
                 {
+                    (redacted, false)
+                } else if name.starts_with("app_") || name.starts_with("acp_") {
                     crate::tools::process::live::session_preview(&result, super::MAX_PREVIEW_BYTES)
                         .map_or_else(|| preview(&result), |compact| (compact, false))
                 } else {
@@ -380,6 +389,7 @@ impl LiveRun {
                 parent_agent_id,
                 coalescer: Mutex::new(DeltaCoalescer::default()),
                 timer_armed: AtomicBool::new(false),
+                source_selected: AtomicBool::new(false),
                 ended: AtomicBool::new(false),
             }),
             control,
