@@ -133,7 +133,7 @@ export interface SessionCommandOptions {
 export interface SessionCommands {
   /** Sends the draft, or `text` (a command picked from the menu), as a
    *  queued message; a slash command runs instead. */
-  send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition) => void;
+  send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => void;
   /** Steers the draft into the reply in progress (⌘/Ctrl+Enter). */
   steer: () => void;
   /** Stops a run (spec §4.6): the reply in progress, or a queued message. */
@@ -207,7 +207,8 @@ export function useSessionCommands(
      *  then joins the reply in progress. The draft is left alone. */
     const steerQueued = async (run: Run) => {
       const { session, activeRun, chatKey } = latest.current;
-      if (!session || !chatKey || !activeRun || !session.capabilities.steer)
+      if (!session || !chatKey || !activeRun || !session.capabilities.steer ||
+          run.outcome || activeRun.outcome)
         return;
       try {
         await daemon.stopRun(run.agentId, run.id);
@@ -319,6 +320,7 @@ export function useSessionCommands(
         run.agentId !== session.agentId ||
         run.sessionId !== session.id ||
         run.status !== 'queued' ||
+        (run.outcome && patch.text !== undefined) ||
         run.startedAtMs !== null ||
         run.stop ||
         !['web', 'api'].includes(run.source) ||
@@ -411,15 +413,12 @@ export function useSessionCommands(
       return result;
     };
 
-    const submit = (mode: RunMode, override?: string, selectedContext?: PreviewEditContext, selectedOutcome?: OutcomeDefinition) => {
+    const submitted = new WeakSet<SessionCommandOptions>();
+    const submit = (mode: RunMode, override?: string, selectedContext?: PreviewEditContext, selectedOutcome?: OutcomeDefinition | null) => {
       const current = latest.current;
-      if (!current.canSend() || current.attachmentsBlocked) return;
+      if (!current.canSend() || current.attachmentsBlocked || submitted.has(current)) return;
       const rawText = override ?? current.draft;
       const documentEditContext = selectedContext ?? current.resend?.documentEditContext;
-      const outcome = mode === 'queue' ? selectedOutcome ?? current.resend?.outcome : undefined;
-      if (outcome && current.session && current.session.kind !== 'chat') {
-        current.setError('Success criteria require a new web chat message.'); return;
-      }
       if ((documentEditContext !== undefined && (!validPreviewEditContext(documentEditContext) || !current.session || current.session.kind !== 'chat' || !['web', 'api'].includes(current.session.origin) || current.session.parentRunId || !current.session.capabilities.send || current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)) || (!documentEditContext && rawText.includes('BEGIN_PREVIEW_EDIT_CONTEXT'))) {
         current.setError('This edit needs a current content selection in its original web chat. Select the content again.');
         return;
@@ -446,27 +445,39 @@ export function useSessionCommands(
         JSON.stringify(current.resend?.attachmentIds ?? []) ===
         JSON.stringify(attachmentIds);
       const sameContext = JSON.stringify(current.resend?.documentEditContext) === JSON.stringify(documentEditContext);
+      const sameInput = current.resend?.text === rawText && sameAttachments && sameContext;
+      const recovered = sameInput ? current.resend?.outcome : undefined;
+      if (mode === 'steer' && (current.activeRun?.outcome || recovered)) {
+        current.setError('Send a separate message to keep the reviewed checks unchanged.');
+        return;
+      }
+      // Null explicitly declines recovered checks. An omitted choice only reuses an exact input.
+      const outcome = selectedOutcome === null ? undefined : selectedOutcome ?? recovered;
+      if (outcome && (documentEditContext || (current.session && (current.session.kind !== 'chat' ||
+          !['web', 'api'].includes(current.session.origin) || current.session.parentRunId ||
+          current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)))) {
+        current.setError('Success criteria require a new web chat message.'); return;
+      }
       const sameOutcome = JSON.stringify(current.resend?.outcome) === JSON.stringify(outcome);
-      const exactReplay =
-        current.resend !== null &&
-        current.resend.text === rawText &&
-        sameAttachments && sameContext && sameOutcome;
+      const exactReplay = sameInput && sameOutcome;
       const text =
         exactReplay || current.literalDraft ? rawText : rawText.trim();
       if (!text && attachmentIds.length === 0) return;
       const attached: SendAttachments | undefined = attachmentIds.length
         ? { attachmentIds, attachments }
         : undefined;
-      const parsed = current.literalDraft || documentEditContext
+      const parsed = current.literalDraft || documentEditContext || recovered
         ? null
         : parseSlashCommand(text, current.slashCommands);
       // An unchanged recovered input already was a message, including API text
       // that looks like a local command. Preserve its identity before normalization.
       const command = exactReplay ? null : parsed;
       // A skill is a message: the whole text goes, with its skill (spec §15.3).
-      const restored = current.resend?.text === text && sameAttachments && sameContext && sameOutcome;
+      const restored = current.resend?.outcome || outcome
+        ? exactReplay
+        : current.resend?.text === text && sameAttachments && sameContext && sameOutcome;
       const skill = documentEditContext ? undefined :
-        (exactReplay ? current.resend?.skill : parsed?.command.skill) ??
+        (exactReplay || recovered ? current.resend?.skill : parsed?.command.skill) ??
         (restored ? current.resend?.skill : undefined);
       if (command && !command.command.turn && !skill && current.chatKey) {
         const key = current.chatKey;
@@ -482,6 +493,7 @@ export function useSessionCommands(
       }
       if (!current.routeSessionId) {
         if (outcome) {
+          submitted.add(current);
           current.startChat(text, skill, attached, outcome);
           current.clearAttachments?.();
         } else if (attached) {
@@ -511,6 +523,7 @@ export function useSessionCommands(
       }
       if (session.kind === 'telegram' && !current.telegramReady) return;
       if (session.kind === 'discord' && !current.discordReady) return;
+      if (outcome || recovered) submitted.add(current);
       // A restored message sent unchanged keeps its key; anything else is new.
       const idempotencyKey =
         restored && current.resend
@@ -559,7 +572,7 @@ export function useSessionCommands(
     };
 
     return {
-      send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition) => submit('queue', text, documentEditContext, outcome),
+      send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => submit('queue', text, documentEditContext, outcome),
       steer: () => submit('steer'),
       stopRun,
       steerQueued,

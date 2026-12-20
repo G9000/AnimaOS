@@ -87,6 +87,58 @@ afterEach(() => {
 });
 
 describe('useSessionCommands', () => {
+  const checked = { criteria: [{ id: 'saved', kind: 'file_exists' as const, path: 'first.md' }], maxCorrections: 0 };
+  const retry = { text: 'Create first.md', idempotencyKey: 'original', outcome: checked };
+  const checkedRun = runFixture('checked', {
+    sessionId: 'room-7', status: 'queued', source: 'web', startedAtMs: null,
+    outcome: { definition: checked, revision: 1, rootRunId: 'checked', taskSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64),
+      modelSha256: 'c'.repeat(64), workspaceSha256: 'd'.repeat(64), iterations: [], consumedCorrections: 0, status: 'pending', repairPaths: [] },
+  });
+
+  it('uses a fresh key and drops inherited checks for edited text or attachments', () => {
+    for (const changes of [{ draft: 'Create second.md' }, { draft: ' Create first.md ' }, { attachmentIds: ['different'] }]) {
+      const { result, options } = setup({ draft: retry.text, resend: retry, ...changes });
+      act(() => result.current.send());
+      const args = vi.mocked(options.queueSend).mock.calls[0];
+      expect(args[3]).not.toBe(retry.idempotencyKey);
+      expect(args[8]).toBeUndefined();
+    }
+  });
+
+  it('uses a new key for changed or declined checks and makes a single call for duplicate submits', () => {
+    for (const choice of [null, { ...checked, maxCorrections: 1 }]) {
+      const { result, options } = setup({ draft: retry.text, resend: retry });
+      act(() => {
+        result.current.send(undefined, undefined, choice);
+        result.current.send(undefined, undefined, choice);
+      });
+      expect(options.queueSend).toHaveBeenCalledTimes(1);
+      const args = vi.mocked(options.queueSend).mock.calls[0];
+      expect(args[3]).not.toBe(retry.idempotencyKey);
+      expect(args[8]).toEqual(choice ?? undefined);
+    }
+  });
+
+  it('never stops, patches or steers a reviewed message into another run', async () => {
+    const stop = vi.spyOn(daemon, 'stopRun');
+    const patch = vi.spyOn(daemon, 'updateQueuedRun');
+    const active = runFixture('active', { status: 'running', sessionId: 'room-7' });
+    const { result, options, rerender } = setup({ activeRun: active, draft: retry.text, resend: retry });
+    await act(async () => {
+      result.current.steer();
+      await result.current.steerQueued(checkedRun);
+      expect(await result.current.updateQueuedRun(checkedRun, { text: 'Other task' })).toBe(false);
+    });
+    rerender({ ...options, resend: null, activeRun: { ...active, outcome: checkedRun.outcome } });
+    await act(async () => {
+      result.current.steer();
+      await result.current.steerQueued({ ...checkedRun, outcome: undefined });
+    });
+    expect(stop).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(options.queueSend).not.toHaveBeenCalled();
+  });
+
   it('preserves a recovered outcome and its original key while preventing generic retry from resetting run limits', () => {
     const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }] };
     const { result, options } = setup({ draft: 'Write the report', resend: { text: 'Write the report', idempotencyKey: 'original', outcome } });

@@ -3,7 +3,13 @@ import { createDaemonClient, DaemonHttpError } from './index.js';
 import type { OutcomeDefinition, RunOutcome } from './outcomes.js';
 
 const definition: OutcomeDefinition = {
-  criteria: [{ kind: 'response_text', id: 'answer', contains: 'Ready' }],
+  criteria: [
+    { kind: 'response_text', id: 'answer', contains: 'Ready' },
+    { kind: 'file_exists', id: 'saved', path: 'results.xlsx' },
+    { kind: 'document', id: 'render', path: 'results.xlsx', check: 'complete_rendering' },
+    { kind: 'document', id: 'formulas', path: 'results.xlsx', check: 'recalculated_without_errors' },
+    { kind: 'source_coverage', id: 'sources' },
+  ],
   maxCorrections: 2,
   acceptance: 'owner_required',
 };
@@ -23,6 +29,7 @@ it('keeps ordinary admission unchanged and transmits an explicit outcome with th
   } });
   await client.runs.start('agent/a', 'chat/b', { text: 'Hello' }, { idempotencyKey: 'ordinary' });
   const result = await client.runs.start('agent/a', 'chat/b', { text: 'Make it ready', outcome: definition }, { idempotencyKey: 'explicit' });
+  expect(requests).toHaveLength(2);
   expect(JSON.parse(requests[0].init?.body as string)).toEqual({ text: 'Hello' });
   expect(JSON.parse(requests[1].init?.body as string)).toEqual({ text: 'Make it ready', outcome: definition });
   expect(new Headers(requests[1].init?.headers).get('idempotency-key')).toBe('explicit');

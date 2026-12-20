@@ -12,6 +12,62 @@ fn definition(criterion: OutcomeCriterion) -> OutcomeDefinition {
 }
 
 #[test]
+fn file_existence_uses_current_bytes_even_for_empty_or_binary_files() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("report.xlsx");
+    let plan = definition(OutcomeCriterion::FileExists {
+        id: "saved".into(),
+        path: "report.xlsx".into(),
+    });
+    let observe = || verification::observe(&plan, Some(root.path()), "report.xlsx saved").remove(0);
+    let absent = observe();
+    assert_eq!(absent.verdict, OutcomeVerdict::NotMet);
+    assert!(absent.subject_sha256.is_none());
+    for bytes in [vec![], vec![0xff; 1024 * 1024 + 1]] {
+        std::fs::write(&path, &bytes).unwrap();
+        let file = observe();
+        assert_eq!(file.verdict, OutcomeVerdict::Met);
+        assert_eq!(file.subject_sha256, Some(digest(&bytes)));
+    }
+    std::fs::write(&path, vec![0; documents::MAX_DOCUMENT_BYTES + 1]).unwrap();
+    assert_eq!(observe().verdict, OutcomeVerdict::Inconclusive);
+}
+
+#[test]
+fn source_coverage_distinguishes_excluded_shortened_and_absent_context() {
+    use crate::projects::{ProjectSourceAdmission, ProjectSourceState, ProjectSourceWitness};
+    let mut row = ProjectSourceAdmission {
+        resource_id: "one".into(),
+        state: ProjectSourceState::Ready,
+        included_chars: 3,
+        shortened: false,
+        included_sha256: Some(digest(b"one")),
+        witness: Some(ProjectSourceWitness::WorkspaceFile {
+            workspace_key: "workspace".into(),
+            path: "one.txt".into(),
+            capture_sha256: digest(b"one"),
+            complete_source: true,
+        }),
+    };
+    let check = |rows: &[ProjectSourceAdmission]| {
+        verification::source_coverage("sources", rows, digest(b"current"))
+    };
+    assert_eq!(check(&[]).verdict, OutcomeVerdict::Inconclusive);
+    let included = check(&[row.clone()]);
+    assert_eq!(included.verdict, OutcomeVerdict::Met);
+    assert_eq!(included.subject_sha256, Some(digest(b"current")));
+    let full = row.clone();
+    row.resource_id = "two".into();
+    row.shortened = true;
+    let partial = check(&[full, row.clone()]);
+    assert_eq!(partial.verdict, OutcomeVerdict::NotMet);
+    assert!(partial.detail.contains("1 of 2"));
+    row.shortened = false;
+    row.state = ProjectSourceState::BudgetOmitted;
+    assert_eq!(check(&[row]).verdict, OutcomeVerdict::NotMet);
+}
+
+#[test]
 fn outcome_file_text_grades_actual_saved_bytes() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("report.txt"), "wrong total").unwrap();
@@ -138,6 +194,11 @@ fn outcome_raw_file_checks_do_not_inherit_generated_document_read_authority() {
         contains: "public".into(),
     };
     assert!(!observation_allowed(&criterion, &config, &config));
+    let exists = OutcomeCriterion::FileExists {
+        id: "saved".into(),
+        path: "notes.txt".into(),
+    };
+    assert!(!observation_allowed(&exists, &config, &config));
 }
 
 #[test]

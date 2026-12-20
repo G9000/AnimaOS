@@ -276,39 +276,33 @@ pub(super) struct QueuedStart {
 }
 
 /// The answer to a message whose key this agent used within the window
-/// (spec §4.2): its run for the same session and text, else 409. It comes
+/// (spec §4.2): its run for the same session and accepted input, else 409. It comes
 /// before the session's capability checks, so a retried key keeps getting its
 /// run after the session stopped taking messages (review Minor 6).
 fn replayed(
     state: &DaemonState,
-    agent_id: &str,
-    session_id: &str,
-    text: &str,
-    idempotency_key: &str,
-    attachment_ids: &[String],
-    skill: Option<&str>,
-    document_edit_context: Option<&crate::document_edits::preview_context::PreviewEditContext>,
+    request: &AcceptRun,
     now_ms: u64,
-) -> Option<Result<AcceptedRun, ApiError>> {
-    let original = state.runs.find_by_idempotency_key(
-        agent_id,
-        idempotency_key,
+) -> Result<Option<AcceptedRun>, ApiError> {
+    let Some(original) = state.runs.find_by_idempotency_key(
+        &request.agent_id,
+        &request.idempotency_key,
         now_ms.saturating_sub(IDEMPOTENCY_WINDOW_MS),
-    )?;
-    Some(
-        if original.session_id == session_id
-            && original.input.text == text
-            && original.input.attachment_ids == attachment_ids
-            && original.input.skill.as_deref() == skill
-            && original.input.document_edit_context.as_ref() == document_edit_context
-        {
-            Ok(AcceptedRun::Replayed(
-                state.with_live_tools(original.clone()),
-            ))
-        } else {
-            Err(ApiError::conflict(IDEMPOTENCY_KEY_REUSED))
-        },
-    )
+    ) else {
+        return steer_replay(state, request, now_ms);
+    };
+    if original.session_id != request.session_id
+        || original.input.text != request.text
+        || original.input.attachment_ids != request.attachment_ids
+        || original.input.skill != request.skill
+        || original.input.document_edit_context != request.document_edit_context
+        || original.outcome.as_ref().map(|outcome| &outcome.definition) != request.outcome.as_ref()
+    {
+        return Err(ApiError::conflict(IDEMPOTENCY_KEY_REUSED));
+    }
+    Ok(Some(AcceptedRun::Replayed(
+        state.with_live_tools(original.clone()),
+    )))
 }
 
 /// A reused key of a steer within the window (spec §4.2): the run it joined,
@@ -340,7 +334,8 @@ fn steer_replay(
             recorded_steer_content(state, run, &request.idempotency_key)
                 .map(super::attachments::input_from_content)
         });
-    let same = run.session_id == request.session_id
+    let same = request.outcome.is_none()
+        && run.session_id == request.session_id
         && original.is_some_and(|input| {
             input.text == request.text
                 && input.attachment_ids == request.attachment_ids
@@ -387,14 +382,17 @@ fn recorded_steer_content<'a>(
 
 /// The session's running run a steer can join (spec §4.7): one whose stop
 /// is not saved and whose inbox is still open, so its end hands the steer on.
-fn joinable_run(state: &DaemonState, agent_id: &str, session_id: &str) -> Option<String> {
-    state
+fn joinable_run<'a>(
+    state: &'a DaemonState,
+    request: &AcceptRun,
+) -> Result<Option<&'a RunRecord>, ApiError> {
+    let target = state
         .runs
         .active_records()
         .into_iter()
         .filter(|record| {
-            record.agent_id == agent_id
-                && record.session_id == session_id
+            record.agent_id == request.agent_id
+                && record.session_id == request.session_id
                 && record.status.is_in_flight()
                 && record.stop.is_none()
         })
@@ -406,8 +404,13 @@ fn joinable_run(state: &DaemonState, agent_id: &str, session_id: &str) -> Option
                 .is_some_and(|control| {
                     !control.cancel.is_cancelled() && !control.steering.is_closed()
                 })
-        })
-        .map(|record| record.id.clone())
+        });
+    if target.is_some_and(|record| record.outcome.is_some()) {
+        return Err(ApiError::conflict(
+            "This task has success criteria. Queue a new message instead of steering it.",
+        ));
+    }
+    Ok(target)
 }
 
 /// Messages of `agent_id` waiting for their turn, for the queue cap (spec
@@ -562,29 +565,8 @@ impl AgentRunCoordinator {
             {
                 return Err(ApiError::conflict(super::main_chat_clear::CLEAR_PENDING));
             }
-            if let Some(original) = guard.runs.find_by_idempotency_key(
-                &request.agent_id,
-                &request.idempotency_key,
-                now_ms.saturating_sub(IDEMPOTENCY_WINDOW_MS),
-            ) {
-                if original.outcome.as_ref().map(|outcome| &outcome.definition)
-                    != request.outcome.as_ref()
-                {
-                    return Err(ApiError::conflict(IDEMPOTENCY_KEY_REUSED));
-                }
-            }
-            if let Some(answer) = replayed(
-                &guard,
-                &request.agent_id,
-                &request.session_id,
-                &request.text,
-                &request.idempotency_key,
-                &request.attachment_ids,
-                request.skill.as_deref(),
-                request.document_edit_context.as_ref(),
-                now_ms,
-            ) {
-                return answer;
+            if let Some(answer) = replayed(&guard, &request, now_ms)? {
+                return Ok(answer);
             }
             if request.outcome.is_some() {
                 if guard.control_plane_store.is_none() {
@@ -612,9 +594,6 @@ impl AgentRunCoordinator {
                         "Outcome review capacity reached; resolve retained tasks first",
                     ));
                 }
-            }
-            if let Some(answer) = steer_replay(&guard, &request, now_ms)? {
-                return Ok(answer);
             }
             (
                 guard.history.store(),
@@ -770,20 +749,7 @@ impl AgentRunCoordinator {
                     }
                 }
             }
-            if let Some(answer) = replayed(
-                &guard,
-                &request.agent_id,
-                &request.session_id,
-                &request.text,
-                &request.idempotency_key,
-                &request.attachment_ids,
-                request.skill.as_deref(),
-                request.document_edit_context.as_ref(),
-                now_ms,
-            ) {
-                return answer;
-            }
-            if let Some(answer) = steer_replay(&guard, &request, now_ms)? {
+            if let Some(answer) = replayed(&guard, &request, now_ms)? {
                 return Ok(answer);
             }
             // Shutdown has begun (S2-A); a retried key above still got its run.
@@ -834,8 +800,8 @@ impl AgentRunCoordinator {
                 return Err(ApiError::bad_request_static(SESSION_CANNOT_STEER));
             }
             if request.mode == SessionRunMode::Steer {
-                if let Some(run_id) = joinable_run(&guard, &request.agent_id, &request.session_id) {
-                    let joining = guard.runs.get(&run_id).ok_or_else(ApiError::not_found)?;
+                if let Some(joining) = joinable_run(&guard, &request)? {
+                    let run_id = joining.id.clone();
                     if joining.effective_input().document_edit_context
                         != request.document_edit_context
                         || joining.document_edit_scope != document_edit_scope
@@ -1272,39 +1238,22 @@ impl AgentRunCoordinator {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(wall));
     }
 
-    /// `accept_run`'s answer for a key already used, accepting nothing: for a
-    /// caller that refuses a new message before it reaches `accept_run` (the
-    /// route's Telegram session without its active connector).
-    pub(crate) async fn replayed_run(
+    /// A preflight replay observes only committed acceptance, even during a save.
+    pub(crate) async fn replayed_request(
         &self,
-        agent_id: &str,
-        session_id: &str,
-        text: &str,
-        idempotency_key: &str,
+        request: &AcceptRun,
     ) -> Option<Result<AcceptedRun, ApiError>> {
-        self.replayed_run_with_attachments(agent_id, session_id, text, idempotency_key, &[], None)
-            .await
+        let _transaction = self.control_plane_transaction().await;
+        let guard = self.state.read().await;
+        let answer = replayed(&guard, request, now_millis()).transpose();
+        if answer.is_none() && request.mode == SessionRunMode::Steer {
+            // Refuse a protected target before the route applies session preferences.
+            return joinable_run(&guard, request).err().map(Err);
+        }
+        answer
     }
-    pub(crate) async fn replayed_run_with_attachments(
-        &self,
-        agent_id: &str,
-        session_id: &str,
-        text: &str,
-        idempotency_key: &str,
-        attachment_ids: &[String],
-        skill: Option<&str>,
-    ) -> Option<Result<AcceptedRun, ApiError>> {
-        self.replayed_run_with_document_context(
-            agent_id,
-            session_id,
-            text,
-            idempotency_key,
-            attachment_ids,
-            skill,
-            None,
-        )
-        .await
-    }
+
+    #[cfg(test)]
     pub(crate) async fn replayed_run_with_document_context(
         &self,
         agent_id: &str,
@@ -1315,22 +1264,6 @@ impl AgentRunCoordinator {
         skill: Option<&str>,
         document_edit_context: Option<&crate::document_edits::preview_context::PreviewEditContext>,
     ) -> Option<Result<AcceptedRun, ApiError>> {
-        // A replay observes only committed acceptance, including when its save is in flight.
-        let _transaction = self.control_plane_transaction().await;
-        let guard = self.state.read().await;
-        if let Some(answer) = replayed(
-            &guard,
-            agent_id,
-            session_id,
-            text,
-            idempotency_key,
-            attachment_ids,
-            skill,
-            document_edit_context,
-            now_millis(),
-        ) {
-            return Some(answer);
-        }
         let request = AcceptRun {
             outcome: None,
             agent_id: agent_id.into(),
@@ -1344,11 +1277,7 @@ impl AgentRunCoordinator {
             skill: skill.map(str::to_string),
             document_edit_context: document_edit_context.cloned(),
         };
-        match steer_replay(&guard, &request, now_millis()) {
-            Ok(Some(answer)) => Some(Ok(answer)),
-            Ok(None) => None,
-            Err(error) => Some(Err(error)),
-        }
+        self.replayed_request(&request).await
     }
 
     /// The start of an accepted web message: the owner's turn in the

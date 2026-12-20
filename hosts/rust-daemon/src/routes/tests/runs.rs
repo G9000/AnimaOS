@@ -590,6 +590,101 @@ async fn first_companion_reply_is_reopened_once_from_persisted_history() {
     assert_eq!(messages[1]["id"], run.reply_message_id.unwrap());
 }
 
+fn checked_message(text: &str) -> serde_json::Value {
+    json!({
+        "text": text,
+        "outcome": {
+            "criteria": [{"kind": "response_text", "id": "result", "contains": "done"}],
+            "maxCorrections": 0,
+        }
+    })
+}
+
+#[tokio::test]
+async fn outcome_replay_requires_the_original_definition_and_blocks_steering() {
+    let directory = tempfile::tempdir().unwrap();
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(vec![], gate.clone());
+    let (app, state, agent) = app_with_chat(model.clone()).await;
+    state.write().await.set_control_plane_store(Some(
+        crate::control_plane_store::ControlPlaneStoreConfig::Json(
+            directory.path().join("profile.json"),
+        ),
+    ));
+    let send = |body| start_request(&agent, "chat:plans", Some("checked"), body);
+    let original = checked_message("hello");
+    let mut mixed = original.clone();
+    mixed["browserSelection"] = json!({"policyId":"test","selectedInputIds":[]});
+    mixed["plan"] = json!(true);
+    let invalid = app.clone().oneshot(send(mixed)).await.unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    assert!(model.requests().is_empty());
+    let first = app.clone().oneshot(send(original.clone())).await.unwrap();
+    assert_eq!(first.status(), StatusCode::ACCEPTED);
+    let id = json_body(first).await["run"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    gate.entered().await;
+
+    let mut changed = original.clone();
+    changed["outcome"]["criteria"][0]["contains"] = json!("different");
+    let mut limits = original.clone();
+    limits["outcome"]["maxCorrections"] = json!(1);
+    let mut acceptance = original.clone();
+    acceptance["outcome"]["acceptance"] = json!("owner_required");
+    for body in [
+        json!({"text": "hello", "plan": true}),
+        changed,
+        limits,
+        acceptance,
+    ] {
+        let response = app.clone().oneshot(send(body)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    let replay = app.clone().oneshot(send(original.clone())).await.unwrap();
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(json_body(replay).await["run"]["id"], id);
+
+    let steer = app
+        .clone()
+        .oneshot(start_request(
+            &agent,
+            "chat:plans",
+            Some("steer"),
+            json!({"text": "change the task", "mode": "steer", "plan": true}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(steer.status(), StatusCode::CONFLICT);
+    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    assert!(state
+        .read()
+        .await
+        .runs
+        .get(&id)
+        .unwrap()
+        .pending_steers
+        .is_empty());
+    gate.release();
+    wait_for(&state, &id, RunStatus::Completed).await;
+    let replay = app.oneshot(send(original)).await.unwrap();
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(json_body(replay).await["run"]["id"], id);
+    assert_eq!(model.requests().len(), 1);
+    assert_eq!(
+        state
+            .read()
+            .await
+            .runs
+            .for_session(&agent, "chat:plans")
+            .len(),
+        1
+    );
+}
+
 #[tokio::test]
 async fn a_reused_key_returns_the_original_run_and_a_different_text_conflicts() {
     let gate = Gate::new();
@@ -615,6 +710,17 @@ async fn a_reused_key_returns_the_original_run_and_a_different_text_conflicts() 
         json_body(conflict).await["error"],
         "Idempotency-Key was already used for a different message"
     );
+    let added = app
+        .clone()
+        .oneshot(start_request(
+            &agent,
+            "chat:plans",
+            Some("key-1"),
+            checked_message("hello"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(added.status(), StatusCode::CONFLICT);
 
     gate.release();
     wait_for(&state, &run_id, RunStatus::Completed).await;
@@ -2151,6 +2257,18 @@ async fn a_retried_steer_still_pending_is_answered_as_a_steer() {
     };
     let joined = app.clone().oneshot(steer()).await.unwrap();
     assert_eq!(joined.status(), StatusCode::ACCEPTED);
+
+    let checked = app
+        .clone()
+        .oneshot(start_request(
+            &agent,
+            "chat:plans",
+            Some("key-2"),
+            checked_message("and also"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(checked.status(), StatusCode::CONFLICT);
 
     let retried = app.clone().oneshot(steer()).await.unwrap();
     assert_eq!(retried.status(), StatusCode::OK);

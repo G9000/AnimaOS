@@ -114,6 +114,7 @@ impl Fixture {
                     "edit_file",
                     "todo_read",
                     "todo_write",
+                    "inspect_office_document",
                 ])
                 .unwrap(),
         );
@@ -150,8 +151,12 @@ impl Fixture {
         }
     }
 
-    async fn run(&self, definition: OutcomeDefinition) -> RunRecord {
+    async fn start(&self, definition: OutcomeDefinition) -> String {
         add_chat(&self.coordinator, &self.agent, SESSION).await;
+        self.admit(definition).await
+    }
+
+    async fn admit(&self, definition: OutcomeDefinition) -> String {
         let mut request = accept(&self.agent, SESSION, "make-synthetic-report");
         request.outcome = Some(definition);
         let start = self.coordinator.web_start(
@@ -160,10 +165,18 @@ impl Fixture {
             request.text.clone(),
             request.idempotency_key.clone(),
         );
-        let run_id = match self.coordinator.accept_run(request, start).await.unwrap() {
+        match self.coordinator.accept_run(request, start).await.unwrap() {
             AcceptedRun::Created(record) => record.id,
             other => panic!("expected a newly accepted outcome run, got {other:?}"),
-        };
+        }
+    }
+
+    async fn run(&self, definition: OutcomeDefinition) -> RunRecord {
+        let run_id = self.start(definition).await;
+        self.terminal(&run_id).await
+    }
+
+    async fn terminal(&self, run_id: &str) -> RunRecord {
         let state = coordinator_state(&self.coordinator);
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
@@ -171,7 +184,7 @@ impl Fixture {
                     .read()
                     .await
                     .runs
-                    .get(&run_id)
+                    .get(run_id)
                     .filter(|record| record.status.is_terminal() && record.terminal_published)
                     .cloned()
                 {
@@ -638,6 +651,234 @@ async fn outcome_correction_denies_a_second_native_effect_even_with_a_different_
     );
     drop(guard);
     assert_eq!(model.requests().len(), 5);
+    fixture.assert_quiet_restore(&record).await;
+}
+
+#[tokio::test]
+async fn admitted_project_coverage_cannot_accept_after_a_source_changes() {
+    use crate::projects::{
+        AddResourceRequest, ProjectCreateRequest, ProjectMutation, ProjectResourceRole,
+        ProjectResourceTarget, ProjectService,
+    };
+    let model = ScriptedModel::new(vec![Step::Text(vec!["Ready"])]);
+    let fixture = Fixture::new(model.clone());
+    let file = fixture.root.join("brief.txt");
+    std::fs::write(&file, "Synthetic delivery is on Tuesday.").unwrap();
+    add_chat(&fixture.coordinator, &fixture.agent, SESSION).await;
+    let state = coordinator_state(&fixture.coordinator);
+    let project = {
+        let mut guard = state.write().await;
+        let (project, _) = guard
+            .projects
+            .create(
+                ProjectCreateRequest {
+                    request_key: "review-sources".into(),
+                    title: "Review sources".into(),
+                    member_agent_ids: vec![fixture.agent.clone()],
+                    instructions: String::new(),
+                },
+                1,
+            )
+            .unwrap();
+        let session = guard.sessions.get_mut(&fixture.agent, SESSION).unwrap();
+        session.project_id = Some(project.id.clone());
+        session.project_binding_revision = 1;
+        guard
+            .project_access
+            .publish_records(&guard.projects)
+            .unwrap();
+        project
+    };
+    let service = ProjectService::new(
+        state.clone(),
+        fixture.coordinator.control_plane_transactions(),
+    );
+    service
+        .mutate(ProjectMutation::AddResource {
+            id: project.id,
+            input: AddResourceRequest {
+                expected_revision: project.revision,
+                request_key: "include-brief".into(),
+                as_agent_id: fixture.agent.clone(),
+                role: ProjectResourceRole::Reference,
+                label: None,
+                target: ProjectResourceTarget::WorkspaceFile {
+                    path: "brief.txt".into(),
+                },
+                use_in_context: true,
+            },
+        })
+        .await
+        .unwrap();
+    let id = fixture
+        .admit(OutcomeDefinition {
+            criteria: vec![
+                OutcomeCriterion::SourceCoverage {
+                    id: "sources".into(),
+                },
+                OutcomeCriterion::ResponseText {
+                    id: "reply".into(),
+                    contains: "Ready".into(),
+                },
+            ],
+            max_corrections: 0,
+            acceptance: OutcomeAcceptance::OwnerRequired,
+        })
+        .await;
+    let record = fixture.terminal(&id).await;
+    let outcome = record.outcome.as_ref().unwrap();
+    assert_eq!(
+        outcome.status,
+        OutcomeStatus::AwaitingOwner,
+        "{}",
+        fixture.failure_details(&record).await
+    );
+    assert_eq!(
+        outcome.iterations[0].observations[0]
+            .subject_sha256
+            .as_ref(),
+        Some(&outcome.source_sha256)
+    );
+    let request = &model.requests()[0];
+    let original = "Synthetic delivery is on Tuesday.";
+    assert!(
+        request.system.contains(original)
+            || request
+                .messages
+                .iter()
+                .any(|message| message.content.text.contains(original))
+    );
+    std::fs::write(&file, "Synthetic delivery is on Wednesday.").unwrap();
+    let stale = super::owner_report(
+        &state,
+        fixture.coordinator.control_plane_transactions(),
+        &fixture.agent,
+        &id,
+        Some((outcome.revision, outcome.report_sha256.clone().unwrap())),
+    )
+    .await;
+    assert!(stale.is_err());
+    let after = state.read().await.runs.get(&id).unwrap().clone();
+    let changed = after.outcome.as_ref().unwrap();
+    assert_eq!(changed.status, OutcomeStatus::NeedsReview);
+    assert!(changed.accepted_report_sha256.is_none());
+    assert!(after.action_receipts.is_empty());
+    assert_eq!(model.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn unavailable_inspection_keeps_separate_file_and_source_results_without_retry() {
+    use anima_core::outcomes::DocumentCheck;
+    let model = ScriptedModel::new(vec![
+        Step::Text(vec!["Everything passed"]),
+        Step::Panic("no retry"),
+    ]);
+    let fixture = Fixture::new(model.clone());
+    let bytes = include_bytes!("../../tests/fixtures/documents/m66-selected.xlsx");
+    let path = "totals.xlsx";
+    std::fs::write(fixture.root.join(path), bytes).unwrap();
+    let record = fixture
+        .run(OutcomeDefinition {
+            criteria: vec![
+                OutcomeCriterion::FileExists {
+                    id: "saved".into(),
+                    path: path.into(),
+                },
+                OutcomeCriterion::Document {
+                    id: "render".into(),
+                    path: path.into(),
+                    check: DocumentCheck::CompleteRendering,
+                },
+                OutcomeCriterion::Document {
+                    id: "formulas".into(),
+                    path: path.into(),
+                    check: DocumentCheck::RecalculatedWithoutErrors,
+                },
+                OutcomeCriterion::SourceCoverage {
+                    id: "sources".into(),
+                },
+                OutcomeCriterion::Quality {
+                    id: "quality".into(),
+                    rubric: "Looks good".into(),
+                },
+            ],
+            acceptance: OutcomeAcceptance::OwnerRequired,
+            max_corrections: 2,
+        })
+        .await;
+    let outcome = record.outcome.as_ref().unwrap();
+    assert_eq!(
+        outcome.status,
+        OutcomeStatus::NeedsReview,
+        "{}",
+        fixture.failure_details(&record).await
+    );
+    assert_eq!(
+        outcome.iterations.len(),
+        1,
+        "{}",
+        fixture.failure_details(&record).await
+    );
+    let observations = &outcome.iterations[0].observations;
+    assert_eq!(observations[0].verdict, OutcomeVerdict::Met);
+    assert!(observations[1..]
+        .iter()
+        .all(|row| row.verdict == OutcomeVerdict::Inconclusive));
+    for row in &observations[..3] {
+        assert_eq!(row.subject_sha256, Some(super::digest(bytes)), "{row:?}");
+    }
+    assert_eq!(
+        observations[1].locator.as_deref(),
+        Some("complete_rendering")
+    );
+    assert_eq!(
+        observations[2].locator.as_deref(),
+        Some("recalculated_without_errors")
+    );
+    assert_eq!(
+        observations[3].subject_sha256,
+        Some(outcome.source_sha256.clone())
+    );
+    assert_eq!(outcome.consumed_corrections, 0);
+    assert!(outcome.accepted_report_sha256.is_none());
+    assert!(record.action_receipts.is_empty());
+    assert_eq!(model.requests().len(), 1);
+    fixture.assert_quiet_restore(&record).await;
+}
+
+#[tokio::test]
+async fn stop_during_correction_preserves_the_attempt_and_prevents_later_writes() {
+    let model = ScriptedModel::new(vec![
+        Step::Text(vec!["done"]),
+        Step::Hold(vec![]),
+        Step::Tools(vec![write("must-never-run", CORRECT)]),
+    ]);
+    let fixture = Fixture::new(model.clone());
+    let id = fixture
+        .start(file_definition(OutcomeAcceptance::ReportOnly))
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while model.requests().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("correction should start");
+    fixture
+        .coordinator
+        .stop_run(&fixture.agent, &id)
+        .await
+        .unwrap();
+    let record = fixture.terminal(&id).await;
+    let outcome = record.outcome.as_ref().unwrap();
+    assert_eq!(record.status, RunStatus::Cancelled);
+    assert_eq!(outcome.status, OutcomeStatus::Stopped);
+    assert!(outcome.repair_paths.is_empty());
+    assert_eq!(outcome.consumed_corrections, 1);
+    assert_eq!(outcome.iterations.len(), 1);
+    assert!(record.action_receipts.is_empty());
+    assert!(!fixture.root.join("report.txt").exists());
+    assert_eq!(model.requests().len(), 2);
     fixture.assert_quiet_restore(&record).await;
 }
 

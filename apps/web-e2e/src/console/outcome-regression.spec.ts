@@ -33,7 +33,8 @@ async function prepareConsole(page: Page, outcome?: RunOutcome) {
     const run = {
       ...queuedRun(chat.id, { text: 'Prepare the fixture report', attachmentIds: [], skill: null }, 'fixture-completed'),
       id: outcome.rootRunId,
-      status: 'completed' as const,
+      status: 'failed' as const,
+      error: { code: 'run_failed', message: 'Outcome criteria met and waiting for owner acceptance' },
       startedAtMs: 10,
       finishedAtMs: 20,
       replyMessageId: 'fixture-outcome-reply',
@@ -88,6 +89,62 @@ for (const [name, viewport] of [
   ['desktop', { width: 1280, height: 900 }],
   ['mobile', { width: 390, height: 844 }],
 ] as const) {
+  test(`ordinary chat offers reviewed workbook checks on ${name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const { state, chat, fixture, record, open, assertClean } = await prepareConsole(page);
+    const submitted: Record<string, unknown>[] = [];
+    await page.route((url) => /^\/api\/agents\/[^/]+\/sessions\/[^/]+\/runs$/.test(url.pathname), async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const call = record(route);
+      submitted.push(call.body);
+      const run = queuedRun(chat.id, { text: String(call.body.text), attachmentIds: [], skill: null }, call.key!);
+      state.runs.push(run);
+      chat.activeRuns = 1;
+      await route.fulfill({ status: 202, json: { run } });
+    });
+    await open();
+    const input = page.getByPlaceholder('Message Anima…');
+    const offer = page.getByRole('region', { name: 'Suggested checks' });
+    await input.fill('How do I create a spreadsheet?');
+    await expect(offer).toHaveCount(0);
+    await input.fill('Create old.xlsx');
+    await offer.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(offer).toHaveCount(0);
+    await input.fill('Create reports/budget.xlsx');
+    await expect(offer).toContainText('reports/budget.xlsx');
+    await expect(offer).not.toContainText('old.xlsx');
+    await page.screenshot({ path: testInfo.outputPath('offer.png'), animations: 'disabled' });
+    await offer.getByRole('button', { name: 'Review checks' }).click();
+    await expect(offer.getByRole('textbox', { name: 'Workspace file' })).toHaveCount(3);
+    await expect(offer.getByRole('combobox', { name: 'Maximum automatic corrections' })).toHaveValue('0');
+    await expect(offer.getByRole('button', { name: 'Use checks' })).toBeInViewport();
+    await expect(input).toBeInViewport();
+    expect(await offer.locator('fieldset').evaluate((fields) => fields.scrollWidth - fields.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('editor.png'), animations: 'disabled' });
+    await offer.getByRole('button', { name: 'Remove check 2' }).click();
+    await offer.getByRole('checkbox', { name: 'Require my acceptance' }).check();
+    await offer.getByRole('button', { name: 'Use checks' }).click();
+    await expect(input).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    await page.screenshot({ path: testInfo.outputPath('review.png'), animations: 'disabled' });
+    expect(submitted).toEqual([]);
+    await input.press('Enter');
+    await expect.poll(() => submitted.length).toBe(1);
+    expect(submitted[0]).toMatchObject({
+      text: 'Create reports/budget.xlsx', mode: 'queue',
+      outcome: { maxCorrections: 0, acceptance: 'owner_required', criteria: [
+        { kind: 'file_exists', id: 'saved', path: 'reports/budget.xlsx' },
+        { kind: 'document', id: 'formulas', path: 'reports/budget.xlsx', check: 'recalculated_without_errors' },
+      ] },
+    });
+    await expect(input).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Remove checks' })).toHaveCount(0);
+    expect(submitted).toHaveLength(1);
+    expect(fixture.calls.some((call) => isFeatureEndpoint(call.path))).toBe(false);
+    assertClean();
+  });
+
   test(`criteria stay opt-in and accompany only an explicit send on ${name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     const { state, chat, fixture, record, open, assertClean } = await prepareConsole(page);
@@ -165,6 +222,7 @@ test('meeting criteria waits for a separate revision-bound owner acceptance', as
   await open();
   const status = page.locator('details').filter({ has: page.locator(':scope > summary').filter({ hasText: /^Success criteria need your acceptance/ }) });
   await expect(status).toBeVisible();
+  await expect(page.getByText(/^This reply failed/)).toHaveCount(0);
   expect(acceptance).toEqual([]);
   expect(fixture.calls.filter((call) => call.path.includes('/outcome'))).toEqual([]);
   await status.locator(':scope > summary').click();
@@ -174,6 +232,7 @@ test('meeting criteria waits for a separate revision-bound owner acceptance', as
   await status.getByRole('button', { name: 'Accept this report' }).click();
   await expect.poll(() => acceptance.length).toBe(1);
   await expect(page.locator('summary').filter({ hasText: /^Success criteria accepted by you/ })).toBeVisible();
+  await expect(page.getByText(/^This reply failed/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Accept this report' })).toHaveCount(0);
   expect(fixture.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/runs'))).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath('owner-accepted-report.png'), fullPage: true, animations: 'disabled' });

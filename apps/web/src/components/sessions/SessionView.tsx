@@ -43,8 +43,7 @@ import { useAppearancePreferences } from '../../lib/appearance-preferences';
 import type { AttachmentDraft } from '../../lib/attachments';
 import type { KnownRunAttachments } from '../../lib/run-attachments';
 import { BrowserTaskControls } from './BrowserTaskControls';
-import { EMPTY_OUTCOME_DRAFT, OutcomeControls, outcomeDefinitionFromDraft } from './OutcomeControls';
-import { describeOutcomeCriterion } from './OutcomeStatus';
+import { useOutcomeChecks } from './useOutcomeChecks';
 import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
@@ -74,7 +73,7 @@ export interface SessionComposerState {
   sending: boolean;
   disabled: boolean;
   offline: boolean;
-  onSend: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition) => void;
+  onSend: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => void;
   /** A recovered or revised edit remains visible until it is sent or discarded. */
   documentEditContext?: PreviewEditContext;
   outcome?: OutcomeDefinition;
@@ -476,7 +475,20 @@ export function SessionView({
     refreshKey: `${messages.length}:${runs.length}`,
     resetKey: session?.clearGeneration,
   });
-  const [outcomeDraft, setOutcomeDraft] = useState({ ...EMPTY_OUTCOME_DRAFT });
+  const [{ advancedInput }] = useAppearancePreferences();
+  const checks = useOutcomeChecks({
+    scope: JSON.stringify([session?.agentId ?? agent.id, sessionId, session?.clearGeneration,
+      session?.projectId, session?.projectBindingRevision, composer.savedAttachmentCount,
+      composer.attachments?.items.map((item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId)]),
+    text: composer.draft,
+    advanced: advancedInput,
+    eligible: !selectedEditContext && !browserTask?.selection &&
+      (!session || (session.kind === 'chat' && ['web', 'api'].includes(session.origin) && !session.parentRunId && session.capabilities.send)) &&
+      Boolean(composer.outcome || composer.literalDraft || !/^\s*\//.test(composer.draft)),
+    disabled: composer.disabled || composer.offline || composer.sending,
+    project: Boolean(session?.projectId),
+    recovered: composer.outcome,
+  });
   const waitingRunKey = JSON.stringify(interactions.clarifications
     .filter((request) => request.status === 'pending')
     .map((request) => request.runId));
@@ -484,11 +496,6 @@ export function SessionView({
     setPresenceWaitingForAnswer(JSON.parse(waitingRunKey));
     return () => setPresenceWaitingForAnswer([]);
   }, [waitingRunKey]);
-  const [outcomeError, setOutcomeError] = useState<string | null>(null);
-  useResetOnChange([session?.agentId, sessionId, session?.clearGeneration], () => {
-    setOutcomeDraft({ ...EMPTY_OUTCOME_DRAFT });
-    setOutcomeError(null);
-  });
   const sendWithSideQuestion = (override?: string) => {
     const text = override ?? composer.draft;
     if (selectedEditContext && override === undefined) {
@@ -498,7 +505,7 @@ export function SessionView({
       return;
     }
     if (
-      !composer.literalDraft &&
+      !composer.literalDraft && !composer.outcome &&
       session?.kind === 'chat' &&
       /^\s*\/btw(?:\s|$)/.test(text)
     ) {
@@ -511,19 +518,18 @@ export function SessionView({
       composer.setDraft('');
       return;
     }
-    const check = advancedInput && (session?.kind === 'chat' || !session)
-      ? outcomeDefinitionFromDraft(outcomeDraft) : {};
-    if (check.error) { setOutcomeError(check.error); return; }
-    setOutcomeError(null);
-    if (check.definition) {
-      composer.onSend(override, undefined, check.definition);
-      setOutcomeDraft({ ...EMPTY_OUTCOME_DRAFT });
-    } else composer.onSend(override);
+    if (text !== composer.draft) {
+      composer.onSend(override);
+      return;
+    }
+    checks.submit((definition) => {
+      if (definition === undefined) composer.onSend(override);
+      else composer.onSend(override, undefined, definition);
+    });
   };
   const voiceKey =
     composer.conversationKey ??
     `${session?.agentId ?? agent.id}\u0000${sessionId ?? 'home'}`;
-  const [{ advancedInput }] = useAppearancePreferences();
   const readAloud = useReadAloud(
     voiceKey,
     missing ||
@@ -635,7 +641,7 @@ export function SessionView({
               )?.run.id ?? null
           }
           disabled={
-            composer.disabled || composer.sending || Boolean(composer.runActive)
+            composer.disabled || composer.sending || Boolean(composer.runActive) || checks.enabled
           }
           offline={composer.offline}
           attachments={browserTask.attachments}
@@ -875,7 +881,7 @@ export function SessionView({
           onDismissError={composer.onDismissError}
           recovery={composer.recovery}
           commands={
-            composer.literalDraft
+            composer.literalDraft || composer.outcome
               ? undefined
               : session?.kind === 'discord'
                 ? composer.commands?.filter((command) => !command.skill)
@@ -893,7 +899,7 @@ export function SessionView({
           }
           runActive={composer.runActive}
           onStop={composer.onStop}
-          onSteer={selectedEditContext ? undefined : composer.onSteer}
+          onSteer={selectedEditContext || checks.enabled || composer.outcome ? undefined : composer.onSteer}
           conversationKey={voiceKey}
           voiceDisabled={composer.voiceDisabled}
           nativeVoice={
@@ -915,10 +921,8 @@ export function SessionView({
           model={advancedInput ? composer.model : undefined}
           tools={
             <>
-              {composer.outcome && <details className="mb-2 rounded-xl border border-line bg-panel p-3 text-xs text-ink-2"><summary>Recovered success criteria</summary><ul className="list-disc pl-4">{composer.outcome.criteria.map((criterion) => <li key={criterion.id}>{describeOutcomeCriterion(criterion)}</li>)}</ul><p>Resending includes these original criteria and limits. New success criteria replace them.</p></details>}
-              {advancedInput && (session?.kind === 'chat' || !session) && !selectedEditContext && <OutcomeControls value={outcomeDraft} onChange={(value) => { setOutcomeDraft(value); setOutcomeError(null); }} disabled={composer.disabled || composer.offline || composer.sending} />}
-              {advancedInput && outcomeError && <p role="alert" className="mb-2 text-xs text-danger">{outcomeError}</p>}
-              {session?.kind === 'chat' &&
+              {checks.controls}
+              {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (
                   <button
                     type="button"
@@ -968,7 +972,7 @@ export function SessionView({
           agentId={session.agentId}
           sessionId={session.id}
           clearGeneration={session.clearGeneration ?? 0}
-          onEditSelection={session.capabilities.send && !composer.disabled && !composer.offline ? choosePreviewSelection : undefined}
+          onEditSelection={session.capabilities.send && !composer.disabled && !composer.offline && !checks.enabled ? choosePreviewSelection : undefined}
           onUseSavedImage={session.capabilities.send && !composer.disabled && !composer.offline && composer.attachments?.onUseSaved ? chooseSavedImage : undefined}
         >
           {view}

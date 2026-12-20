@@ -132,6 +132,11 @@ impl AgentRunCoordinator {
             if !editable(&original) {
                 return Err(ApiError::conflict(QUEUE_EDIT_REFUSED));
             }
+            if patch.text.is_some() && original.outcome.is_some() {
+                return Err(ApiError::conflict(
+                    "Success criteria are tied to this message. Stop it and resend the revised message with its criteria.",
+                ));
+            }
             crate::runs::turn::current(&state, &original)
                 .map_err(|_| ApiError::conflict(QUEUE_EDIT_REFUSED))?;
             let mut next = original.clone();
@@ -294,6 +299,76 @@ mod tests {
     use crate::runs::{RunSource, RunStatus};
 
     const SESSION: &str = "chat:queue-controls";
+
+    #[tokio::test]
+    async fn queue_controls_outcome_preserves_reviewed_input_but_allows_reordering() {
+        use anima_core::outcomes::{OutcomeCriterion, OutcomeDefinition};
+        let (coordinator, agent) = coordinator_with(ScriptedModel::new(vec![])).await;
+        add_chat(&coordinator, &agent, SESSION).await;
+        let _room = coordinator.try_reserve_room(&agent, SESSION).unwrap();
+        let first = accept_web(&coordinator, &agent, SESSION, "first").await;
+        let id = accept_web(&coordinator, &agent, SESSION, "checked").await;
+        let original = {
+            let mut state = coordinator.state.write().await;
+            let run = state.runs.get_mut(&id).unwrap();
+            crate::outcomes::attach(
+                run,
+                OutcomeDefinition {
+                    criteria: vec![OutcomeCriterion::ResponseText {
+                        id: "result".into(),
+                        contains: "done".into(),
+                    }],
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+            run.clone()
+        };
+        let order = coordinator.queued_entries(&agent, SESSION);
+        for before_run_id in [None, Some(Some(first.clone()))] {
+            let error = coordinator
+                .update_queued_run(
+                    &agent,
+                    SESSION,
+                    &id,
+                    QueuedRunPatch {
+                        text: Some("changed".into()),
+                        before_run_id,
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert!(error.message().contains("Stop"));
+            assert_eq!(coordinator.queued_entries(&agent, SESSION), order);
+            assert_eq!(
+                coordinator.state.read().await.runs.get(&id),
+                Some(&original)
+            );
+        }
+        let moved = coordinator
+            .update_queued_run(
+                &agent,
+                SESSION,
+                &id,
+                QueuedRunPatch {
+                    text: None,
+                    before_run_id: Some(Some(first)),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(coordinator.queued_entries(&agent, SESSION)[0].0, id);
+        assert_eq!(moved.effective_input(), original.effective_input());
+        assert_eq!(moved.outcome, original.outcome);
+        crate::runs::turn::validate(&moved).unwrap();
+        let stopped = coordinator.stop_run(&agent, &id).await.unwrap();
+        assert_eq!(stopped.status, RunStatus::Cancelled);
+        let outcome = stopped.outcome.unwrap();
+        assert_eq!(outcome.status, anima_core::outcomes::OutcomeStatus::Stopped);
+        assert!(outcome.iterations.is_empty() && outcome.repair_paths.is_empty());
+        assert_eq!(outcome.consumed_corrections, 0);
+    }
 
     #[tokio::test]
     async fn queue_controls_edit_keeps_original_replay_and_executes_the_edited_input() {

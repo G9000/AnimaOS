@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -19,24 +19,22 @@ import {
   MAX_AUTOMATIONS_PER_AGENT,
   agent,
   createDaemonClient,
+  isTerminalRunStatus,
   swarm,
+  type OutcomeDefinition,
 } from '../src/index.js';
 import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
 } from './daemon-environment.js';
+import { createPrivateTestHome, preparePrivateTestHome } from './private-test-home.js';
 
 const workspaceRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
 const daemonManifestPath = resolve(workspaceRoot, 'Cargo.toml');
-const daemonTargetDir = resolve(
-  workspaceRoot,
-  'target',
-  'cargo',
-  'validation',
-);
+const targetDir = resolve(workspaceRoot, process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation');
 const buildDaemon = promisify(execFile);
 
 describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
@@ -44,7 +42,6 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
   { concurrent: false },
   () => {
     let daemonProcess: ChildProcess | null = null;
-    let daemonOutput = '';
     let temporaryWorkspace: string | undefined;
     let modelStub:
       | Awaited<ReturnType<typeof startOpenAiCompatibleStub>>
@@ -54,10 +51,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
     beforeAll(async () => {
       // Compilation has its own deadline. A cold Rust build is not a failed
       // health check, and running the binary directly lets cleanup own its PID.
-      const targetDir = resolve(
-        workspaceRoot,
-        process.env.CARGO_TARGET_DIR ?? daemonTargetDir,
-      );
+      await preparePrivateTestHome();
       await buildDaemon(
         'cargo',
         [
@@ -78,39 +72,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       );
       temporaryWorkspace = await mkdtemp(join(tmpdir(), 'anima-sdk-test-'));
       modelStub = await startOpenAiCompatibleStub();
-      const port = await reservePort();
-      const baseUrl = `http://127.0.0.1:${String(port)}`;
-
-      const spawnedProcess = spawn(
-        join(
-          targetDir,
-          'debug',
-          process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
-        ),
-        [],
-        {
-          cwd: temporaryWorkspace,
-          env: {
-            ...daemonTestEnvironment(process.env, temporaryWorkspace, port),
-            // Provider credentials belong to the host, not untrusted agent settings.
-            OPENAI_API_KEY: 'sdk-integration-key',
-            OPENAI_BASE_URL: `${modelStub.baseUrl}/v1`,
-          },
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-      daemonProcess = spawnedProcess;
-
-      spawnedProcess.stdout?.on('data', (chunk: Buffer | string) => {
-        daemonOutput += chunk.toString();
-      });
-      spawnedProcess.stderr?.on('data', (chunk: Buffer | string) => {
-        daemonOutput += chunk.toString();
-      });
-
-      client = createDaemonClient({ baseUrl, ownerToken: DAEMON_TEST_OWNER_TOKEN });
-      await waitForDaemonHealthy(client, spawnedProcess, () => daemonOutput);
+      const daemon = await startTestDaemon(temporaryWorkspace, modelStub.baseUrl);
+      daemonProcess = daemon.child;
+      client = daemon.client;
     }, 360_000);
 
     afterAll(async () => {
@@ -250,6 +214,89 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       });
       expect(modelStub!.requests).toHaveLength(calls);
     });
+
+    it('refuses checked tasks before calling the model on an ephemeral daemon', async () => {
+      const { state } = await client.agents.create({
+        name: 'Ephemeral reviewer', provider: 'openai', model: 'sdk-outcomes',
+      });
+      const chat = await client.sessions.create(state.id);
+      const calls = modelStub!.requests.length;
+      await expect(client.runs.start(state.id, chat.id, {
+        text: 'Confirm the report',
+        outcome: { criteria: [{ id: 'reply', kind: 'response_text', contains: 'Ready' }] },
+      }, { idempotencyKey: 'ephemeral-report' })).rejects.toMatchObject({ status: 503 });
+      expect(await client.runs.listForSession(state.id, chat.id)).toHaveLength(0);
+      expect(modelStub!.requests).toHaveLength(calls);
+    });
+
+    it('replays a checked chat once and refuses acceptance after a file changes', async () => {
+      const home = await createPrivateTestHome('anima-sdk-outcome-');
+      let child: ChildProcess | null = null;
+      try {
+        const daemon = await startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        child = daemon.child;
+        const api = daemon.client;
+        await api.workspace.put({
+          rootPath: home.workspace,
+          companyName: 'Outcome checks',
+          mission: 'Review a saved file',
+          values: [],
+        });
+        const { state } = await api.agents.create({
+          name: 'Report reviewer',
+          model: 'sdk-outcomes',
+          provider: 'openai',
+          tools: ['read_file'],
+        });
+        const chat = await api.sessions.create(state.id);
+        const path = 'review.txt';
+        await writeFile(join(home.workspace, path), 'first version');
+        const calls = modelStub!.requests.length;
+        const outcome: OutcomeDefinition = {
+          criteria: [
+            { id: 'saved', kind: 'file_exists', path },
+            { id: 'reply', kind: 'response_text', contains: 'stubbed:' },
+          ],
+          acceptance: 'owner_required',
+          maxCorrections: 0,
+        };
+        const start = (checks: OutcomeDefinition) => api.runs.start(
+          state.id, chat.id, { text: 'Confirm the report', outcome: checks },
+          { idempotencyKey: 'review-saved-report' },
+        );
+        const { run } = await start(outcome);
+        expect((await start(outcome)).run.id).toBe(run.id);
+        await expect(start({ ...outcome, acceptance: 'report_only' }))
+          .rejects.toMatchObject({ status: 409 });
+
+        const deadline = Date.now() + 20_000;
+        let current = run;
+        while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+          await delay(50);
+          current = await api.runs.get(state.id, run.id);
+        }
+        // Owner review keeps downstream work gated even when all checks pass.
+        expect(isTerminalRunStatus(current.status)).toBe(true);
+        expect(current.status).not.toBe('completed');
+        expect(current.outcome?.status, current.error?.message).toBe('awaiting_owner');
+        const report = await api.outcomes.get(state.id, run.id);
+        expect(report.status).toBe('awaiting_owner');
+        expect(report.iterations[0].observations.map((row) => row.verdict)).toEqual(['met', 'met']);
+        expect(report.reportSha256).toMatch(/^[0-9a-f]{64}$/);
+        await writeFile(join(home.workspace, path), 'second version');
+        await expect(api.outcomes.accept(state.id, run.id, {
+          revision: report.revision, reportSha256: report.reportSha256!,
+        })).rejects.toMatchObject({ status: 409 });
+        const changed = await api.runs.get(state.id, run.id);
+        expect(changed.outcome?.status).toBe('needs_review');
+        expect(changed.outcome?.acceptedReportSha256).toBeFalsy();
+        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(1);
+        expect(modelStub!.requests).toHaveLength(calls + 1);
+      } finally {
+        await stopDaemonProcess(child);
+        await home.cleanup();
+      }
+    }, 30_000);
 
     it('previews and saves a Monday cron inside a Sunday UTC window', async () => {
       const { state } = await client.agents.create(
@@ -456,6 +503,43 @@ async function reservePort(): Promise<number> {
       });
     });
   });
+}
+
+async function startTestDaemon(workspace: string, modelUrl: string, profile?: string) {
+  const port = await reservePort();
+  const client = createDaemonClient({
+    baseUrl: `http://127.0.0.1:${port}`,
+    ownerToken: DAEMON_TEST_OWNER_TOKEN,
+  });
+  const child = spawn(
+    join(targetDir, 'debug', process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon'),
+    [],
+    {
+      cwd: workspace,
+      env: {
+        ...daemonTestEnvironment(process.env, workspace, port),
+        ...(profile && {
+          ANIMAOS_RS_CONTROL_PLANE_FILE: join(profile, 'control-plane.json'),
+          ANIMAOS_RS_KEYCHAIN_NAMESPACE: `sdk-outcomes-test-${port}`,
+        }),
+        OPENAI_API_KEY: 'sdk-integration-key',
+        OPENAI_BASE_URL: `${modelUrl}/v1`,
+      },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  const capture = (chunk: Buffer) => { output += chunk.toString(); };
+  child.stdout?.on('data', capture);
+  child.stderr?.on('data', capture);
+  try {
+    await waitForDaemonHealthy(client, child, () => output);
+    return { child, client };
+  } catch (error) {
+    await stopDaemonProcess(child);
+    throw error;
+  }
 }
 
 async function waitForDaemonHealthy(

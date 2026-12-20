@@ -13,8 +13,8 @@ use crate::{
     state::DaemonState,
 };
 use anima_core::outcomes::{
-    OutcomeDefinition, OutcomeDisposition, OutcomeIteration, OutcomeStatus, OutcomeVerdict,
-    RunOutcome,
+    OutcomeCriterion, OutcomeDefinition, OutcomeDisposition, OutcomeIteration, OutcomeStatus,
+    OutcomeVerdict, RunOutcome,
 };
 use anima_core::{
     AgentConfig, AgentRuntime, Content, Evaluator, EvaluatorResult, Message, Provider,
@@ -225,11 +225,11 @@ fn observation_allowed(
     current: &AgentConfig,
 ) -> bool {
     let tool = match criterion {
-        anima_core::outcomes::OutcomeCriterion::FileText { .. }
-        | anima_core::outcomes::OutcomeCriterion::FileSha256 { .. }
-        | anima_core::outcomes::OutcomeCriterion::FileJson { .. } => "read_file",
-        anima_core::outcomes::OutcomeCriterion::Document { .. }
-        | anima_core::outcomes::OutcomeCriterion::ArtifactInspection { .. } => {
+        OutcomeCriterion::FileExists { .. }
+        | OutcomeCriterion::FileText { .. }
+        | OutcomeCriterion::FileSha256 { .. }
+        | OutcomeCriterion::FileJson { .. } => "read_file",
+        OutcomeCriterion::Document { .. } | OutcomeCriterion::ArtifactInspection { .. } => {
             "inspect_office_document"
         }
         _ => return true,
@@ -330,14 +330,7 @@ pub(super) fn validate_publication(
                 }
             }
             if let Some(path) = criterion.path() {
-                let limit = if matches!(
-                    criterion,
-                    anima_core::outcomes::OutcomeCriterion::Document { .. }
-                ) {
-                    4 * 1024 * 1024
-                } else {
-                    1024 * 1024
-                };
+                let limit = verification::file_limit(criterion);
                 let bytes = workspace
                     .as_ref()
                     .ok_or("Outcome workspace unavailable")?
@@ -525,14 +518,7 @@ pub(crate) async fn check_tool(
                 .iter()
                 .find(|observation| observation.criterion_id == criterion.id())
                 .ok_or("Correction evidence is unavailable")?;
-            let limit = if matches!(
-                criterion,
-                anima_core::outcomes::OutcomeCriterion::Document { .. }
-            ) {
-                4 * 1024 * 1024
-            } else {
-                1024 * 1024
-            };
+            let limit = verification::file_limit(criterion);
             let actual = match workspace.read_file_snapshot(&path, limit) {
                 Ok(bytes) => Some(digest(&bytes)),
                 Err(crate::tools::workspace_bytes::InstructionReadError::Missing) => None,
@@ -671,108 +657,124 @@ impl HostOutcomeReview {
         execution: Option<&anima_core::execution_limits::ExecutionContext>,
         cancel: anima_core::CancelSignal,
     ) -> Vec<anima_core::outcomes::OutcomeObservation> {
-        let live = self
-            .state
-            .read()
-            .await
+        let guard = self.state.read().await;
+        let live = guard
             .agents
             .get(&self.run.agent_id)
             .map(|agent| agent.config().clone());
+        let mut ordinary = Vec::new();
+        for criterion in &definition.criteria {
+            if let OutcomeCriterion::SourceCoverage { id } = criterion {
+                if let Ok(record) = current(&guard, &self.run) {
+                    let sources = record
+                        .project_context
+                        .as_ref()
+                        .map_or(&[][..], |manifest| manifest.sources.as_slice());
+                    ordinary.push(verification::source_coverage(
+                        id,
+                        sources,
+                        source_hash(record),
+                    ));
+                }
+            }
+        }
+        drop(guard);
         let mut filtered = definition.clone();
         filtered.criteria.retain(|criterion| {
             live.as_ref()
                 .is_some_and(|live| observation_allowed(criterion, &self.config, live))
                 && !matches!(
                     criterion,
-                    anima_core::outcomes::OutcomeCriterion::Document { .. }
-                        | anima_core::outcomes::OutcomeCriterion::ArtifactInspection { .. }
+                    OutcomeCriterion::Document { .. }
+                        | OutcomeCriterion::ArtifactInspection { .. }
+                        | OutcomeCriterion::SourceCoverage { .. }
                 )
         });
-        let ordinary = verification::observe(&filtered, self.root.as_deref(), response);
-        let mut observations = Vec::new();
+        ordinary.extend(verification::observe(
+            &filtered,
+            self.root.as_deref(),
+            response,
+        ));
+        let mut requests = Vec::new();
         for criterion in &definition.criteria {
-            let mut observation = ordinary
-                .iter()
-                .find(|observation| observation.criterion_id == criterion.id())
-                .cloned()
-                .unwrap_or_else(|| unavailable_observation(criterion));
             if !live
                 .as_ref()
                 .is_some_and(|live| observation_allowed(criterion, &self.config, live))
             {
-                observations.push(observation);
                 continue;
             }
-            if let anima_core::outcomes::OutcomeCriterion::ArtifactInspection {
-                subject_sha256,
-                ..
-            } = criterion
-            {
-                let anchored = definition.criteria.iter().any(|candidate| {
-                    if let anima_core::outcomes::OutcomeCriterion::Document { path, .. } = candidate
-                    {
-                        self.root.as_deref().is_some_and(|root| {
-                            documents::capture_subject(root, path)
-                                .is_ok_and(|actual| actual == *subject_sha256)
-                        })
+            match criterion {
+                OutcomeCriterion::ArtifactInspection { subject_sha256, .. } => {
+                    let anchored = definition.criteria.iter().any(|candidate| {
+                        matches!(candidate, OutcomeCriterion::Document { path, .. }
+                            if self.root.as_deref().is_some_and(|root| {
+                                documents::capture_subject(root, path).is_ok_and(|actual| actual == *subject_sha256)
+                            }))
+                    });
+                    if anchored {
+                        requests.push(criterion.clone());
                     } else {
-                        false
+                        let mut unavailable = unavailable_observation(criterion);
+                        unavailable.detail = "A pinned report needs a path-based document criterion to recheck its current source bytes".into();
+                        ordinary.push(unavailable);
                     }
-                });
-                if !anchored {
-                    observation.detail="A pinned report needs a path-based document criterion to recheck its current source bytes".into();
-                    observations.push(observation);
-                    continue;
                 }
-            }
-            if matches!(
-                criterion,
-                anima_core::outcomes::OutcomeCriterion::Document { .. }
-            ) && previous.is_some()
-            {
-                if let Some(prior) = previous.and_then(|previous| {
-                    previous
-                        .iter()
-                        .find(|prior| prior.criterion_id == criterion.id())
-                }) {
-                    if let (Some(report), Some(subject), Some(locator)) =
-                        (&prior.report_sha256, &prior.subject_sha256, &prior.locator)
+                OutcomeCriterion::Document { id, path, check } => {
+                    let Some(previous) = previous else {
+                        requests.push(criterion.clone());
+                        continue;
+                    };
+                    let Some(prior) = previous.iter().find(|prior| &prior.criterion_id == id)
+                    else {
+                        continue;
+                    };
+                    if let (Some(report), Some(subject)) =
+                        (&prior.report_sha256, &prior.subject_sha256)
                     {
-                        let pinned = anima_core::outcomes::OutcomeCriterion::ArtifactInspection {
-                            id: criterion.id().into(),
+                        requests.push(OutcomeCriterion::ArtifactInspection {
+                            id: id.clone(),
                             report_sha256: report.clone(),
                             subject_sha256: subject.clone(),
-                            locator: locator.clone(),
-                        };
-                        observation = documents::observe_document(
-                            &pinned,
-                            self.root.as_deref(),
-                            &self.run,
-                            execution,
-                            &self.inspections,
-                            cancel.clone(),
-                        )
-                        .await;
+                            locator: check.locator().into(),
+                        });
+                    } else if prior.verdict == OutcomeVerdict::Inconclusive
+                        && !cancel.is_cancelled()
+                    {
+                        // An unavailable engine has no report to fetch. Recheck its bytes
+                        // without launching another inspection or masking the other checks.
+                        let mut unverified = prior.clone();
+                        unverified.subject_sha256 = self
+                            .root
+                            .as_deref()
+                            .and_then(|root| documents::capture_subject(root, path).ok());
+                        ordinary.push(unverified);
                     }
                 }
-            } else if matches!(
-                criterion,
-                anima_core::outcomes::OutcomeCriterion::Document { .. }
-                    | anima_core::outcomes::OutcomeCriterion::ArtifactInspection { .. }
-            ) {
-                observation = documents::observe_document(
-                    criterion,
-                    self.root.as_deref(),
-                    &self.run,
-                    execution,
-                    &self.inspections,
-                    cancel.clone(),
-                )
-                .await;
+                _ => {}
             }
-            observations.push(observation);
         }
-        observations
+        ordinary.extend(
+            documents::observe_documents(
+                requests,
+                self.root.as_deref(),
+                &self.run,
+                execution,
+                &self.inspections,
+                cancel,
+            )
+            .await,
+        );
+        definition
+            .criteria
+            .iter()
+            .map(|criterion| {
+                ordinary
+                    .iter()
+                    .find(|observation| observation.criterion_id == criterion.id())
+                    .cloned()
+                    .unwrap_or_else(|| unavailable_observation(criterion))
+            })
+            .collect()
     }
 
     async fn hold(&self, status: OutcomeStatus) -> Result<(), String> {

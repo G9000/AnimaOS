@@ -7,6 +7,61 @@ use std::path::Path;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 8 * MAX_FILE_BYTES;
 
+pub(super) fn file_limit(criterion: &OutcomeCriterion) -> usize {
+    match criterion {
+        OutcomeCriterion::FileExists { .. } | OutcomeCriterion::Document { .. } => {
+            super::documents::MAX_DOCUMENT_BYTES
+        }
+        _ => MAX_FILE_BYTES,
+    }
+}
+
+pub(super) fn source_coverage(
+    id: &str,
+    sources: &[crate::projects::ProjectSourceAdmission],
+    source_sha256: String,
+) -> OutcomeObservation {
+    use crate::projects::{ProjectSourceState, ProjectSourceWitness};
+    let complete = sources
+        .iter()
+        .filter(|row| {
+            row.state == ProjectSourceState::Ready
+                && !row.shortened
+                && row.included_chars > 0
+                && row.included_sha256.is_some()
+                && matches!(
+                    &row.witness,
+                    Some(
+                        ProjectSourceWitness::WorkspaceFile {
+                            complete_source: true,
+                            ..
+                        } | ProjectSourceWitness::ChatExcerpt { .. }
+                            | ProjectSourceWitness::ChatResult { .. }
+                    )
+                )
+        })
+        .count();
+    let total = sources.len();
+    let (verdict, detail) = if total == 0 {
+        (
+            OutcomeVerdict::Inconclusive,
+            "No selected project sources were available to check".into(),
+        )
+    } else if complete == total {
+        (OutcomeVerdict::Met, format!("All {total} selected project sources were included in full. This does not verify how the reply used them."))
+    } else {
+        (OutcomeVerdict::NotMet, format!("{complete} of {total} selected project sources were included in full. Others were shortened, omitted or unavailable."))
+    };
+    OutcomeObservation {
+        criterion_id: id.into(),
+        verdict,
+        detail,
+        subject_sha256: Some(source_sha256),
+        report_sha256: None,
+        locator: None,
+    }
+}
+
 pub(super) fn observe(
     definition: &OutcomeDefinition,
     root: Option<&Path>,
@@ -40,11 +95,11 @@ pub(super) fn observe(
             observation.detail = "The file is outside the permitted artifact scope".into();
             return observation;
         }
-        if remaining < MAX_FILE_BYTES {
+        if remaining == 0 {
             observation.detail = "The bounded observation byte allowance is exhausted".into();
             return observation;
         }
-        let bytes = match workspace.read_file_snapshot(path, MAX_FILE_BYTES) {
+        let bytes = match workspace.read_file_snapshot(path, file_limit(criterion).min(remaining)) {
             Ok(bytes) => bytes,
             Err(InstructionReadError::Missing) => {
                 observation.verdict = OutcomeVerdict::NotMet;
@@ -58,6 +113,12 @@ pub(super) fn observe(
         };
         remaining = remaining.saturating_sub(bytes.len());
         let sha = super::digest(&bytes);
+        if matches!(criterion, OutcomeCriterion::FileExists { .. }) {
+            observation.subject_sha256 = Some(sha);
+            observation.verdict = OutcomeVerdict::Met;
+            observation.detail = format!("The file exists ({} bytes)", bytes.len());
+            return observation;
+        }
         let met = match criterion {
             OutcomeCriterion::FileSha256 { sha256, .. } => sha256 == &sha,
             OutcomeCriterion::FileText { contains, .. } => match std::str::from_utf8(&bytes) {

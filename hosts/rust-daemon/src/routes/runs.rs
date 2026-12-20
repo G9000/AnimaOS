@@ -1,6 +1,7 @@
 //! Session runs (spec §4.2): accept a message into a session, list a
 //! session's runs, and read one run.
 
+use anima_core::outcomes::OutcomeDefinition;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -120,11 +121,10 @@ async fn start_body(state: &AppState, request: Request) -> Result<StartRunReques
     parse_json_body(bytes).map_err(|error: ApiError| no_store(error.into_response()))
 }
 
-fn validate_input(input: &StartRunRequest) -> Result<(), ApiError> {
-    if let Some(value) = &input.outcome {
-        let definition: anima_core::outcomes::OutcomeDefinition =
-            serde_json::from_value(value.clone())
-                .map_err(|_| ApiError::bad_request_static("Invalid outcome definition"))?;
+fn validate_input(input: &StartRunRequest) -> Result<Option<OutcomeDefinition>, ApiError> {
+    let outcome = if let Some(value) = &input.outcome {
+        let definition: OutcomeDefinition = serde_json::from_value(value.clone())
+            .map_err(|_| ApiError::bad_request_static("Invalid outcome definition"))?;
         definition
             .validate()
             .map_err(|error| ApiError::bad_request(error.to_string()))?;
@@ -133,7 +133,15 @@ fn validate_input(input: &StartRunRequest) -> Result<(), ApiError> {
                 "Outcome criteria cannot steer an active task",
             ));
         }
-    }
+        if input.browser_selection.is_some() || input.document_edit_context.is_some() {
+            return Err(ApiError::bad_request_static(
+                "Outcomes require a dedicated ordinary owner task",
+            ));
+        }
+        Some(definition)
+    } else {
+        None
+    };
     if let Some(context) = &input.document_edit_context {
         context.validate().map_err(ApiError::bad_request)?;
         if input.browser_selection.is_some()
@@ -159,7 +167,7 @@ fn validate_input(input: &StartRunRequest) -> Result<(), ApiError> {
         ));
     }
     crate::agent_runs::attachments::validate_attachment_ids(&input.attachment_ids)?;
-    Ok(())
+    Ok(outcome)
 }
 
 fn run_limit(uri: &Uri) -> Result<usize, ApiError> {
@@ -213,8 +221,28 @@ pub(super) async fn start_session_run(
         Ok(input) => input,
         Err(response) => return response,
     };
-    if let Err(error) = validate_input(&input) {
-        return rejected(error);
+    let outcome = match validate_input(&input) {
+        Ok(outcome) => outcome,
+        Err(error) => return rejected(error),
+    };
+    let mut request = AcceptRun {
+        outcome,
+        agent_id: agent_id.clone(),
+        session_id: session_id.clone(),
+        text: input.text,
+        attachment_ids: input.attachment_ids,
+        idempotency_key,
+        mode: match input.mode {
+            StartRunMode::Queue => SessionRunMode::Queue,
+            StartRunMode::Steer => SessionRunMode::Steer,
+        },
+        source: RunSource::Web,
+        source_ref: None,
+        skill: input.skill,
+        document_edit_context: input.document_edit_context,
+    };
+    if let Some(replayed) = state.agent_runs.replayed_request(&request).await {
+        return accepted_response(replayed);
     }
     remember_owner_time_zone(&state, input.time_zone.as_deref()).await;
     let plan_changed = state
@@ -230,41 +258,14 @@ pub(super) async fn start_session_run(
             .await
             .set_plan_first(&agent_id, &session_id, input.plan);
     }
-    if let Some(replayed) = state
-        .agent_runs
-        .replayed_run_with_document_context(
-            &agent_id,
-            &session_id,
-            &input.text,
-            &idempotency_key,
-            &input.attachment_ids,
-            input.skill.as_deref(),
-            input.document_edit_context.as_ref(),
-        )
-        .await
-    {
-        return accepted_response(replayed);
-    }
-    if let Some(skill) = input.skill.as_deref() {
+    if let Some(skill) = request.skill.as_deref() {
         if matches!(input.mode, StartRunMode::Steer) {
             return rejected(ApiError::bad_request_static(SKILL_CANNOT_STEER));
         }
         // Advisory: the run itself rereads and hash-checks the skill. A
         // retried key still gets its run (audit m11).
         if let Err(message) = state.agent_runs.skills().check_runnable(skill).await {
-            return match state
-                .agent_runs
-                .replayed_run_with_document_context(
-                    &agent_id,
-                    &session_id,
-                    &input.text,
-                    &idempotency_key,
-                    &input.attachment_ids,
-                    input.skill.as_deref(),
-                    input.document_edit_context.as_ref(),
-                )
-                .await
-            {
+            return match state.agent_runs.replayed_request(&request).await {
                 Some(answer) => accepted_response(answer),
                 None => rejected(ApiError::bad_request_static(message)),
             };
@@ -331,17 +332,17 @@ pub(super) async fn start_session_run(
     let Some((room_id, connector, is_discord)) = target else {
         return rejected(ApiError::not_found());
     };
-    if input.outcome.is_some() && connector.is_some() {
+    if request.outcome.is_some() && connector.is_some() {
         return rejected(ApiError::bad_request_static(
             "Outcome tasks cannot use connector delivery",
         ));
     }
-    if is_discord && (input.skill.is_some() || !input.attachment_ids.is_empty()) {
+    if is_discord && (request.skill.is_some() || !request.attachment_ids.is_empty()) {
         return rejected(ApiError::bad_request_static(
             "Discord sessions support text only; skills and attachments are unavailable",
         ));
     }
-    if input.skill.is_some() && connector.is_some() {
+    if request.skill.is_some() && connector.is_some() {
         return rejected(ApiError::bad_request_static(SKILL_NOT_IN_TELEGRAM));
     }
     let (source, source_ref, start): (RunSource, Option<String>, QueuedRunStart) = match connector {
@@ -351,8 +352,8 @@ pub(super) async fn start_session_run(
             let runs = state.agent_runs.clone();
             let (agent, text, key, connector) = (
                 agent_id.clone(),
-                input.text.clone(),
-                idempotency_key.clone(),
+                request.text.clone(),
+                request.idempotency_key.clone(),
                 connector_id.clone(),
             );
             let destination_room = room_id.clone();
@@ -386,8 +387,8 @@ pub(super) async fn start_session_run(
             let runs = state.agent_runs.clone();
             let (agent, text, key, connector) = (
                 agent_id.clone(),
-                input.text.clone(),
-                idempotency_key.clone(),
+                request.text.clone(),
+                request.idempotency_key.clone(),
                 connector_id.clone(),
             );
             let start = QueuedRunStart::new(
@@ -416,19 +417,7 @@ pub(super) async fn start_session_run(
         // No active connector runs it: a new message is refused, but a
         // retried key still gets its run (review Minor 6).
         Some(None) => {
-            return match state
-                .agent_runs
-                .replayed_run_with_document_context(
-                    &agent_id,
-                    &session_id,
-                    &input.text,
-                    &idempotency_key,
-                    &input.attachment_ids,
-                    input.skill.as_deref(),
-                    input.document_edit_context.as_ref(),
-                )
-                .await
-            {
+            return match state.agent_runs.replayed_request(&request).await {
                 Some(answer) => accepted_response(answer),
                 None => rejected(ApiError::conflict(SESSION_CANNOT_SEND)),
             };
@@ -440,40 +429,23 @@ pub(super) async fn start_session_run(
                 state.agent_runs.web_start_with_browser(
                     agent_id.clone(),
                     room_id,
-                    idempotency_key.clone(),
+                    request.idempotency_key.clone(),
                     prepared.clone(),
                 )
             } else {
                 state.agent_runs.web_start_with_attachments(
                     agent_id.clone(),
                     room_id,
-                    input.text.clone(),
-                    idempotency_key.clone(),
-                    input.skill.clone(),
-                    input.attachment_ids.clone(),
+                    request.text.clone(),
+                    request.idempotency_key.clone(),
+                    request.skill.clone(),
+                    request.attachment_ids.clone(),
                 )
             },
         ),
     };
-    let mode = match input.mode {
-        StartRunMode::Queue => SessionRunMode::Queue,
-        StartRunMode::Steer => SessionRunMode::Steer,
-    };
-    let request = AcceptRun {
-        outcome: input
-            .outcome
-            .map(|value| serde_json::from_value(value).expect("outcome was validated")),
-        agent_id,
-        session_id,
-        text: input.text,
-        attachment_ids: input.attachment_ids,
-        idempotency_key,
-        mode,
-        source,
-        source_ref,
-        skill: input.skill,
-        document_edit_context: input.document_edit_context,
-    };
+    request.source = source;
+    request.source_ref = source_ref;
     let accepted = match browser {
         Some(prepared) => {
             state

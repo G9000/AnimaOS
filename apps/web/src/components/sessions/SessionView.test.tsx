@@ -149,7 +149,83 @@ describe('input controls', () => {
     expect(chip()).toHaveAccessibleName(/^Plan, mode/);
   });
 
-  it('offers explicit success criteria only through Advanced input and includes them with the next queued message', async () => {
+  it('lets an owner review, customize and queue several suggested checks in ordinary chat', () => {
+    const composer = { ...composerWith(false), draft: 'Create reports/totals.xlsx', onSteer: vi.fn(), runActive: true };
+    renderView({ session: sessionFixture('chat:outcome'), composer });
+    expect(screen.getByRole('region', { name: 'Suggested checks' })).toHaveTextContent('reports/totals.xlsx');
+    fireEvent.click(screen.getByRole('button', { name: 'Review checks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove check 2' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add check/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Required text' }), { target: { value: 'Final total' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Require my acceptance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
+    expect(composer.onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Nova' }), { key: 'Enter', ctrlKey: true });
+    expect(composer.onSteer).not.toHaveBeenCalled();
+    expect(composer.onSend).toHaveBeenCalledTimes(1);
+    expect(composer.onSend).toHaveBeenCalledWith(undefined, undefined, {
+      criteria: [
+        { id: 'saved', kind: 'file_exists', path: 'reports/totals.xlsx' },
+        { id: 'formulas', kind: 'document', path: 'reports/totals.xlsx', check: 'recalculated_without_errors' },
+        { id: 'check-1', kind: 'response_text', contains: 'Final total' },
+      ], maxCorrections: 0, acceptance: 'owner_required',
+    });
+  });
+
+  it('replaces the offer on an input edit and never sends old or declined checks', () => {
+    const composer = { ...composerWith(false), draft: 'Write first.md' };
+    const view = renderView({ session: sessionFixture('chat:outcome'), composer });
+    fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
+    view.rerender({ composer: { ...composer, draft: 'Write second.md' } });
+    const offered = screen.getByRole('region', { name: 'Suggested checks' });
+    expect(offered).toHaveTextContent('second.md');
+    expect(offered).not.toHaveTextContent('first.md');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('button', { name: 'Review checks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(composer.onSend.mock.calls).toEqual([[undefined]]);
+  });
+
+  it('leaves unselected proposals out of ordinary sends and resets on session changes', () => {
+    const composer = { ...composerWith(false), draft: 'Reply with "Approved"' };
+    const view = renderView({ session: sessionFixture('first'), composer });
+    fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
+    view.rerender({ session: sessionFixture('second') });
+    expect(screen.getByRole('button', { name: 'Use checks' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(composer.onSend.mock.calls).toEqual([[undefined]]);
+    view.rerender({ session: sessionFixture('child', { parentRunId: 'helper' }) });
+    expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
+  });
+
+  it('limits source coverage to project chat and clears it for a dedicated browser task', () => {
+    const composer = { ...composerWith(false), draft: 'Summarize the project sources' };
+    const view = renderView({ session: sessionFixture('plain'), composer });
+    expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
+    const session = sessionFixture('project', { projectId: 'reports', projectBindingRevision: 1 });
+    view.rerender({ session });
+    fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
+    view.rerender({ session, browserTask: {
+      selection: { policyId: 'quotes', selectedInputIds: [] }, attachments: [], onSelection: vi.fn(),
+    } });
+    expect(screen.queryByRole('button', { name: 'Review checks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(composer.onSend.mock.calls).toEqual([[undefined]]);
+  });
+
+  it('resends literal recovered checks without a side question and explicitly supports removing them', () => {
+    const outcome = { criteria: [{ id: 'one', kind: 'file_exists' as const, path: 'report.txt' }] };
+    const composer = { ...composerWith(false), draft: '/btw write report.txt', outcome };
+    renderView({ session: sessionFixture('chat:outcome'), composer });
+    expect(screen.queryByRole('button', { name: 'Ask side question' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(composer.onSend).toHaveBeenCalledWith(undefined, undefined, outcome);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove checks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(composer.onSend).toHaveBeenLastCalledWith(undefined, undefined, null);
+  });
+
+  it('keeps manual checks available through Advanced input for requests without a suggestion', async () => {
     const composer = { ...composerWith(false), draft: 'Prepare the report' };
     const view = renderView({ session: sessionFixture('chat:outcome'), composer });
     expect(screen.queryByText('Success criteria')).toBeNull();

@@ -128,6 +128,8 @@ function persistedOutcome(value: unknown): value is OutcomeDefinition {
     const criterion = raw as Record<string, unknown>;
     if (!text(criterion.id, 128)) return false;
     switch (criterion.kind) {
+      case 'file_exists': return text(criterion.path, 512);
+      case 'source_coverage': return true;
       case 'response_text': return text(criterion.contains, 8192);
       case 'file_text': return text(criterion.path, 512) && text(criterion.contains, 8192);
       case 'file_sha256': return text(criterion.path, 512) && sha(criterion.sha256);
@@ -165,6 +167,7 @@ function decodePersistedSend(value: unknown): PersistedSend | null {
     createdAtMs: item.createdAtMs as number,
   };
   if (item.outcome !== undefined) {
+    if (item.documentEditContext !== undefined || item.browserSelection !== undefined) return null;
     if (!persistedOutcome(item.outcome) || typeof item.agentId !== 'string' || !validAttachmentId(item.agentId) || typeof item.sessionId !== 'string' || !validAttachmentId(item.sessionId) || item.conversation !== `${item.agentId}\u0000session:${item.sessionId}`) return null;
     base.outcome = item.outcome;
     base.agentId = item.agentId;
@@ -314,7 +317,9 @@ export class SendQueue {
 
   readonly send = (input: NewSessionSend): void => {
     if (this.sends.some((item) => item.key === input.key)) return;
-    if (input.outcome && (input.telegram || input.discord || input.mode !== 'queue')) {
+    if (input.outcome && (input.telegram || input.discord || input.mode !== 'queue' ||
+        input.browserSelection || input.documentEditContext || !persistedOutcome(input.outcome) ||
+        input.conversation !== `${input.agentId}\u0000session:${input.sessionId}`)) {
       this.callbacks.onFailed({ ...input, createdAtMs: Date.now(), failures: 0, steeringRunId: null }, new Error('Success criteria require a new web chat message.'));
       return;
     }

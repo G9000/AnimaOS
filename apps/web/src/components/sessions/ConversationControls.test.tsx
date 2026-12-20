@@ -54,6 +54,26 @@ describe('ConversationControls', () => {
     expect(openSource).toHaveBeenCalledWith('source');
   });
 
+  it('allows a checked request to move without editing the reviewed message', async () => {
+    const patch = vi.fn().mockResolvedValue(true);
+    const first = runFixture('first', { sessionId: 'room-7', status: 'queued', queueOrder: 0, source: 'web' });
+    const checked = runFixture('checked', {
+      sessionId: 'room-7', status: 'queued', queueOrder: 1, source: 'web',
+      outcome: {
+        definition: { criteria: [{ kind: 'file_exists', id: 'saved', path: 'budget.xlsx' }] },
+        rootRunId: 'checked', revision: 1, status: 'pending', iterations: [], repairPaths: [],
+        taskSha256: '1'.repeat(64), modelSha256: '2'.repeat(64), workspaceSha256: '3'.repeat(64),
+        sourceSha256: '4'.repeat(64), consumedCorrections: 0,
+      },
+    });
+    render(<ConversationControls session={sessionFixture('room-7')} messages={[]}
+      runs={[first, checked]} enabled onQueuePatch={patch} />);
+    expect(screen.getByText(/Cancel and resend/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit queued message 2' })).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move queued message 2 up' })));
+    expect(patch.mock.calls).toEqual([[checked, { beforeRunId: 'first' }]]);
+  });
+
   it('edits and reorders ordinary waiting prompts without exposing protected inputs', async () => {
     const patch = vi.fn().mockResolvedValue(true);
     const first = runFixture('first', {

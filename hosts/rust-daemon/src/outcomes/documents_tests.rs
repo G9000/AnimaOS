@@ -384,9 +384,49 @@ async fn fresh_document_observation_without_admitted_accounting_stays_inconclusi
         path: "report.docx".into(),
         check: DocumentCheck::CompleteRendering,
     };
-    let observation =
-        observe_document(&criterion, None, &run, None, &service, CancelSignal::new()).await;
+    let observations = observe_documents(
+        vec![criterion],
+        None,
+        &run,
+        None,
+        &service,
+        CancelSignal::new(),
+    )
+    .await;
+    let observation = &observations[0];
     assert_eq!(observation.verdict, OutcomeVerdict::Inconclusive);
     assert!(observation.detail.contains("admitted execution accounting"));
     assert!(observation.report_sha256.is_none());
+}
+
+#[test]
+fn one_inspection_per_current_path_or_pinned_report_in_a_pass() {
+    let path = |id: &str, path: &str, check| OutcomeCriterion::Document {
+        id: id.into(),
+        path: path.into(),
+        check,
+    };
+    let pinned = |id: &str, check: DocumentCheck| OutcomeCriterion::ArtifactInspection {
+        id: id.into(),
+        report_sha256: "a".repeat(64),
+        subject_sha256: "b".repeat(64),
+        locator: check.locator().into(),
+    };
+    let groups = grouped(vec![
+        path("render", "one.xlsx", DocumentCheck::CompleteRendering),
+        pinned("saved-render", DocumentCheck::CompleteRendering),
+        path("other", "two.xlsx", DocumentCheck::CompleteRendering),
+        path(
+            "calculation",
+            "one.xlsx",
+            DocumentCheck::RecalculatedWithoutErrors,
+        ),
+        pinned(
+            "saved-calculation",
+            DocumentCheck::RecalculatedWithoutErrors,
+        ),
+    ]);
+    assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+    assert_eq!(groups[0][1].id(), "calculation");
+    assert_eq!(groups[1][1].id(), "saved-calculation");
 }

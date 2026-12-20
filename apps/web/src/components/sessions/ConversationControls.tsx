@@ -75,7 +75,7 @@ export function ConversationControls({
   )
     return null;
   const patch = async (run: Run, input: SessionQueuedRunPatch) => {
-    if (!onQueuePatch || busy) return;
+    if (!onQueuePatch || busy || (run.outcome && input.text !== undefined)) return;
     setBusy(run.id);
     try {
       if (await onQueuePatch(run, input)) setEditing(null);
@@ -172,7 +172,7 @@ export function ConversationControls({
           <ol className="max-h-48 space-y-2 overflow-y-auto pt-2">
             {waiting.map((run, index) => (
               <li key={run.id} className="rounded border border-line p-2">
-                {editing === run.id ? (
+                {editing === run.id && !run.outcome ? (
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -207,7 +207,9 @@ export function ConversationControls({
                       {index + 1} · {run.input.text || 'Attached files'}
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      <button
+                      {run.outcome ? (
+                        <span className="self-center text-xs text-ink-3">Cancel and resend to change this message or its checks.</span>
+                      ) : <button
                         type="button"
                         className={ghostBtnCls}
                         disabled={!enabled || Boolean(busy)}
@@ -218,7 +220,7 @@ export function ConversationControls({
                         }}
                       >
                         Edit
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         className={ghostBtnCls}

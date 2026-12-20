@@ -72,6 +72,14 @@ impl DocumentCheck {
     deny_unknown_fields
 )]
 pub enum OutcomeCriterion {
+    FileExists {
+        id: String,
+        path: String,
+    },
+    /// Full inclusion of owner-selected project sources in the admitted context.
+    SourceCoverage {
+        id: String,
+    },
     FileText {
         id: String,
         path: String,
@@ -112,7 +120,9 @@ pub enum OutcomeCriterion {
 impl OutcomeCriterion {
     pub fn id(&self) -> &str {
         match self {
-            Self::FileText { id, .. }
+            Self::FileExists { id, .. }
+            | Self::SourceCoverage { id }
+            | Self::FileText { id, .. }
             | Self::FileSha256 { id, .. }
             | Self::FileJson { id, .. }
             | Self::ResponseText { id, .. }
@@ -124,7 +134,8 @@ impl OutcomeCriterion {
 
     pub fn path(&self) -> Option<&str> {
         match self {
-            Self::FileText { path, .. }
+            Self::FileExists { path, .. }
+            | Self::FileText { path, .. }
             | Self::FileSha256 { path, .. }
             | Self::FileJson { path, .. }
             | Self::Document { path, .. } => Some(path),
@@ -178,7 +189,9 @@ impl OutcomeDefinition {
                         return Err(OutcomeError::InvalidCriteria);
                     }
                 }
-                OutcomeCriterion::Document { .. } => {}
+                OutcomeCriterion::FileExists { .. }
+                | OutcomeCriterion::SourceCoverage { .. }
+                | OutcomeCriterion::Document { .. } => {}
                 OutcomeCriterion::Quality { rubric, .. } => {
                     validate_text(rubric, MAX_TEXT_BYTES)?;
                 }
@@ -422,7 +435,7 @@ impl RunOutcome {
             if usize::from(iteration.ordinal) != index + 1 {
                 return Err(OutcomeError::InvalidOrdinal);
             }
-            validate_iteration(&self.definition, iteration)?;
+            validate_iteration(&self.definition, iteration, &self.source_sha256)?;
             let result = disposition(&self.definition, iteration, corrections);
             latest_disposition = Some(result);
             if result == OutcomeDisposition::Correct {
@@ -531,7 +544,7 @@ impl RunOutcome {
         if usize::from(iteration.ordinal) != self.iterations.len() + 1 {
             return Err(OutcomeError::InvalidOrdinal);
         }
-        validate_iteration(&self.definition, &iteration)?;
+        validate_iteration(&self.definition, &iteration, &self.source_sha256)?;
         if iteration.binding_sha256 != self.binding_sha256()
             || iteration.semantic_sha256 != self.semantic_sha256()
         {
@@ -608,6 +621,7 @@ impl RunOutcome {
 fn validate_iteration(
     definition: &OutcomeDefinition,
     iteration: &OutcomeIteration,
+    source_sha256: &str,
 ) -> Result<(), OutcomeError> {
     validate_sha256(&iteration.binding_sha256)?;
     validate_sha256(&iteration.semantic_sha256)?;
@@ -637,7 +651,8 @@ fn validate_iteration(
             validate_text(locator, MAX_PATH_BYTES)?;
         }
         match criterion {
-            OutcomeCriterion::FileText { .. }
+            OutcomeCriterion::FileExists { .. }
+            | OutcomeCriterion::FileText { .. }
             | OutcomeCriterion::FileSha256 { .. }
             | OutcomeCriterion::FileJson { .. } => {
                 if observation.report_sha256.is_some()
@@ -654,16 +669,27 @@ fn validate_iteration(
                         return Err(OutcomeError::InvalidObservation);
                     }
                 }
+                if matches!(criterion, OutcomeCriterion::FileExists { .. })
+                    && observation.verdict == OutcomeVerdict::NotMet
+                    && observation.subject_sha256.is_some()
+                {
+                    return Err(OutcomeError::InvalidObservation);
+                }
             }
-            OutcomeCriterion::ResponseText { .. } => {
+            OutcomeCriterion::ResponseText { .. } | OutcomeCriterion::SourceCoverage { .. } => {
+                let expected = if matches!(criterion, OutcomeCriterion::SourceCoverage { .. }) {
+                    source_sha256
+                } else {
+                    &iteration.reply_sha256
+                };
                 if observation.report_sha256.is_some()
                     || observation.locator.is_some()
                     || (observation.verdict != OutcomeVerdict::Inconclusive
-                        && observation.subject_sha256.as_ref() != Some(&iteration.reply_sha256))
+                        && observation.subject_sha256.as_deref() != Some(expected))
                     || observation
                         .subject_sha256
-                        .as_ref()
-                        .is_some_and(|value| value != &iteration.reply_sha256)
+                        .as_deref()
+                        .is_some_and(|value| value != expected)
                 {
                     return Err(OutcomeError::InvalidObservation);
                 }
@@ -1004,6 +1030,43 @@ mod tests {
         let encoded = serde_json::to_value(criterion).expect("criterion wire");
         assert_eq!(encoded["kind"], "artifact_inspection");
         assert_eq!(encoded["reportSha256"], sha('a'));
+    }
+
+    #[test]
+    fn existence_and_source_coverage_require_distinct_current_evidence() {
+        let mut state = run(serde_json::from_value(json!({
+            "criteria": [
+                {"id":"file","kind":"file_exists","path":"summary.xlsx"},
+                {"id":"sources","kind":"source_coverage"}
+            ]
+        }))
+        .unwrap());
+        let file = observation("file", OutcomeVerdict::Met);
+        let mut sources = observation("sources", OutcomeVerdict::Met);
+        let stale = iteration(&state, vec![file.clone(), sources.clone()]);
+        assert_eq!(state.settle(stale), Err(OutcomeError::InvalidObservation));
+        sources.subject_sha256 = Some(state.source_sha256.clone());
+        let mut missing = file.clone();
+        missing.subject_sha256 = None;
+        let invalid = iteration(&state, vec![missing.clone(), sources.clone()]);
+        assert_eq!(state.settle(invalid), Err(OutcomeError::InvalidObservation));
+
+        let mut incomplete = state.clone();
+        let mut omitted = sources.clone();
+        omitted.verdict = OutcomeVerdict::NotMet;
+        let failed = iteration(&incomplete, vec![file.clone(), omitted]);
+        assert_eq!(incomplete.settle(failed), Ok(OutcomeDisposition::Hold));
+        assert_eq!(incomplete.status, OutcomeStatus::NeedsReview);
+        assert!(incomplete.repair_paths.is_empty());
+
+        missing.verdict = OutcomeVerdict::NotMet;
+        let absent = iteration(&state, vec![missing, sources.clone()]);
+        assert_eq!(state.settle(absent), Ok(OutcomeDisposition::Correct));
+        assert_eq!(state.repair_paths, ["summary.xlsx"]);
+        let fixed = iteration(&state, vec![file, sources]);
+        assert_eq!(state.settle(fixed), Ok(OutcomeDisposition::Pass));
+        state.source_sha256 = sha('a');
+        assert!(state.validate().is_err());
     }
 
     #[test]

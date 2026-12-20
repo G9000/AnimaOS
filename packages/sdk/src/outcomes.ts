@@ -4,6 +4,9 @@ export type OutcomeJson = null | boolean | number | string | OutcomeJson[] | { [
 
 /** Public checks request evidence; they never grant access or execution authority. */
 export type OutcomeCriterion =
+  | { kind: 'file_exists'; id: string; path: string }
+  /** Full inclusion of selected project sources in context. Does not verify the answer's accuracy. */
+  | { kind: 'source_coverage'; id: string }
   | { kind: 'file_text'; id: string; path: string; contains: string }
   | { kind: 'file_sha256'; id: string; path: string; sha256: string }
   | { kind: 'file_json'; id: string; path: string; pointer: string; expected: OutcomeJson }

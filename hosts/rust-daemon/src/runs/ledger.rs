@@ -459,6 +459,11 @@ impl RunRecord {
         self.error = error;
         self.finished_at_ms = Some(now_ms.max(self.created_at_ms));
         self.mirrored = false;
+        if status == RunStatus::Cancelled || self.stop.is_some() {
+            if let Some(outcome) = &mut self.outcome {
+                let _ = outcome.hold(anima_core::outcomes::OutcomeStatus::Stopped);
+            }
+        }
         self.seal_turn_terminal();
         if let Some(helper) = &mut self.async_helper {
             if matches!(

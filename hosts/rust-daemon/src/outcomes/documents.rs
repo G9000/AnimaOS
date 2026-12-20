@@ -20,43 +20,96 @@ use crate::{
 };
 
 /// Match the inspection service's bounded Office source capture.
-const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 const SOURCE_READ_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Inspects each public document criterion under the current run's source authority.
-///
-/// A path criterion always starts a new inspection. Pinned reports are delivered
-/// through the service, which rechecks the original source and live authority.
-pub(super) async fn observe_document(
+/// Group only within one pass. A correction or refresh gets fresh authority checks.
+fn grouped(requests: Vec<OutcomeCriterion>) -> Vec<Vec<OutcomeCriterion>> {
+    let mut groups: Vec<Vec<OutcomeCriterion>> = Vec::new();
+    for request in requests {
+        let same_subject = |group: &&mut Vec<OutcomeCriterion>| match (&group[0], &request) {
+            (
+                OutcomeCriterion::Document { path: a, .. },
+                OutcomeCriterion::Document { path: b, .. },
+            ) => a == b,
+            (
+                OutcomeCriterion::ArtifactInspection {
+                    report_sha256: a, ..
+                },
+                OutcomeCriterion::ArtifactInspection {
+                    report_sha256: b, ..
+                },
+            ) => a == b,
+            _ => false,
+        };
+        if let Some(group) = groups.iter_mut().find(same_subject) {
+            group.push(request);
+        } else {
+            groups.push(vec![request]);
+        }
+    }
+    groups
+}
+
+pub(super) async fn observe_documents(
+    requests: Vec<OutcomeCriterion>,
+    root: Option<&Path>,
+    run: &RunLink,
+    execution: Option<&ExecutionContext>,
+    service: &DocumentInspectionService,
+    cancel: CancelSignal,
+) -> Vec<OutcomeObservation> {
+    let mut observations = Vec::with_capacity(requests.len());
+    for group in grouped(requests) {
+        let inspected = inspect(&group[0], root, run, execution, service, cancel.clone()).await;
+        for criterion in group {
+            let observation = match &inspected {
+                Ok(report) => observation_from_report(&criterion, report),
+                Err((detail, subject)) => {
+                    let mut observation = inconclusive(&criterion, detail);
+                    if let (Some(subject), OutcomeCriterion::Document { check, .. }) =
+                        (subject, &criterion)
+                    {
+                        observation.subject_sha256 = Some(subject.clone());
+                        observation.locator = Some(check.locator().into());
+                    }
+                    observation
+                }
+            };
+            observations.push(observation);
+        }
+    }
+    observations
+}
+
+async fn inspect(
     criterion: &OutcomeCriterion,
     root: Option<&Path>,
     run: &RunLink,
     execution: Option<&ExecutionContext>,
     service: &DocumentInspectionService,
     cancel: CancelSignal,
-) -> OutcomeObservation {
+) -> Result<ArtifactInspectionReport, (&'static str, Option<String>)> {
+    const CANCELLED: (&str, Option<String>) = ("Document observation was cancelled", None);
     if cancel.is_cancelled() {
-        return inconclusive(criterion, "Document observation was cancelled");
+        return Err(CANCELLED);
     }
     match criterion {
-        OutcomeCriterion::Document { path, check, .. } => {
+        OutcomeCriterion::Document { path, .. } => {
             let Some(execution) = execution else {
-                return inconclusive(
-                    criterion,
+                return Err((
                     "Fresh document inspection requires admitted execution accounting",
-                );
+                    None,
+                ));
             };
             if execution.check_live().is_err() {
-                return inconclusive(
-                    criterion,
+                return Err((
                     "The admitted document inspection budget is stopped or exhausted",
-                );
+                    None,
+                ));
             }
             let Some(root) = root else {
-                return inconclusive(
-                    criterion,
-                    "The authorized document workspace is unavailable",
-                );
+                return Err(("The authorized document workspace is unavailable", None));
             };
             let root = root.to_path_buf();
             let source_path = path.clone();
@@ -71,15 +124,12 @@ pub(super) async fn observe_document(
                 tokio::time::Instant::now() + SOURCE_READ_DEADLINE.min(remaining),
             )
             .await;
-            let subject_sha256 = match captured {
-                Ok(Ok(hash)) => hash,
-                _ => {
-                    return inconclusive(
-                        criterion,
-                        "The document source is unavailable, changed, linked, or exceeds its read limit",
-                    );
-                }
+            let Ok(Ok(subject_sha256)) = captured else {
+                return Err(("The document source is unavailable, changed, linked, or exceeds its read limit", None));
             };
+            if cancel.is_cancelled() {
+                return Err(CANCELLED);
+            }
             let request = InspectionRequest {
                 subject: InspectionSubject::Workspace {
                     file_path: path.clone(),
@@ -90,56 +140,41 @@ pub(super) async fn observe_document(
                 .inspect_for_run(run, execution, request, cancel.clone())
                 .await;
             if cancel.is_cancelled() {
-                return inconclusive(criterion, "Document observation was cancelled");
+                return Err(CANCELLED);
             }
-            let envelope = match inspected {
-                Ok(envelope)
-                    if envelope.version == 1
-                        && envelope.report_sha256 == envelope.report.sha256()
-                        && envelope.report.source().sha256 == subject_sha256 =>
-                {
-                    envelope
-                }
-                _ => {
-                    let mut observation = inconclusive(
-                        criterion,
-                        "Fresh native document inspection is unavailable or its source authority changed",
-                    );
-                    observation.subject_sha256 = Some(subject_sha256);
-                    observation.locator = Some(check.locator().into());
-                    return observation;
-                }
-            };
-            observation_from_report(criterion, &envelope.report)
+            match inspected {
+                Ok(envelope) if envelope.version == 1
+                    && envelope.report_sha256 == envelope.report.sha256()
+                    && envelope.report.source().sha256 == subject_sha256 => Ok(envelope.report),
+                _ => Err(("Fresh native document inspection is unavailable or its source authority changed", Some(subject_sha256))),
+            }
         }
         OutcomeCriterion::ArtifactInspection { report_sha256, .. } => {
             let delivery = service.get(&run.agent_id, &run.session_id, report_sha256);
             let delivered = tokio::select! { biased;
-                () = cancel.cancelled() => {
-                    return inconclusive(criterion, "Document observation was cancelled");
-                }
+                () = cancel.cancelled() => return Err(CANCELLED),
                 delivered = delivery => delivered,
             };
             if cancel.is_cancelled() {
-                return inconclusive(criterion, "Document observation was cancelled");
+                return Err(CANCELLED);
             }
             match delivered {
                 Ok(envelope)
                     if envelope.version == 1
                         && envelope.report_sha256 == envelope.report.sha256() =>
                 {
-                    observation_from_report(criterion, &envelope.report)
+                    Ok(envelope.report)
                 }
-                _ => inconclusive(
-                    criterion,
+                _ => Err((
                     "The exact pinned report and its current source authority are unavailable",
-                ),
+                    None,
+                )),
             }
         }
-        _ => inconclusive(
-            criterion,
+        _ => Err((
             "This criterion does not request native document facts",
-        ),
+            None,
+        )),
     }
 }
 

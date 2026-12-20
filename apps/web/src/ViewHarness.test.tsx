@@ -2687,6 +2687,39 @@ it('gives a restored message that was edited a new key', async () => {
   expect(editedKey).not.toBe(firstKey);
 });
 
+it.each(['original', 'edited', 'declined'])('binds %s recovered checks to the reviewed message and key', async (action) => {
+  const user = userEvent.setup();
+  vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
+  vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [snapshot('agent-main', 'Nova', 1)] });
+  mockProviders();
+  routes.sessions.push(sessionFixture('room-7', { title: 'Reports', origin: 'api', lastActivityAtMs: Date.now() }));
+  const outcome = { criteria: [{ kind: 'file_exists', id: 'file', path: 'report.txt' }], maxCorrections: 0 };
+  const text = 'Write report.txt';
+  sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'checked-message', text,
+    conversation: 'agent-main\u0000session:room-7', agentId: 'agent-main', sessionId: 'room-7', createdAtMs: 1, outcome }]));
+  window.history.replaceState(null, '', '/#/s/room-7');
+  render(<ViewHarness />);
+  await waitFor(() => expect(screen.getByPlaceholderText('Message Nova…')).toBeEnabled());
+  const input = screen.getByPlaceholderText('Message Nova…');
+  const restore = await screen.findByRole('button', { name: 'Restore message' });
+  fireEvent.change(input, { target: { value: 'My draft' } });
+  await user.click(restore);
+  expect(input).toHaveValue('My draft');
+  fireEvent.change(input, { target: { value: '' } });
+  await user.click(restore);
+  expect(input).toHaveValue(text);
+  expect(screen.getByRole('region', { name: 'Recovered success criteria' })).toHaveTextContent('report.txt');
+  if (action === 'edited') fireEvent.change(input, { target: { value: 'Write another.txt' } });
+  if (action === 'declined') await user.click(screen.getByRole('button', { name: 'Remove checks' }));
+  expect(daemon.startRun).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(daemon.startRun).toHaveBeenCalledOnce());
+  const [, , body, key] = vi.mocked(daemon.startRun).mock.calls[0];
+  expect(body.text).toBe(action === 'edited' ? 'Write another.txt' : text);
+  expect(body.outcome).toEqual(action === 'original' ? outcome : undefined);
+  expect(key === 'checked-message').toBe(action === 'original');
+});
+
 it('keeps a recovered preview edit restricted after reload and instruction changes', async () => {
   const user = userEvent.setup();
   vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });

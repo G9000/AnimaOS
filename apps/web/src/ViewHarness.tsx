@@ -1326,7 +1326,7 @@ export function ViewHarness() {
         sending: false,
         failedDrafts: [
           ...current.failedDrafts,
-          { requestId: crypto.randomUUID(), text, ...(outcome ? { outcome } : {}) },
+          { requestId: crypto.randomUUID(), text, ...(outcome ? { outcome, agentId: targetId } : {}) },
         ],
         error: errorMessage(caught),
       }));
@@ -1579,7 +1579,7 @@ export function ViewHarness() {
     sessions: sessions.sessions,
     stopRun: (run) => void stopRun(run),
     steerQueued:
-      activeRun && activeSession?.capabilities.steer
+      activeRun && !activeRun.outcome && activeSession?.capabilities.steer
         ? (run) => void commands.steerQueued(run)
         : undefined,
     // Its text goes back to the recovery panel with its key, so a resend
@@ -1876,7 +1876,9 @@ export function ViewHarness() {
         offline: connection === 'offline',
         onSend: commands.send,
         documentEditContext: chat.resend?.documentEditContext,
-        outcome: chat.resend?.outcome,
+        outcome: chat.resend?.text === draft &&
+          JSON.stringify(chat.resend.attachmentIds ?? []) === JSON.stringify(savedAttachmentIds)
+          ? chat.resend.outcome : undefined,
         onClearDocumentEditContext: clearDocumentEditContext,
         error: workspaceError,
         onDismissError: () => setWorkspaceError(null),
@@ -1887,7 +1889,7 @@ export function ViewHarness() {
             ? () => void stopRun(activeRun)
             : undefined,
         onSteer:
-          activeRun && activeSession?.capabilities.steer
+          activeRun && !activeRun.outcome && activeSession?.capabilities.steer
             ? commands.steer
             : undefined,
         recovery:
@@ -1905,6 +1907,21 @@ export function ViewHarness() {
                 restore: () => {
                   if (!activeChatKey) return;
                   const recovered = failedDrafts[0];
+                  if (chat.resend?.outcome) {
+                    setWorkspaceError('Send or clear the reviewed draft before restoring another message.');
+                    return;
+                  }
+                  if (recovered?.outcome) {
+                    if (draft || attachments.items.length || chat.resend || browserChoice?.key === activeChatKey) {
+                      setWorkspaceError('Clear the current draft and selections before restoring a message with checks.');
+                      return;
+                    }
+                    if (recovered.agentId !== agentId || (recovered.sessionId !== undefined &&
+                        (activeSession?.kind !== 'chat' || recovered.sessionId !== activeSession.id || recovered.agentId !== activeSession.agentId))) {
+                      setWorkspaceError('Restore the message and its checks in the original chat.');
+                      return;
+                    }
+                  }
                   if (recovered?.documentEditContext && (!activeSession || sessionLoading || waitingForMain)) return;
                   if (recovered && ((recovered.documentEditContext !== undefined && (!validPreviewEditContext(recovered.documentEditContext) || activeSession?.kind !== 'chat' || recovered.agentId !== activeSession.agentId || recovered.sessionId !== activeSession.id)) || (!recovered.documentEditContext && recovered.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT')))) {
                     updateChat(activeChatKey, (current) => ({ failedDrafts: current.failedDrafts.slice(1), error: 'This recovered edit needs a current selection. Open the original file and select its content again.' })); return;

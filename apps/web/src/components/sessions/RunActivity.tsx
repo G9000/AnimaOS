@@ -377,6 +377,7 @@ export function RunActivity({
             {/* Steering takes text only; a message with files or a skill
              *  waits its turn. */}
             {actions?.onSteerQueued &&
+              !run.outcome &&
               run.input.text.trim() !== '' &&
               run.input.attachmentIds.length === 0 &&
               !run.input.skill &&

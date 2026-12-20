@@ -59,7 +59,12 @@ describe('isRetryableSendError', () => {
 
 describe('useSessionSends', () => {
   it('offers an outcome send for reload recovery with its exact scope and criteria, without dispatch', () => {
-    const outcome = { criteria: [{ id: 'result', kind: 'file_text', path: 'reports/summary.txt', contains: 'Ready' }], maxCorrections: 1, acceptance: 'owner_required' };
+    const outcome = { criteria: [
+      { id: 'result', kind: 'file_text', path: 'reports/summary.txt', contains: 'Ready' },
+      { id: 'saved', kind: 'file_exists', path: 'reports/totals.xlsx' },
+      { id: 'render', kind: 'document', path: 'reports/totals.xlsx', check: 'complete_rendering' },
+      { id: 'sources', kind: 'source_coverage' },
+    ], maxCorrections: 1, acceptance: 'owner_required' };
     sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'outcome', text: 'Prepare it', conversation: 'agent-main\u0000session:chat:1', createdAtMs: 1, agentId: 'agent-main', sessionId: 'chat:1', outcome }]));
     const onRestore = vi.fn();
     const startRun = vi.spyOn(daemon, 'startRun');
@@ -78,8 +83,13 @@ describe('useSessionSends', () => {
     const { result } = renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed, onRestore }));
     expect(onRestore).not.toHaveBeenCalled();
     await act(async () => result.current.send({ ...message('steer-outcome'), mode: 'steer', outcome }));
+    await act(async () => {
+      result.current.send({ ...message('edit-outcome'), documentEditContext: editContext, outcome });
+      result.current.send({ ...message('other-outcome'), sessionId: 'chat:other', outcome });
+      result.current.send({ ...message('browser-outcome'), browserSelection: { policyId: 'limited', selectedInputIds: [] }, outcome });
+    });
     expect(startRun).not.toHaveBeenCalled();
-    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(onFailed).toHaveBeenCalledTimes(4);
   });
   it('retains exact criteria through same-key transport retries', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
