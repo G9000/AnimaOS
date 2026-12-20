@@ -286,6 +286,9 @@ pub(crate) struct RunRecord {
     pub(crate) stop: Option<RunStopRequest>,
     #[serde(default)]
     pub(crate) tools_started: Vec<String>,
+    /// Live requests still blocked by a matching host approval at restart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unapproved_tools_at_restart: Vec<String>,
     /// Native handler witnesses; never intermediate committed chat messages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) action_receipts: Vec<super::ActionReceipt>,
@@ -390,6 +393,7 @@ impl RunRecord {
             error: None,
             stop: None,
             tools_started: Vec::new(),
+            unapproved_tools_at_restart: Vec::new(),
             action_receipts: Vec::new(),
             steps: Vec::new(),
             usage: TokenUsage::default(),

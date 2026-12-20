@@ -63,11 +63,24 @@ impl Setup {
     }
 }
 
-fn mail_setup(state: &DaemonState, agent: &str) -> Setup {
-    let records = state
-        .mail_records
-        .values()
-        .filter(|r| !r.deleted && r.connector.agent_id == agent);
+pub(crate) fn mail_provider_configured(
+    state: &DaemonState,
+    agent: &str,
+    provider: crate::connectors::mail::Provider,
+) -> bool {
+    mail_setup(state, agent, Some(provider)).configured
+}
+
+fn mail_setup(
+    state: &DaemonState,
+    agent: &str,
+    provider: Option<crate::connectors::mail::Provider>,
+) -> Setup {
+    let records = state.mail_records.values().filter(|r| {
+        !r.deleted
+            && r.connector.agent_id == agent
+            && provider.is_none_or(|p| r.connector.provider == p)
+    });
     let manager = state
         .mail_manager
         .as_ref()
@@ -108,7 +121,12 @@ fn native_setup(
 ) -> Setup {
     use crate::connectors::{drive::DriveStatus, microsoft_files::MicrosoftFileStatus};
     match name {
-        "mail_list_messages" | "mail_create_draft" => mail_setup(state, agent),
+        "mail_list_messages" | "mail_create_draft" => mail_setup(state, agent, None),
+        "exa_search" => Setup::local(
+            "API-backed search configuration",
+            (!crate::tools::web::exa_configured())
+                .then_some("Configure API-backed search on this daemon."),
+        ),
         "calendar_list_events"
         | "calendar_create_event"
         | "calendar_update_event"

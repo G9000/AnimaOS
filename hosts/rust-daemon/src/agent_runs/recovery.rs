@@ -650,15 +650,21 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_requires_review_and_duplicate_requests_keep_one_successor() {
-        let (coordinator, agent) = coordinator_with(ScriptedModel::new(vec![Step::Text(vec![
-            "Recovered".into(),
-        ])]))
-        .await;
+        let model = ScriptedModel::new(vec![Step::Text(vec!["Recovered"])]);
+        let (coordinator, agent) = coordinator_with(model.clone()).await;
         add_chat(&coordinator, &agent, "chat:recovery").await;
         let dir = tempfile::tempdir().unwrap();
         let admission_transaction = coordinator.control_plane_transaction().await;
         let (source, candidate, persist) = {
             let mut state = coordinator.state.write().await;
+            let mut config = state.agents[&agent].config().clone();
+            config.tools = Some(
+                state
+                    .tool_registry
+                    .resolve_descriptors(["calculate", "write_file"])
+                    .unwrap(),
+            );
+            state.restore_agent_config(&agent, config);
             state.set_control_plane_store(Some(
                 crate::control_plane_store::ControlPlaneStoreConfig::Json(
                     dir.path().join("state.json"),
@@ -809,6 +815,14 @@ mod tests {
         assert_eq!(
             restored.runs.get(&child.id).unwrap().system_followup,
             Some(true)
+        );
+        crate::agent_runs::test_support::wait_for(&coordinator, &child.id, RunStatus::Completed)
+            .await;
+        let first = &model.configs()[0];
+        assert!(first.allows_tool("calculate"));
+        assert!(
+            !first.allows_tool("write_file"),
+            "unsettled delivery must not lead to another effect"
         );
     }
 

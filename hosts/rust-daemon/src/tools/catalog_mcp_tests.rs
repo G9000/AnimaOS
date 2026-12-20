@@ -293,26 +293,7 @@ async fn tool_discovery_visibility_drops_mcp_schema_after_grant_epoch_changes() 
     f.manager.shutdown().await;
 }
 
-async fn provider_capture_mcp(count: usize, discovery: bool) {
-    use crate::agent_runs::test_support::{chat_request, ScriptedModel, Step};
-    let f = if discovery {
-        let mut properties = serde_json::Map::new();
-        properties.insert("value".into(), json!({"type":"string"}));
-        for index in 0..48 {
-            properties.insert(
-                format!("optional_{index}"),
-                json!({"type":"string","description":"Exact reviewed schema detail ".repeat(8)}),
-            );
-        }
-        let large = prepare_external_tool("echo_record","Read one synthetic record using the exact large reviewed schema",json!({"type":"object","properties":properties,"required":["value"],"additionalProperties":false}),None).unwrap();
-        let factory = Arc::new(FakeFactory {
-            discovery_descriptor: Arc::new(StdMutex::new(Some(large))),
-            ..Default::default()
-        });
-        Fixture::with_factory(PolicyAction::Allow, factory, None, |_| {}).await
-    } else {
-        Fixture::new(PolicyAction::Allow, false, false).await
-    };
+async fn grant_additional_connections(f: &Fixture, count: usize) {
     for index in 1..count {
         let created = f
             .manager
@@ -372,6 +353,53 @@ async fn provider_capture_mcp(count: usize, discovery: bool) {
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn route_matching_remote_names_across_connections_require_a_destination() {
+    let mut f = record_reader_catalog("fetch_record").await;
+    grant_additional_connections(&f, 2).await;
+    f.agent = f.state.read().await.get_agent(&f.agent.id).unwrap().state;
+    let mut catalog = catalog(&f).await;
+    Arc::get_mut(&mut catalog)
+        .unwrap()
+        .prepare_owner(&*f.state.read().await, "Find my record.");
+    let reply = catalog
+        .search(&f.agent, &f.run, "fetch_record", 1)
+        .await
+        .unwrap();
+    let value: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(value["route"]["status"], "clarify");
+    assert_eq!(value["tools"], json!([]));
+    assert!(!catalog.visible_tool_names().contains(&f.alias));
+    let exact = catalog.search(&f.agent, &f.run, &f.alias, 1).await.unwrap();
+    let value: Value = serde_json::from_str(&exact).unwrap();
+    assert_eq!(value["route"]["tool"], f.alias);
+    assert_eq!(f.factory.calls.load(Ordering::SeqCst), 0);
+    f.manager.shutdown().await;
+}
+
+async fn provider_capture_mcp(count: usize, discovery: bool) {
+    use crate::agent_runs::test_support::{chat_request, ScriptedModel, Step};
+    let f = if discovery {
+        let mut properties = serde_json::Map::new();
+        properties.insert("value".into(), json!({"type":"string"}));
+        for index in 0..48 {
+            properties.insert(
+                format!("optional_{index}"),
+                json!({"type":"string","description":"Exact reviewed schema detail ".repeat(8)}),
+            );
+        }
+        let large = prepare_external_tool("echo_record","Read one synthetic record using the exact large reviewed schema",json!({"type":"object","properties":properties,"required":["value"],"additionalProperties":false}),None).unwrap();
+        let factory = Arc::new(FakeFactory {
+            discovery_descriptor: Arc::new(StdMutex::new(Some(large))),
+            ..Default::default()
+        });
+        Fixture::with_factory(PolicyAction::Allow, factory, None, |_| {}).await
+    } else {
+        Fixture::new(PolicyAction::Allow, false, false).await
+    };
+    grant_additional_connections(&f, count).await;
     let mut steps = vec![];
     if discovery {
         steps.push(Step::Tools(vec![ToolCall {

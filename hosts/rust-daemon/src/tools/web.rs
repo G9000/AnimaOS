@@ -182,7 +182,7 @@ pub(super) fn execute_exa_search(
             None => 2_000,
         };
 
-        let api_key = match first_non_empty_env_value(&["EXA_API_KEY", "EXA_KEY", "EXA_TOKEN"]) {
+        let api_key = match exa_key() {
             Some(value) => value,
             None => {
                 return TaskResult::error(
@@ -445,12 +445,18 @@ fn truncate_chars(input: &str, max_characters: usize) -> String {
     )
 }
 
-fn first_non_empty_env_value(names: &[&str]) -> Option<String> {
-    names.iter().find_map(|name| {
-        std::env::var(name)
-            .ok()
-            .and_then(|value| (!value.trim().is_empty()).then_some(value))
-    })
+pub(crate) fn exa_configured() -> bool {
+    exa_key().is_some()
+}
+
+fn exa_key() -> Option<String> {
+    ["EXA_API_KEY", "EXA_KEY", "EXA_TOKEN"]
+        .iter()
+        .find_map(|name| {
+            std::env::var(name)
+                .ok()
+                .and_then(|value| (!value.trim().is_empty()).then_some(value))
+        })
 }
 
 pub(super) fn strip_html_text(input: &str) -> String {

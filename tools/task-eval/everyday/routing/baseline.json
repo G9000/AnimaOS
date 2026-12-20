@@ -1,0 +1,55 @@
+{
+  "sourceCommit": "ca486e29db2e367b78b2bd9857e55d6f53617737",
+  "casesSha256": "4935776790dac137175b2b24ae987a741425f0933b2fa41c66fa7bb817e091e2",
+  "caseCount": 16,
+  "models": {
+    "search-first-v1": {
+      "cases": {
+        "different-outcomes": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "empty-grants": {"correct":false,"modelCalls":2,"selected":"import_skill","toolCalls":1},
+        "explicit-reader": {"correct":true,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "local-boundary": {"correct":false,"modelCalls":2,"selected":"web_search","toolCalls":1},
+        "local-contents": {"correct":true,"modelCalls":2,"selected":"grep","toolCalls":1},
+        "local-directory": {"correct":true,"modelCalls":2,"selected":"list_dir","toolCalls":1},
+        "local-document": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "local-names": {"correct":false,"modelCalls":2,"selected":"grep","toolCalls":1},
+        "local-text": {"correct":true,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "missing-provider": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "no-candidate": {"correct":true,"modelCalls":2,"selected":"unavailable","toolCalls":1},
+        "no-paid-switch": {"correct":false,"modelCalls":2,"selected":"exa_search","toolCalls":1},
+        "preferred-web": {"correct":true,"modelCalls":2,"selected":"web_search","toolCalls":1},
+        "public-pages": {"correct":false,"modelCalls":2,"selected":"change_look","toolCalls":1},
+        "restricted-read": {"correct":false,"modelCalls":2,"selected":"change_look","toolCalls":1},
+        "unavailable-mail": {"correct":false,"modelCalls":2,"selected":"search_conversations","toolCalls":1}
+      },
+      "correct": 6,
+      "modelCalls": 32,
+      "toolCalls": 16
+    },
+    "visible-first-v1": {
+      "cases": {
+        "different-outcomes": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "empty-grants": {"correct":false,"modelCalls":2,"selected":"import_skill","toolCalls":1},
+        "explicit-reader": {"correct":true,"modelCalls":1,"selected":"read_file","toolCalls":0},
+        "local-boundary": {"correct":false,"modelCalls":2,"selected":"web_search","toolCalls":1},
+        "local-contents": {"correct":true,"modelCalls":2,"selected":"grep","toolCalls":1},
+        "local-directory": {"correct":true,"modelCalls":2,"selected":"list_dir","toolCalls":1},
+        "local-document": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "local-names": {"correct":false,"modelCalls":2,"selected":"grep","toolCalls":1},
+        "local-text": {"correct":true,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "missing-provider": {"correct":false,"modelCalls":2,"selected":"read_file","toolCalls":1},
+        "no-candidate": {"correct":true,"modelCalls":2,"selected":"unavailable","toolCalls":1},
+        "no-paid-switch": {"correct":false,"modelCalls":2,"selected":"exa_search","toolCalls":1},
+        "preferred-web": {"correct":true,"modelCalls":1,"selected":"web_search","toolCalls":0},
+        "public-pages": {"correct":false,"modelCalls":2,"selected":"change_look","toolCalls":1},
+        "restricted-read": {"correct":false,"modelCalls":2,"selected":"change_look","toolCalls":1},
+        "unavailable-mail": {"correct":false,"modelCalls":2,"selected":"search_conversations","toolCalls":1}
+      },
+      "correct": 6,
+      "modelCalls": 30,
+      "toolCalls": 14
+    }
+  },
+  "schemaVersion": 1,
+  "scope": "scripted owner chat through route selection only"
+}

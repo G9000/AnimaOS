@@ -4,6 +4,8 @@
 
 The [baseline report](baseline/README.md) separates scripted controls, tool discovery and paid API observations. The [capability matrix](readiness/README.md) maps each task to the required grants, confirmations and evidence of completion.
 
+The [owner routing comparison](routing/README.md) measures the decision to use a tool or stop, including the model and discovery calls needed to reach that decision.
+
 The [source handoff checks](../../../hosts/rust-daemon/README.md#using-selected-sources-in-a-draft)
 run in `bun run --filter rust-daemon tool-eval`. They exercise quote selection,
 calculation and local drafting against synthetic files and an offline mailbox.

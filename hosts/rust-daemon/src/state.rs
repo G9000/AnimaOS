@@ -3412,6 +3412,7 @@ impl DaemonState {
         self.tool_grants_applied = snapshot.tool_grants_applied.into_iter().collect();
         self.pending_history_deletions = snapshot.pending_history_deletions;
         self.history.restore_usage(snapshot.pending_usage)?;
+        crate::runs::recovery::capture_pending_approvals(&mut snapshot.runs, &snapshot.approvals);
         self.runs = crate::runs::RunLedger::restored_with_pins(
             snapshot.runs,
             &self.live_agent_ids(),

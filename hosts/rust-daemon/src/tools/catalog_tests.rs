@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+mod routing;
+
 async fn fixture(names: &[&str]) -> (SharedDaemonState, AgentState, RunLink, Arc<RunToolCatalog>) {
     let registry = super::ToolRegistry::new();
     let mut config: AgentConfig = serde_json::from_value(serde_json::json!({"name":"catalog","model":"fixture","tools":registry.resolve_descriptors(names.iter().copied()).unwrap()})).unwrap();

@@ -12,8 +12,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const HANDOFF_MINIMUMS = {
-  'agent_runs::handoff_tests::': process.platform === 'win32' ? 21 : 20,
+const HARNESS_MINIMUMS = {
+  'agent_runs::handoff_tests::': process.platform === 'win32' ? 25 : 24,
+  'agent_runs::recovery::tests::recovery_requires_review_and_duplicate_requests_keep_one_successor': 1,
+  'agent_runs::tool_discovery_tests::routing::': 1,
+  'tools::catalog_tests::routing::': 8,
+  'tools::mcp_tests::tool_discovery_catalog_tests::route_matching_remote_names_': 1,
   'agent_runs::tool_scope::tests::handoff_parameters_': 1,
   'connected_search::tests::handoff_': 4,
   'live::tests::coalescing::handoff_': 1,
@@ -27,7 +31,7 @@ const RUST = {
   discovery: ['tools::tool_eval::discovery'],
   harness: [
     'agent_runs::tool_call_harness_tests',
-    ...Object.keys(HANDOFF_MINIMUMS),
+    ...Object.keys(HARNESS_MINIMUMS),
     'agent_runs::provider_request_tests::m48_provider_request_manager_first_call_captures_augmented_tools',
     'agent_runs::provider_request_tests::manager_first_request_omits_granted_shell_when_host_execution_is_disabled',
     'agent_runs::agent_files_tests::prompt_contract_tracks_identity_and_actual_tool_rounds',
@@ -71,13 +75,13 @@ function graders() {
 // The fewest tests each selection must run. Cargo on a shared target directory
 // can reuse a test binary built from another checkout that lacks these tests,
 // and then exits 0 having run none; that must not count as a pass.
-// Count the grouped source checks separately so they cannot hide a missing group.
+// Check the source and routing groups separately so neither hides missing tests.
 const MIN_TESTS = {
   catalog: 4,
-  discovery: 3,
-  harness: 5 + RUST.harness.length - 1 - Object.keys(HANDOFF_MINIMUMS).length,
+  discovery: 5,
+  harness: 5 + RUST.harness.length - 1 - Object.keys(HARNESS_MINIMUMS).length,
 };
-const REPORTS = { catalog: ['catalog'], discovery: ['discovery', 'everyday-discovery'], harness: [] };
+const REPORTS = { catalog: ['catalog'], discovery: ['discovery', 'everyday-discovery', 'routing'], harness: [] };
 
 function rust(names) {
   const reportDir = resolve(ROOT, process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval');
@@ -104,7 +108,7 @@ function rust(names) {
   const missing = reports.filter((file) => !existsSync(file));
   if (names.includes('harness')) {
     const passed = output.split(/\r?\n/).filter((line) => line.endsWith(' ... ok'));
-    for (const [prefix, minimum] of Object.entries(HANDOFF_MINIMUMS)) {
+    for (const [prefix, minimum] of Object.entries(HARNESS_MINIMUMS)) {
       const count = passed.filter((line) => line.includes(`test ${prefix}`)).length;
       if (count < minimum) missing.push(`${prefix} (${count}/${minimum})`);
       needed += count;

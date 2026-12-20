@@ -39,16 +39,7 @@ struct ToolIntentEvidence {
 }
 
 pub(crate) fn project(run: &RunRecord) -> RunContinuityEvidence {
-    let missing: Vec<_> = run
-        .tools_started
-        .iter()
-        .filter(|name| {
-            !run.action_receipts
-                .iter()
-                .any(|receipt| &receipt.name == *name)
-        })
-        .cloned()
-        .collect();
+    let missing: Vec<_> = super::recovery::unconfirmed_tools(run).cloned().collect();
     let omitted_unreceipted_tool_count = missing.len().saturating_sub(50);
     let checkpoint = run
         .turn

@@ -35,17 +35,60 @@ pub(crate) struct RecoverySummary {
     pub(crate) project_context_notice: Option<String>,
 }
 
+// Live cards can appear before dispatch. Match the host's still-pending
+// approval before restore expires it and history takes the decision away.
+pub(crate) fn capture_pending_approvals(
+    runs: &mut [RunRecord],
+    approvals: &[crate::approvals::ApprovalRequest],
+) {
+    let pending: std::collections::HashSet<_> = approvals
+        .iter()
+        .filter(|a| a.is_pending())
+        .map(|a| {
+            (
+                &a.run_id,
+                &a.agent_id,
+                &a.session_id,
+                &a.tool,
+                &a.tool_call_id,
+            )
+        })
+        .collect();
+    for run in runs
+        .iter_mut()
+        .filter(|run| run.status == RunStatus::AwaitingApproval)
+    {
+        run.unapproved_tools_at_restart.clear();
+        let Some(checkpoint) = run.turn.as_ref().and_then(|t| t.checkpoint.as_ref()) else {
+            continue;
+        };
+        for name in &run.tools_started {
+            let mut matches = checkpoint.pending_tools.iter().filter(|t| &t.name == name);
+            let Some(call) = matches.next() else { continue };
+            if matches.next().is_none()
+                && !run.action_receipts.iter().any(|r| &r.name == name)
+                && pending.contains(&(&run.id, &run.agent_id, &run.session_id, name, &call.call_id))
+            {
+                run.unapproved_tools_at_restart.push(name.clone());
+            }
+        }
+    }
+}
+
+pub(crate) fn unconfirmed_tools(run: &RunRecord) -> impl Iterator<Item = &String> {
+    run.tools_started.iter().filter(|name| {
+        !run.unapproved_tools_at_restart.contains(name)
+            && !run.action_receipts.iter().any(|r| &r.name == *name)
+    })
+}
+
 pub(crate) fn summary(run: &RunRecord) -> RecoverySummary {
     let unknown = run
         .action_receipts
         .iter()
         .filter(|r| r.status == ActionStatus::Started)
         .count()
-        + run
-            .tools_started
-            .iter()
-            .filter(|name| !run.action_receipts.iter().any(|r| &r.name == *name))
-            .count();
+        + unconfirmed_tools(run).count();
     let eligible = matches!(run.status, RunStatus::Interrupted | RunStatus::Failed)
         && matches!(run.source, RunSource::Web | RunSource::Api)
         && (run.system_followup != Some(true) || run.recovery_of.is_some())
@@ -53,7 +96,7 @@ pub(crate) fn summary(run: &RunRecord) -> RecoverySummary {
         && run.helper_completion.is_none()
         && run.stop.is_none()
         && run.recovery_attempt < MAX_RECOVERY_ATTEMPTS;
-    let evidence = serde_json::to_vec(&(
+    let mut evidence = serde_json::to_vec(&(
         &run.id,
         &run.agent_id,
         &run.session_id,
@@ -69,6 +112,10 @@ pub(crate) fn summary(run: &RunRecord) -> RecoverySummary {
         &run.project_context,
     ))
     .expect("run evidence serializes");
+    if !run.unapproved_tools_at_restart.is_empty() {
+        serde_json::to_writer(&mut evidence, &run.unapproved_tools_at_restart)
+            .expect("unapproved tool names serialize");
+    }
     RecoverySummary {
         source_run_id: run.id.clone(),
         // A late native acknowledgement may settle an originally unknown

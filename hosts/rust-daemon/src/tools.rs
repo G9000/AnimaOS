@@ -1240,7 +1240,7 @@ impl ToolExecutionContext {
                 .as_ref()
                 .ok_or_else(|| TaskResult::error("Run tool catalog scope is unavailable", 0))?;
             catalog
-                .check(agent, run, &call.name)
+                .check_call(agent, run, call)
                 .await
                 .map_err(|error| TaskResult::error(error, 0))?;
         }

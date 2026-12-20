@@ -183,6 +183,8 @@ fn forms_of(words: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 fn capability_words(name: &str) -> &'static str {
     match name {
         "read_file" => "open view text source contents",
+        "edit_file" => "patch replace modify source code",
+        "clarify" => "ask owner question missing details information clarify",
         "write_file" => "save create overwrite",
         "grep" => "search match pattern regex mention contain lines files",
         "glob" => "filename wildcard path",

@@ -32,7 +32,19 @@ Set `settings.toolDiscovery` to `true` or grant both `search_tools` and `describ
 
 Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
 
-Actual calls still require current native or MCP permissions, approvals and receipt checks. Reconnecting, changing a schema or revoking a grant invalidates the old entry. Disabling discovery keeps direct tool visibility.
+Actual calls still require current native or MCP permissions, approvals and receipt checks. Reconnecting, changing a schema or revoking a grant invalidates the old entry. Disabling discovery keeps direct visibility for eligible tools.
+
+### How owner chat chooses a tool
+
+You can ask to read a local file, summarize a workspace PDF, list an inbox or search public pages without naming a tool. For a clear, single request, discovery can show the matching schema on the first model call. A request that combines reading and saving keeps both steps available, subject to their separate permissions.
+
+Name Gmail or Outlook to select a mailbox. Anima checks that account before showing or calling the mail tool. It cannot substitute the other account. A local file such as `Gmail export.pdf` stays local. To limit a task to one particular tool, say “use only `edit_file`” or give the name of another available tool.
+
+Public searches prefer anonymous, rate-limited search. A configured API key alone does not select API-backed Exa search. Request `exa_search` explicitly if you want to use that route.
+
+An owner discovery reply can include a `route` with the selected tool or a next step when the request needs clarification, access, budget or verification. Discovery performs no action.
+
+Recovery uses the original request and keeps inspection available when an earlier change has no confirmed outcome. If Anima restarted while a change was waiting for your approval, the old approval expires. After you review the interrupted task, Anima checks current permissions and can ask for a fresh decision. See the [offline routing checks](../../tools/task-eval/everyday/routing/README.md).
 
 ## Research and set up integrations from chat
 

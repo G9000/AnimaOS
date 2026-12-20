@@ -2710,36 +2710,42 @@ impl AgentRunCoordinator {
             } else {
                 None
             };
-        let tool_catalog = (discovery_enabled || owner_chat).then(|| {
-            Arc::new(
-                crate::tools::catalog::RunToolCatalog::new(
-                    &self.state,
-                    crate::runs::RunLink {
-                        run_id: run_id.clone(),
-                        session_id: session_id.clone(),
-                        agent_id: agent_id.clone(),
-                    },
-                    live_run.control().cancel,
-                    &original_config,
-                    &runtime.state(),
-                    mcp_for_run.clone(),
-                )
-                .with_origins(delegated_parent.clone(), peer_sources.clone())
-                .with_discord_thread(discord_thread.clone())
-                .with_discord_guild(discord_guild.clone()),
+        // Reviewed recovery is a system follow-up. Carry over routing limits
+        // without granting it the controls or memory privileges of an owner turn.
+        let route_owner_request = owner_chat
+            || self
+                .state
+                .read()
+                .await
+                .runs
+                .get(&run_id)
+                .is_some_and(|run| run.recovery_of.is_some());
+        let mut tool_catalog = (discovery_enabled || route_owner_request).then(|| {
+            crate::tools::catalog::RunToolCatalog::new(
+                &self.state,
+                crate::runs::RunLink {
+                    run_id: run_id.clone(),
+                    session_id: session_id.clone(),
+                    agent_id: agent_id.clone(),
+                },
+                live_run.control().cancel,
+                &original_config,
+                &runtime.state(),
+                mcp_for_run.clone(),
             )
+            .with_origins(delegated_parent.clone(), peer_sources.clone())
+            .with_discord_thread(discord_thread.clone())
+            .with_discord_guild(discord_guild.clone())
         });
+        if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
+            catalog.prepare_owner(&*self.state.read().await, &content.text);
+        }
+        let tool_catalog = tool_catalog.map(Arc::new);
         self.state.read().await.live.runs().set_tool_scope(
             &run_id,
             runtime.config().tools.clone().unwrap_or_default(),
             tool_catalog.as_ref(),
         );
-        if let Some(catalog) = tool_catalog
-            .as_ref()
-            .filter(|_| owner_chat && discovery_enabled)
-        {
-            catalog.preload_owner_tools(&content.text);
-        }
         let tool_refresh = (owner_chat
             && !crate::workspace_context::any_configured(&original_config))
         .then(|| mcp_for_run.clone())

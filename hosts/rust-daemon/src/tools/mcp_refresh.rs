@@ -97,16 +97,16 @@ impl RunToolRefresher for McpToolRefresh {
         let mut refreshed = agent.clone();
         refreshed.config.tools = Some(tools.clone());
         if let Some(previous) = self.catalog() {
-            let catalog = Arc::new(RunToolCatalog::new(
+            let mut catalog = RunToolCatalog::new(
                 &self.state,
                 self.run.clone(),
                 self.cancel.clone(),
                 &self.original,
                 &refreshed,
                 Some(self.manager.clone()),
-            ));
+            );
             catalog.inherit_hydration(&previous);
-            *self.catalog.write().expect("run catalog lock") = Some(catalog);
+            *self.catalog.write().expect("run catalog lock") = Some(Arc::new(catalog));
         }
         state
             .live

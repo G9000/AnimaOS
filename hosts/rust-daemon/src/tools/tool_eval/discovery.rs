@@ -21,6 +21,7 @@ use crate::tools::catalog::RunToolCatalog;
 use crate::tools::ToolRegistry;
 
 mod everyday;
+mod routing;
 
 const CASES: &str = include_str!("discovery_cases.json");
 const MAX_LIMIT: usize = 5;
@@ -46,6 +47,8 @@ struct CaseFile {
     description: String,
     thresholds: BTreeMap<String, f64>,
     known_gaps: BTreeMap<String, String>,
+    route_cases: Vec<routing::RouteCase>,
+    tie_breaks: Vec<routing::TieBreak>,
     cases: Vec<Case>,
 }
 

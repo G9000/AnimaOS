@@ -2,6 +2,8 @@ use super::test_support::{chat_request, coordinator_with, Gate, ScriptedModel, S
 use super::*;
 use anima_core::ToolCall;
 use std::collections::BTreeMap;
+
+mod routing;
 fn call(id: &str, name: &str, key: &str, value: &str) -> ToolCall {
     ToolCall {
         id: id.into(),

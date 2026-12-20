@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::RwLock;
 
 mod ranking;
+mod routing;
 
 const SEARCH: &str = "search_tools";
 const DESCRIBE: &str = "describe_tool";
@@ -149,6 +150,7 @@ pub(crate) struct RunToolCatalog {
     entries: BTreeMap<String, Entry>,
     mcp: Option<crate::mcp::McpManager>,
     native_configured: fn(&DaemonState, &str, &str) -> bool,
+    owner_route: Option<routing::OwnerRoute>,
     hydrated: Mutex<VecDeque<String>>,
     discovery_enabled: bool,
     delegated_parent: Option<String>,
@@ -277,6 +279,7 @@ impl RunToolCatalog {
             entries,
             mcp,
             native_configured: crate::agent_runs::tool_scope::readiness::candidate_configured,
+            owner_route: None,
             hydrated: Mutex::new(VecDeque::new()),
             discovery_enabled: crate::agent_runs::tool_scope::discovery_configured(original),
             delegated_parent: None,
@@ -548,6 +551,10 @@ impl RunToolCatalog {
     }
 
     fn candidate_current(&self, state: &DaemonState, name: &str) -> bool {
+        self.route_available(state, name) && self.accessible(state, name)
+    }
+
+    fn accessible(&self, state: &DaemonState, name: &str) -> bool {
         let owner =
             crate::agent_runs::config_helper_parent(&self.agent.config).unwrap_or(&self.agent.id);
         self.entry_current(state, name).is_ok()
@@ -583,7 +590,7 @@ impl RunToolCatalog {
 
     /// A hint for the first request only. Use the ordinary run-local LRU so
     /// preloading has the same size ceiling, revalidation and eviction as search.
-    pub(crate) fn preload_owner_tools(&self, input: &str) {
+    fn preload_owner_tools(&self, input: &str) {
         let bounded = input
             .chars()
             .take(2048)
@@ -594,6 +601,7 @@ impl RunToolCatalog {
             .filter(|word| !word.is_empty())
             .collect::<BTreeSet<_>>();
         let mut names = Vec::new();
+        names.extend(self.preferred_read());
         if words.contains("skill")
             || words.contains("skills")
             || bounded.trim_start().starts_with("/skill ")
@@ -629,7 +637,8 @@ impl RunToolCatalog {
         self.hydrate(&names);
     }
 
-    pub(super) fn inherit_hydration(&self, previous: &Self) {
+    pub(super) fn inherit_hydration(&mut self, previous: &Self) {
+        self.owner_route.clone_from(&previous.owner_route);
         let names = previous
             .hydrated
             .lock()
@@ -684,7 +693,7 @@ impl RunToolCatalog {
         };
         // Keep term weights stable across the captured catalog. Recheck access
         // after ranking, before any entry consumes a result or schema slot.
-        let ranked = if exact.is_some() {
+        let mut ranked = if exact.is_some() {
             entries
         } else {
             let inputs: Vec<_> = entries
@@ -715,17 +724,31 @@ impl RunToolCatalog {
                 .zip(entries)
                 .filter(|(score, _)| *score > 0.0)
                 .collect();
+            let impact = |entry: &Entry| {
+                self.owner_route
+                    .as_ref()
+                    .map_or(0, |_| routing::intrusiveness(&entry.descriptor.name))
+            };
             ranked.sort_by(|(a, left), (b, right)| {
                 b.total_cmp(a)
+                    .then_with(|| impact(left).cmp(&impact(right)))
                     .then_with(|| left.descriptor.name.cmp(&right.descriptor.name))
             });
             ranked.into_iter().map(|(_, entry)| entry).collect()
         };
         let guard = state.read().await;
         self.check_current(&guard, agent, run, SEARCH)?;
+        let stop = self.select_route(&guard, exact.is_some(), &query, &identities, &mut ranked);
+        if stop.is_some() {
+            ranked.clear();
+        }
         let runtime_observation = crate::routes::capabilities::runtime_observation(&guard);
         let encode = |tools: &[serde_json::Value]| {
-            json!({"tools":tools,"runtimeObservation":runtime_observation,"schemaVisibility":SCHEMA_VISIBILITY}).to_string()
+            let mut result = json!({"tools":tools,"runtimeObservation":runtime_observation,"schemaVisibility":SCHEMA_VISIBILITY});
+            if self.owner_route.is_some() || stop.is_some() {
+                result["route"] = self.advice(stop, tools);
+            }
+            result.to_string()
         };
         let mut summaries = Vec::new();
         let mut result = encode(&summaries);
@@ -776,6 +799,11 @@ impl RunToolCatalog {
             let state = self.state.upgrade().ok_or(REFUSED)?;
             let guard = state.read().await;
             self.check_current(&guard, agent, run, DESCRIBE)?;
+            if !self.has_tool_budget(&guard) {
+                return Err(
+                    "Tool budget exhausted. Report completed work and the remaining step.".into(),
+                );
+            }
             if !self.candidate_current(&guard, name) {
                 return Err(REFUSED.into());
             }
@@ -818,7 +846,7 @@ impl RunToolCatalog {
     }
 
     fn checked_names(&self, guard: &DaemonState, mut names: BTreeSet<String>) -> BTreeSet<String> {
-        if self.scope_current(guard).is_err() {
+        if self.scope_current(guard).is_err() || !self.has_tool_budget(guard) {
             return BTreeSet::new();
         }
         // A captured control for this exact owner/main-chat run, revalidated
@@ -909,7 +937,7 @@ pub(super) fn register(registry: &mut super::ToolRegistry) {
     if let DataValue::Object(schema) = &mut name {
         schema.insert("maxLength".into(), DataValue::Number(256.0));
     }
-    registry.register(super::tool_descriptor(SEARCH,"Find permitted tools by the words of a request: tool names weigh most, then descriptions; word forms and common synonyms such as email for mail also match. Returns nothing when no tool fits. Returns at most five compact summaries and advertises exact schemas on the next model call in this same run. Continue the original task with the returned tool when required; finding it does not execute it or grant permission.",super::object_parameters(vec![super::required_parameter("query",query),super::optional_parameter("limit",super::bounded_integer_parameter("Maximum summaries, default 3",1,5))])),execute);
+    registry.register(super::tool_descriptor(SEARCH,"Find permitted tools for a plain-language goal or exact name. In owner chat, use the suggested route or follow its next step if blocked. Returns up to five summaries and advertises selected schemas on the next model call in this run. Discovery does not execute a tool or grant permission.",super::object_parameters(vec![super::required_parameter("query",query),super::optional_parameter("limit",super::bounded_integer_parameter("Maximum summaries, default 3",1,5))])),execute);
     registry.register(super::tool_descriptor(DESCRIBE,"Advertise one exact permitted tool schema on the next model call in this same run and return its compact description. Continue the original task when required. Discovery does not execute the tool; current grants and ordinary approval remain required.",super::object_parameters(vec![super::required_parameter("name",name)])),execute);
 }
 fn execute(
