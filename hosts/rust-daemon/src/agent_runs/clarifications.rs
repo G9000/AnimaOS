@@ -286,6 +286,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn goal_activity_keeps_an_interrupted_question_without_claiming_completion() {
+        use crate::sessions::goals::{self, GoalRequest, GoalStatus};
+        let (coordinator, run, dir) = fixture().await;
+        let id = uuid::Uuid::new_v4().to_string();
+        let progress = |state: &crate::state::DaemonState| {
+            let session = state.sessions.get(&run.agent_id, &run.session_id).unwrap();
+            let goal = goals::visible(state, session)
+                .into_iter()
+                .find(|g| g.id == id)
+                .unwrap();
+            goals::activity::History::new(state, &session.agent_id).view(session, goal)["progress"]
+                .clone()
+        };
+        {
+            let mut state = coordinator.state.write().await;
+            let session = state.sessions.get(&run.agent_id, &run.session_id).unwrap();
+            let binding = goals::binding(&state, session).unwrap();
+            goals::apply(
+                &mut state
+                    .sessions
+                    .get_mut(&run.agent_id, &run.session_id)
+                    .unwrap()
+                    .chat_goals,
+                &binding,
+                GoalRequest::Start {
+                    objective: "Report".into(),
+                    next_step: "Prepare a draft".into(),
+                    status: GoalStatus::Waiting,
+                },
+                &run.run_id,
+                &id,
+                now_millis(),
+            )
+            .unwrap();
+        }
+        let cancel = CancelSignal::new();
+        let task = ask(&coordinator, &run, cancel.clone());
+        let request = pending(&coordinator, &run).await;
+        let initial = progress(&*coordinator.state.read().await);
+        assert_eq!(initial["originalRequest"], "Prepare a report");
+        assert_eq!(initial["currentStep"], "Format?");
+        let key = format!("question:{}:q0", request.id);
+        let question = |p: &serde_json::Value| {
+            let rows = p["timeline"].as_array().unwrap();
+            assert!(!rows.iter().any(|r| r["checked"] == true));
+            let found: Vec<_> = rows.iter().filter(|r| r["id"] == key).collect();
+            assert_eq!(found.len(), 1);
+            found[0].clone()
+        };
+        let open = |p: &serde_json::Value| {
+            p["timeline"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["needsDecision"] == true)
+                .count()
+        };
+        assert_eq!(question(&initial)["needsDecision"], true);
+        assert_eq!(open(&initial), 1);
+        cancel.cancel_with(CancelCause::DaemonShutdown);
+        assert!(task.await.unwrap().is_err());
+        let store = ControlPlaneStoreConfig::Json(dir.path().join("state.json"));
+        let restore = || async {
+            let snapshot = load_control_plane_snapshot(&store).await.unwrap().unwrap();
+            let mut state = crate::state::DaemonState::new();
+            state.set_control_plane_store(Some(store.clone()));
+            state.restore_control_plane_snapshot(snapshot).unwrap();
+            AgentRunCoordinator::new(
+                Arc::new(tokio::sync::RwLock::new(state)),
+                Arc::new(tokio::sync::Semaphore::new(4)),
+            )
+        };
+        let restarted = restore().await;
+        let waiting = progress(&*restarted.state.read().await);
+        assert_eq!(question(&waiting), question(&initial));
+        assert_eq!(open(&waiting), 1);
+        assert_eq!(waiting["actor"], "owner");
+        restarted
+            .answer_clarification(
+                run.agent_id.clone(),
+                run.session_id.clone(),
+                request.id,
+                1,
+                answer(),
+            )
+            .await
+            .unwrap();
+        let after_answer = restore().await;
+        let state = after_answer.state.read().await;
+        let answered = progress(&state);
+        assert_eq!(question(&answered)["status"], "answered");
+        assert_eq!(open(&answered), 1);
+        assert_eq!(question(&answered)["needsDecision"], false);
+        assert_eq!(answered["currentStep"], "Review interrupted work");
+        assert_eq!(
+            state.runs.get(&run.run_id).unwrap().status,
+            RunStatus::Interrupted
+        );
+        assert_eq!(
+            state.runs.for_session(&run.agent_id, &run.session_id).len(),
+            1
+        );
+    }
+
+    #[tokio::test]
     async fn interaction_failed_answer_save_does_not_wake_the_tool() {
         let (coordinator, run, _dir) = fixture().await;
         let cancel = CancelSignal::new();

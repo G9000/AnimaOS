@@ -55,6 +55,7 @@ import {
   type CreateDiscordConnectorInput,
   type DiscordConnectorSettings,
   type ConnectDriveInput,
+  type ChatGoalPatch,
   type GoalInput,
   type GoalStatus,
   type LearningDecision,
@@ -713,6 +714,12 @@ export const daemon = {
     setupClient.learning.createSkillDraft(agentId, reviewId, proposalId, input),
   goalJobs: (id: string, options: { signal?: AbortSignal } = {}) =>
     setupClient.goals.jobs(id, options),
+  chatGoals: (agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}) =>
+    setupClient.sessions.goals(agentId, sessionId, options),
+  updateChatGoal: (agentId: string, sessionId: string, goalId: string, patch: ChatGoalPatch) =>
+    setupClient.sessions.updateGoal(agentId, sessionId, goalId, patch),
+  goalActivity: (agentId: string, options: { signal?: AbortSignal } = {}) =>
+    setupClient.sessions.goalActivity(agentId, options),
   listSessions: (agentId: string, options: SessionListOptions = {}) =>
     setupClient.sessions.list(agentId, options),
   getSession: (agentId: string, sessionId: string) =>

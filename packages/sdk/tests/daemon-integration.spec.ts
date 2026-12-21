@@ -299,6 +299,109 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       }
     }, 30_000);
 
+    it('shares one owner timeline across chat, a linked job and a daemon restart', async () => {
+      const home = await createPrivateTestHome('anima-sdk-goal-');
+      let child: ChildProcess | null = null;
+      try {
+        const start = () => startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const daemon = await start();
+        child = daemon.child;
+        const api = daemon.client;
+        const { state } = await api.agents.create({
+          name: 'Visit planner',
+          model: 'sdk-owner-goal',
+          provider: 'openai',
+          tools: ['manage_chat_goal'],
+        });
+        const chat = await api.sessions.create(state.id);
+        const text = 'Keep track of the venue until we hear back.';
+        const { run } = await api.runs.start(
+          state.id, chat.id, { text }, { idempotencyKey: 'start-visit' },
+        );
+        const finish = async (started: typeof run) => {
+          let current = started;
+          const deadline = Date.now() + 20_000;
+          while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+            await delay(50);
+            current = await api.runs.get(state.id, started.id);
+          }
+          return current;
+        };
+        const current = await finish(run);
+        expect(current.status, current.error?.message).toBe('completed');
+        const { goals, clearGeneration } = await api.sessions.goals(state.id, chat.id);
+        expect(goals).toHaveLength(1);
+        const [goal] = goals;
+        expect(goal.progress?.originalRequest).toBe(text);
+        expect(goal.status).toBe('waiting');
+        const job = await api.agents.createJob(state.id, {
+          title: 'Collect replies',
+          prompt: 'Review the venue response.',
+          requestKey: 'visit-replies',
+          requiresApproval: true,
+        });
+        await api.sessions.updateGoal(state.id, chat.id, goal.id, {
+          clearGeneration, expectedRevision: goal.revision,
+          link: { kind: 'job', id: job.id, revision: job.revision },
+        });
+        const linked = await api.sessions.goals(state.id, chat.id);
+        expect(linked.goals[0].progress).toMatchObject({
+          currentStep: job.title, actor: 'owner', links: [{ kind: 'job', id: job.id }],
+        });
+        const events = linked.goals[0].progress!.timeline;
+        expect(events.filter((row) => row.needsDecision).map((row) => row.jobId)).toEqual([job.id]);
+        expect(events.some((row) => row.kind === 'run' && row.runId === run.id)).toBe(true);
+        expect(events.some((row) => row.checked)).toBe(false);
+
+        const other = await api.sessions.create(state.id);
+        const { run: checked } = await api.runs.start(state.id, other.id, {
+          text: 'Track a second visit and confirm the reply.',
+          outcome: {
+            criteria: [{ id: 'reply', kind: 'response_text', contains: 'stubbed:' }],
+            acceptance: 'owner_required',
+            maxCorrections: 0,
+          },
+        }, { idempotencyKey: 'check-other-visit' });
+        const waiting = await finish(checked);
+        expect(waiting.outcome?.status, waiting.error?.message).toBe('awaiting_owner');
+        const otherRun = async (owner = api) => {
+          const { goals } = await owner.sessions.goals(state.id, other.id);
+          return goals[0]?.progress?.timeline.find((row) => row.id === `run:${checked.id}`);
+        };
+        expect(await otherRun()).toMatchObject({ needsDecision: true, checked: false });
+        const report = await api.outcomes.get(state.id, checked.id);
+        await api.outcomes.accept(state.id, checked.id, {
+          revision: report.revision, reportSha256: report.reportSha256!,
+        });
+        const acceptance = await otherRun();
+        expect(acceptance).toMatchObject({ status: 'accepted', needsDecision: false, checked: true });
+        expect(await api.sessions.goals(state.id, chat.id)).toEqual(linked);
+        const calls = modelStub!.requests.length;
+        await stopDaemonProcess(child);
+        const restarted = await start();
+        child = restarted.child;
+        expect(await restarted.client.sessions.goalActivity(state.id)).toEqual({
+          goals: [{ sessionId: chat.id, clearGeneration, goal: linked.goals[0] }],
+        });
+        expect(await restarted.client.sessions.goals(state.id, chat.id)).toEqual(linked);
+        // The ledger retains evidence on restart but requires fresh review.
+        const restored = await restarted.client.runs.get(state.id, checked.id);
+        expect(restored.outcome?.status).toBe('needs_review');
+        expect(restored.outcome?.acceptedReportSha256).toBeFalsy();
+        expect(restored.outcome?.iterations).toEqual(report.iterations);
+        const restoredEvent = await otherRun(restarted.client);
+        expect(restoredEvent).toMatchObject({
+          id: acceptance!.id, atMs: acceptance!.atMs, status: 'needs_review',
+          needsDecision: true, checked: false,
+        });
+        expect(restoredEvent?.result).toBeUndefined();
+        expect(modelStub!.requests).toHaveLength(calls);
+      } finally {
+        await stopDaemonProcess(child);
+        await home.cleanup();
+      }
+    }, 60_000);
+
     it('rechecks local quotes in the saved owner chat without calling the provider', async () => {
       const home = await createPrivateTestHome('anima-sdk-quotes-');
       let child: ChildProcess | null = null;
@@ -737,15 +840,30 @@ async function startOpenAiCompatibleStub(): Promise<{
         ? lastUserMessage.content
         : 'no-user-content';
 
+    const startGoal = body.model === 'sdk-owner-goal' &&
+      !messages.some((message) => message.role === 'tool');
     response.setHeader('content-type', 'application/json');
     response.end(
       JSON.stringify({
         choices: [
           {
-            message: {
-              content: `stubbed: ${userContent}`,
-            },
-            finish_reason: 'stop',
+            message: startGoal
+              ? {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{
+                    id: 'start-visit-goal',
+                    type: 'function',
+                    function: {
+                      name: 'manage_chat_goal',
+                      arguments: JSON.stringify({
+                        action: 'start', objective: 'Plan a visit', status: 'waiting',
+                      }),
+                    },
+                  }],
+                }
+              : { content: `stubbed: ${userContent}` },
+            finish_reason: startGoal ? 'tool_calls' : 'stop',
           },
         ],
         usage: {

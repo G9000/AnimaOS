@@ -1,4 +1,7 @@
 //! Conversation-scoped working goals, independent of transcript retention.
+pub(crate) mod activity;
+pub(crate) mod tracking;
+
 use super::{SessionKind, SessionOrigin, SessionRecord};
 use crate::state::DaemonState;
 use serde::{Deserialize, Serialize};
@@ -43,6 +46,8 @@ pub(crate) struct ChatGoal {
     pub(crate) updated_by_run_id: String,
     pub(crate) updated_at_ms: u64,
     binding: String,
+    #[serde(default)]
+    tracking: tracking::Tracking,
 }
 
 impl ChatGoal {
@@ -195,17 +200,20 @@ pub(crate) fn settle_check(
         return None;
     }
     let next_step = clean(next_step, false).ok()?;
-    let session = state.sessions.get_mut(agent_id, session_id)?;
-    let goal = session
+    let session = state.sessions.get(agent_id, session_id)?;
+    let index = session
         .chat_goals
-        .iter_mut()
-        .find(|goal| goal.id == goal_id)?;
-    let previous = goal.clone();
+        .iter()
+        .position(|goal| goal.id == goal_id)?;
+    let previous = session.chat_goals[index].clone();
+    let mut goal = previous.clone();
+    goal.record_origin(state, session);
     goal.revision += 1;
     goal.status = status;
     goal.next_step = next_step;
     goal.updated_by_run_id = run_id.into();
     goal.updated_at_ms = anima_core::primitives::now_millis();
+    state.sessions.get_mut(agent_id, session_id)?.chat_goals[index] = goal;
     Some(previous)
 }
 
@@ -216,6 +224,7 @@ pub(crate) fn validate(session: &SessionRecord) -> Result<(), String> {
         || session.chat_goals.iter().any(|goal| {
             uuid::Uuid::parse_str(&goal.id).is_err()
                 || !ids.insert(&goal.id)
+                || !goal.tracking.valid()
                 || goal.revision == 0
                 || goal.revision > MAX_REVISION
                 || goal.binding.len() != 64
@@ -301,6 +310,7 @@ pub(crate) fn apply(
                 goals.remove(oldest);
             }
             let goal = ChatGoal {
+                tracking: tracking::Tracking::start(actor, &objective),
                 id: start_id.into(),
                 revision: 1,
                 status,

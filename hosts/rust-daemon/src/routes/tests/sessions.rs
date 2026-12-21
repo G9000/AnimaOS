@@ -70,6 +70,183 @@ async fn chat_goal_routes_require_owner_and_the_originating_conversation() {
     );
 }
 
+#[tokio::test]
+async fn chat_goal_work_links_require_the_owner_both_revisions_and_one_agent() {
+    use serde_json::json;
+    let (app, state, agent) = app_with_session().await;
+    let dir = tempfile::tempdir().unwrap();
+    let other = {
+        let mut daemon = state.write().await;
+        daemon.set_control_plane_store(Some(
+            crate::control_plane_store::ControlPlaneStoreConfig::Json(
+                dir.path().join("linked.json"),
+            ),
+        ));
+        daemon
+            .create_agent(test_config("unrelated"))
+            .unwrap()
+            .state
+            .id
+    };
+    let coordinator = crate::agent_runs::AgentRunCoordinator::new(
+        state.clone(),
+        Arc::new(tokio::sync::Semaphore::new(1)),
+    );
+    crate::agent_runs::test_support::add_chat(&coordinator, &agent, "chat:other").await;
+    let start = || {
+        serde_json::from_value(
+            json!({"action":"start","objective":"Coordinate visits","status":"waiting"}),
+        )
+        .unwrap()
+    };
+    let goal = coordinator
+        .change_owner_goal(&agent, "chat:plans", 0, start())
+        .await
+        .unwrap();
+    let second = coordinator
+        .change_owner_goal(&agent, "chat:other", 0, start())
+        .await
+        .unwrap();
+    let activity = format!("/api/agents/{agent}/goal-activity");
+    let chat = format!("/api/agents/{agent}/sessions/chat:plans/goals");
+    let target = format!("{chat}/{}", goal["id"].as_str().unwrap());
+    let request =
+        |method, uri, origin, value| app.clone().oneshot(send(method, uri, origin, value));
+    let other_jobs = format!("/api/agents/{other}/jobs");
+    let agent_jobs = format!("/api/agents/{agent}/jobs");
+    let input = json!({"title":"Collect replies","prompt":"Read all the replies","requestKey":"test-owner-link","requiresApproval":true});
+    let foreign = json(
+        request("POST", &other_jobs, OWNER_ORIGIN, input.clone())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let local = json(
+        request("POST", &agent_jobs, OWNER_ORIGIN, input)
+            .await
+            .unwrap(),
+    )
+    .await;
+    let patch = |job: &serde_json::Value| json!({"clearGeneration":0,"expectedRevision":1,"link":{"kind":"job","id":job["id"],"revision":job["revision"]}});
+    let valid = patch(&local);
+    assert_eq!(
+        request("GET", &activity, "https://untrusted.example", json!(null))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request("PATCH", &target, "https://untrusted.example", valid.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request("PATCH", &target, OWNER_ORIGIN, patch(&foreign))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    for path in ["clearGeneration", "expectedRevision", "link"] {
+        let mut stale = valid.clone();
+        if path == "link" {
+            stale[path]["revision"] = json!(93);
+        } else {
+            stale[path] = json!(93);
+        }
+        assert_eq!(
+            request("PATCH", &target, OWNER_ORIGIN, stale)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+    }
+    let mut mixed = valid.clone();
+    mixed["status"] = json!("completed");
+    assert_eq!(
+        request("PATCH", &target, OWNER_ORIGIN, mixed)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let before = json(
+        request("GET", &activity, OWNER_ORIGIN, json!(null))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(before["goals"], json!([]));
+    for _ in 0..2 {
+        let response = request("PATCH", &target, OWNER_ORIGIN, valid.clone())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json(response).await["goal"]["revision"], 1);
+    }
+    let duplicate = format!(
+        "/api/agents/{agent}/sessions/chat:other/goals/{}",
+        second["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        request("PATCH", &duplicate, OWNER_ORIGIN, valid)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let work_response = request("GET", &activity, OWNER_ORIGIN, json!(null))
+        .await
+        .unwrap();
+    assert_eq!(work_response.headers()["cache-control"], "no-store");
+    let work = json(work_response).await;
+    let chat = json(
+        request("GET", &chat, OWNER_ORIGIN, json!(null))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(work["goals"].as_array().unwrap().len(), 1);
+    assert_eq!(work["goals"][0]["sessionId"], "chat:plans");
+    assert_eq!(work["goals"][0]["goal"], chat["goals"][0]);
+    let progress = &chat["goals"][0]["progress"];
+    assert_eq!(progress["actor"], "owner");
+    assert_eq!(progress["timeline"][0]["status"], "awaiting_approval");
+    assert_eq!(progress["timeline"][0]["checked"], false);
+    assert_eq!(progress["timeline"][0]["needsDecision"], true);
+    assert!(!progress.to_string().contains("Read all the replies"));
+    let other_activity = format!("/api/agents/{other}/goal-activity");
+    assert_eq!(
+        json(
+            request("GET", &other_activity, OWNER_ORIGIN, json!(null))
+                .await
+                .unwrap()
+        )
+        .await["goals"],
+        json!([])
+    );
+    state
+        .write()
+        .await
+        .sessions
+        .get_mut(&agent, "chat:plans")
+        .unwrap()
+        .clear_generation += 1;
+    assert_eq!(
+        json(
+            request("GET", &activity, OWNER_ORIGIN, json!(null))
+                .await
+                .unwrap()
+        )
+        .await["goals"],
+        json!([])
+    );
+}
+
 fn conversation_meter_fields(usage: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({"estimatedTokens":usage["estimatedTokens"],"budgetTokens":usage["budgetTokens"],"replyReserveTokens":usage["replyReserveTokens"]})
 }

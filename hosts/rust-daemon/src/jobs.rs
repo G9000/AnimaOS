@@ -95,10 +95,22 @@ impl JobService {
         T: Send + 'static,
         F: FnOnce(&mut DaemonState) -> Result<T, JobError> + Send + 'static,
     {
+        self.mutate_with_chat(None, action).await
+    }
+
+    async fn mutate_with_chat<T, F>(
+        &self,
+        caller: Option<crate::runs::RunLink>,
+        action: F,
+    ) -> Result<T, JobError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut DaemonState) -> Result<T, JobError> + Send + 'static,
+    {
         let service = self.clone();
         tokio::spawn(async move {
             let _transaction = service.runs.control_plane_transaction().await;
-            let (before, value, persist) = {
+            let (rollback, value, persist) = {
                 let mut state = service.state.write().await;
                 if state.control_plane_store.is_none() {
                     return Err(JobError::Conflict(
@@ -112,26 +124,40 @@ impl JobService {
                     state.workflow_templates.clone(),
                     state.account_workflows.clone(),
                 );
+                let goals = caller.as_ref().and_then(|run| {
+                    state
+                        .sessions
+                        .get(&run.agent_id, &run.session_id)
+                        .map(|s| s.chat_goals.clone())
+                });
+                let rollback = move |state: &mut DaemonState| {
+                    state.jobs = before.0;
+                    state.goals = before.1;
+                    state.workflows = before.2;
+                    state.workflow_templates = before.3;
+                    state.account_workflows = before.4;
+                    if let (Some(run), Some(goals)) = (caller, goals) {
+                        if let Some(session) =
+                            state.sessions.get_mut(&run.agent_id, &run.session_id)
+                        {
+                            session.chat_goals = goals;
+                        }
+                    }
+                };
                 let value = match action(&mut state) {
                     Ok(value) => value,
                     Err(error) => {
-                        state.jobs = before.0;
-                        state.goals = before.1;
-                        state.workflows = before.2;
-                        state.workflow_templates = before.3;
-                        state.account_workflows = before.4;
+                        rollback(&mut state);
                         return Err(error);
                     }
                 };
-                (before, value, state.control_plane_persist_request())
+                (rollback, value, state.control_plane_persist_request())
             };
             if let Err(error) = persist.save().await {
-                let mut state = service.state.write().await;
-                state.jobs = before.0;
-                state.goals = before.1;
-                state.workflows = before.2;
-                state.workflow_templates = before.3;
-                state.account_workflows = before.4;
+                if !crate::control_plane_store::is_durability_uncertain(&error) {
+                    let mut state = service.state.write().await;
+                    rollback(&mut state);
+                }
                 return Err(JobError::Unavailable(error.to_string()));
             }
             service.wake.notify_one();

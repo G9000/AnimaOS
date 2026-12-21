@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { RunOutcome } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import { runFixture } from '../../test/live';
+import { sessionFixture } from '../../test/sessions';
+import { ChatGoals } from './ChatGoals';
 import { OutcomeStatus } from './OutcomeStatus';
 
 const outcome: RunOutcome = {
@@ -32,6 +34,37 @@ it('shows the exact evidence and accepts only the displayed revision and digest'
   fireEvent.click(screen.getByRole('button', { name: 'Accept this report' }));
   await waitFor(() => expect(screen.getByText('Success criteria accepted by you')).toBeInTheDocument());
   expect(accept).toHaveBeenCalledWith('agent-main', 'checked', { revision: 3, reportSha256: outcome.reportSha256 });
+});
+
+it('refreshes owner goal evidence when the saved report is accepted', async () => {
+  const run = runFixture('checked', { outcome });
+  const goalWithOutcome = (checked: boolean) => ({
+    clearGeneration: 0,
+    goals: [{
+      id: 'visit', revision: 1, status: 'waiting' as const, objective: 'Arrange a visit',
+      nextStep: '', updatedByRunId: run.id, updatedAtMs: 1,
+      progress: {
+        originalRequest: 'Check the venue', currentStep: null, actor: null,
+        remaining: [], links: [], omitted: 0,
+        timeline: [{
+          id: `run:${run.id}`, kind: 'run' as const, actor: 'agent' as const, atMs: 1,
+          label: checked ? 'Visit confirmed' : 'Review the reply', checked,
+          status: checked ? 'accepted' : 'awaiting_owner', needsDecision: !checked,
+        }],
+      },
+    }],
+  });
+  vi.spyOn(daemon, 'chatGoals').mockResolvedValueOnce(goalWithOutcome(false)).mockResolvedValue(goalWithOutcome(true));
+  vi.spyOn(daemon.outcomes, 'accept').mockResolvedValue(accepted);
+  render(<>
+    <ChatGoals session={sessionFixture('visit')} />
+    <OutcomeStatus run={run} />
+  </>);
+  await screen.findByText(/Review the reply · awaiting owner/);
+  fireEvent.click(screen.getByText('Success criteria need your acceptance'));
+  fireEvent.click(screen.getByRole('button', { name: 'Accept this report' }));
+  await waitFor(() => expect(screen.getByText('Checked results').parentElement).toHaveTextContent('Visit confirmed'));
+  expect(screen.getByText('Open decisions').parentElement).toHaveTextContent('None recorded');
 });
 
 it('does not let a late acceptance replace a newer report and preserves Stop as an outcome', async () => {

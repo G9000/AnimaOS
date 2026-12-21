@@ -44,6 +44,21 @@ Sharing requires durable daemon storage and an owner API key configured with `AN
 
 Viewers see only user and assistant text, including future messages until revocation or a chat clear. Rejected revised drafts, tool output, internal metadata, attachments, private files, interactive results and review records are omitted. The viewer page has no owner bootstrap, composer, tools or execution controls. Secrets are sent in headers and persisted only as digests; they are not included in links. Revocation is checked on every read, including after a history load. Clearing the chat ends existing grants. Issue a new grant to restore access.
 
+## Goal progress
+
+Use **Goal progress** in an owner chat to follow work that spans turns. The companion can start a goal with `manage_chat_goal`. Starting a workflow or running a saved template after recording one open goal in the same turn links the new workflow to that goal. If a turn touches several goals, choose the right one yourself. Replaying an earlier workflow request never transfers it to another goal.
+
+Choose **Link existing work** to attach a standalone job or a workflow owned by the same companion. A workflow already includes its step jobs. The Runs and Workflows views show the same timeline as chat. A link changes only the tracker. It does not approve, dispatch or retry anything, change an attempt budget or replace a scheduled check.
+
+- **Original request** preserves the owner’s message when the goal began. Corrections change the current objective. For older goals without a recoverable first request the console shows that the original is unavailable.
+- **Open decisions** include pending questions, approvals, and work that needs review. Answering a saved question after interruption leaves recovery under owner control. An answer is recorded once and does not certify the next step.
+- **Checked results** come from recorded outcome checks, accepted job outputs and completed workflow tasks with matching saved results. An unfinished tool, a truncated result, a manual resolution or a pending job is never proof of success. After a daemon restart, chat outcome reports retain their evidence and return to **Needs review**. The timeline keeps the same run ID and stops counting the result as checked until the evidence is verified again.
+- **Timeline** uses stable IDs for recorded attempts, tool receipts, decisions and steps. It shows up to 128 events, favoring open decisions and checked results. The companion sees the small goal summary through its existing tool. The owner timeline is separate from that context and from read-only conversation shares.
+
+A chat can have one foreground goal. A later message cannot change a waiting goal through the goal tool. Use **Move to waiting** on the foreground goal first if needed, then **Resume goal** on the desired goal. These controls change goal status. Existing jobs and workflows have their own controls. Changing the goal revision invalidates checks tied to its prior revision.
+
+Owner reads are bound to the companion, conversation generation, current workspace and project grant. `GET /api/agents/{agent_id}/goal-activity` lists goals with linked work for the owner's Work views. The SDK exposes this through `sessions.goalActivity`, alongside `sessions.goals` and `sessions.updateGoal`. An attachment supplies the chat generation and goal revision plus `link` with the item's kind (`job` or `workflow`), ID and current revision. A stale selection or attempted reassignment is refused.
+
 ## API and persistence
 
 Owner routes are under `/api/agents/{agent_id}/sessions/{session_id}`:
@@ -52,6 +67,8 @@ Owner routes are under `/api/agents/{agent_id}/sessions/{session_id}`:
 | --- | --- |
 | `/model-preferences` | GET effective selections; PATCH primary and/or reviewer |
 | `/capabilities` | GET effective tools and connection states |
+| `/goals` | GET goals in this chat and their recorded progress |
+| `/goals/{goal_id}` | PATCH a goal or link existing work with clear generation and expected revision |
 | `/results` | GET saved results; POST a result with clear generation |
 | `/results/{id}` | PATCH pinned state with clear generation and expected revision |
 | `/reviews` | GET review records; POST a bounded review request |

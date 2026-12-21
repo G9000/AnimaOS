@@ -206,7 +206,7 @@ impl JobService {
             ));
         }
         let (agent, slug) = (agent_id.to_owned(), slug.to_owned());
-        self.mutate(move |state| {
+        self.mutate_with_chat(caller.clone(), move |state| {
             let config = state
                 .get_agent(&agent)
                 .ok_or(JobError::NotFound)?
@@ -254,6 +254,10 @@ impl JobService {
                     now_ms().max(template.updated_at_ms),
                 )
                 .map_err(JobError::Conflict)?;
+            if let Some(link) = &caller {
+                crate::sessions::goals::tracking::link_new_workflow(state, link, &workflow.id)
+                    .map_err(JobError::Conflict)?;
+            }
             state
                 .workflows
                 .insert(workflow.id.clone(), workflow.clone());

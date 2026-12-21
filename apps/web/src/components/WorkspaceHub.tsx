@@ -402,7 +402,7 @@ export function WorkspaceHub({
                     </select>
                   </label>
                   {agents.length ? (
-                    <AgentRunsView agentId={selectedId || agents[0].id} />
+                    <AgentRunsView agentId={selectedId || agents[0].id} online={online} />
                   ) : (
                     <p className="text-sm text-ink-3">
                       Create an agent to queue an assignment.

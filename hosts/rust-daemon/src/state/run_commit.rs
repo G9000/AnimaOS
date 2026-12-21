@@ -530,7 +530,7 @@ impl DaemonState {
             record.seal_turn_terminal();
         }
         self.runs.settle_helper_origin(&change_set.run_id);
-        let pins = crate::runs::origin_pins(&self.control_plane_snapshot());
+        let pins = crate::sessions::goals::tracking::retention_pins(&self.control_plane_snapshot());
         self.runs.prune_with_pins(now_ms, &pins);
         true
     }

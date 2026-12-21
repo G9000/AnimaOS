@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { OutcomeCriterion, OutcomeObservation, OutcomeStatus as Status, Run, RunOutcome } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
+import { notifyGoalChange } from '../../hooks/useGoalActivity';
 
 const LABELS: Record<Status, string> = {
   pending: 'Success criteria pending', checking: 'Checking success criteria',
@@ -114,6 +115,7 @@ function OutcomeReport({ run, source, enabled }: { run: Run; source: RunOutcome;
     } finally {
       pending.current = false;
       setBusy(null);
+      notifyGoalChange(run.agentId);
     }
   };
   return <>

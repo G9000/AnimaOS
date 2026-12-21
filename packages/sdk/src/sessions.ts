@@ -183,12 +183,52 @@ export interface SessionPage {
   nextCursor: string | null;
 }
 
+export type ChatGoalActor = 'agent' | 'owner' | 'system';
+
+export interface ChatGoalLink {
+  kind: 'job' | 'workflow';
+  id: string;
+}
+
+export interface ChatGoalEvent {
+  id: string;
+  kind: 'run' | 'action' | 'question' | 'approval' | 'workflow' | 'step' | 'decision' | 'job';
+  label: string;
+  status: string;
+  atMs: number;
+  actor: ChatGoalActor;
+  checked: boolean;
+  needsDecision: boolean;
+  result?: string;
+  jobId?: string;
+  workflowId?: string;
+  runId?: string;
+}
+
+export interface ChatGoalProgress {
+  originalRequest: string | null;
+  currentStep: string | null;
+  actor: ChatGoalActor | null;
+  remaining: string[];
+  links: ChatGoalLink[];
+  timeline: ChatGoalEvent[];
+  omitted: number;
+}
+
+export interface ChatGoalActivity {
+  sessionId: string;
+  clearGeneration: number;
+  goal: ChatGoal;
+}
+
 export interface ChatGoal {
   id: string;
   revision: number;
   status: 'foreground' | 'waiting' | 'needs_attention' | 'completed' | 'cancelled';
   objective: string;
   nextStep: string;
+  /** Owner reads include the recorded evidence. Older daemons and mutation replies may omit it. */
+  progress?: ChatGoalProgress;
   updatedByRunId: string;
   updatedAtMs: number;
 }
@@ -196,6 +236,7 @@ export interface ChatGoal {
 export type ChatGoalPatch = { clearGeneration: number; expectedRevision: number } & (
   | { status?: 'foreground' | 'waiting'; objective?: string; nextStep?: string }
   | { status: 'completed' | 'cancelled' }
+  | { link: ChatGoalLink & { revision: number } }
 );
 
 export interface SessionListOptions {
@@ -458,6 +499,12 @@ export class SessionsClient {
   async goals(agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}) {
     return this.client.requestJson<{ clearGeneration: number; goals: ChatGoal[] }>(
       `${sessionPath(agentId, sessionId)}/goals`, options,
+    );
+  }
+
+  async goalActivity(agentId: string, options: { signal?: AbortSignal } = {}) {
+    return this.client.requestJson<{ goals: ChatGoalActivity[] }>(
+      `/api/agents/${encodeURIComponent(agentId)}/goal-activity`, options,
     );
   }
 

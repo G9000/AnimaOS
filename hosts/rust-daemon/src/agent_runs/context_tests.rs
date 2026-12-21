@@ -98,6 +98,46 @@ async fn chat_goal_refreshes_after_tool_and_survives_control_plane_restore() {
         .await
         .unwrap()
         .unwrap();
+    use crate::sessions::goals;
+    let view = |state: &DaemonState| {
+        let session = state.sessions.get(&agent, "chat:ctx").unwrap();
+        let visible = goals::visible(state, session);
+        assert_eq!(visible.len(), 1);
+        assert!(visible[0].view().get("progress").is_none());
+        goals::activity::History::new(state, &session.agent_id).view(session, visible[0])
+    };
+    let before = view(&*coordinator.state.read().await);
+    assert_eq!(
+        before["progress"]["originalRequest"],
+        "Keep track of the venue."
+    );
+    let events = before["progress"]["timeline"].as_array().unwrap();
+    assert!(events
+        .iter()
+        .any(|row| row["kind"] == "action" && row["status"] == "succeeded"));
+    assert!(!events.iter().any(|row| row["checked"] == true));
+
+    // Older stores had the last run ID but no tracking object. Exercise the
+    // real hot-ledger retention boundary as well as the snapshot round trip.
+    let mut legacy = snapshot;
+    let session = legacy
+        .sessions
+        .iter_mut()
+        .find(|s| s.id == "chat:ctx")
+        .unwrap();
+    let mut saved = serde_json::to_value(&session.chat_goals[0]).unwrap();
+    saved.as_object_mut().unwrap().remove("tracking").unwrap();
+    session.chat_goals[0] = serde_json::from_value(saved).unwrap();
+    let mut restored = DaemonState::new();
+    restored.set_control_plane_store(Some(store.clone()));
+    restored.restore_control_plane_snapshot(legacy).unwrap();
+    assert_eq!(view(&restored), before);
+    let source = before["updatedByRunId"].as_str().unwrap().to_owned();
+    restored.runs.get_mut(&source).unwrap().mirrored = true;
+    let pins = goals::tracking::retention_pins(&restored.control_plane_snapshot());
+    restored.runs.prune_with_pins(u64::MAX / 2, &pins);
+    assert_eq!(view(&restored), before);
+    let snapshot = restored.control_plane_snapshot();
     let restored_model = ScriptedModel::new(vec![Step::Text(vec!["Still waiting."])]);
     let mut restored = DaemonState::with_model_adapter(restored_model.clone());
     restored.restore_control_plane_snapshot(snapshot).unwrap();
@@ -110,6 +150,121 @@ async fn chat_goal_refreshes_after_tool_and_survives_control_plane_restore() {
         .await
         .unwrap();
     assert!(restored_model.requests()[0].system.contains(objective));
+    assert_eq!(view(&*restored.state.read().await), before);
+    restored
+        .state
+        .write()
+        .await
+        .set_control_plane_store(Some(store.clone()));
+    let id = before["id"].as_str().unwrap();
+    restored
+        .change_owner_goal(
+            &agent,
+            "chat:ctx",
+            0,
+            goals::GoalRequest::Update {
+                id: id.into(),
+                expected_revision: 1,
+                objective: Some("Choose the final venue".into()),
+                next_step: None,
+                status: Some(goals::GoalStatus::Foreground),
+            },
+        )
+        .await
+        .unwrap();
+    let snapshot = crate::control_plane_store::load_control_plane_snapshot(&store)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut recovered = DaemonState::new();
+    recovered.restore_control_plane_snapshot(snapshot).unwrap();
+    let edited = view(&recovered);
+    assert_eq!(edited["id"], before["id"]);
+    assert_eq!(edited["objective"], "Choose the final venue");
+    assert_eq!(
+        edited["progress"]["originalRequest"],
+        before["progress"]["originalRequest"]
+    );
+    assert_eq!(
+        edited["progress"]["timeline"],
+        before["progress"]["timeline"]
+    );
+}
+
+#[tokio::test]
+async fn unrelated_turn_cannot_redirect_a_waiting_goal_even_with_the_current_revision() {
+    use crate::sessions::goals::{self, GoalRequest, GoalStatus};
+    let id = uuid::Uuid::new_v4().to_string();
+    let edit = anima_core::ToolCall {
+        id: "unrelated".into(),
+        name: "manage_chat_goal".into(),
+        args: [
+            ("action".into(), DataValue::String("update".into())),
+            ("id".into(), DataValue::String(id.clone())),
+            ("expectedRevision".into(), DataValue::Number(1.0)),
+            (
+                "objective".into(),
+                DataValue::String("Replace the report".into()),
+            ),
+            ("status".into(), DataValue::String("foreground".into())),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![edit]),
+        Step::Text(vec!["A different task."]),
+    ]);
+    let (coordinator, agent) = budgeted(4_000.0, model).await;
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut state = coordinator.state.write().await;
+        state.set_control_plane_store(Some(
+            crate::control_plane_store::ControlPlaneStoreConfig::Json(
+                dir.path().join("waiting.json"),
+            ),
+        ));
+        let scope =
+            goals::binding(&state, state.sessions.get(&agent, "chat:ctx").unwrap()).unwrap();
+        goals::apply(
+            &mut state
+                .sessions
+                .get_mut(&agent, "chat:ctx")
+                .unwrap()
+                .chat_goals,
+            &scope,
+            GoalRequest::Start {
+                objective: "Prepare the report".into(),
+                next_step: "Wait for a date".into(),
+                status: GoalStatus::Waiting,
+            },
+            "owner",
+            &id,
+            anima_core::primitives::now_millis(),
+        )
+        .unwrap();
+    }
+    coordinator
+        .run(chat_request(
+            &agent,
+            "chat:ctx",
+            "What is the weather like?",
+        ))
+        .await
+        .unwrap();
+    assert!(super::test_support::tool_results(&coordinator, &agent)
+        .await
+        .iter()
+        .any(|text| text.contains("This goal is waiting")));
+    let state = coordinator.state.read().await;
+    let session = state.sessions.get(&agent, "chat:ctx").unwrap();
+    let goal = goals::visible(&state, session)[0];
+    assert_eq!(goal.id, id);
+    assert_eq!(goal.revision, 1);
+    assert_eq!(goal.status, GoalStatus::Waiting);
+    assert_eq!(goal.objective, "Prepare the report");
+    let view = goals::activity::History::new(&state, &agent).view(session, goal);
+    assert_eq!(view["progress"]["timeline"], serde_json::json!([]));
 }
 
 fn seed(state: &mut DaemonState, agent_id: &str, messages: Vec<Message>) {

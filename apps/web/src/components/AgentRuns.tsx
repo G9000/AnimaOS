@@ -7,6 +7,8 @@ import {
   type GoalView,
 } from '@animaos/sdk';
 import { FileDownloadButton } from './WorkspaceFileDownload';
+import { GoalTimeline } from './GoalTimeline';
+import { notifyGoalChange, useGoalActivity } from '../hooks/useGoalActivity';
 import { daemon } from '../lib/daemon-api';
 import {
   currentJobReview,
@@ -116,6 +118,8 @@ function AgentRuns({
     });
   });
   const [loadError, setLoadError] = useState('');
+  const [jobsRead, setJobsRead] = useState(0);
+  const activity = useGoalActivity(agentId, online && !composeOnly && !loadError && jobsRead && jobs?.length ? jobsRead : null);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -151,6 +155,7 @@ function AgentRuns({
 
   useResetOnChange([agentId, refresh, online, refreshKey], () => {
     if (online) setPollingPaused(false);
+    if (!online) setJobsRead(0);
   });
   useEffect(() => {
     if (!online) return;
@@ -164,6 +169,7 @@ function AgentRuns({
         });
         if (controller.signal.aborted) return;
         setJobs(result);
+        setJobsRead((n) => n + 1);
         setLoadError('');
         if (
           result.some(
@@ -205,6 +211,7 @@ function AgentRuns({
     setActionError('');
     try {
       const result = await operation();
+      notifyGoalChange(agentId);
       if (!live.current) return;
       setJobs((current) => [
         result,
@@ -407,6 +414,7 @@ function AgentRuns({
               Use Refresh runs to retry.
             </p>
           )}
+          {activity.unavailable && <p className="text-sm text-ink-3">Goal progress unavailable. Refresh runs to try again.</p>}
           {pollingPaused && (
             <p className="text-sm text-ink-3">
               Automatic refresh paused after five minutes. Refresh runs to check
@@ -450,6 +458,7 @@ function AgentRuns({
                     Attempt {job.attempt} of {job.maxAttempts} · Updated{' '}
                     {new Date(job.updatedAtMs).toLocaleString()}
                   </p>
+                  <GoalTimeline goal={activity.linked('job', job.id)} />
                   <details open={!!jobId}>
                     <summary className="cursor-pointer text-sm">
                       Assignment

@@ -249,6 +249,10 @@ pub(crate) struct ApprovalRegistry {
 }
 
 impl ApprovalRegistry {
+    pub(crate) fn records(&self) -> impl Iterator<Item = &ApprovalRequest> {
+        self.approvals.values()
+    }
+
     pub(crate) fn get(&self, id: &str) -> Option<&ApprovalRequest> {
         self.approvals.get(id)
     }

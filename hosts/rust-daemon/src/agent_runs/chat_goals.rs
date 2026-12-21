@@ -173,7 +173,7 @@ impl GoalProvider {
 pub(super) fn add_guidance(runtime: &mut AgentRuntime) {
     runtime.add_tool_guidance(
         &["manage_chat_goal"],
-        "For work spanning steps or turns, use manage_chat_goal to track the owner's objective. List before updating a matching goal by ID. Keep unrelated goals separate.".into(),
+        "For work spanning steps or turns, use manage_chat_goal before creating a workflow. List before updating the matching foreground goal by ID. A later turn needs the owner to bring a waiting goal to the foreground. Keep unrelated work separate.".into(),
     );
     if runtime.config().allows_tool("create_automation") {
         runtime.add_tool_guidance(
@@ -256,6 +256,11 @@ impl Provider for GoalProvider {
     }
 }
 
+enum Change {
+    Lifecycle(GoalRequest),
+    Link(goals::tracking::LinkRequest),
+}
+
 enum Origin {
     Run { link: RunLink, call: String },
     Owner { generation: u64 },
@@ -321,6 +326,63 @@ fn edits_just_scheduled_wait(
     })
 }
 
+fn apply_lifecycle(
+    state: &DaemonState,
+    session: &SessionRecord,
+    candidate: &mut Vec<goals::ChatGoal>,
+    origin: &Origin,
+    request: GoalRequest,
+    start_id: &str,
+) -> Result<Value, ApiError> {
+    let binding = goals::binding(state, session).map_err(ApiError::conflict)?;
+    let actor = match origin {
+        Origin::Run { link, .. } => link.run_id.as_str(),
+        Origin::Owner { .. } => "owner",
+    };
+    let target = match &request {
+        GoalRequest::Update { id, .. }
+        | GoalRequest::Complete { id, .. }
+        | GoalRequest::Cancel { id, .. } => Some(id),
+        GoalRequest::Start { .. } | GoalRequest::List {} => None,
+    };
+    let preserve_check = edits_just_scheduled_wait(state, session, origin, &request);
+    if let Some(goal) = candidate
+        .iter_mut()
+        .find(|g| target == Some(&g.id) && g.matches_binding(&binding))
+    {
+        if !preserve_check
+            && matches!(origin, Origin::Run { .. })
+            && matches!(
+                goal.status,
+                GoalStatus::Waiting | GoalStatus::NeedsAttention
+            )
+            && goal.updated_by_run_id != actor
+        {
+            return Err(ApiError::conflict("This goal is waiting. The owner can bring it to the foreground in this chat before a new turn changes it."));
+        }
+        goal.record_origin(state, session);
+    }
+    let result = goals::apply(
+        candidate,
+        &binding,
+        request,
+        actor,
+        start_id,
+        anima_core::primitives::now_millis(),
+    )
+    .map_err(ApiError::conflict)?;
+    if preserve_check && *candidate != session.chat_goals {
+        return Err(ApiError::conflict("This turn already saved the check and its waiting goal. The update was not applied because it would invalidate the confirmed check. Use its confirmed timing in the reply. If replacing this goal intentionally, cancel it first."));
+    }
+    if let Some(goal) = candidate
+        .iter_mut()
+        .find(|g| Some(g.id.as_str()) == result["id"].as_str())
+    {
+        goal.record_origin(state, session);
+    }
+    Ok(result)
+}
+
 impl AgentRunCoordinator {
     pub(crate) async fn goal_for_completion(&self, link: &RunLink) -> Option<(String, String)> {
         let _transaction = self.control_plane_transaction().await;
@@ -384,7 +446,7 @@ impl AgentRunCoordinator {
                 link: link.clone(),
                 call: call.into(),
             },
-            request,
+            Change::Lifecycle(request),
         )
         .await
         .map_err(|error| error.message().to_owned())
@@ -397,8 +459,29 @@ impl AgentRunCoordinator {
         generation: u64,
         request: GoalRequest,
     ) -> Result<Value, ApiError> {
-        self.change_chat_goal(agent_id, session_id, Origin::Owner { generation }, request)
-            .await
+        self.change_chat_goal(
+            agent_id,
+            session_id,
+            Origin::Owner { generation },
+            Change::Lifecycle(request),
+        )
+        .await
+    }
+
+    pub(crate) async fn link_owner_work(
+        &self,
+        agent_id: &str,
+        session_id: &str,
+        generation: u64,
+        request: goals::tracking::LinkRequest,
+    ) -> Result<Value, ApiError> {
+        self.change_chat_goal(
+            agent_id,
+            session_id,
+            Origin::Owner { generation },
+            Change::Link(request),
+        )
+        .await
     }
 
     async fn change_chat_goal(
@@ -406,7 +489,7 @@ impl AgentRunCoordinator {
         agent_id: &str,
         session_id: &str,
         origin: Origin,
-        request: GoalRequest,
+        change: Change,
     ) -> Result<Value, ApiError> {
         let coordinator = self.clone();
         let agent = agent_id.to_owned();
@@ -422,13 +505,13 @@ impl AgentRunCoordinator {
                 state
                     .ensure_profile_owned()
                     .map_err(|e| ApiError::service_unavailable(e.to_string()))?;
-                let (session, actor, start_id) = match &origin {
+                let (session, start_id) = match &origin {
                     Origin::Run { link, call } => {
                         let session = owner_run(&state, link).map_err(ApiError::conflict)?;
                         let digest = crate::runs::turn::digest(&(&link.run_id, call));
                         let id = uuid::Uuid::parse_str(&digest[..32])
                             .map_err(|e| ApiError::service_unavailable(e.to_string()))?;
-                        (session, link.run_id.as_str(), id)
+                        (session, id)
                     }
                     Origin::Owner { generation } => {
                         let session = state
@@ -438,26 +521,26 @@ impl AgentRunCoordinator {
                         if *generation != session.clear_generation {
                             return Err(ApiError::conflict("The chat has been cleared"));
                         }
-                        (session, "owner", uuid::Uuid::new_v4())
+                        (session, uuid::Uuid::new_v4())
                     }
                 };
-                let binding = goals::binding(&state, session).map_err(ApiError::conflict)?;
-                let preserve_check = edits_just_scheduled_wait(&state, session, &origin, &request);
                 let mut candidate = session.chat_goals.clone();
-                let result = goals::apply(
-                    &mut candidate,
-                    &binding,
-                    request,
-                    actor,
-                    &start_id.to_string(),
-                    anima_core::primitives::now_millis(),
-                )
-                .map_err(ApiError::conflict)?;
+                let result = match change {
+                    Change::Link(request) => {
+                        goals::tracking::link_existing(&state, session, &mut candidate, request)
+                            .map_err(ApiError::conflict)?
+                    }
+                    Change::Lifecycle(request) => apply_lifecycle(
+                        &state,
+                        session,
+                        &mut candidate,
+                        &origin,
+                        request,
+                        &start_id.to_string(),
+                    )?,
+                };
                 if candidate == session.chat_goals {
                     return Ok(result);
-                }
-                if preserve_check {
-                    return Err(ApiError::conflict("This turn already saved the check and its waiting goal. The update was not applied because it would invalidate the confirmed check. Use its confirmed timing in the reply. If replacing this goal intentionally, cancel it first."));
                 }
                 if state.control_plane_store.is_none() {
                     return Err(ApiError::service_unavailable(

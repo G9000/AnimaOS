@@ -99,7 +99,7 @@ impl JobService {
         )
         .map_err(JobError::Validation)?;
         let agent = agent_id.to_string();
-        self.mutate(move |state| {
+        self.mutate_with_chat(caller.clone(), move |state| {
             let config = state
                 .get_agent(&agent)
                 .ok_or(JobError::NotFound)?
@@ -128,6 +128,10 @@ impl JobService {
                 return Err(JobError::Conflict(
                     "Workflow history capacity is exhausted".into(),
                 ));
+            }
+            if let Some(link) = &caller {
+                crate::sessions::goals::tracking::link_new_workflow(state, link, &candidate.id)
+                    .map_err(JobError::Conflict)?;
             }
             state
                 .workflows

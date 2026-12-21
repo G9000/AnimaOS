@@ -402,6 +402,27 @@ describe('sessions client', () => {
     expect(JSON.parse(String(requests[1].init?.body))).toEqual(patch);
   });
 
+  it('scopes linked work to the agent and sends both revisions when linking a workflow', async () => {
+    const goal = { id: 'goal/one', revision: 3, progress: { links: [{ kind: 'workflow', id: 'flow' }] } };
+    const activity = { goals: [{ sessionId: 'chat:1', clearGeneration: 4, goal }] };
+    const { sessions, requests } = transport((url) =>
+      Response.json(url.endsWith('/goal-activity') ? activity : { goal }),
+    );
+    const controller = new AbortController();
+    expect(await sessions.goalActivity('agent/a', { signal: controller.signal })).toEqual(activity);
+    expect(requests[0].url).toBe('/api/agents/agent%2Fa/goal-activity');
+    expect(requests[0].init?.signal).toBe(controller.signal);
+    const patch = {
+      clearGeneration: 4,
+      expectedRevision: 3,
+      link: { kind: 'workflow', id: 'flow', revision: 7 },
+    } as const;
+    expect(await sessions.updateGoal('agent/a', 'chat:1', goal.id, patch)).toEqual(goal);
+    expect(requests[1].url).toBe('/api/agents/agent%2Fa/sessions/chat%3A1/goals/goal%2Fone');
+    expect(requests[1].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(requests[1].init?.body))).toEqual(patch);
+  });
+
   it('reads one session and a message page with an encoded session id', async () => {
     const { sessions, requests } = transport((url) =>
       url.includes('/messages')

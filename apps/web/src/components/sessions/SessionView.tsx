@@ -738,6 +738,7 @@ export function SessionView({
             <ChatWorkflows
               key={`${agent.id}:${session?.id ?? 'new'}`}
               agent={agent}
+              session={session}
               online={!composer.offline}
               refreshKey={`${messages.length}:${messages.at(-1)?.id ?? ''}:${runs.map(({ run }) => `${run.id}:${run.status}`).join(',')}:${session?.activeRuns ?? 0}:${composer.sending}:${contextRefreshKey ?? ''}`}
             />

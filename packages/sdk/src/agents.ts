@@ -121,6 +121,7 @@ export interface AgentJobAttempt {
 }
 
 export interface AgentJob {
+  workflow?: { workflowId: string; stepId: string; stepIndex: number; attempt: number };
   goalId: string | null;
   id: string;
   agentId: string;

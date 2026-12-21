@@ -48,6 +48,10 @@ pub(crate) struct ClarificationRegistry {
     records: BTreeMap<String, ClarificationRequest>,
 }
 impl ClarificationRegistry {
+    pub(crate) fn records(&self) -> impl Iterator<Item = &ClarificationRequest> {
+        self.records.values()
+    }
+
     pub(crate) fn snapshot(&self) -> Vec<ClarificationRequest> {
         self.records.values().cloned().collect()
     }

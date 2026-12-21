@@ -1,3 +1,5 @@
+mod goal_activity;
+
 use super::*;
 use crate::{
     agent_runs::AgentRunCoordinator,

@@ -89,6 +89,7 @@ beforeEach(() => {
   // The header reads the session's usage; most tests have none.
   vi.spyOn(daemon, 'getSession').mockResolvedValue(sessionFixture('room-7'));
   vi.spyOn(daemon.interactions, 'list').mockResolvedValue([]);
+  vi.spyOn(daemon, 'chatGoals').mockImplementation(() => new Promise(() => {}));
   vi.spyOn(daemon, 'listWorkflows').mockImplementation(
     () => new Promise(() => {}),
   );

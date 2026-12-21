@@ -298,7 +298,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         chat_models::get_model_preferences, chat_models::update_model_preferences,
         chat_reviews::list_reviews, chat_reviews::request_review, chat_reviews::cancel_review,
         chat_results::list, chat_results::save, chat_results::pin,
-        chat_goals::list, chat_goals::update,
+        chat_goals::list, chat_goals::update, chat_goals::activity,
         images::list,
         conversation_shares::list, conversation_shares::create, conversation_shares::revoke,
         conversation_shares::get, conversation_shares::messages,
@@ -1302,6 +1302,7 @@ fn router_with_services_with_policies_and_integrations(
         .route("/api/agents/{agent_id}/sessions/{session_id}/reviews", get(chat_reviews::list_reviews).post(chat_reviews::request_review))
         .route("/api/agents/{agent_id}/sessions/{session_id}/reviews/{review_id}/cancel", axum::routing::post(chat_reviews::cancel_review))
         .route("/api/agents/{agent_id}/sessions/{session_id}/results", get(chat_results::list).post(chat_results::save))
+        .route("/api/agents/{agent_id}/goal-activity", get(chat_goals::activity))
         .route("/api/agents/{agent_id}/sessions/{session_id}/goals", get(chat_goals::list))
         .route("/api/agents/{agent_id}/sessions/{session_id}/goals/{goal_id}", axum::routing::patch(chat_goals::update))
         .route("/api/agents/{agent_id}/sessions/{session_id}/images", get(images::list))

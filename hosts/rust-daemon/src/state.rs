@@ -3191,7 +3191,7 @@ impl DaemonState {
         self.execution_budget_candidate_snapshot = None;
         self.execution_budget_failures.clear();
         acknowledged.execution_budgets = Some(self.execution_budgets.clone());
-        let origin_pins = crate::runs::origin_pins(&snapshot);
+        let origin_pins = crate::sessions::goals::tracking::retention_pins(&snapshot);
         crate::connectors::discord::validate_snapshot(&snapshot)?;
         crate::connectors::drive::validate_snapshot(&snapshot)?;
         let mcp_owners: HashSet<_> = self

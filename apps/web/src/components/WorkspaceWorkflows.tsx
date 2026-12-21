@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   DaemonHttpError,
+  type ChatGoal,
   type WorkflowInput,
   type WorkflowResumeInput,
   type WorkflowRun,
@@ -12,12 +13,16 @@ import { WorkflowTemplates } from './WorkflowTemplates';
 import { useLatest } from '../hooks/useLatest';
 import { useRenderScope } from '../hooks/useRenderScope';
 import { WorkflowAttemptInspector } from './workflows/WorkflowAttemptInspector';
+import { GoalTimeline } from './GoalTimeline';
+import { notifyGoalChange, useGoalActivity } from '../hooks/useGoalActivity';
 
 const buttonClass = 'studio-tool-button disabled:opacity-50';
 // Work stays open alongside the mounted chat; owner changes must refresh both.
 const workflowChanges = new EventTarget();
-const notifyWorkflowChange = (agentId: string) =>
+const notifyWorkflowChange = (agentId: string) => {
   workflowChanges.dispatchEvent(new CustomEvent('change', { detail: agentId }));
+  notifyGoalChange(agentId);
+};
 
 const labels = {
   pending: 'Pending',
@@ -196,6 +201,7 @@ export function WorkflowAgentView({
   const mounted = useRef(false);
   const [loaded, setLoaded] = useState<{
     context: Context;
+    listVersion?: number;
     workflows: WorkflowRun[] | null;
     error: string | null;
     loading: boolean;
@@ -254,6 +260,7 @@ export function WorkflowAgentView({
       count += 1;
       setLoaded((previous) => ({
         context,
+        listVersion: previous?.context === context ? previous.listVersion : undefined,
         workflows: previous?.context === context ? previous.workflows : null,
         error: null,
         loading: true,
@@ -275,6 +282,7 @@ export function WorkflowAgentView({
         );
         setLoaded({
           context,
+          listVersion: epoch,
           workflows,
           error: null,
           loading: false,
@@ -370,6 +378,7 @@ export function WorkflowAgentView({
     actionError?.context === context ? actionError.message : current?.error;
 
   const chat = surface === 'chat';
+  const activity = useGoalActivity(agentId, online && !chat && current?.workflows?.length ? current.listVersion ?? null : null);
   const visibleWorkflows = (current?.workflows ?? []).filter(
     (workflow) =>
       !chat ||
@@ -610,12 +619,14 @@ export function WorkflowAgentView({
             No workflows yet for this agent.
           </p>
         )}
+      {activity.unavailable && <p className="text-sm text-ink-3">Goal progress unavailable. Refresh workflows to try again.</p>}
       {online &&
         visibleWorkflows.map((workflow) => (
           <WorkflowCard
             key={`${workflow.id}:${workflow.revision}`}
             agentId={agentId}
             workflow={workflow}
+            goal={activity.linked('workflow', workflow.id)}
             disabled={disabled || !!pending}
             onResume={(input) =>
               void mutate({ type: 'resume', id: workflow.id, input })
@@ -636,12 +647,14 @@ export function WorkflowAgentView({
 function WorkflowCard({
   agentId,
   workflow,
+  goal,
   disabled,
   onResume,
   onCancel,
 }: {
   agentId: string;
   workflow: WorkflowRun;
+  goal?: ChatGoal;
   disabled: boolean;
   onResume: (input: WorkflowResumeInput) => void;
   onCancel: () => void;
@@ -693,6 +706,7 @@ function WorkflowCard({
       <p className="text-xs text-ink-3">
         Updated {new Date(workflow.updatedAtMs).toLocaleString()}
       </p>
+      <GoalTimeline goal={goal} />
       {workflow.sourceTemplate && (
         <details className="text-xs text-ink-3">
           <summary className="cursor-pointer">
