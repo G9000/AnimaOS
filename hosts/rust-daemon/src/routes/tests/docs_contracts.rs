@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 393, "complete registered operation count");
+    assert_eq!(actual.len(), 394, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
         (
@@ -60,6 +60,10 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         (
             "GET",
             "/api/agents/{agent_id}/runs/{run_id}/quote-comparison",
+        ),
+        (
+            "POST",
+            "/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft",
         ),
         ("GET", "/api/task-regression-suites"),
         ("POST", "/api/task-regression-suites"),

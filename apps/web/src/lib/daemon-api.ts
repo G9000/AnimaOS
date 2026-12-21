@@ -16,6 +16,7 @@ import {
   type AutomationPatch,
   type AutomationTrigger,
   type HeartbeatInput,
+  type MailProvider,
   type MemoryFactOptions,
   type CoreMemoryBlockName,
   type MemoryExportOptions,
@@ -783,6 +784,17 @@ export const daemon = {
   ) => setupClient.runs.start(agentId, sessionId, input, { idempotencyKey }),
   outcomes: setupClient.outcomes,
   quoteComparisons: setupClient.quoteComparisons,
+  mailStatus: (agentId: string, provider: MailProvider) =>
+    setupClient.connectors.mailStatus(agentId, provider),
+  approveMailDraft: (
+    agentId: string,
+    provider: MailProvider,
+    connectorId: string,
+    draftId: string,
+    reviewVersion: string,
+  ) => setupClient.connectors.approveMailDraft(agentId, provider, connectorId, draftId, reviewVersion),
+  rejectMailDraft: (agentId: string, provider: MailProvider, connectorId: string, draftId: string) =>
+    setupClient.connectors.rejectMailDraft(agentId, provider, connectorId, draftId),
   stopRun: (agentId: string, runId: string) =>
     setupClient.runs.stop(agentId, runId),
   sessionRuns: (

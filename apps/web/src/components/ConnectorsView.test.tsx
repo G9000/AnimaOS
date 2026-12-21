@@ -12,6 +12,7 @@ import { ConnectorsView } from './ConnectorsView';
 import { communityBundlesOwnerApi, mcpOwnerApi } from '../lib/daemon-api';
 import { communityBundle } from '../test/community-bundles';
 const api = vi.hoisted(() => ({
+  getComparison: vi.fn(),
   calendarStatus: vi.fn(),
   driveStatus: vi.fn(),
   connectDrive: vi.fn(),
@@ -34,7 +35,7 @@ const api = vi.hoisted(() => ({
 }));
 const microsoftFiles = vi.hoisted(() => ({ status: vi.fn(), connect: vi.fn(), files: vi.fn(), select: vi.fn(), disconnect: vi.fn() }));
 vi.mock('@animaos/sdk', () => ({
-  createDaemonClient: () => ({ connectors: api, microsoftFiles }),
+  createDaemonClient: () => ({ connectors: api, microsoftFiles, quoteComparisons: { get: api.getComparison } }),
 }));
 const connector = {
   id: 'gmail-1',
@@ -660,6 +661,43 @@ it('sends the reviewed saved draft only after explicit Send', async () => {
     'gmail-1',
     'draft-1',
   );
+});
+it('shows the account and exact quote sources and sends only the approved version', async () => {
+  const sources = [
+    { path: 'oak.txt', version: 'a'.repeat(64) },
+    { path: 'pine.txt', version: 'b'.repeat(64) },
+  ];
+  const linked = {
+    ...draft,
+    quoteReview: {
+      runId: 'run', messageId: 'reply', provider: 'gmail', accountLabel: connector.accountLabel,
+      version: 'c'.repeat(64), sources,
+    },
+  };
+  api.mailStatus.mockImplementation(async (_agent, provider) => ({
+    configured: true, connector: provider === 'gmail' ? connector : null,
+  }));
+  api.mailDrafts.mockResolvedValue([linked]);
+  api.getComparison.mockResolvedValue({
+    runId: 'run', messageId: 'reply', markdown: 'Checked quotes', draft: 'Original',
+    sources: sources.map((source) => ({ ...source, status: 'current' })), mailDraft: linked,
+  });
+  api.approveMailDraft.mockResolvedValue({ ...linked, state: 'sent' });
+  render(<ConnectorsView agentId="main" telegram={null} />);
+  const review = within(await screen.findByRole('region', { name: 'Quote email review' }));
+  expect(await review.findByText('owner@example.com · Gmail')).toBeVisible();
+  expect(review.getByText('Saved subject')).toBeVisible();
+  expect(review.getByText('Saved message')).toBeVisible();
+  expect(review.getByText('friend@example.com')).toBeVisible();
+  expect(review.getByText('oak.txt')).toBeVisible();
+  expect(review.getByText('b'.repeat(64))).toBeVisible();
+  expect(api.approveMailDraft).not.toHaveBeenCalled();
+  fireEvent.click(review.getByRole('button', { name: 'Send saved draft' }));
+  await waitFor(() => expect(api.approveMailDraft).toHaveBeenCalledWith(
+    'main', 'gmail', 'gmail-1', 'draft-1', 'c'.repeat(64),
+  ));
+  expect(api.getComparison).toHaveBeenCalledTimes(2);
+  expect(await review.findByText('Email sent.')).toBeVisible();
 });
 it('rejects an OAuth link from an untrusted origin', async () => {
   api.mailStatus.mockResolvedValue({ configured: true, connector: null });

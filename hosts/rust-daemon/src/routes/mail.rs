@@ -1,4 +1,4 @@
-use crate::connectors::mail::{MailConnector, MailDraft, MailMessage};
+use crate::connectors::mail::{MailConnector, MailDraft, MailMessage, QuoteDraftInput};
 use utoipa::ToSchema;
 
 #[derive(serde::Serialize, ToSchema)]
@@ -264,7 +264,45 @@ pub(super) async fn create_draft(
     }
 }
 #[utoipa::path(
- post, path = "/api/agents/{agent_id}/connectors/mail/{provider}/{connector_id}/drafts/{draft_id}/approve", tag = "connectors", 
+ post, path = "/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft", tag = "connectors", request_body = QuoteDraftInput,
+ params(("agent_id" = String, Path, description = "Agent identifier"), ("run_id" = String, Path, description = "Retained quote comparison")),
+ responses((status = 201, description = "Saved for local review without delivery", body = MailDraftResponse),
+ (status = 400, description = "Invalid review", body = super::contracts::ErrorBody),
+ (status = 403, description = "Local owner authorization required", body = super::contracts::ErrorBody),
+ (status = 404, description = "Agent or connector not found", body = super::contracts::ErrorBody),
+ (status = 409, description = "Review already exists or source or account changed", body = super::contracts::ErrorBody),
+ (status = 503, description = "Persistence unavailable", body = super::contracts::ErrorBody))
+)]
+pub(super) async fn create_quote_draft(
+    State(s): State<AppState>,
+    Path((agent, run)): Path<(String, String)>,
+    r: Request,
+) -> Response {
+    if let Err(e) = guard(&s, &r) {
+        return e;
+    }
+    let bytes = match axum::body::to_bytes(r.into_body(), 110_000).await {
+        Ok(b) => b,
+        Err(_) => return error(MailError::Invalid),
+    };
+    let input = match serde_json::from_slice::<QuoteDraftInput>(&bytes) {
+        Ok(v) => v,
+        Err(_) => return error(MailError::Invalid),
+    };
+    match s.mail.create_quote_draft(&agent, &run, input).await {
+        Ok(d) => response(StatusCode::CREATED, json!({"draft":d})),
+        Err(e) => error(e),
+    }
+}
+
+#[derive(serde::Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReviewedApproval {
+    review_version: String,
+}
+
+#[utoipa::path(
+ post, path = "/api/agents/{agent_id}/connectors/mail/{provider}/{connector_id}/drafts/{draft_id}/approve", tag = "connectors", request_body = Option<ReviewedApproval>,
  params(("agent_id" = String, Path, description = "Agent identifier"),("provider" = String, Path, description = "gmail, outlook or email"),("connector_id" = String, Path, description = "Mail connection identifier"),("draft_id" = String, Path, description = "Immutable local draft identifier")),
  responses((status = 200, description = "Mail operation result", body = MailDraftResponse),
  (status = 400, description = "Invalid mail request", body = super::contracts::ErrorBody),
@@ -313,7 +351,27 @@ async fn resolve(
         Ok(p) => p,
         Err(e) => return error(e),
     };
-    match s.mail.resolve(&agent, &id, p, &draft, approve).await {
+    let review = if approve {
+        match axum::body::to_bytes(r.into_body(), 1024).await {
+            Ok(bytes) if bytes.is_empty() => None,
+            Ok(bytes) => match serde_json::from_slice::<ReviewedApproval>(&bytes) {
+                Ok(input) => Some(input.review_version),
+                Err(_) => return error(MailError::Invalid),
+            },
+            Err(_) => return error(MailError::Invalid),
+        }
+    } else {
+        None
+    };
+    let result = match review {
+        Some(version) => {
+            s.mail
+                .approve_reviewed(&agent, &id, p, &draft, &version)
+                .await
+        }
+        None => s.mail.resolve(&agent, &id, p, &draft, approve).await,
+    };
+    match result {
         Ok(d) => response(StatusCode::OK, json!({"draft":d})),
         Err(e) => error(e),
     }
@@ -406,14 +464,14 @@ pub(super) async fn callback(
 }
 
 #[cfg(test)]
-mod generic_email_tests {
+pub(super) mod generic_email_tests {
     use crate::app::SharedDaemonState;
     use crate::connectors::mail::{
         generic_tests::{fixture, setup_json},
         MailManager,
     };
     use std::sync::{atomic::Ordering, Arc};
-    fn router(state: SharedDaemonState, mail: MailManager) -> axum::Router {
+    pub(crate) fn router(state: SharedDaemonState, mail: MailManager) -> axum::Router {
         let runs = crate::agent_runs::AgentRunCoordinator::new(
             state.clone(),
             Arc::new(tokio::sync::Semaphore::new(4)),

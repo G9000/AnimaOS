@@ -130,6 +130,22 @@ if (status.connector?.status === 'active') {
 
 `createMailDraft` stores `{ to, subject, body }` locally without sending. Call `approveMailDraft` only after explicit owner review; an ambiguous send must not be retried automatically. Calendar writes similarly require `approveCalendarWrite` or `rejectCalendarWrite` after review. These owner-facing approval methods must not be exposed as agent-callable tools.
 
+### Reviewing a supplier reply
+
+Use `client.quoteComparisons.get(agentId, runId)` to read a local proposed
+reply. Editing it requires no connector. After the owner chooses a sender,
+`client.quoteComparisons.createDraft(agentId, runId, input)` saves a local
+review. Pass the comparison's `messageId`, both current `sourceVersions` in
+display order, the selected `provider`, `connectorId`, `accountLabel`, and the
+edited `to`, `subject` and `body`. It returns a pending `MailDraft`.
+
+Show the saved fields and `quoteReview.sources` before asking the owner to
+send. A separate confirmation calls `approveMailDraft` with the displayed
+`quoteReview.version` as the fifth argument. Never populate that argument
+from a newly fetched version the owner has not seen. For an edit, reject the
+pending draft and create another review. After a lost response, read the
+comparison's `mailDraft` to check status. Do not retry delivery automatically.
+
 ## Build
 
 Run `bun run build:cli-sdk` to build the SDK and CLI together, or `bun run --filter @animaos/sdk build` to build only this package.

@@ -315,6 +315,82 @@ impl Report {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub(crate) struct SourceVersion {
+    pub(crate) path: String,
+    pub(crate) version: String,
+}
+
+fn retained<'a>(
+    state: &'a DaemonState,
+    agent: &str,
+    id: &str,
+) -> Option<(RunLink, &'a Report, &'a str)> {
+    let run = state.runs.get(id).filter(|r| r.agent_id == agent)?;
+    let link = RunLink {
+        agent_id: agent.to_owned(),
+        session_id: run.session_id.clone(),
+        run_id: id.to_owned(),
+    };
+    Some((
+        link,
+        run.quote_comparison.as_deref()?,
+        run.reply_message_id.as_deref()?,
+    ))
+}
+
+/// Recheck the live file versions using only paths from the original successful reads.
+pub(crate) async fn verified_sources(
+    state: &SharedDaemonState,
+    agent: &str,
+    run: &str,
+    message: &str,
+) -> Option<[SourceVersion; 2]> {
+    let (link, report) = {
+        let guard = state.read().await;
+        let (link, report, reply) = retained(&guard, agent, run)?;
+        if reply != message {
+            return None;
+        }
+        (link, report.clone())
+    };
+    let view = report.review(state, &link, message, None).await?;
+    view.draft.as_ref()?;
+    let source = |i: usize| {
+        Some(SourceVersion {
+            path: view.sources[i].path.to_owned(),
+            version: view.sources[i].version?.to_owned(),
+        })
+    };
+    Some([source(0)?, source(1)?])
+}
+
+/// Check scope again under the same lock as the draft transition.
+pub(crate) fn permits_sources(
+    state: &DaemonState,
+    agent: &str,
+    run: &str,
+    message: &str,
+    sources: &[SourceVersion; 2],
+) -> bool {
+    let Some((link, report, reply)) = retained(state, agent, run) else {
+        return false;
+    };
+    let Some(access) = report.access(state, &link, None) else {
+        return false;
+    };
+    let today = Utc::now()
+        .with_timezone(&state.owner_time_zone.effective())
+        .date_naive();
+    reply == message
+        && sources.iter().enumerate().all(|(i, source)| {
+            let row = &report.rows[i];
+            access.paths[i].as_ref() == Some(&source.path)
+                && row.version.as_ref() == Some(&source.version)
+                && row.offer.expiry.as_ref().is_none_or(|e| e.value >= today)
+        })
+}
+
 pub(crate) async fn owner_report(
     state: &SharedDaemonState,
     agent_id: String,
@@ -322,18 +398,21 @@ pub(crate) async fn owner_report(
 ) -> Option<serde_json::Value> {
     let (link, report, message) = {
         let guard = state.read().await;
-        let run = guard.runs.get(&run_id).filter(|r| r.agent_id == agent_id)?;
-        let link = RunLink {
-            agent_id,
-            session_id: run.session_id.clone(),
-            run_id,
-        };
-        (
-            link,
-            run.quote_comparison.clone()?,
-            run.reply_message_id.clone()?,
-        )
+        let (link, report, reply) = retained(&guard, &agent_id, &run_id)?;
+        (link, report.clone(), reply.to_owned())
     };
     let view = report.review(state, &link, &message, None).await?;
-    serde_json::to_value(view).ok()
+    let mut value = serde_json::to_value(&view).ok()?;
+    let guard = state.read().await;
+    report.access(&guard, &link, None)?;
+    if let Some(draft) = crate::connectors::mail::review_for_quote(&guard, &run_id, &message) {
+        let mut snapshot = draft.clone();
+        if view.draft.is_none() {
+            snapshot.to.clear();
+            snapshot.subject.clear();
+            snapshot.body.clear();
+        }
+        value["mailDraft"] = serde_json::to_value(snapshot).ok()?;
+    }
+    Some(value)
 }

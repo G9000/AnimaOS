@@ -1,3 +1,5 @@
+mod quote_review;
+
 use super::*;
 use crate::connectors::gcalendar::client::UnconfiguredGoogleTransport;
 use crate::connectors::gcalendar::store::InMemoryGoogleCredentialStore;

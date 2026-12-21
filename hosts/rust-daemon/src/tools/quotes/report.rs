@@ -25,6 +25,8 @@ pub(super) enum Status {
 pub(super) struct SourceStatus<'a> {
     pub path: &'a str,
     pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -362,6 +364,7 @@ pub(super) fn render<'a>(
         SourceStatus {
             path: &row.path,
             status,
+            version: row.version.as_deref().filter(|_| status == Status::Current),
         }
     });
     let left = rows[0].cells(sources[0].status);

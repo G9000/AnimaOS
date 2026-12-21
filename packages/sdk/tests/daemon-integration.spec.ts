@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {
   createServer as createHttpServer,
@@ -342,6 +343,24 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(quote.markdown).toContain('MYR 120.00');
         expect(quote.markdown).toContain('Delivery changes the choice');
         expect(quote.draft).toContain('MYR 110.00');
+        const sourceVersions = [first, second].map((content) =>
+          createHash('sha256').update(content).digest('hex'),
+        );
+        expect(quote.sources.map((source) => source.version)).toEqual(sourceVersions);
+        expect(quote.mailDraft).toBeUndefined();
+        const input = {
+          messageId: quote.messageId,
+          sourceVersions,
+          provider: 'gmail' as const,
+          connectorId: 'not-connected',
+          accountLabel: 'owner@example.com',
+          to: ['sales@example.com'],
+          subject: 'Delivery confirmation',
+          body: quote.draft!,
+        };
+        await expect(api.quoteComparisons.createDraft(state.id, quote.runId, input))
+          .rejects.toMatchObject({ status: 404 });
+        expect((await api.quoteComparisons.get(state.id, quote.runId)).mailDraft).toBeUndefined();
         expect((await start('review-offers')).runId).toBe(quote.runId);
         await writeFile(left, first.replace('RM20', 'RM04'));
         const changed = await api.quoteComparisons.get(state.id, quote.runId);
@@ -349,6 +368,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(changed.markdown).toContain('MYR 110.00');
         expect(changed.markdown).not.toContain('MYR 120.00');
         expect(changed.draft).toBeNull();
+        expect(changed.sources[0].version).toBeFalsy();
+        await expect(api.quoteComparisons.createDraft(state.id, quote.runId, input))
+          .rejects.toMatchObject({ status: 409 });
         const revised = await start('revised-fee');
         expect(revised.draft).toContain('MYR 104.00');
         expect(revised.draft).toContain('O-9');

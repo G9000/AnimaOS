@@ -5,6 +5,9 @@ pub(crate) mod generic;
 #[cfg(test)]
 pub(crate) mod generic_tests;
 mod mailbox;
+mod quote;
+use quote::Decision;
+pub(crate) use quote::{review_for_quote, QuoteDraftInput, QuoteReview};
 mod search;
 #[cfg(test)]
 mod tests;
@@ -113,6 +116,8 @@ impl DraftState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailDraft {
     pub(crate) id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) quote_review: Option<QuoteReview>,
     pub(crate) connector_id: String,
     pub(crate) to: Vec<String>,
     pub(crate) subject: String,
@@ -851,6 +856,25 @@ impl MailManager {
         input: DraftInput,
         authorize: impl FnOnce(&DaemonState) -> Result<(), MailError>,
     ) -> Result<MailDraft, MailError> {
+        self.create_local(agent, id, p, input, |s, _, _| {
+            authorize(s)?;
+            Ok(None)
+        })
+        .await
+    }
+
+    async fn create_local(
+        &self,
+        agent: &str,
+        id: &str,
+        p: Provider,
+        input: DraftInput,
+        authorize: impl FnOnce(
+            &DaemonState,
+            &MailRecord,
+            &MailDraft,
+        ) -> Result<Option<QuoteReview>, MailError>,
+    ) -> Result<MailDraft, MailError> {
         if !input.valid() {
             return Err(MailError::Invalid);
         }
@@ -869,9 +893,9 @@ impl MailManager {
             {
                 return Err(MailError::Conflict);
             }
-            authorize(s)?;
-            let draft = MailDraft {
+            let mut draft = MailDraft {
                 id: uuid::Uuid::new_v4().to_string(),
+                quote_review: None,
                 connector_id: id.into(),
                 to: input.to,
                 subject: input.subject,
@@ -881,11 +905,21 @@ impl MailManager {
                 created_at_ms: now_ms(),
                 resolved_at_ms: None,
             };
+            draft.quote_review = authorize(s, r, &draft)?;
             s.mail_drafts.insert(draft.id.clone(), draft.clone());
             Ok(draft)
         })
         .await
     }
+    fn mark_sending(state: &mut DaemonState, draft_id: &str) -> Result<MailDraft, MailError> {
+        let draft = state
+            .mail_drafts
+            .get_mut(draft_id)
+            .ok_or(MailError::NotFound)?;
+        draft.state = DraftState::Sending;
+        Ok(draft.clone())
+    }
+
     pub(crate) async fn resolve(
         &self,
         agent: &str,
@@ -893,6 +927,22 @@ impl MailManager {
         p: Provider,
         draft_id: &str,
         approve: bool,
+    ) -> Result<MailDraft, MailError> {
+        let decision = if approve {
+            Decision::Approve
+        } else {
+            Decision::Reject
+        };
+        self.decide(agent, id, p, draft_id, decision).await
+    }
+
+    async fn decide(
+        &self,
+        agent: &str,
+        id: &str,
+        p: Provider,
+        draft_id: &str,
+        decision: Decision,
     ) -> Result<MailDraft, MailError> {
         // Once accepted, the daemon owns claim/send/finalization even if the
         // browser closes or the HTTP deadline expires. Never retry a send.
@@ -902,7 +952,7 @@ impl MailManager {
         let draft_id = draft_id.to_string();
         tokio::spawn(async move {
             manager
-                .resolve_owned(&agent, &id, p, &draft_id, approve)
+                .resolve_owned(&agent, &id, p, &draft_id, decision)
                 .await
         })
         .await
@@ -914,11 +964,25 @@ impl MailManager {
         id: &str,
         p: Provider,
         draft_id: &str,
-        approve: bool,
+        decision: Decision,
     ) -> Result<MailDraft, MailError> {
+        if !decision.sends() {
+            let lock = self.lock(agent, p).await;
+            let _guard = lock.lock().await;
+            return self
+                .edit(|s| {
+                    let record = Self::record(s, agent, id, p)?;
+                    decision.pending(s, record, draft_id)?;
+                    let draft = s.mail_drafts.get_mut(draft_id).ok_or(MailError::NotFound)?;
+                    draft.state = DraftState::Rejected;
+                    draft.resolved_at_ms = Some(now_ms());
+                    Ok(draft.clone())
+                })
+                .await;
+        }
         if p == Provider::Email {
             return self
-                .resolve_email_owned(agent, id, draft_id, approve, None)
+                .resolve_email_owned(agent, id, draft_id, &decision)
                 .await;
         }
         let oauth_lease = self
@@ -932,78 +996,79 @@ impl MailManager {
             .ok_or(MailError::Unconfigured)?;
         let lock = self.lock(agent, p).await;
         let _g = lock.lock().await;
-        // Validate immutable pending draft before even refreshing a token.
-        {
-            let shared = self.shared()?;
+        let shared = self.shared()?;
+        let review = {
             let s = shared.read().await;
-            Self::record(&s, agent, id, p)?;
-            let d = s
-                .mail_drafts
-                .get(draft_id)
-                .filter(|d| d.connector_id == id)
-                .ok_or(MailError::NotFound)?;
-            if d.state != DraftState::Pending {
-                return Err(MailError::Conflict);
-            }
-        }
-        let token = if approve {
-            Some(self.token(agent, id, p, &config).await?)
-        } else {
-            None
+            let record = Self::record(&s, agent, id, p)?;
+            decision.pending(&s, record, draft_id)?.quote_review.clone()
         };
+        if let Some(review) = review {
+            review.check_files(&shared, agent).await?;
+        }
+        let token = self.token(agent, id, p, &config).await?;
         let claimed = self
             .edit(|s| {
-                Self::record(s, agent, id, p)?;
-                let d = s.mail_drafts.get_mut(draft_id).ok_or(MailError::NotFound)?;
-                if d.state != DraftState::Pending {
-                    return Err(MailError::Conflict);
-                }
-                d.state = if approve {
-                    DraftState::Sending
-                } else {
-                    DraftState::Rejected
-                };
-                if !approve {
-                    d.resolved_at_ms = Some(now_ms())
-                }
-                Ok(d.clone())
+                let record = Self::record(s, agent, id, p)?;
+                decision.pending(s, record, draft_id)?;
+                Self::mark_sending(s, draft_id)
             })
             .await?;
-        if let Some(token) = token {
-            let result = {
-                // Prevent agent deletion from interleaving between the last
-                // lifecycle check and the externally visible send.
-                let state = self.shared()?;
-                let guard = state.read().await;
-                Self::record(&guard, agent, id, p)?;
-                self.transport.send(p, token.access_token(), &claimed).await
-            };
-            let reauth = matches!(result, Err(MailError::Unauthorized));
-            let (status, error) = match result {
-                Ok(()) => (DraftState::Sent, None),
-                Err(MailError::Unknown) => {
-                    (DraftState::Unknown, Some(MailError::Unknown.to_string()))
-                }
-                Err(e) => (DraftState::Failed, Some(e.to_string())),
-            };
-            self.edit(|s| {
+        let result = match decision.dispatch_guard(&shared, agent, p, &claimed).await {
+            Ok(_guard) => self.transport.send(p, token.access_token(), &claimed).await,
+            Err(e) => Err(e),
+        };
+        self.finish_send(agent, id, p, draft_id, result).await
+    }
+
+    async fn finish_send(
+        &self,
+        agent: &str,
+        id: &str,
+        p: Provider,
+        draft_id: &str,
+        result: Result<(), MailError>,
+    ) -> Result<MailDraft, MailError> {
+        let (status, error) = match result {
+            Ok(()) => (DraftState::Sent, None),
+            Err(MailError::Unknown) => (DraftState::Unknown, Some(MailError::Unknown.to_string())),
+            Err(e) => (DraftState::Failed, Some(e.to_string())),
+        };
+        let saved = self
+            .edit(|s| {
                 Self::record(s, agent, id, p)?;
-                if reauth {
-                    if let Some(r) = s.mail_records.get_mut(id) {
-                        r.connector.status = "reauthRequired".into();
-                        r.connector.error = Some(MailError::Unauthorized.to_string());
-                    }
+                if result == Err(MailError::Unauthorized) {
+                    let r = s.mail_records.get_mut(id).ok_or(MailError::NotFound)?;
+                    r.connector.status = "reauthRequired".into();
+                    r.connector.error = Some(MailError::Unauthorized.to_string());
                 }
                 let d = s.mail_drafts.get_mut(draft_id).ok_or(MailError::NotFound)?;
+                if d.connector_id != id || d.state != DraftState::Sending {
+                    return Err(MailError::Conflict);
+                }
                 d.state = status;
                 d.error = error;
                 d.resolved_at_ms = Some(now_ms());
                 Ok(d.clone())
             })
-            .await
-        } else {
-            Ok(claimed)
+            .await;
+        if !matches!(saved, Err(MailError::Persistence)) {
+            return saved;
         }
+        // The durable claim survives a failed receipt write. Match restart recovery
+        // in the running daemon too, without issuing another transport request.
+        let shared = self.shared()?;
+        let _tx = self.transactions.lock().await;
+        let mut state = shared.write().await;
+        if let Some(d) = state
+            .mail_drafts
+            .get_mut(draft_id)
+            .filter(|d| d.connector_id == id && d.state == DraftState::Sending)
+        {
+            d.state = DraftState::Unknown;
+            d.error = Some(MailError::Unknown.to_string());
+            d.resolved_at_ms = Some(now_ms());
+        }
+        Err(MailError::Unknown)
     }
     pub(crate) async fn disconnect(
         &self,

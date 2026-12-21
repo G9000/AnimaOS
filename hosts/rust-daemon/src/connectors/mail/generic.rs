@@ -379,18 +379,14 @@ impl MailManager {
         draft: &str,
         generation: &str,
     ) -> Result<MailDraft, MailError> {
-        let manager = self.clone();
-        let agent = agent.to_owned();
-        let id = id.to_owned();
-        let draft = draft.to_owned();
-        let generation = generation.to_owned();
-        tokio::spawn(async move {
-            manager
-                .resolve_email_owned(&agent, &id, &draft, true, Some(&generation))
-                .await
-        })
+        self.decide(
+            agent,
+            id,
+            Provider::Email,
+            draft,
+            Decision::Automatic(generation.to_owned()),
+        )
         .await
-        .map_err(|_| MailError::Unknown)?
     }
     fn email_send_allowed(&self, r: &MailRecord, expected: Option<&str>) -> Result<(), MailError> {
         if r.connector.status != "active" {
@@ -416,26 +412,21 @@ impl MailManager {
         agent: &str,
         id: &str,
         draft_id: &str,
-        approve: bool,
-        expected: Option<&str>,
+        decision: &Decision,
     ) -> Result<MailDraft, MailError> {
         let lock = self.lock(agent, Provider::Email).await;
         let _guard = lock.lock().await;
-        let (account, generation, metadata) = {
-            let shared = self.shared()?;
+        let expected = match decision {
+            Decision::Automatic(generation) => Some(generation.as_str()),
+            Decision::Reject => return Err(MailError::Conflict),
+            _ => None,
+        };
+        let shared = self.shared()?;
+        let (account, generation, metadata, review) = {
             let state = shared.read().await;
             let r = Self::record(&state, agent, id, Provider::Email)?;
-            let draft = state
-                .mail_drafts
-                .get(draft_id)
-                .filter(|d| d.connector_id == id)
-                .ok_or(MailError::NotFound)?;
-            if draft.state != DraftState::Pending {
-                return Err(MailError::Conflict);
-            }
-            if approve {
-                self.email_send_allowed(r, expected)?;
-            }
+            let draft = decision.pending(&state, r, draft_id)?;
+            self.email_send_allowed(r, expected)?;
             (
                 r.connector
                     .email
@@ -444,43 +435,24 @@ impl MailManager {
                     .account()?,
                 r.auth_generation.clone(),
                 mailbox::email_draft_metadata(r, draft_id),
+                draft.quote_review.clone(),
             )
         };
-        let secrets = if approve {
-            Some(self.email_secrets(agent, id).await?)
-        } else {
-            None
-        };
+        if let Some(review) = review {
+            review.check_files(&shared, agent).await?;
+        }
+        let secrets = self.email_secrets(agent, id).await?;
         let claimed = self
             .edit(|state| {
                 let r = Self::record(state, agent, id, Provider::Email)?;
                 if r.auth_generation != generation {
                     return Err(MailError::Conflict);
                 }
-                if approve {
-                    self.email_send_allowed(r, expected)?;
-                }
-                let d = state
-                    .mail_drafts
-                    .get_mut(draft_id)
-                    .ok_or(MailError::NotFound)?;
-                if d.state != DraftState::Pending {
-                    return Err(MailError::Conflict);
-                }
-                d.state = if approve {
-                    DraftState::Sending
-                } else {
-                    DraftState::Rejected
-                };
-                if !approve {
-                    d.resolved_at_ms = Some(now_ms())
-                }
-                Ok(d.clone())
+                self.email_send_allowed(r, expected)?;
+                decision.pending(state, r, draft_id)?;
+                Self::mark_sending(state, draft_id)
             })
             .await?;
-        let Some(secrets) = secrets else {
-            return Ok(claimed);
-        };
         let outgoing = EmailOutgoing {
             id: claimed.id.clone(),
             to: claimed.to.clone(),
@@ -489,46 +461,28 @@ impl MailManager {
             in_reply_to: metadata.0,
             automatic: metadata.1,
         };
-        // Hold the lifecycle read guard through SMTP; deletion cannot cross the last fence.
-        let result = {
-            let shared = self.shared()?;
-            let state = shared.read().await;
-            let r = Self::record(&state, agent, id, Provider::Email)?;
-            if r.auth_generation != generation {
-                Err(MailError::Conflict)
-            } else {
-                match self.email_send_allowed(r, expected) {
-                    Ok(()) => self
-                        .email_transport
-                        .send(&account, &secrets, &outgoing)
-                        .await
-                        .map_err(map_error),
-                    Err(error) => Err(error),
+        let result = match decision
+            .dispatch_guard(&shared, agent, Provider::Email, &claimed)
+            .await
+        {
+            Err(e) => Err(e),
+            Ok(guard) => {
+                let r = Self::record(&guard, agent, id, Provider::Email)?;
+                if r.auth_generation != generation {
+                    Err(MailError::Conflict)
+                } else {
+                    match self.email_send_allowed(r, expected) {
+                        Ok(()) => self
+                            .email_transport
+                            .send(&account, &secrets, &outgoing)
+                            .await
+                            .map_err(map_error),
+                        Err(error) => Err(error),
+                    }
                 }
             }
         };
-        let reauth = matches!(result, Err(MailError::Unauthorized));
-        let (status, error) = match result {
-            Ok(()) => (DraftState::Sent, None),
-            Err(MailError::Unknown) => (DraftState::Unknown, Some(MailError::Unknown.to_string())),
-            Err(error) => (DraftState::Failed, Some(error.to_string())),
-        };
-        self.edit(|state| {
-            Self::record(state, agent, id, Provider::Email)?;
-            if reauth {
-                let r = state.mail_records.get_mut(id).ok_or(MailError::NotFound)?;
-                r.connector.status = "reauthRequired".into();
-                r.connector.error = Some(MailError::Unauthorized.to_string())
-            }
-            let draft = state
-                .mail_drafts
-                .get_mut(draft_id)
-                .ok_or(MailError::NotFound)?;
-            draft.state = status;
-            draft.error = error;
-            draft.resolved_at_ms = Some(now_ms());
-            Ok(draft.clone())
-        })
-        .await
+        self.finish_send(agent, id, Provider::Email, draft_id, result)
+            .await
     }
 }

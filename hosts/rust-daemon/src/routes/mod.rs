@@ -33,6 +33,8 @@ mod jobs;
 mod learning_reviews;
 mod logs;
 mod mail;
+#[cfg(test)]
+pub(crate) use mail::generic_email_tests::router as mail_test_router;
 mod mcp;
 #[cfg(test)]
 mod mcp_tests;
@@ -265,6 +267,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         mail::messages,
         mail::drafts,
         mail::create_draft,
+        mail::create_quote_draft,
         mail::approve,
         mail::reject,
         mail::callback,
@@ -1338,6 +1341,7 @@ fn router_with_services_with_policies_and_integrations(
         )
         .route("/api/agents/{agent_id}/runs/{run_id}", get(runs::get_run))
         .route("/api/agents/{agent_id}/runs/{run_id}/quote-comparison", get(outcomes::quote_comparison))
+        .route("/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft", axum::routing::post(mail::create_quote_draft))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome", get(outcomes::get))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/accept", axum::routing::post(outcomes::accept))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/close", axum::routing::post(outcomes::close))

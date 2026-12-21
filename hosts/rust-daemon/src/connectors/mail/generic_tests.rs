@@ -46,6 +46,7 @@ impl EmailCredentialStore for UncertainWriteStore {
 pub(crate) struct EmailFake {
     pub(crate) verifies: AtomicUsize,
     pub(crate) sends: AtomicUsize,
+    pub(crate) outgoing: std::sync::Mutex<Vec<EmailOutgoing>>,
     unknown: bool,
 }
 #[async_trait]
@@ -79,8 +80,9 @@ impl EmailTransport for EmailFake {
         &self,
         _: &EmailAccount,
         _: &EmailSecrets,
-        _: &EmailOutgoing,
+        message: &EmailOutgoing,
     ) -> Result<(), EmailError> {
+        self.outgoing.lock().unwrap().push(message.clone());
         self.sends.fetch_add(1, Ordering::SeqCst);
         if self.unknown {
             Err(EmailError::Unknown)

@@ -45,6 +45,7 @@ import { GoogleDriveCard } from './GoogleDriveCard';
 import { MicrosoftFilesCard } from './MicrosoftFilesCard';
 import { ConnectedAccountsPanel } from './connected-accounts/ConnectedAccountsPanel';
 import { GenericEmailSettings } from './GenericEmailSettings';
+import { QuoteMailReview } from './sessions/QuoteMailReview';
 import { McpConnectionsPanel } from './mcp/McpConnectionsPanel';
 import { CommunityBundlesPanel } from './community-bundles/CommunityBundlesPanel';
 import { useConnectorLifetime } from '../hooks/useConnectorLifetime';
@@ -631,7 +632,19 @@ function MailCard({
                 <p className="conn-empty">No saved drafts yet.</p>
               )}
               <div className="flex flex-col gap-2">
-                {resource.data?.drafts.map((draft) => (
+                {resource.data?.drafts.map((draft) => draft.quoteReview ? (
+                  <article key={draft.id} className="conn-draft">
+                    <QuoteMailReview
+                      key={`${draft.id}.${draft.state}.${draft.quoteReview.version}`}
+                      agentId={agentId}
+                      draft={draft}
+                      account={connection}
+                      disabled={resource.busy}
+                      onResolved={() => void resource.refresh()}
+                      onRefresh={() => void resource.refresh()}
+                    />
+                  </article>
+                ) : (
                   <DraftReview
                     key={draft.id}
                     draft={draft}

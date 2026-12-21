@@ -36,3 +36,50 @@ it('rechecks quote sources with an authenticated, uncached owner read', async ()
   );
   expect(requests).toHaveLength(2);
 });
+
+it('saves a local review and never repeats a send when its acknowledgement is lost', async () => {
+  const input = {
+    messageId: 'reply',
+    provider: 'gmail' as const,
+    accountLabel: 'accounts@example.com',
+    connectorId: 'mail/a',
+    sourceVersions: ['a'.repeat(64), 'b'.repeat(64)],
+    to: ['sales@example.com'],
+    subject: 'Updated delivery charge',
+    body: 'Can you confirm the total?',
+  };
+  const version = 'c'.repeat(64);
+  const saved = {
+    id: 'draft/one',
+    state: 'pending',
+    quoteReview: { version },
+  };
+  const requests: { url: string; body: unknown }[] = [];
+  const client = createDaemonClient({
+    baseUrl: '',
+    ownerToken: 'local-owner',
+    fetch: async (url, init) => {
+      expect(init?.method).toBe('POST');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer local-owner');
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      if (requests.length === 1) return Response.json({ draft: saved }, { status: 201 });
+      throw new TypeError('Acknowledgement lost');
+    },
+  });
+  const draft = await client.quoteComparisons.createDraft('agent/a', 'run/one', input);
+  expect(draft).toEqual(saved);
+  expect(requests).toEqual([{
+    url: '/api/agents/agent%2Fa/runs/run%2Fone/quote-comparison/draft',
+    body: input,
+  }]);
+  await expect(client.connectors.approveMailDraft(
+    'agent/a', input.provider, input.connectorId, draft.id, draft.quoteReview!.version,
+  )).rejects.toMatchObject({
+    name: 'DaemonConnectionError', cause: { message: 'Acknowledgement lost' },
+  });
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual({
+    url: '/api/agents/agent%2Fa/connectors/mail/gmail/mail%2Fa/drafts/draft%2Fone/approve',
+    body: { reviewVersion: version },
+  });
+});
