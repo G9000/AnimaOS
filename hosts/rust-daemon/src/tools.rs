@@ -1197,6 +1197,7 @@ impl ToolExecutionContext {
             }
         }
         let project_lease = self.project_lease.clone();
+        let write_guard = self.handoff.clone().filter(|_| call.name == "write_file");
         let source_context = self
             .handoff
             .as_ref()
@@ -1223,6 +1224,11 @@ impl ToolExecutionContext {
                     );
                 }
                 return TaskResult::error(error, duration);
+            }
+            if let Some(guard) = write_guard.filter(|_| {
+                result.status == anima_core::TaskStatus::Success && result.error.is_none()
+            }) {
+                journal.handoffs.file_written(&call, &guard);
             }
         }
         if let Some(lease) = project_lease {

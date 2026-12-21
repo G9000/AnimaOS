@@ -276,7 +276,10 @@ async function cleanupCandidates(context: MaintenanceContext): Promise<RustCache
     const targetDir = join(context.cacheDir, name);
     if (!await safeDirectory(context.workspaceRoot, targetDir)) continue;
     const entries = await readdir(targetDir, { withFileTypes: true });
-    const known = entries.every((entry) => ['.rustc_info.json', '.future-incompat-report.json', 'CACHEDIR.TAG', 'debug', 'release', 'doc', 'tmp'].includes(entry.name));
+    const known = entries.every((entry) =>
+      (entry.isFile() && ['.rustc_info.json', '.future-incompat-report.json', '.rustdoc_fingerprint.json', 'CACHEDIR.TAG'].includes(entry.name)) ||
+      (entry.isDirectory() && ['debug', 'release', 'doc', 'tmp'].includes(entry.name)),
+    );
     if (known && (await cargoOwnedProfile(join(targetDir, 'debug')) || await cargoOwnedProfile(join(targetDir, 'release')))) {
       candidates.push({ targetDir, outputDir: targetDir });
     }

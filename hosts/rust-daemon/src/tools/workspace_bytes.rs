@@ -387,14 +387,18 @@ impl WorkspaceBytes {
         result
     }
 
+    pub(super) fn open_regular(&self, relative: &str) -> io::Result<File> {
+        let (directory, name) = self.parent(relative, false)?;
+        open_regular_file(&directory, &name)
+    }
+
     pub(crate) fn read_bounded(
         &self,
         relative: &str,
         max: usize,
         expected: u64,
     ) -> io::Result<Vec<u8>> {
-        let (directory, name) = self.parent(relative, false)?;
-        let file = open_regular_file(&directory, &name)?;
+        let file = self.open_regular(relative)?;
         let length = file.metadata()?.len();
         if length > max as u64 {
             return Err(io::Error::new(

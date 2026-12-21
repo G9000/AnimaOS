@@ -132,13 +132,23 @@ describe('bounded Rust cache lifecycle', () => {
     expect(await readFile(join(root, 'Cargo.toml'), 'utf8')).toBe('[workspace]\n');
   });
 
-  it('recognizes Cargo compatibility reports when pruning an inactive validation target', async () => {
+  it('recognizes Cargo compatibility reports and rustdoc fingerprints on inactive validation targets', async () => {
     const root = await fixture();
     const validation = await output(root, 'validation', 20);
     await writeFile(join(validation, '.future-incompat-report.json'), '{}');
+    await writeFile(join(validation, '.rustdoc_fingerprint.json'), '{}');
     const cleaned: RustCacheScope[] = [];
     await withRustCacheLease({ workspaceRoot: root, budgetBytes: 10, dependencies: dependencies(cleaned) }, async () => {});
     expect(cleaned.map((scope) => scope.targetDir)).toEqual([validation]);
+  });
+
+  it('preserves a directory named like the rustdoc fingerprint', async () => {
+    const root = await fixture();
+    const validation = await output(root, 'validation', 20);
+    await mkdir(join(validation, '.rustdoc_fingerprint.json'));
+    const cleaned: RustCacheScope[] = [];
+    await expect(withRustCacheLease({ workspaceRoot: root, budgetBytes: 10, dependencies: dependencies(cleaned) }, async () => {})).rejects.toThrow(/budget/i);
+    expect(cleaned).toEqual([]);
   });
 
   it('preserves unrecognized files inside a recognized validation target', async () => {

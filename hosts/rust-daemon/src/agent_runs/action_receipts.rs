@@ -86,6 +86,15 @@ impl RunActionJournal {
             .state
             .upgrade()
             .ok_or("Outcome action owner unavailable")?;
+        // Admission already checked ownership and catalog grants. These calls
+        // can run in parallel and need no file-repair lock while peers journal.
+        if matches!(
+            call.name.as_str(),
+            "read_file" | "calculate" | "search_tools" | "describe_tool"
+        ) {
+            self.check_liveness()?;
+            return Ok(None);
+        }
         let guard = state
             .try_read()
             .map_err(|_| "Outcome repair authority busy")?;

@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use tokio::sync::{RwLock, Semaphore};
 
 mod mail;
+mod ordinary;
 mod step_log;
 
 #[tokio::test]

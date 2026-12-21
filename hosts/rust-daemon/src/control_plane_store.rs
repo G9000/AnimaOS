@@ -16,6 +16,8 @@ use crate::connectors::{
 use crate::schedules::ScheduledPromptRecord;
 #[cfg(test)]
 mod chat_suite_upgrade_tests;
+#[cfg(windows)]
+mod windows_snapshot;
 
 /// Snapshot format version. Version 5 adds sessions (companion console M2);
 /// version 6 adds the live-run fields (M3: accepted `queued` runs and each
@@ -371,7 +373,12 @@ pub(crate) async fn save_control_plane_snapshot(
         owner.ensure_owned()?;
     }
     match config.store() {
-        ControlPlaneStoreConfig::Json(path) => save_json_snapshot(path, snapshot),
+        ControlPlaneStoreConfig::Json(path) => {
+            save_json_snapshot_with_writer(path, snapshot, config.owner(), |file, payload| {
+                file.write_all(payload)
+            })
+            .await
+        }
         ControlPlaneStoreConfig::Postgres(pool) => {
             if let Some(owner) = config.owner() {
                 let mut writer = owner.postgres_writer().await?;
@@ -415,23 +422,24 @@ pub(crate) async fn load_control_plane_snapshot(
     }
 }
 
-fn save_json_snapshot(path: &Path, snapshot: &ControlPlaneSnapshot) -> io::Result<()> {
-    save_json_snapshot_with_writer(path, snapshot, |file, payload| {
-        file.write_all(payload)?;
-        file.sync_all()
-    })
-}
-
-fn save_json_snapshot_with_writer(
+async fn save_json_snapshot_with_writer(
     path: &Path,
     snapshot: &ControlPlaneSnapshot,
+    owner: Option<&crate::profile_owner::ProfileOwner>,
     write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     ensure_parent_dir(path)?;
-    let payload = serde_json::to_string_pretty(snapshot).map_err(serde_error)?;
-    AtomicFile::new(path, AllowOverwrite)
-        .write(|file| write(file, payload.as_bytes()))
-        .map_err(atomic_write_error)?;
+    let payload = serde_json::to_vec_pretty(snapshot).map_err(serde_error)?;
+    let write = |file: &mut File| write(file, &payload);
+    #[cfg(windows)]
+    windows_snapshot::publish(path, owner, write).await?;
+    #[cfg(not(windows))]
+    {
+        let _ = owner;
+        AtomicFile::new(path, AllowOverwrite)
+            .write(write)
+            .map_err(atomic_write_error)?;
+    }
     // Atomic replacement already succeeded. A directory-sync failure must
     // not be reported to callers as proof that the old bytes remain canonical.
     sync_snapshot_parent(path).map_err(|_| durability_uncertain_error())
@@ -774,7 +782,7 @@ fn ensure_parent_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn snapshot_parent(path: &Path) -> &Path {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -967,8 +975,8 @@ mod tests {
         assert_eq!(restored.workspace, Some(config));
     }
 
-    #[test]
-    fn json_snapshot_replaces_an_existing_snapshot_only_after_a_synced_temp_write() {
+    #[tokio::test]
+    async fn json_snapshot_replaces_an_existing_snapshot_only_after_a_synced_temp_write() {
         let path = test_snapshot_path("atomic-replace");
         let mut previous = ControlPlaneSnapshot::new(vec![], vec![]);
         previous.version = 1;
@@ -976,7 +984,7 @@ mod tests {
         let previous_payload = serde_json::to_string_pretty(&previous).expect("serializes");
         std::fs::write(&path, &previous_payload).expect("previous snapshot should be written");
 
-        super::save_json_snapshot_with_writer(&path, &replacement, |file, payload| {
+        super::save_json_snapshot_with_writer(&path, &replacement, None, |file, payload| {
             use std::io::Write;
 
             file.write_all(payload)?;
@@ -988,6 +996,7 @@ mod tests {
             );
             Ok(())
         })
+        .await
         .expect("atomic replacement should succeed");
 
         let loaded = super::load_json_snapshot(&path)
@@ -998,8 +1007,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().expect("snapshot path has a parent"));
     }
 
-    #[test]
-    fn json_snapshot_replacement_failure_preserves_prior_snapshot_and_cleans_temp_file() {
+    #[tokio::test]
+    async fn json_snapshot_replacement_failure_preserves_prior_snapshot_and_cleans_temp_file() {
         let path = test_snapshot_path("atomic-failure");
         let mut previous = ControlPlaneSnapshot::new(vec![], vec![]);
         previous.version = 1;
@@ -1007,12 +1016,13 @@ mod tests {
         let previous_payload = serde_json::to_string_pretty(&previous).expect("serializes");
         std::fs::write(&path, &previous_payload).expect("previous snapshot should be written");
 
-        let error = super::save_json_snapshot_with_writer(&path, &replacement, |file, _| {
+        let error = super::save_json_snapshot_with_writer(&path, &replacement, None, |file, _| {
             use std::io::Write;
 
             file.write_all(b"partial")?;
             Err(std::io::Error::other("simulated replacement failure"))
         })
+        .await
         .expect_err("replacement failure should be returned");
         assert_eq!(error.kind(), std::io::ErrorKind::Other);
         assert_eq!(

@@ -1,6 +1,9 @@
 //! Run-local source references. Only host-observed reads can create a link.
 //! The registry retains versions and lineage, never a copy of the source body.
+pub(super) mod ordinary;
 pub(crate) mod step_log;
+
+use ordinary::Witness;
 
 use super::{
     optional_parameter, string_enum_parameter, typed_parameter_schema, SchemaParameter,
@@ -145,6 +148,7 @@ pub(crate) struct References(Mutex<Book>);
 #[derive(Default)]
 struct Book {
     selected: bool,
+    pages: ordinary::Pages,
     entries: BTreeMap<String, Arc<Selection>>,
     used: BTreeSet<String>,
 }
@@ -162,7 +166,7 @@ struct Scope {
 
 struct Step {
     call: ToolCall,
-    reference: String,
+    witness: Witness,
     approved: bool,
     version: String,
 }
@@ -172,6 +176,7 @@ pub(super) struct Selection {
     scope: Scope,
     workspace_lease: anima_core::CancelSignal,
     steps: BTreeMap<String, Arc<Step>>,
+    refreshes: BTreeSet<String>,
 }
 
 fn arg<'a>(call: &'a ToolCall, key: &str) -> Result<&'a str, String> {
@@ -306,6 +311,7 @@ impl References {
                 return Err(REREAD.into());
             }
             combined.steps.extend(entry.steps.clone());
+            combined.refreshes.extend(entry.refreshes.iter().cloned());
         }
         if combined.steps.len() >= MAX_STEPS && call.name == "calculate"
             || combined.steps.len() > MAX_STEPS
@@ -321,30 +327,41 @@ impl References {
 
     fn claim(&self, selection: &Selection) -> Result<(), String> {
         let mut book = self.0.lock().map_err(|_| REREAD)?;
-        if selection.steps.is_empty() || selection.steps.keys().any(|id| book.used.contains(id)) {
+        if selection.steps.is_empty() || selection.reference_ids().any(|id| book.used.contains(id))
+        {
             return Err(USED.into());
         }
-        book.used.extend(selection.steps.keys().cloned());
+        book.used.extend(selection.reference_ids().cloned());
         Ok(())
     }
 }
 
 pub(super) fn produces(call: &ToolCall) -> bool {
-    matches!(
-        call.name.as_str(),
-        "read_file" | "read_document" | "connected_search" | "calculate"
-    )
+    match call.name.as_str() {
+        "read_file" => call.args.contains_key("for_use"),
+        "read_document" | "connected_search" | "calculate" => true,
+        _ => false,
+    }
 }
 
 pub(super) fn check_write(context: &ToolExecutionContext, call: &ToolCall) -> Result<(), String> {
-    if matches!(call.name.as_str(), FILE | MAIL)
-        && context.handoff.is_none()
-        && context
-            .action_journal
-            .as_ref()
-            .is_some_and(|journal| journal.handoffs.selected())
-    {
-        return Err(REREAD.into());
+    if !matches!(call.name.as_str(), FILE | MAIL) {
+        return Ok(());
+    }
+    if let Some(journal) = &context.action_journal {
+        let book = journal.handoffs.0.lock().map_err(|_| REREAD)?;
+        let guard = context.handoff.as_deref();
+        if book.selected && guard.is_none_or(|s| s.reference_ids().next().is_none()) {
+            return Err(REREAD.into());
+        }
+        if call.name == FILE
+            && book
+                .pages
+                .values()
+                .any(|page| guard.is_none_or(|s| !s.covers(page)))
+        {
+            return Err(REREAD.into());
+        }
     }
     Ok(())
 }
@@ -362,6 +379,12 @@ pub(super) async fn prepare(
     }
     let malformed = malformed_keys(call);
     if !selecting && !consuming && !malformed {
+        if name == "read_file" && context.quote_turn.is_none() {
+            return ordinary::for_read(context, agent).await;
+        }
+        if name == FILE {
+            return ordinary::for_write(context, None).await;
+        }
         check_write(context, call)?;
         return Ok(None);
     }
@@ -383,6 +406,9 @@ pub(super) async fn prepare(
             return Err(REREAD.into());
         }
         let selection = journal.handoffs.resolve(call)?;
+        if name == FILE {
+            return ordinary::for_write(context, Some(selection)).await;
+        }
         selection.recheck(context).await?;
         return Ok(Some(selection));
     }
@@ -412,16 +438,27 @@ pub(super) async fn prepare(
             if !permitted(context, state, &scope.run, name) {
                 return Err(REREAD.into());
             }
-            Ok(Some(Selection {
-                scope,
-                workspace_lease: state.workspace_document_authority.scope_lease(),
-                steps: BTreeMap::new(),
-            }))
+            Ok(Some(Selection::new(scope, state)))
         })
         .await
 }
 
 impl Selection {
+    fn new(scope: Scope, state: &DaemonState) -> Self {
+        Self {
+            scope,
+            workspace_lease: state.workspace_document_authority.scope_lease(),
+            steps: BTreeMap::new(),
+            refreshes: BTreeSet::new(),
+        }
+    }
+
+    fn reference_ids(&self) -> impl Iterator<Item = &String> {
+        self.steps
+            .iter()
+            .filter_map(|(id, step)| matches!(step.witness, Witness::Reference(_)).then_some(id))
+    }
+
     fn validate(&self, context: &ToolExecutionContext, state: &DaemonState) -> Result<(), String> {
         let journal = context.action_journal.as_ref().ok_or(REREAD)?;
         journal.check_owner(state, true)?;
@@ -435,13 +472,17 @@ impl Selection {
         let receipts = &state.runs.get(&run.run_id).ok_or(REREAD)?.action_receipts;
         for step in self.steps.values() {
             let call = &step.call;
-            let recorded = receipt(&step.reference, self.scope.purpose);
+            let recorded = match &step.witness {
+                Witness::Reference(id) => Some(receipt(id, self.scope.purpose)),
+                Witness::Page { .. } => None,
+            };
             if !receipts.iter().any(|r| {
                 r.tool_call_id == call.id
                     && r.name == call.name
                     && r.status == ActionStatus::Succeeded
-                    && !r.result_truncated
-                    && r.result_preview.as_deref() == Some(recorded.as_str())
+                    && recorded.as_deref().is_none_or(|value| {
+                        !r.result_truncated && r.result_preview.as_deref() == Some(value)
+                    })
             }) || !permitted(context, state, run, &call.name)
                 || !match state.approval_verdict(&current, &run.session_id, call) {
                     Verdict::Allow => true,
@@ -453,11 +494,7 @@ impl Selection {
             }
             let current_version = match call.name.as_str() {
                 "read_file" | "read_document" => {
-                    let bytes = snapshot(
-                        context.workspace_root.as_deref().ok_or(REREAD)?,
-                        path(call)?,
-                    )?;
-                    digest(&bytes)
+                    step.local_version(context.workspace_root.as_deref().ok_or(REREAD)?)?
                 }
                 "connected_search" => indexed(context, state, call)?.1,
                 "calculate" => {
@@ -479,7 +516,7 @@ impl Selection {
         if let Some(attachments) = &context.text_attachments {
             for step in self.steps.values().filter(|s| s.call.name == "read_file") {
                 let root = context.workspace_root.as_deref().ok_or(REREAD)?;
-                let input = path(&step.call)?;
+                let input = ordinary::input(&step.call)?;
                 let resolved = super::filesystem::search::resolve_read_path(root, input)
                     .map_err(|_| REREAD)?;
                 let canonical = root.canonicalize().map_err(|_| REREAD)?;
@@ -488,7 +525,7 @@ impl Selection {
                     .await
                     .map_err(|_| REREAD)?
                 {
-                    if digest(&bytes) != step.version {
+                    if step.attachment_version(&bytes)? != step.version {
                         return Err(REREAD.into());
                     }
                 }
@@ -682,7 +719,7 @@ fn issue(
         call.id.clone(),
         Arc::new(Step {
             call: call.clone(),
-            reference: id.clone(),
+            witness: Witness::Reference(id.clone()),
             approved: context.action_approved,
             version,
         }),
@@ -690,6 +727,9 @@ fn issue(
     let mut book = journal.handoffs.0.lock().map_err(|_| REREAD)?;
     if book.entries.len() >= MAX_ENTRIES || book.entries.contains_key(&id) {
         return Err("Source selection limit reached. Start a fresh run and re-read only the needed sources.".into());
+    }
+    if call.name == "read_file" && selection.scope.purpose == FILE {
+        selection.note_refresh(call, &book.pages)?;
     }
     book.entries.insert(id, Arc::new(selection));
     data.text = envelope;

@@ -75,7 +75,7 @@ fn read_path_range(
     read_range(BufReader::new(file), file_path, offset, limit, false)
 }
 
-fn read_range(
+pub(in super::super) fn read_range(
     mut input: impl BufRead + Seek,
     file_path: &str,
     offset: isize,

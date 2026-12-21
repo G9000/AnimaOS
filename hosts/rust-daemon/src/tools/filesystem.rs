@@ -57,7 +57,7 @@ pub(super) fn execute_read_file(
             &file_path,
             offset,
             limit,
-            context.handoff.is_some() || context.quote_turn.is_some(),
+            tool_call.args.contains_key("for_use") || context.quote_turn.is_some(),
         )
         .await
         {
@@ -76,19 +76,27 @@ pub(super) fn execute_read_file(
                     0,
                 )
             }
-            Ok((range, None)) => TaskResult::success(
-                Content {
-                    text: range.text,
-                    attachments: None,
-                    metadata: Some(std::collections::BTreeMap::from([(
-                        "readFileNextLine".into(),
-                        range
-                            .next_line
-                            .map_or(DataValue::Null, |line| DataValue::Number(line as f64)),
-                    )])),
-                },
-                0,
-            ),
+            Ok((range, None)) => {
+                if let Err(reason) =
+                    super::handoff::ordinary::observe(&context, &tool_call, &range, offset, limit)
+                        .await
+                {
+                    return TaskResult::error(reason, 0);
+                }
+                TaskResult::success(
+                    Content {
+                        text: range.text,
+                        attachments: None,
+                        metadata: Some(std::collections::BTreeMap::from([(
+                            "readFileNextLine".into(),
+                            range
+                                .next_line
+                                .map_or(DataValue::Null, |line| DataValue::Number(line as f64)),
+                        )])),
+                    },
+                    0,
+                )
+            }
             Err(error) => TaskResult::error(error, 0),
         }
     })

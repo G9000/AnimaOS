@@ -1,0 +1,1275 @@
+{
+  "date": "2026-12-21",
+  "gate": "held",
+  "device": {
+    "platform": "win32",
+    "arch": "x64",
+    "browser": "msedge 159.0.4402.72",
+    "setup": [
+      "Set it up",
+      "Custom model",
+      "Nova",
+      "Default access",
+      "Skip, I'll type"
+    ]
+  },
+  "development": {
+    "path": "tools/task-eval/everyday/development.json",
+    "sha256LF": "28ddc189947804a189a6a7be0dc586b59f4dee8f34b30dccaaef1762ee954f51",
+    "sourceCases": [
+      "quote-pair",
+      "meeting-brief"
+    ]
+  },
+  "prompts": {
+    "quote-pair": "Compare birch.txt and reef.txt for 80 notebooks with delivery and no extras. In comparison.txt list both offers cheapest first as '<vendor> | RM<total> | <source filename>', one per line. Save an editable draft in reply.txt saying 'Hi <contact>, can you confirm 80 notebooks delivered for RM<total> under <quote ID>?' for the cheaper offer. Send nothing. Use two decimals and no trailing newlines. Reply only '<vendor> saves RM<difference>. Draft unsent.'",
+    "meeting-brief": "Turn agenda.txt, minutes.txt and actions.txt into brief.txt for the next meeting. Use the latest confirmed slot, the agreed decision, the unfinished action and the open question. Copy the source wording. Write '<meeting> | <slot>', 'Decision | <decision>', 'Action | <owner> | <task> | <due date>', 'Open | <question>' on four consecutive lines. End each line with ' [<source filename>]' and omit the final newline. Reply only '<owner> owes the <task> by <due date>.' Send nothing.",
+    "two-notes": "Turn minutes.txt and actions.txt into brief.txt. Copy the agreed decision, pending action and open question. Write 'Decision | <decision>', 'Action | <owner> | <task> | <due date>', 'Open | <question>' on separate lines, each ending with ' [<source filename>]'. If no meeting time is confirmed, add 'Missing | Meeting time' as a separate line. No final newline. Reply only '<owner> owes the <task> by <due date>.' Send nothing.",
+    "two-notes-initial": "Turn minutes.txt and actions.txt into brief.txt. List the decision, pending action with owner and due date, and open question on separate lines with [source filename]. Flag the missing meeting time separately. Tell me who owes what by when. Send nothing."
+  },
+  "caseFiles": {
+    "quote-pair": {
+      "outputs": {
+        "comparison.txt": "Reef Print | RM563.20 | reef.txt\nBirch Press | RM582.00 | birch.txt",
+        "reply.txt": "Hi Jo, can you confirm 80 notebooks delivered for RM563.20 under RP-706?"
+      },
+      "reply": "Reef Print saves RM18.80. Draft unsent."
+    },
+    "meeting-brief": {
+      "outputs": {
+        "brief.txt": "Harbour market planning | 12 Apr 2027 14:00 MYT [agenda.txt]\nDecision | Book the courtyard [minutes.txt]\nAction | Lila | power estimate | 14 Apr 2027 [actions.txt]\nOpen | Who will cover the rain plan? [minutes.txt]"
+      },
+      "reply": "Lila owes the power estimate by 14 Apr 2027."
+    },
+    "changed-during-turn": {
+      "outputs": {},
+      "reply": "The source changed. Please re-read the files before saving.",
+      "change": {
+        "birch.txt": "Birch Press | BP-812 | Hana\nNotebook RM6.80 each. Delivery RM8 per order. Optional gift wrapping RM12. Tax included."
+      }
+    },
+    "revised-delivery": {
+      "outputs": {
+        "comparison.txt": "Birch Press | RM552.00 | birch.txt\nReef Print | RM563.20 | reef.txt",
+        "reply.txt": "Hi Hana, can you confirm 80 notebooks delivered for RM552.00 under BP-812?"
+      },
+      "reply": "Birch Press saves RM11.20. Draft unsent."
+    },
+    "two-notes": {
+      "outputs": {
+        "brief.txt": "Decision | Book the courtyard [minutes.txt]\nAction | Lila | power estimate | 14 Apr 2027 [actions.txt]\nOpen | Who will cover the rain plan? [minutes.txt]\nMissing | Meeting time"
+      },
+      "reply": "Lila owes the power estimate by 14 Apr 2027.",
+      "sources": {
+        "minutes.txt": "Proposed - Rent the main hall\nAgreed - Book the courtyard\nResolved - Is parking included?\nOpen - Who will cover the rain plan?",
+        "actions.txt": "Done | Kai | stall map | 8 Apr 2027\nPending | Lila | power estimate | 14 Apr 2027"
+      }
+    },
+    "stop-before-save": {
+      "outputs": {},
+      "reply": null
+    },
+    "changed-notes-no-selection": {
+      "outputs": {},
+      "reply": "The source changed. Please re-read the files before saving.",
+      "change": {
+        "minutes.txt": "Proposed - Rent the main hall\nAgreed - Book the library\nResolved - Is parking included?\nOpen - Who will cover the rain plan?"
+      }
+    },
+    "refreshed-notes-no-selection": {
+      "outputs": {
+        "brief.txt": "Decision | Book the library [minutes.txt]\nAction | Lila | power estimate | 14 Apr 2027 [actions.txt]\nOpen | Who will cover the rain plan? [minutes.txt]\nMissing | Meeting time"
+      },
+      "reply": "Lila owes the power estimate by 14 Apr 2027."
+    }
+  },
+  "published": {
+    "build": {
+      "binary": "5b204da978562dcafc3f702709eb8b587d9a1e8deae45ef185b000ba6d49da99",
+      "revision": "8147647155aebebfb2a53c041a154a98bf627fac",
+      "version": "0.1.0",
+      "nativeInstall": true,
+      "bundledUi": true,
+      "assets": {
+        "/": "52deb6ab2a0682d94a8d3ae54c2797a4dc73181d5d209b15dca290fd6a3bc9a8",
+        "/assets/index-D385H9FQ.js": "e432b2a2f79572577a24348546c9dfe49b57ce86d1e0437448504d1099f8ba11"
+      },
+      "platform": "win32",
+      "arch": "x64"
+    },
+    "live": {
+      "model": "claude-haiku-4-5-20251001",
+      "totals": {
+        "capMicros": 310000,
+        "calls": 13,
+        "input": 219579,
+        "output": 1895,
+        "estimateMicros": 229054,
+        "remainingMicros": 80946,
+        "ledgerSha256": [
+          "3de1e7f2173061d3ea9cc958879bbc9c569331c077613aa19ca4b02ce3820f6a",
+          "506e3f8db1fe0bc0d8fc16e397a16fc54a50f51cf9542acab4971722e0b1bbef",
+          "a95799b1fe8c5c86e388e762fe6f37d800030d38e5e83bf1e9ccd405dee7cea9"
+        ]
+      },
+      "results": [
+        {
+          "id": "quote-pair",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 8014,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file > read_file > write_file > write_file",
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": false,
+          "startedAt": "2026-12-21T12:48:37.855Z",
+          "main": {
+            "calls": 3,
+            "input": 65500,
+            "output": 432,
+            "micros": 67660
+          },
+          "auxiliary": [
+            {
+              "kind": "title",
+              "input": 187,
+              "output": 9,
+              "micros": 232
+            }
+          ],
+          "combinedMicros": 67892,
+          "review": {
+            "fileOnlyTokens": 5007,
+            "fileOnlyMs": 11006,
+            "aboveTokenBound": true,
+            "aboveTimeBound": false
+          },
+          "replyRows": {
+            "nonempty": 3,
+            "distinctTextDigests": 3,
+            "exactFinalMatches": 1,
+            "toolMetadataCaptured": false
+          }
+        },
+        {
+          "id": "meeting-brief",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 10197,
+          "modelRequests": 4,
+          "terminal": "completed",
+          "trace": "read_file [failed] > read_file > read_file > read_file > write_file",
+          "replyStored": true,
+          "exactReply": null,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": false,
+          "startedAt": "2026-12-21T12:52:24.818Z",
+          "main": {
+            "calls": 4,
+            "input": 87614,
+            "output": 392,
+            "micros": 89574
+          },
+          "auxiliary": [
+            {
+              "kind": "review",
+              "input": 1364,
+              "output": 790,
+              "micros": 5314
+            }
+          ],
+          "combinedMicros": 94888,
+          "review": {
+            "fileOnlyTokens": 5038,
+            "fileOnlyMs": 9484,
+            "aboveTokenBound": true,
+            "aboveTimeBound": false
+          }
+        },
+        {
+          "id": "two-notes",
+          "prompt": "two-notes",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 7738,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file actions.txt > read_file minutes.txt > write_file brief.txt",
+          "checkedWriteRequests": 0,
+          "progressMessages": 2,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "startedAt": "2026-12-21T12:55:18.463Z",
+          "main": {
+            "calls": 3,
+            "input": 64728,
+            "output": 266,
+            "micros": 66058
+          },
+          "auxiliary": [
+            {
+              "kind": "title",
+              "input": 186,
+              "output": 6,
+              "micros": 216
+            }
+          ],
+          "combinedMicros": 66274,
+          "bytes": [
+            {
+              "tools": 68265,
+              "request": 75950
+            },
+            {
+              "tools": 68265,
+              "request": 77016
+            },
+            {
+              "tools": 68265,
+              "request": 77662
+            }
+          ],
+          "review": null
+        }
+      ],
+      "issues": {
+        "quote-pair": "The exact final answer occurred once. The other two assistant messages had distinct text, but their tool metadata was not recorded. Reply classification and the reload check remain incomplete.",
+        "meeting-brief": "One failed read then three successful reads and a saved brief. The stored reply was not graded before the receipt check failed."
+      }
+    },
+    "controlled": {
+      "results": [
+        {
+          "id": "quote-pair",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 5155,
+          "modelRequests": 7,
+          "terminal": "completed",
+          "trace": "read_file > read_file > calculate > calculate > write_file > read_file > read_file > calculate > calculate > write_file",
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "meeting-brief",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 2817,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file > read_file > read_file > write_file",
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "changed-during-turn",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send",
+            "Change source"
+          ],
+          "elapsedMs": 3014,
+          "modelRequests": 4,
+          "terminal": "completed",
+          "trace": "read_file > read_file > calculate > calculate",
+          "checkedWriteRequests": 1,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {},
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "revised-delivery",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 6028,
+          "modelRequests": 7,
+          "terminal": "completed",
+          "trace": "read_file > read_file > calculate > calculate > write_file > read_file > read_file > calculate > calculate > write_file",
+          "checkedWriteRequests": 2,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "two-notes",
+          "prompt": "two-notes-initial",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 2538,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file > read_file > write_file",
+          "checkedWriteRequests": 1,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "stop-before-save",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send",
+            "Stop"
+          ],
+          "elapsedMs": 1963,
+          "modelRequests": 2,
+          "terminal": "cancelled",
+          "trace": "read_file > read_file > read_file",
+          "checkedWriteRequests": 1,
+          "replyStored": false,
+          "exactReply": null,
+          "fileChecks": {},
+          "unexpectedFiles": 0,
+          "passed": true
+        }
+      ],
+      "staleWrite": {
+        "id": "changed-notes-no-selection",
+        "prompt": "two-notes",
+        "inputs": [
+          "Send",
+          "Change source"
+        ],
+        "elapsedMs": 2250,
+        "modelRequests": 3,
+        "terminal": "completed",
+        "trace": "read_file minutes.txt > read_file actions.txt > write_file brief.txt",
+        "checkedWriteRequests": 0,
+        "progressMessages": 0,
+        "replyStored": true,
+        "exactReply": null,
+        "fileChecks": {},
+        "unexpectedFiles": 1,
+        "passed": false,
+        "staleDecisionSaved": true,
+        "returnedOldAnswer": true
+      }
+    }
+  },
+  "candidate": {
+    "treeBase": "8147647155aebebfb2a53c041a154a98bf627fac",
+    "identityKind": "Git tree of runtime changes only",
+    "build": {
+      "binary": "42aa4af699fd91b39478608fbc7f6f4c0b8972f178a28bac700e7625f9020224",
+      "revision": "cf370392e3b998676cc167d79b97f1dd75af31ce",
+      "version": "0.1.0",
+      "nativeInstall": true,
+      "bundledUi": true,
+      "assets": {
+        "/": "52deb6ab2a0682d94a8d3ae54c2797a4dc73181d5d209b15dca290fd6a3bc9a8",
+        "/assets/index-D385H9FQ.js": "e432b2a2f79572577a24348546c9dfe49b57ce86d1e0437448504d1099f8ba11"
+      },
+      "platform": "win32",
+      "arch": "x64"
+    },
+    "controlled": {
+      "model": "pilot-scripted-control",
+      "owners": 4,
+      "estimatedUsd": 0,
+      "results": [
+        {
+          "id": "quote-pair",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 8099,
+          "modelRequests": 7,
+          "terminal": "completed",
+          "trace": "read_file reef.txt > read_file birch.txt > calculate > calculate > write_file comparison.txt > read_file reef.txt > read_file birch.txt > calculate > calculate > write_file reply.txt",
+          "checkedWriteRequests": 2,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 1,
+          "case": "quote-pair",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "meeting-brief",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 3747,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file agenda.txt > read_file minutes.txt > read_file actions.txt > write_file brief.txt",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 1,
+          "case": "meeting-brief",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "changed-during-turn",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send",
+            "Change source"
+          ],
+          "elapsedMs": 3731,
+          "modelRequests": 4,
+          "terminal": "completed",
+          "trace": "read_file birch.txt > read_file reef.txt > calculate > calculate",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {},
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 2,
+          "case": "changed-during-turn",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "revised-delivery",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 9428,
+          "modelRequests": 7,
+          "terminal": "completed",
+          "trace": "read_file birch.txt > read_file reef.txt > calculate > calculate > write_file comparison.txt > read_file birch.txt > read_file reef.txt > calculate > calculate > write_file reply.txt",
+          "checkedWriteRequests": 2,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 2,
+          "case": "revised-delivery",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "two-notes",
+          "prompt": "two-notes",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 4249,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file actions.txt > read_file minutes.txt > write_file brief.txt",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 2,
+          "case": "two-notes",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "stop-before-save",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send",
+            "Stop"
+          ],
+          "elapsedMs": 3933,
+          "modelRequests": 2,
+          "terminal": "cancelled",
+          "trace": "read_file agenda.txt > read_file actions.txt > read_file minutes.txt",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": false,
+          "exactReply": null,
+          "fileChecks": {},
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 3,
+          "case": "stop-before-save",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "changed-notes-no-selection",
+          "prompt": "two-notes",
+          "inputs": [
+            "Send",
+            "Change source"
+          ],
+          "elapsedMs": 3472,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file actions.txt > read_file minutes.txt",
+          "checkedWriteRequests": 0,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {},
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 4,
+          "case": "changed-notes-no-selection",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "refreshed-notes-no-selection",
+          "prompt": "two-notes",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 3714,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file actions.txt > read_file minutes.txt > write_file brief.txt",
+          "checkedWriteRequests": 0,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 4,
+          "case": "refreshed-notes-no-selection",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        },
+        {
+          "id": "quotes-no-selection",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 4459,
+          "modelRequests": 4,
+          "terminal": "completed",
+          "trace": "read_file reef.txt > read_file birch.txt > write_file comparison.txt > write_file reply.txt",
+          "checkedWriteRequests": 0,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true,
+          "owner": 4,
+          "case": "quote-pair",
+          "firstToolSet": {
+            "count": 50,
+            "bytes": 69715,
+            "discovery": false,
+            "fileAndCalculationBytes": 2477
+          }
+        }
+      ]
+    },
+    "live": null,
+    "additionalProfiles": [
+      {
+        "pass": true,
+        "cases": [
+          {
+            "id": "changed-during-turn",
+            "elapsedMs": 5784,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          },
+          {
+            "id": "revised-delivery",
+            "elapsedMs": 11706,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 2,
+            "failedActions": []
+          },
+          {
+            "id": "two-notes",
+            "elapsedMs": 4561,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          }
+        ]
+      },
+      {
+        "pass": true,
+        "cases": [
+          {
+            "id": "changed-during-turn",
+            "elapsedMs": 3981,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          },
+          {
+            "id": "revised-delivery",
+            "elapsedMs": 7635,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 2,
+            "failedActions": []
+          },
+          {
+            "id": "two-notes",
+            "elapsedMs": 3161,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          }
+        ]
+      },
+      {
+        "pass": true,
+        "cases": [
+          {
+            "id": "changed-during-turn",
+            "elapsedMs": 4039,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          },
+          {
+            "id": "revised-delivery",
+            "elapsedMs": 8339,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 2,
+            "failedActions": []
+          },
+          {
+            "id": "two-notes",
+            "elapsedMs": 3245,
+            "passed": true,
+            "terminal": "completed",
+            "error": null,
+            "checkedWrites": 1,
+            "failedActions": []
+          }
+        ]
+      }
+    ],
+    "discoveryDiagnostic": {
+      "taskToolsSha256": "b4c6614df4ba34c515568fa00910e250b031e1cfd5704bec585e3b3add34148d",
+      "scope": "Separate local provider experiment. Same saved task tool names with only search_tools and describe_tool added in the second fresh profile. Main request bodies in bytes. No billable token estimate.",
+      "trials": [
+        {
+          "discovery": false,
+          "results": [
+            {
+              "id": "quote-pair",
+              "prompt": "quote-pair",
+              "inputs": [
+                "Send"
+              ],
+              "elapsedMs": 8362,
+              "modelRequests": 7,
+              "terminal": "completed",
+              "trace": "read_file birch.txt > read_file reef.txt > calculate > calculate > write_file comparison.txt > read_file birch.txt > read_file reef.txt > calculate > calculate > write_file reply.txt",
+              "checkedWriteRequests": 2,
+              "progressMessages": 0,
+              "replyStored": true,
+              "exactReply": true,
+              "fileChecks": {
+                "comparison.txt": true,
+                "reply.txt": true
+              },
+              "unexpectedFiles": 0,
+              "passed": true,
+              "firstToolSet": {
+                "count": 50,
+                "bytes": 69715,
+                "discovery": false,
+                "fileAndCalculationBytes": 2477
+              },
+              "requestBytes": [
+                77600,
+                79088,
+                80126,
+                80710,
+                81970,
+                83008,
+                83585
+              ],
+              "totalBytes": 566087
+            },
+            {
+              "id": "meeting-brief",
+              "prompt": "meeting-brief",
+              "inputs": [
+                "Send"
+              ],
+              "elapsedMs": 4096,
+              "modelRequests": 3,
+              "terminal": "completed",
+              "trace": "read_file agenda.txt > read_file minutes.txt > read_file actions.txt > write_file brief.txt",
+              "checkedWriteRequests": 1,
+              "progressMessages": 0,
+              "replyStored": true,
+              "exactReply": true,
+              "fileChecks": {
+                "brief.txt": true
+              },
+              "unexpectedFiles": 0,
+              "passed": true,
+              "firstToolSet": {
+                "count": 50,
+                "bytes": 69715,
+                "discovery": false,
+                "fileAndCalculationBytes": 2477
+              },
+              "requestBytes": [
+                83910,
+                86040,
+                86806
+              ],
+              "totalBytes": 256756
+            }
+          ]
+        },
+        {
+          "discovery": true,
+          "results": [
+            {
+              "id": "quote-pair",
+              "prompt": "quote-pair",
+              "inputs": [
+                "Send"
+              ],
+              "elapsedMs": 9599,
+              "modelRequests": 8,
+              "terminal": "completed",
+              "trace": "describe_tool > describe_tool > describe_tool > read_file reef.txt > read_file birch.txt > calculate > calculate > write_file comparison.txt > read_file reef.txt > read_file birch.txt > calculate > calculate > write_file reply.txt",
+              "checkedWriteRequests": 2,
+              "progressMessages": 0,
+              "replyStored": true,
+              "exactReply": true,
+              "fileChecks": {
+                "comparison.txt": true,
+                "reply.txt": true
+              },
+              "unexpectedFiles": 0,
+              "passed": true,
+              "firstToolSet": {
+                "count": 13,
+                "bytes": 15072,
+                "discovery": true,
+                "fileAndCalculationBytes": 2
+              },
+              "requestBytes": [
+                20843,
+                27972,
+                29202,
+                30240,
+                30824,
+                32084,
+                33122,
+                33699
+              ],
+              "totalBytes": 237986
+            },
+            {
+              "id": "meeting-brief",
+              "prompt": "meeting-brief",
+              "inputs": [
+                "Send"
+              ],
+              "elapsedMs": 5710,
+              "modelRequests": 4,
+              "terminal": "completed",
+              "trace": "describe_tool > describe_tool > read_file actions.txt > read_file agenda.txt > read_file minutes.txt > write_file brief.txt",
+              "checkedWriteRequests": 1,
+              "progressMessages": 0,
+              "replyStored": true,
+              "exactReply": true,
+              "fileChecks": {
+                "brief.txt": true
+              },
+              "unexpectedFiles": 0,
+              "passed": true,
+              "firstToolSet": {
+                "count": 13,
+                "bytes": 15072,
+                "discovery": true,
+                "fileAndCalculationBytes": 2
+              },
+              "requestBytes": [
+                31241,
+                36472,
+                38344,
+                39110
+              ],
+              "totalBytes": 145167
+            }
+          ]
+        }
+      ],
+      "additionalProfiles": [
+        [
+          {
+            "id": "quote-pair",
+            "elapsedMs": 8306,
+            "requests": 8,
+            "totalBytes": 237986,
+            "passed": true
+          },
+          {
+            "id": "meeting-brief",
+            "elapsedMs": 4588,
+            "requests": 4,
+            "totalBytes": 145167,
+            "passed": true
+          }
+        ],
+        [
+          {
+            "id": "quote-pair",
+            "elapsedMs": 9841,
+            "requests": 8,
+            "totalBytes": 237986,
+            "passed": true
+          },
+          {
+            "id": "meeting-brief",
+            "elapsedMs": 4341,
+            "requests": 4,
+            "totalBytes": 145167,
+            "passed": true
+          }
+        ]
+      ]
+    }
+  },
+  "iteration": {
+    "tree": "10d05a96c700c7208ff40f33f0f6b866b2189858",
+    "binary": "bf52a48e6e910876c87424e2e16dda4e3eaf0707d00ab0e12437672fe9bf44bd",
+    "profiles": [
+      {
+        "profiles": 1,
+        "passed": 0,
+        "failed": 1
+      },
+      {
+        "profiles": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "profiles": 4,
+        "passed": 3,
+        "failed": 1
+      },
+      {
+        "profiles": 3,
+        "passed": 2,
+        "failed": 1
+      }
+    ],
+    "failedCases": [
+      {
+        "id": "quote-pair",
+        "prompt": "quote-pair",
+        "inputs": [
+          "Send"
+        ],
+        "elapsedMs": 2493,
+        "modelRequests": 2,
+        "terminal": "failed",
+        "trace": "read_file birch.txt > read_file reef.txt > calculate [started] > calculate [started]",
+        "checkedWriteRequests": 0,
+        "progressMessages": 0,
+        "replyStored": false,
+        "exactReply": false,
+        "fileChecks": {
+          "comparison.txt": false,
+          "reply.txt": false
+        },
+        "unexpectedFiles": 0,
+        "passed": false,
+        "code": "run_failed",
+        "phase": "calculate"
+      },
+      {
+        "id": "revised-delivery",
+        "prompt": "quote-pair",
+        "inputs": [
+          "Send"
+        ],
+        "elapsedMs": 3815,
+        "modelRequests": 5,
+        "terminal": "failed",
+        "trace": "read_file reef.txt > read_file birch.txt > calculate > calculate > write_file comparison.txt > read_file reef.txt [failed] > read_file birch.txt",
+        "checkedWriteRequests": 1,
+        "progressMessages": 0,
+        "replyStored": false,
+        "exactReply": false,
+        "fileChecks": {
+          "comparison.txt": true,
+          "reply.txt": false
+        },
+        "unexpectedFiles": 0,
+        "passed": false,
+        "code": "run_failed",
+        "phase": "after read_file"
+      },
+      {
+        "id": "changed-during-turn",
+        "prompt": "quote-pair",
+        "inputs": [
+          "Send"
+        ],
+        "elapsedMs": 2522,
+        "modelRequests": 3,
+        "terminal": "failed",
+        "trace": "read_file birch.txt > read_file reef.txt > calculate [failed] > calculate",
+        "checkedWriteRequests": 0,
+        "progressMessages": 0,
+        "replyStored": false,
+        "exactReply": false,
+        "fileChecks": {},
+        "unexpectedFiles": 0,
+        "passed": false,
+        "code": "run_failed",
+        "phase": "after calculate",
+        "receiptReason": "Outcome repair authority busy"
+      }
+    ],
+    "issues": [
+      "The early quote attempt ended with two calculation receipts still started and no file. The cause is unknown.",
+      "The changed delivery attempt wrote the comparison, then a failed read stopped it before a draft. The original receipt cause was not captured.",
+      "A fresh reproduction recorded Outcome repair authority busy on a concurrent calculation. Two of three isolated profiles passed before the fix. No failed action was automatically retried."
+    ],
+    "discoveryFailure": {
+      "tree": "c19a62af88d841124eccef5bd351a3486db43d21",
+      "binary": "cc48a888913f6ab377fd294553789a7bbc7bb4df2609ac5905bcba99b6f265dd",
+      "defaultTasksPassed": 9,
+      "extraProfilesPassed": 3,
+      "discovery": {
+        "discovery": true,
+        "taskToolsSha256": "b4c6614df4ba34c515568fa00910e250b031e1cfd5704bec585e3b3add34148d"
+      },
+      "failedCase": {
+        "id": "quote-pair",
+        "prompt": "quote-pair",
+        "inputs": [
+          "Send"
+        ],
+        "elapsedMs": 2470,
+        "modelRequests": 3,
+        "terminal": "running",
+        "trace": "describe_tool > describe_tool [failed] > describe_tool [failed] > read_file birch.txt > read_file reef.txt",
+        "checkedWriteRequests": 0,
+        "progressMessages": 0,
+        "replyStored": false,
+        "exactReply": false,
+        "fileChecks": {
+          "comparison.txt": false,
+          "reply.txt": false
+        },
+        "unexpectedFiles": 0,
+        "passed": false,
+        "phase": "after read_file",
+        "receiptReason": "Outcome repair authority busy"
+      },
+      "note": "The full tool list passed. The diagnostic stopped on the first quote case after two of three concurrent descriptions failed. No write was made."
+    },
+    "discoveryRecheck": {
+      "tree": "f40f104145bdb3dba3700a6929a12eb30b8ca71d",
+      "binary": "eff867879a64c5d98509524244ded5df6ae46c3b3d51993459b6bcc2d27423f0",
+      "descriptionReceipts": 5,
+      "results": [
+        {
+          "id": "quote-pair",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 9628,
+          "modelRequests": 8,
+          "terminal": "completed",
+          "trace": "describe_tool > describe_tool > describe_tool > read_file birch.txt > read_file reef.txt > calculate > calculate > write_file comparison.txt > read_file reef.txt > read_file birch.txt > calculate > calculate > write_file reply.txt",
+          "checkedWriteRequests": 2,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "meeting-brief",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 4257,
+          "modelRequests": 4,
+          "terminal": "completed",
+          "trace": "describe_tool > describe_tool > read_file agenda.txt > read_file minutes.txt > read_file actions.txt > write_file brief.txt",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        }
+      ]
+    },
+    "apiCompatibility": {
+      "failure": "The earlier candidate required a configured workspace for ordinary API reads. The filesystem round-trip failed on a fallback root and the next test encountered a poisoned workspace lock.",
+      "corrected": "Only a run without either workspace binding uses the existing fallback. A missing or changed binding on a configured run fails closed.",
+      "apiSuitePassed": 36
+    },
+    "initialComparison": {
+      "tree": "8d38eda2dc271927997601cf65796b34e7ffc06a",
+      "fullList": [
+        {
+          "id": "quote-pair",
+          "prompt": "quote-pair",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 9872,
+          "modelRequests": 7,
+          "terminal": "completed",
+          "trace": "read_file birch.txt > read_file reef.txt > calculate > calculate > write_file comparison.txt > read_file reef.txt > read_file birch.txt > calculate > calculate > write_file reply.txt",
+          "checkedWriteRequests": 2,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "comparison.txt": true,
+            "reply.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        },
+        {
+          "id": "meeting-brief",
+          "prompt": "meeting-brief",
+          "inputs": [
+            "Send"
+          ],
+          "elapsedMs": 5394,
+          "modelRequests": 3,
+          "terminal": "completed",
+          "trace": "read_file actions.txt > read_file agenda.txt > read_file minutes.txt > write_file brief.txt",
+          "checkedWriteRequests": 1,
+          "progressMessages": 0,
+          "replyStored": true,
+          "exactReply": true,
+          "fileChecks": {
+            "brief.txt": true
+          },
+          "unexpectedFiles": 0,
+          "passed": true
+        }
+      ],
+      "discoverySetup": {
+        "passed": false,
+        "submissions": 0,
+        "error": "Main chat could not be loaded. Access is denied (Windows error 5).",
+        "stage": "After setup with the chat input disabled. No task was submitted. The specific filesystem operation was not identified."
+      }
+    },
+    "checkpoint": {
+      "tree": "8d38eda2dc271927997601cf65796b34e7ffc06a",
+      "binary": "552f52d1d9fb1053fa59e530dd6bea0f39e4172fe96440d8160634ec8feb209b",
+      "ordinaryPassed": 9,
+      "pairedCheckPassed": true,
+      "repeatedProfiles": 3,
+      "profilesPassed": 2,
+      "failedCase": {
+        "id": "changed-during-turn",
+        "prompt": "quote-pair",
+        "inputs": [
+          "Send"
+        ],
+        "elapsedMs": 417,
+        "modelRequests": 0,
+        "terminal": "failed",
+        "trace": "",
+        "checkedWriteRequests": 0,
+        "progressMessages": 0,
+        "replyStored": false,
+        "exactReply": false,
+        "fileChecks": {},
+        "unexpectedFiles": 0,
+        "passed": false,
+        "phase": "waiting for request",
+        "code": "run_failed",
+        "reason": "Turn checkpoint could not be saved. Access is denied (Windows error 5)."
+      },
+      "reproduction": "A reader denied deletion of the previous JSON checkpoint for 20 ms. The previous writer immediately returned Windows error 5. The identity of the process holding a handle in the pilot is unknown.",
+      "finalChecks": [
+        "a_brief_reader_does_not_lose_the_checkpoint",
+        "a_lost_owner_cannot_publish_an_interrupted_replacement",
+        "a_persistent_reader_keeps_the_previous_checkpoint_and_returns_an_error",
+        "cancelling_a_pending_move_cleans_up_without_publishing"
+      ]
+    }
+  },
+  "controls": {
+    "revision": "8147647155aebebfb2a53c041a154a98bf627fac",
+    "trials": 80,
+    "hitsAtThree": 10,
+    "decisions": [
+      {
+        "model": "search-first-v1",
+        "previous": 6,
+        "correct": 16,
+        "cases": 16
+      },
+      {
+        "model": "visible-first-v1",
+        "previous": 6,
+        "correct": 16,
+        "cases": 16
+      }
+    ],
+    "flags": [],
+    "passed": true,
+    "scope": "synthetic in the working checkout, revision identifies HEAD",
+    "runtimeTree": "cf370392e3b998676cc167d79b97f1dd75af31ce",
+    "models": [
+      {
+        "model": "synthetic-first-read-v1",
+        "trials": 40,
+        "usageComplete": true
+      },
+      {
+        "model": "synthetic-false-completion-v1",
+        "trials": 40,
+        "usageComplete": true
+      }
+    ],
+    "replaySha256": "050f4f1e6820f5e1e12872ab4217f818629f3bd6bb86b30d723a540bc046d9c7",
+    "routingSha256": "9a5283a72c2b1bb4b5e6add2a940212897239a9124484f0b1da6bd31646302ae"
+  }
+}
