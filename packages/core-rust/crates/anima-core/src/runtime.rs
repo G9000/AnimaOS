@@ -52,7 +52,7 @@ mod tool_dispatch;
 mod failure_guard;
 use failure_guard::{
     bounded_arguments, ExactFailureStreak, SuccessfulResultStreak, SuccessfulToolCycle,
-    EXACT_FAILURE_HINT, REPEATED_SUCCESS_HINT, REPEATED_TOOL_CYCLE_HINT,
+    REPEATED_SUCCESS_HINT, REPEATED_TOOL_CYCLE_HINT,
 };
 
 #[path = "runtime/repetition_guard.rs"]
@@ -96,7 +96,7 @@ or specify exact wording, return only the requested answer or question. In that 
 formatting, explanations, verification notes and copies of saved content. Never hide a blocker \
 or claim unconfirmed success to fit a format.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
-const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive fresh calls with the same tool, arguments and exact error have failed. No more tools are available in this run. Give one final answer using the settled results: explain the blocker and unfinished work honestly. Do not claim that failed calls had no effects, or repeat uncertain actions.";
+const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive tool rounds have failed with the same calls, arguments and errors. No more tools are available in this run. Use the settled results to explain the blocker and unfinished work honestly in one final answer. Do not claim that failed calls had no effects or repeat uncertain actions.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AgentRuntimeSnapshot {
@@ -755,7 +755,7 @@ impl AgentRuntime {
         let mut evaluator_retries = 0;
         let mut model_calls = 0u64;
         let mut exact_failures = ExactFailureStreak::default();
-        let mut failure_hint_pending = false;
+        let mut failure_hint_pending = None;
         let mut successful_results = SuccessfulResultStreak::default();
         let mut success_hint_pending = false;
         let mut successful_cycle = SuccessfulToolCycle::default();
@@ -778,7 +778,7 @@ impl AgentRuntime {
             self.drain_steering(&room_id, &mut conversation);
             if conversation.len() != before_steer {
                 exact_failures.reset();
-                failure_hint_pending = false;
+                failure_hint_pending = None;
                 successful_results.reset();
                 success_hint_pending = false;
                 successful_cycle.reset_history();
@@ -907,10 +907,9 @@ impl AgentRuntime {
                 system.push_str("\n\n");
             }
             system.push_str(REPLY_FORMAT_GUIDANCE);
-            if failure_hint_pending {
+            if let Some(hint) = failure_hint_pending.take() {
                 system.push_str("\n\n");
-                system.push_str(EXACT_FAILURE_HINT);
-                failure_hint_pending = false;
+                system.push_str(hint);
             }
             if success_hint_pending {
                 system.push_str("\n\n");
@@ -1343,7 +1342,7 @@ impl AgentRuntime {
                                     unconfigured_tool_refusal_used = true;
                                     iterations += 1;
                                     exact_failures.reset();
-                                    failure_hint_pending = false;
+                                    failure_hint_pending = None;
                                     successful_results.reset();
                                     success_hint_pending = false;
                                     successful_cycle.reset_history();
@@ -1461,18 +1460,15 @@ impl AgentRuntime {
                             }))
                             .await;
 
+                            failure_hint_pending = exact_failures.observe_round(&tool_results);
                             if let [step] = tool_results.as_slice() {
                                 let call = &step.tool_call;
                                 let result = &step.result;
-                                failure_hint_pending =
-                                    exact_failures.observe(call, result, step.recovered);
                                 success_hint_pending =
                                     successful_results.observe(call, result, step.recovered);
                                 cycle_hint_pending =
                                     successful_cycle.observe(call, result, step.recovered);
                             } else {
-                                exact_failures.reset();
-                                failure_hint_pending = false;
                                 successful_results.reset();
                                 success_hint_pending = false;
                                 successful_cycle.reset_history();

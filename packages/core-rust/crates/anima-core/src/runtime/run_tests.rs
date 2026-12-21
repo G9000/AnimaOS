@@ -2110,6 +2110,9 @@ fn exact_failure_round(id: &str) -> ModelGenerateResponse {
     response
 }
 
+#[path = "parallel_failure_tests.rs"]
+mod parallel_failures;
+
 #[test]
 fn autonomy_six_exact_failures_force_one_existing_tools_disabled_wrapup() {
     let model = BudgetBoundaryModel::new(

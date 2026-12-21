@@ -3,6 +3,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+use super::tool_dispatch::FinishedToolStep;
 use crate::capability::{
     MAX_CAPABILITY_ARGUMENT_BYTES, MAX_CAPABILITY_ARGUMENT_DEPTH, MAX_CAPABILITY_ARGUMENT_NODES,
     MAX_CAPABILITY_ID_BYTES,
@@ -10,7 +11,8 @@ use crate::capability::{
 use crate::model::ToolCall;
 use crate::primitives::{Content, DataValue, TaskResult, TaskStatus};
 
-pub(super) const EXACT_FAILURE_HINT: &str = "This same tool call has returned the same error three times. Inspect the latest error, change the inputs or approach, or explain the blocker.";
+const EXACT_FAILURE_HINT: &str = "This same tool call has returned the same error three times. Inspect the latest error, change the inputs or approach, or explain the blocker.";
+const BATCH_FAILURE_HINT: &str = "The same batch of tool calls has failed three times with the same errors. Inspect the latest results, change the inputs or approach, or explain the blocker.";
 pub(super) const REPEATED_SUCCESS_HINT: &str = "This same tool call has returned the same result three times. If that result is sufficient, use it; otherwise change the inputs or approach, or continue necessary polling.";
 pub(super) const REPEATED_TOOL_CYCLE_HINT: &str = "The same sequence of tool calls has returned the same results three times. If those results are sufficient, use them; otherwise change the inputs or approach, or continue necessary polling.";
 
@@ -147,11 +149,16 @@ fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<
     Some(digest.finalize().into())
 }
 
+#[derive(PartialEq, Eq)]
+enum FailureSignature {
+    Single([u8; 32]),
+    Batch([u8; 32]),
+}
+
 #[derive(Default)]
 pub(super) struct ExactFailureStreak {
-    signature: Option<[u8; 32]>,
+    signature: Option<FailureSignature>,
     count: u8,
-    warned: bool,
 }
 
 impl ExactFailureStreak {
@@ -163,29 +170,58 @@ impl ExactFailureStreak {
         *self = Self::default();
     }
 
-    pub(super) fn observe(
-        &mut self,
-        call: &ToolCall,
-        result: &TaskResult<Content>,
-        recovered: bool,
-    ) -> bool {
-        let Some(signature) = (!recovered).then(|| fingerprint(call, result)).flatten() else {
+    pub(super) fn observe_round(&mut self, steps: &[FinishedToolStep]) -> Option<&'static str> {
+        if let [step] = steps {
+            return self
+                .observe(&step.tool_call, &step.result, step.recovered)
+                .then_some(EXACT_FAILURE_HINT);
+        }
+        self.record(batch_fingerprint(steps).map(FailureSignature::Batch))
+            .then_some(BATCH_FAILURE_HINT)
+    }
+
+    fn observe(&mut self, call: &ToolCall, result: &TaskResult<Content>, recovered: bool) -> bool {
+        let signature = (!recovered).then(|| fingerprint(call, result)).flatten();
+        self.record(signature.map(FailureSignature::Single))
+    }
+
+    fn record(&mut self, signature: Option<FailureSignature>) -> bool {
+        let Some(signature) = signature else {
             self.reset();
             return false;
         };
-        if self.signature == Some(signature) {
+        if self.signature.as_ref() == Some(&signature) {
             self.count = self.count.saturating_add(1).min(6);
         } else {
             self.signature = Some(signature);
             self.count = 1;
-            self.warned = false;
         }
-        if self.count == 3 && !self.warned {
-            self.warned = true;
-            return true;
-        }
-        false
+        self.count == 3
     }
+}
+
+fn batch_fingerprint(steps: &[FinishedToolStep]) -> Option<[u8; 32]> {
+    // Bound the temporary sort buffer and never compare a partial batch.
+    const MAX_PAIRS: usize = MAX_CAPABILITY_ARGUMENT_BYTES / std::mem::size_of::<[u8; 32]>();
+    if !(2..=MAX_PAIRS).contains(&steps.len())
+        || steps
+            .iter()
+            .any(|step| step.recovered || step.result.status != TaskStatus::Error)
+    {
+        return None;
+    }
+    let mut pairs = Vec::with_capacity(steps.len());
+    for step in steps {
+        pairs.push(fingerprint(&step.tool_call, &step.result)?);
+    }
+    // Each digest binds a call to its own error. Sorting preserves duplicates and
+    // leaves the original call/result order untouched for persistence and delivery.
+    pairs.sort_unstable();
+    let mut digest = Sha256::new();
+    for pair in pairs {
+        digest.update(pair);
+    }
+    Some(digest.finalize().into())
 }
 
 fn fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<[u8; 32]> {
