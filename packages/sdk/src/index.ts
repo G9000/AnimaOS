@@ -44,6 +44,9 @@ export type {
 export type { UploadedAttachment } from './attachments.js';
 export { WorkspaceClient } from './workspace.js';
 export type {
+  FirstTask,
+  FirstTaskInput,
+  FirstTaskResult,
   WorkspaceConfigRequest,
   WorkspaceConfigResponse,
   WorkspaceResponse,

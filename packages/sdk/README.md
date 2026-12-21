@@ -43,6 +43,29 @@ console.log({
 });
 ```
 
+## A first task without an agent
+
+With an owner-authenticated client, call `client.workspace.firstTask` once the
+owner submits the request. An optional second argument accepts an `AbortSignal`.
+
+```ts
+const comparison = await client.workspace.firstTask({
+  task: 'quotes',
+  prompt: 'Compare supplier quotes',
+  example: true,
+  files: [],
+});
+```
+
+For a meeting brief, use `task: 'meeting'` and `prompt: 'Prepare a meeting brief'`.
+With `example: false`, supply the [selected files](../../hosts/rust-daemon/README.md#trying-a-first-task)
+as `{ name, dataBase64 }` using bare filenames and standard base64. A local example
+requires an empty list. Keep `example` visible when displaying the result.
+Use `checked` to distinguish incomplete evidence from a completed comparison
+or brief. Show `markdown`, `sources` and `questions` in either case. Each source
+includes the SHA-256 version of the original bytes and extracted text. Any
+`reply` is an unsent draft. The daemon does not save the result to a chat.
+
 ## Agent conversations
 
 Pass a stable `roomId` to keep subsequent direct turns in the same conversation:

@@ -48,6 +48,11 @@ See the [installation guide](docs/companion/installing.md) for platform steps,
 updates, and the current validation and signing status. Build packages from source
 with the [release guide](tools/release/README.md#native-desktop-installers).
 
+Choose [**Try a task**](hosts/rust-daemon/README.md#trying-a-first-task) to
+compare two quotes or prepare a meeting brief before setting up an agent.
+Start with a labelled local example or select your own files. You can check
+the sources and open questions without a model or a connected account.
+
 ## Development quick start
 
 Install Bun and the Rust toolchain, then run from the repository root:

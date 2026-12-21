@@ -9,6 +9,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     serviceWorkers: 'block',
+    channel: process.platform === 'win32' ? 'msedge' : undefined,
     launchOptions: { args: ['--disable-webgl'] },
   },
 });

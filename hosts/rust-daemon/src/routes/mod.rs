@@ -21,6 +21,7 @@ mod core_memory;
 mod discord;
 mod doctor;
 mod events;
+mod first_task;
 mod folder_picker;
 mod foreign_sessions;
 mod gcalendar;
@@ -237,6 +238,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         put_workspace_entry,
         get_workspace_avatar_entry,
         put_workspace_avatar_entry,
+        first_task::start,
         bootstrap_workspace_entry,
         inspect_workspace_entry,
         workspace_files_entry,
@@ -1547,6 +1549,7 @@ fn router_with_services_with_policies_and_integrations(
             axum::routing::post(system::action),
         )
         .route("/api/ready", get(ready_entry))
+        .route("/api/first-task", axum::routing::post(first_task::start))
         .route(
             "/api/workspace",
             get(get_workspace_entry).put(put_workspace_entry),

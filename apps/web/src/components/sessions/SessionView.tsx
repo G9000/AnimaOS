@@ -30,6 +30,7 @@ import type { SlashCommand } from '../../lib/slash-commands';
 import { sessionUsageLine } from '../../lib/usage';
 import type { AgentDetail, ChatMessage } from '../../lib/types';
 import { Composer, MessageList } from '../ChatScreen';
+import { FirstTaskLauncher } from '../onboarding/FirstTaskGuide';
 import type { ComposerModeState, ComposerModelState } from '../ComposerMode';
 import {
   buildHistory,
@@ -921,6 +922,9 @@ export function SessionView({
           model={advancedInput ? composer.model : undefined}
           tools={
             <>
+              {(!session || session.kind === 'chat') && !loadingHistory && !thinking &&
+                !composer.draft && !composer.disabled && !composer.attachments?.items.length &&
+                items.length === 0 && <FirstTaskLauncher location="chat" />}
               {checks.controls}
               {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (

@@ -38,6 +38,7 @@ import {
   type MemoryPatch,
   type PricingOverride,
   type RelationshipEndpointKind,
+  type FirstTaskInput,
   type WorkspaceBootstrapRequest,
   type AgentMemory,
   type AgentTasks,
@@ -1276,6 +1277,9 @@ export const daemon = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+
+  firstTask: (input: FirstTaskInput, signal: AbortSignal) =>
+    setupClient.workspace.firstTask(input, signal),
 
   bootstrapWorkspace: (
     input: BootstrapWorkspaceInput,

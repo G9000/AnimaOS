@@ -448,6 +448,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/system/shutdown`                                                                       |
 | `POST`   | `/api/voice/local/preview/{operation_id}` |
 | `POST`   | `/api/voice/local/preview/{operation_id}/check` |
+| `POST`   | `/api/first-task`                                                                              |
 | `POST`   | `/api/workspace/bootstrap`                                                                   |
 | `POST`   | `/api/workspace/pick-folder`                                                                 |
 | `POST`   | `/api/workspace/resume`                                                                      |
@@ -806,7 +807,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory contains 394 operations, including [local quote comparisons](#comparing-two-supplier-quotes), owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory contains 395 operations, including [the first task guide](#trying-a-first-task), [local quote comparisons](#comparing-two-supplier-quotes), owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -962,6 +963,31 @@ means handler-reported success, not whole-run completion or an exactly-once
 guarantee. Previews are UTF-8-safe, capped at 2048 bytes each; runs admit at most
 50 unique recorded calls. Inspect effects before explicitly retrying. No automatic
 replay or historical backfill is added. See [daily use](../../docs/companion/daily-use.md).
+
+### Trying a first task
+
+Select **Try a task** on the welcome screen, during model setup or in an
+empty owner chat. Choose **Compare two quotes** or **Prepare a meeting brief**.
+The local example uses fictional data. **Use my files** switches to the files
+you select. Review the request and press Send. Stop cancels the request in the
+console. **Open result** shows the calculation or brief, questions, and the
+source excerpts with line or document references and file versions.
+
+The owner-only `POST /api/first-task` accepts the selected task, prompt and
+either an example flag or inline files. It runs a local turn in a temporary
+runtime without creating an agent, opening workspace paths, contacting a
+model or connector, or writing conversation history or personal memory.
+An ordinary chat after setup uses the configured model. Replies in the guide
+are drafts only. The console keeps one result including extracted evidence
+in tab session storage for reopening. Clear it before sharing the browser.
+
+Use two supplier quotes or one to three sets of notes. Each UTF-8 TXT, MD
+or CSV file can be up to 32 KiB. The Windows document worker also accepts
+PDF, DOCX and XLSX up to 2 MiB per file. On other hosts, use UTF-8 text.
+For quotes include item, units, price, currency, tax and delivery. For a
+brief use explicit labels like `Decision:`, `Action:` and `Open question:`.
+The brief extracts statements from the notes. Missing decisions, missing
+actions and incomplete evidence remain visible for review.
 
 ### Comparing two supplier quotes
 

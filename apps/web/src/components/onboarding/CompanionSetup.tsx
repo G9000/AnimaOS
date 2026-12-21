@@ -47,6 +47,7 @@ import {
   UserRoundIcon,
 } from '../icons';
 import { AddKeyForm } from '../models/AddKeyForm';
+import { FirstTaskLauncher } from './FirstTaskGuide';
 import { ResumeCard } from './ResumeCard';
 import { MicCheck, VoiceCheck } from './VoiceCheck';
 import { OnboardingScene, STAGE_CARD } from './OnboardingScene';
@@ -1166,9 +1167,10 @@ export function CompanionSetup({
       <>
         {heading(
           "I'm at your command",
-          'Your workspace lives on your computer. Give your agent a name, choose its model and decide what it can do.',
+          'Try a useful task on this computer, or set up your own agent for everyday work.',
           true,
         )}
+        <FirstTaskLauncher location="welcome" />
         {workspaceError && (
           <div role="alert" className="onboarding__section">
             <p className="onboarding__alert">{workspaceError}</p>
@@ -1230,6 +1232,7 @@ export function CompanionSetup({
           'Choose a model',
           'Pick what powers your agent’s replies. You can change this in Settings.',
         )}
+        {!embedded && <FirstTaskLauncher location="model" />}
         {catalogState === 'loading' ||
         (catalogState === 'retrying' && !providers?.length) ? (
           <p role="status" className="onboarding__status" data-tone="pending">

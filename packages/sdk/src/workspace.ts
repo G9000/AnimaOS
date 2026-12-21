@@ -1,6 +1,25 @@
 import type { AgentSnapshot } from './agents.js';
 import type { DaemonClient } from './client.js';
 
+export type FirstTask = 'quotes' | 'meeting';
+
+export interface FirstTaskInput {
+  task: FirstTask;
+  prompt: string;
+  example: boolean;
+  files: { name: string; dataBase64: string }[];
+}
+
+export interface FirstTaskResult {
+  task: FirstTask;
+  example: boolean;
+  checked: boolean;
+  markdown: string;
+  questions: string[];
+  reply: string | null;
+  sources: { name: string; version: string; text: string }[];
+}
+
 export interface WorkspaceConfigRequest {
   rootPath: string;
   companyName: string;
@@ -88,6 +107,13 @@ export interface WorkspacePickFolderResponse {
 
 export class WorkspaceClient {
   constructor(private readonly client: DaemonClient) {}
+
+  /** Run locally without creating an agent, a chat or a saved memory. */
+  firstTask(input: FirstTaskInput, signal?: AbortSignal): Promise<FirstTaskResult> {
+    return this.client.requestJson('/api/first-task', {
+      method: 'POST', body: input, signal, cache: 'no-store',
+    });
+  }
 
   listFiles(): Promise<WorkspaceFilesResponse> {
     return this.client.requestJson('/api/workspace/files');

@@ -1,5 +1,6 @@
 //! An explicit, single-order comparison in a direct owner conversation.
 //! The only possible actions are native reads of the two requested paths.
+pub(crate) mod first_task;
 mod parse;
 mod report;
 mod source;

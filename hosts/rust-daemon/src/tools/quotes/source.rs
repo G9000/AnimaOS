@@ -93,6 +93,14 @@ fn document(path: &str, text: &str) -> Option<Source> {
     let sha256 = envelope["source"]["sha256"].as_str()?.to_owned();
     let doc: ExtractedDocumentText =
         serde_json::from_value(envelope.get_mut("extraction")?.take()).ok()?;
+    from_document(path, sha256, doc)
+}
+
+pub(super) fn from_document(
+    path: &str,
+    sha256: String,
+    doc: ExtractedDocumentText,
+) -> Option<Source> {
     validate_document_extraction(&doc).ok()?;
     let extension = match doc.format {
         DocumentFormat::Docx => "docx",

@@ -37,6 +37,8 @@ pub(crate) struct Comparison<'a> {
     pub(super) sources: [SourceStatus<'a>; 2],
     pub(super) markdown: String,
     pub(super) draft: Option<String>,
+    #[serde(skip)]
+    pub(super) pending: Option<String>,
 }
 
 impl<T> Fact<T> {
@@ -389,14 +391,14 @@ pub(super) fn render<'a>(
         let _ = writeln!(markdown, "| {label} | {a} | {b} |");
     }
     markdown.push_str("\nPrices use the cited terms above. Round goods, delivery and additional tax separately to two decimals, half up, then add. Optional extras excluded.\n\n");
-    let draft = match decision(rows, [sources[0].status, sources[1].status]) {
+    let (draft, pending) = match decision(rows, [sources[0].status, sources[1].status]) {
         Ok((note, draft)) => {
             markdown.push_str(&note);
-            Some(draft)
+            (Some(draft), None)
         }
         Err(question) => {
             let _ = write!(markdown, "{question} No supplier selected.");
-            None
+            (None, Some(question))
         }
     };
     Comparison {
@@ -405,5 +407,6 @@ pub(super) fn render<'a>(
         sources,
         markdown,
         draft,
+        pending,
     }
 }

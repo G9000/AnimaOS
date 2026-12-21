@@ -1138,6 +1138,7 @@ export function Composer({
   nativeVoice,
   savedAttachmentCount = 0,
   voiceDisabled = false,
+  ephemeral = false,
   tools,
   context,
   mode,
@@ -1175,6 +1176,8 @@ export function Composer({
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
+  /** Keep local task previews out of sent-message history and dictation. */
+  ephemeral?: boolean;
   nativeVoice?: NativeVoiceScope;
   savedAttachmentCount?: number;
   /** Additional session actions shown beside the composer. */
@@ -1227,7 +1230,7 @@ export function Composer({
   const send = (text?: string) => {
     if (voice.active) return;
     if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
-    pushSent(historyKey, text ?? draft);
+    if (!ephemeral) pushSent(historyKey, text ?? draft);
     recallRef.current = { cursor: -1, stash: '' };
     onSend(text);
   };
@@ -1415,6 +1418,7 @@ export function Composer({
                   // ↑ on the first line brings back the last message sent
                   // here, ↓ on the last line walks forward to the draft.
                   if (
+                    !ephemeral &&
                     !selected &&
                     !composing &&
                     !disabled &&
@@ -1508,7 +1512,7 @@ export function Composer({
               />
               <div className="composer-controls">
                 <ComposerMode mode={mode} model={model} />
-                <DictationControl
+                {!ephemeral && <DictationControl
                   scope={nativeVoice}
                   statusTarget={voiceStatus}
                   compact
@@ -1518,7 +1522,7 @@ export function Composer({
                   onFinish={voice.finish}
                   onTranscript={voice.receive}
                   onInterim={voice.setInterim}
-                />
+                />}
                 {runActive && onStop ? (
                   <button
                     type="button"
