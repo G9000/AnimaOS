@@ -1,0 +1,47 @@
+---
+import Icon from './Icon.astro';
+import voice from '../../../../design/phosphor/artwork/voice.png';
+
+interface Props {
+  install: string;
+}
+const { install } = Astro.props;
+---
+
+<section class="shell access" id="waitlist" aria-labelledby="access-heading">
+  <div class="signup">
+    <h2 class="heading" id="access-heading">Get early access<span>.</span></h2>
+    <div id="wl-slot">
+      <form id="wl-form" method="post" action="/api/waitlist" novalidate>
+        <p>One email when your desktop invite is ready.</p>
+        <div class="signup-fields">
+          <label for="wl-email" class="visually-hidden">Email address</label>
+          <input
+            class="ph-control"
+            type="email"
+            id="wl-email"
+            name="email"
+            autocomplete="email"
+            aria-describedby="wl-status"
+            placeholder="you@example.com"
+            maxlength="254"
+            required
+          />
+          <button class="ph-button ph-button--primary ph-button--next" id="wl-submit" type="submit" disabled>
+            Join waitlist <Icon name="right" />
+          </button>
+        </div>
+        <div hidden>
+          <label for="wl-website">Website</label>
+          <input type="text" id="wl-website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+        <p id="wl-status" role="status" aria-live="polite"></p>
+        <noscript><p>Please enable JavaScript to join the waitlist.</p></noscript>
+      </form>
+    </div>
+    <a class="text-link" href={install}>
+      <Icon name="terminal" /> Run it yourself today <Icon name="external" size={14} />
+    </a>
+  </div>
+  <img class="wave" src={voice.src} alt="" width={voice.width} height={voice.height} loading="lazy" />
+</section>

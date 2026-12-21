@@ -1,0 +1,142 @@
+---
+import Icon from './Icon.astro';
+import Wordmark from './Wordmark.astro';
+
+const examples = [
+  {
+    name: 'Compare quotes', icon: 'doc', project: 'Field guide',
+    request: 'Who can print 200 copies by Friday for less?',
+    result: 'Both printers can deliver by Friday. Lumen Press saves you RM 120, including delivery.',
+    rows: [
+      ['Lumen Press', 'RM 760 + RM 80 delivery', 'RM 840'],
+      ['Paperfold', 'RM 900 + RM 60 delivery', 'RM 960'],
+    ],
+    action: 'Review the draft',
+    detail: 'Hi Lumen, can you confirm delivery by Friday for 200 copies of our field guide at RM 840 including delivery? Thanks!',
+  },
+  {
+    name: 'Delegate research', icon: 'agents', project: 'Launch party',
+    request: 'Find a venue for 40 people and check what we need to bring.',
+    result: 'I split the research between two helpers. The gallery fits everyone and has a projector. We’ll need to bring a microphone.',
+    rows: [
+      ['Scout', 'Compared venue sheets', '3 venues'],
+      ['Reviewer', 'Checked equipment lists', '1 item missing'],
+    ],
+    action: 'Compare the venues',
+    detail: 'The gallery seats 48 with a projector. The café seats 32. The rooftop fits 60 but has no projector or microphone.',
+  },
+  {
+    name: 'Schedule a brief', icon: 'calendar', project: 'Morning brief',
+    request: 'Every weekday at 8, tell me what’s next and flag any clashes.',
+    result: 'Two meetings overlap this morning. The print review starts 15 minutes before your studio call ends.',
+    rows: [
+      ['Studio call', 'Project team', '09:00 – 09:45'],
+      ['Print review', 'Lumen Press', '09:30 – 10:00'],
+    ],
+    action: 'View the schedule',
+    detail: 'Weekdays at 08:00, local time. Read the connected work calendar and post a summary here. Anima needs to be running at the scheduled time.',
+  },
+  {
+    name: 'Reuse a skill', icon: 'memory', project: 'Editorial',
+    request: 'Save the way we checked the last issue so we can do it again.',
+    result: 'I saved a draft skill called “Preflight”. You can review the steps before reusing it for the next issue.',
+    rows: [
+      ['Preflight', 'Check a print issue', 'Draft'],
+      ['Source', 'April edition', '3 steps'],
+    ],
+    action: 'Inspect the skill',
+    detail: 'Check page numbers against the contents. Match each image to a credit. List missing captions by page number.',
+  },
+  {
+    name: 'Check code', icon: 'code', project: 'Studio site',
+    request: 'Fix the mobile menu and check that keyboard navigation still works.',
+    result: 'The menu now closes after a selection. I ran the navigation tests and checked that Escape returns focus to the menu button.',
+    rows: [
+      ['Menu.tsx', 'Close on selection', '4 lines'],
+      ['menu.test.ts', 'Keyboard checks', '6 passed'],
+    ],
+    action: 'View the check results',
+    detail: 'Open and close, select a link, tab forward, tab backward, dismiss with Escape and restore focus. All six checks passed in this example.',
+  },
+  {
+    name: 'Pick up after a restart', icon: 'history', project: 'Photo archive',
+    request: 'Where did the archive cleanup stop?',
+    result: 'The scan finished before the restart. I found 14 possible duplicates. Please review the list before moving any files.',
+    rows: [
+      ['Scan', '240 photos', 'Complete'],
+      ['Move files', '14 matches', 'Needs review'],
+    ],
+    action: 'View the last checkpoint',
+    detail: 'The scan report was saved at 16:42. All original photos are still in their folders. The next step is to compare the matching files.',
+  },
+  {
+    name: 'Work from chat', icon: 'channel', project: 'Studio group',
+    request: 'What changed in the studio channel while I was away?',
+    result: 'The team moved the shoot to Thursday. The call sheet is in the group thread, separate from your private chat.',
+    rows: [
+      ['Studio crew', 'Discord channel', '6 messages'],
+      ['Call sheet', 'Thursday · 08:30', 'Updated'],
+    ],
+    action: 'Read the handoff',
+    detail: 'Meet at the west entrance at 08:30. The lighting kit is on site. Bring the printed shot list and the backup camera.',
+  },
+] as const;
+---
+
+<section id="demo" class="shell examples" aria-labelledby="examples-title">
+  <div class="example-heading">
+    <h2 id="examples-title" class="heading">See it work<span>.</span></h2>
+    <div class="example-controls" hidden>
+      <span id="position" aria-live="polite"></span>
+      <button type="button" data-step="-1" aria-label="Previous example"><Icon name="left" size={18} /></button>
+      <button type="button" data-step="1" aria-label="Next example"><Icon name="right" size={18} /></button>
+    </div>
+  </div>
+  <div class="example-layout">
+    <div class="example-tabs" aria-label="Choose an example" hidden>
+      {examples.map(({ icon, name }, index) => (
+        <button type="button" id={'tab-' + index} aria-controls={'case-' + index}>
+          <Icon name={icon} size={20} /> {name}
+        </button>
+      ))}
+    </div>
+    <div class="previews">
+      {examples.map(({ name, project, request, result, rows, action, detail }, index) => (
+        <div class="preview" id={'case-' + index}>
+          <header>
+            <Wordmark width={67} />
+            <span><Icon name="folder" size={16} /> {project}</span>
+            <small>Example</small>
+          </header>
+          <div class="exchange">
+            <h3 class="case-name">{name}</h3>
+            <strong>You</strong>
+            <p>{request}</p>
+            {index === 0 && (
+              <div class="documents">
+                <span><Icon name="doc" size={14} /> Lumen.pdf</span>
+                <span><Icon name="doc" size={14} /> Paperfold.pdf</span>
+              </div>
+            )}
+            <Wordmark width={54} />
+            <p>{result}</p>
+            <ul>
+              {rows.map(([what, how, value]) => (
+                <li><span>{what}</span><span>{how}</span><strong>{value}</strong></li>
+              ))}
+            </ul>
+            <details>
+              <summary>{action} <Icon name="down" size={14} /></summary>
+              {index === 0 ? (
+                <label class="ph-field">
+                  <span>Sample reply to Lumen Press · Unsent</span>
+                  <textarea class="ph-control" rows="4" autocomplete="off" spellcheck="false">{detail}</textarea>
+                </label>
+              ) : <p>{detail}</p>}
+            </details>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

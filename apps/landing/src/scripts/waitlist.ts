@@ -8,6 +8,7 @@ const input = document.getElementById('wl-email') as HTMLInputElement;
 const status = document.getElementById('wl-status') as HTMLElement;
 const submit = document.getElementById('wl-submit') as HTMLButtonElement;
 const KEY = 'anima.waitlist';
+submit.disabled = false;
 
 const say = (m: string, err = false) => {
   status.textContent = m;
@@ -20,44 +21,50 @@ const remember = (email: string | null) => {
   } catch {}
 };
 
-const showForm = () => {
-  slot.replaceChildren(form);
-  submit.disabled = false;
-};
-const showJoined = (email: string) => {
+const showJoined = (email: string, announce = false) => {
   const box = document.createElement('div');
   box.className = 'joined';
-  const k = document.createElement('span');
-  k.className = 'mono pink';
-  k.textContent = 'Waitlist · you’re in';
-  const h = document.createElement('h3');
-  h.textContent = `We’ll email ${email} when your invite is ready.`;
-  const acts = document.createElement('div');
-  acts.className = 'row';
+  const heading = document.createElement('strong');
+  heading.textContent = 'You’re on the list.';
+  const message = document.createElement('p');
+  message.textContent = `We’ll email ${email} when your invite is ready.`;
   const again = document.createElement('button');
   again.type = 'button';
-  again.className = 'btn';
+  again.className = 'ph-button';
   again.textContent = 'Use another email';
   again.addEventListener('click', () => {
     remember(null);
     form.reset();
-    say('');
-    showForm();
+    submit.disabled = false;
+    input.readOnly = false;
+    slot.replaceChildren(form);
     input.focus();
   });
-  acts.append(again);
-  box.append(k, h, acts);
+  box.append(heading, message, again);
   slot.replaceChildren(box);
+  if (announce) {
+    box.tabIndex = -1;
+    box.focus({ preventScroll: true });
+  }
 };
+
+input.addEventListener('input', () => {
+  input.removeAttribute('aria-invalid');
+  if (status.classList.contains('err')) say('');
+});
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (submit.disabled) return;
   const email = input.value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    input.setAttribute('aria-invalid', 'true');
     say('Enter an email address like you@domain.com.', true);
     input.focus();
     return;
   }
+  input.removeAttribute('aria-invalid');
+  input.readOnly = true;
   submit.disabled = true;
   say('Saving…');
   const website =
@@ -81,7 +88,7 @@ form.addEventListener('submit', async (e) => {
       );
     remember(email);
     say('');
-    showJoined(email);
+    showJoined(email, true);
     // Analytics must never turn an accepted signup into an error.
     try {
       const umami = (
@@ -90,6 +97,7 @@ form.addEventListener('submit', async (e) => {
       Promise.resolve(umami?.track('waitlist-signup')).catch(() => {});
     } catch {}
   } catch (err) {
+    input.readOnly = false;
     submit.disabled = false;
     say(
       err instanceof Error && err.message !== 'Failed to fetch'

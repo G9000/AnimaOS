@@ -29,8 +29,13 @@ Without Airtable settings the page works and the form answers "the waitlist isn'
 
 Production builds reuse the old marketing site's Umami Cloud website (`92475600-9412-4389-b186-9bd33160041d`). The shared layout loads its pageview tracker; local development does not load it. Accepted waitlist submissions send the `waitlist-signup` event without the email address. Missing or blocked analytics never prevents signup.
 
-## Layout
+## Page design
 
-- `src/pages/index.astro`: the page. The seven demo screens are raw HTML exported from `design/design.pen`, in `src/slides/`.
-- `src/scripts/landing.js`: the WebGL hero field, draggable windows, typing preview and the carousel.
-- `src/scripts/waitlist.ts`: the form. `src/lib/waitlist.ts` is the validation and Airtable call the endpoint uses.
+The landing app imports the [Phosphor design system](../../design/phosphor/README.md) from the repository root. Keep the shared folder available when building. For Vercel projects rooted at `apps/landing`, include source files outside the root directory.
+
+- [Layout](src/layouts/Layout.astro) loads the shared tokens, component styles, local Geist and Geist Mono fonts, licenses and page metadata. [Landing styles](src/styles/landing.css) set the responsive layout.
+- The [hero](src/components/Portrait.astro) uses the original [pixel field and face shaders](src/scripts/hero-gl.js) with [Anima key art](public/img/keyart.webp). Move the pointer to part the pixels, pause to see the face, or drag a window and release it to spring back. [Hero interactions](src/scripts/hero.js) pause offscreen. The preview uses the shared wordmark and pixel play and pause buttons. Its messages share one space so the card stays still as it types. On narrow screens the preview follows the main actions. Reduced motion and browsers without WebGL use [stills](src/artwork) captured from the same shaders at one pixel per cell.
+- [Example navigation](src/scripts/landing.js) supports keyboard controls and touch swipes.
+- [Examples](src/components/Examples.astro) contains seven illustrative conversations. Visitors can edit the sample quote reply. The examples never contact a service or send a message.
+- [Waitlist](src/components/Waitlist.astro) uses the [signup script](src/scripts/waitlist.ts). The [API route](src/pages/api/waitlist.ts) handles validation and Airtable writes through the [server helper](src/lib/waitlist.ts).
+- TypeScript declarations are emitted to `out-tsc/` to keep generated files out of Astro’s routes.

@@ -1,0 +1,31 @@
+---
+import agents from '../../../../design/phosphor/icons/agents.svg?url';
+import calendar from '../../../../design/phosphor/icons/calendar.svg?url';
+import channel from '../../../../design/phosphor/icons/channel.svg?url';
+import code from '../../../../design/phosphor/icons/code.svg?url';
+import doc from '../../../../design/phosphor/icons/doc.svg?url';
+import down from '../../../../design/phosphor/icons/down.svg?url';
+import external from '../../../../design/phosphor/icons/external.svg?url';
+import folder from '../../../../design/phosphor/icons/folder.svg?url';
+import history from '../../../../design/phosphor/icons/history.svg?url';
+import left from '../../../../design/phosphor/icons/left.svg?url';
+import memory from '../../../../design/phosphor/icons/memory.svg?url';
+import pause from '../../../../design/phosphor/icons/pause.svg?url';
+import play from '../../../../design/phosphor/icons/play.svg?url';
+import plus from '../../../../design/phosphor/icons/plus.svg?url';
+import right from '../../../../design/phosphor/icons/right.svg?url';
+import terminal from '../../../../design/phosphor/icons/terminal.svg?url';
+
+const icons = {
+  agents, calendar, channel, code, doc, down, external, folder, history, left, memory, pause, play, plus, right, terminal,
+};
+
+interface Props {
+  name: keyof typeof icons;
+  size?: number;
+}
+
+const { name, size = 16 } = Astro.props;
+---
+
+<img class="pixel" src={icons[name]} alt="" width={size} height={size} draggable="false" />

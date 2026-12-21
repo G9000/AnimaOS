@@ -1,33 +1,47 @@
 ---
-import '../styles/landing.css';
+import tokens from '../../../../design/phosphor/tokens.css?url';
+import components from '../../../../design/phosphor/components.css?url';
+import landing from '../styles/landing.css?url';
+import hero from '../styles/hero.css?url';
+import hello from '../../../../design/phosphor/artwork/hello.png';
+import geistLicense from '../../../../design/phosphor/fonts/geist-LICENSE.txt?url';
+import monoLicense from '../../../../design/phosphor/fonts/geist-mono-LICENSE.txt?url';
 
-const title = 'anima';
-const description = 'A personal agent that runs on your machine. It plans, works for days, and asks only when it matters.';
+const title = 'Anima — A personal AI agent on your computer';
+const description = 'Give Anima a job in your own workspace. Compare files, draft replies and run scheduled tasks with the models and permissions you choose.';
+const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
+const image = Astro.site ? new URL(hello.src, Astro.site) : hello.src;
 ---
+
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {canonical && <link rel="canonical" href={canonical} />}
+    <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content="/img/keyart.webp" />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:alt" content="Anima’s eyes in pink halftone pixels" />
+    {canonical && <meta property="og:url" content={canonical} />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#0B0B0A" />
+    <link rel="license" title="Geist" href={geistLicense} />
+    <link rel="license" title="Geist Mono" href={monoLicense} />
+    <meta name="theme-color" content="#0b0b0a" />
+    <link rel="stylesheet" href={tokens} />
+    <link rel="stylesheet" href={components} />
+    <link rel="stylesheet" href={landing} />
+    <link rel="stylesheet" href={hero} />
     {import.meta.env.PROD && (
       <script defer src="https://cloud.umami.is/script.js" data-website-id="92475600-9412-4389-b186-9bd33160041d" is:inline></script>
     )}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400;1,9..144,500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
   </head>
   <body>
     <slot />
-    <script>
-      import '../scripts/landing.js';
-      import '../scripts/waitlist.ts';
-    </script>
+    <script src="../scripts/landing.js"></script>
+    <script src="../scripts/waitlist.ts"></script>
   </body>
 </html>

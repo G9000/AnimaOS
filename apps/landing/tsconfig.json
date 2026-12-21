@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "strict": true,
+    "outDir": "./out-tsc",
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",

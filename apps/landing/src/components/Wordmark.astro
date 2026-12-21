@@ -1,0 +1,10 @@
+---
+import wordmark from '../../../../design/phosphor/brand/anima-wordmark.svg?url';
+
+interface Props {
+  width?: number;
+}
+const { width = 104 } = Astro.props;
+---
+
+<img class="wordmark" src={wordmark} alt="Anima" width={width} height={Math.round(width * 69 / 269)} />

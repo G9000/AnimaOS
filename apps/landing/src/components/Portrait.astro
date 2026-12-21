@@ -1,0 +1,46 @@
+---
+import Icon from './Icon.astro';
+import Wordmark from './Wordmark.astro';
+
+const windows = [
+  { id: 'det2', frame: 'strip pinkf' },
+  { id: 'face', frame: 'think' },
+  { id: 'det1', frame: 'det pinkf' },
+  { id: 'det4', frame: 'tiny' },
+];
+const messages = [
+  'Still on the Lisbon plan. Prices dropped €38 overnight. Want me to book it?',
+  'Scout found 3 hotels near Alfama under €180. Shortlist is in the chat.',
+  'Done. Flight booked, calendar blocked, Mimi has the dates.',
+];
+---
+
+<canvas id="field" aria-hidden="true"></canvas>
+<div class="stage" id="stage" aria-hidden="true">
+  {windows.map(({ id, frame }) => (
+    <div class:list={['win', frame, 'drag']}>
+      <canvas id={id}></canvas>
+      <i></i><i></i><i></i><i></i>
+      {id === 'det2' && <span class="cap">EYES · 4.6×</span>}
+    </div>
+  ))}
+  <span class="hint mono">drag us around</span>
+</div>
+
+<div class="hero-preview drag" role="group" aria-label="Anima preview">
+  <header>
+    <Wordmark width={70} />
+    <span>Preview</span>
+    <button type="button" class="preview-toggle" aria-label="Pause preview" aria-controls="pv" hidden>
+      <Icon name="pause" />
+      <Icon name="play" />
+    </button>
+  </header>
+  <div id="pv" aria-live="off">
+    {messages.map((text, index) => (
+      <p data-current={index === 0 ? '' : undefined}><span>{text}</span><span class="pending"></span></p>
+    ))}
+  </div>
+</div>
+
+<script src="../scripts/hero.js"></script>
