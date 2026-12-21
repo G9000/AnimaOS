@@ -1,0 +1,297 @@
+/* Load tokens.css first. These classes only style opted-in product examples. */
+.ph-button,
+.ph-control,
+.ph-choice,
+.ph-composer,
+.ph-check,
+.ph-status {
+  box-sizing: border-box;
+  color-scheme: dark;
+  font: var(--ph-label);
+  color: var(--ph-ink);
+  letter-spacing: -0.012em;
+}
+.ph-button,
+.ph-field,
+.ph-choice,
+.ph-check,
+.ph-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+.ph-button,
+.ph-choice,
+.ph-check,
+.ph-check input,
+.ph-choice input,
+select.ph-control {
+  cursor: pointer;
+}
+.ph-button {
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  padding: 0 var(--ph-space-5);
+  min-height: var(--ph-control);
+  font: var(--ph-button);
+  text-decoration: none;
+  justify-content: center;
+  transition: background-color var(--ph-quick) ease;
+}
+.ph-button:hover:enabled,
+a.ph-button:hover {
+  background: var(--ph-raised);
+}
+.ph-button:active:enabled,
+a.ph-button:active {
+  background: var(--ph-line);
+}
+.ph-button--primary {
+  background: var(--ph-action);
+  color: var(--ph-on-action);
+}
+.ph-button--primary:hover:enabled,
+a.ph-button--primary:hover {
+  background: var(--ph-action-hover);
+}
+.ph-button--primary:active:enabled,
+a.ph-button--primary:active {
+  background: var(--ph-action-pressed);
+}
+.ph-button--primary img {
+  filter: brightness(0);
+}
+.ph-button--back {
+  padding-inline: 0 var(--ph-space-2);
+  color: var(--ph-sub);
+  font-weight: 460;
+}
+.ph-button--back,
+.ph-button--back:hover:enabled,
+.ph-button--back:active:enabled {
+  background: transparent;
+}
+.ph-button--back:hover:enabled {
+  color: var(--ph-ivory);
+}
+.ph-button img {
+  transition: transform var(--ph-move) ease-out;
+}
+.ph-button--next:hover:enabled img {
+  transform: translateX(2px);
+}
+.ph-button--back:hover:enabled img {
+  transform: translateX(-2px);
+}
+.ph-button:disabled,
+.ph-control:disabled {
+  background: var(--ph-field);
+  color: var(--ph-muted);
+  cursor: not-allowed;
+}
+.ph-button:disabled img {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.ph-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -3px var(--ph-focus);
+}
+.ph-button--primary:focus-visible {
+  box-shadow:
+    inset 0 -3px var(--ph-on-action),
+    0 2px var(--ph-focus);
+}
+
+.ph-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  color: var(--ph-ink);
+  font: var(--ph-label);
+  min-width: 0;
+}
+.ph-field > span {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+.ph-control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ph-control);
+  background: var(--ph-field);
+  color: var(--ph-ink);
+  font: 430 16px/1.48 var(--ph-sans);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  caret-color: var(--ph-focus);
+  transition: background-color var(--ph-quick) ease;
+}
+.ph-control::placeholder,
+.ph-composer textarea::placeholder {
+  color: var(--ph-placeholder);
+  opacity: 1;
+}
+select.ph-control {
+  appearance: none;
+  background-image: url('icons/down.svg');
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  padding-right: 40px;
+  text-overflow: ellipsis;
+}
+.ph-control:enabled:hover {
+  background-color: var(--ph-field-hover);
+}
+.ph-control:enabled:focus {
+  outline: none;
+  background-color: var(--ph-field-active);
+  border-radius: var(--ph-radius) var(--ph-radius) 0 0;
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+.ph-control[aria-invalid='true'] {
+  box-shadow: inset 0 -2px var(--ph-error);
+}
+.ph-check,
+.ph-choice {
+  min-height: var(--ph-control);
+  position: relative;
+  gap: var(--ph-space-3);
+}
+.ph-check input,
+.ph-choice input {
+  margin: 0;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  appearance: none;
+  border: 1px solid var(--ph-ash);
+  border-radius: 2px;
+  background: transparent;
+  display: grid;
+  place-content: center;
+}
+.ph-check input:checked,
+.ph-choice input:checked {
+  background-color: var(--ph-action);
+  border-color: var(--ph-action);
+}
+.ph-check input:checked::after,
+.ph-choice input:checked::after {
+  display: block;
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: url('icons/check.svg') center no-repeat;
+  filter: brightness(0);
+}
+.ph-check input:focus-visible,
+.ph-choice input:focus-visible {
+  outline: none;
+}
+.ph-check:has(:focus-visible),
+.ph-choice:has(:focus-visible) {
+  box-shadow: 0 2px var(--ph-focus);
+}
+.ph-choice {
+  display: flex;
+  padding: var(--ph-space-3) 0;
+  border-bottom: 1px solid var(--ph-line);
+}
+.ph-choice > span {
+  flex: 1;
+}
+.ph-choice small {
+  display: block;
+  margin-top: 2px;
+  font: 400 13px/1.5 var(--ph-sans);
+  color: var(--ph-muted);
+}
+.ph-choice input {
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+.ph-choice input:checked::after {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ph-on-action);
+  filter: none;
+}
+.ph-status {
+  font-weight: 440;
+  font-size: 14px;
+}
+.ph-status--success {
+  color: var(--ph-success);
+}
+.ph-status--warning {
+  color: var(--ph-warning);
+}
+.ph-status--error {
+  color: var(--ph-error);
+}
+
+.ph-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ph-space-2);
+  padding-block: var(--ph-space-2);
+  border-block-end: 1px solid var(--ph-line-strong);
+}
+.ph-composer:has(textarea:focus) {
+  border-color: var(--ph-focus);
+}
+.ph-composer textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1;
+  resize: none;
+  min-height: 44px;
+  max-height: calc(6lh + 20px);
+  padding: 10px 0;
+  margin: 0;
+  field-sizing: content;
+  font: var(--ph-body);
+  line-height: 1.5;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--ph-ink);
+  caret-color: var(--ph-focus);
+}
+.ph-composer .ph-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+@media (forced-colors: active) {
+  .ph-control,
+  .ph-button,
+  .ph-composer {
+    border: 1px solid ButtonText;
+  }
+  select.ph-control,
+  .ph-choice input,
+  .ph-check input {
+    appearance: auto;
+    background-image: none;
+  }
+  .ph-check input:checked::after,
+  .ph-choice input:checked::after {
+    display: none;
+  }
+  :is(.ph-choice, .ph-check, .ph-composer) :focus-visible,
+  .ph-control:enabled:focus,
+  .ph-button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .ph-button img {
+    filter: none;
+  }
+}

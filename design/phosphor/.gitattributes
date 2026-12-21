@@ -1,0 +1,3 @@
+# Preserve reusable assets and their embedded copies across checkout platforms.
+* text=auto eol=lf
+downloads/ui-coverage.csv text eol=crlf

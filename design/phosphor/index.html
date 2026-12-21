@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <meta
+      name="description"
+      content="Explore the Anima console in Phosphor, from onboarding and chat to settings and recovery. Try components, trace design sources and download reusable assets."
+    />
+    <title>Phosphor · Anima design system</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="components.css" />
+    <link rel="stylesheet" href="guide.css" />
+    <link rel="stylesheet" href="patterns.css" />
+    <link rel="stylesheet" href="library.css" />
+    <script src="catalog.js" defer></script>
+    <script src="downloads/offline.js" defer></script>
+    <script src="artwork/motion.js" defer></script>
+    <script src="library/screens.js" defer></script>
+    <script src="library/parts.js" defer></script>
+    <script src="library/conversation.js" defer></script>
+    <script src="library/onboarding.js" defer></script>
+    <script src="library/workspace.js" defer></script>
+    <script src="library/personal.js" defer></script>
+    <script src="library/agents.js" defer></script>
+    <script src="library/connections.js" defer></script>
+    <script src="library/operations.js" defer></script>
+    <script src="library/details.js" defer></script>
+    <script src="library/preferences.js" defer></script>
+    <script src="library/management.js" defer></script>
+    <script src="library/inventory.js" defer></script>
+    <script src="library/controls.js" defer></script>
+    <script src="library/specimens.js" defer></script>
+    <script src="library/browser.js" defer></script>
+    <script src="guide.js" defer></script>
+  </head>
+  <body>
+    <div id="phosphor">
+      <a href="#content" class="skip">Skip to the collection</a>
+      <header class="mast">
+        <div class="wrap mast-inner">
+          <a
+            href="#overview"
+            class="brand"
+            aria-label="Anima design system home"
+          >
+            <img
+              src="brand/anima-wordmark.svg"
+              width="84"
+              height="22"
+              alt="Anima"
+            />
+            <span>Phosphor <em>Design system</em></span>
+          </a>
+          <div class="nav-resources">
+            <a
+              href="#overview"
+              class="files-link"
+              data-section="overview"
+              aria-label="Screen index"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+                shape-rendering="crispEdges"
+              >
+                <path fill="#ffbece" d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1z" />
+                <path
+                  fill="#e94dab"
+                  d="M9 9h6v6H9zM1 6h6v1H1zm8 0h6v1H9zm-8 8h6v1H1z"
+                />
+              </svg>
+              <span
+                ><span class="long-name">Screen index</span
+                ><span class="short-name">Index</span></span
+              ></a
+            >
+            <a href="#files" class="files-link" data-section="files">
+              <img src="icons/folder.svg" width="24" height="24" alt="" />
+              <span
+                >Asset<span class="long-name"> files</span
+                ><span class="short-name">s</span></span
+              >
+            </a>
+          </div>
+        </div>
+      </header>
+      <div class="wrap">
+        <nav class="sections" aria-label="Design system">
+          <a href="#screens" data-section="screens">Screens</a>
+          <a href="#components" data-section="components">Components</a>
+          <a href="#icons" data-section="icons">Icons</a>
+          <a href="#color" data-section="color">Color</a>
+          <a href="#type" data-section="type"
+            >Type<span class="wide-type">&nbsp;&amp; layout</span></a
+          >
+          <a href="#artwork" data-section="artwork">Artwork</a>
+          <a href="#references" data-section="references">Studies</a>
+          <a href="#coverage" data-section="coverage">Coverage</a>
+        </nav>
+        <noscript>
+          <p>
+            Enable JavaScript to use the collection. You can still
+            <a href="downloads/anima-pixel-icons.zip" download
+              >save the icons</a
+            >
+            or
+            <a href="references/anima-onboarding-storyboard.png"
+              >view the storyboard</a
+            >.
+          </p>
+        </noscript>
+        <main id="content" tabindex="-1">
+          <h1 class="sr">Anima · Phosphor design system</h1>
+          <section data-page="screens" aria-labelledby="library-title" hidden>
+            <h2 id="library-title" class="sr">Screen library</h2>
+            <div class="explorer">
+              <div class="explorer-rail">
+                <label class="find-scene"
+                  ><img
+                    src="icons/search.svg"
+                    width="16"
+                    height="16"
+                    alt=""
+                  /><input
+                    id="find-scene"
+                    type="search"
+                    autocomplete="off"
+                    aria-label="Search screens or source names"
+                    placeholder="Search screens"
+                  /><kbd>/</kbd></label
+                >
+                <div class="family-picker">
+                  <select id="choose-family" aria-label="Screen group"></select
+                  ><select
+                    id="choose-scene"
+                    aria-label="Screen example"
+                  ></select>
+                </div>
+                <div class="family-meta">
+                  <span id="family-total" role="status"></span
+                  ><button
+                    type="button"
+                    id="fold-scenes"
+                    aria-label="Collapse groups"
+                  ></button
+                  ><button type="button" id="clear-scenes" hidden>Clear</button>
+                </div>
+                <nav id="families" aria-label="Browse screen groups"></nav>
+              </div>
+              <div class="viewer" id="viewer">
+                <div class="viewer-head">
+                  <div class="viewer-title">
+                    <div id="scene-group"></div>
+                    <h3 id="scene-name" aria-live="polite" tabindex="-1"></h3>
+                  </div>
+                  <div class="viewer-tools">
+                    <div
+                      class="view-mode"
+                      role="group"
+                      aria-label="Preview width"
+                    >
+                      <button
+                        type="button"
+                        id="wide-view"
+                        aria-label="Fit to available width"
+                        aria-pressed="true"
+                      >
+                        <img
+                          src="icons/computer-small.svg"
+                          width="16"
+                          height="16"
+                          alt=""
+                        /><span>Fit</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="slim-view"
+                        aria-label="Phone preview"
+                        aria-pressed="false"
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          width="16"
+                          height="16"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <path
+                            fill-rule="evenodd"
+                            d="M3 1h10v14H3zm1 1v12h8V2zm3 10h2v1H7z"
+                          /></svg
+                        ><span>Phone</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      id="reset-scene"
+                      aria-label="Reset preview"
+                      title="Reset preview"
+                    >
+                      <img
+                        src="icons/again.svg"
+                        width="16"
+                        height="16"
+                        alt=""
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      id="expand-scene"
+                      aria-label="Expand preview"
+                      title="Expand preview"
+                      aria-pressed="false"
+                    >
+                      <img
+                        src="icons/expand.svg"
+                        width="16"
+                        height="16"
+                        alt=""
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div class="stage" id="stage">
+                  <div
+                    class="ph-scene"
+                    id="scene"
+                    aria-labelledby="scene-name"
+                  ></div>
+                </div>
+                <div class="viewer-foot">
+                  <p id="scene-note"></p>
+                  <div class="scene-steps">
+                    <button
+                      aria-label="Previous example"
+                      title="Previous example"
+                      type="button"
+                      id="prev-scene"
+                    >
+                      <img src="icons/left.svg" width="12" height="12" alt="" />
+                    </button>
+                    <code id="scene-index"></code>
+                    <button
+                      aria-label="Next example"
+                      title="Next example"
+                      type="button"
+                      id="next-scene"
+                    >
+                      <img
+                        src="icons/right.svg"
+                        width="12"
+                        height="12"
+                        alt=""
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div class="viewer-actions">
+                  <span>Local preview · Sample data</span
+                  ><button type="button" class="text-action" id="copy-scene">
+                    Copy HTML</button
+                  ><a href="#coverage" id="trace-scene" class="muted-link"
+                    >View sources</a
+                  >
+                </div>
+                <nav
+                  id="related-scenes"
+                  aria-label="Related screen examples"
+                ></nav>
+              </div>
+            </div>
+            <dialog
+              id="magnifier"
+              aria-label="Expanded design preview"
+            ></dialog>
+          </section>
+          <section data-page="overview" aria-labelledby="index-title">
+            <header class="section-head mosaic-head">
+              <div>
+                <h2 id="index-title">Screen index</h2>
+                <p id="index-stat" role="status"></p>
+              </div>
+              <div class="mosaic-tools">
+                <label class="find-scene"
+                  ><img
+                    src="icons/search.svg"
+                    width="16"
+                    height="16"
+                    alt="" /><input
+                    type="search"
+                    id="index-search"
+                    aria-label="Search every screen"
+                    placeholder="Search all screens"
+                    autocomplete="off"
+                /></label>
+                <select
+                  class="ph-control"
+                  id="index-group"
+                  aria-label="Browse screen group"
+                >
+                  <option value="">All groups</option>
+                </select>
+              </div>
+            </header>
+            <div id="mosaic" class="mosaic"></div>
+            <div class="mosaic-foot">
+              <button class="ph-button" type="button" id="index-more" hidden>
+                Load more screens</button
+              ><button
+                type="button"
+                class="text-action"
+                id="index-reset"
+                hidden
+              >
+                Show all groups
+              </button>
+            </div>
+          </section>
+          <section
+            data-page="coverage"
+            aria-labelledby="inventory-title"
+            hidden
+          >
+            <header class="section-head">
+              <div>
+                <h2 id="inventory-title">UI coverage</h2>
+                <p>
+                  Trace each screen to the console, the design board and the
+                  onboarding studies.
+                </p>
+              </div>
+              <a
+                href="downloads/ui-coverage.csv"
+                download
+                class="ph-button ph-button--primary"
+                >Save index · CSV</a
+              >
+            </header>
+            <div
+              id="audit-groups"
+              role="group"
+              aria-label="Filter by source"
+            ></div>
+            <div class="audit-bar">
+              <input
+                id="audit-search"
+                class="ph-control"
+                type="search"
+                aria-label="Filter by file, frame, or example"
+                placeholder="Find a file, frame or screen"
+                autocomplete="off"
+              />
+              <select
+                class="ph-control"
+                id="audit-kind"
+                aria-label="Filter by relationship"
+              >
+                <option value="">All relationships</option>
+              </select>
+              <button id="audit-clear" class="text-action" type="button">
+                Reset filters
+              </button>
+            </div>
+            <div class="audit-intro">
+              <span id="audit-count" role="status"></span>
+              <details>
+                <summary>How to read this index</summary>
+                <p>
+                  Example links to a matching design. Adapted marks an earlier
+                  flow updated for Phosphor. Study marks a proposed control or a
+                  brand exploration. Index points to the relevant section for a
+                  board divider or shared resource. Related shows an additional
+                  state of a shared component. The index records design
+                  examples. Production behavior needs separate testing.
+                </p>
+              </details>
+            </div>
+            <div class="audit-table" id="audit-table"></div>
+          </section>
+          <section data-page="icons" aria-labelledby="icons-title" hidden>
+            <div class="icon-layout">
+              <div class="library">
+                <header class="section-head">
+                  <div>
+                    <h2 id="icons-title">Pixel icons</h2>
+                    <p id="count" aria-live="polite">
+                      78 icons · 2 small variants
+                    </p>
+                  </div>
+                  <input
+                    class="ph-control search"
+                    id="icon-search"
+                    type="search"
+                    aria-label="Search by icon name or use"
+                    placeholder="Find an icon"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </header>
+                <div
+                  id="icon-categories"
+                  class="spec-nav"
+                  role="group"
+                  aria-label="Icon category"
+                ></div>
+                <div
+                  class="gallery"
+                  id="gallery"
+                  role="group"
+                  aria-label="Select an icon"
+                ></div>
+                <div class="empty" id="empty" hidden>
+                  <p>No icons match this search.</p>
+                  <button type="button" class="text-action" id="clear">
+                    Show all icons
+                  </button>
+                </div>
+                <div class="gallery-links">
+                  <a
+                    href="downloads/anima-pixel-icons.zip"
+                    download
+                    class="text-action"
+                  >
+                    <img src="icons/down.svg" width="12" height="12" alt="" />
+                    Download all SVGs
+                  </a>
+                  <a
+                    href="references/anima-pixel-icons.png"
+                    class="muted-link"
+                    data-local
+                    >Contact sheet</a
+                  >
+                </div>
+              </div>
+              <aside
+                class="inspector"
+                aria-label="Selected icon"
+                id="inspector"
+              >
+                <header class="inspect-head">
+                  <h3 id="icon-title" aria-live="polite"></h3>
+                  <code id="icon-file"></code>
+                </header>
+                <div class="proof" id="proof">
+                  <img id="enlarged" alt="" width="120" height="120" />
+                  <span id="proof-scale" aria-hidden="true"></span>
+                  <button
+                    id="toggle-grid"
+                    type="button"
+                    aria-pressed="true"
+                    aria-label="Pixel grid"
+                    title="Toggle the pixel grid"
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="currentColor"
+                        d="M1 1h3v3H1zm5.5 0h3v3h-3zM12 1h3v3h-3zM1 6.5h3v3H1zm5.5 0h3v3h-3zm5.5 0h3v3h-3zM1 12h3v3H1zm5.5 0h3v3h-3zm5.5 0h3v3h-3z"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <div class="inspect-sizes">
+                  <span>Size</span>
+                  <div
+                    id="sizes"
+                    class="segmented"
+                    role="group"
+                    aria-label="Display size in pixels"
+                  ></div>
+                </div>
+                <div class="in-use" id="in-use">
+                  <img id="real-size" alt="" /><span id="example"></span>
+                </div>
+                <p id="meaning"></p>
+                <p class="size-note" id="size-note"></p>
+                <div class="actions">
+                  <a
+                    class="ph-button ph-button--primary"
+                    href="icons/key.svg"
+                    id="save-icon"
+                    download
+                    >Save SVG</a
+                  >
+                  <button class="ph-button" type="button" id="copy-vector">
+                    Copy SVG
+                  </button>
+                  <button class="ph-button" type="button" id="copy-icon">
+                    Copy HTML
+                  </button>
+                </div>
+                <button
+                  class="text-action return-grid"
+                  type="button"
+                  id="return-grid"
+                >
+                  Back to icons
+                </button>
+              </aside>
+            </div>
+            <details class="guidelines" id="usage" open>
+              <summary>How the icons are drawn and used</summary>
+              <div class="anatomy">
+                <div class="key-demo" aria-hidden="true"></div>
+                <div class="key-caption">
+                  <h3>Inside the API key</h3>
+                  <p>
+                    Select any of the five colors to see where it falls on the
+                    24 × 24 grid.
+                  </p>
+                  <div
+                    id="key-layers"
+                    role="group"
+                    aria-label="Highlight a color in the key"
+                  ></div>
+                  <p id="layer-caption" aria-live="polite"></p>
+                </div>
+              </div>
+              <div class="rules">
+                <article>
+                  <img
+                    src="icons/key-small.svg"
+                    width="16"
+                    height="16"
+                    alt=""
+                  />
+                  <img src="icons/key.svg" width="24" height="24" alt="" />
+                  <img src="icons/key.svg" width="48" height="48" alt="" />
+                  <h3>Start with the native grid</h3>
+                  <p>
+                    The key and computer have separate 16 px drawings. Keep
+                    their 24 px versions for larger choices. Scale each drawing
+                    in whole multiples so the outlines stay sharp.
+                  </p>
+                </article>
+                <article>
+                  <img src="icons/check.svg" width="32" height="32" alt="" />
+                  <img src="icons/alert.svg" width="32" height="32" alt="" />
+                  <img src="icons/off.svg" width="32" height="32" alt="" />
+                  <h3>Give each state a name</h3>
+                  <p>
+                    Pair a mint check with “Ready” and an amber warning with its
+                    cause. Use a dark glyph on a pink button. Keep the original
+                    highlights on black.
+                  </p>
+                </article>
+                <article>
+                  <div class="rule-label">
+                    <img
+                      src="icons/folder.svg"
+                      width="24"
+                      height="24"
+                      alt=""
+                    />Open workspace
+                  </div>
+                  <h3>Let the text speak</h3>
+                  <p>
+                    Use an empty alt attribute beside a visible label. Give an
+                    icon-only button an accessible name, such as “Send message”,
+                    and a 44 px touch target.
+                  </p>
+                </article>
+              </div>
+            </details>
+          </section>
+
+          <section
+            data-page="components"
+            aria-labelledby="components-title"
+            hidden
+          >
+            <header class="section-head">
+              <div>
+                <h2 id="components-title">Components</h2>
+                <p>
+                  74 examples across nine groups. Changes stay in this preview.
+                </p>
+              </div>
+              <a
+                id="spec-css"
+                class="text-action"
+                href="components.css"
+                download
+                data-local
+                >Save CSS</a
+              >
+            </header>
+            <nav
+              class="spec-nav"
+              id="spec-nav"
+              aria-label="Component families"
+            ></nav>
+            <div id="spec-sheet" hidden></div>
+            <div class="samples" id="original-specs">
+              <article class="sample">
+                <div class="sample-head">
+                  <h3>Text &amp; select</h3>
+                  <button
+                    type="button"
+                    class="muted-link"
+                    data-copy-example="fields"
+                  >
+                    Copy HTML
+                  </button>
+                </div>
+                <div id="fields" class="stack">
+                  <label class="ph-field">
+                    <span
+                      ><img
+                        src="icons/user.svg"
+                        width="24"
+                        height="24"
+                        alt=""
+                      />Your name</span
+                    >
+                    <input
+                      class="ph-control"
+                      placeholder="What should I call you?"
+                      autocomplete="off"
+                    />
+                  </label>
+                  <label class="ph-field">
+                    <span
+                      ><img
+                        src="icons/memory.svg"
+                        width="24"
+                        height="24"
+                        alt=""
+                      />Memory</span
+                    >
+                    <select class="ph-control">
+                      <option>Local memory</option>
+                      <option>Ask each time</option>
+                      <option>Off</option>
+                    </select>
+                  </label>
+                </div>
+                <p>
+                  Keep the label visible. The field takes a rose underline and
+                  matching caret while you type.
+                </p>
+              </article>
+              <article class="sample">
+                <div class="sample-head">
+                  <h3>Model choices</h3>
+                  <button
+                    type="button"
+                    class="muted-link"
+                    data-copy-example="choices"
+                  >
+                    Copy HTML
+                  </button>
+                </div>
+                <fieldset id="choices" class="choices">
+                  <legend class="sr">Choose a model connection</legend>
+                  <label class="ph-choice">
+                    <img
+                      src="icons/computer.svg"
+                      width="24"
+                      height="24"
+                      alt=""
+                    />
+                    <span
+                      >Run locally<small
+                        >Use a model on this computer.</small
+                      ></span
+                    >
+                    <input type="radio" name="provider" value="local" checked />
+                  </label>
+                  <label class="ph-choice">
+                    <img src="icons/key.svg" width="24" height="24" alt="" />
+                    <span
+                      >Use an API key<small>Connect a provider.</small></span
+                    >
+                    <input type="radio" name="provider" value="key" />
+                  </label>
+                  <label class="ph-check"
+                    ><input type="checkbox" checked />Ask before making
+                    changes</label
+                  >
+                </fieldset>
+                <p>
+                  The dot marks a single choice. The square check is an
+                  independent setting.
+                </p>
+              </article>
+              <article class="sample">
+                <div class="sample-head">
+                  <h3>Actions</h3>
+                  <button
+                    type="button"
+                    class="muted-link"
+                    data-copy-example="buttons"
+                  >
+                    Copy HTML
+                  </button>
+                </div>
+                <div id="buttons" class="button-demo">
+                  <button type="button" class="ph-button ph-button--back">
+                    <img
+                      src="icons/left.svg"
+                      alt=""
+                      width="16"
+                      height="16"
+                    />Back
+                  </button>
+                  <button
+                    type="button"
+                    class="ph-button ph-button--primary ph-button--next"
+                  >
+                    Continue<img
+                      src="icons/right.svg"
+                      alt=""
+                      width="16"
+                      height="16"
+                    />
+                  </button>
+                  <button type="button" class="ph-button">Cancel</button>
+                  <button type="button" class="ph-button" disabled>
+                    Unavailable
+                  </button>
+                </div>
+                <p id="button-state" aria-live="polite">
+                  Reserve pink for the next action. Back and Cancel stay quiet.
+                </p>
+              </article>
+              <article class="sample">
+                <div class="sample-head">
+                  <h3>Feedback</h3>
+                  <button
+                    type="button"
+                    class="muted-link"
+                    data-copy-example="feedback"
+                  >
+                    Copy HTML
+                  </button>
+                </div>
+                <div id="feedback" class="stack">
+                  <div class="ph-status ph-status--success">
+                    <img
+                      src="icons/check.svg"
+                      width="16"
+                      height="16"
+                      alt=""
+                    />Model ready
+                  </div>
+                  <div class="ph-status ph-status--warning">
+                    <img
+                      src="icons/off.svg"
+                      width="16"
+                      height="16"
+                      alt=""
+                    />Model offline. Reconnect to continue.
+                  </div>
+                  <div class="ph-status ph-status--error">
+                    <img
+                      src="icons/alert.svg"
+                      width="16"
+                      height="16"
+                      alt=""
+                    />Choose a folder you can open.
+                  </div>
+                </div>
+                <p>Name the problem and give the next step in the same line.</p>
+              </article>
+              <article class="sample wide">
+                <div class="sample-head">
+                  <h3>Chat composer</h3>
+                  <button
+                    type="button"
+                    class="muted-link"
+                    data-copy-example="composer"
+                  >
+                    Copy HTML
+                  </button>
+                </div>
+                <div class="conversation">
+                  <div id="last-message" hidden>
+                    <strong>You</strong>
+                    <p></p>
+                  </div>
+                  <button
+                    type="button"
+                    id="attachment"
+                    class="muted-link"
+                    hidden
+                  >
+                    Field guide.pdf · Remove
+                  </button>
+                  <div class="ph-composer" id="composer">
+                    <button
+                      class="ph-button ph-button--back"
+                      type="button"
+                      aria-label="Add sample file"
+                      aria-pressed="false"
+                    >
+                      <img src="icons/plus.svg" width="16" height="16" alt="" />
+                    </button>
+                    <textarea
+                      rows="1"
+                      aria-label="Message Anima"
+                      placeholder="Message Anima"
+                      maxlength="2400"
+                    ></textarea>
+                    <button
+                      class="ph-button ph-button--primary"
+                      type="button"
+                      aria-label="Send preview"
+                      disabled
+                    >
+                      <img src="icons/send.svg" width="16" height="16" alt="" />
+                    </button>
+                  </div>
+                  <p class="helper" id="composer-state" role="status">
+                    Enter previews a message. Shift + Enter adds a line. The
+                    plus adds a sample file.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section data-page="color" aria-labelledby="color-title" hidden>
+            <div class="cover">
+              <div class="cover-type">
+                <h3 class="palette-title">Phosphor</h3>
+                <div
+                  class="strip"
+                  role="group"
+                  aria-label="Core colors"
+                  id="strip"
+                ></div>
+                <div class="tone-label" aria-live="polite">
+                  <span id="tone-name"></span>
+                  <button id="tone-hex" type="button"></button>
+                </div>
+              </div>
+              <a
+                class="cover-art"
+                href="#artwork"
+                aria-label="Explore the onboarding artwork"
+              >
+                <img
+                  src="artwork/hello.png"
+                  width="648"
+                  height="620"
+                  alt="A pink halftone halo with framed eyes and a fourfold detail"
+                />
+              </a>
+            </div>
+            <header class="section-head">
+              <div>
+                <h2 id="color-title">Color</h2>
+                <p>Select a swatch to copy its value.</p>
+              </div>
+              <div
+                class="segmented"
+                id="format"
+                role="group"
+                aria-label="Copy color as"
+              >
+                <button type="button" aria-pressed="true" data-format="hex">
+                  Hex
+                </button>
+                <button type="button" aria-pressed="false" data-format="css">
+                  CSS variable
+                </button>
+              </div>
+            </header>
+            <div id="palette"></div>
+          </section>
+
+          <section data-page="type" aria-labelledby="type-title" hidden>
+            <header class="section-head">
+              <div>
+                <h2 id="type-title">Type &amp; layout</h2>
+                <p>
+                  Geist carries the conversation. Geist Mono marks file names,
+                  sizes and values.
+                </p>
+              </div>
+              <a class="text-action" href="tokens.css" download data-local
+                >Save tokens</a
+              >
+            </header>
+            <div class="type-lab">
+              <label class="ph-field" for="phrase"
+                >Sample text
+                <input
+                  class="ph-control"
+                  id="phrase"
+                  type="text"
+                  placeholder="Try a line of your own"
+                  maxlength="80"
+                  autocomplete="off"
+                />
+              </label>
+              <div id="type-scale"></div>
+            </div>
+            <div class="measures">
+              <div>
+                <h3>Spacing</h3>
+                <div class="spacing" id="spacing"></div>
+              </div>
+              <div>
+                <h3>Shape &amp; movement</h3>
+                <div class="measure-control" aria-hidden="true">
+                  <span class="ph-button ph-button--primary"
+                    >Continue<img
+                      src="icons/right.svg"
+                      width="16"
+                      height="16"
+                      alt=""
+                  /></span>
+                </div>
+                <dl>
+                  <div>
+                    <dt>Control height</dt>
+                    <dd>46 px</dd>
+                  </div>
+                  <div>
+                    <dt>Corner radius</dt>
+                    <dd>3 px</dd>
+                  </div>
+                  <div>
+                    <dt>Hover &amp; focus</dt>
+                    <dd>120 ms</dd>
+                  </div>
+                  <div>
+                    <dt>Arrow movement</dt>
+                    <dd>2 px · 170 ms</dd>
+                  </div>
+                </dl>
+                <p>
+                  Reduced motion removes transitions. The active label and
+                  underline stay visible.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section data-page="artwork" aria-labelledby="artwork-title" hidden>
+            <header class="section-head">
+              <div>
+                <h2 id="artwork-title">Artwork</h2>
+                <p>
+                  Use the wordmark on its own. Reserve the framed portrait for
+                  onboarding.
+                </p>
+              </div>
+            </header>
+            <div class="art-pair">
+              <figure class="piece">
+                <div class="piece-stage">
+                  <img
+                    class="wordmark"
+                    src="brand/anima-wordmark.svg"
+                    width="269"
+                    height="69"
+                    alt="Anima in custom lowercase lettering"
+                  />
+                </div>
+                <figcaption>
+                  <span>Wordmark <small>Ivory on true black</small></span
+                  ><a
+                    class="text-action"
+                    href="brand/anima-wordmark.svg"
+                    download
+                    >Save SVG</a
+                  >
+                </figcaption>
+              </figure>
+              <figure class="piece">
+                <div class="piece-stage">
+                  <img
+                    class="hello"
+                    src="artwork/hello.png"
+                    width="648"
+                    height="620"
+                    alt="Welcome artwork with the numbered eye strip and zoom window"
+                  />
+                </div>
+                <figcaption>
+                  <span
+                    >Hello <small>Original eye strip and 4× detail</small></span
+                  ><a class="text-action" href="artwork/hello.png" download
+                    >Save PNG</a
+                  >
+                </figcaption>
+              </figure>
+            </div>
+            <div class="subhead">
+              <h3>Presence, voice &amp; memory</h3>
+              <button
+                type="button"
+                class="text-action"
+                id="play"
+                aria-pressed="false"
+              >
+                Play voice wave
+              </button>
+            </div>
+            <div class="signals" id="signals"></div>
+            <p class="helper">
+              Voice is a visual sample. Playback uses no microphone. Each PNG is
+              a still frame.
+            </p>
+            <h3 class="subhead">Project emblems</h3>
+            <div class="emblems" id="emblems"></div>
+            <details class="guidelines" data-local>
+              <summary>Onboarding layers · 7 PNGs</summary>
+              <p>
+                Pair each halo with its matching crop. The full walkthrough
+                shows where the handles, labels and zoom window sit.
+              </p>
+              <div class="layers" id="layers"></div>
+            </details>
+          </section>
+
+          <section
+            data-page="references"
+            aria-labelledby="screens-title"
+            hidden
+          >
+            <header class="section-head">
+              <div>
+                <h2 id="screens-title">Original studies</h2>
+                <p>
+                  The original onboarding screens, earlier console concepts and
+                  interactive walkthrough.
+                </p>
+              </div>
+              <a
+                class="ph-button ph-button--primary"
+                data-local
+                href="references/anima-onboarding-flow.html"
+                target="_blank"
+                rel="noopener"
+                >Open walkthrough<img
+                  alt=""
+                  src="icons/right.svg"
+                  width="16"
+                  height="16"
+              /></a>
+            </header>
+            <div class="screen-view">
+              <div class="screen-list" id="screen-list"></div>
+              <figure class="screen-sample" id="screen-sample">
+                <a
+                  href="references/screens/welcome.webp"
+                  target="_blank"
+                  rel="noopener"
+                  id="large-screen"
+                  aria-label="Open full-size screen"
+                >
+                  <img id="screen-shot" alt="" width="1120" height="691" />
+                </a>
+                <figcaption>
+                  <div aria-live="polite">
+                    <h3 id="screen-name"></h3>
+                    <p id="screen-caption"></p>
+                  </div>
+                  <a
+                    href="references/screens/welcome.webp"
+                    class="text-action"
+                    download
+                    id="save-screen"
+                    >Save WebP</a
+                  >
+                </figcaption>
+              </figure>
+            </div>
+            <div class="resources" data-local>
+              <a
+                href="references/anima-onboarding-flow.html#inputs"
+                target="_blank"
+                rel="noopener"
+                >Try the inputs</a
+              >
+              <a
+                href="references/anima-onboarding-flow.html#icons"
+                target="_blank"
+                rel="noopener"
+                >See icons in context</a
+              >
+              <a
+                href="references/anima-onboarding-flow.svg"
+                target="_blank"
+                rel="noopener"
+                >Flow diagram</a
+              >
+              <a
+                href="references/anima-onboarding-storyboard.png"
+                target="_blank"
+                rel="noopener"
+                >Full storyboard</a
+              >
+              <a
+                href="references/anima-phosphor.html"
+                target="_blank"
+                rel="noopener"
+                >Earlier interactive moodboard</a
+              >
+            </div>
+            <p class="helper">
+              The onboarding walkthrough is a local prototype. Folder selection,
+              connections and permissions are simulated. The sequence and
+              defaults are still open for review.
+            </p>
+          </section>
+
+          <section data-page="files" aria-labelledby="files-title" hidden>
+            <header class="section-head">
+              <div>
+                <h2 id="files-title">Asset files</h2>
+                <p>Browse the originals and download the complete icon set.</p>
+              </div>
+              <a
+                href="downloads/anima-pixel-icons.zip"
+                download
+                class="ph-button ph-button--primary"
+              >
+                <img src="icons/down.svg" width="12" height="12" alt="" />All
+                icons · ZIP
+              </a>
+            </header>
+            <div id="file-list"></div>
+          </section>
+        </main>
+        <footer class="end">
+          <span>Phosphor <span aria-hidden="true">/</span> Anima</span>
+          <a class="muted-link" href="#files">Asset files</a>
+          <button class="muted-link" id="top" type="button">Back to top</button>
+        </footer>
+      </div>
+      <div class="toast" id="notice" role="status"></div>
+      <dialog id="copy-dialog" aria-label="Copy text">
+        <form method="dialog">
+          <label class="ph-field"
+            >Select and copy this text
+            <textarea
+              id="copy-value"
+              class="ph-control"
+              rows="5"
+              readonly
+            ></textarea>
+          </label>
+          <button class="ph-button" type="submit">Done</button>
+        </form>
+      </dialog>
+    </div>
+  </body>
+</html>

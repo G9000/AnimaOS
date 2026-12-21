@@ -1,0 +1,74 @@
+/* Anima / Phosphor. Keep the fonts directory next to this file. */
+@font-face {
+  font-family: 'Geist';
+  src: url('fonts/geist-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* The six source colors from the Phosphor board. */
+  --ph-black: #000000;
+  --ph-graphite: #17171a;
+  --ph-ash: #a4a3ad;
+  --ph-ivory: #f6f4f1;
+  --ph-pink: #e94dab;
+  --ph-petal: #ffbece;
+
+  --ph-canvas: var(--ph-black);
+  --ph-panel: var(--ph-graphite);
+  --ph-raised: #222226;
+  --ph-line: #2a2a30;
+  --ph-line-strong: #39393f;
+  --ph-ink: #f4f3ef;
+  --ph-sub: #ceccd3;
+  --ph-muted: #a8a7b1;
+
+  --ph-action: #ef67b1;
+  --ph-action-hover: #f873b9;
+  --ph-action-pressed: #e54ea3;
+  --ph-on-action: #180e16;
+  --ph-field: #151518;
+  --ph-field-hover: #1c1b20;
+  --ph-field-active: #211920;
+  --ph-focus: #fb86be;
+  --ph-placeholder: #a7a3ae;
+  --ph-success: #87d7a3;
+  --ph-warning: #edbf76;
+  --ph-error: #fa9a9a;
+
+  --ph-sans: 'Geist', system-ui, sans-serif;
+  --ph-mono: 'Geist Mono', ui-monospace, monospace;
+  --ph-heading: 568 33px/1.15 var(--ph-sans);
+  --ph-body: 400 16px/1.55 var(--ph-sans);
+  --ph-label: 510 15px/1.4 var(--ph-sans);
+  --ph-button: 570 15px/1.4 var(--ph-sans);
+  --ph-caption: 460 12px/1.4 var(--ph-sans);
+  --ph-code: 400 12px/1.5 var(--ph-mono);
+
+  --ph-space-1: 4px;
+  --ph-space-2: 8px;
+  --ph-space-3: 12px;
+  --ph-space-4: 16px;
+  --ph-space-5: 20px;
+  --ph-space-6: 24px;
+  --ph-space-8: 32px;
+  --ph-radius: 3px;
+  --ph-control: 46px;
+  --ph-quick: 120ms;
+  --ph-move: 170ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ph-quick: 0ms;
+    --ph-move: 0ms;
+  }
+}

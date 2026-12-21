@@ -1,0 +1,52 @@
+---
+config:
+  theme: base
+  themeCSS: '.edgeLabel rect{opacity:1!important;fill:#000!important}.edgeLabel text{paint-order:stroke;stroke:#000;stroke-width:6px;stroke-linejoin:round}'
+  themeVariables:
+    fontFamily: 'Segoe UI'
+    fontSize: 16px
+    primaryColor: '#161618'
+    primaryTextColor: '#f4f3ef'
+    primaryBorderColor: '#4c4c54'
+    lineColor: '#9a98a4'
+    edgeLabelBackground: '#000000'
+    secondaryColor: '#000000'
+    tertiaryColor: '#000000'
+    textColor: '#f4f3ef'
+    background: '#000000'
+  flowchart:
+    htmlLabels: false
+    curve: rounded
+    nodeSpacing: 38
+    rankSpacing: 52
+    padding: 14
+    useMaxWidth: false
+---
+flowchart TD
+  accTitle: Anima · Onboarding proposal
+  accDescr: New workspaces check the folder before model connection. Open checks the folder and confirms a saved setup inline. Empty folders can switch to setup. Saved workspaces can open offline. Chat history appears only where available.
+  start["Welcome"]:::key -->|Set up Anima| new["1 · Folder and access"]
+  start -->|Open workspace| open["Choose a folder"]
+  new -->|New folder| model["2 · Choose a model"]
+  new -->|Already set up| saved["Confirm saved setup inline"]
+  open -->|Workspace found| saved
+  open -.->|No workspace · Set up here| new
+  model -->|Model ready| create["Recheck before creating"]
+  create -->|Created and saved| first["First chat"]:::done
+  create -.->|Workspace found| saved
+  create -.->|Approval save failed| retry["Retry the setting only"]:::attention
+  retry -->|Confirmed| first
+  saved -->|Resume| return["Workspace chat"]:::done
+  saved -->|Provider unavailable| offline["View offline"]:::attention
+  offline -->|Reconnect| return
+  first -.-> later["Optional · Personalize"]:::later
+  return -.-> later
+  %% Folder inspection errors block creation. Retry or choose another folder.
+  %% A model connection can be retried or changed without losing the folder or permissions.
+  %% Confirm the assistant inline only when there are several. Open the last local chat if available.
+  %% A new import may have no chat history. Do not show a sample thread.
+  %% When offline, only locally available history is shown. Sending requires reconnection.
+  classDef key fill:#2d1322,stroke:#ef67b1,stroke-width:1.5px,color:#ffc3df
+  classDef done fill:#14241b,stroke:#72c992,color:#a2e8ba
+  classDef attention fill:#221c13,stroke:#ab8755,color:#f3cb8d
+  classDef later fill:#101012,stroke:#777780,stroke-dasharray:4 4,color:#cccbd3
