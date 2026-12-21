@@ -1,4 +1,4 @@
-//! Parent-only actual-engine acceptance. No private documents or providers.
+//! Worker startup and parent-only actual-engine acceptance. No private documents or providers.
 //!
 //! Run explicitly with --ignored --exact --test-threads=1 after configuring the
 //! pinned operator engine and ANIMA_DOCUMENT_INSPECTION_ACCEPTANCE_OUTPUT.
@@ -34,6 +34,51 @@ const MAX_PDF: usize = 2 * 1024 * 1024;
 const MAX_PNG: usize = 2 * 1024 * 1024;
 const MAX_OUTPUT: usize = 20 * 1024 * 1024;
 const MAX_SNAPSHOTS: usize = 8;
+
+#[tokio::test]
+async fn inspection_worker_dispatch_precedes_daemon_configuration() {
+    let scratch = tempfile::tempdir().unwrap();
+    let flag = "--document-inspection-worker-v1";
+    for args in [
+        &[flag][..],
+        &["--document-inspection-worker-v2"],
+        &[flag, "extra"],
+        &["extra", flag],
+    ] {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_anima-daemon"));
+        command
+            .env_clear()
+            .current_dir(scratch.path())
+            .env("ANIMAOS_RS_MAX_REQUEST_BYTES", "invalid")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
+        for name in ["SystemRoot", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let output = tokio::time::timeout(Duration::from_secs(10), command.output())
+            .await
+            .expect("worker must exit on empty input or invalid arguments")
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(!errors.contains("ANIMAOS_RS_MAX_REQUEST_BYTES"), "{errors}");
+        if args == [flag] {
+            assert_eq!(output.stdout, READY, "{errors}");
+        } else {
+            assert!(output.stdout.is_empty(), "{args:?}");
+            assert!(
+                errors.contains(
+                    "document inspection worker requires exactly --document-inspection-worker-v1"
+                ),
+                "{args:?} produced {errors}"
+            );
+        }
+    }
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+}
 
 fn failure(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())

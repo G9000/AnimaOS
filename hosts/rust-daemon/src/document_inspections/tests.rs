@@ -1172,7 +1172,7 @@ async fn publication_refuses_execution_expiry_during_its_source_read() {
 
 #[cfg(windows)]
 #[tokio::test]
-#[ignore = "parent-only real pinned Office service/store/custody acceptance; requires engine and exact built daemon executable"]
+#[ignore = "requires a pinned Office engine and an explicit standalone or packaged daemon executable"]
 async fn real_engine_service_publishes_rereads_and_settles_actual_bytes_after_custody() {
     use crate::document_inspections::worker;
     use anima_core::execution_limits::{ExecutionOperation, SettlementOutcome};
@@ -1184,7 +1184,7 @@ async fn real_engine_service_publishes_rereads_and_settles_actual_bytes_after_cu
         .expect("both operator PROGRAM and TREE_SHA256 environment values are required");
     let executable = PathBuf::from(
         std::env::var_os("ANIMA_DOCUMENT_INSPECTION_DAEMON_EXE")
-            .expect("ANIMA_DOCUMENT_INSPECTION_DAEMON_EXE must name the exact built daemon"),
+            .expect("ANIMA_DOCUMENT_INSPECTION_DAEMON_EXE must name the built anima-daemon.exe or anima.exe"),
     );
     assert!(
         executable.is_absolute(),
@@ -1193,10 +1193,10 @@ async fn real_engine_service_publishes_rereads_and_settles_actual_bytes_after_cu
     let executable = executable
         .canonicalize()
         .expect("the exact built daemon must exist");
-    assert_eq!(
+    assert!(matches!(
         executable.file_name().and_then(|name| name.to_str()),
-        Some("anima-daemon.exe")
-    );
+        Some("anima-daemon.exe" | "anima.exe")
+    ));
     assert!(
         executable.is_file(),
         "the exact built daemon must be a regular file"

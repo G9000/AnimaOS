@@ -72,6 +72,7 @@ mod tool_rpc;
 mod tools;
 mod usage;
 mod voice;
+mod worker_dispatch;
 mod workspace_context;
 mod workspace_file_preview;
 
@@ -84,6 +85,7 @@ pub use execution_backends::worker::execution_worker_entry;
 pub use logs::init_tracing;
 pub use paired_devices::node::node_serve;
 pub use runtime_model::provider_env_key_names;
+pub use worker_dispatch::dispatch_worker;
 
 pub use app::entry::{bind_addr_from_env, config_from_env, run_from_env, ServeOptions};
 pub use app::persistence::runtime_memory_store_label;

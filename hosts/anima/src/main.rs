@@ -21,44 +21,8 @@ use cli::{Cli, Command, NodeAction};
 use supervisor::Action;
 
 fn main() -> ExitCode {
-    // Worker re-exec must be recognised before clap sees the arguments.
-    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    if arguments.iter().any(|argument| {
-        argument
-            .to_string_lossy()
-            .starts_with("--document-edit-worker-")
-    }) {
-        if arguments.len() != 1 || arguments[0] != "--document-edit-worker-v1" {
-            return report(Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "document edit worker requires exactly --document-edit-worker-v1",
-            )));
-        }
-        return report(anima_daemon::document_edit_worker_entry());
-    }
-    if arguments
-        .iter()
-        .any(|a| a.to_string_lossy().starts_with("--execution-worker-"))
-    {
-        if arguments.len() != 1 || arguments[0] != "--execution-worker-v1" {
-            return report(Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "execution worker requires exactly --execution-worker-v1",
-            )));
-        }
-        return report(anima_daemon::execution_worker_entry());
-    }
-    if arguments
-        .iter()
-        .any(|argument| argument.to_string_lossy().starts_with("--document-worker-"))
-    {
-        if arguments.len() != 1 || arguments[0] != "--document-worker-v2" {
-            return report(Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "document worker requires exactly --document-worker-v2",
-            )));
-        }
-        return report(anima_daemon::document_worker_entry());
+    if let Some(result) = anima_daemon::dispatch_worker() {
+        return report(result);
     }
 
     match Cli::parse().command {
