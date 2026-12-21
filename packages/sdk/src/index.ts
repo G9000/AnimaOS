@@ -112,6 +112,7 @@ export type {
 } from './sessions.js';
 export { RunsClient, isTerminalRunStatus } from './runs.js';
 export * from './outcomes.js';
+export * from './quote-comparisons.js';
 export { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
 export { ConnectedSearchClient, AccountWorkflowsClient } from './connected-accounts.js';
 export { MicrosoftFilesClient } from './microsoft-files.js';

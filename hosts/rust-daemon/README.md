@@ -555,6 +555,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET` | `/api/agents/{agent_id}/runs/{run_id}/outcome` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/accept` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/close` |
+| `GET` | `/api/agents/{agent_id}/runs/{run_id}/quote-comparison` |
 | `GET` | `/api/task-regression-suites` |
 | `POST` | `/api/task-regression-suites` |
 | `GET` | `/api/task-regression-configs/{agent_id}` |
@@ -804,7 +805,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 392 operations, including owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory contains 393 operations, including [local quote comparisons](#comparing-two-supplier-quotes), owner chat goals, durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -960,6 +961,68 @@ means handler-reported success, not whole-run completion or an exactly-once
 guarantee. Previews are UTF-8-safe, capped at 2048 bytes each; runs admit at most
 50 unique recorded calls. Inspect effects before explicitly retrying. No automatic
 replay or historical backfill is added. See [daily use](../../docs/companion/daily-use.md).
+
+### Comparing two supplier quotes
+
+In a direct owner chat, type `Compare supplier quotes quartz.txt and cedar.txt`.
+For offers priced per unit, add the order, as in
+`Compare quotes "June/Quartz offer.docx" and cedar.xlsx for 80 programs`.
+Use workspace-relative paths. Put paths containing spaces in double quotes.
+The comparison uses the agent's existing `read_file` grant for UTF-8 text
+(`.txt`, `.md`, or two-column `.csv`) and `read_document` for DOCX, PDF and XLSX.
+The two reads use ordinary approval and tool limits. This turn does not call a
+model, write a file, look up an exchange rate, or contact a supplier.
+
+Use one item per file. These two example offers describe the same order.
+
+```text
+Quartz Print | Q-103 | Mira
+Item: programs
+Quantity: 80
+Unit price: RM 6.80 each
+Delivery: RM 38
+Tax: included
+Expiry: 2099-03-01
+```
+
+```text
+Cedar Press | C-906 | Pat
+80 programs at MYR 7.04 each.
+Free delivery from 75 units, otherwise RM29 per order.
+Tax included.
+Valid through 2099-12-10
+```
+
+Quartz costs MYR 544.00 before delivery and MYR 582.00 delivered. Cedar costs
+MYR 563.20 delivered, saving MYR 18.80. The table cites each input by filename
+and line, paragraph, PDF page or worksheet cell range. The reply asks the
+supplier to confirm the price. Edit it in chat or copy it. Edits stay in the
+current tab's session storage when available.
+
+The reader accepts labeled fields and simple unit-price sentences like the
+examples above. Use one label and value per row in a spreadsheet. Use a
+positive whole quantity, an explicit currency, a flat delivery charge or
+an explicit free-delivery term, and a tax basis such as `Tax: included`,
+`Tax: exempt`, `Tax: 6% on goods` or `Tax: 6% on goods and delivery`.
+The calculation multiplies before rounding and rounds goods and delivery
+separately to two decimals, half up. Additional tax is computed on the
+specified rounded base and rounded the same way. Optional extras are excluded.
+
+A missing expiry makes the result conditional on both offers still being
+valid. Expired offers, unequal quantities or units, missing charges, conflicting
+terms, mixed currencies, truncated documents and unevaluated formulas prevent
+a recommendation. Check the original for text outside the extracted document
+body, PDF text layer or visible worksheet cells. Text reads must fit the
+8 KiB numbered snapshot. Requests with other steps or output formats follow
+the ordinary chat path.
+
+The console checks the two versions on opening the reply, regaining focus,
+refreshing and copying. If a source changes, its old figures and the choice
+are withdrawn. Verified terms from the other file stay visible. Owner edits
+remain separate local notes. Repeat the request to calculate a new offer.
+`GET /api/agents/{agent_id}/runs/{run_id}/quote-comparison` returns the
+owner's current view of the retained run. It takes no paths from the client
+and is served without caching.
 
 ### Using selected sources in a draft
 

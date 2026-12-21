@@ -93,6 +93,25 @@ pub(super) async fn accept(
     )
 }
 
+#[utoipa::path(get, path="/api/agents/{agent_id}/runs/{run_id}/quote-comparison", tag="runs", params(("agent_id"=String,Path),("run_id"=String,Path)), responses((status=200,body=serde_json::Value),(status=403),(status=404)))]
+pub(super) async fn quote_comparison(
+    State(state): State<AppState>,
+    Path((agent, run)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    let report = crate::tools::quotes::owner_report(&state.daemon, agent, run).await;
+    no_store(match report {
+        Some(report) => json_response(StatusCode::OK, &report),
+        None => json_response(
+            StatusCode::NOT_FOUND,
+            &serde_json::json!({"error":{"message":"Quote comparison unavailable"}}),
+        ),
+    })
+}
+
 fn respond(result: Result<anima_core::outcomes::RunOutcome, String>) -> Response {
     match result {
         Ok(outcome) => no_store(json_response(

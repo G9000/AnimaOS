@@ -32,6 +32,7 @@ pub(super) struct OwnerRoute {
     paid_search: bool,
     clarify: bool,
     verify: bool,
+    quotes: Option<[String; 2]>,
 }
 
 // Limit exact preferences to a single identifier in a direct request. A
@@ -280,6 +281,11 @@ impl OwnerRoute {
     }
 
     fn permits(&self, name: &str) -> bool {
+        if let Some(paths) = &self.quotes {
+            return paths
+                .iter()
+                .any(|p| super::super::quotes::reader(p) == name);
+        }
         if self.verify && risk_class(name) != RiskClass::Read
             || name == "exa_search" && !self.paid_search
         {
@@ -383,6 +389,18 @@ impl RunToolCatalog {
         }
     }
 
+    pub(crate) fn restrict_to_quotes(&mut self, paths: &[String; 2]) {
+        self.owner_route = Some(OwnerRoute {
+            quotes: Some(paths.clone()),
+            ..Default::default()
+        });
+        self.hydrate(
+            &paths
+                .each_ref()
+                .map(|path| super::super::quotes::reader(path).to_string()),
+        );
+    }
+
     pub(super) fn preferred_read(&self) -> Option<&str> {
         self.owner_route
             .as_ref()?
@@ -455,6 +473,13 @@ impl RunToolCatalog {
         let Some(route) = &self.owner_route else {
             return Ok(());
         };
+        if let Some(paths) = &route.quotes {
+            if call.args.len() != 1
+                || !matches!(call.args.get("file_path"), Some(DataValue::String(path)) if paths.contains(path) && call.name == super::super::quotes::reader(path))
+            {
+                return Err("Only the requested quote files can be read.".into());
+            }
+        }
         if route.verify && risk_class(&call.name) != RiskClass::Read {
             return Err(
                 "The earlier effect is unsettled. Verify its outcome before another attempt."

@@ -247,6 +247,8 @@ pub(crate) struct SteeredKey {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) quote_comparison: Option<Box<crate::tools::quotes::Report>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) outcome: Option<anima_core::outcomes::RunOutcome>,
     pub(crate) id: String,
     pub(crate) agent_id: String,
@@ -369,6 +371,7 @@ impl RunRecord {
     pub(crate) fn running(start: RunStart, now_ms: u64) -> Self {
         Self {
             id: format!("run_{}", uuid::Uuid::new_v4()),
+            quote_comparison: None,
             outcome: None,
             agent_id: start.agent_id,
             session_id: start.session_id,

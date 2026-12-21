@@ -2294,8 +2294,20 @@ impl AgentRunCoordinator {
         let tool_context = tool_context.with_execution_budget(execution_budget.clone(), true);
         // Spec §5.4: turns about to leave the context are summarized first;
         // if that fails the run goes on with the trimmed context.
-        let rebuilt = self
-            .compact_before_run(
+        let quote_turn = if standing_admission.local_owner
+            && !is_helper_config(&frozen_config)
+            && content.attachments.as_ref().is_none_or(Vec::is_empty)
+            && started.effective_input().text == content.text
+        {
+            crate::tools::quotes::Turn::prepare(&self.state, &started, live_run.control().cancel)
+                .await
+        } else {
+            None
+        };
+        let rebuilt = if quote_turn.is_some() {
+            None
+        } else {
+            self.compact_before_run(
                 &live_run,
                 &started,
                 self::compact::RunCompaction {
@@ -2310,7 +2322,8 @@ impl AgentRunCoordinator {
                 },
                 &mut context,
             )
-            .await;
+            .await
+        };
         let (mut runtime, tool_context, base, context) = match rebuilt {
             Some(rebuilt) => (
                 rebuilt.runtime,
@@ -2501,7 +2514,8 @@ impl AgentRunCoordinator {
         if let Some(allowed) = &goal_lookup_tools {
             tools.retain(|tool| allowed.contains(&tool.name));
         }
-        let workspace_context = if crate::workspace_context::any_configured(&original_config)
+        let workspace_context = if quote_turn.is_none()
+            && crate::workspace_context::any_configured(&original_config)
             && !goal_check_run
             && delegated_parent.is_none()
             && peer_sources.is_empty()
@@ -2739,6 +2753,9 @@ impl AgentRunCoordinator {
         });
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
+            if let Some(turn) = &quote_turn {
+                catalog.restrict_to_quotes(turn.paths());
+            }
         }
         let tool_catalog = tool_catalog.map(Arc::new);
         self.state.read().await.live.runs().set_tool_scope(
@@ -2746,7 +2763,8 @@ impl AgentRunCoordinator {
             runtime.config().tools.clone().unwrap_or_default(),
             tool_catalog.as_ref(),
         );
-        let tool_refresh = (owner_chat
+        let tool_refresh = (quote_turn.is_none()
+            && owner_chat
             && !crate::workspace_context::any_configured(&original_config))
         .then(|| mcp_for_run.clone())
         .flatten()
@@ -2806,6 +2824,7 @@ impl AgentRunCoordinator {
                 live_run.control().cancel,
             )));
         tool_context.goal_check_run = goal_check_run;
+        tool_context.quote_turn = quote_turn.clone();
         if let Some(turn) = &started.turn {
             runtime.set_turn_checkpoint_sink(
                 turn.binding.clone(),
@@ -2830,10 +2849,13 @@ impl AgentRunCoordinator {
         };
         let execution = async {
             runtime
-                .run_in_room_with_context_and_tools(
+                .run_in_room_with_driver(
                     room_id.clone(),
                     history,
                     content,
+                    quote_turn
+                        .as_deref()
+                        .map(|turn| turn as &dyn anima_core::runtime::LocalTurn),
                     |agent, user_message, tool_call| {
                         // The synchronous observer announces tool intent.
                         // Native dispatch awaits its durable action witness;
@@ -3120,6 +3142,13 @@ impl AgentRunCoordinator {
             let snapshot = guard
                 .get_agent(&agent_id)
                 .expect("a committed agent stays registered");
+            if let (Some(turn), Some(run)) = (&quote_turn, guard.runs.get_mut(&run_id)) {
+                if (run.status == RunStatus::Completed || review_reply)
+                    && run.reply_message_id.is_some()
+                {
+                    run.quote_comparison = Some(turn.snapshot());
+                }
+            }
             let finished = guard.runs.get(&run_id).cloned();
             let previous_skills = guard.skills.clone();
             if let Some(run) = &finished {
@@ -3129,6 +3158,7 @@ impl AgentRunCoordinator {
             // The count is saved with this commit and taken back without it.
             let counted_turn = finished
                 .as_ref()
+                .filter(|_| quote_turn.is_none())
                 .filter(|run| {
                     crate::learning::counts_as_owner_turn(
                         run,
@@ -3250,7 +3280,7 @@ impl AgentRunCoordinator {
                 record.terminal_published =
                     record.status.is_terminal() && record.status == finished.status;
             }
-            if finished.status == RunStatus::Completed {
+            if finished.status == RunStatus::Completed && quote_turn.is_none() {
                 self.schedule_idle_compaction(finished);
                 self.title_after_first_reply(
                     &agent_id,
@@ -3300,7 +3330,7 @@ impl AgentRunCoordinator {
                 .data
                 .as_ref()
                 .is_some_and(|reply| crate::schedules::is_silent_checkin_reply(&reply.text));
-        if !silent_checkin && !workspace_primary_memory {
+        if quote_turn.is_none() && !silent_checkin && !workspace_primary_memory {
             persist_task_result_memory(
                 &result,
                 &snapshot.state.id,
@@ -3348,7 +3378,7 @@ impl AgentRunCoordinator {
             .as_ref()
             .is_some_and(|run| run.status == RunStatus::Completed)
             && !silent_checkin;
-        if (review_task || turn_counted) && !workspace_primary_memory {
+        if quote_turn.is_none() && (review_task || turn_counted) && !workspace_primary_memory {
             let learning = self.learning.clone();
             let source_agent = agent_id.clone();
             let source_run = run_id.clone();

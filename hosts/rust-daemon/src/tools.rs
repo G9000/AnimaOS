@@ -42,6 +42,7 @@ mod memory_publications;
 mod microsoft_files;
 mod output_safety;
 pub(crate) mod process;
+pub(crate) mod quotes;
 pub(crate) mod skill_runtime;
 pub(crate) mod skill_setup;
 pub(crate) mod skill_sources;
@@ -128,6 +129,7 @@ struct ToolRegistration {
 #[derive(Clone)]
 pub(crate) struct ToolExecutionContext {
     handoff: Option<Arc<handoff::Selection>>,
+    pub(crate) quote_turn: Option<Arc<quotes::Turn>>,
     pub(crate) goal_check_run: bool,
     workspace_context: Option<Arc<crate::workspace_context::WorkspaceRunContext>>,
     pub(super) mcp: Option<crate::mcp::McpManager>,
@@ -287,6 +289,7 @@ impl ToolExecutionContext {
             can_delegate: false,
             standing_owner_turn: false,
             handoff: None,
+            quote_turn: None,
             helper_starts: Arc::new(AtomicUsize::new(0)),
             delegated_parent: None,
             peer_route: None,
@@ -686,6 +689,7 @@ impl ToolExecutionContext {
                 None
             };
         let handler_started = Arc::new(AtomicBool::new(false));
+        let quote_turn = self.quote_turn.clone();
         let work = self.execute_tool_inner(agent, user_message, tool_call, handler_started.clone());
         futures::pin_mut!(work);
         let mut result = if let Some(budget) = &budget {
@@ -714,6 +718,9 @@ impl ToolExecutionContext {
         }
         let (store, agent, workspace, run, call) = projection;
         output_safety::sanitize_result(&mut result);
+        if let Some(turn) = quote_turn {
+            turn.observe(&call, &mut result);
+        }
         crate::tool_results::file_page::explicit_page(&call, &mut result);
         // execute_tool_inner acknowledges the action journal before returning.
         // An actual effect with an uncertain outcome save is an error here and

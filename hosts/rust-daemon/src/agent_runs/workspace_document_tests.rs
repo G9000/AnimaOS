@@ -114,6 +114,87 @@ impl DocumentExtractor for RecordingParser {
 }
 
 #[tokio::test]
+async fn local_quote_comparison_uses_docx_paragraphs_and_xlsx_cells_without_a_model() {
+    use anima_document_content::{
+        render_document, CellValue, DocumentBlock, DocumentSheet, DocumentSpec, GeneratedFormat,
+    };
+    let model = ScriptedModel::new(vec![]);
+    let parser = Arc::new(RecordingParser::default());
+    let f = Fixture::new(model.clone(), parser.clone(), true);
+    let doc = render_document(&DocumentSpec {
+        format: GeneratedFormat::Docx,
+        title: "Quotation".into(),
+        blocks: [
+            "Supplier: Palm",
+            "15 pens at MYR 2.50 each",
+            "Tax: included",
+            "Delivery: RM20",
+            "Expires 2099-07-01",
+        ]
+        .map(|text| DocumentBlock::Paragraph {
+            text: text.to_string(),
+        })
+        .to_vec(),
+        slides: vec![],
+        sheets: vec![],
+    })
+    .unwrap();
+    let book = render_document(&DocumentSpec {
+        format: GeneratedFormat::Xlsx,
+        title: "Quotation".into(),
+        blocks: vec![],
+        slides: vec![],
+        sheets: vec![DocumentSheet {
+            name: "Terms".into(),
+            columns: vec!["Field".into(), "Value".into()],
+            rows: [
+                ("Supplier", "Pear"),
+                ("Quantity", "15 pens"),
+                ("Unit price", "RM 3 each"),
+                ("Delivery", "RM2"),
+                ("Tax", "included"),
+                ("Expiry", "2099-07-03"),
+            ]
+            .map(|(key, value)| {
+                vec![
+                    CellValue::String(key.to_string()),
+                    CellValue::String(value.to_string()),
+                ]
+            })
+            .to_vec(),
+        }],
+    })
+    .unwrap();
+    std::fs::write(f.root.join("palm.docx"), doc.bytes).unwrap();
+    std::fs::write(f.root.join("pear.xlsx"), book.bytes).unwrap();
+    let reply = f
+        .runs
+        .run(chat_request(
+            &f.agent,
+            "chat:quote-docs",
+            "Compare quotes palm.docx and pear.xlsx",
+        ))
+        .await
+        .unwrap();
+    assert!(model.requests().is_empty());
+    assert_eq!(parser.0.lock().unwrap().len(), 2);
+    let answer = reply.result.data.unwrap().text;
+    for evidence in [
+        "paragraph 3",
+        "Sheet 1 A4:B4",
+        "MYR 57.50",
+        "MYR 47.00",
+        "MYR 10.50",
+        "Delivery changes the choice",
+    ] {
+        assert!(
+            answer.contains(evidence),
+            "{evidence} missing from {answer}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn m67_workspace_xlsx_tool_reaches_next_model_request_with_source_and_coverage() {
     let relative = RELATIVE;
     let expected_hash = hex::encode(Sha256::digest(XLSX));

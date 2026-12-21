@@ -155,7 +155,7 @@ use crate::runtime_model::provider_summaries_with_pool;
 #[openapi(
     paths(
         interactions::side_question, interactions::list, interactions::answer,
-        run_recovery::get, run_recovery::continue_run, outcomes::get, outcomes::accept, outcomes::close,
+        run_recovery::get, run_recovery::continue_run, outcomes::get, outcomes::accept, outcomes::close, outcomes::quote_comparison,
         automation_events::emit_event,
         api_health_entry,
         capabilities_entry,
@@ -1337,6 +1337,7 @@ fn router_with_services_with_policies_and_integrations(
             get(attachments::page),
         )
         .route("/api/agents/{agent_id}/runs/{run_id}", get(runs::get_run))
+        .route("/api/agents/{agent_id}/runs/{run_id}/quote-comparison", get(outcomes::quote_comparison))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome", get(outcomes::get))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/accept", axum::routing::post(outcomes::accept))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/close", axum::routing::post(outcomes::close))

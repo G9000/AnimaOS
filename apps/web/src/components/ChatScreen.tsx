@@ -47,6 +47,7 @@ import { PendingMessage, RunActivity, ToolBlock } from './sessions/RunActivity';
 import { useAppearancePreferences } from '../lib/appearance-preferences';
 import { RunOutcomeCard } from './sessions/RunOutcomeCard';
 import { OutcomeStatus } from './sessions/OutcomeStatus';
+import { QuoteComparisonTurn } from './sessions/QuoteComparisonTurn';
 import { AutomationMessageCard } from './sessions/AutomationMessageCard';
 import { TaskReviewAction } from './learning/TaskReviewAction';
 import { TaskReviewProvider } from './learning/TaskReviewContext';
@@ -471,6 +472,7 @@ function dayDividers(transcript: readonly TranscriptItem[]): (string | null)[] {
  *  streams, so only the items that changed render again. */
 const TranscriptEntry = memo(function TranscriptEntry({
   item,
+  conversationKey,
   agentName,
   actions,
   agentId,
@@ -479,6 +481,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
   turnTime,
 }: {
   item: TranscriptItem;
+  conversationKey?: string | null;
   agentName: string;
   /** When the reply this tool work leads into was sent. */
   turnTime?: number | null;
@@ -497,6 +500,26 @@ const TranscriptEntry = memo(function TranscriptEntry({
   );
   switch (item.kind) {
     case 'message':
+      if (
+        item.message.role === 'Assistant' &&
+        item.message.content.metadata?.quoteComparison === true
+      ) {
+        return (
+          <div className="chat-turn is-agent min-w-0 max-w-full">
+            <div className="chat-agent-head">
+              <span className="chat-agent-name">{agentName}</span>
+              <span className="chat-time">{formatTime(item.message.created_at_ms)}</span>
+            </div>
+            <div className="chat-body min-w-0 max-w-full break-words text-ink">
+              <QuoteComparisonTurn
+                agentId={agentId}
+                conversationKey={conversationKey}
+                message={item.message}
+              />
+            </div>
+          </div>
+        );
+      }
       return (
         <>
           <Bubble
@@ -731,7 +754,8 @@ export const MessageList = memo(function MessageList({
       !voiceSettings.readRepliesAfterSpeech ||
       !readAloud?.supported ||
       readAloud.disabled ||
-      !consumeRecentSpokenInput(conversationKey)
+      !consumeRecentSpokenInput(conversationKey) ||
+      latestAssistant.content.metadata?.quoteComparison === true
     )
       return;
     readAloud.read(latestAssistant.id, latestAssistant.content.text);
@@ -1044,6 +1068,7 @@ export const MessageList = memo(function MessageList({
                       )}
                       <TranscriptEntry
                         item={item}
+                        conversationKey={conversationKey}
                         agentName={agent.name}
                         actions={actions}
                         agentId={agent.id}

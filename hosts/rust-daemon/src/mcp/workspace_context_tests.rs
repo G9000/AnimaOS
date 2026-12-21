@@ -649,6 +649,87 @@ async fn workspace_context_mcp_revocation_and_cancel_remove_previously_admitted_
 }
 
 #[tokio::test]
+async fn local_quote_comparison_skips_connected_context_only_for_the_local_turn() {
+    use crate::agent_runs::test_support::{chat_request, ScriptedModel, Step};
+    use crate::control_plane_store::WorkspaceConfig;
+
+    for use_additive in [false, true] {
+        let f = Fixture::new().await;
+        if use_additive {
+            additive(&f, "local").await;
+        } else {
+            configured(&f).await;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for (path, price) in [("left.txt", 2), ("right.txt", 3)] {
+            let offer = format!("4 mugs at RM{price} each. Delivery included. Tax included.");
+            std::fs::write(dir.path().join(path), offer).unwrap();
+        }
+        let model = ScriptedModel::new(vec![Step::Text(vec!["ordinary chat"])]);
+        {
+            let mut state = f.state.write().await;
+            state.workspace = Some(WorkspaceConfig {
+                root_path: dir.path().to_owned(),
+                company_name: "Test".into(),
+                mission: "Compare".into(),
+                values: vec![],
+            });
+            state.model_adapter = model.clone();
+            let mut config = state.agents[&f.agent].config().clone();
+            let readers = state
+                .tool_registry
+                .resolve_descriptors(["read_file"])
+                .unwrap();
+            config.tools.get_or_insert_with(Vec::new).extend(readers);
+            state.restore_agent_config(&f.agent, config);
+        }
+        let runs = crate::agent_runs::AgentRunCoordinator::new(
+            f.state.clone(),
+            Arc::new(Semaphore::new(1)),
+        )
+        .with_mcp(f.manager.clone());
+        let calls = || {
+            f.factory
+                .sessions
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|session| session.calls.load(Ordering::SeqCst))
+                .sum::<usize>()
+        };
+        let before = calls();
+        let chat = "chat:quotes";
+        let reply = runs
+            .run(chat_request(
+                &f.agent,
+                chat,
+                "Compare quotes left.txt and right.txt",
+            ))
+            .await
+            .unwrap()
+            .result
+            .data
+            .unwrap();
+        assert!(reply.text.contains("MYR 8.00"), "{}", reply.text);
+        assert!(model.requests().is_empty());
+        assert_eq!(
+            calls(),
+            before,
+            "a local comparison contacted the workspace"
+        );
+        runs.run(chat_request(&f.agent, chat, "Hello"))
+            .await
+            .unwrap();
+        assert!(
+            calls() > before,
+            "the workspace should still serve ordinary chat"
+        );
+        assert_eq!(model.requests().len(), 1);
+        f.manager.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn workspace_context_actual_model_online_offline_recovery_keeps_same_chat() {
     use crate::agent_runs::test_support::{chat_request, ScriptedModel, Step};
     let f = Fixture::new().await;

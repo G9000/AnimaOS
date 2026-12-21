@@ -57,7 +57,7 @@ pub(super) fn execute_read_file(
             &file_path,
             offset,
             limit,
-            context.handoff.is_some(),
+            context.handoff.is_some() || context.quote_turn.is_some(),
         )
         .await
         {

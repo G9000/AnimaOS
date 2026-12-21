@@ -548,7 +548,7 @@ pub(crate) struct SessionMessageResponse {
     /// Only `toolCalls`, `toolCallId`, `stepId`, `runId`, `toolStatus`
     /// (`success` or `error`), `toolDurationMs`, `incomplete`, `stopped`,
     /// `revised`, `steer`, `skill`, `clientRequestId`, `communication`,
-    /// `kind`, `source`, and `budgetWrapup`; other keys are not exposed.
+    /// `kind`, `source`, `budgetWrapup` and the assistant-only `quoteComparison` marker.
     pub(crate) metadata: BTreeMap<String, Value>,
     pub(crate) created_at_ms: u64,
     /// Present (true) only on silent check-in messages, with `includeHidden=true`.
@@ -602,7 +602,12 @@ impl From<&PageMessage> for SessionMessageResponse {
                 .metadata
                 .iter()
                 .flatten()
-                .filter(|(key, _)| EXPOSED_MESSAGE_METADATA.contains(&key.as_str()))
+                .filter(|(key, value)| {
+                    EXPOSED_MESSAGE_METADATA.contains(&key.as_str())
+                        || (message.role == MessageRole::Assistant
+                            && key.as_str() == "quoteComparison"
+                            && matches!(value, anima_core::DataValue::Bool(true)))
+                })
                 .map(|(key, value)| (key.clone(), data_value_to_json(value)))
                 .chain(
                     crate::tools::web_search::history_sources(message)

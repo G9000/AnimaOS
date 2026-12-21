@@ -782,6 +782,7 @@ export const daemon = {
     idempotencyKey: string,
   ) => setupClient.runs.start(agentId, sessionId, input, { idempotencyKey }),
   outcomes: setupClient.outcomes,
+  quoteComparisons: setupClient.quoteComparisons,
   stopRun: (agentId: string, runId: string) =>
     setupClient.runs.stop(agentId, runId),
   sessionRuns: (
@@ -1371,10 +1372,24 @@ export function toAgentDetail(snapshot: DaemonSnapshot): AgentDetail {
         id: m.id,
         roomId: m.roomId,
         role: mapRole(m.role),
-        content: { text: m.content.text, metadata: m.content.metadata },
+        content: {
+          text: savedMessageText(m.role, m.content.text, m.content.metadata),
+          metadata: m.content.metadata,
+        },
         created_at_ms: m.createdAtMs,
       })),
   };
+}
+
+// Branch selectors and other previews must not repeat a superseded quote.
+function savedMessageText(
+  role: string,
+  text: string,
+  metadata?: Record<string, unknown> | null,
+) {
+  return role === 'assistant' && metadata?.quoteComparison === true
+    ? 'Supplier quote comparison'
+    : text;
 }
 
 const SESSION_ROLES = {
@@ -1394,7 +1409,9 @@ export function toChatMessage(message: SessionMessage): ChatMessage {
     id: message.id,
     role: checkin ? 'System' : SESSION_ROLES[message.role],
     content: {
-      text: checkin ? message.text.replace(CHECKIN_SUFFIX, '') : message.text,
+      text: checkin
+        ? message.text.replace(CHECKIN_SUFFIX, '')
+        : savedMessageText(message.role, message.text, message.metadata),
       ...(message.attachments.length
         ? { attachments: message.attachments }
         : {}),

@@ -18,6 +18,7 @@ import { ConversationSharesClient } from './conversation-shares.js';
 import { InteractionsClient } from './interactions.js';
 import { RunsClient } from './runs.js';
 import { OutcomesClient } from './outcomes.js';
+import { QuoteComparisonsClient } from './quote-comparisons.js';
 import { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
 import { AccountWorkflowsClient, ConnectedSearchClient } from './connected-accounts.js';
 import { MicrosoftFilesClient } from './microsoft-files.js';
@@ -100,6 +101,7 @@ export class DaemonClient {
   readonly interactions: InteractionsClient;
   readonly runs: RunsClient;
   readonly outcomes: OutcomesClient;
+  readonly quoteComparisons: QuoteComparisonsClient;
   readonly workflows: WorkflowsClient;
   readonly workflowTemplates: WorkflowTemplatesClient;
   readonly connectedSearch: ConnectedSearchClient;
@@ -159,6 +161,7 @@ export class DaemonClient {
     this.interactions = new InteractionsClient(this);
     this.runs = new RunsClient(this);
     this.outcomes = new OutcomesClient(this);
+    this.quoteComparisons = new QuoteComparisonsClient(this);
     this.workflows = new WorkflowsClient(this);
     this.workflowTemplates = new WorkflowTemplatesClient(this);
     this.connectedSearch = new ConnectedSearchClient(this);

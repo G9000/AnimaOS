@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 392, "complete registered operation count");
+    assert_eq!(actual.len(), 393, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
         (
@@ -57,6 +57,10 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "/api/agents/{agent_id}/runs/{run_id}/outcome/accept",
         ),
         ("POST", "/api/agents/{agent_id}/runs/{run_id}/outcome/close"),
+        (
+            "GET",
+            "/api/agents/{agent_id}/runs/{run_id}/quote-comparison",
+        ),
         ("GET", "/api/task-regression-suites"),
         ("POST", "/api/task-regression-suites"),
         ("GET", "/api/task-regression-configs/{agent_id}"),
@@ -73,7 +77,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     for (method, path) in task_verification_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "outcome, regression and document inspection operations must be registered"
+            "outcome, quote, regression and document inspection operations must be registered"
         );
     }
     let visual_page_additions = [

@@ -296,6 +296,8 @@ export type SessionMessageDocumentExtraction =
 export interface SessionMessageMetadata extends Record<string, unknown> {
   /** Narrow host projection, present only on successful native search results. */
   webSources?: WebSource[];
+  /** Refresh this saved reply through the run's quote comparison before display. */
+  quoteComparison?: boolean;
 }
 
 export interface SessionMessage {
