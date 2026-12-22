@@ -11,6 +11,7 @@ import {
   type MockInstance,
 } from 'vitest';
 import { DEFAULT_APPROVAL_POLICY } from '@animaos/sdk';
+import { toolNamesForProfile } from '../../lib/agent-access';
 import {
   personalitySection,
   updatePersonalitySection,
@@ -123,6 +124,9 @@ describe('CompanionSetup', () => {
     expect(
       screen.getByRole('radio', { name: /Before every change/ }),
     ).toBeVisible();
+    expect(
+      screen.getByRole('radio', { name: /^Run commands.*Recommended/ }),
+    ).toBeChecked();
   });
 
   it('changes the shared folder explicitly while preserving workspace metadata', async () => {
@@ -872,12 +876,38 @@ describe('CompanionSetup', () => {
     expect(create.mock.calls[0][0].agent.system).toContain(
       'personal companion',
     );
-    expect(create.mock.calls[0][0].agent.tools).toEqual(
-      expect.arrayContaining(['browser_navigate', 'browser_observe']),
-    );
-    expect(create.mock.calls[0][0].agent.tools).not.toContain('browser_act');
+    expect(create.mock.calls[0][0].agent.tools).toEqual([
+      ...toolNamesForProfile('operate'),
+      'browser_navigate',
+      'browser_observe',
+    ]);
     expect(created).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ['observe', /^Look only/],
+    ['collaborate', /^Edit files/],
+  ] as const)(
+    'honors an explicit %s choice instead of Operate',
+    async (profile, label) => {
+      vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+      const create = vi
+        .spyOn(daemon, 'bootstrapWorkspace')
+        .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
+      renderSetup();
+      const user = userEvent.setup();
+      await toAccess(user);
+      await user.click(screen.getByRole('radio', { name: label }));
+      await user.click(button('Continue'));
+      await user.click(await screen.findByRole('button', { name: 'Finish' }));
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      expect(create.mock.calls[0][0].agent.tools).toEqual([
+        ...toolNamesForProfile(profile),
+        'browser_navigate',
+        'browser_observe',
+      ]);
+    },
+  );
 
   it('carries introductions and permissions into the new companion', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
@@ -936,7 +966,7 @@ describe('CompanionSetup', () => {
     expect(agent.tools).not.toContain('execute_code');
   });
 
-  it('keeps the web off when the browser is set to Off', async () => {
+  it('keeps Operate and removes browser tools when the browser is off', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     const create = vi
       .spyOn(daemon, 'bootstrapWorkspace')
@@ -951,8 +981,8 @@ describe('CompanionSetup', () => {
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][0].agent.tools).not.toContain(
-      'browser_navigate',
+    expect(create.mock.calls[0][0].agent.tools).toEqual(
+      toolNamesForProfile('operate'),
     );
   });
 
@@ -972,7 +1002,9 @@ describe('CompanionSetup', () => {
     expect(
       screen.getByRole('radio', { name: /^Before every change/ }),
     ).not.toBeChecked();
-    await user.click(screen.getByRole('radio', { name: /Run commands/ }));
+    expect(
+      screen.getByRole('radio', { name: /^Run commands.*Recommended/ }),
+    ).toBeChecked();
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
@@ -1095,6 +1127,11 @@ describe('CompanionSetup', () => {
     expect(bootstrap).not.toHaveBeenCalled();
     expect(daemon.inspectWorkspace).not.toHaveBeenCalled();
     expect(create.mock.calls[0][0]).not.toHaveProperty('settings');
+    expect(create.mock.calls[0][0].tools).toEqual([
+      ...toolNamesForProfile('operate'),
+      'browser_navigate',
+      'browser_observe',
+    ]);
     expect(create.mock.calls[0][0].system).toContain(
       'Workspace context: Keep me',
     );

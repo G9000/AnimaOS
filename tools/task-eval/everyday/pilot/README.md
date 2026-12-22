@@ -48,7 +48,7 @@ The default output is `apps/web-e2e/test-output/installed-pilot`. Preserve the p
 
 ## Compare tool visibility offline
 
-This separate diagnostic uses a fresh owner per arm and the same two file requests. The control keeps the default setup. In the second profile the test adds only `search_tools` and `describe_tool` to the setup request. It checks the saved list against the original task tools and records a digest. This is a test intervention. The normal pilot leaves setup alone. Paid mode refuses this comparison.
+This separate diagnostic uses a fresh owner per arm and the same two file requests. The full-catalog control removes only `search_tools` and `describe_tool` from the default Operate setup. The discovery arm keeps the default setup. The test verifies the saved permissions and records a digest of the tools both arms share. The normal pilot leaves setup alone. Paid mode refuses this comparison.
 
 After building the same executable, use an unused report directory. Leave the paid variables and release opt-in unset.
 

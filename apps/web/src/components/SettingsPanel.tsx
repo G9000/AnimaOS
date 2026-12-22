@@ -4,6 +4,7 @@ import {
   BROWSER_TOOL_ACCESS,
   AGENT_TALK_TOOL_ACCESS,
   BACKGROUND_HELPER_TOOL_ACCESS,
+  DEFAULT_ACCESS_PROFILE,
   isBrowserTool,
   PROGRAMMATIC_TOOL_ACCESS,
   WORKFLOW_TOOL_ACCESS,
@@ -55,7 +56,7 @@ const ACCESS_ORDER: readonly AccessProfile[] = [
 
 const ACCESS_PROFILE_COPY: Record<
   AccessProfile,
-  { label: string; summary: string; kicker?: string }
+  { label: string; summary: string; helperKicker?: string }
 > = {
   observe: {
     label: 'Look only',
@@ -64,12 +65,12 @@ const ACCESS_PROFILE_COPY: Record<
   collaborate: {
     label: 'Edit files',
     summary: 'Reads and edits files. Never runs commands.',
-    kicker: 'Recommended',
+    helperKicker: 'Recommended',
   },
   operate: {
     label: 'Run commands',
     summary: 'Edits files, runs commands, uses apps and searches the web.',
-    kicker: 'Rules still apply',
+    helperKicker: 'Rules still apply',
   },
 };
 
@@ -1177,9 +1178,9 @@ export function SettingsPanel({
                               <span className="settings-access-summary">
                                 {profile.summary}
                               </span>
-                              {profile.kicker && (
+                              {profile.helperKicker && (
                                 <span className="settings-access-kicker">
-                                  {profile.kicker}
+                                  {profile.helperKicker}
                                 </span>
                               )}
                             </label>
@@ -1609,11 +1610,9 @@ export function SettingsPanel({
                               {profile.summary}
                             </span>
                           </span>
-                          {profile.kicker && (
-                            <span
-                              className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}
-                            >
-                              {profile.kicker}
+                          {profileName === DEFAULT_ACCESS_PROFILE && (
+                            <span className="sk-badge is-accent">
+                              Recommended
                             </span>
                           )}
                         </div>
@@ -1625,10 +1624,10 @@ export function SettingsPanel({
             )}
             {shows('access') && accessSelection === 'operate' && (
               <p className="sk-note">
-                Helpers get the same access as {agent.name}. Commands run in a
-                Docker sandbox.{' '}
+                Commands require host execution to be enabled. Local programs
+                run with the permissions of the account running Anima.{' '}
                 <a className="sk-link" href="#/runtime">
-                  Change in Runtime
+                  View Runtime
                 </a>
               </p>
             )}

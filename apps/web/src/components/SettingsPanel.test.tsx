@@ -556,6 +556,14 @@ describe('model resilience settings', () => {
 });
 
 describe('m83 independent owner web permissions', () => {
+  it('recommends Run commands without changing a saved Edit files profile', () => {
+    renderPanel(agent({ toolNames: toolNamesForProfile('collaborate') }));
+    expect(screen.getByRole('radio', { name: /^Edit files/ })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Run commands.*Recommended/ }),
+    ).not.toBeChecked();
+  });
+
   it('recognizes the saved Run commands profile with search', () => {
     renderPanel(agent({ toolNames: toolNamesForProfile('operate') }));
     expect(screen.getByRole('radio', { name: /^Run commands/ })).toBeChecked();
@@ -1506,14 +1514,11 @@ describe('SettingsPanel access', () => {
     const network = vi.spyOn(globalThis, 'fetch');
     renderPanel(agent(), { saveSettings, sections: ['access', 'builtins'] });
     await user.click(screen.getByRole('radio', { name: /^Run commands/ }));
-    expect(
-      screen.getByText(
-        'Helpers get the same access as Nova. Commands run in a Docker sandbox.',
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: 'Change in Runtime' }),
-    ).toHaveAttribute('href', '#/runtime');
+    expect(screen.getByText(/Commands require host execution/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View Runtime' })).toHaveAttribute(
+      'href',
+      '#/runtime',
+    );
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({

@@ -321,6 +321,8 @@ async function perform(
 
 const live = process.env.ANIMA_PILOT_BILL === 'haiku-0.31';
 const compareDiscovery = process.env.ANIMA_PILOT_DISCOVERY === 'compare';
+const discoveryTools = ['describe_tool', 'search_tools'];
+const isDiscoveryTool = (name: string) => discoveryTools.includes(name);
 if (compareDiscovery && live)
   throw new Error('The discovery comparison is offline only');
 const groups = scenarios();
@@ -387,14 +389,15 @@ for (const [index, group] of suites.entries()) {
               const body = request.postDataJSON() as WorkspaceBootstrapRequest;
               expect(taskTools).toBeUndefined();
               expect(body.agent.model).toBe(provider.model);
-              taskTools = [...(body.agent.tools ?? [])].sort();
+              const granted = body.agent.tools ?? [];
+              expect(granted.filter(isDiscoveryTool).sort()).toEqual(
+                discoveryTools,
+              );
+              const ordinary = granted.filter((name) => !isDiscoveryTool(name));
+              taskTools = [...ordinary].sort();
               expect(taskTools.length).toBeGreaterThan(0);
-              if (discovery) {
-                body.agent.tools = [
-                  ...(body.agent.tools ?? []),
-                  'search_tools',
-                  'describe_tool',
-                ];
+              if (!discovery) {
+                body.agent.tools = ordinary;
                 return route.continue({ postData: JSON.stringify(body) });
               }
             }
@@ -411,12 +414,11 @@ for (const [index, group] of suites.entries()) {
               const owner = agents.find((a) => a.state.config.name === 'Nova');
               const names =
                 owner?.state.config.tools?.map((tool) => tool.name) ?? [];
-              for (const name of ['search_tools', 'describe_tool'])
-                expect(names.includes(name)).toBe(discovery);
+              expect(names.filter(isDiscoveryTool).sort()).toEqual(
+                discovery ? discoveryTools : [],
+              );
               const saved = names
-                .filter(
-                  (name) => name !== 'search_tools' && name !== 'describe_tool',
-                )
+                .filter((name) => !isDiscoveryTool(name))
                 .sort();
               expect(saved).toEqual(taskTools);
               report.diagnostic.taskToolsSha256 = digest(JSON.stringify(saved));

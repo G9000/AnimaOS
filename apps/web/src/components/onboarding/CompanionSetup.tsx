@@ -14,6 +14,7 @@ import {
   type WorkspaceInspectFound,
 } from '../../lib/daemon-api';
 import {
+  DEFAULT_ACCESS_PROFILE,
   toolNamesForProfile,
   type AccessProfile,
 } from '../../lib/agent-access';
@@ -87,11 +88,11 @@ const BROWSER_LEVELS: readonly {
   summary: string;
   tools: readonly string[];
 }[] = [
-  { value: 'off', title: 'Off', summary: 'No web at all.', tools: [] },
+  { value: 'off', title: 'Off', summary: 'Disable browser tools.', tools: [] },
   {
     value: 'read',
     title: 'Read pages',
-    summary: 'Search and read. The default.',
+    summary: 'Open and read pages. The default.',
     tools: ['browser_navigate', 'browser_observe'],
   },
   {
@@ -113,7 +114,7 @@ const BROWSER_LEVELS: readonly {
   },
 ];
 const BROWSER_SUMMARY: Record<BrowserLevel, string> = {
-  off: 'No web access.',
+  off: 'Browser tools are off.',
   read: 'Reads web pages. Can’t click or download.',
   act: 'Click and type · asks before submitting.',
   files: 'Click, type, download and upload files.',
@@ -156,11 +157,13 @@ const ACCESS_LEVELS: Record<
   },
   operate: {
     title: 'Run commands',
-    summary: 'Run programs and scripts on this computer.',
+    summary:
+      'Runs programs and scripts with your account’s permissions when enabled.',
     icon: <TerminalIcon size={16} />,
     can: [
       'Everything in Edit files',
-      'Run terminal commands',
+      'Run terminal commands when host execution is enabled',
+      'Search the web independently of the browser setting',
       'Start background jobs and apps',
       'Use interactive programs and talk to other agents through their command line',
     ],
@@ -367,7 +370,7 @@ export function CompanionSetup({
   const [source, setSource] = useState<ModelSource | null>(null);
   const [sourceChosen, setSourceChosen] = useState(false);
   const [modelScope, setModelScope] = useState({ revision: 0, pending: false });
-  const [access, setAccess] = useState<AccessProfile>('collaborate');
+  const [access, setAccess] = useState<AccessProfile>(DEFAULT_ACCESS_PROFILE);
   // How much it asks, separate from what it can use; new agents start Free.
   const [autonomy, setAutonomy] = useState<'free' | 'strict'>('free');
   // A small window has no room on the stage for the approval card (under
@@ -1388,7 +1391,7 @@ export function CompanionSetup({
                       title={
                         <>
                           {level.title}
-                          {value === 'collaborate' && (
+                          {value === DEFAULT_ACCESS_PROFILE && (
                             <span className="onboarding__tag">Recommended</span>
                           )}
                         </>
@@ -1460,7 +1463,7 @@ export function CompanionSetup({
                       id="onboarding-browser-label"
                       className="onboarding__mono"
                     >
-                      What it can do online
+                      What it can do in the browser
                     </span>
                     <div
                       role="radiogroup"

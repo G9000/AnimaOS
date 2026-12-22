@@ -28,7 +28,9 @@ This first version supports direct same-origin sign-in. It refuses redirects, SS
 
 ## Deferred tool discovery
 
-Set `settings.toolDiscovery` to `true` or grant both `search_tools` and `describe_tool` to opt in. The Run commands profile includes both controls and web search. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
+Web setup defaults new agents to **Run commands** (Operate). This profile includes web search and both discovery tools, `search_tools` and `describe_tool`. Browser access starts at **Read pages**. Running local programs still requires host execution to be enabled. Existing agents keep their saved permissions.
+
+Other profiles can enable discovery with `settings.toolDiscovery` or by granting both discovery tools. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
 
 Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
 

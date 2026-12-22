@@ -3,6 +3,8 @@ import type { AgentDetail } from './types';
 export type AccessProfile = 'observe' | 'collaborate' | 'operate';
 export type DerivedAccessProfile = AccessProfile | 'custom';
 
+export const DEFAULT_ACCESS_PROFILE: AccessProfile = 'operate';
+
 /** Kept separate from presets because arbitrary Python needs an explicit grant. */
 export const PROGRAMMATIC_TOOL_ACCESS = {
   name: 'execute_code',

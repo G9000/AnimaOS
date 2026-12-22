@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
 import { join, resolve } from 'node:path';
+import type { AgentSnapshot } from '@animaos/sdk';
 import { expect, test } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../tools/workspace-dev/src/owner-console';
 import { staticAsset } from './fixtures/static';
@@ -361,6 +362,9 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await next.click();
     await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
     await next.click();
+    await expect(
+      page.getByRole('radio', { name: /^Run commands.*Recommended/ }),
+    ).toBeChecked();
     await next.click();
     await page.getByRole('button', { name: "Skip, I'll type" }).click();
     await expect(page).toHaveURL(/#\/s\//);
@@ -411,12 +415,35 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     daemonOrigin = undefined;
     await expect.poll(() => child?.exitCode, { timeout: 15_000 }).toBe(0);
     await startDaemon();
+    const restored = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/agents' && response.ok(),
+    );
     const historyPath = `/api/agents/${run.agentId}/sessions/${encodeURIComponent(run.sessionId)}/messages`;
     const reopened = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === historyPath && response.ok(),
     );
     await page.reload();
+    const { agents }: { agents: AgentSnapshot[] } = await (
+      await restored
+    ).json();
+    const tools = agents
+      .find((agent) => agent.state.id === run.agentId)
+      ?.state.config.tools?.map((tool) => tool.name);
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        'bash',
+        'acp_start',
+        'web_search',
+        'search_tools',
+        'describe_tool',
+        'browser_navigate',
+        'browser_observe',
+      ]),
+    );
+    for (const name of ['browser_act', 'browser_transfer', 'execute_code'])
+      expect(tools).not.toContain(name);
     const { messages } = await (await reopened).json();
     expect(
       messages.filter(
