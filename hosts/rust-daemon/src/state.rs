@@ -1,19 +1,19 @@
 mod approval_state;
 mod automation_state;
-mod document_edit_persistence;
 mod live_state;
 mod project_persistence;
+pub(crate) mod retired_tools;
 mod run_commit;
-pub(crate) use document_edit_persistence::DocumentEditSaveOutcome;
 pub(crate) mod run_stop;
 mod runtime_events;
-mod session_import;
+mod session_branch;
 mod session_state;
 mod side_posts;
 mod skill_state;
 mod swarm_relationships;
 mod swarm_runtime;
 mod swarm_tools;
+mod workspace_authority;
 pub(crate) use self::approval_state::{
     ApprovalAsk, ApprovalUndo, OwnerDecision, SettleRefusal, Settlement,
 };
@@ -39,9 +39,7 @@ use tokio::sync::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use tracing::{info, warn};
 
 use crate::components::default_providers_in_zone;
-use crate::connectors::gcalendar::{
-    CalendarManager, CalendarPendingWriteRecord, GoogleCalendarConnectorRecord,
-};
+use crate::connectors::gcalendar::{CalendarWriteRecord, GoogleCalendarConnectorRecord};
 use crate::connectors::{
     TelegramConnectorRecord, TelegramCredentialCleanupIntent, TelegramInboundRecord,
     TelegramOutboundRecord,
@@ -89,7 +87,6 @@ mod tests {
     use anima_core::{
         AgentConfig, AgentRuntime, AgentSettings, Content, Message, MessageRole, ToolDescriptor,
     };
-    use std::sync::Arc;
 
     #[tokio::test]
     async fn stale_delayed_persist_request_cannot_overwrite_newer_snapshot() {
@@ -200,6 +197,89 @@ mod tests {
 
         let _ = std::fs::remove_file(valid_path);
         let _ = std::fs::remove_dir(invalid_path);
+    }
+
+    #[tokio::test]
+    async fn restore_strips_removed_tools_from_managers_and_workers_without_replacing_empty_grants()
+    {
+        let mut source = DaemonState::new();
+        let mut manager = test_config("manager");
+        manager.tools = Some(
+            source
+                .tool_registry
+                .resolve_descriptors(["read_file"])
+                .unwrap(),
+        );
+        let mut worker = test_config("worker");
+        worker.tools = Some(vec![]);
+        let (coordinator, events) = source
+            .build_swarm(anima_swarm::SwarmConfig {
+                strategy: anima_swarm::SwarmStrategy::RoundRobin,
+                manager,
+                workers: vec![worker],
+                max_concurrent_agents: None,
+                max_parallel_delegations: None,
+                max_turns: Some(1),
+                token_budget: None,
+            })
+            .unwrap();
+        source.register_swarm(coordinator, events);
+        let mut saved = source.control_plane_snapshot();
+        let legacy = &mut saved.swarms[0].config;
+        legacy
+            .manager
+            .tools
+            .as_mut()
+            .unwrap()
+            .push(forged_tool("mail_create_draft", "saved"));
+        legacy.workers[0]
+            .tools
+            .as_mut()
+            .unwrap()
+            .push(forged_tool("write_document", "saved"));
+        let mut restored = DaemonState::new();
+        assert!(restored.validate_swarm_tools(legacy).is_err());
+        restored.restore_control_plane_snapshot(saved).unwrap();
+        let saved = restored.control_plane_snapshot();
+        let config = &saved.swarms[0].config;
+        assert_eq!(config.manager.tools.as_ref().unwrap().len(), 1);
+        assert!(config.manager.allows_tool("read_file"));
+        assert_eq!(config.workers[0].tools.as_ref().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn restore_removes_only_retired_grants_and_never_substitutes_another_tool() {
+        for (old, expected) in [
+            (
+                vec!["drive_read", "read_document", "read_discord_thread"],
+                vec![],
+            ),
+            (
+                vec!["read_file", "calendar_create_event", "exa_search"],
+                vec!["read_file"],
+            ),
+        ] {
+            let source = DaemonState::new();
+            let mut config = test_config("legacy");
+            config.tools = Some(
+                old.into_iter()
+                    .map(|name| forged_tool(name, "saved"))
+                    .collect(),
+            );
+            let agent =
+                AgentRuntime::new(config.clone(), source.profile_model_adapter()).snapshot();
+            let mut restored = DaemonState::new();
+            assert!(restored.resolve_agent_tools(None, config.tools).is_err());
+            restored
+                .restore_control_plane_snapshot(ControlPlaneSnapshot::new(vec![agent], vec![]))
+                .unwrap();
+            let config = restored.list_agents().pop().unwrap().state.config;
+            let tools = config.tools.unwrap();
+            assert_eq!(
+                tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -1321,17 +1401,10 @@ mod tests {
         );
         assert!(restored.tool_grants_applied.is_empty());
         let config = restored.agents.get(&agent_id).unwrap().config();
-        for tool in [
-            "microsoft_files_read",
-            "inspect_office_document",
-            "propose_document_edit",
-            "apply_document_edit",
-        ] {
-            assert!(
-                !config.allows_tool(tool),
-                "restoring metadata must not grant {tool}"
-            );
-        }
+        assert!(
+            !config.allows_tool("microsoft_files_read"),
+            "restoring metadata must not grant file access"
+        );
     }
 
     #[test]
@@ -1787,11 +1860,8 @@ pub(crate) fn memory_query_expander_from_env() -> Option<QueryExpander> {
 }
 
 pub(crate) struct DaemonState {
-    pub(crate) document_edits: crate::document_edits::DocumentEditRegistry,
-    pub(crate) document_edit_store: Option<crate::document_edits::DocumentEditStore>,
-    pub(crate) document_edit_worker: crate::document_edits::DocumentEditWorker,
-    pub(crate) document_edit_service: Option<crate::document_edits::WeakDocumentEditService>,
-    pub(crate) document_inspections: crate::document_inspections::InspectionRuntime,
+    pub(crate) published_files: crate::published_files::PublishedFiles,
+    pub(crate) publication_store: Option<crate::private_storage::PrivateDirectory>,
     pub(crate) projects: crate::projects::ProjectRegistry,
     pub(crate) project_knowledge: crate::projects::knowledge::KnowledgeService,
     pub(crate) project_access: crate::projects::ProjectAccessRegistry,
@@ -1908,12 +1978,12 @@ pub(crate) struct DaemonState {
     /// Messages the running commit's hook added to other sessions; drained by
     /// that commit (`state/side_posts.rs`). Never persisted on its own.
     pub(crate) side_posts: Vec<side_posts::SidePost>,
+    legacy_process_grants: Vec<crate::control_plane_store::LegacyProcessGrant>,
     pub(crate) tool_grants_applied: std::collections::BTreeSet<String>,
     /// Saved history deletions the store has not applied yet (spec §3.3).
     pub(crate) pending_history_deletions: Vec<crate::history::HistoryDeletion>,
     pub(crate) calendar_connectors: HashMap<String, GoogleCalendarConnectorRecord>,
-    pub(crate) calendar_writes: HashMap<String, CalendarPendingWriteRecord>,
-    calendar_manager: Option<crate::connectors::gcalendar::WeakCalendarManager>,
+    pub(crate) calendar_writes: HashMap<String, CalendarWriteRecord>,
     pub(crate) mail_manager: Option<crate::connectors::mail::WeakMailManager>,
     pub(crate) drive_records: HashMap<String, crate::connectors::drive::DriveRecord>,
     pub(crate) microsoft_file_records:
@@ -1927,8 +1997,7 @@ pub(crate) struct DaemonState {
     pub(crate) connected_search_service: Option<crate::connected_search::WeakSearchService>,
     pub(crate) account_workflows: crate::account_workflows::AccountWorkflowState,
     pub(crate) workspace: Option<WorkspaceConfig>,
-    pub(crate) workspace_document_authority:
-        crate::attachments::documents::authority::WorkspaceDocumentAuthority,
+    pub(crate) workspace_authority: workspace_authority::WorkspaceAuthority,
     pub(crate) handoff_grants: HashMap<String, uuid::Uuid>,
     /// An explicit fixture-owned pool keeps HTTP download tests independent.
     #[cfg(test)]
@@ -1962,7 +2031,6 @@ pub(crate) struct ControlPlanePersistRequest {
     mcp_removed_grants: Option<(String, Vec<String>)>,
     bundle_candidate: bool,
     project_candidate: Option<project_persistence::ProjectCandidateBase>,
-    document_edit_candidate: Option<crate::document_edits::DocumentEditRegistry>,
     execution_expected_generation: Option<u64>,
 }
 
@@ -1990,7 +2058,6 @@ struct ControlPlaneAcknowledged {
     mcp_grants: HashMap<String, AcknowledgedMcpGrants>,
     bundles: Option<AcknowledgedBundles>,
     projects: Option<project_persistence::AcknowledgedProjects>,
-    document_edits: Option<crate::document_edits::DocumentEditRegistry>,
 }
 
 struct AcknowledgedBundles {
@@ -2172,16 +2239,7 @@ impl ControlPlanePersistRequest {
         Some(request)
     }
 
-    async fn save_ordered(self, require_current: bool) -> std::io::Result<()> {
-        self.save_ordered_with_document_observation(require_current, None)
-            .await
-    }
-
-    async fn save_ordered_with_document_observation(
-        mut self,
-        require_current: bool,
-        document_observation: Option<&mut Option<crate::document_edits::DocumentEditRegistry>>,
-    ) -> std::io::Result<()> {
+    async fn save_ordered(mut self, require_current: bool) -> std::io::Result<()> {
         if let Some(owner) = &self.profile_owner {
             owner.verify_owned().await?;
         }
@@ -2233,7 +2291,6 @@ impl ControlPlanePersistRequest {
             return Ok(());
         }
         self.merge_acknowledged_projects(&acknowledged)?;
-        self.merge_acknowledged_document_edits(&acknowledged)?;
         // Ordinary writers may prepare newer snapshots while the candidate
         // saves and before its public patch acquires the state write lock.
         // Merge acknowledged actions under the same persistence ordering,
@@ -2466,15 +2523,6 @@ impl ControlPlanePersistRequest {
                     })
                     .collect();
             }
-            if self.document_edit_candidate.is_some()
-                && crate::control_plane_store::is_durability_uncertain(&error)
-            {
-                acknowledged.revision = self.revision;
-                acknowledged.document_edits = Some(self.snapshot.document_edits.clone());
-                if let Some(observation) = document_observation {
-                    *observation = Some(self.snapshot.document_edits.clone());
-                }
-            }
             if self.project_candidate.is_some()
                 && crate::control_plane_store::is_durability_uncertain(&error)
             {
@@ -2500,7 +2548,6 @@ impl ControlPlanePersistRequest {
             return Err(error);
         }
         acknowledged.revision = self.revision;
-        acknowledged.document_edits = Some(self.snapshot.document_edits.clone());
         acknowledged.projects = Some(project_persistence::acknowledged_projects(&self.snapshot));
         acknowledged.execution_budgets = Some(self.snapshot.execution_budgets.clone());
         acknowledged.bundles = Some(acknowledged_bundles(&self.snapshot));
@@ -2677,13 +2724,8 @@ impl DaemonState {
         let memory_embeddings = Arc::new(AsyncRwLock::new(MemoryEmbeddingRuntime::local_default()));
         Self {
             memory,
-            document_edits: crate::document_edits::DocumentEditRegistry::default(),
-            document_edit_store: None,
-            document_edit_service: None,
-            document_inspections: Default::default(),
-            document_edit_worker: crate::document_edits::DocumentEditWorker::new(
-                crate::attachments::documents::worker::shared_physical_slot(),
-            ),
+            published_files: crate::published_files::PublishedFiles::default(),
+            publication_store: None,
             engine_bridge: None,
             projects: crate::projects::ProjectRegistry::default(),
             project_knowledge: crate::projects::knowledge::KnowledgeService::disabled(),
@@ -2772,11 +2814,11 @@ impl DaemonState {
             history: crate::history::HistoryService::ephemeral(),
             session_limiter: crate::sessions::SessionCreateLimiter::default(),
             side_posts: Vec::new(),
+            legacy_process_grants: Vec::new(),
             tool_grants_applied: std::collections::BTreeSet::new(),
             pending_history_deletions: Vec::new(),
             calendar_connectors: HashMap::new(),
             calendar_writes: HashMap::new(),
-            calendar_manager: None,
             mail_manager: None,
             connected_search: Default::default(),
             connected_search_service: None,
@@ -2788,7 +2830,7 @@ impl DaemonState {
             mail_records: HashMap::new(),
             mail_drafts: HashMap::new(),
             workspace: None,
-            workspace_document_authority: Default::default(),
+            workspace_authority: Default::default(),
             handoff_grants: HashMap::new(),
             #[cfg(test)]
             workspace_download_read_slots: None,
@@ -2881,17 +2923,6 @@ impl DaemonState {
         self.control_plane_store = control_plane_store;
     }
 
-    pub(crate) fn has_calendar_manager(&self) -> bool {
-        self.calendar_manager
-            .as_ref()
-            .and_then(|m| m.upgrade())
-            .is_some()
-    }
-
-    pub(crate) fn set_calendar_manager(&mut self, calendar_manager: Option<CalendarManager>) {
-        self.calendar_manager = calendar_manager.map(|manager| manager.weak());
-    }
-
     pub(crate) fn control_plane_persist_request(&mut self) -> ControlPlanePersistRequest {
         crate::connected_search::reconcile_all(self);
         self.control_plane_revision = self
@@ -2911,7 +2942,6 @@ impl DaemonState {
             mcp_removed_grants: None,
             bundle_candidate: false,
             project_candidate: None,
-            document_edit_candidate: None,
             execution_expected_generation: None,
         }
     }
@@ -3041,7 +3071,7 @@ impl DaemonState {
         snapshot.drive_records.sort_by(|a, b| a.id.cmp(&b.id));
         snapshot.microsoft_file_records = self.microsoft_file_records.values().cloned().collect();
         snapshot.projects = self.projects.snapshot();
-        snapshot.document_edits = self.document_edits.clone();
+        snapshot.published_files = self.published_files.clone();
         snapshot.project_creation_receipts = self.projects.creation_receipts_snapshot();
         snapshot
             .microsoft_file_records
@@ -3106,7 +3136,12 @@ impl DaemonState {
         snapshot.approvals = approvals.approvals;
         snapshot.approval_policies = approvals.policies;
         snapshot.approval_rules = approvals.rules;
-        snapshot.coding_keys = crate::coding_keys::records(&self.live_agent_ids());
+        snapshot.legacy_process_grants = self
+            .legacy_process_grants
+            .iter()
+            .filter(|grant| self.agents.contains_key(&grant.agent_id))
+            .cloned()
+            .collect();
         snapshot.agent_autonomy = self.autonomy.snapshot(&self.live_agent_ids());
         snapshot.skill_ledger = self.skill_ledger.clone();
         snapshot.skill_evaluations = self.skill_evaluations.clone();
@@ -3178,15 +3213,15 @@ impl DaemonState {
             &mut snapshot.connected_search,
             anima_core::primitives::now_millis(),
         );
+        retired_tools::migrate(&mut snapshot);
         self.validate_control_plane_snapshot(&snapshot)?;
         let persist_order = Arc::clone(&self.control_plane_persist_order);
         let mut acknowledged = persist_order
             .acknowledged
             .try_lock()
             .map_err(|_| "Control plane cannot be restored during a pending save")?;
-        self.workspace_document_authority.revoke_all();
+        self.workspace_authority.revoke_all();
         self.handoff_grants.clear();
-        self.document_inspections.revoke_all();
         self.execution_budgets = snapshot.execution_budgets.clone();
         self.execution_budget_candidate_snapshot = None;
         self.execution_budget_failures.clear();
@@ -3402,8 +3437,7 @@ impl DaemonState {
             .map_err(|error| error.to_string())?;
         self.projects = projects.registry;
         self.project_access = projects.access;
-        self.document_edits = snapshot.document_edits;
-        self.document_edits.recover_after_restart();
+        self.published_files = snapshot.published_files;
         let derived_sessions = self.derive_legacy_sessions();
         let derived_session_count = derived_sessions.len();
         for record in derived_sessions {
@@ -3460,7 +3494,7 @@ impl DaemonState {
             &self.live_agent_ids(),
             anima_core::primitives::now_millis(),
         );
-        crate::coding_keys::sync(&snapshot.coding_keys);
+        self.legacy_process_grants = snapshot.legacy_process_grants;
         self.autonomy =
             crate::approvals::autonomy::AutonomyRegistry::restored(snapshot.agent_autonomy.clone());
         self.skill_ledger = crate::skills::ledger::restored(snapshot.skill_ledger.clone());
@@ -3540,7 +3574,6 @@ impl DaemonState {
         acknowledged.projects = Some(project_persistence::acknowledged_projects(
             &self.control_plane_snapshot(),
         ));
-        acknowledged.document_edits = Some(self.document_edits.clone());
         Ok((restored_agents, restored_swarms))
     }
 
@@ -3548,7 +3581,7 @@ impl DaemonState {
         &self,
         snapshot: &ControlPlaneSnapshot,
     ) -> Result<(), String> {
-        crate::document_edits::workspace_boundary::ensure_state_separate(
+        crate::private_storage::workspace_boundary::ensure_state_separate(
             self,
             snapshot
                 .workspace
@@ -3556,7 +3589,7 @@ impl DaemonState {
                 .map(|workspace| workspace.root_path.as_path()),
         )?;
         snapshot.execution_budgets.validate()?;
-        snapshot.document_edits.validate()?;
+        snapshot.published_files.validate()?;
         let mut persisted_agents = self
             .list_agents()
             .into_iter()
@@ -4140,9 +4173,9 @@ impl DaemonState {
                         write.id, write.connector_id
                     )
                 })?;
-            if connector.deleted_at_ms.is_some() && !write.state.is_terminal() {
+            if connector.agent_id != write.agent_id {
                 return Err(format!(
-                    "calendar write '{}' cannot remain pending after connector deletion",
+                    "calendar history '{}' belongs to another agent",
                     write.id
                 ));
             }
@@ -4435,12 +4468,6 @@ impl DaemonState {
                     .insert(agent_id.to_owned(), uuid::Uuid::new_v4());
             }
             runtime.replace_config(config);
-            self.workspace_document_authority
-                .update(agent_id, runtime.config().allows_tool("read_document"));
-            self.document_inspections.authority.update(
-                agent_id,
-                runtime.config().allows_tool("inspect_office_document"),
-            );
             if before != after {
                 if let Some(manager) = &self.mcp_manager {
                     manager.note_agent_permissions_changed(agent_id);
@@ -4451,8 +4478,7 @@ impl DaemonState {
 
     /// Apply a fully validated partial config update to an existing agent and
     /// refresh its snapshot. Runs in flight keep the config they started with;
-    /// the patch applies to later runs. Fresh workspace-document delivery also
-    /// observes read-permission revocation during an active run.
+    /// the patch applies to later runs.
     pub(crate) fn update_agent(
         &mut self,
         agent_id: &str,
@@ -4477,12 +4503,6 @@ impl DaemonState {
         }
         runtime.update_config(patch);
         let snapshot = runtime.snapshot();
-        self.workspace_document_authority
-            .update(agent_id, snapshot.state.config.allows_tool("read_document"));
-        self.document_inspections.authority.update(
-            agent_id,
-            snapshot.state.config.allows_tool("inspect_office_document"),
-        );
         if before != mcp_permissions(&snapshot.state.config) {
             if let Some(manager) = &self.mcp_manager {
                 manager.note_agent_permissions_changed(agent_id);
@@ -4515,14 +4535,6 @@ impl DaemonState {
         lease: Option<crate::projects::ProjectAccessLease>,
         tools: &mut crate::tools::ToolExecutionContext,
     ) -> Arc<dyn ModelAdapter> {
-        let workspace_read = self.workspace_document_authority.lease(
-            agent_id,
-            self.workspace.is_some()
-                && self
-                    .agents
-                    .get(agent_id)
-                    .is_some_and(|runtime| runtime.config().allows_tool("read_document")),
-        );
         let attachments = crate::attachments::model::AttachmentModelAdapter::new(
             self.profile_model_adapter(),
             self.history.store(),
@@ -4532,8 +4544,7 @@ impl DaemonState {
             agent_id.to_string(),
             crate::sessions::session_id_for_room(room_id),
         )
-        .with_workspace_read_lease(workspace_read)
-        .with_workspace_scope_lease(self.workspace_document_authority.scope_lease());
+        .with_workspace_scope_lease(self.workspace_authority.scope_lease());
         tools.text_attachments = Some(attachments.text_reads());
         Arc::new(crate::fallback_model::FallbackModelAdapter::new(
             crate::projects::bind_model_adapter(Arc::new(attachments), lease),
@@ -4544,10 +4555,8 @@ impl DaemonState {
         snapshot.state.config.tools =
             self.resolve_restored_agent_tools(&snapshot.state.id, snapshot.state.config.tools)?;
         let agent_id = snapshot.state.id.clone();
-        self.workspace_document_authority.revoke(&agent_id);
         self.handoff_grants
             .insert(agent_id.clone(), uuid::Uuid::new_v4());
-        self.document_inspections.revoke(&agent_id);
         let mut runtime = AgentRuntime::from_snapshot(snapshot, self.profile_model_adapter());
         self.wire_runtime(&mut runtime);
         if runtime.state().status == AgentStatus::Running {
@@ -4599,9 +4608,7 @@ impl DaemonState {
     }
 
     pub(crate) fn remove_agent(&mut self, agent_id: &str) {
-        self.workspace_document_authority.revoke(agent_id);
         self.handoff_grants.remove(agent_id);
-        self.document_inspections.revoke(agent_id);
         self.browser_permission_epochs.remove(agent_id);
         if let Some(manager) = &self.mcp_manager {
             manager.retire_agent(agent_id);

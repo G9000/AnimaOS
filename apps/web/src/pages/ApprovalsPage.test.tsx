@@ -71,7 +71,6 @@ beforeEach(() => {
     rules: [gitRule],
     tools,
   });
-  vi.spyOn(daemon, 'codingKeys').mockResolvedValue({ keys: [] });
   vi.spyOn(daemon, 'autonomy').mockResolvedValue({
     mode: 'strict',
     smartCheck: false,

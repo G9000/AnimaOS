@@ -221,7 +221,7 @@ describe('m83 retrieved search sources', () => {
   it('does not accept source fields from unrelated tools', () => {
     const state = applyAll([
       snapshotEvent([snapshotRun(running)]),
-      finished(2, { name: 'exa_search' }),
+      finished(2, { name: 'read_file' }),
     ]);
     expect(state.runs.run_1.tools[0].sources ?? []).toEqual([]);
   });

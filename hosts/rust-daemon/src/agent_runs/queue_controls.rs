@@ -18,6 +18,7 @@ const QUEUE_EDIT_REFUSED: &str = "This input is no longer an editable waiting ow
 
 fn editable(run: &RunRecord) -> bool {
     run.status == RunStatus::Queued
+        && !run.has_read_only_input()
         && run.started_at_ms.is_none()
         && run.stop.is_none()
         && matches!(run.source, RunSource::Web | RunSource::Api)

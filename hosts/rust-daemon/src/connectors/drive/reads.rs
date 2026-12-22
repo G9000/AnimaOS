@@ -7,14 +7,14 @@ impl DriveManager {
         generation: &str,
     ) -> Result<DriveBinaryResult, DriveError> {
         let id = DriveFileId::parse(file)?;
-        let capture = self.capture(agent, "drive_read").await?;
+        let capture = self.capture(agent, "connected_search").await?;
         if capture.generation != generation || !capture.selected_file_ids.contains(&id) {
             return Err(DriveError::Conflict);
         }
         let grant = self
-            .access_grant(capture.clone(), "drive_read".into())
+            .access_grant(capture.clone(), "connected_search".into())
             .await?;
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         let lease = self
             .inner
             .oauth_apps
@@ -56,7 +56,7 @@ impl DriveManager {
         if bytes.len() > 2 * 1024 * 1024 {
             return Err(DriveError::TooLarge);
         }
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         let after = self
             .inner
             .transport
@@ -71,7 +71,7 @@ impl DriveManager {
         {
             return Err(DriveError::Conflict);
         }
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         Ok(DriveBinaryResult {
             metadata,
             bytes: Some(bytes),
@@ -97,7 +97,7 @@ impl DriveManager {
             let mut next = capture.clone();
             next.status = DriveStatus::ReauthRequired;
             next.updated_at_ms = now_ms();
-            manager.edit_record(Some(capture), next, Some(false)).await
+            manager.edit_record(Some(capture), next).await
         })
         .await
     }
@@ -114,119 +114,6 @@ impl DriveManager {
         self.current(&capture, Some(tool)).await?;
         Ok(capture)
     }
-    pub(crate) async fn search_for_agent(
-        &self,
-        agent: &str,
-        query: &str,
-    ) -> Result<DriveSearchResult, DriveError> {
-        let query = query.trim();
-        if query.chars().count() > 256 {
-            return Err(DriveError::InvalidInput);
-        }
-        tokio::time::timeout(
-            std::time::Duration::from_secs(20),
-            self.search_inner(agent, query),
-        )
-        .await
-        .map_err(|_| DriveError::Deadline)?
-    }
-    async fn search_inner(
-        &self,
-        agent: &str,
-        query: &str,
-    ) -> Result<DriveSearchResult, DriveError> {
-        let capture = self.capture(agent, "drive_search").await?;
-        let grant = self
-            .access_grant(capture.clone(), "drive_search".into())
-            .await?;
-        self.current(&capture, Some("drive_search")).await?;
-        let lease = self
-            .inner
-            .oauth_apps
-            .locked_config(OAuthProvider::Google)
-            .await
-            .map_err(|_| DriveError::Credential)?;
-        if lease.revision() != capture.oauth_config_revision {
-            return Err(DriveError::Conflict);
-        }
-        let mut files = Vec::new();
-        for id in &capture.selected_file_ids {
-            let fetched = self
-                .inner
-                .transport
-                .metadata(grant.tokens.access_token(), id)
-                .await;
-            self.current(&capture, Some("drive_search")).await?;
-            match fetched {
-                Ok(metadata) => {
-                    if metadata.id != *id {
-                        return Err(DriveError::InvalidResponse);
-                    }
-                    if metadata.trashed {
-                        files.push(DriveSearchItem {
-                            file_id: id.clone(),
-                            metadata: None,
-                            availability: DriveFileAvailability::Unavailable,
-                            reason: Some("selected file is unavailable".into()),
-                        });
-                    } else if metadata.name.to_lowercase().contains(&query.to_lowercase()) {
-                        let supported = supported(&metadata);
-                        files.push(DriveSearchItem {
-                            file_id: id.clone(),
-                            metadata: Some(metadata),
-                            availability: if supported {
-                                DriveFileAvailability::Available
-                            } else {
-                                DriveFileAvailability::Unsupported
-                            },
-                            reason: if supported {
-                                None
-                            } else {
-                                Some("format is unsupported; metadata only".into())
-                            },
-                        });
-                    }
-                }
-                Err(DriveError::NotFound | DriveError::PermissionDenied) => {
-                    files.push(DriveSearchItem {
-                        file_id: id.clone(),
-                        metadata: None,
-                        availability: DriveFileAvailability::Unavailable,
-                        reason: Some("selected file is unavailable".into()),
-                    })
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        self.current(&capture, Some("drive_search")).await?;
-        let result = DriveSearchResult {
-            files,
-            searched_selected_count: capture.selected_file_ids.len(),
-            search_scope: "selected_names".into(),
-            fetched_at_ms: now_ms(),
-        };
-        if serde_json::to_vec(&result)
-            .map_err(|_| DriveError::InvalidResponse)?
-            .len()
-            > 32 * 1024
-        {
-            return Err(DriveError::TooLarge);
-        }
-        Ok(result)
-    }
-    pub(crate) async fn read_for_agent(
-        &self,
-        agent: &str,
-        file: &str,
-    ) -> Result<DriveReadResult, DriveError> {
-        let id = DriveFileId::parse(file)?;
-        tokio::time::timeout(
-            std::time::Duration::from_secs(20),
-            self.read_inner(agent, id, None),
-        )
-        .await
-        .map_err(|_| DriveError::Deadline)?
-    }
     pub(crate) async fn read_for_search(
         &self,
         agent: &str,
@@ -236,7 +123,7 @@ impl DriveManager {
         let id = DriveFileId::parse(file)?;
         tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            self.read_inner(agent, id, Some(generation)),
+            self.read_inner(agent, id, generation),
         )
         .await
         .map_err(|_| DriveError::Deadline)?
@@ -248,26 +135,26 @@ impl DriveManager {
         file: &str,
         generation: &str,
     ) -> Result<DriveReadResult, DriveError> {
-        self.read_inner(agent, DriveFileId::parse(file)?, Some(generation))
+        self.read_inner(agent, DriveFileId::parse(file)?, generation)
             .await
     }
     async fn read_inner(
         &self,
         agent: &str,
         id: DriveFileId,
-        expected_generation: Option<&str>,
+        expected_generation: &str,
     ) -> Result<DriveReadResult, DriveError> {
-        let capture = self.capture(agent, "drive_read").await?;
-        if expected_generation.is_some_and(|expected| capture.generation != expected) {
+        let capture = self.capture(agent, "connected_search").await?;
+        if capture.generation != expected_generation {
             return Err(DriveError::Conflict);
         }
         if !capture.selected_file_ids.contains(&id) {
             return Err(DriveError::NotSelected);
         } // before vault or provider access
         let grant = self
-            .access_grant(capture.clone(), "drive_read".into())
+            .access_grant(capture.clone(), "connected_search".into())
             .await?;
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         let lease = self
             .inner
             .oauth_apps
@@ -282,7 +169,7 @@ impl DriveManager {
             .transport
             .metadata(grant.tokens.access_token(), &id)
             .await?;
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         if metadata.id != id {
             return Err(DriveError::InvalidResponse);
         }
@@ -306,7 +193,7 @@ impl DriveManager {
             .transport
             .read_text(grant.tokens.access_token(), &metadata)
             .await?;
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         if content.bytes.len() > 1_048_576 {
             return Err(DriveError::TooLarge);
         }
@@ -316,7 +203,7 @@ impl DriveManager {
             .transport
             .metadata(grant.tokens.access_token(), &id)
             .await?;
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         if after.id != metadata.id
             || after.version != metadata.version
             || after.modified_time != metadata.modified_time
@@ -339,7 +226,7 @@ impl DriveManager {
             returned_text_sha256: hex::encode(Sha256::digest(returned.as_bytes())),
             fetched_at_ms: now_ms(),
         };
-        self.current(&capture, Some("drive_read")).await?;
+        self.current(&capture, Some("connected_search")).await?;
         Ok(DriveReadResult::Text(result))
     }
 }

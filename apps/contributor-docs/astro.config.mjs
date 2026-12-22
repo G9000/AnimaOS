@@ -87,7 +87,7 @@ export default defineConfig({
           { label: 'Runs and Sessions', link: '/hosts/rust-daemon/runs/' },
           { label: 'Persistence', link: '/hosts/rust-daemon/persistence/' },
           { label: 'Connectors', link: '/hosts/rust-daemon/connectors/' },
-          { label: 'Coding Apps and Helpers', link: '/hosts/rust-daemon/coding/' },
+          { label: 'Programs and Helpers', link: '/hosts/rust-daemon/coding/' },
           { label: 'Operations', link: '/hosts/rust-daemon/ops/' },
         ]},
         { label: 'Packaged Anima', link: '/packaged-anima/' },

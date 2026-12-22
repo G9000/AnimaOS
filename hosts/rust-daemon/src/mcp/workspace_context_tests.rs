@@ -649,7 +649,7 @@ async fn workspace_context_mcp_revocation_and_cancel_remove_previously_admitted_
 }
 
 #[tokio::test]
-async fn local_quote_comparison_skips_connected_context_only_for_the_local_turn() {
+async fn owner_requests_always_reach_the_model_with_configured_workspace_context() {
     use crate::agent_runs::test_support::{chat_request, ScriptedModel, Step};
     use crate::control_plane_store::WorkspaceConfig;
 
@@ -661,10 +661,6 @@ async fn local_quote_comparison_skips_connected_context_only_for_the_local_turn(
             configured(&f).await;
         }
         let dir = tempfile::tempdir().unwrap();
-        for (path, price) in [("left.txt", 2), ("right.txt", 3)] {
-            let offer = format!("4 mugs at RM{price} each. Delivery included. Tax included.");
-            std::fs::write(dir.path().join(path), offer).unwrap();
-        }
         let model = ScriptedModel::new(vec![Step::Text(vec!["ordinary chat"])]);
         {
             let mut state = f.state.write().await;
@@ -698,33 +694,25 @@ async fn local_quote_comparison_skips_connected_context_only_for_the_local_turn(
                 .sum::<usize>()
         };
         let before = calls();
-        let chat = "chat:quotes";
+        let prompt = "Compare quotes left.txt and right.txt";
         let reply = runs
-            .run(chat_request(
-                &f.agent,
-                chat,
-                "Compare quotes left.txt and right.txt",
-            ))
+            .run(chat_request(&f.agent, "chat:ordinary", prompt))
             .await
             .unwrap()
             .result
             .data
             .unwrap();
-        assert!(reply.text.contains("MYR 8.00"), "{}", reply.text);
-        assert!(model.requests().is_empty());
-        assert_eq!(
-            calls(),
-            before,
-            "a local comparison contacted the workspace"
-        );
-        runs.run(chat_request(&f.agent, chat, "Hello"))
-            .await
-            .unwrap();
-        assert!(
-            calls() > before,
-            "the workspace should still serve ordinary chat"
-        );
-        assert_eq!(model.requests().len(), 1);
+        assert_eq!(reply.text, "ordinary chat");
+        assert!(calls() > before, "configured context must be consulted");
+        let requests = model.requests();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0]
+            .messages
+            .iter()
+            .any(|m| m.content.text == prompt));
+        assert!(f.state.read().await.runs.for_agent(&f.agent)[0]
+            .action_receipts
+            .is_empty());
         f.manager.shutdown().await;
     }
 }

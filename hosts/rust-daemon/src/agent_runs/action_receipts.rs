@@ -101,23 +101,6 @@ impl RunActionJournal {
         self.check_owner(&guard, true)?;
         crate::outcomes::write_witness(&guard, &self.run, call)
     }
-    pub(crate) async fn check_preview_tool(
-        &self,
-        call: &ToolCall,
-        direct_owner: bool,
-    ) -> Result<(), String> {
-        let state = self
-            .state
-            .upgrade()
-            .ok_or("Native document turn authority is unavailable")?;
-        let state = state.read().await;
-        if crate::document_edits::preview_context::context_for_run(&state, &self.run)?.is_some()
-            && (!direct_owner || !crate::document_edits::preview_context::tool_allowed(&call.name))
-        {
-            return Err(crate::document_edits::preview_context::REFUSED.into());
-        }
-        Ok(())
-    }
     pub(crate) fn rpc_deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
@@ -375,12 +358,6 @@ impl RunActionJournal {
             crate::approvals::Verdict::Ask if approved => Ok(()),
             _ => Err("Checkpoint action is no longer approved".to_string()),
         }?;
-        crate::document_edits::validate_final(
-            &guard,
-            &self.run,
-            call,
-            anima_core::primitives::now_millis(),
-        )?;
         Ok(guard)
     }
 
@@ -796,8 +773,6 @@ impl RunActionJournal {
                         preview
                     } else if call.name == crate::tools::mcp_management::NAME {
                         crate::tools::mcp_management::arguments_preview(&call)
-                    } else if call.name == crate::tools::github_skill::NAME {
-                        crate::tools::github_skill::arguments_preview(&call)
                     } else if call.name == crate::tools::skill_runtime::NAME {
                         crate::tools::skill_runtime::arguments_preview(&call)
                     } else if call.name == crate::tools::skill_setup::NAME {

@@ -89,7 +89,7 @@ for (const [name, viewport] of [
   ['desktop', { width: 1280, height: 900 }],
   ['mobile', { width: 390, height: 844 }],
 ] as const) {
-  test(`ordinary chat offers reviewed workbook checks on ${name}`, async ({ page }, testInfo) => {
+  test(`ordinary chat offers reviewed file checks on ${name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     const { state, chat, fixture, record, open, assertClean } = await prepareConsole(page);
     const submitted: Record<string, unknown>[] = [];
@@ -105,22 +105,23 @@ for (const [name, viewport] of [
     await open();
     const input = page.getByPlaceholder('Message Anima…');
     const offer = page.getByRole('region', { name: 'Suggested checks' });
-    await input.fill('How do I create a spreadsheet?');
+    await input.fill('How do I save a file?');
     await expect(offer).toHaveCount(0);
-    await input.fill('Create old.xlsx');
+    await input.fill('Create old.txt');
     await offer.getByRole('button', { name: 'Dismiss' }).click();
     await expect(offer).toHaveCount(0);
-    await input.fill('Create reports/budget.xlsx');
-    await expect(offer).toContainText('reports/budget.xlsx');
-    await expect(offer).not.toContainText('old.xlsx');
+    await input.fill('Create reports/budget.txt');
+    await expect(offer).toContainText('reports/budget.txt');
+    await expect(offer).not.toContainText('old.txt');
     await page.screenshot({ path: testInfo.outputPath('offer.png'), animations: 'disabled' });
     await offer.getByRole('button', { name: 'Review checks' }).click();
-    await expect(offer.getByRole('textbox', { name: 'Workspace file' })).toHaveCount(3);
+    await expect(offer.getByRole('textbox', { name: 'Workspace file' })).toHaveCount(1);
     await expect(offer.getByRole('combobox', { name: 'Maximum automatic corrections' })).toHaveValue('0');
     await expect(offer.getByRole('button', { name: 'Use checks' })).toBeInViewport();
     await expect(input).toBeInViewport();
     expect(await offer.locator('fieldset').evaluate((fields) => fields.scrollWidth - fields.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('editor.png'), animations: 'disabled' });
+    await offer.getByRole('button', { name: /Add check/ }).click();
     await offer.getByRole('button', { name: 'Remove check 2' }).click();
     await offer.getByRole('checkbox', { name: 'Require my acceptance' }).check();
     await offer.getByRole('button', { name: 'Use checks' }).click();
@@ -132,10 +133,9 @@ for (const [name, viewport] of [
     await input.press('Enter');
     await expect.poll(() => submitted.length).toBe(1);
     expect(submitted[0]).toMatchObject({
-      text: 'Create reports/budget.xlsx', mode: 'queue',
+      text: 'Create reports/budget.txt', mode: 'queue',
       outcome: { maxCorrections: 0, acceptance: 'owner_required', criteria: [
-        { kind: 'file_exists', id: 'saved', path: 'reports/budget.xlsx' },
-        { kind: 'document', id: 'formulas', path: 'reports/budget.xlsx', check: 'recalculated_without_errors' },
+        { kind: 'file_exists', id: 'saved', path: 'reports/budget.txt' },
       ] },
     });
     await expect(input).toHaveValue('');

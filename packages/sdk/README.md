@@ -10,7 +10,7 @@ Current SDK coverage includes:
 - agent create, list, get, update, remove, run, peer messages, and recent-memory reads
 - memory create, search, recent-memory reads, entities, evaluated writes, hybrid recall, evidence trace, retention, readiness/eval reporting, and relationships
 - swarm create, get, run, and live SSE event subscriptions
-- Google Calendar connection management and write approvals; Gmail and Outlook connection management, inbox reads, local drafts, and owner-approved sending
+- Google Calendar connection management and read-only history, plus Gmail and Outlook connection management, inbox reads, local drafts, and owner-approved sending
 - daemon-specific error surfaces for HTTP failures and connection failures
 
 ## Quick Example
@@ -42,29 +42,6 @@ console.log({
   memoryReady: memoryReadiness.passed,
 });
 ```
-
-## A first task without an agent
-
-With an owner-authenticated client, call `client.workspace.firstTask` once the
-owner submits the request. An optional second argument accepts an `AbortSignal`.
-
-```ts
-const comparison = await client.workspace.firstTask({
-  task: 'quotes',
-  prompt: 'Compare supplier quotes',
-  example: true,
-  files: [],
-});
-```
-
-For a meeting brief, use `task: 'meeting'` and `prompt: 'Prepare a meeting brief'`.
-With `example: false`, supply the [selected files](../../hosts/rust-daemon/README.md#trying-a-first-task)
-as `{ name, dataBase64 }` using bare filenames and standard base64. A local example
-requires an empty list. Keep `example` visible when displaying the result.
-Use `checked` to distinguish incomplete evidence from a completed comparison
-or brief. Show `markdown`, `sources` and `questions` in either case. Each source
-includes the SHA-256 version of the original bytes and extracted text. Any
-`reply` is an unsent draft. The daemon does not save the result to a chat.
 
 ## Agent conversations
 
@@ -101,8 +78,8 @@ Use the owner client with an existing direct web or API chat. The same local che
 const view = await client.chatCapabilities.get(agentId, sessionId);
 if (view.readiness && !view.preparing) {
   const checked = new Date(view.readiness.checkedAtMs);
-  const mail = view.readiness.tools.find((tool) => tool.name === 'mail_list_messages');
-  console.log(checked, view.basis, mail?.available, mail?.reason, mail?.repair);
+  const sources = view.readiness.tools.find((tool) => tool.name === 'connected_search');
+  console.log(checked, view.basis, sources?.available, sources?.reason, sources?.repair);
 }
 ```
 
@@ -149,25 +126,11 @@ if (status.connector?.status === 'active') {
 }
 ```
 
-`connectMail` and `connectCalendar` return `{ connector, consentUrl }` for the owner to authorize. Status methods return `{ configured, connector }`; list methods return arrays; draft/write actions return the updated record. Disconnect methods resolve without a value. Mail arguments are ordered `agentId, provider, connectorId, draftId` as applicable; Calendar omits `provider`.
+`connectMail` and `connectCalendar` return `{ connector, consentUrl }` for the owner to authorize. Status methods return `{ configured, connector }`; list methods return arrays; mail draft actions return the updated record. Disconnect methods resolve without a value. Mail arguments are ordered `agentId, provider, connectorId, draftId` as applicable; Calendar omits `provider`.
 
-`createMailDraft` stores `{ to, subject, body }` locally without sending. Call `approveMailDraft` only after explicit owner review; an ambiguous send must not be retried automatically. Calendar writes similarly require `approveCalendarWrite` or `rejectCalendarWrite` after review. These owner-facing approval methods must not be exposed as agent-callable tools.
+`createMailDraft` stores `{ to, subject, body }` locally without sending. Call `approveMailDraft` only after explicit owner review; an ambiguous send must not be retried automatically. Keep mail approvals in the owner UI. `calendarWrites(agentId, connectorId)` only returns historical records. Earlier pending changes cannot be applied.
 
-### Reviewing a supplier reply
-
-Use `client.quoteComparisons.get(agentId, runId)` to read a local proposed
-reply. Editing it requires no connector. After the owner chooses a sender,
-`client.quoteComparisons.createDraft(agentId, runId, input)` saves a local
-review. Pass the comparison's `messageId`, both current `sourceVersions` in
-display order, the selected `provider`, `connectorId`, `accountLabel`, and the
-edited `to`, `subject` and `body`. It returns a pending `MailDraft`.
-
-Show the saved fields and `quoteReview.sources` before asking the owner to
-send. A separate confirmation calls `approveMailDraft` with the displayed
-`quoteReview.version` as the fifth argument. Never populate that argument
-from a newly fetched version the owner has not seen. For an edit, reject the
-pending draft and create another review. After a lost response, read the
-comparison's `mailDraft` to check status. Do not retry delivery automatically.
+A pending draft with `sendBlocked: true` can still be read or rejected. Its original approval can no longer be verified, so the daemon refuses delivery.
 
 ## Build
 

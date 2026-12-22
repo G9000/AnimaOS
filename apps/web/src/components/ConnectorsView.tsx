@@ -14,7 +14,6 @@ import {
   type MailDraft,
   type OAuthAppProvider,
 } from '@animaos/sdk';
-import { primaryBtnCls } from './ui-bits';
 import { ServiceRow } from './ServiceRow';
 import {
   SERVICE_GROUPS,
@@ -45,7 +44,6 @@ import { GoogleDriveCard } from './GoogleDriveCard';
 import { MicrosoftFilesCard } from './MicrosoftFilesCard';
 import { ConnectedAccountsPanel } from './connected-accounts/ConnectedAccountsPanel';
 import { GenericEmailSettings } from './GenericEmailSettings';
-import { QuoteMailReview } from './sessions/QuoteMailReview';
 import { McpConnectionsPanel } from './mcp/McpConnectionsPanel';
 import { CommunityBundlesPanel } from './community-bundles/CommunityBundlesPanel';
 import { useConnectorLifetime } from '../hooks/useConnectorLifetime';
@@ -53,8 +51,6 @@ import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 
 const client = createDaemonClient({ baseUrl: '', fetch: ownerFetch }).connectors;
-const button =
-  'rounded-lg border border-line px-3 py-2 text-xs text-ink-2 hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-50';
 
 const ConnectorContext = createContext({
   owner: '',
@@ -632,19 +628,7 @@ function MailCard({
                 <p className="conn-empty">No saved drafts yet.</p>
               )}
               <div className="flex flex-col gap-2">
-                {resource.data?.drafts.map((draft) => draft.quoteReview ? (
-                  <article key={draft.id} className="conn-draft">
-                    <QuoteMailReview
-                      key={`${draft.id}.${draft.state}.${draft.quoteReview.version}`}
-                      agentId={agentId}
-                      draft={draft}
-                      account={connection}
-                      disabled={resource.busy}
-                      onResolved={() => void resource.refresh()}
-                      onRefresh={() => void resource.refresh()}
-                    />
-                  </article>
-                ) : (
+                {resource.data?.drafts.map((draft) => (
                   <DraftReview
                     key={draft.id}
                     draft={draft}
@@ -716,14 +700,21 @@ function DraftReview({
       )}
       {draft.state === 'pending' && (
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="conn-btn conn-btn--primary"
-            disabled={busy || !canSend}
-            onClick={approve}
-          >
-            Send saved draft
-          </button>
+          {draft.sendBlocked ? (
+            <p className="conn-note">
+              This saved draft can no longer be verified. You can reject it or
+              keep it for reference.
+            </p>
+          ) : (
+            <button
+              type="button"
+              className="conn-btn conn-btn--primary"
+              disabled={busy || !canSend}
+              onClick={approve}
+            >
+              Send saved draft
+            </button>
+          )}
           <button
             type="button"
             className="conn-btn"
@@ -1044,7 +1035,7 @@ function CalendarCard({ agentId }: { agentId: string }) {
       id="calendar"
       group="google"
       title="Google Calendar"
-      description="See your schedule, review changes"
+      description="Search events from selected calendars"
       icon={<BrandIcon brand="google-calendar" />}
       status={resource.loading && !status ? 'Loading connection…' : status}
     >
@@ -1072,19 +1063,14 @@ function CalendarCard({ agentId }: { agentId: string }) {
         }}
         onRefresh={() => void resource.refresh()}
       />
-      {connection && (
+      {connection && resource.data?.writesError && (
+        <p role="alert" className="inline-error">
+          Could not load calendar history. Refresh to try again.
+        </p>
+      )}
+      {connection && !!resource.data?.writes.length && (
         <div className="space-y-3 border-t border-line pt-4">
-          <h3 className="text-sm font-medium text-ink">Calendar approvals</h3>
-          {resource.data?.writesError && (
-            <p role="alert" className="inline-error">
-              Could not load calendar approvals. Refresh to try again.
-            </p>
-          )}
-          {!resource.data?.writesError && !resource.data?.writes.length && (
-            <p className="text-xs text-ink-3">
-              No calendar changes awaiting review.
-            </p>
-          )}
+          <h3 className="text-sm font-medium text-ink">Calendar history</h3>
           {resource.data?.writes.map((write) => (
             <article
               key={write.id}
@@ -1094,7 +1080,10 @@ function CalendarCard({ agentId }: { agentId: string }) {
                 {write.summary}
               </p>
               <p className="text-ink-3">
-                {write.operation} · {write.state}
+                {write.operation} ·{' '}
+                {write.state === 'pending'
+                  ? 'Archived without approval'
+                  : write.state}
               </p>
               <p className="break-words text-ink-2">{write.draft.title}</p>
               <p className="break-words text-ink-3">
@@ -1115,40 +1104,6 @@ function CalendarCard({ agentId }: { agentId: string }) {
                 <p role="alert" className="text-danger">
                   {write.error}
                 </p>
-              )}
-              {write.state === 'pending' && (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    className={primaryBtnCls}
-                    disabled={resource.busy || connection.status !== 'active'}
-                    onClick={() =>
-                      void resource.run(() =>
-                        client.approveCalendarWrite(
-                          agentId,
-                          connection.id,
-                          write.id,
-                        ),
-                      )
-                    }
-                  >
-                    Approve calendar change
-                  </button>
-                  <button
-                    className={button}
-                    disabled={resource.busy}
-                    onClick={() =>
-                      void resource.run(() =>
-                        client.rejectCalendarWrite(
-                          agentId,
-                          connection.id,
-                          write.id,
-                        ),
-                      )
-                    }
-                  >
-                    Reject change
-                  </button>
-                </div>
               )}
             </article>
           ))}

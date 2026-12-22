@@ -10,20 +10,11 @@ import {
 } from '../../lib/coding-sessions';
 import { daemon } from '../../lib/daemon-api';
 
-const KNOWN_APPS: Record<string, string> = {
-  claude: 'Claude Code',
-  'claude-code-acp': 'Claude Code',
-  codex: 'Codex',
-  'codex-acp': 'Codex',
-  opencode: 'OpenCode',
-  gemini: 'Gemini CLI',
-};
-
-/** "Claude Code" for `claude -p …`, else the program's own name. */
 export function appDisplayName(command: string): string {
-  const program = command.trim().split(/\s+/)[0] ?? '';
-  const base = program.split(/[\\/]/).at(-1) ?? program;
-  return KNOWN_APPS[base.replace(/\.exe$/i, '')] ?? (base || 'App');
+  const first = /^\s*(?:"([^"]+)"|'([^']+)'|([^\s"']+))/.exec(command);
+  const program = first?.[1] ?? first?.[2] ?? first?.[3] ?? '';
+  const base = program.split(/[\\/]/).at(-1) ?? '';
+  return base.replace(/\.exe$/i, '') || 'App';
 }
 
 const OUTCOMES: Record<string, string> = {
@@ -200,7 +191,7 @@ function AcpSessionCard({
   const action = useSessionAction();
   const status = local ?? session.status;
   const name =
-    session.agentName ?? appDisplayName(session.command) ?? 'Coding agent';
+    session.agentName ?? appDisplayName(session.command);
   const ended = status === 'exited' || status === 'stopped';
   const turnLive = status === 'running' || status === 'waiting_for_you';
   const label = status === 'waiting_for_you' ? 'WAITING FOR YOU' : status.toUpperCase();
@@ -209,7 +200,7 @@ function AcpSessionCard({
     <section
       className="coding-session"
       data-kind="acp"
-      aria-label={`${name} coding agent`}
+      aria-label={`${name} ACP session`}
     >
       <header className="coding-session-head">
         <span className="coding-session-icon" aria-hidden="true">

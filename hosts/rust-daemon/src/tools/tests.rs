@@ -24,7 +24,7 @@ use super::{
         read_todo_list_from_root, todo_file_path_from_root, write_todo_list_from_root, TodoItem,
     },
     utility::evaluate_expression,
-    web::{parse_exa_results, strip_html_text},
+    web::strip_html_text,
     workspace_root_path, ToolExecutionContext, ToolRegistry, DEFAULT_MAX_BACKGROUND_PROCESSES,
 };
 use crate::memory_embeddings::MemoryEmbeddingRuntime;
@@ -40,333 +40,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock as AsyncRwLock;
-
-#[test]
-fn finished_documents_are_native_strict_and_classified() {
-    let registry = ToolRegistry::new();
-    for (name, risk) in [
-        ("write_document", crate::approvals::RiskClass::Write),
-        ("read_document_source", crate::approvals::RiskClass::Read),
-        ("inspect_office_document", crate::approvals::RiskClass::Read),
-        ("propose_document_edit", crate::approvals::RiskClass::Read),
-        ("apply_document_edit", crate::approvals::RiskClass::Write),
-    ] {
-        let descriptor = registry
-            .descriptor(name)
-            .expect("finished document native tool");
-        assert!(registry.lookup(name).is_some());
-        assert_eq!(
-            descriptor.parameters_schema["additionalProperties"],
-            DataValue::Bool(false)
-        );
-        assert_eq!(crate::approvals::policy::risk_class(name), risk);
-    }
-    assert!(crate::approvals::policy::matcher_kinds("write_document")
-        .contains(&crate::approvals::MatcherKind::PathGlob));
-}
-
-mod finished_documents {
-    use super::*;
-
-    fn write(path: &str, title: &str, expected: Option<&str>) -> ToolCall {
-        let mut args = BTreeMap::from([
-            ("file_path".into(), DataValue::String(path.into())),
-            (
-                "document".into(),
-                crate::tools::generated_documents::schema_data(json!({
-                    "format":"docx", "title":title,
-                    "blocks":[{"type":"paragraph", "text":"Original body"}]
-                })),
-            ),
-        ]);
-        if let Some(expected) = expected {
-            args.insert("expected_sha256".into(), DataValue::String(expected.into()));
-        }
-        ToolCall {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: "write_document".into(),
-            args,
-        }
-    }
-
-    fn fixture(root: &std::path::Path) -> (ToolExecutionContext, AgentState, Message) {
-        let (mut context, mut agent, message) = memory_correction_fixture(None);
-        context.workspace_root = Some(root.to_owned());
-        context.cancel = Some(anima_core::CancelSignal::new());
-        agent.config.tools = Some(
-            context
-                .tool_registry
-                .resolve_descriptors(["write_document", "read_document_source"])
-                .unwrap(),
-        );
-        (context, agent, message)
-    }
-
-    #[tokio::test]
-    async fn create_read_and_revision_preserve_stale_and_collision_targets() {
-        use sha2::{Digest, Sha256};
-        let root = tempfile::tempdir().unwrap();
-        let (context, agent, message) = fixture(root.path());
-        let target = root.path().join("report.docx");
-        let created = context
-            .clone()
-            .execute_tool(
-                agent.clone(),
-                message.clone(),
-                write("report.docx", "Draft", None),
-            )
-            .await;
-        assert_eq!(created.status, TaskStatus::Success, "{:?}", created.error);
-        let original = fs::read(&target).unwrap();
-        assert!(original.starts_with(b"PK"));
-        let hash = hex::encode(Sha256::digest(&original));
-        let read = context
-            .clone()
-            .execute_tool(
-                agent.clone(),
-                message.clone(),
-                ToolCall {
-                    id: "read-source".into(),
-                    name: "read_document_source".into(),
-                    args: BTreeMap::from([(
-                        "file_path".into(),
-                        DataValue::String("report.docx".into()),
-                    )]),
-                },
-            )
-            .await;
-        assert_eq!(read.status, TaskStatus::Success, "{:?}", read.error);
-        let source: serde_json::Value = serde_json::from_str(&read.data.unwrap().text).unwrap();
-        assert_eq!(source["sha256"], hash);
-        assert_eq!(source["document"]["title"], "Draft");
-        for expected in [
-            None,
-            Some("0000000000000000000000000000000000000000000000000000000000000000"),
-        ] {
-            let refused = context
-                .clone()
-                .execute_tool(
-                    agent.clone(),
-                    message.clone(),
-                    write("report.docx", "Changed", expected),
-                )
-                .await;
-            assert_eq!(refused.status, TaskStatus::Error);
-            assert_eq!(fs::read(&target).unwrap(), original);
-        }
-        let revised = context
-            .execute_tool(agent, message, write("report.docx", "Revised", Some(&hash)))
-            .await;
-        assert_eq!(revised.status, TaskStatus::Success, "{:?}", revised.error);
-        assert_ne!(fs::read(&target).unwrap(), original);
-    }
-
-    #[tokio::test]
-    async fn denied_paths_cancelled_calls_and_missing_grants_have_no_effect() {
-        let root = tempfile::tempdir().unwrap();
-        let (context, mut agent, message) = fixture(root.path());
-        for path in [
-            "../outside.docx",
-            "C:/outside.docx",
-            "/outside.docx",
-            "x\\report.docx",
-            ".hidden/report.docx",
-            "credentials/report.docx",
-            "report.pdf",
-            "report.docx ",
-            " report.docx",
-        ] {
-            let result = context
-                .clone()
-                .execute_tool(agent.clone(), message.clone(), write(path, "Draft", None))
-                .await;
-            assert_eq!(result.status, TaskStatus::Error, "{path}");
-        }
-        agent.config.tools = Some(vec![]);
-        let denied = context
-            .clone()
-            .execute_tool(
-                agent.clone(),
-                message.clone(),
-                write("report.docx", "Draft", None),
-            )
-            .await;
-        assert_eq!(denied.status, TaskStatus::Error);
-        agent.config.tools = Some(
-            context
-                .tool_registry
-                .resolve_descriptors(["write_document"])
-                .unwrap(),
-        );
-        context.cancel.as_ref().unwrap().cancel();
-        let cancelled = context
-            .execute_tool(agent, message, write("report.docx", "Draft", None))
-            .await;
-        assert_eq!(cancelled.status, TaskStatus::Error);
-        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
-    }
-
-    #[tokio::test]
-    async fn source_reads_refuse_tampered_oversized_and_credential_documents() {
-        let root = tempfile::tempdir().unwrap();
-        let (context, agent, message) = fixture(root.path());
-        let read = || ToolCall {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: "read_document_source".into(),
-            args: BTreeMap::from([("file_path".into(), DataValue::String("report.docx".into()))]),
-        };
-        let spec = |text: &str| {
-            serde_json::from_value(json!({
-                "format":"docx","title":"Report","blocks":[{"type":"paragraph","text":text}]
-            }))
-            .unwrap()
-        };
-        let mut tampered = anima_document_content::render_document(&spec("Ordinary body"))
-            .unwrap()
-            .bytes;
-        tampered[0] ^= 1;
-        let credential =
-            anima_document_content::render_document(&spec("api_key = synthetic-fixture"))
-                .unwrap()
-                .bytes;
-        for bytes in [tampered, credential, vec![b'a'; 4 * 1024 * 1024 + 1]] {
-            fs::write(root.path().join("report.docx"), &bytes).unwrap();
-            let refused = context
-                .clone()
-                .execute_tool(agent.clone(), message.clone(), read())
-                .await;
-            assert_eq!(refused.status, TaskStatus::Error);
-            assert!(!refused.error.unwrap().contains("synthetic-fixture"));
-            assert_eq!(fs::read(root.path().join("report.docx")).unwrap(), bytes);
-        }
-    }
-
-    #[tokio::test]
-    async fn complete_large_source_roundtrips_through_native_dispatch_without_a_result_reader() {
-        let root = tempfile::tempdir().unwrap();
-        let (context, agent, message) = fixture(root.path());
-        assert!(!agent.config.allows_tool("read_tool_result"));
-        let document = json!({"format":"docx","title":"Large document","blocks":[
-            {"type":"paragraph","text":"A".repeat(8000)},
-            {"type":"paragraph","text":"B".repeat(8000)},
-            {"type":"paragraph","text":"C".repeat(8000)}
-        ]});
-        let mut create = write("report.docx", "Large document", None);
-        create.args.insert(
-            "document".into(),
-            crate::tools::generated_documents::schema_data(document.clone()),
-        );
-        let created = context
-            .clone()
-            .execute_tool(agent.clone(), message.clone(), create)
-            .await;
-        assert_eq!(created.status, TaskStatus::Success, "{:?}", created.error);
-        let source = context
-            .clone()
-            .execute_tool(
-                agent.clone(),
-                message.clone(),
-                ToolCall {
-                    id: "large-source-read".into(),
-                    name: "read_document_source".into(),
-                    args: BTreeMap::from([(
-                        "file_path".into(),
-                        DataValue::String("report.docx".into()),
-                    )]),
-                },
-            )
-            .await;
-        assert_eq!(source.status, TaskStatus::Success, "{:?}", source.error);
-        let text = source.data.unwrap().text;
-        assert!(text.len() > 16 * 1024);
-        let source: serde_json::Value =
-            serde_json::from_str(&text).expect("full source stays inline");
-        assert_eq!(source["document"]["blocks"], document["blocks"]);
-        let mut revised = write(
-            "report.docx",
-            "Revision",
-            Some(source["sha256"].as_str().unwrap()),
-        );
-        let mut document = source["document"].clone();
-        document["title"] = "Revision".into();
-        revised.args.insert(
-            "document".into(),
-            crate::tools::generated_documents::schema_data(document),
-        );
-        let saved = context.execute_tool(agent, message, revised).await;
-        assert_eq!(saved.status, TaskStatus::Success, "{:?}", saved.error);
-    }
-
-    #[tokio::test]
-    async fn native_write_and_read_refuse_source_that_output_redaction_would_change() {
-        let root = tempfile::tempdir().unwrap();
-        let (context, agent, message) = fixture(root.path());
-        let spec = json!({"format":"docx","title":"Report","blocks":[{"type":"paragraph","text":"cookie=session-value"}]});
-        let mut create = write("report.docx", "Report", None);
-        create.args.insert(
-            "document".into(),
-            crate::tools::generated_documents::schema_data(spec.clone()),
-        );
-        let refused = context
-            .clone()
-            .execute_tool(agent.clone(), message.clone(), create)
-            .await;
-        assert_eq!(refused.status, TaskStatus::Error);
-        assert!(!root.path().join("report.docx").exists());
-        let bytes = anima_document_content::render_document(&serde_json::from_value(spec).unwrap())
-            .unwrap()
-            .bytes;
-        fs::write(root.path().join("report.docx"), bytes).unwrap();
-        let refused = context
-            .execute_tool(
-                agent,
-                message,
-                ToolCall {
-                    id: "cookie-source-read".into(),
-                    name: "read_document_source".into(),
-                    args: BTreeMap::from([(
-                        "file_path".into(),
-                        DataValue::String("report.docx".into()),
-                    )]),
-                },
-            )
-            .await;
-        assert_eq!(refused.status, TaskStatus::Error);
-        assert!(!refused.error.unwrap().contains("session-value"));
-    }
-
-    #[tokio::test]
-    async fn native_paths_and_download_urls_survive_redaction_or_fail_before_creation() {
-        let root = tempfile::tempdir().unwrap();
-        let (context, agent, message) = fixture(root.path());
-        let name = "AnnualFinancialPerformanceReport2026.docx";
-        let refused = context
-            .clone()
-            .execute_tool(agent.clone(), message.clone(), write(name, "Report", None))
-            .await;
-        assert_eq!(refused.status, TaskStatus::Error);
-        assert!(refused.error.unwrap().contains("shorter"));
-        assert!(!root.path().join(name).exists());
-        for path in ["short report.docx", "账本.docx"] {
-            let saved = context
-                .clone()
-                .execute_tool(agent.clone(), message.clone(), write(path, "Report", None))
-                .await;
-            assert_eq!(saved.status, TaskStatus::Success, "{:?}", saved.error);
-            let saved: serde_json::Value = serde_json::from_str(&saved.data.unwrap().text).unwrap();
-            assert_eq!(saved["path"], path);
-            let url = reqwest::Url::parse(&format!(
-                "http://localhost{}",
-                saved["download_url"].as_str().unwrap()
-            ))
-            .unwrap();
-            let pairs = url.query_pairs().collect::<Vec<_>>();
-            assert_eq!(pairs.len(), 1);
-            assert_eq!(pairs[0].0, "path");
-            assert_eq!(pairs[0].1, path);
-        }
-    }
-}
 
 #[test]
 fn chat_controls_are_native_and_cannot_target_arbitrary_chats() {
@@ -393,7 +66,7 @@ fn chat_controls_are_native_and_cannot_target_arbitrary_chats() {
 }
 
 #[test]
-fn m83_anonymous_web_search_is_native_and_separate_from_keyed_exa() {
+fn anonymous_web_search_and_fetch_are_available() {
     let registry = ToolRegistry::new();
     let search = registry
         .descriptor("web_search")
@@ -405,7 +78,6 @@ fn m83_anonymous_web_search_is_native_and_separate_from_keyed_exa() {
     };
     assert!(properties.contains_key("query"));
     assert!(properties.contains_key("num_results"));
-    assert!(registry.descriptor("exa_search").is_some());
     assert!(registry.descriptor("web_fetch").is_some());
 }
 
@@ -456,7 +128,6 @@ async fn m83_unrelated_native_dispatch_cannot_mint_reserved_web_sources() {
         registry,
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         None,
-        None,
     );
     let agent = AgentState {
         id: "m83-owner".into(),
@@ -497,18 +168,6 @@ async fn m83_unrelated_native_dispatch_cannot_mint_reserved_web_sources() {
     assert_eq!(metadata["ordinary"], DataValue::String("retained".into()));
 }
 
-#[test]
-fn mail_tools_expose_read_and_draft_but_never_send_approval() {
-    let registry = ToolRegistry::new();
-    assert!(registry
-        .resolve_descriptors(["mail_list_messages", "mail_create_draft"])
-        .is_ok());
-    assert!(registry.resolve_descriptors(["mail_send"]).is_err());
-    assert!(registry
-        .resolve_descriptors(["mail_approve_draft"])
-        .is_err());
-}
-
 #[tokio::test]
 async fn tool_execution_context_rejects_registered_but_unconfigured_write_tool() {
     let relative_path = format!(
@@ -532,7 +191,6 @@ async fn tool_execution_context_rejects_registered_but_unconfigured_write_tool()
         None,
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
-        None,
         None,
     );
     let agent = AgentState {
@@ -611,7 +269,6 @@ async fn search_conversations_without_a_workspace_run_answers_plainly() {
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         None,
-        None,
     );
     let agent = AgentState {
         id: "agent-no-team".into(),
@@ -675,7 +332,6 @@ async fn search_conversations_without_a_workspace_run_answers_plainly() {
         None,
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
-        None,
         None,
     );
     let result = context
@@ -783,93 +439,6 @@ fn registry_defines_every_registered_tool_schema() {
             &["action"][..],
             &["id", "expectedRevision", "objective", "nextStep", "status"][..],
         ),
-        ("rename_discord_thread", &["title"][..], &[][..]),
-        ("list_discord_channels", &[][..], &[][..]),
-        (
-            "create_discord_channel",
-            &["name", "type"][..],
-            &["topic", "parent_id", "settings"][..],
-        ),
-        (
-            "update_discord_channel",
-            &["channel_id"][..],
-            &["name", "topic", "parent_id", "settings"][..],
-        ),
-        ("get_discord_channel", &["channel_id"][..], &[][..]),
-        (
-            "delete_discord_channel",
-            &["channel_id", "expected_name"][..],
-            &[][..],
-        ),
-        ("reorder_discord_channels", &["positions"][..], &[][..]),
-        (
-            "set_discord_channel_permissions",
-            &["channel_id", "target_id", "target_type", "allow", "deny"][..],
-            &[][..],
-        ),
-        (
-            "delete_discord_channel_permission",
-            &["channel_id", "target_id"][..],
-            &[][..],
-        ),
-        (
-            "get_discord_channel_permissions",
-            &["channel_id", "target_id", "target_type"][..],
-            &[][..],
-        ),
-        (
-            "list_discord_threads",
-            &["scope"][..],
-            &["channel_id", "before", "limit"][..],
-        ),
-        (
-            "create_discord_thread",
-            &["channel_id", "name"][..],
-            &[
-                "type",
-                "message_id",
-                "auto_archive_duration",
-                "invitable",
-                "rate_limit_per_user",
-                "applied_tags",
-                "starter_message",
-            ][..],
-        ),
-        (
-            "update_discord_thread",
-            &["channel_id"][..],
-            &[
-                "name",
-                "archived",
-                "locked",
-                "auto_archive_duration",
-                "invitable",
-                "rate_limit_per_user",
-                "applied_tags",
-                "flags",
-            ][..],
-        ),
-        (
-            "manage_discord_thread_members",
-            &["channel_id", "action"][..],
-            &["user_id", "after", "limit"][..],
-        ),
-        (
-            "set_discord_voice_status",
-            &["channel_id", "status"][..],
-            &[][..],
-        ),
-        (
-            "follow_discord_announcement",
-            &["channel_id", "target_channel_id"][..],
-            &[][..],
-        ),
-        ("send_discord_file", &["path"][..], &["caption"][..]),
-        (
-            "read_discord_thread",
-            &[][..],
-            &["limit", "before_message_id"][..],
-        ),
         (
             "compact_chat",
             &[][..],
@@ -918,11 +487,6 @@ fn registry_defines_every_registered_tool_schema() {
             ][..],
         ),
         (
-            "import_github_skill",
-            &["repository"][..],
-            &["revision", "path", "slug"][..],
-        ),
-        (
             "manage_skill_runtime",
             &["action", "slug", "hash"][..],
             &["entrypoint", "args", "requirements", "timeoutMs"][..],
@@ -958,6 +522,9 @@ fn registry_defines_every_registered_tool_schema() {
             &["action", "slug", "hash"][..],
             &["command", "cwd", "stateHash", "timeoutMs"][..],
         ),
+        ("remove_skill", &["slug"][..], &[][..]),
+        ("undo_skill", &["slug"][..], &[][..]),
+        ("skill_history", &[][..], &["slug"][..]),
         ("execution_targets", &[][..], &[][..]),
         ("execution_status", &["executionId"][..], &[][..]),
         (
@@ -1065,11 +632,6 @@ fn registry_defines_every_registered_tool_schema() {
         ("recent_memories", &[][..], &["limit"][..]),
         ("web_fetch", &["url"][..], &["max_length"][..]),
         ("web_search", &["query"][..], &["num_results"][..]),
-        (
-            "exa_search",
-            &["query"][..],
-            &["num_results", "include_text", "max_characters"][..],
-        ),
         ("get_current_time", &[][..], &[][..]),
         ("calculate", &["expression"][..], &["source_refs"][..]),
         ("clear_main_chat", &[][..], &[][..]),
@@ -1131,40 +693,8 @@ fn registry_defines_every_registered_tool_schema() {
             &["file_path"][..],
             &["offset", "limit", "cursor", "for_use"][..],
         ),
-        (
-            "read_document",
-            &["file_path"][..],
-            &["pages", "for_use"][..],
-        ),
-        ("read_document_source", &["file_path"][..], &[][..]),
         ("generate_image", &["prompt"][..], &[][..]),
         ("edit_image", &["prompt"][..], &[][..]),
-        (
-            "inspect_office_document",
-            &["source"][..],
-            &["cursor", "verify_layout", "expected_sha256"][..],
-        ),
-        (
-            "propose_document_edit",
-            &[
-                "source",
-                "expected_sha256",
-                "file_path",
-                "expected_destination",
-                "operations",
-            ][..],
-            &[][..],
-        ),
-        (
-            "apply_document_edit",
-            &[
-                "proposal_id",
-                "review_sha256",
-                "file_path",
-                "expected_destination",
-            ][..],
-            &[][..],
-        ),
         ("list_dir", &["path"][..], &[][..]),
         ("glob", &["pattern"][..], &["path"][..]),
         ("grep", &["pattern"][..], &["path", "include"][..]),
@@ -1172,11 +702,6 @@ fn registry_defines_every_registered_tool_schema() {
             "write_file",
             &["file_path", "content"][..],
             &["source_refs"][..],
-        ),
-        (
-            "write_document",
-            &["file_path", "document"][..],
-            &["expected_sha256"][..],
         ),
         (
             "edit_file",
@@ -1213,49 +738,6 @@ fn registry_defines_every_registered_tool_schema() {
             &["to_agent_id", "to_agent_name"][..],
         ),
         ("broadcast_message", &["message"][..], &[][..]),
-        ("mail_list_messages", &["provider"][..], &[][..]),
-        (
-            "mail_create_draft",
-            &["provider", "to", "subject", "body"][..],
-            &["source_refs"][..],
-        ),
-        (
-            "calendar_list_events",
-            &["time_min", "time_max"][..],
-            &["calendar_id"][..],
-        ),
-        (
-            "calendar_create_event",
-            &["title", "start", "end"][..],
-            &["location", "description", "calendar_id"][..],
-        ),
-        (
-            "calendar_update_event",
-            &["event_id"][..],
-            &[
-                "title",
-                "start",
-                "end",
-                "location",
-                "description",
-                "calendar_id",
-            ][..],
-        ),
-        (
-            "calendar_delete_event",
-            &["event_id"][..],
-            &["calendar_id"][..],
-        ),
-        ("remove_skill", &["slug"][..], &[][..]),
-        ("undo_skill", &["slug"][..], &[][..]),
-        ("skill_history", &[][..], &["slug"][..]),
-        ("drive_search", &[][..], &["query"][..]),
-        ("drive_read", &["file_id"][..], &[][..]),
-        (
-            "microsoft_files_read",
-            &["connector_id", "file_key"][..],
-            &[][..],
-        ),
         ("propose_plan", &["title", "steps"][..], &["estimate"][..]),
         ("browser_navigate", &[][..], &["routeId", "url"][..]),
         ("checkpoint_list", &[][..], &[][..]),
@@ -1373,15 +855,10 @@ fn browser_navigation_schema_requires_exactly_one_typed_destination() {
 fn registry_encodes_parameter_constraints() {
     let registry = ToolRegistry::new();
 
-    for reader in ["read_file", "read_document", "connected_search"] {
-        assert_string_enum(
-            &registry,
-            reader,
-            "for_use",
-            &["write_file", "mail_create_draft"],
-        );
+    for reader in ["read_file", "connected_search"] {
+        assert_string_enum(&registry, reader, "for_use", &["write_file"]);
     }
-    for tool in ["calculate", "write_file", "mail_create_draft"] {
+    for tool in ["calculate", "write_file"] {
         let refs = parameter_schema(&registry, tool, "source_refs");
         assert_eq!(refs.get("type"), Some(&DataValue::String("array".into())));
         assert_eq!(refs.get("minItems"), Some(&DataValue::Number(1.0)));
@@ -1390,25 +867,10 @@ fn registry_encodes_parameter_constraints() {
         assert_non_blank_string(refs.get("items").and_then(data_object).unwrap());
     }
 
-    let pages = parameter_schema(&registry, "read_document", "pages");
-    assert_eq!(pages.get("type"), Some(&DataValue::String("array".into())));
-    assert_eq!(pages.get("minItems"), Some(&DataValue::Number(1.0)));
-    assert_eq!(pages.get("maxItems"), Some(&DataValue::Number(2.0)));
-    assert_eq!(pages.get("uniqueItems"), Some(&DataValue::Bool(true)));
-    let page = pages
-        .get("items")
-        .and_then(data_object)
-        .expect("page schema");
-    assert_eq!(page.get("type"), Some(&DataValue::String("integer".into())));
-    assert_eq!(page.get("minimum"), Some(&DataValue::Number(1.0)));
-    assert_eq!(page.get("maximum"), Some(&DataValue::Number(100.0)));
-
     for (tool, property) in [
         ("memory_search", "limit"),
         ("recent_memories", "limit"),
         ("web_fetch", "max_length"),
-        ("exa_search", "num_results"),
-        ("exa_search", "max_characters"),
         ("bash", "timeout"),
     ] {
         assert_property_schema(&registry, tool, property, "integer", Some(1.0), None);
@@ -1437,14 +899,6 @@ fn registry_encodes_parameter_constraints() {
         "memory_add",
         "type",
         &["fact", "observation", "task_result", "reflection"],
-    );
-    assert_property_schema(
-        &registry,
-        "exa_search",
-        "include_text",
-        "boolean",
-        None,
-        None,
     );
     assert_property_schema(&registry, "bg_output", "all", "boolean", None, None);
     assert_array_items(
@@ -1509,7 +963,6 @@ fn registry_marks_trim_rejected_strings_as_non_blank() {
     for (tool, property) in [
         ("memory_add", "content"),
         ("web_fetch", "url"),
-        ("exa_search", "query"),
         ("calculate", "expression"),
         ("read_file", "file_path"),
         ("list_dir", "path"),
@@ -1841,29 +1294,6 @@ fn strip_html_text_removes_tags_and_script_blocks() {
 }
 
 #[test]
-fn tool_registry_accepts_exa_search_descriptor() {
-    let registry = ToolRegistry::new();
-    let tools = vec![ToolDescriptor {
-        name: "exa_search".into(),
-        description: "Search Exa".into(),
-        parameters_schema: BTreeMap::from([
-            ("type".into(), DataValue::String("object".into())),
-            (
-                "properties".into(),
-                DataValue::Object(BTreeMap::from([(
-                    "query".into(),
-                    DataValue::Object(BTreeMap::new()),
-                )])),
-            ),
-        ]),
-        examples: None,
-    }];
-
-    assert!(registry.validate_tools(Some(&tools)).is_ok());
-    assert!(registry.lookup("exa_search").is_some());
-}
-
-#[test]
 fn tool_registry_accepts_calculate_and_get_current_time_descriptors() {
     let registry = ToolRegistry::new();
     let tools = vec![
@@ -2050,33 +1480,6 @@ fn tool_registry_accepts_todo_descriptors() {
     assert!(registry.validate_tools(Some(&tools)).is_ok());
     assert!(registry.lookup("todo_write").is_some());
     assert!(registry.lookup("todo_read").is_some());
-}
-
-#[test]
-fn parse_exa_results_uses_highlights_or_text() {
-    let parsed = parse_exa_results(
-        &json!({
-            "results": [
-                {
-                    "title": "Operator One",
-                    "url": "https://example.com/one",
-                    "highlights": ["First highlight", "Second highlight"]
-                },
-                {
-                    "title": "Operator Two",
-                    "url": "https://example.com/two",
-                    "text": "This is a long operator description"
-                }
-            ]
-        }),
-        true,
-        10,
-    )
-    .expect("parsed results");
-
-    assert_eq!(parsed.len(), 2);
-    assert_eq!(parsed[0].excerpt, "First highlight Second highlight");
-    assert_eq!(parsed[1].excerpt, "This is a ...");
 }
 
 #[test]
@@ -2778,7 +2181,6 @@ fn m47_shell_call(
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root),
-        None,
     )
     .with_cancel(Some(run_cancel));
     let mut config = crate::agent_runs::test_support::companion_config("M47 shell caller");
@@ -3148,7 +2550,6 @@ fn memory_correction_fixture(
         store,
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
-        None,
         None,
     );
     let agent = AgentState {
@@ -5128,7 +4529,6 @@ async fn memory_add_refuses_hidden_text_and_stores_nothing() {
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         None,
-        None,
     );
     let agent = AgentState {
         id: "agent-memory-add".into(),
@@ -5299,7 +4699,6 @@ async fn protected_instruction_writes_without_owner_gate_are_denied() {
         registry,
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.clone()),
-        None,
     );
     let agent = AgentState {
         id: "instruction-writer".into(),
@@ -5423,7 +4822,6 @@ async fn agent_writes_to_its_core_memory_copy_are_refused_and_other_user_files_n
         registry,
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.clone()),
-        None,
     );
     use crate::agent_files::write_policy::{CORE_COPY_REFUSED, REFUSED};
     let own = crate::agent_files::selection::profile_relative(&agent.id);
@@ -5473,7 +4871,6 @@ async fn core_memory_tool_rewrites_the_file_copy_in_the_main_workspace() {
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.clone()),
-        None,
     )
     .with_workspace_root(Some(checkout.clone()));
     let run = |args: &[(&str, &str)]| {
@@ -5874,7 +5271,6 @@ async fn memory_remove_of_a_core_entry_rewrites_the_file_copy() {
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.clone()),
-        None,
     );
     let added = super::memory::execute_core_memory(
         context.clone(),
@@ -5997,7 +5393,6 @@ async fn host_budget_native_children_share_the_remaining_tool_slot() {
         registry,
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.path().to_path_buf()),
-        None,
     )
     .with_execution_budget(budget, false);
     let agent = AgentState {

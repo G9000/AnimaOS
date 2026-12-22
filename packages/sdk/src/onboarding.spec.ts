@@ -23,7 +23,6 @@ describe('onboarding HTTP contracts', () => {
     };
     const agent = {
       name: 'Ada',
-      presetId: 'custom',
       system: 'Help out',
       provider: 'openai',
       model: 'model',

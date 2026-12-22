@@ -83,7 +83,6 @@ const COMMON_TOOLS = [
 const OBSERVE_TOOLS = [
   ...COMMON_TOOLS,
   'read_file',
-  'read_document_source',
   'list_dir',
   'glob',
   'grep',
@@ -94,7 +93,6 @@ const COLLABORATE_TOOLS = [
   ...OBSERVE_TOOLS,
   'memory_update',
   'write_file',
-  'write_document',
   'edit_file',
   'multi_edit',
   'todo_write',
@@ -150,7 +148,7 @@ export const ACCESS_PROFILES = {
   operate: {
     label: 'Operate',
     summary: 'Edits files, runs commands, uses apps and searches the web.',
-    risk: 'Can run shell commands, background work and apps such as coding agents. Rules still apply.',
+    risk: 'Can run shell commands, background work and apps such as external agents. Rules still apply.',
     tools: OPERATE_TOOLS,
   },
 } as const;

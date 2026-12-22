@@ -66,7 +66,7 @@ Readiness response (`ReadinessResponse`):
 | `/api/agents/{id}/mcp-connections...` | MCP connections | owner |
 | `/api/agents/{id}/community-bundles...` | Community bundles | owner |
 | `/api/agents/{id}/browser-*`, `/runs/{rid}/browser-scope` | Browser policies and scopes | owner |
-| `/api/agents/{id}/app-sessions/...`, `/acp-sessions/...`, `/coding-keys`, `/api/coding-apps`, `/api/foreign-sessions...` | Coding apps and imports | owner |
+| `/api/agents/{id}/app-sessions/...`, `/acp-sessions/...` | Stop a session or cancel an ACP turn | owner |
 | `/api/swarms...` | Swarms | open (API-key gated) |
 | `/api/workspace...` | Workspace configuration (`GET` / `PUT /api/workspace`: open); file listing, file reads, downloads and the folder picker (owner) | mixed |
 | `/api/providers...`, `/api/provider-keys...`, `/api/settings/side-model`, `/api/capabilities` | Providers, key pools, side-task model | mixed |

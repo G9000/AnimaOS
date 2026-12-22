@@ -161,7 +161,6 @@ describe('AutonomyCard', () => {
     });
     for (const item of [
       'Sending email',
-      'Calendar changes',
       'Editing AGENTS.md or CLAUDE.md',
       'Installing bundles or MCP servers',
       'Handing keys to apps',

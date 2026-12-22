@@ -160,7 +160,7 @@ it('keeps tools from newer daemon categories visible and searchable', async () =
   expect(screen.queryByText('read_file')).not.toBeInTheDocument();
 });
 
-it('renders mixed implementation status and searchable browser and document groups without enable actions', async () => {
+it('renders mixed implementation status and searchable browser and workspace groups without enable actions', async () => {
   const mixedInventory = {
     ...inventory,
     tools: [
@@ -171,12 +171,6 @@ it('renders mixed implementation status and searchable browser and document grou
         category: 'browser',
         requirements: ['Owner-selected browser policy', 'Explicit tool grant'],
       },
-      {
-        name: 'read_document',
-        description: 'Read selected PDF, DOCX, or XLSX documents',
-        category: 'documents',
-        requirements: ['Workspace access', 'Explicit tool grant'],
-      },
     ],
     extensions: [
       {
@@ -185,13 +179,6 @@ it('renders mixed implementation status and searchable browser and document grou
         status: 'partial',
         description:
           'Selected WAV input and selected-reply speech output; setup required.',
-      },
-      {
-        id: 'document-engine',
-        label: 'Document processing',
-        status: 'partial',
-        description:
-          'Bounded PDF, DOCX, and XLSX extraction; creation and OCR unavailable.',
       },
       {
         id: 'community-bundles',
@@ -220,7 +207,7 @@ it('renders mixed implementation status and searchable browser and document grou
   expect(await screen.findByText('Voice')).toBeVisible();
   expect(
     screen.getAllByText('Partial implementation · setup required'),
-  ).toHaveLength(3);
+  ).toHaveLength(2);
   expect(screen.getByText('Planned · unavailable')).toBeVisible();
   expect(screen.getByText('Implementation status unknown')).toBeVisible();
   expect(screen.getByText('Additional capabilities')).toBeVisible();
@@ -233,12 +220,12 @@ it('renders mixed implementation status and searchable browser and document grou
   expect(
     screen.getByRole('region', { name: 'Browser tools' }),
   ).toHaveTextContent('browser_observe');
-  expect(screen.queryByText('read_document')).not.toBeInTheDocument();
+  expect(screen.queryByText('read_file')).not.toBeInTheDocument();
 
-  fireEvent.change(search, { target: { value: 'documents' } });
+  fireEvent.change(search, { target: { value: 'workspace' } });
   expect(
-    screen.getByRole('region', { name: 'Document tools' }),
-  ).toHaveTextContent('read_document');
+    screen.getByRole('region', { name: 'Files & workspace' }),
+  ).toHaveTextContent('read_file');
   expect(screen.queryByText('browser_observe')).not.toBeInTheDocument();
 });
 

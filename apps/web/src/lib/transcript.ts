@@ -413,8 +413,7 @@ export function hasWrittenInput(
   return !run.recoveryOf && WRITTEN_INPUT.has(run.source);
 }
 
-/** The daemon's own note after a calendar write is applied: an `api` run
- *  that is not the owner's turn (the daemon's `is_calendar_write_followup`). */
+/** Legacy system notes must never be retried as owner instructions. */
 const CALENDAR_WRITE_REF_PREFIX = 'calendar-write:';
 
 /** A Telegram inbound turn's ref, `<connectorId>:<updateId>`, parsed the

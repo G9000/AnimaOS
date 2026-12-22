@@ -149,7 +149,7 @@ describe('approvalHeadline', () => {
     ['acp_fetch', 'network', { url: 'https://example.com' }, 'https://example.com'],
     ['acp_other', 'exec', {}, 'src/a.ts, src/b.ts'],
   ] as const)(
-    'names the coding agent and what it wants to do for %s',
+    'names the external agent and what it wants to do for %s',
     (tool, klass, extra, detail) => {
       const request = approval({
         tool,
@@ -169,7 +169,7 @@ describe('approvalHeadline', () => {
     },
   );
 
-  it('falls back to the usual headline when a coding agent request is incomplete', () => {
+  it('falls back to the usual headline when an external agent request is incomplete', () => {
     const request = approval({
       tool: 'acp_edit',
       class: 'write',
@@ -242,7 +242,7 @@ describe('doneActions', () => {
     ]);
   });
 
-  it('labels app and coding agent work and keeps their reads quiet', () => {
+  it('labels app and external agent work and keeps their reads quiet', () => {
     const actions = doneActions([
       run([
         receipt('app_start', { command: 'claude' }, 'succeeded', 10),
@@ -257,9 +257,9 @@ describe('doneActions', () => {
       ]),
     ]);
     expect(actions.map(({ title }) => title)).toEqual([
-      'Stopped a coding agent',
-      'Asked a coding agent',
-      'Started a coding agent',
+      'Stopped an external agent',
+      'Asked an external agent',
+      'Started an external agent',
       'Stopped an app',
       'Typed into an app',
       'Started an app',

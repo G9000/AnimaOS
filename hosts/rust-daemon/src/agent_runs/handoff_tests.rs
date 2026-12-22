@@ -9,7 +9,6 @@ use anima_core::{Content, DataValue, TaskResult, TaskStatus, ToolCall};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use tokio::sync::{RwLock, Semaphore};
 
-mod mail;
 mod ordinary;
 mod step_log;
 
@@ -206,33 +205,6 @@ async fn regrant_does_not_revive_a_reference() {
         f.execute(write("allowed", &[&fresh])).await.status,
         TaskStatus::Success
     );
-}
-
-#[tokio::test]
-async fn a_complete_workspace_document_uses_its_original_bytes() {
-    let mut f = Fixture::new().await;
-    f.context = f.context.with_document_extractor(Arc::new(
-        super::workspace_document_tests::RecordingParser::default(),
-    ));
-    let bytes = include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/documents/m54-selected.docx"
-    ));
-    let filename = f.workspace.join("offer.docx");
-    std::fs::write(&filename, bytes).unwrap();
-    let result = f
-        .execute(call(
-            "read",
-            "read_document",
-            &[("file_path", "offer.docx"), ("for_use", "write_file")],
-        ))
-        .await;
-    let id = reference(&result);
-    let mut replaced = *bytes;
-    replaced[0] ^= 1;
-    std::fs::write(&filename, replaced).unwrap();
-    assert!(f.execute(write("stale-doc", &[&id])).await.error.is_some());
-    assert!(!f.reply().exists());
 }
 
 #[tokio::test]
@@ -503,7 +475,6 @@ async fn refuses_unbounded_pages_truncation_and_invalid_selections_without_expos
     for invalid in [
         write("duplicate", &[&id, &id]),
         write("mixed", &[&id, "sr_00000000000000000000000000000000"]),
-        with_refs(call("wrong-use", "mail_create_draft", &[]), &[&id]),
     ] {
         assert!(f.execute(invalid).await.error.is_some());
     }
@@ -559,14 +530,7 @@ struct Fixture {
     context: crate::tools::ToolExecutionContext,
 }
 
-const TOOLS: &[&str] = &[
-    "read_file",
-    "write_file",
-    "calculate",
-    "read_document",
-    "connected_search",
-    "mail_create_draft",
-];
+const TOOLS: &[&str] = &["read_file", "write_file", "calculate", "connected_search"];
 
 fn owner(state: &mut DaemonState, name: &str) -> String {
     let mut config = companion_config(name);

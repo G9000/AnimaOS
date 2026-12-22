@@ -1,6 +1,6 @@
 # Search connected accounts and start workflows
 
-Open **Connections → Search and account workflows**. Connect an account under Services first, then enable each source you want to keep searchable on this daemon. Enabling search does not grant permission to send mail or apply calendar changes.
+Open **Connections → Search and account workflows**. Connect an account under Services first, then enable each source you want to keep searchable on this daemon. Calendar access is read-only. Enabling search never grants permission to send mail. Earlier calendar changes remain visible as history. Pending entries cannot be applied.
 
 Search covers Gmail, Outlook and IMAP inbox content, the files you selected for Google Drive, and your connected Google calendars. It searches the retained local index rather than your entire account. Each source shows its scope, indexed item count, last successful refresh and any error. Enabled sources refresh about every two minutes while the daemon is running; **Refresh account content** requests an earlier refresh.
 

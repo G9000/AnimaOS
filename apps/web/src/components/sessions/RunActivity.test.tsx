@@ -931,7 +931,7 @@ describe('PendingMessage', () => {
   });
 });
 
-describe('ToolBlock coding-agent status', () => {
+describe('ToolBlock external agent status', () => {
   const started: ToolStep = {
     ...step,
     stepId: 'run_1:2',
@@ -950,7 +950,7 @@ describe('ToolBlock coding-agent status', () => {
     }),
   };
 
-  it('shows a coding agent as running while a later prompt to it is still in flight', () => {
+  it('shows an external agent as running while a later prompt to it is still in flight', () => {
     const prompting: ToolStep = {
       ...step,
       stepId: 'run_1:3',

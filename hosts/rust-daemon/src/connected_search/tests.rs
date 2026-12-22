@@ -429,7 +429,7 @@ pub(super) fn fixture() -> (
         .id;
     let tools = state
         .tool_registry
-        .resolve_descriptors(["mail_list_messages", "drive_read", "calendar_list_events"])
+        .resolve_descriptors(["read_file"])
         .unwrap();
     state
         .update_agent(
@@ -567,7 +567,7 @@ async fn handoff_from_an_indexed_item_rechecks_the_same_citation_before_writing(
         });
         let tools = s
             .tool_registry
-            .resolve_descriptors(["connected_search", "mail_list_messages", "write_file"])
+            .resolve_descriptors(["connected_search", "write_file"])
             .unwrap();
         s.update_agent(
             &agent,
@@ -763,7 +763,7 @@ async fn handoff_refuses_foreign_missing_stale_incomplete_or_revoked_items() {
         .status = "active".into();
     let tools = state
         .tool_registry
-        .resolve_descriptors(["mail_list_messages"])
+        .resolve_descriptors(["read_file"])
         .unwrap();
     state
         .update_agent(

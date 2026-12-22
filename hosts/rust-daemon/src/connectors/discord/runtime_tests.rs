@@ -1,8 +1,5 @@
 //! Native runtime regressions use injected transport and vault; never live Discord.
 use super::*;
-use crate::agent_runs::test_support::discovery_config;
-#[path = "channel_tests.rs"]
-mod channel_tests;
 #[test]
 fn uncertainty_review_retains_receipts_and_audit_and_only_suppresses_unsent_tail() {
     let connector = fixture_connector();
@@ -80,35 +77,9 @@ use std::sync::atomic::AtomicU64;
 use tokio::sync::{RwLock, Semaphore};
 #[derive(Default)]
 struct FakeTransport {
-    admin_requests: StdMutex<Vec<channel_admin_model::DiscordChannelAdminRequest>>,
-    admin_responses: StdMutex<VecDeque<Result<serde_json::Value, DiscordTransportError>>>,
-    admin_write_responses: StdMutex<VecDeque<Result<serde_json::Value, DiscordTransportError>>>,
-    admin_channels: StdMutex<HashMap<String, serde_json::Value>>,
-    guild_channels: StdMutex<Vec<DiscordGuildChannel>>,
-    guild_list_gate: AtomicBool,
-    guild_list_entered: SemaphoreHolder,
-    guild_list_release: SemaphoreHolder,
-    guild_create_calls: AtomicUsize,
-    guild_edit_calls: AtomicUsize,
-    guild_error: StdMutex<Option<DiscordTransportError>>,
-    guild_response: StdMutex<Option<DiscordGuildChannel>>,
-    guild_gate: AtomicBool,
-    guild_entered: SemaphoreHolder,
-    guild_release: SemaphoreHolder,
-    application_check: StdMutex<Option<Result<DiscordBotCheck, DiscordTransportError>>>,
-    history_messages: StdMutex<Vec<DiscordMessage>>,
-    history_calls: StdMutex<Vec<(String, Option<String>, usize)>>,
-    history_gate: AtomicBool,
-    history_entered: SemaphoreHolder,
-    history_release: SemaphoreHolder,
     downloads: StdMutex<HashMap<String, Vec<u8>>>,
     download_calls: AtomicUsize,
     download_error: StdMutex<Option<DiscordTransportError>>,
-    files: StdMutex<Vec<(String, String, Vec<u8>, String)>>,
-    file_error: StdMutex<Option<DiscordTransportError>>,
-    file_gate: AtomicBool,
-    file_entered: SemaphoreHolder,
-    file_release: SemaphoreHolder,
     channels: StdMutex<HashMap<String, DiscordChannelMetadata>>,
     title_lookup_gate: AtomicBool,
     title_lookup_entered: SemaphoreHolder,
@@ -118,10 +89,6 @@ struct FakeTransport {
     thread_calls: AtomicUsize,
     rename_calls: AtomicUsize,
     rename_error: StdMutex<Option<DiscordTransportError>>,
-    rename_gate: AtomicBool,
-    rename_entered: SemaphoreHolder,
-    rename_release: SemaphoreHolder,
-    rename_response: StdMutex<Option<DiscordChannelMetadata>>,
     thread_error: StdMutex<Option<DiscordTransportError>>,
     sent_chunks: StdMutex<Vec<(String, String)>>,
     typing_calls: AtomicUsize,
@@ -148,416 +115,6 @@ impl Default for SemaphoreHolder {
 }
 #[async_trait::async_trait]
 impl DiscordTransport for FakeTransport {
-    async fn channel_admin(
-        &self,
-        token: &DiscordBotToken,
-        request: &channel_admin_model::DiscordChannelAdminRequest,
-    ) -> Result<serde_json::Value, DiscordTransportError> {
-        use channel_admin_model::{
-            DiscordChannelAdminMethod as Method, DiscordChannelAdminRoute as Route,
-        };
-        use serde_json::{json, Value};
-        self.admin_requests.lock().unwrap().push(request.clone());
-        if let Some(response) = self.admin_responses.lock().unwrap().pop_front() {
-            return response;
-        }
-        if request.method != Method::Get {
-            if let Some(response) = self.admin_write_responses.lock().unwrap().pop_front() {
-                return response;
-            }
-        }
-        let current_channel = |id: &str| -> Result<Value, DiscordTransportError> {
-            if let Some(channel) = self.admin_channels.lock().unwrap().get(id).cloned() {
-                return Ok(channel);
-            }
-            let inventory_channel = self
-                .guild_channels
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|channel| channel.id == id)
-                .map(|channel| {
-                    let mut value = serde_json::to_value(channel).unwrap();
-                    value["permission_overwrites"] = json!([]);
-                    value
-                });
-            if let Some(channel) = inventory_channel {
-                return Ok(channel);
-            }
-            self.channels.lock().unwrap().get(id).map(|channel| {
-                let kind = if channel.kind == DiscordChannelKind::GuildThread { 11 } else { 0 };
-                json!({"id":channel.id,"guild_id":channel.guild_id,"name":channel.name,
-                    "type":kind,"parent_id":channel.parent_channel_id,"permission_overwrites":[],
-                    "thread_metadata":{"archived":false,"locked":false,"auto_archive_duration":1440}})
-            }).ok_or(DiscordTransportError::HttpStatus { status:404 })
-        };
-        match &request.route {
-            Route::Channel { channel_id } => {
-                let mut channel = current_channel(channel_id)?;
-                match request.method {
-                    Method::Get => Ok(channel),
-                    Method::Delete => {
-                        self.admin_channels.lock().unwrap().remove(channel_id);
-                        self.guild_channels
-                            .lock()
-                            .unwrap()
-                            .retain(|value| value.id != *channel_id);
-                        Ok(channel)
-                    }
-                    Method::Patch => {
-                        let legacy_rename = request
-                            .body
-                            .as_ref()
-                            .and_then(Value::as_object)
-                            .filter(|body| body.len() == 1)
-                            .and_then(|body| body.get("name"))
-                            .and_then(Value::as_str)
-                            .filter(|_| {
-                                self.channels.lock().unwrap().get(channel_id).is_some_and(
-                                    |channel| channel.kind == DiscordChannelKind::GuildThread,
-                                )
-                            });
-                        if let Some(name) = legacy_rename {
-                            let renamed = self.rename_thread(token, channel_id, name).await?;
-                            channel["id"] = json!(renamed.id);
-                            channel["guild_id"] = json!(renamed.guild_id);
-                            channel["name"] = json!(renamed.name);
-                            channel["parent_id"] = json!(renamed.parent_channel_id);
-                            self.admin_channels
-                                .lock()
-                                .unwrap()
-                                .insert(channel_id.clone(), channel.clone());
-                            return Ok(channel);
-                        }
-                        for (key, value) in request
-                            .body
-                            .as_ref()
-                            .and_then(Value::as_object)
-                            .ok_or(DiscordTransportError::InvalidInput)?
-                        {
-                            if matches!(
-                                key.as_str(),
-                                "archived" | "locked" | "auto_archive_duration" | "invitable"
-                            ) {
-                                channel["thread_metadata"][key] = value.clone();
-                            } else {
-                                channel[key] = value.clone();
-                            }
-                        }
-                        self.admin_channels
-                            .lock()
-                            .unwrap()
-                            .insert(channel_id.clone(), channel.clone());
-                        Ok(channel)
-                    }
-                    _ => Err(DiscordTransportError::InvalidInput),
-                }
-            }
-            Route::GuildChannels { guild_id } => {
-                let mut channel = request
-                    .body
-                    .clone()
-                    .ok_or(DiscordTransportError::InvalidInput)?;
-                channel["id"] = json!("990");
-                channel["guild_id"] = json!(guild_id);
-                channel["position"] = json!(0);
-                self.admin_channels
-                    .lock()
-                    .unwrap()
-                    .insert("990".into(), channel.clone());
-                Ok(channel)
-            }
-            Route::GuildPositions { guild_id } => {
-                let positions = request
-                    .body
-                    .as_ref()
-                    .and_then(Value::as_array)
-                    .ok_or(DiscordTransportError::InvalidInput)?;
-                for position in positions {
-                    let id = position["id"]
-                        .as_str()
-                        .ok_or(DiscordTransportError::InvalidInput)?;
-                    let mut channel = current_channel(id)?;
-                    if channel["guild_id"] != *guild_id {
-                        return Err(DiscordTransportError::InvalidInput);
-                    }
-                    for field in ["position", "parent_id"] {
-                        if let Some(value) = position.get(field) {
-                            channel[field] = value.clone();
-                        }
-                    }
-                    self.admin_channels
-                        .lock()
-                        .unwrap()
-                        .insert(id.into(), channel.clone());
-                }
-                Ok(Value::Null)
-            }
-            Route::Permission {
-                channel_id,
-                overwrite_id,
-            } => {
-                let mut channel = current_channel(channel_id)?;
-                if channel.get("permission_overwrites").is_none() {
-                    channel["permission_overwrites"] = json!([]);
-                }
-                let overwrites = channel["permission_overwrites"].as_array_mut().unwrap();
-                overwrites.retain(|overwrite| overwrite["id"] != *overwrite_id);
-                if request.method == Method::Put {
-                    let mut overwrite = request
-                        .body
-                        .clone()
-                        .ok_or(DiscordTransportError::InvalidInput)?;
-                    overwrite["id"] = json!(overwrite_id);
-                    overwrites.push(overwrite);
-                }
-                self.admin_channels
-                    .lock()
-                    .unwrap()
-                    .insert(channel_id.clone(), channel);
-                Ok(Value::Null)
-            }
-            Route::MemberPermissions {
-                channel_id,
-                user_id,
-            } => {
-                current_channel(channel_id)?;
-                Ok(json!({"channel_id":channel_id,"user_id":user_id,"permissions":"1024"}))
-            }
-            Route::RolePermissions {
-                channel_id,
-                role_id,
-            } => {
-                current_channel(channel_id)?;
-                Ok(json!({"channel_id":channel_id,"role_id":role_id,"permissions":"1024"}))
-            }
-            Route::ThreadStart {
-                channel_id,
-                message_id,
-            } => {
-                let parent = current_channel(channel_id)?;
-                let body = request
-                    .body
-                    .as_ref()
-                    .ok_or(DiscordTransportError::InvalidInput)?;
-                let id = message_id.as_deref().unwrap_or("991");
-                let kind = if parent["type"] == 5 {
-                    10
-                } else {
-                    body.get("type").and_then(Value::as_u64).unwrap_or(11)
-                };
-                let mut thread = json!({"id":id,"guild_id":parent["guild_id"],"parent_id":channel_id,
-                    "type":kind,"name":body["name"],"rate_limit_per_user":0,
-                    "thread_metadata":{"archived":false,"locked":false,"auto_archive_duration":1440}});
-                for field in ["rate_limit_per_user", "applied_tags"] {
-                    if let Some(value) = body.get(field) {
-                        thread[field] = value.clone();
-                    }
-                }
-                for field in ["auto_archive_duration", "invitable"] {
-                    if let Some(value) = body.get(field) {
-                        thread["thread_metadata"][field] = value.clone();
-                    }
-                }
-                if let Some(message) = body.get("message") {
-                    thread["message"] = message.clone();
-                    thread["message"]["id"] = json!("992");
-                    thread["message"]["channel_id"] = json!(id);
-                }
-                self.admin_channels
-                    .lock()
-                    .unwrap()
-                    .insert(id.into(), thread.clone());
-                Ok(thread)
-            }
-            Route::GuildThreads { guild_id } => {
-                let threads: Vec<_> = self
-                    .admin_channels
-                    .lock()
-                    .unwrap()
-                    .values()
-                    .filter(|channel| {
-                        channel["guild_id"] == *guild_id
-                            && channel["parent_id"].is_string()
-                            && matches!(channel["type"].as_u64(), Some(10..=12))
-                    })
-                    .cloned()
-                    .collect();
-                Ok(json!({"threads":threads,"members":[],"has_more":false}))
-            }
-            Route::ArchivedThreads { channel_id, .. } => {
-                current_channel(channel_id)?;
-                Ok(json!({"threads":[],"members":[],"has_more":false}))
-            }
-            Route::ThreadMembers {
-                channel_id,
-                user_id,
-                ..
-            } => {
-                current_channel(channel_id)?;
-                if request.method == Method::Get {
-                    Ok(if let Some(user_id) = user_id {
-                        json!({"id":channel_id,"user_id":user_id,"join_timestamp":"2026-11-14T00:00:00Z","flags":0})
-                    } else {
-                        json!([])
-                    })
-                } else {
-                    Ok(Value::Null)
-                }
-            }
-            Route::VoiceStatus { channel_id } => {
-                current_channel(channel_id)?;
-                Ok(Value::Null)
-            }
-            Route::Follow { channel_id } => Ok(json!({"channel_id":channel_id,"webhook_id":"998"})),
-        }
-    }
-    async fn list_guild_channels(
-        &self,
-        _: &DiscordBotToken,
-        _: &str,
-    ) -> Result<Vec<DiscordGuildChannel>, DiscordTransportError> {
-        self.guild_list_entered.0.add_permits(1);
-        if self.guild_list_gate.load(Ordering::SeqCst) {
-            self.guild_list_release.0.acquire().await.unwrap().forget();
-        }
-        let inventory = self.guild_channels.lock().unwrap().clone();
-        if !inventory.is_empty() {
-            return Ok(inventory);
-        }
-        let channels = self.channels.lock().unwrap();
-        let mut inventory = Vec::new();
-        for channel in channels.values() {
-            let (id, name) = if channel.kind == DiscordChannelKind::GuildThread {
-                let Some(parent) = &channel.parent_channel_id else {
-                    continue;
-                };
-                (parent.clone(), format!("channel-{parent}"))
-            } else {
-                (
-                    channel.id.clone(),
-                    channel
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| format!("channel-{}", channel.id)),
-                )
-            };
-            if inventory
-                .iter()
-                .any(|channel: &DiscordGuildChannel| channel.id == id)
-            {
-                continue;
-            }
-            inventory.push(DiscordGuildChannel {
-                id,
-                guild_id: channel.guild_id.clone(),
-                name,
-                kind: 0,
-                topic: None,
-                parent_id: None,
-                position: 0,
-            });
-        }
-        Ok(inventory)
-    }
-    async fn create_guild_channel(
-        &self,
-        _: &DiscordBotToken,
-        guild: &str,
-        request: &DiscordChannelCreate,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        let count = self.guild_create_calls.fetch_add(1, Ordering::SeqCst);
-        self.guild_entered.0.add_permits(1);
-        if self.guild_gate.load(Ordering::SeqCst) {
-            self.guild_release.0.acquire().await.unwrap().forget();
-        }
-        if let Some(error) = *self.guild_error.lock().unwrap() {
-            return Err(error);
-        }
-        let channel = DiscordGuildChannel {
-            id: (900 + count).to_string(),
-            guild_id: guild.into(),
-            name: request.name.clone(),
-            kind: request.kind,
-            topic: request.topic.clone(),
-            parent_id: request.parent_id.clone(),
-            position: 0,
-        };
-        self.guild_channels.lock().unwrap().push(channel.clone());
-        Ok(self
-            .guild_response
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or(channel))
-    }
-    async fn edit_guild_channel(
-        &self,
-        _: &DiscordBotToken,
-        _: &str,
-        id: &str,
-        request: &DiscordChannelEdit,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        self.guild_edit_calls.fetch_add(1, Ordering::SeqCst);
-        self.guild_entered.0.add_permits(1);
-        if self.guild_gate.load(Ordering::SeqCst) {
-            self.guild_release.0.acquire().await.unwrap().forget();
-        }
-        if let Some(error) = *self.guild_error.lock().unwrap() {
-            return Err(error);
-        }
-        let mut channels = self.guild_channels.lock().unwrap();
-        let channel = channels
-            .iter_mut()
-            .find(|v| v.id == id)
-            .ok_or(DiscordTransportError::InvalidInput)?;
-        if let Some(name) = &request.name {
-            channel.name = name.clone();
-        }
-        if let Some(topic) = &request.topic {
-            channel.topic = Some(topic.clone());
-        }
-        if let Some(parent) = &request.parent_id {
-            channel.parent_id = parent.clone();
-        }
-        Ok(self
-            .guild_response
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or_else(|| channel.clone()))
-    }
-    async fn read_thread_history(
-        &self,
-        _: &DiscordBotToken,
-        channel: &str,
-        before: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<DiscordMessage>, DiscordTransportError> {
-        self.history_calls
-            .lock()
-            .unwrap()
-            .push((channel.into(), before.map(str::to_owned), limit));
-        self.history_entered.0.add_permits(1);
-        if self.history_gate.load(Ordering::SeqCst) {
-            self.history_release.0.acquire().await.unwrap().forget();
-        }
-        let before = before.map(|id| id.parse::<u64>().unwrap());
-        let mut messages = self
-            .history_messages
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|message| {
-                message.channel_id == channel
-                    && before.is_none_or(|id| message.id.parse::<u64>().unwrap() < id)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        messages.sort_by_key(|message| std::cmp::Reverse(message.id.parse::<u64>().unwrap()));
-        messages.truncate(limit);
-        Ok(messages)
-    }
     async fn download_attachment(
         &self,
         _: &str,
@@ -574,48 +131,14 @@ impl DiscordTransport for FakeTransport {
             .cloned()
             .ok_or(DiscordTransportError::Transport)
     }
-    async fn send_file(
-        &self,
-        _: &DiscordBotToken,
-        channel: &str,
-        file: &DiscordFileUpload,
-        caption: &str,
-        _: &str,
-    ) -> Result<DiscordFileReceipt, DiscordTransportError> {
-        self.file_entered.0.add_permits(1);
-        if self.file_gate.load(Ordering::SeqCst) {
-            self.file_release.0.acquire().await.unwrap().forget();
-        }
-        if let Some(error) = self.file_error.lock().unwrap().take() {
-            return Err(error);
-        }
-        self.files.lock().unwrap().push((
-            channel.into(),
-            file.filename.clone(),
-            file.bytes.clone(),
-            caption.into(),
-        ));
-        Ok(DiscordFileReceipt {
-            sent: true,
-            message_id: "901".into(),
-            channel_id: channel.into(),
-            attachment_id: "902".into(),
-            filename: file.filename.clone(),
-            size: file.bytes.len() as u64,
-        })
-    }
     async fn check_application(
         &self,
         _: &DiscordBotToken,
     ) -> Result<DiscordBotCheck, DiscordTransportError> {
-        if let Some(result) = self.application_check.lock().unwrap().clone() {
-            return result;
-        }
         Ok(DiscordBotCheck {
             application_id: "11".into(),
             bot: fixture_connector().bot,
             owner_user_ids: vec!["44".into()],
-            management_owner_user_id: Some("44".into()),
             message_content_enabled: true,
             invite_url: client::invite_url("11"),
         })
@@ -665,15 +188,8 @@ impl DiscordTransport for FakeTransport {
         name: &str,
     ) -> Result<DiscordChannelMetadata, DiscordTransportError> {
         self.rename_calls.fetch_add(1, Ordering::SeqCst);
-        self.rename_entered.0.add_permits(1);
-        if self.rename_gate.load(Ordering::SeqCst) {
-            self.rename_release.0.acquire().await.unwrap().forget();
-        }
         if let Some(error) = self.rename_error.lock().unwrap().take() {
             return Err(error);
-        }
-        if let Some(response) = self.rename_response.lock().unwrap().take() {
-            return Ok(response);
         }
         let mut channels = self.channels.lock().unwrap();
         let thread = channels.get_mut(channel).expect("created thread");

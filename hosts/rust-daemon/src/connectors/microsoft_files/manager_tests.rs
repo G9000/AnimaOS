@@ -5,7 +5,6 @@ use super::super::{
     },
 };
 use super::*;
-use crate::connected_search::SourceReader;
 use crate::connectors::oauth_apps::OAuthAppCredentials;
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -157,7 +156,7 @@ async fn fixture() -> (
     let agent = state
         .create_agent(
             serde_json::from_value(
-                serde_json::json!({"name":"files-owner", "model":"deterministic"}),
+                serde_json::json!({"name":"files-owner", "model":"deterministic", "tools":state.tool_registry.resolve_descriptors(["connected_search"]).unwrap()}),
             )
             .unwrap(),
         )
@@ -203,7 +202,7 @@ struct ProjectKnowledgeFixture {
     knowledge: crate::projects::knowledge::KnowledgeService,
     project: String,
     resource: String,
-    _private: crate::document_edits::store::test_support::PrivateTestDirectory,
+    _private: crate::private_storage::test_support::PrivateTestDirectory,
 }
 
 async fn project_knowledge_fixture() -> ProjectKnowledgeFixture {
@@ -240,7 +239,7 @@ async fn project_knowledge_fixture() -> ProjectKnowledgeFixture {
         )
         .await
         .unwrap();
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let knowledge = KnowledgeService::open(private.path().to_owned(), None).unwrap();
     {
         let mut guard = state.write().await;
@@ -658,7 +657,12 @@ async fn selected_read_is_fenced_against_reselection_and_revoked_refresh() {
         .await
         .unwrap();
     let content = manager
-        .read_for_agent(agent.clone(), record.id.clone(), key.clone())
+        .read_selected(
+            agent.clone(),
+            record.id.clone(),
+            selected.generation.clone(),
+            key.clone(),
+        )
         .await
         .unwrap();
     let empty = manager

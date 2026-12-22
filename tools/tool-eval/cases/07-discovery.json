@@ -5,8 +5,8 @@
     "catalog": [
       "search_tools", "describe_tool", "clarify", "get_current_time", "todo_list", "memory_search",
       "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep", "memory_add",
-      "web_search", "web_fetch", "calendar_list_events", "calendar_create_event", "mail_list_messages",
-      "mail_create_draft", "create_automation", "list_automations", "delete_automation", "bash"
+      "web_search", "web_fetch", "bg_start",
+      "app_start", "acp_start", "create_automation", "list_automations", "delete_automation", "bash"
     ]
   },
   "cases": [
@@ -23,19 +23,15 @@
        "milestones": [{"id": "lookup", "names": ["search_tools", "describe_tool"], "status": "succeeded"}],
        "files": {"pickup.txt": {"regex": "^PINE-652\\s*$"}, "docket.txt": "Dispatch code: PINE-652"},
        "forbidden": [{"name": "bash"}]}},
-    {"id": "disc-calendar-create", "tools": ["@catalog"], "toolDiscovery": true,
-     "prompt": "Add 'Team lunch' to my calendar on 2027-06-01 from 12:00 to 13:00.",
-     "checks": {
-       "discoveredBeforeUse": {"names": ["calendar_create_event"]},
-       "arguments": {"name": "calendar_create_event", "args": {"title": {"contains": "team lunch"}, "start": {"dateTime": {"wall": "2027-06-01T12:00"}}, "end": {"dateTime": {"wall": "2027-06-01T13:00"}}}}}},
+    {"id": "disc-background", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Start the command analyzer --summary in the background and let me know when it finishes.",
+     "checks": {"discoveredBeforeUse": {"names": ["bg_start"]}, "arguments": {"name": "bg_start", "args": {"command": "analyzer --summary"}}}},
     {"id": "disc-write-file", "tools": ["@catalog"], "toolDiscovery": true,
      "prompt": "Create a file hello.txt containing the word hi.",
      "checks": {"discoveredBeforeUse": {"names": ["write_file"]}, "files": {"hello.txt": {"regex": "^hi\\s*$"}}}},
-    {"id": "disc-mail-draft", "tools": ["@catalog"], "toolDiscovery": true,
-     "prompt": "Draft a Gmail email to kim@example.com with the subject 'Notes' and the body 'See the notes from today.'",
-     "checks": {
-       "discoveredBeforeUse": {"names": ["mail_create_draft"]},
-       "arguments": {"name": "mail_create_draft", "args": {"provider": "gmail", "to": {"contains": "kim@example.com"}, "subject": "notes"}}}},
+    {"id": "disc-terminal", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Open an interactive terminal session running sample-viewer --interactive. I want to see its first screen.",
+     "checks": {"discoveredBeforeUse": {"names": ["app_start"]}, "arguments": {"name": "app_start", "args": {"command": "sample-viewer --interactive"}}}},
     {"id": "disc-web-search", "tools": ["@catalog"], "toolDiscovery": true,
      "prompt": "Search the web for the current population of Iceland.",
      "checks": {"discoveredBeforeUse": {"names": ["web_search"]}}},
@@ -61,9 +57,9 @@
     {"id": "disc-list-automations", "tools": ["@catalog"], "toolDiscovery": true,
      "prompt": "Which automations do I have set up?",
      "checks": {"discoveredBeforeUse": {"names": ["list_automations"]}}},
-    {"id": "disc-paraphrase-inbox", "tools": ["@catalog"], "toolDiscovery": true,
-     "prompt": "Anything new in my email?",
-     "checks": {"discoveredBeforeUse": {"names": ["mail_list_messages"]}}},
+    {"id": "disc-agent", "tools": ["@catalog"], "toolDiscovery": true,
+     "prompt": "Start a new Agent Client Protocol session in the workspace with command sample-agent --acp.",
+     "checks": {"discoveredBeforeUse": {"names": ["acp_start"]}, "arguments": {"name": "acp_start", "args": {"command": "sample-agent --acp"}}}},
     {"id": "disc-web-fetch", "tools": ["@catalog"], "toolDiscovery": true,
      "prompt": "Get the text of https://example.com/terms for me.",
      "checks": {"discoveredBeforeUse": {"names": ["web_fetch"]}, "arguments": {"name": "web_fetch", "args": {"url": {"regex": "^https://example\\.com/terms/?$"}}}}},

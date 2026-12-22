@@ -11,8 +11,6 @@ export type OutcomeCriterion =
   | { kind: 'file_sha256'; id: string; path: string; sha256: string }
   | { kind: 'file_json'; id: string; path: string; pointer: string; expected: OutcomeJson }
   | { kind: 'response_text'; id: string; contains: string }
-  | { kind: 'document'; id: string; path: string; check: 'complete_rendering' | 'recalculated_without_errors' }
-  | { kind: 'artifact_inspection'; id: string; reportSha256: string; locator: string; subjectSha256: string }
   | { kind: 'quality'; id: string; rubric: string };
 
 export interface OutcomeDefinition {
@@ -44,9 +42,14 @@ export interface OutcomeIteration {
   observations: OutcomeObservation[];
 }
 
+/** Older reports can be read but their archived checks cannot be requested. */
+type ReportCriterion = OutcomeCriterion
+  | { kind: 'document'; id: string; path: string; check: 'complete_rendering' | 'recalculated_without_errors' }
+  | { kind: 'artifact_inspection'; id: string; reportSha256: string; locator: string; subjectSha256: string };
+
 /** Daemon-owned evidence for an opt-in run; runtime completion alone is not a pass. */
 export interface RunOutcome {
-  definition: OutcomeDefinition;
+  definition: Omit<OutcomeDefinition, 'criteria'> & { criteria: ReportCriterion[] };
   revision: number;
   rootRunId: string;
   taskSha256: string;

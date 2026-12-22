@@ -49,9 +49,9 @@ it('preserves additive browser and document categories with partial inventory st
         requirements: ['Owner-selected browser policy', 'Explicit tool grant'],
       },
       {
-        name: 'read_document',
-        description: 'Read selected PDF, DOCX, or XLSX files',
-        category: 'documents',
+        name: 'read_file',
+        description: 'Read a workspace file',
+        category: 'workspace',
         requirements: ['Workspace access', 'Explicit tool grant'],
       },
     ],

@@ -361,7 +361,7 @@ function mockRuns() {
 
 function mockBrowserPolicy(): BrowserPolicy {
   const policy: BrowserPolicy = {
-    id: 'local-quotes',
+    id: 'local-exports',
     origin: 'http://127.0.0.1:43220',
     routes: [{ id: 'home', method: 'GET', path: '/' }],
     policyDigest: 'a'.repeat(64),
@@ -409,11 +409,11 @@ it('sends ordinary messages from an existing chat without browser selection or s
   );
   expectNoComposerBrowserControls();
   expect(daemon.startRun).not.toHaveBeenCalled();
-  await user.type(input, 'Compare offers');
+  await user.type(input, 'Read the table');
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(daemon.startRun).toHaveBeenCalledTimes(1));
   expect(daemon.startRun).toHaveBeenCalledWith(
-    'agent-main', 'room-7', expect.objectContaining({ text: 'Compare offers' }),
+    'agent-main', 'room-7', expect.objectContaining({ text: 'Read the table' }),
     expect.any(String),
   );
   await user.type(input, 'Just a chat');
@@ -510,7 +510,7 @@ it('keeps an opened historical chat and its ordinary draft when main resolution 
   });
   mockProviders();
   routes.sessions.push(sessionFixture('existing-chat', {
-    agentId: 'alpha', title: 'Existing quotes', origin: 'api',
+    agentId: 'alpha', title: 'Existing exports', origin: 'api',
     lastActivityAtMs: Date.now(),
   }));
   const creating = deferred<void>();
@@ -528,7 +528,7 @@ it('keeps an opened historical chat and its ordinary draft when main resolution 
   await waitFor(() => expect(ensureMain).toHaveBeenCalledTimes(1));
   expect(startRun).not.toHaveBeenCalled();
   await openSessions(user);
-  await user.click(await screen.findByRole('button', { name: 'Existing quotes' }));
+  await user.click(await screen.findByRole('button', { name: 'Existing exports' }));
   await waitFor(() => expect(window.location.hash).toBe('#/s/existing-chat'));
   const input = screen.getByPlaceholderText('Message Alpha…');
   await waitFor(() => expect(input).toBeEnabled());
@@ -2720,53 +2720,6 @@ it.each(['original', 'edited', 'declined'])('binds %s recovered checks to the re
   expect(key === 'checked-message').toBe(action === 'original');
 });
 
-it('keeps a recovered preview edit restricted after reload and instruction changes', async () => {
-  const user = userEvent.setup();
-  vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
-  vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [snapshot('agent-main', 'Nova', 1)] });
-  mockProviders();
-  routes.sessions.push(sessionFixture('room-7', { title: 'Document editing', origin: 'api', lastActivityAtMs: Date.now() }));
-  const documentEditContext = { version: 1, source: { kind: 'workspace', path: 'report.html', sha256: 'a'.repeat(64), scope: 'd'.repeat(64) }, selection: { kind: 'html_text', start_utf8: 3, end_utf8: 8, expected_text: 'Hello' } };
-  sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'recovered-edit', text: 'Rewrite this\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}', conversation: 'agent-main\u0000session:room-7', agentId: 'agent-main', sessionId: 'room-7', createdAtMs: 1, documentEditContext }]));
-  window.history.replaceState(null, '', '/#/s/room-7');
-  render(<ViewHarness />);
-  await waitFor(() => expect(screen.getByPlaceholderText('Message Nova…')).toBeEnabled());
-  await user.click(await screen.findByRole('button', { name: 'Restore message' }));
-  const input = screen.getByPlaceholderText('Message Nova…');
-  expect(input).toHaveValue('Rewrite this\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}');
-  expect(screen.getByRole('region', { name: 'Selected content for edit' })).toHaveTextContent('Hello');
-  fireEvent.change(input, { target: { value: 'Use a warmer tone' } });
-  await user.type(input, '{Enter}');
-  await waitFor(() => expect(daemon.startRun).toHaveBeenCalledOnce());
-  expect(daemon.startRun).toHaveBeenCalledWith('agent-main', 'room-7', expect.objectContaining({ text: 'Use a warmer tone', mode: 'queue', documentEditContext }), expect.not.stringMatching('recovered-edit'));
-});
-
-it.each(['remove', 'clear'])('lets the owner %s a recovered preview selection before a new ordinary message', async (discard) => {
-  const user = userEvent.setup();
-  vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
-  vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [snapshot('agent-main', 'Nova', 1)] });
-  mockProviders();
-  routes.sessions.push(sessionFixture('room-7', { title: 'Document editing', origin: 'api', lastActivityAtMs: Date.now() }));
-  const documentEditContext = { version: 1, source: { kind: 'workspace', path: 'report.html', sha256: 'a'.repeat(64), scope: 'd'.repeat(64) }, selection: { kind: 'html_text', start_utf8: 3, end_utf8: 8, expected_text: 'Hello' } };
-  sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'recovered-edit', text: 'Rewrite this\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}', conversation: 'agent-main\u0000session:room-7', agentId: 'agent-main', sessionId: 'room-7', createdAtMs: 1, documentEditContext }]));
-  window.history.replaceState(null, '', '/#/s/room-7');
-  render(<ViewHarness />);
-  await waitFor(() => expect(screen.getByPlaceholderText('Message Nova…')).toBeEnabled());
-  await user.click(await screen.findByRole('button', { name: 'Restore message' }));
-  const input = screen.getByPlaceholderText('Message Nova…');
-  expect(screen.getByRole('region', { name: 'Selected content for edit' })).toHaveTextContent('Hello');
-  if (discard === 'remove') {
-    await user.click(screen.getByRole('button', { name: 'Remove selected content' }));
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-  }
-  expect(daemon.startRun).not.toHaveBeenCalled();
-  await user.clear(input);
-  expect(screen.queryByRole('region', { name: 'Selected content for edit' })).toBeNull();
-  await user.type(input, 'A new ordinary request{Enter}');
-  await waitFor(() => expect(daemon.startRun).toHaveBeenCalledOnce());
-  expect(vi.mocked(daemon.startRun).mock.calls[0][2]).not.toHaveProperty('documentEditContext');
-});
-
 it('replies to a check-in through the runs route', async () => {
   const user = userEvent.setup();
   vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
@@ -3864,7 +3817,7 @@ it('checks the open side chat only in Tools and focuses its matching server with
   expect(get).toHaveBeenCalledTimes(1);
   expect(get).toHaveBeenCalledWith('agent-main', 'room-7', { signal: expect.any(AbortSignal) });
   expect(screen.getByText('Registered tools and runtime details')).toBeVisible();
-  const files = screen.getByRole('switch', { name: 'Files & documents' });
+  const files = screen.getByRole('switch', { name: 'Workspace files' });
   const before = files.getAttribute('aria-checked');
   await user.click(within(chatTools).getByRole('button', { name: /review tool access/i }));
   expect(files).toHaveFocus();

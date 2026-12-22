@@ -1,13 +1,13 @@
 ---
-title: Coding Apps and Helpers
-description: Background commands, terminal app sessions, ACP coding agents, helper agents with worktrees, code execution and conversation import in the Rust daemon
+title: Programs and Helpers
+description: Background commands, terminal sessions, external agents, helpers and worktrees.
 ---
 
-An agent uses the computer through general tools plus know-how (skills); no app has a built-in integration. This page maps those tools to their source and states the guarantees and gaps. Libraries: `anima-process`, `anima-acp`, `anima-worktree` ([Supporting Crates](/architecture/rust-core/supporting-crates/)). Daemon code: `tools/process.rs` and `tools/process/`, `agent_runs/worktrees.rs`, `agent_runs/async_helpers.rs`, `coding_apps.rs`, `coding_keys.rs`, `foreign_sessions/`, `tool_rpc/`, `filesystem_checkpoints/`. Per-feature limits are in `hosts/rust-daemon/README.md` ("Using apps", "Autonomous runtime").
+Use a permitted command or supported protocol for the requested result. An agent can write a script to connect steps. Check host execution settings and process containment before planning a launch.
 
 ## Approvals
 
-`bash`, `bg_start`, `bg_stop`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop` and `execute_code` are **exec** class. With the daemon default (`exec: ask`) each waits for the owner. A command-prefix rule such as "allow `claude`" covers `bash`, `bg_start`, `app_start` and `acp_start`. Picking **Operate** in settings or onboarding also sets `exec: allow`. Read tools (`bg_list`, `bg_output`, `bg_wait`, `app_read`, `app_list`, `acp_read`, `acp_list`) never ask. See [Runs and Sessions](/hosts/rust-daemon/runs/#approvals).
+`bash`, `bg_start`, `bg_stop`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop` and `execute_code` are **exec** class. With the daemon default (`exec: ask`) each waits for the owner. A matching command-prefix rule covers `bash`, `bg_start`, `app_start` and `acp_start`. Picking **Operate** in settings or onboarding also sets `exec: allow`. Read tools (`bg_list`, `bg_output`, `bg_wait`, `app_read`, `app_list`, `acp_read`, `acp_list`) never ask. See [Runs and Sessions](/hosts/rust-daemon/runs/#approvals).
 
 A rule for an HTTP client, interpreter, shell, package runner or git lets the agent act as the owner on the machine, including changing its own approval policy through the loopback API. Keep exec rules narrow.
 
@@ -17,11 +17,13 @@ A rule for an HTTP client, interpreter, shell, package runner or git lets the ag
 
 ## App Sessions
 
-`app_start` opens a program on a real terminal (ConPTY on Windows, a PTY elsewhere, 120 by 40 by default). `app_send` types text and named keys (multi-line text goes in as one bracketed paste when the app asks for it); `app_read` returns the visible screen and new output and can wait for text or for output to settle; `app_stop` ends the app and its tree. Limits: 1 MiB transcript (2,000 lines), 2,000 lines of scrollback, 16 KiB per read.
+The daemon requires `AppSession::start_contained`. The current terminal backends cannot guarantee that Stop will retire detached child processes. The capability view reports `app_start` as unavailable and discovery omits it, even when the owner has granted shell execution. The launch handler checks containment independently.
 
-## ACP Coding Agents
+The underlying terminal library supports sending text and keys, reading a screen and waiting for output. Its cooperative mode is available to embedding applications. The daemon cannot use it to satisfy a request for a contained session.
 
-`acp_start` runs any Agent Client Protocol agent (`npx -y @agentclientprotocol/claude-agent-acp`, `codex-acp`, `opencode acp`, `gemini --acp`); `acp_prompt`, `acp_read`, `acp_cancel` and `acp_stop` drive it. Its permission requests become ordinary approvals with their own tool names, judged by the same policy and rules:
+## External agents
+
+`acp_start` takes the launch command for any installed Agent Client Protocol (ACP) program. Send a prompt with `acp_prompt`, read progress using `acp_read` and use `acp_cancel` or `acp_stop` to end the turn or session. Permission requests pass through the same approval policy as other work.
 
 | ACP request | Approval tool | Class |
 |-------------|---------------|-------|
@@ -30,23 +32,17 @@ A rule for an HTTP client, interpreter, shell, package runner or git lets the ag
 | fetch | `acp_fetch` | network |
 | anything else | `acp_other` | exec |
 
-Reads never ask and Anima never answers "allow always" on the owner's behalf. When an agent offers session modes, Anima switches it to its asking mode (`default` for Claude Code) so it asks before editing. File reads and writes by the agent are confined to the session folder. An agent that needs a sign-in reports it (`AuthRequired`); Anima never signs in for the owner.
+Anima confines file operations mediated through ACP to the session directory. An external program handles its own sign-in. The agent needs an approved command and a usable installation. Check the returned work independently before reporting success.
 
-## Sessions and Keys
+## Session lifetime
 
-At most 4 app and coding-agent sessions per agent, both kinds together (`MAX_LIVE_PER_AGENT`). They outlive a run, stop after 30 minutes idle and die with the daemon. The chat shows each as a live card with Stop (and Cancel turn for coding agents); routes `POST /api/agents/{id}/app-sessions/{sid}/stop` and `acp-sessions/{sid}/stop|cancel`.
-
-Coding apps use their own sign-in by default. Per agent, the owner may pass through `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` or `OPENROUTER_API_KEY` (`GET` / `PUT /api/agents/{id}/coding-keys`). The values come from the daemon's own environment and never pass through the model; off by default. The owner's choices are saved with the approval policies, which agents cannot write.
-
-`GET /api/coding-apps` reports which of Claude Code, Codex, OpenCode and Gemini CLI are on `PATH` and start, with the know-how bundle for each (`bundles/coding-agents/<app>/manifest.json`, compiled into the daemon). Installing a bundle still goes through the community-bundle review.
+Each agent can have four terminal and ACP sessions open in total. Sessions can outlive the initiating run. They close after 30 minutes of inactivity or when the daemon exits. In chat, the Stop control ends a session. Cancel turn interrupts an ACP prompt and leaves its session open.
 
 ## Containment
 
-| Platform | Background commands | App sessions |
-|----------|---------------------|--------------|
-| Windows | Job Object: every descendant is contained | ConPTY children cannot join a Job Object without `unsafe`; Stop runs `taskkill /T /F`, and a descendant whose parent already exited is missed |
-| Linux with delegated cgroup v2 | cgroup leaf: every descendant is contained | same |
-| macOS, Linux without delegation | process group: a descendant that calls `setsid` escapes | same |
+The daemon checks whether it can stop all descendants before launching local work. A Windows Job Object meets this requirement for commands and ACP sessions. ConPTY sessions cannot use that launch path. The current Unix process groups and delegated cgroups cannot guarantee control of detached or migrated descendants. A refused launch leaves the program unstarted.
+
+An execution target has separate permissions. Access to a host process also grants that process the operating system account’s access to resources.
 
 ## Helpers and Worktrees
 
@@ -61,10 +57,6 @@ An agent can delegate to **helpers**: `spawn_helper` (synchronous) and `spawn_he
 ## Native-File Recovery (Windows)
 
 With `ANIMAOS_RS_CHECKPOINT_ROOT` set (an absolute private directory outside the workspace), `write_file`, `edit_file` and `multi_edit` save an exact preimage before changing one ordinary file and return a `filesystemCheckpointId`; `checkpoint_list` and `checkpoint_restore` (granted separately) recover it. One checkpoint covers one native action, not a turn or a shell command. Limits: 10 MiB per file, 64 MiB capture content, 500 MiB store, 20 records per namespace; no automatic pruning. Missing or corrupt evidence reports `Filesystem checkpoint RecoveryRequired` and stops further native effects in that run. On other platforms setting the variable fails startup.
-
-## Importing Claude Code and Codex Conversations
-
-`GET /api/foreign-sessions?source=claude-code|codex` lists logs newest first (50 per page), `.../{handle}/preview` shows the newest 40 messages, and `POST /api/agents/{id}/foreign-sessions/{handle}/import` turns one into an ordinary chat (`origin: "import"`, titled `Imported · <title>`). Sources: Claude Code `$CLAUDE_CONFIG_DIR/projects/*/*.jsonl` (else `~/.claude/projects`), Codex `$CODEX_HOME/sessions/**/rollout-*.jsonl` (else `~/.codex/sessions`). Logs are only read; a handle is the SHA-256 of the resolved path, so paths are never accepted or returned. Text and tool-call names are imported; tool results, thinking and injected wrappers are dropped; private keys and known secret shapes are redacted. Logs over 32 MiB are refused; at most 2,000 messages (the newest) are imported, each cut to 16 KiB. Re-importing the same conversation returns the existing session (`alreadyImported: true`). All three routes are owner-only.
 
 ## Browser Tools
 

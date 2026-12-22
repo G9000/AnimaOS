@@ -360,7 +360,6 @@ mod tests {
             ToolRegistry::new(),
             new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
             None,
-            None,
         )
         .with_run_link(Some(crate::runs::RunLink {
             run_id: "run-1".into(),

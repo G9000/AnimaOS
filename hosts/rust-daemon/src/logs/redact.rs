@@ -12,6 +12,25 @@ use regex::{Captures, Regex};
 
 use super::LOG_REDACTED;
 
+const REDACTED_PRIVATE_KEY: &str = "[redacted private key]";
+
+fn private_key_block() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(
+            r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
+        )
+        .expect("private key pattern is valid")
+    })
+}
+
+/// `text` with recognizable secrets masked. An unterminated private-key
+/// block is masked through the end of the text.
+pub(crate) fn redact_secrets(text: &str) -> String {
+    let without_keys = private_key_block().replace_all(text, REDACTED_PRIVATE_KEY);
+    redact(&without_keys)
+}
+
 struct Patterns {
     authorization: Regex,
     bearer: Regex,

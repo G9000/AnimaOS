@@ -109,6 +109,11 @@ async function publishJsonExclusive(path: string, value: unknown) {
   }
 }
 
+async function openMemorySettings(page: Page) {
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+}
+
 async function openMemory(browser: Browser, id?: string) {
   const context = await browser.newContext({
     serviceWorkers: 'block',
@@ -121,6 +126,7 @@ async function openMemory(browser: Browser, id?: string) {
     origin: PREVIEW,
     realStatic: true,
     realMemory: true,
+    chatSuite: {},
   });
   if (id) fixture.setRealMemoryId(id);
   await page.goto(`${PREVIEW}/`);
@@ -204,7 +210,7 @@ test('memory editor retains importance and tags controls after changing text', a
     'The isolated runner selects only the real acceptance case',
   );
   page.setDefaultTimeout(5_000);
-  const fixture = await installConsoleFixture(page);
+  const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
   const memory = {
     id: 'm61-offline-editor',
     agentId: AGENT,
@@ -263,7 +269,7 @@ test('memory editor retains importance and tags controls after changing text', a
   });
   await page.goto(ORIGIN);
   await fixture.waitForStream();
-  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await openMemorySettings(page);
   await Promise.all([
     editSavedMemory(page, memory.content, updatedContent, 0.65, [
       'm61-updated',
@@ -294,7 +300,7 @@ test('memory HTTP guard stops redirects inside the browser', async ({
     'The isolated runner selects only the real acceptance case',
   );
   page.setDefaultTimeout(5_000);
-  const fixture = await installConsoleFixture(page);
+  const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
   await installMemoryRedirectGuard(page, ORIGIN);
   let requests = 0;
   await page.route('**/api/memories/recent', async (route) => {
@@ -418,9 +424,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       initialTags,
     );
 
-    await first.page
-      .getByRole('button', { name: 'Memory', exact: true })
-      .click();
+    await openMemorySettings(first.page);
     const firstRow = first.page
       .locator('.memory-item')
       .filter({ hasText: initialContent });
@@ -513,9 +517,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       updatedTags,
     );
     const second = await openMemory(browser, memory.id);
-    await second.page
-      .getByRole('button', { name: 'Memory', exact: true })
-      .click();
+    await openMemorySettings(second.page);
     const secondRow = second.page
       .locator('.memory-item')
       .filter({ hasText: updatedContent });

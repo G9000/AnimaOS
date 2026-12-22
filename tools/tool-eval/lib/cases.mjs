@@ -57,16 +57,10 @@ export const ALLOWED_WRITE_TOOLS = [
 ];
 
 /**
- * Read-class tools that need a connected account. The isolated daemon has
- * none (ephemeral state, private keychain namespace), so they run and fail
- * with a not-connected error: useful for error-recovery cases.
+ * The isolated runtime has no owner-enabled sources for connected search.
  */
 export const ACCOUNTLESS_READ_TOOLS = new Set([
-  'calendar_list_events',
   'connected_search',
-  'drive_read',
-  'drive_search',
-  'mail_list_messages',
 ]);
 
 /**
@@ -76,17 +70,15 @@ export const ACCOUNTLESS_READ_TOOLS = new Set([
  * the daemon classes each of them outside "read" (reads never ask).
  */
 export const INTERCEPTED_TOOLS = new Set([
+  'acp_start',
+  'app_start',
   'bash',
+  'bg_start',
   'broadcast_message',
-  'calendar_create_event',
-  'calendar_delete_event',
-  'calendar_update_event',
   'create_automation',
   'delete_automation',
   'delegate_to_agent',
-  'exa_search',
   'generate_image',
-  'mail_create_draft',
   'memory_share',
   'pause_automation',
   'propose_plan',

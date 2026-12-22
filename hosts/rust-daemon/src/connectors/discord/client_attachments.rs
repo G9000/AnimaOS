@@ -1,6 +1,5 @@
-//! Bounded CDN reads and native multipart uploads. CDN requests never carry bot auth.
+//! Bounded CDN reads for incoming attachments. CDN requests never carry bot auth.
 use super::*;
-pub(super) const MAX_SEND_FILE_BYTES: usize = 10 * 1024 * 1024;
 
 pub(in crate::connectors::discord) fn valid_attachment_url(
     channel: &str,
@@ -47,7 +46,7 @@ impl DiscordClient {
         if attachment.size > max as u64 {
             return Err(DiscordTransportError::ResponseTooLarge);
         }
-        // Same no-redirect, time-bounded client; Authorization is added only by REST request_body.
+        // Same no-redirect, time-bounded client; only REST requests use bot credentials.
         let response = self
             .client
             .get(url)
@@ -92,82 +91,4 @@ impl DiscordClient {
         }
         Ok(bytes)
     }
-
-    pub(super) async fn upload_file(
-        &self,
-        token: &DiscordBotToken,
-        channel: &str,
-        file: &DiscordFileUpload,
-        caption: &str,
-        attempt_id: &str,
-    ) -> Result<DiscordFileReceipt, DiscordTransportError> {
-        validate_id(channel)?;
-        if file.bytes.len() > MAX_SEND_FILE_BYTES
-            || caption.encode_utf16().count() > 2000
-            || attempt_id.is_empty()
-            || attempt_id.len() > 256
-        {
-            return Err(DiscordTransportError::InvalidInput);
-        }
-        let validated =
-            crate::attachments::validation::validate_upload(&file.filename, &file.bytes)
-                .map_err(|_| DiscordTransportError::InvalidInput)?;
-        if validated.name != file.filename
-            || validated.mime != file.mime
-            || validated.kind == crate::attachments::AttachmentKind::Audio
-        {
-            return Err(DiscordTransportError::InvalidInput);
-        }
-        let payload = serde_json::json!({"content":caption,"allowed_mentions":{"parse":[],"replied_user":false},"nonce":stable_nonce(attempt_id),"enforce_nonce":true,"attachments":[{"id":0,"filename":file.filename}]}).to_string();
-        let boundary = format!("anima-{}", uuid::Uuid::new_v4());
-        let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n{payload}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", file.filename, file.mime).into_bytes();
-        body.extend_from_slice(&file.bytes);
-        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-        let value: serde_json::Value = self
-            .request_body(
-                token,
-                Method::POST,
-                &format!("channels/{channel}/messages"),
-                None,
-                Some((body, format!("multipart/form-data; boundary={boundary}"))),
-            )
-            .await?;
-        file_receipt(value, channel, file)
-    }
-}
-
-fn file_receipt(
-    value: serde_json::Value,
-    channel: &str,
-    file: &DiscordFileUpload,
-) -> Result<DiscordFileReceipt, DiscordTransportError> {
-    let id = value["id"]
-        .as_str()
-        .ok_or(DiscordTransportError::Uncertain)?;
-    let attachments = value["attachments"]
-        .as_array()
-        .ok_or(DiscordTransportError::Uncertain)?;
-    let attachment = attachments
-        .first()
-        .filter(|_| attachments.len() == 1)
-        .ok_or(DiscordTransportError::Uncertain)?;
-    let attachment_id = attachment["id"]
-        .as_str()
-        .ok_or(DiscordTransportError::Uncertain)?;
-    if provider_id(id).is_err()
-        || provider_id(attachment_id).is_err()
-        || value["channel_id"].as_str() != Some(channel)
-        || attachment["filename"].as_str() != Some(&file.filename)
-        || attachment["size"].as_u64() != Some(file.bytes.len() as u64)
-    {
-        return Err(DiscordTransportError::Uncertain);
-    }
-    Ok(DiscordFileReceipt {
-        sent: true,
-        message_id: id.into(),
-        channel_id: channel.into(),
-        attachment_id: attachment_id.into(),
-        filename: file.filename.clone(),
-        size: file.bytes.len() as u64,
-    })
 }

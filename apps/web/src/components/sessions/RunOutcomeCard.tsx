@@ -54,8 +54,9 @@ export function RunOutcomeCard({
 }) {
   // Outcome tasks use their own report controls; a new run cannot continue them.
   const sendAgain =
-    !run.outcome && isOwnerWritten(run) ? onSendAgain : undefined;
+    !run.input.readOnly && !run.outcome && isOwnerWritten(run) ? onSendAgain : undefined;
   const recovery =
+    !run.input.readOnly &&
     !run.outcome &&
     onSendAgain &&
     (sendAgain || run.recoveryOf) &&

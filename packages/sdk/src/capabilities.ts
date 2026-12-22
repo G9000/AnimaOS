@@ -27,7 +27,6 @@ export interface DaemonCapabilityTool {
     | 'research'
     | 'productivity'
     | 'browser'
-    | 'documents'
     | 'utility';
   requirements: string[];
 }

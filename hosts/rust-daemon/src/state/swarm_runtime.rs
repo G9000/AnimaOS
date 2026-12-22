@@ -45,11 +45,6 @@ impl DaemonState {
         let tool_registry = self.tool_registry.clone();
         let process_manager = Arc::clone(&self.process_manager);
         let workspace_root = self.workspace.as_ref().map(|w| w.root_path.clone());
-        let calendar = self.calendar_manager.clone();
-        let mail = self.mail_manager.clone();
-        let drive = self.drive_manager.clone();
-        let microsoft_files = self.microsoft_files_manager.clone();
-        let document_edits = self.document_edit_service.clone();
         let db = self.db.clone();
         let owner_time_zone = self.owner_time_zone.clone();
         let execution_contexts = self.swarm_execution_contexts.clone();
@@ -63,11 +58,6 @@ impl DaemonState {
             let tool_registry = tool_registry.clone();
             let process_manager = Arc::clone(&process_manager);
             let workspace_root = workspace_root.clone();
-            let calendar = calendar.clone();
-            let mail = mail.clone();
-            let drive = drive.clone();
-            let microsoft_files = microsoft_files.clone();
-            let document_edits = document_edits.clone();
             let event_stream = event_stream.clone();
             let db = db.clone();
             let owner_time_zone = owner_time_zone.clone();
@@ -89,7 +79,6 @@ impl DaemonState {
                     tool_registry,
                     process_manager,
                     workspace_root,
-                    None,
                 )
                 .with_profile_owner(profile_owner)
                 .with_owner_time_zone(owner_time_zone)
@@ -148,11 +137,6 @@ impl DaemonState {
                         let inbox = inbox.clone();
                         let participants = participants.clone();
                         let tool_context = tool_context.clone();
-                        let calendar = calendar.clone();
-                        let mail = mail.clone();
-                        let drive = drive.clone();
-                        let microsoft_files = microsoft_files.clone();
-                        let document_edits = document_edits.clone();
                         let runtime_events = Arc::clone(&runtime_events);
                         let db = db.clone();
                         let execution_contexts = execution_contexts.clone();
@@ -175,11 +159,6 @@ impl DaemonState {
                             let inbox = inbox.clone();
                             let participants = participants.clone();
                             let tool_context = tool_context.clone();
-                            let calendar = calendar.clone();
-                            let mail = mail.clone();
-                            let drive = drive.clone();
-                            let microsoft_files = microsoft_files.clone();
-                            let document_edits = document_edits.clone();
                             let runtime_events = Arc::clone(&runtime_events);
                             let db = db.clone();
                             Box::pin(async move {
@@ -232,27 +211,9 @@ impl DaemonState {
                                 {
                                     return anima_core::TaskResult::error(error, 0);
                                 }
-                                // Idle shells retain weak handles; only this dispatch
-                                // holds connector custody through its physical work.
-                                let mut tool_context = tool_context
+                                let tool_context = tool_context
                                     .with_todo_baseline(todo_baseline)
-                                    .with_execution_budget(execution, true)
-                                    .with_mail(mail.as_ref().and_then(|manager| manager.upgrade()))
-                                    .with_drive(
-                                        drive.as_ref().and_then(|manager| manager.upgrade()),
-                                    )
-                                    .with_microsoft_files(
-                                        microsoft_files
-                                            .as_ref()
-                                            .and_then(|manager| manager.upgrade()),
-                                    )
-                                    .with_document_edits(
-                                        document_edits
-                                            .as_ref()
-                                            .and_then(|service| service.upgrade()),
-                                    );
-                                tool_context.calendar =
-                                    calendar.as_ref().and_then(|manager| manager.upgrade());
+                                    .with_execution_budget(execution, true);
                                 let result = runtime
                                     .run_with_tools(input, |agent, user_message, tool_call| {
                                         let delegate_task = delegate_task.clone();
@@ -647,10 +608,6 @@ mod tests {
                 Arc::new(crate::connectors::gcalendar::client::UnconfiguredGoogleTransport),
                 oauth_apps,
             );
-            state
-                .write()
-                .await
-                .set_calendar_manager(Some(manager.clone()));
             (Some(manager), None)
         };
         let (coordinator, events) = state.read().await.build_swarm(m82_config()).unwrap();

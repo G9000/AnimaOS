@@ -6,8 +6,6 @@ import { MAX_CHECKS, type OutcomeDraft } from './outcomeDraft';
 
 const CHECKS = {
   file_exists: ['File exists', 'Checks the saved workspace file, including empty or binary files.'],
-  complete_rendering: ['Document renders fully', 'Checks whether every page in the exported document view was rendered. This does not assess layout or visual quality.'],
-  recalculated_without_errors: ['Spreadsheet recalculates without errors', 'Checks all formulas in the original XLSX spreadsheet for recalculation errors. A spreadsheet without formulas also meets this check.'],
   response_text: ['Reply contains text', 'Checks whether the reply contains the required text.'],
   file_text: ['Workspace file contains text', 'Checks whether the workspace file contains the required text, using existing file access.'],
   source_coverage: ['Project sources included', 'Checks that every selected project source was included in full. Accuracy and citation quality still need your review.'],
@@ -23,7 +21,6 @@ function changeCheck(row: OutcomeCriterion, kind: Check): OutcomeCriterion {
     case 'source_coverage': return { id, kind };
     case 'response_text': return { id, kind, contains };
     case 'file_text': return { id, kind, path, contains };
-    default: return { id, kind: 'document', path, check: kind };
   }
 }
 
@@ -43,7 +40,6 @@ function CheckSummary({ criteria }: Pick<OutcomeDraft, 'criteria'>) {
     if (row.kind === 'source_coverage') return 'Project sources';
     if (paths.size !== 1 || !path) return describeOutcomeCriterion(row);
     if (row.kind === 'file_exists') return 'File exists';
-    if (row.kind === 'document') return row.check === 'complete_rendering' ? 'Full rendering' : 'No formula errors';
     if (row.kind === 'file_text') return `Contains “${row.contains}”`;
     return describeOutcomeCriterion(row);
   });
@@ -58,7 +54,7 @@ function CheckEditor({ row, project, onChange }: {
   project: boolean;
   onChange: (row: OutcomeCriterion) => void;
 }) {
-  const kind = row.kind === 'document' ? row.check : row.kind;
+  const { kind } = row;
   if (!(kind in CHECKS)) return <p className="break-words">{describeOutcomeCriterion(row)}</p>;
   return <>
     <label className="grid min-w-0 gap-1">Check
@@ -68,7 +64,7 @@ function CheckEditor({ row, project, onChange }: {
       </select>
     </label>
     {'path' in row && <label className="grid min-w-0 gap-1">Workspace file
-      <input className={field} value={row.path} maxLength={512} placeholder={kind === 'recalculated_without_errors' ? 'reports/results.xlsx' : 'reports/summary.docx'}
+      <input className={field} value={row.path} maxLength={512} placeholder="reports/summary.txt"
         onChange={(event) => onChange({ ...row, path: event.target.value })} />
     </label>}
     {'contains' in row && <label className="grid min-w-0 gap-1">Required text
@@ -111,7 +107,6 @@ export function OutcomeControls({ value, onChange, onDismiss, mode = 'manual', p
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={value.ownerRequired} onChange={(event) => onChange({ ...value, ownerRequired: event.target.checked })} />Require my acceptance</label>
       </div>
-      {criteria.some((row) => row.kind === 'document') && <p>If the check is unavailable or incomplete, the result stays unverified.</p>}
       <p>Corrections use existing permissions and run limits.</p>
     </>}
   </fieldset>;

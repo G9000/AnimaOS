@@ -555,7 +555,7 @@ mod coalescing {
         let observer = active.observer();
         for (index, (name, key)) in [
             ("read_file", "for_use"),
-            ("mail_create_draft", "sourceRef"),
+            ("write_file", "sourceRef"),
             ("write_file", "content"),
         ]
         .into_iter()

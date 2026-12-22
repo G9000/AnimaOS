@@ -495,7 +495,6 @@ pub(crate) async fn add_chat(coordinator: &AgentRunCoordinator, agent_id: &str, 
 pub(crate) fn accept(agent_id: &str, session_id: &str, key: &str) -> AcceptRun {
     AcceptRun {
         outcome: None,
-        document_edit_context: None,
         attachment_ids: Vec::new(),
         agent_id: agent_id.into(),
         session_id: session_id.into(),

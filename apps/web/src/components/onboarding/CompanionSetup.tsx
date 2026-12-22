@@ -7,10 +7,7 @@ import {
 } from 'react';
 import {
   daemon,
-  installKnowHow,
   MODEL_SUGGESTIONS,
-  type CodingApp,
-  type CodingKnowHow,
   type DaemonProvider,
   type DaemonSnapshot,
   type DaemonWorkspaceState,
@@ -47,7 +44,7 @@ import {
   UserRoundIcon,
 } from '../icons';
 import { AddKeyForm } from '../models/AddKeyForm';
-import { FirstTaskLauncher } from './FirstTaskGuide';
+import { PreviousLocalResult } from '../PreviousLocalResult';
 import { ResumeCard } from './ResumeCard';
 import { MicCheck, VoiceCheck } from './VoiceCheck';
 import { OnboardingScene, STAGE_CARD } from './OnboardingScene';
@@ -159,39 +156,21 @@ const ACCESS_LEVELS: Record<
   },
   operate: {
     title: 'Run commands',
-    summary: 'Full hands on this computer.',
+    summary: 'Run programs and scripts on this computer.',
     icon: <TerminalIcon size={16} />,
     can: [
       'Everything in Edit files',
       'Run terminal commands',
       'Start background jobs and apps',
-      'Hand work to coding agents like Claude Code or Codex',
+      'Use interactive programs and talk to other agents through their command line',
     ],
     cannot: ['Ignore your ground rules'],
     warning:
-      'Commands can do anything you can. Pick this if you’d hand a capable intern your terminal.',
+      'Programs run with the computer account’s access. They can reach files outside the workspace and use the network.',
   },
 };
 const ACCESS_NOTE =
-  'Always asks before deleting things, going outside its folder, or sending anything as you.';
-
-/** The "Coder" starting point: Operate, the coding apps' know-how, and a
- *  persona that hands implementation to them and verifies their work. */
-export const CODER_TEMPLATE = {
-  name: 'Coder',
-  purpose:
-    'Hands coding work to the coding apps on this computer, then reads the changes and runs the checks itself.',
-  instruction:
-    'For implementation, give an available coding app the goal, scope, constraints and checks. Protect unrelated edits. Review the diff and run the relevant checks yourself. Report any unverified work. Never enter credentials for the owner. If sign-in is needed, ask the owner to sign in.',
-} as const;
-
-type CodingApps = { apps: CodingApp[]; handoff: CodingKnowHow | null };
-
-function codingAppState(app: CodingApp): string {
-  if (app.found && !app.problem)
-    return app.version ? `Found · ${app.version}` : 'Found';
-  return app.problem ? 'Needs reinstall' : 'Not found';
-}
+  'You can change permissions and approval rules in Settings.';
 
 const SOURCES: Record<
   ModelSource,
@@ -390,16 +369,6 @@ export function CompanionSetup({
   const [access, setAccess] = useState<AccessProfile>('collaborate');
   // How much it asks, separate from what it can use; new agents start Free.
   const [autonomy, setAutonomy] = useState<'free' | 'strict'>('free');
-  const [coder, setCoder] = useState(false);
-  const [purpose, setPurpose] = useState('');
-  const [codingApps, setCodingApps] = useState<CodingApps | null>(null);
-  const [codingAppsError, setCodingAppsError] = useState(false);
-  // Set when the agent exists but some know-how did not install: a quiet
-  // note, then Continue.
-  const [knowHowNote, setKnowHowNote] = useState<{
-    note: string;
-    agent: DaemonSnapshot;
-  } | null>(null);
   // A small window has no room on the stage for the approval card (under
   // 900px wide it has no stage at all), so there the choice sits in the form.
   const [narrow, setNarrow] = useState(
@@ -509,41 +478,9 @@ export function CompanionSetup({
     },
     [avatar],
   );
-  useResetOnChange([coder], () => {
-    if (coder) setCodingAppsError(false);
-  });
   useEffect(() => {
     headingRef.current?.focus();
   }, [step]);
-  useEffect(() => {
-    if (!coder) return;
-    let current = true;
-    daemon.codingApps().then(
-      (result) => {
-        if (current)
-          setCodingApps({ apps: result.apps, handoff: result.handoff ?? null });
-      },
-      () => {
-        if (current) setCodingAppsError(true);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [coder]);
-  const startFromCoder = () => {
-    setCoder(true);
-    setName(CODER_TEMPLATE.name);
-    setPurpose(CODER_TEMPLATE.purpose);
-    setAccess('operate');
-  };
-  const startBlank = () => {
-    setCoder(false);
-    setName('Anima');
-    setPurpose('');
-    setAccess('collaborate');
-  };
-
   const refreshProviders = async () => {
     if (retryingRef.current) return;
     retryingRef.current = true;
@@ -692,8 +629,6 @@ export function CompanionSetup({
       name,
       ownerName,
       personality,
-      purpose,
-      codingInstruction: coder ? CODER_TEMPLATE.instruction : undefined,
       mission: workspace?.workspace?.mission,
     });
     try {
@@ -731,7 +666,6 @@ export function CompanionSetup({
             },
             agent: {
               ...config,
-              presetId: 'chief-of-staff',
               bio: 'Your personal companion for everyday life and work.',
               adjectives: ['warm', 'dependable', 'honest'],
             },
@@ -751,16 +685,10 @@ export function CompanionSetup({
           .setAutonomy(agentId, { mode: autonomy })
           .catch(() => undefined);
       }
-      const missed =
-        agentId && coder ? await installCodingKnowHow(agentId) : [];
       if (keepVoice) savePreferredVoice(voiceURI);
       if (!mounted.current) return;
-      if (missed.length > 0)
-        setKnowHowNote({
-          note: `${result.agent?.state?.name ?? name.trim()} is ready, but know-how for ${missed.join(', ')} didn't install. You can add it later in Settings › Tools › Community bundles.`,
-          agent: result.agent,
-        });
-      else finishCreated(result.agent);
+      if (memoryProvider === 'mother') setMotherAgent(result.agent);
+      else onCreated(result.agent);
     } catch (caught) {
       if (mounted.current) setError(errorText(caught));
     } finally {
@@ -768,42 +696,8 @@ export function CompanionSetup({
       if (mounted.current) setCreating(false);
     }
   };
-  const finishCreated = (agent: DaemonSnapshot) => {
-    if (memoryProvider === 'mother') {
-      setKnowHowNote(null);
-      setMotherAgent(agent);
-    } else onCreated(agent);
-  };
-  /** Installs know-how for every coding app that is found and starts,
-   *  plus the generic handoff; returns what did not install. A broken
-   *  install gets none: the agent could not use it anyway. */
-  const installCodingKnowHow = async (agentId: string): Promise<string[]> => {
-    const found =
-      codingApps?.apps.filter((app) => app.found && !app.problem) ?? [];
-    const bundles = [
-      ...found.map((app) => ({ label: app.name, manifest: app.manifestText })),
-      ...(codingApps?.handoff
-        ? [
-            {
-              label: 'handing off work',
-              manifest: codingApps.handoff.manifestText,
-            },
-          ]
-        : []),
-    ];
-    const missed: string[] = [];
-    for (const bundle of bundles) {
-      try {
-        await installKnowHow(agentId, bundle.manifest);
-      } catch {
-        missed.push(bundle.label);
-      }
-    }
-    if (codingAppsError) missed.push('the coding apps');
-    return missed;
-  };
   const next = async () => {
-    if (preview || knowHowNote || motherAgent) return;
+    if (preview || motherAgent) return;
     if (step === 'welcome' && workspaceReady) goTo('model');
     else if (step === 'model' && modelReady) goTo('you');
     else if (step === 'you' && youReady) goTo('access');
@@ -1143,34 +1037,15 @@ export function CompanionSetup({
       />
     );
     footer = null;
-  } else if (knowHowNote) {
-    body = (
-      <>
-        {heading('Almost there', 'One thing to know before you start.')}
-        <p className="onboarding__hint" role="status">
-          {knowHowNote.note}
-        </p>
-      </>
-    );
-    footer = (
-      <button
-        type="button"
-        className="onboarding__button onboarding__button--primary"
-        onClick={() => finishCreated(knowHowNote.agent)}
-      >
-        Continue
-        <ArrowRightIcon size={15} />
-      </button>
-    );
   } else if (step === 'welcome') {
     body = (
       <>
         {heading(
           "I'm at your command",
-          'Try a useful task on this computer, or set up your own agent for everyday work.',
+          'Choose a model and what your agent can access. Then tell it what you want in your own words.',
           true,
         )}
-        <FirstTaskLauncher location="welcome" />
+        <PreviousLocalResult />
         {workspaceError && (
           <div role="alert" className="onboarding__section">
             <p className="onboarding__alert">{workspaceError}</p>
@@ -1232,7 +1107,6 @@ export function CompanionSetup({
           'Choose a model',
           'Pick what powers your agent’s replies. You can change this in Settings.',
         )}
-        {!embedded && <FirstTaskLauncher location="model" />}
         {catalogState === 'loading' ||
         (catalogState === 'retrying' && !providers?.length) ? (
           <p role="status" className="onboarding__status" data-tone="pending">
@@ -1339,31 +1213,6 @@ export function CompanionSetup({
         <div className="onboarding__section">
           <div className="onboarding__label-row">
             <span className="onboarding__label">Your agent</span>
-            <span className="onboarding__hint">
-              {coder ? (
-                <>
-                  Starting from Coder ·{' '}
-                  <button
-                    type="button"
-                    className="onboarding__link onboarding__link--small"
-                    onClick={startBlank}
-                  >
-                    Start blank
-                  </button>
-                </>
-              ) : (
-                <>
-                  Start from:{' '}
-                  <button
-                    type="button"
-                    className="onboarding__link onboarding__link--small"
-                    onClick={startFromCoder}
-                  >
-                    Coder
-                  </button>
-                </>
-              )}
-            </span>
           </div>
           <div className="onboarding__row onboarding__row--agent">
             <span className="onboarding__avatar">
@@ -1410,21 +1259,6 @@ export function CompanionSetup({
             </p>
           )}
         </div>
-        {(coder || purpose) && (
-          <div className="onboarding__section">
-            <label htmlFor="companion-purpose" className="onboarding__label">
-              What it's for
-            </label>
-            <textarea
-              id="companion-purpose"
-              className="onboarding__input"
-              rows={3}
-              maxLength={600}
-              value={purpose}
-              onChange={(event) => setPurpose(event.target.value)}
-            />
-          </div>
-        )}
         <div className="onboarding__section">
           <span id="onboarding-personality-label" className="onboarding__label">
             {memoryProvider === 'mother'
@@ -1590,58 +1424,6 @@ export function CompanionSetup({
                 })}
               </div>
             </div>
-            {coder && (
-              <div className="onboarding__section">
-                <span className="onboarding__label">
-                  Coding apps on this computer{' '}
-                  <span className="onboarding__hint">
-                    know-how installs for the ones found
-                  </span>
-                </span>
-                {codingAppsError ? (
-                  <p className="onboarding__hint">
-                    Couldn't check for coding apps. You can add their know-how
-                    later in Settings › Tools.
-                  </p>
-                ) : codingApps === null ? (
-                  <p className="onboarding__hint">Looking for coding apps…</p>
-                ) : (
-                  <ul
-                    className="coding-app-chips"
-                    aria-label="Coding apps on this computer"
-                  >
-                    {codingApps.apps.map((app) => {
-                      const state = codingAppState(app);
-                      return (
-                        <li
-                          key={app.id}
-                          className="coding-app-chip"
-                          data-state={
-                            app.found && !app.problem
-                              ? 'found'
-                              : app.problem
-                                ? 'problem'
-                                : 'missing'
-                          }
-                        >
-                          <span className="coding-app-chip-name">
-                            <span aria-hidden="true">
-                              {app.found && !app.problem
-                                ? '✓'
-                                : app.problem
-                                  ? '!'
-                                  : '○'}
-                            </span>{' '}
-                            {app.name}
-                          </span>
-                          <span className="coding-app-chip-state">{state}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            )}
             <div className="onboarding__options">
               <div
                 className="onboarding__choice onboarding__choice--browser"

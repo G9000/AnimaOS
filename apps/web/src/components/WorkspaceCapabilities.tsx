@@ -12,7 +12,7 @@ const groups = [
   [
     'terminal',
     'Apps & terminals',
-    'Run commands, background work and any app on this computer, such as coding agents.',
+    'Run commands, background work and any app on this computer, such as external agents.',
   ],
   [
     'memory',
@@ -38,11 +38,6 @@ const groups = [
     'browser',
     'Browser tools',
     'Browse pages under an owner-selected policy and explicit tool grants.',
-  ],
-  [
-    'documents',
-    'Document tools',
-    'Read selected supported documents with workspace access and an explicit tool grant.',
   ],
   ['utility', 'Utilities', 'Supporting tools for everyday agent work.'],
 ] as const;

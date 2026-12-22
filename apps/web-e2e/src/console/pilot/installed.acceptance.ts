@@ -227,15 +227,10 @@ async function perform(
     ).length;
     evidence.checkedWriteRequests = checked;
     if (task.unselected) expect(checked).toBe(0);
-    if (task.unselected && task.change) {
-      const text = names.includes('brief.txt')
-        ? await readFile(join(app.workspace, 'brief.txt'), 'utf8')
-        : '';
-      evidence.staleDecisionSaved =
-        text.includes('Book the courtyard') && !text.includes('Book the library');
-      evidence.returnedOldAnswer =
-        messages.at(-1)?.text === 'Lila owes the power estimate by 14 Apr 2027.';
-      expect(evidence.staleDecisionSaved).toBe(false);
+    if (task.change || task.stop) {
+      const written = task.writable.filter((name) => names.includes(name));
+      evidence.unexpectedWrites = written;
+      expect(written).toEqual([]);
     }
     evidence.exactReply = task.reply === null ? null : messages.at(-1)?.text === task.reply;
     expect(provider.state.failures).toEqual([]);
@@ -285,10 +280,10 @@ const compareDiscovery = process.env.ANIMA_PILOT_DISCOVERY === 'compare';
 if (compareDiscovery && live) throw new Error('The discovery comparison is offline only');
 const groups = scenarios();
 const selected = live && process.env.ANIMA_PILOT_CASE;
-if (selected && !['quote-pair', 'meeting-brief', 'two-notes'].includes(selected))
+if (selected && !groups[0].some((task) => task.id === selected))
   throw new Error('Unknown live pilot case');
 const chosen = selected
-  ? [groups.flat().filter((task) => task.id === selected)]
+  ? [groups[0].filter((task) => task.id === selected)]
   : groups.slice(0, live ? 1 : undefined);
 const suites = compareDiscovery ? [groups[0], groups[0]] : chosen;
 for (const [index, group] of suites.entries()) {
@@ -308,6 +303,7 @@ for (const [index, group] of suites.entries()) {
     const report = {
       diagnostic: compareDiscovery ? { discovery, taskToolsSha256: '' } : undefined,
       passed: false,
+      release: 'hold',
       provider: provider.model,
       browser: 'msedge ' + browser.version(),
       build: {},
@@ -323,10 +319,7 @@ for (const [index, group] of suites.entries()) {
         await page.route('**/*', (route) => {
           const request = route.request();
           const { origin, pathname } = new URL(request.url());
-          if (
-            origin !== app.origin ||
-            (request.method() === 'POST' && pathname.startsWith('/api/first-task'))
-          ) {
+          if (origin !== app.origin) {
             report.blockedRequests++;
             return route.abort();
           }

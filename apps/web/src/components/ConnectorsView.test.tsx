@@ -12,7 +12,6 @@ import { ConnectorsView } from './ConnectorsView';
 import { communityBundlesOwnerApi, mcpOwnerApi } from '../lib/daemon-api';
 import { communityBundle } from '../test/community-bundles';
 const api = vi.hoisted(() => ({
-  getComparison: vi.fn(),
   calendarStatus: vi.fn(),
   driveStatus: vi.fn(),
   connectDrive: vi.fn(),
@@ -27,15 +26,13 @@ const api = vi.hoisted(() => ({
   approveMailDraft: vi.fn(),
   rejectMailDraft: vi.fn(),
   calendarWrites: vi.fn(),
-  approveCalendarWrite: vi.fn(),
-  rejectCalendarWrite: vi.fn(),
   oauthAppStatus: vi.fn(),
   configureOauthApp: vi.fn(),
   removeOauthApp: vi.fn(),
 }));
 const microsoftFiles = vi.hoisted(() => ({ status: vi.fn(), connect: vi.fn(), files: vi.fn(), select: vi.fn(), disconnect: vi.fn() }));
 vi.mock('@animaos/sdk', () => ({
-  createDaemonClient: () => ({ connectors: api, microsoftFiles, quoteComparisons: { get: api.getComparison } }),
+  createDaemonClient: () => ({ connectors: api, microsoftFiles }),
 }));
 const connector = {
   id: 'gmail-1',
@@ -662,43 +659,24 @@ it('sends the reviewed saved draft only after explicit Send', async () => {
     'draft-1',
   );
 });
-it('shows the account and exact quote sources and sends only the approved version', async () => {
-  const sources = [
-    { path: 'oak.txt', version: 'a'.repeat(64) },
-    { path: 'pine.txt', version: 'b'.repeat(64) },
-  ];
-  const linked = {
-    ...draft,
-    quoteReview: {
-      runId: 'run', messageId: 'reply', provider: 'gmail', accountLabel: connector.accountLabel,
-      version: 'c'.repeat(64), sources,
-    },
-  };
-  api.mailStatus.mockImplementation(async (_agent, provider) => ({
-    configured: true, connector: provider === 'gmail' ? connector : null,
-  }));
-  api.mailDrafts.mockResolvedValue([linked]);
-  api.getComparison.mockResolvedValue({
-    runId: 'run', messageId: 'reply', markdown: 'Checked quotes', draft: 'Original',
-    sources: sources.map((source) => ({ ...source, status: 'current' })), mailDraft: linked,
-  });
-  api.approveMailDraft.mockResolvedValue({ ...linked, state: 'sent' });
+it('keeps blocked drafts readable and rejectable without offering delivery', async () => {
+  api.mailStatus.mockImplementation((_id, provider) =>
+    Promise.resolve({
+      configured: true,
+      connector: provider === 'gmail' ? connector : null,
+    }),
+  );
+  api.mailDrafts.mockResolvedValue([{ ...draft, sendBlocked: true }]);
+  api.rejectMailDraft.mockResolvedValue({ ...draft, state: 'rejected' });
   render(<ConnectorsView agentId="main" telegram={null} />);
-  const review = within(await screen.findByRole('region', { name: 'Quote email review' }));
-  expect(await review.findByText('owner@example.com · Gmail')).toBeVisible();
-  expect(review.getByText('Saved subject')).toBeVisible();
-  expect(review.getByText('Saved message')).toBeVisible();
-  expect(review.getByText('friend@example.com')).toBeVisible();
-  expect(review.getByText('oak.txt')).toBeVisible();
-  expect(review.getByText('b'.repeat(64))).toBeVisible();
+  expect(await screen.findByText('Saved message')).toBeVisible();
+  expect(screen.getByText(/can no longer be verified/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send saved draft' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Reject draft' }));
+  expect(api.rejectMailDraft).toHaveBeenCalledWith('main', 'gmail', 'gmail-1', 'draft-1');
   expect(api.approveMailDraft).not.toHaveBeenCalled();
-  fireEvent.click(review.getByRole('button', { name: 'Send saved draft' }));
-  await waitFor(() => expect(api.approveMailDraft).toHaveBeenCalledWith(
-    'main', 'gmail', 'gmail-1', 'draft-1', 'c'.repeat(64),
-  ));
-  expect(api.getComparison).toHaveBeenCalledTimes(2);
-  expect(await review.findByText('Email sent.')).toBeVisible();
 });
+
 it('rejects an OAuth link from an untrusted origin', async () => {
   api.mailStatus.mockResolvedValue({ configured: true, connector: null });
   api.connectMail.mockResolvedValue({
@@ -815,7 +793,7 @@ it('saves a local draft without sending and rejects the saved draft by ID', asyn
     'draft-1',
   );
 });
-it('shows immutable calendar write details and requires explicit approval', async () => {
+it('shows old calendar history without permitting any action on a pending record', async () => {
   api.calendarStatus.mockResolvedValue({
     configured: true,
     connector: {
@@ -842,15 +820,12 @@ it('shows immutable calendar write details and requires explicit approval', asyn
   ]);
   render(<ConnectorsView agentId="main" telegram={null} />);
   expect(await screen.findByText('Discuss roadmap')).toBeVisible();
-  expect(api.approveCalendarWrite).not.toHaveBeenCalled();
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Approve calendar change' }),
-  );
-  expect(api.approveCalendarWrite).toHaveBeenCalledWith(
-    'main',
-    'calendar-1',
-    'write-1',
-  );
+  expect(screen.getByText('Calendar history')).toBeVisible();
+  expect(screen.getByText(/Archived without approval/)).toBeVisible();
+  expect(api.calendarWrites).toHaveBeenCalledWith('main', 'calendar-1');
+  const row = screen.getByText('Discuss roadmap').closest('article');
+  expect(row).toBeInTheDocument();
+  expect(row?.querySelector('button')).toBeNull();
 });
 it('retains account controls when inbox loading fails', async () => {
   api.mailStatus.mockImplementation((_id, provider) =>
@@ -870,7 +845,7 @@ it('retains account controls when inbox loading fails', async () => {
   expect(screen.queryByText('private provider detail')).not.toBeInTheDocument();
 });
 
-it('retains calendar controls when approvals cannot be loaded', async () => {
+it('retains calendar controls when history cannot be loaded', async () => {
   api.calendarStatus.mockResolvedValue({
     configured: true,
     connector: { id: 'cal-1', status: 'active' },
@@ -882,7 +857,7 @@ it('retains calendar controls when approvals cannot be loaded', async () => {
   ).toBeVisible();
   expect(
     screen.getByText(
-      'Could not load calendar approvals. Refresh to try again.',
+      'Could not load calendar history. Refresh to try again.',
     ),
   ).toBeVisible();
 });

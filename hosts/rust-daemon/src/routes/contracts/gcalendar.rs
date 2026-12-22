@@ -2,8 +2,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::connectors::gcalendar::{
-    CalendarPendingWriteRecord, CalendarWriteOperation, CalendarWriteState,
-    GoogleCalendarConnectorRecord,
+    CalendarWriteOperation, CalendarWriteRecord, CalendarWriteState, GoogleCalendarConnectorRecord,
 };
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -88,7 +87,7 @@ pub(crate) struct CalendarWriteResponse {
 }
 
 impl CalendarWriteResponse {
-    pub(crate) fn from_record(value: &CalendarPendingWriteRecord) -> Self {
+    pub(crate) fn from_record(value: &CalendarWriteRecord) -> Self {
         Self {
             id: value.id.clone(),
             connector_id: value.connector_id.clone(),
@@ -125,9 +124,4 @@ impl CalendarWriteResponse {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub(crate) struct CalendarWritesEnvelope {
     pub(crate) writes: Vec<CalendarWriteResponse>,
-}
-
-#[derive(Clone, Debug, Serialize, ToSchema)]
-pub(crate) struct CalendarWriteEnvelope {
-    pub(crate) write: CalendarWriteResponse,
 }

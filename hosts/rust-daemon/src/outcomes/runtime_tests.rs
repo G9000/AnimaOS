@@ -114,7 +114,6 @@ impl Fixture {
                     "edit_file",
                     "todo_read",
                     "todo_write",
-                    "inspect_office_document",
                 ])
                 .unwrap(),
         );
@@ -767,15 +766,14 @@ async fn admitted_project_coverage_cannot_accept_after_a_source_changes() {
 }
 
 #[tokio::test]
-async fn unavailable_inspection_keeps_separate_file_and_source_results_without_retry() {
-    use anima_core::outcomes::DocumentCheck;
+async fn unverified_quality_keeps_separate_file_and_source_results_without_retry() {
     let model = ScriptedModel::new(vec![
         Step::Text(vec!["Everything passed"]),
         Step::Panic("no retry"),
     ]);
     let fixture = Fixture::new(model.clone());
-    let bytes = include_bytes!("../../tests/fixtures/documents/m66-selected.xlsx");
-    let path = "totals.xlsx";
+    let bytes = b"saved bytes";
+    let path = "report.txt";
     std::fs::write(fixture.root.join(path), bytes).unwrap();
     let record = fixture
         .run(OutcomeDefinition {
@@ -783,16 +781,6 @@ async fn unavailable_inspection_keeps_separate_file_and_source_results_without_r
                 OutcomeCriterion::FileExists {
                     id: "saved".into(),
                     path: path.into(),
-                },
-                OutcomeCriterion::Document {
-                    id: "render".into(),
-                    path: path.into(),
-                    check: DocumentCheck::CompleteRendering,
-                },
-                OutcomeCriterion::Document {
-                    id: "formulas".into(),
-                    path: path.into(),
-                    check: DocumentCheck::RecalculatedWithoutErrors,
                 },
                 OutcomeCriterion::SourceCoverage {
                     id: "sources".into(),
@@ -824,19 +812,9 @@ async fn unavailable_inspection_keeps_separate_file_and_source_results_without_r
     assert!(observations[1..]
         .iter()
         .all(|row| row.verdict == OutcomeVerdict::Inconclusive));
-    for row in &observations[..3] {
-        assert_eq!(row.subject_sha256, Some(super::digest(bytes)), "{row:?}");
-    }
+    assert_eq!(observations[0].subject_sha256, Some(super::digest(bytes)));
     assert_eq!(
-        observations[1].locator.as_deref(),
-        Some("complete_rendering")
-    );
-    assert_eq!(
-        observations[2].locator.as_deref(),
-        Some("recalculated_without_errors")
-    );
-    assert_eq!(
-        observations[3].subject_sha256,
+        observations[1].subject_sha256,
         Some(outcome.source_sha256.clone())
     );
     assert_eq!(outcome.consumed_corrections, 0);

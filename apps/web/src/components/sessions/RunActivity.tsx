@@ -381,7 +381,7 @@ export function RunActivity({
               run.input.text.trim() !== '' &&
               run.input.attachmentIds.length === 0 &&
               !run.input.skill &&
-              !run.input.documentEditContext && (
+              !run.input.readOnly && (
                 <button
                   type="button"
                   className="studio-tool-button"

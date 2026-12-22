@@ -52,7 +52,7 @@ for (const tool of capabilities.tools) {
 }
 ```
 
-Each `DaemonCapabilityTool` has a `name`, `description`, a `category` (`workspace`, `terminal`, `memory`, `team`, `research`, `productivity`, `browser`, `documents` or `utility`) and a `requirements` list. Registered tools include, among others, `memory_search`, `memory_add`, `core_memory`, `recent_memories`, `web_fetch`, `web_search`, `exa_search`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `list_dir`, `bash`, `bg_start`, `todo_write`, `load_skill`, `create_automation` and `send_message`; call `capabilities()` for the live list. See [Workspace & Capabilities](/sdk/workspace/) for the rest of that response.
+Each `DaemonCapabilityTool` has a `name`, `description`, a `category` (`workspace`, `terminal`, `memory`, `team`, `research`, `productivity`, `browser` or `utility`) and a `requirements` list. Registered tools include, among others, `memory_search`, `memory_add`, `core_memory`, `recent_memories`, `web_fetch`, `web_search`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `list_dir`, `bash`, `bg_start`, `todo_write`, `load_skill`, `create_automation` and `send_message`; call `capabilities()` for the live list. See [Workspace & Capabilities](/sdk/workspace/) for the rest of that response.
 
 <Aside type="note">
   A registered handler is not a connection check or a permission grant. It only shows what the daemon can execute, and many tools need a configured workspace, a connector or an owner opt-in first.

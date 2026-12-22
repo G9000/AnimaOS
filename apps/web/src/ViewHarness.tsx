@@ -85,7 +85,6 @@ import { decideApproval, pendingApprovalCount } from './lib/approvals';
 import { pendingApprovals } from './lib/session-events';
 import { useNeedsYou } from './hooks/useNeedsYou';
 import { NeedsYouPanel } from './components/inbox/NeedsYouPanel';
-import { WeeklyReport } from './components/report/WeeklyReport';
 import { checkinScheduleId } from './lib/automations';
 import { findAutomationMessage } from './lib/automation-cards';
 import { shouldShowSession } from './lib/session-groups';
@@ -112,11 +111,7 @@ import {
 import { useAttachmentSession } from './hooks/useAttachmentSession';
 import { useAttachments } from './hooks/useAttachments';
 import { recoveredDraft } from './lib/attachments';
-import {
-  validPreviewEditContext,
-  type ChatReasoningEffort,
-  type PreviewEditContext,
-} from '@animaos/sdk';
+import type { ChatReasoningEffort } from '@animaos/sdk';
 import type { SendAttachments } from './hooks/useSessionSends';
 
 interface AgentOperation {
@@ -133,7 +128,6 @@ interface FailedDraft {
   attachmentIds?: string[];
   attachments?: UploadedAttachment[];
   skill?: string;
-  documentEditContext?: PreviewEditContext;
   outcome?: OutcomeDefinition;
   agentId?: string;
   sessionId?: string;
@@ -153,7 +147,6 @@ type ChatState = {
     idempotencyKey: string;
     attachmentIds?: string[];
     skill?: string;
-    documentEditContext?: PreviewEditContext;
     outcome?: OutcomeDefinition;
   } | null;
   /** The last Telegram reply's run; `queued` once it completed while the
@@ -587,16 +580,13 @@ export function ViewHarness() {
             typeof value === 'function' ? value(current.draft) : value;
           return {
             draft,
-            ...(!draft && (current.resend?.documentEditContext || current.resend?.outcome) ? { resend: null } : {}),
+            ...(!draft && current.resend?.outcome ? { resend: null } : {}),
             ...(!draft && current.literalDraft ? { literalDraft: false } : {}),
           };
         });
     },
     [activeChatKey, updateChat],
   );
-  const clearDocumentEditContext = useCallback(() => {
-    if (activeChatKey) updateChat(activeChatKey, { resend: null });
-  }, [activeChatKey, updateChat]);
   const setFailedDrafts = (
     value: (current: ChatState['failedDrafts']) => ChatState['failedDrafts'],
   ) => {
@@ -869,7 +859,6 @@ export function ViewHarness() {
     live.state.epoch,
   );
   const telegramConnector = integrations.connectors[0] ?? null;
-  const [reportOpen, setReportOpen] = useState(false);
   const approvalsWaiting = useMemo(
     () => pendingApprovals(live.state.approvals),
     [live.state.approvals],
@@ -1220,7 +1209,6 @@ export function ViewHarness() {
     mode: RunMode = 'queue',
     skill?: string,
     attachmentInput?: SendAttachments,
-    documentEditContext?: PreviewEditContext,
     outcome?: OutcomeDefinition,
     capturedBrowserSelection?: BrowserSelection | null,
   ) => {
@@ -1229,11 +1217,8 @@ export function ViewHarness() {
       resetInFlightRef.current !== null
     )
       return;
-    if (documentEditContext !== undefined && (target.kind !== 'chat' || mode !== 'queue' || !validPreviewEditContext(documentEditContext) || conversation !== `${target.agentId}\u0000session:${target.id}`)) {
-      updateChat(conversation, { error: 'Select the original content again in its web chat before sending this edit.' }); return;
-    }
     const browserSelection =
-      documentEditContext ? null : capturedBrowserSelection !== undefined
+      capturedBrowserSelection !== undefined
         ? capturedBrowserSelection
         : target.agentId === agentId &&
             target.kind === 'chat' &&
@@ -1247,12 +1232,10 @@ export function ViewHarness() {
       sessionId: target.id,
       conversation,
       text,
-      ...(documentEditContext ? { documentEditContext } : {}),
       ...(outcome ? { outcome } : {}),
       mode,
       ...(skill ? { skill } : {}),
       ...(target.kind === 'chat' &&
-      !documentEditContext &&
       planModeRef.current &&
       agent?.toolNames.includes('propose_plan')
         ? { plan: true }
@@ -1371,7 +1354,6 @@ export function ViewHarness() {
       'queue',
       skill,
       attachmentInput,
-      undefined,
       outcome,
       capturedBrowserSelection,
     );
@@ -1875,11 +1857,9 @@ export function ViewHarness() {
         disabled: resetting || sessionLoading || waitingForMain || daemonTooOld,
         offline: connection === 'offline',
         onSend: commands.send,
-        documentEditContext: chat.resend?.documentEditContext,
         outcome: chat.resend?.text === draft &&
           JSON.stringify(chat.resend.attachmentIds ?? []) === JSON.stringify(savedAttachmentIds)
           ? chat.resend.outcome : undefined,
-        onClearDocumentEditContext: clearDocumentEditContext,
         error: workspaceError,
         onDismissError: () => setWorkspaceError(null),
         commands: chat.literalDraft ? undefined : slashCommands,
@@ -1922,10 +1902,6 @@ export function ViewHarness() {
                       return;
                     }
                   }
-                  if (recovered?.documentEditContext && (!activeSession || sessionLoading || waitingForMain)) return;
-                  if (recovered && ((recovered.documentEditContext !== undefined && (!validPreviewEditContext(recovered.documentEditContext) || activeSession?.kind !== 'chat' || recovered.agentId !== activeSession.agentId || recovered.sessionId !== activeSession.id)) || (!recovered.documentEditContext && recovered.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT')))) {
-                    updateChat(activeChatKey, (current) => ({ failedDrafts: current.failedDrafts.slice(1), error: 'This recovered edit needs a current selection. Open the original file and select its content again.' })); return;
-                  }
                   if (
                     !attachments.restore(
                       failedDrafts[0]?.attachments ?? [],
@@ -1945,13 +1921,12 @@ export function ViewHarness() {
                         first.idempotencyKey ||
                         first.attachmentIds?.length ||
                         first.skill ||
-                        first.documentEditContext || first.outcome
+                        first.outcome
                           ? {
                               text: first.text,
                               idempotencyKey:
                                 first.idempotencyKey ?? crypto.randomUUID(),
                               ...(first.skill ? { skill: first.skill } : {}),
-                              ...(first.documentEditContext ? { documentEditContext: first.documentEditContext } : {}),
                               ...(first.outcome ? { outcome: first.outcome } : {}),
                               ...(first.attachmentIds
                                 ? { attachmentIds: first.attachmentIds }
@@ -2104,7 +2079,6 @@ export function ViewHarness() {
               }}
             />
           }
-          onOpenReport={agent ? () => setReportOpen(true) : undefined}
           onExportConversation={
             activeSession?.capabilities.export
               ? () => void exportSession(activeSession)
@@ -2135,7 +2109,6 @@ export function ViewHarness() {
                       done={needsYou.done}
                       onShowDone={() => void needsYou.loadDone()}
                       onClose={close}
-                      onOpenReport={() => setReportOpen(true)}
                     />
                   ),
                 }
@@ -2438,18 +2411,6 @@ export function ViewHarness() {
           title={sharing.title}
           clearGeneration={sharing.clearGeneration ?? 0}
           onClose={() => setSharing(null)}
-        />
-      )}
-      {reportOpen && agent && (
-        <WeeklyReport
-          agentId={agent.id}
-          agentName={agent.name}
-          sessions={sessions.sessions}
-          connectors={integrations.connectors}
-          openSession={(sessionId) =>
-            commands.openTarget({ agentId: agent.id, sessionId })
-          }
-          onClose={() => setReportOpen(false)}
         />
       )}
     </>

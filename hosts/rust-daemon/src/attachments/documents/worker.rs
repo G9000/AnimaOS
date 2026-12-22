@@ -113,21 +113,6 @@ pub(crate) trait DocumentExtractor: Send + Sync {
 #[derive(Default)]
 pub(crate) struct DocumentWorker;
 
-/// Editing and extraction share this one actual process-custody admission slot.
-pub(crate) fn shared_physical_slot() -> std::sync::Arc<tokio::sync::Semaphore> {
-    #[cfg(windows)]
-    {
-        physical::shared_physical_slot()
-    }
-    #[cfg(not(windows))]
-    {
-        static SLOT: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
-            std::sync::OnceLock::new();
-        SLOT.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(1)))
-            .clone()
-    }
-}
-
 #[async_trait]
 impl DocumentExtractor for DocumentWorker {
     async fn inspect_pdf(
@@ -502,9 +487,6 @@ mod physical {
                 })
             })
             .clone()
-    }
-    pub(super) fn shared_physical_slot() -> Arc<Semaphore> {
-        runtime().permit.clone()
     }
     struct Resources {
         _permit: OwnedSemaphorePermit,
@@ -940,7 +922,7 @@ mod physical {
                 // Give the independent owner its final permit-drop scheduling step.
                 let mut retired = false;
                 for _ in 0..100 {
-                    if let Ok(permit) = shared_physical_slot().try_acquire_owned() {
+                    if let Ok(permit) = runtime().permit.clone().try_acquire_owned() {
                         drop(permit);
                         retired = true;
                         break;

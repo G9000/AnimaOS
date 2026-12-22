@@ -10,13 +10,13 @@ async fn general_skill_setup_capabilities_offer_inspection_import_and_documented
     assert_eq!(status, StatusCode::OK, "{body}");
     let body: Value = serde_json::from_str(&body).unwrap();
     let tools = body["tools"].as_array().unwrap();
-    assert!(tools
+    assert!(!tools
         .iter()
         .any(|tool| tool["name"] == "import_github_skill"));
     for name in ["inspect_skill_source", "import_skill", "manage_skill_setup"] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
-            "the runtime must offer {name} for source-driven setup beyond the legacy GitHub/Python path"
+            "missing source setup control {name}"
         );
     }
 }

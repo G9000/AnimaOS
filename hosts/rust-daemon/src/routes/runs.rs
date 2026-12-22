@@ -45,8 +45,6 @@ pub(super) enum StartRunMode {
 pub(super) struct StartRunRequest {
     #[serde(default)]
     outcome: Option<serde_json::Value>,
-    #[serde(default)]
-    document_edit_context: Option<crate::document_edits::preview_context::PreviewEditContext>,
     #[serde(default, deserialize_with = "crate::browser::optional_selection")]
     browser_selection: Option<crate::browser::BrowserSelection>,
     #[serde(default)]
@@ -133,7 +131,7 @@ fn validate_input(input: &StartRunRequest) -> Result<Option<OutcomeDefinition>, 
                 "Outcome criteria cannot steer an active task",
             ));
         }
-        if input.browser_selection.is_some() || input.document_edit_context.is_some() {
+        if input.browser_selection.is_some() {
             return Err(ApiError::bad_request_static(
                 "Outcomes require a dedicated ordinary owner task",
             ));
@@ -142,17 +140,6 @@ fn validate_input(input: &StartRunRequest) -> Result<Option<OutcomeDefinition>, 
     } else {
         None
     };
-    if let Some(context) = &input.document_edit_context {
-        context.validate().map_err(ApiError::bad_request)?;
-        if input.browser_selection.is_some()
-            || input.skill.is_some()
-            || !input.attachment_ids.is_empty()
-        {
-            return Err(ApiError::bad_request_static(
-                "A selected document edit must use a dedicated ordinary chat turn",
-            ));
-        }
-    }
     if input.text.trim().is_empty() && input.attachment_ids.is_empty() {
         return Err(ApiError::bad_request_static(
             "text or attachments are required",
@@ -239,7 +226,6 @@ pub(super) async fn start_session_run(
         source: RunSource::Web,
         source_ref: None,
         skill: input.skill,
-        document_edit_context: input.document_edit_context,
     };
     if let Some(replayed) = state.agent_runs.replayed_request(&request).await {
         return accepted_response(replayed);

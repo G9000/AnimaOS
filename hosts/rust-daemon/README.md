@@ -47,15 +47,13 @@ browsing or account automation; current acceptance status is in the
 
 ## Using apps
 
-An agent uses the apps on this computer the way a person would, with general
-tools plus know-how (skills); no app has a built-in integration.
+Agents can use installed software through commands, interactive terminals and the Agent Client Protocol (ACP). The owner controls which capabilities are available.
 
 - **Policy.** `bash`, `bg_start`, `app_start`, `app_send`, `acp_start` and
   `acp_prompt` are Exec class. With the daemon default (`exec: ask`) each one
   waits for the owner. Picking **Operate** in Settings or onboarding also sets
   `exec: allow`, so an Operate agent runs commands and apps without asking.
-  Rules still apply: a command-prefix rule such as "allow `claude`" covers
-  `bash`, `bg_start`, `app_start` and `acp_start`.
+  A command-prefix rule applies to matching commands in `bash`, `bg_start`, `app_start` and `acp_start`.
 - **Background commands.** `bg_start` runs under process custody with the
   shell allowlist environment plus `PAGER=cat`/`GIT_PAGER=cat`. `bg_wait`
   blocks until a job exits, prints a pattern, or times out (max 120 s). A job
@@ -73,85 +71,20 @@ tools plus know-how (skills); no app has a built-in integration.
   (cursor position from the real screen, size, status, device attributes).
   Limits: a 1 MiB transcript (2,000 lines), 2,000 lines of scrollback, a
   16 KiB read.
-- **Coding agents over ACP.** `acp_start` runs any Agent Client Protocol
-  agent (`npx -y @agentclientprotocol/claude-agent-acp`, `codex-acp`,
-  `opencode acp`, `gemini --acp`); `acp_prompt`, `acp_read`, `acp_cancel` and
-  `acp_stop` drive it. Its permission requests become ordinary approvals named
-  `acp_edit` (write), `acp_execute` (exec), `acp_fetch` (network) and
-  `acp_other` (exec), judged by the same policy and rules (Anima switches an agent that offers
-  session modes into its asking mode, `default` for Claude Code, so it asks
-  before editing); reads never ask,
-  and Anima never answers "allow always" for the owner. File reads and writes
-  are confined to the session folder. An agent that needs a sign-in reports
-  it; Anima never signs in for the owner.
-- **Sessions.** At most 4 app and coding-agent sessions per agent, both kinds
-  together. They outlive a run, stop after 30 minutes idle, and die with the
-  daemon. The chat shows each one as a live card with Stop (and Cancel turn
-  for coding agents).
-- **Keys.** Coding apps use their own sign-in by default. Per agent, the owner
-  may hand them `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
-  `CLAUDE_CODE_OAUTH_TOKEN` or `OPENROUTER_API_KEY` (Settings › Permissions ›
-  Keys for coding apps); values come from the daemon's own environment and
-  never pass through the model. Off by default.
-- **Know-how.** The bundles in [`bundles/coding-agents`](../../bundles/coding-agents)
-  teach an agent to drive Claude Code, Codex, OpenCode and Gemini CLI, and
-  how to hand off and check coding work. Install them in Settings › Tools ›
-  Community bundles, or pick the **Coder** starting point in onboarding,
-  which offers the ones for apps it finds on this computer.
+- **External agents.** Use `acp_start` with the command for an installed ACP agent,
+  then `acp_prompt`, `acp_read`, `acp_cancel` or `acp_stop`. Requests for
+  `acp_edit`, `acp_execute`, `acp_fetch` and `acp_other` pass through
+  the owner's write, execution or network policy. The host confines ACP file
+  operations to the session folder. Programs handle their own sign-in.
+- **Sessions.** The shared limit is four terminal or ACP sessions per agent.
+  They can outlive a run, close after 30 idle minutes and end with the daemon.
+  Live cards provide Stop and, during an ACP turn, Cancel.
 - **Containment.** Windows background commands and Linux with a delegated
   cgroup v2 contain every descendant. macOS and Linux without delegation use
   a process group, so a descendant that calls `setsid` escapes it. Windows app
   sessions cannot join a Job Object without unsafe code: Stop kills the tree
   as it stands (`taskkill /T /F`), and a descendant whose parent already
   exited is missed.
-
-## Importing Claude Code and Codex conversations
-
-The owner can bring a conversation from Claude Code or Codex into an agent. It
-becomes an ordinary chat of that agent (`origin: "import"`, title
-`Imported · <title>`); sending a message in it is a normal run whose earlier
-turns are the imported ones, which is how an imported conversation is resumed.
-Logs are only ever read.
-
-- **Sources.** Claude Code: `$CLAUDE_CONFIG_DIR/projects/*/*.jsonl`, else
-  `~/.claude/projects/*/*.jsonl` (sub-agent sidechains and meta records are
-  skipped; a `custom-title` or `summary` record names it). Codex:
-  `$CODEX_HOME/sessions/**/rollout-*.jsonl`, else `~/.codex/sessions/**`
-  (developer/system messages and sub-agent or reviewer threads are skipped).
-  A blank override counts as unset.
-- **What is imported.** User and assistant text, with a tool call shown as
-  `[ran tool: <name>]` and an image as `[image]`; tool results, thinking and
-  reasoning are dropped, as are injected wrappers such as `<system-reminder>`,
-  `<environment_context>`, `<command-name>` and `<local-command-stdout>`.
-  Consecutive turns of one role are merged so roles alternate. Each turn keeps
-  its log timestamp when it has one.
-- **Limits.** Logs over 32 MiB are refused (`413`). At most 2000 messages are
-  imported, the newest, after a first `[Earlier messages not imported]` note;
-  each message is cut to 16 KiB. With a durable history store the newest 200
-  stay in the hot transcript and the rest are written straight to the history
-  store, as if hot-tail pruning had already run. An import counts against the
-  60 new sessions per agent per minute.
-- **Redaction.** Imported text, previews and titles mask private-key blocks and
-  every secret shape the log redactor knows: `sk-…`, `sk-ant-…`, `ghp_…`,
-  `xox…-`, `AKIA…`, bearer tokens, JWTs, `password=`/`token=`/`api_key=`
-  assignments and long mixed-case tokens.
-- **Dedupe.** Importing the same conversation (same tool and foreign session
-  id, or the same log when it names no id) into the same agent again returns
-  the existing session with `alreadyImported: true`.
-
-`GET /api/foreign-sessions?source=claude-code|codex&cursor=` lists logs newest
-first, 50 per page, as `{ sessions: [{ handle, source, title, cwd, modifiedAt,
-sizeBytes, foreignSessionId }], nextCursor }`. A `handle` is the hex SHA-256 of
-the log's resolved path; paths are never accepted or returned, and only regular
-files inside the roots (no escaping symlinks) have handles.
-`GET /api/foreign-sessions/{handle}/preview` returns `{ title, cwd, source,
-messageCount, messages }` with the newest 40 messages (`{ role, text, at }`,
-text at most 2000 characters). `POST /api/agents/{agent_id}/foreign-sessions/{handle}/import`
-returns `{ sessionId, title, messageCount, alreadyImported }` (`201` new,
-`200` already imported; `404` unknown agent or handle, `409` helper agent,
-`422` no readable messages). All three are owner-only and `no-store`.
-
-The [native runtime capability guide](../../docs/companion/runtime-capabilities.md) covers memory maintenance, authenticated profiles, deferred discovery, selected execution, Doctor, standing intentions and paired nodes.
 
 ## API route inventory
 
@@ -206,7 +139,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/agents/{agent_id}/browser-policies`                                                    |
 | `GET`    | `/api/agents/{agent_id}/browser-scopes`                                                      |
 | `GET`    | `/api/agents/{agent_id}/browser-setup`                                                       |
-| `GET`    | `/api/agents/{agent_id}/coding-keys`                                                         |
 | `GET`    | `/api/agents/{agent_id}/community-bundles`                                                   |
 | `GET`    | `/api/agents/{agent_id}/community-bundles/{bundle_id}`                                       |
 | `GET`    | `/api/agents/{agent_id}/connectors`                                                          |
@@ -258,14 +190,11 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/agents/{agent_id}/workflows/{workflow_id}/steps/{step_id}/attempts/{job_id}`             |
 | `GET`    | `/api/approvals`                                                                             |
 | `GET`    | `/api/capabilities`                                                                          |
-| `GET`    | `/api/coding-apps`                                                                           |
 | `GET`    | `/api/connectors/gcalendar/callback`                                                         |
 | `GET`    | `/api/connectors/gdrive/callback`                                                            |
 | `GET`    | `/api/connectors/mail/{provider}/callback`                                                   |
 | `GET`    | `/api/connectors/microsoft-files/callback`                                                   |
 | `GET`    | `/api/connectors/oauth-apps/{provider}`                                                      |
-| `GET`    | `/api/foreign-sessions`                                                                      |
-| `GET`    | `/api/foreign-sessions/{handle}/preview`                                                     |
 | `GET`    | `/api/goals`                                                                                 |
 | `GET`    | `/api/goals/{goal_id}/jobs`                                                                  |
 | `GET`    | `/api/health`                                                                                |
@@ -344,8 +273,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/connectors/discord/{connector_id}/restart`                           |
 | `POST`   | `/api/agents/{agent_id}/connectors/discord/{connector_id}/retry`                             |
 | `POST`   | `/api/agents/{agent_id}/connectors/gcalendar`                                                |
-| `POST`   | `/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/approve`       |
-| `POST`   | `/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/reject`        |
 | `POST`   | `/api/agents/{agent_id}/connectors/gdrive`                                                   |
 | `POST`   | `/api/agents/{agent_id}/connectors/mail/{provider}`                                          |
 | `POST`   | `/api/agents/{agent_id}/connectors/mail/{provider}/{connector_id}/drafts`                    |
@@ -357,7 +284,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/connectors/{connector_id}/pairings/{chat_id}/approve`                |
 | `POST`   | `/api/agents/{agent_id}/connectors/{connector_id}/restart`                                   |
 | `POST`   | `/api/agents/{agent_id}/core-memory/{block}`                                                 |
-| `POST`   | `/api/agents/{agent_id}/foreign-sessions/{handle}/import`                                    |
 | `POST`   | `/api/agents/{agent_id}/jobs`                                                                |
 | `POST`   | `/api/agents/{agent_id}/jobs/{job_id}/approve`                                               |
 | `POST`   | `/api/agents/{agent_id}/jobs/{job_id}/cancel`                                                |
@@ -448,7 +374,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/system/shutdown`                                                                       |
 | `POST`   | `/api/voice/local/preview/{operation_id}` |
 | `POST`   | `/api/voice/local/preview/{operation_id}/check` |
-| `POST`   | `/api/first-task`                                                                              |
 | `POST`   | `/api/workspace/bootstrap`                                                                   |
 | `POST`   | `/api/workspace/pick-folder`                                                                 |
 | `POST`   | `/api/workspace/resume`                                                                      |
@@ -457,7 +382,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `PUT`    | `/api/agents/{agent_id}/approval-policy`                                                     |
 | `PUT`    | `/api/agents/{agent_id}/autonomy`                                                            |
 | `PUT`    | `/api/agents/{agent_id}/avatar`                                                              |
-| `PUT`    | `/api/agents/{agent_id}/coding-keys`                                                         |
 | `PUT`    | `/api/agents/{agent_id}/connectors/discord/{connector_id}/credential`                        |
 | `PUT`    | `/api/agents/{agent_id}/connectors/discord/{connector_id}/settings`                          |
 | `PUT`    | `/api/agents/{agent_id}/connectors/microsoft-files/{connector_id}/selection`                 |
@@ -551,29 +475,21 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET` | `/api/projects/{project_id}/knowledge/citations/{citation_id}/page` |
 | `GET` | `/api/projects/{project_id}/chats` |
 | `PUT` | `/api/agents/{agent_id}/sessions/{session_id}/project` |
-| `GET` | `/api/document-edits/{proposal_id}` |
-| `DELETE` | `/api/document-edits/{proposal_id}` |
-| `GET` | `/api/document-edits/source` |
 | `GET` | `/api/agents/{agent_id}/runs/{run_id}/outcome` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/accept` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/close` |
-| `GET` | `/api/agents/{agent_id}/runs/{run_id}/quote-comparison` |
-| `POST` | `/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft` |
 | `GET` | `/api/task-regression-suites` |
 | `POST` | `/api/task-regression-suites` |
 | `GET` | `/api/task-regression-configs/{agent_id}` |
 | `POST` | `/api/task-regressions` |
 | `GET` | `/api/task-regressions/{id}` |
 | `POST` | `/api/task-regressions/{id}/cancel` |
-| `POST` | `/api/document-inspections` |
-| `GET` | `/api/document-inspections/{report_sha256}` |
-| `GET` | `/api/document-inspections/{report_sha256}/pages/{page}` |
 
 <!-- openapi-route-inventory:end -->
 
 ### Current workspace report downloads
 
-For selected connected project sources, source freshness and targeted reviewed edits from previews, see [connected sources and preview edits](../../docs/companion/project-sources-and-preview-edits.md).
+See [project sources](../../docs/companion/project-sources.md) for selected connected sources and freshness checks.
 
 The owner can select a `.txt`, `.md` or `.csv` in **Files**, then click
 **Download current file**. `GET /api/workspace/file/download?path=...` uses the
@@ -749,15 +665,13 @@ unlabeled tokens become `[redacted]`). Redaction is pattern-based, so treat
 `RUST_LOG=debug` (or `trace`) with care: it lets far more detail, such as
 request and provider payload fragments, into both the console and the log tail.
 
-### Existing document edit storage
+### Private storage for earlier publications
 
-`ANIMAOS_RS_DOCUMENT_EDITS_DIR` selects the private directory used for existing
-document edits. Configured staging and the actual local JSON control-plane file
-must both be outside the effective workspace, including the workspace selected
-by configuration, environment or the launch directory. In JSON mode, the default
-staging directory is `document-edits` beside the control-plane file. A Postgres
-control plane without a JSON control-plane file needs an explicit local staging
-directory for editing.
+The daemon can still serve previously published files through authorized
+downloads. `ANIMAOS_RS_DOCUMENT_EDITS_DIR` selects the existing directory.
+In JSON mode the default is `document-edits` beside the control-plane file.
+Keep both locations outside the effective workspace. Preserve the original
+directory and metadata together. The daemon cannot create new edit plans.
 
 Unsafe or uncertain placement refuses startup even when document metadata is
 empty, before that state is restored or its producers start. Missing storage
@@ -808,7 +722,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory contains 396 operations, including [the first task guide](#trying-a-first-task), [local quote comparisons](#comparing-two-supplier-quotes), [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, native document inspection, source-bound PDF page previews, saved image versions, selected connected project sources and owner-only preview inspection. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [document inspection](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 379 operations, including [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -920,7 +834,6 @@ Runs and steers accept `attachmentIds` alongside text and skill; attachment-only
 
 Browser dictation and read-aloud use browser speech APIs when available, and cancel when their chat becomes inactive. Browser support and microphone permission vary; browsers may use an external speech service. These controls remain separate from the opt-in daemon transcription and speech actions described above. Local mocked tests do not establish live provider image acceptance, speech quality or microphone behavior.
 
-An explicitly configured `read_document` tool can read an existing workspace DOCX, PDF or XLSX without an attachment upload. The owner enables it separately in Settings; defaults and unrelated grants stay unchanged. Existing filesystem grant checks also apply to helpers and connector-triggered runs. A held-root bounded read captures at most 2 MiB; the returned untrusted tool envelope includes the relative path, captured-byte SHA-256, typed locators and coverage within 16 KiB total serialized output. The textual result is a captured byte snapshot. For PDFs, optional `pages` selects up to two original pages with local OCR when available. Fresh model delivery rechecks the read grant and source digest; rendered images stay in the model request. Reads share the retained four-slot source pool and the existing single owned Windows document worker under one ten-second deadline. A run cancellation signal is required; there is no retry, formula calculation, edit or automatic grant. Source files stay unchanged. See [document use and limits](../../docs/companion/documents.md).
 
 ### Live runs
 
@@ -965,144 +878,37 @@ guarantee. Previews are UTF-8-safe, capped at 2048 bytes each; runs admit at mos
 50 unique recorded calls. Inspect effects before explicitly retrying. No automatic
 replay or historical backfill is added. See [daily use](../../docs/companion/daily-use.md).
 
-### Trying a first task
+### Using selected sources in a file
 
-Select **Try a task** on the welcome screen, during model setup or in an
-empty owner chat. Choose **Compare two quotes** or **Prepare a meeting brief**.
-The local example uses fictional data. **Use my files** switches to the files
-you select. Review the request and press Send. Stop cancels the request in the
-console. **Open result** shows the calculation or brief, questions, and the
-source excerpts with line or document references and file versions.
-
-The owner-only `POST /api/first-task` accepts the selected task, prompt and
-either an example flag or inline files. It runs a local turn in a temporary
-runtime without creating an agent, opening workspace paths, contacting a
-model or connector, or writing conversation history or personal memory.
-An ordinary chat after setup uses the configured model. Replies in the guide
-are drafts only. The console keeps one result including extracted evidence
-in tab session storage for reopening. Clear it before sharing the browser.
-
-Use two supplier quotes or one to three sets of notes. Each UTF-8 TXT, MD
-or CSV file can be up to 32 KiB. The Windows document worker also accepts
-PDF, DOCX and XLSX up to 2 MiB per file. On other hosts, use UTF-8 text.
-For quotes include item, units, price, currency, tax and delivery. For a
-brief use explicit labels like `Decision:`, `Action:` and `Open question:`.
-The brief extracts statements from the notes. Missing decisions, missing
-actions and incomplete evidence remain visible for review.
-
-### Comparing two supplier quotes
-
-In a direct owner chat, type `Compare supplier quotes quartz.txt and cedar.txt`.
-For offers priced per unit, add the order, as in
-`Compare quotes "June/Quartz offer.docx" and cedar.xlsx for 80 programs`.
-Use workspace-relative paths. Put paths containing spaces in double quotes.
-The comparison uses the agent's existing `read_file` grant for UTF-8 text
-(`.txt`, `.md`, or two-column `.csv`) and `read_document` for DOCX, PDF and XLSX.
-The two reads use ordinary approval and tool limits. This turn does not call a
-model, write a file, look up an exchange rate, or contact a supplier.
-
-Use one item per file. These two example offers describe the same order.
-
-```text
-Quartz Print | Q-103 | Mira
-Item: programs
-Quantity: 80
-Unit price: RM 6.80 each
-Delivery: RM 38
-Tax: included
-Expiry: 2099-03-01
-```
-
-```text
-Cedar Press | C-906 | Pat
-80 programs at MYR 7.04 each.
-Free delivery from 75 units, otherwise RM29 per order.
-Tax included.
-Valid through 2099-12-10
-```
-
-Quartz costs MYR 544.00 before delivery and MYR 582.00 delivered. Cedar costs
-MYR 563.20 delivered, saving MYR 18.80. The table cites each input by filename
-and line, paragraph, PDF page or worksheet cell range. The reply asks the
-supplier to confirm the price. Edit it in chat or copy it. Edits stay in the
-current tab's session storage when available.
-
-The reader accepts labeled fields and simple unit-price sentences like the
-examples above. Use one label and value per row in a spreadsheet. Use a
-positive whole quantity, an explicit currency, a flat delivery charge or
-an explicit free-delivery term, and a tax basis such as `Tax: included`,
-`Tax: exempt`, `Tax: 6% on goods` or `Tax: 6% on goods and delivery`.
-The calculation multiplies before rounding and rounds goods and delivery
-separately to two decimals, half up. Additional tax is computed on the
-specified rounded base and rounded the same way. Optional extras are excluded.
-
-A missing expiry makes the result conditional on both offers still being
-valid. Expired offers, unequal quantities or units, missing charges, conflicting
-terms, mixed currencies, truncated documents and unevaluated formulas prevent
-a recommendation. Check the original for text outside the extracted document
-body, PDF text layer or visible worksheet cells. Text reads must fit the
-8 KiB numbered snapshot. Requests with other steps or output formats follow
-the ordinary chat path.
-
-The console checks the two versions on opening the reply, regaining focus,
-refreshing and copying. If a source changes, its old figures and the choice
-are withdrawn. Verified terms from the other file stay visible. Owner edits
-remain separate local notes. Repeat the request to calculate a new offer.
-`GET /api/agents/{agent_id}/runs/{run_id}/quote-comparison` returns the
-owner's current view of the retained run. It takes no paths from the client
-and is served without caching.
-
-Editing the recipient, subject and reply needs no email account. To use a
-connected mailbox, choose **Choose email account**, select the sender, and
-choose **Review email**. This saves a local draft in Anima. It does not
-create a draft with the provider. In chat or Connectors, review the sender,
-recipients, subject, body and both file versions. **Discard review and edit**
-returns to the editor. A new review gets a new identity, even if the text
-ends up the same.
-
-Only **Send saved draft** authorizes delivery. Anima checks the exact review,
-both local files, their permissions, expiry dates and the connected account
-again. A changed source needs a new comparison. A reconnected account needs a
-fresh review. If the outcome is uncertain, check Sent mail and use **Refresh
-delivery status**. The daemon will not repeat the send, including after a
-restart. A confirmed failure allows a new review with separate approval.
-
-### Using selected sources in a draft
-
-In an owner chat, select a source with `for_use` set to `write_file` or
-`mail_create_draft`. The corresponding destination and the read tool must
-already be granted. A file selection can use an explicit line range. A document
-needs complete text extraction. For connected search, read the exact
+In owner chat, set `for_use` to `write_file` on the source read.
+Both tools must already be granted. A file selection can use a line range.
+For connected search, read the exact
 `citationId` of a current, complete indexed item. A search snippet or a
 pagination cursor cannot serve as a reference.
 
-For example, a quote check can use these three calls in the same run.
-
-1. Call `read_file(file_path="quote.txt", for_use="write_file")`.
-2. After reading the selected prices, call `calculate(expression="500+24", source_refs=[quote.sourceRef])`.
-3. Call `write_file(file_path="reply.txt", content="Is RM524 still valid?", source_refs=[total.sourceRef])`, using the reference returned by the calculation.
+Supply `source_refs` when using selected evidence in a calculation or file write.
+The returned calculation reference can also support a later write.
 
 Pass up to eight references per call. The host checks the original bytes or
 indexed revision, permissions and successful producing actions again at use.
 A calculation preserves that trail. It does not prove that the supplied
-expression or draft accurately represents the source. Tool data is untrusted,
+expression or file accurately represents the source. Tool data is untrusted,
 and the host never substitutes it into instructions, recipients or write arguments.
 
 The selected result is bounded to 8 KiB including its envelope. The selected
 text is visible to the model and follows ordinary conversation retention.
 Live tool cards and action receipts show the reference trail without the
-selected text or draft arguments. The owner can still review the actual write.
+selected text or write arguments. The owner can still review the actual write.
 When the database step log is enabled, it stores the tool name, retry key
 and status for these steps. A retry with the same key stops for review
 instead of replaying expired evidence.
 
 Once a run requests a selection or supplies a reference, even an invalid one,
-file writes and local mail drafts in that run require valid references.
+file writes in that run require valid references.
 A successful or uncertain write consumes the selection, including
 its original inputs. Check the existing result before retrying. If a reference
 is missing or stale, re-read the source and check the new version. References
-expire with the run, including on restart. Saving mail leaves a pending draft.
-Sending it requires a separate owner decision.
+expire with the run, including on restart.
 
 ### Approvals
 
@@ -1844,10 +1650,9 @@ consent. Links are parsed locally; they do not discover files or grant access.
 
 Google grants `https://www.googleapis.com/auth/drive.readonly`, which permits
 read/download access across the account. Anima separately restricts this agent to
-its immutable selected IDs. Only the connected agent receives `drive_search` and
-`drive_read`; IDs supplied to a tool do not grant authority. Search checks selected
-file names, using exact-ID metadata requests, rather than whole-account or content
-search. Change the selection by disconnecting and connecting again.
+its chosen IDs. Enable search for this source to let the agent use the
+shared `connected_search` tool. Connection alone grants no additional tools.
+Change the selection by disconnecting and connecting again.
 
 Google Docs export as plain text; stored `text/plain` requires valid UTF-8. Other
 formats, folders and shortcuts return unsupported metadata. Reads reject trashed

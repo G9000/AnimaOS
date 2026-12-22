@@ -180,41 +180,6 @@ fn configured_state(config: &DaemonConfig, model_adapter: Arc<dyn ModelAdapter>)
     state
 }
 
-/// Run before router construction starts any producer. The actual runtime
-/// transaction orders reconciliation with the other control-plane services.
-async fn recover_document_edits(
-    state: &SharedDaemonState,
-    coordinator: &AgentRunCoordinator,
-) -> io::Result<Option<crate::document_edits::DocumentEditService>> {
-    let engine = match crate::document_inspections::worker::EngineConfig::from_environment() {
-        Ok(engine) => engine,
-        Err(_) => {
-            tracing::warn!(
-                "document inspection is unavailable because its operator configuration is invalid"
-            );
-            None
-        }
-    };
-    state.write().await.document_inspections.worker =
-        crate::document_inspections::worker::DocumentInspectionWorker::with_engine_config(engine);
-    if state.read().await.document_edit_store.is_none() {
-        return Ok(None);
-    }
-    let service = crate::document_edits::DocumentEditService::new(
-        state.clone(),
-        coordinator.control_plane_transactions(),
-    );
-    state.write().await.document_edit_service = Some(service.weak());
-    // Ambiguous evidence remains reserved and is reported by the service.
-    // An uncertain metadata save refuses startup before any producer starts.
-    service
-        .reconcile_pending()
-        .await
-        .map_err(io::Error::other)?;
-    service.cleanup_staging().await.map_err(io::Error::other)?;
-    Ok(Some(service))
-}
-
 pub(crate) fn app_with_state(state: SharedDaemonState, config: DaemonConfig) -> Router {
     let runtime = deterministic_daemon_runtime(Arc::clone(&state), &config);
     app_with_runtime(state, config, runtime)
@@ -280,10 +245,7 @@ fn app_with_runtime(
     config: DaemonConfig,
     runtime: DaemonRuntime,
 ) -> Router {
-    // Construction-time state is uncontended, so this always succeeds in
-    // practice; calendar tools simply report "unconfigured" otherwise.
     if let Ok(mut guard) = state.try_write() {
-        guard.set_calendar_manager(Some(runtime.calendar.clone()));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -302,10 +264,7 @@ fn app_with_runtime_for_owner_test(
     config: DaemonConfig,
     runtime: DaemonRuntime,
 ) -> Router {
-    // Construction-time state is uncontended, so this always succeeds in
-    // practice; calendar tools simply report "unconfigured" otherwise.
     if let Ok(mut guard) = state.try_write() {
-        guard.set_calendar_manager(Some(runtime.calendar.clone()));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -346,7 +305,6 @@ async fn app_with_configured_persistence_for_bind(
     skip_memory_model_load(&state).await;
     state.write().await.chatgpt_auth = crate::chatgpt_auth::ChatGptAuth::new();
     let runtime = daemon_runtime(Arc::clone(&state), &config)?;
-    let document_edits = recover_document_edits(&state, &runtime.agent_runs).await?;
     let maintenance = runtime.agent_runs.memory_maintenance();
     maintenance.recover().await.map_err(|_| {
         io::Error::new(
@@ -356,10 +314,6 @@ async fn app_with_configured_persistence_for_bind(
     })?;
     let learning = runtime.agent_runs.learning();
     let turn_recovery = runtime.agent_runs.clone();
-    state
-        .write()
-        .await
-        .set_calendar_manager(Some(runtime.calendar.clone()));
     let jobs = runtime.jobs.clone();
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
@@ -369,7 +323,6 @@ async fn app_with_configured_persistence_for_bind(
     // Install synchronous services before any producer can contend for state.
     let router = router_with_runtime(state, config, runtime, bind_is_loopback);
     // The router now retains its installed service using the same transaction.
-    drop(document_edits);
     turn_recovery
         .recover_main_chat_clears()
         .await
@@ -548,7 +501,6 @@ async fn serve_with_state_and_voice(
 ) -> io::Result<()> {
     let bind_is_loopback = listener.local_addr()?.ip().is_loopback();
     let mut runtime = daemon_runtime(Arc::clone(&state), &config)?;
-    let document_edits = recover_document_edits(&state, &runtime.agent_runs).await?;
     runtime.voice = voice;
     runtime.speech = speech;
     if let Some(requested) = requested {
@@ -561,10 +513,6 @@ async fn serve_with_state_and_voice(
             _ = requested.notified() => {}
         }
     };
-    state
-        .write()
-        .await
-        .set_calendar_manager(Some(runtime.calendar.clone()));
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
     let drive = runtime.drive.clone();
@@ -585,7 +533,6 @@ async fn serve_with_state_and_voice(
     let live = state.read().await.live.clone();
     let browser_state = state.clone();
     let router = build_router(state, config, runtime, bind_is_loopback);
-    drop(document_edits);
     // Added last, so every daemon route wins over the host's UI.
     let router = match ui {
         Some(ui) => router.fallback_service(ui),
@@ -1149,41 +1096,6 @@ mod tests {
     use crate::connectors::oauth_apps::{OAuthAppCredentials, OAuthProvider};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use zeroize::Zeroizing;
-
-    #[tokio::test]
-    async fn document_startup_reconciles_before_retiring_unreferenced_staging() {
-        for invalid_registry in [false, true] {
-            let private = crate::document_edits::store::test_support::private_directory();
-            let workspace = tempfile::tempdir().unwrap();
-            let root = private.path().join("document-edits");
-            crate::document_edits::store::initialize_owned_directory(&root).unwrap();
-            let store = crate::document_edits::DocumentEditStore::open_existing(&root).unwrap();
-            let candidate = store.stage(b"retained startup evidence").unwrap();
-            let hash = candidate.hash().to_string();
-            drop(candidate);
-            let mut daemon = DaemonState::new();
-            daemon.workspace = Some(crate::control_plane_store::WorkspaceConfig {
-                root_path: workspace.path().to_path_buf(),
-                ..Default::default()
-            });
-            daemon.document_edit_store = Some(store.clone());
-            if invalid_registry {
-                daemon.document_edits = serde_json::from_value(serde_json::json!({
-                    "drafts":{}, "publications":{}, "reservations":{"unsealed":"proposal"}
-                }))
-                .unwrap();
-            }
-            let state = Arc::new(RwLock::new(daemon));
-            let coordinator = AgentRunCoordinator::new(state.clone(), Arc::new(Semaphore::new(1)));
-            let recovered = recover_document_edits(&state, &coordinator).await;
-            assert_eq!(recovered.is_err(), invalid_registry);
-            assert_eq!(
-                store.candidate_hashes().unwrap().contains(&hash),
-                invalid_registry,
-                "failed reconciliation must retain staging before cleanup/producers"
-            );
-        }
-    }
 
     struct CountingMailTransport(Arc<AtomicUsize>);
 

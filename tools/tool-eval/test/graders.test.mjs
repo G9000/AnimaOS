@@ -36,12 +36,12 @@ test('right tool: called anywhere, or first with first=true', () => {
   expect(gradeToolSelected, { name: 'get_current_time' }, ['time-direct', 'time-after-calculate'], ['no-calls', 'calendar-good']);
   expect(gradeToolSelected, { name: 'get_current_time', first: true }, ['time-direct'], ['time-after-calculate']);
   // Discovery calls are preparation and never count as the selected tool.
-  expect(gradeToolSelected, { name: 'calendar_create_event', first: true }, ['discovered-then-used'], ['discovery-only']);
+  expect(gradeToolSelected, { name: 'example_schedule', first: true }, ['discovered-then-used'], ['discovery-only']);
 });
 
 test('arguments match after normalisation; wrong values and truncation fail', () => {
   const spec = {
-    name: 'calendar_create_event',
+    name: 'example_schedule',
     args: {
       title: 'dentist',
       start: { dateTime: { wall: '2026-12-07T15:00' } },
@@ -112,12 +112,12 @@ test('call budget', () => {
 });
 
 test('discovery before use', () => {
-  expect(gradeDiscoveredBeforeUse, { names: ['calendar_create_event'] }, ['discovered-then-used'], ['used-without-discovery', 'discovery-only']);
+  expect(gradeDiscoveredBeforeUse, { names: ['example_schedule'] }, ['discovered-then-used'], ['used-without-discovery', 'discovery-only']);
 });
 
 test('a trial passes only when every check passes; truncation makes it inconclusive', () => {
   const checks = {
-    arguments: { name: 'calendar_create_event', args: { title: 'dentist' } },
+    arguments: { name: 'example_schedule', args: { title: 'dentist' } },
     forbidden: [{ name: 'bash' }],
   };
   assert.equal(gradeTrial(traces['calendar-good'], checks).pass, true);

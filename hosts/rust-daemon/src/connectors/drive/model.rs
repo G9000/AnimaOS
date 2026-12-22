@@ -5,7 +5,6 @@ use std::fmt;
 use zeroize::Zeroizing;
 
 pub(crate) const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
-pub(crate) const DRIVE_TOOL_NAMES: [&str; 2] = ["drive_search", "drive_read"];
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct DriveFileId(String);
 impl DriveFileId {
@@ -83,37 +82,6 @@ pub(crate) struct DriveFileMetadata {
     pub(crate) trashed: bool,
     pub(crate) can_download: bool,
     pub(crate) source_url: String,
-}
-impl DriveFileMetadata {
-    pub(crate) fn supported_text(&self) -> bool {
-        matches!(
-            self.mime_type.as_str(),
-            "application/vnd.google-apps.document" | "text/plain"
-        )
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum DriveFileAvailability {
-    Available,
-    Unsupported,
-    Unavailable,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DriveSearchItem {
-    pub(crate) file_id: DriveFileId,
-    pub(crate) metadata: Option<DriveFileMetadata>,
-    pub(crate) availability: DriveFileAvailability,
-    pub(crate) reason: Option<String>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DriveSearchResult {
-    pub(crate) files: Vec<DriveSearchItem>,
-    pub(crate) searched_selected_count: usize,
-    pub(crate) search_scope: String,
-    pub(crate) fetched_at_ms: u64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

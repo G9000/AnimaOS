@@ -199,7 +199,7 @@ See [Connectors](/sdk/connectors/). Owner routes.
 |------|---------|
 | OAuth apps | `oauthAppStatus`, `configureOauthApp`, `removeOauthApp` |
 | Mail | `mailStatus`, `connectMail`, `disconnectMail`, `mailMessages`, `mailDrafts`, `createMailDraft`, `approveMailDraft`, `rejectMailDraft` |
-| Calendar | `calendarStatus`, `connectCalendar`, `disconnectCalendar`, `calendarWrites`, `approveCalendarWrite`, `rejectCalendarWrite` |
+| Calendar | `calendarStatus`, `connectCalendar`, `disconnectCalendar`, `calendarWrites` (read-only history) |
 | Drive | `driveStatus`, `connectDrive`, `disconnectDrive` |
 | Discord | `discordConnectors`, `createDiscordConnector`, `activateDiscordConnector`, `replaceDiscordCredential`, `setDiscordEnabled`, `restartDiscordConnector`, `retryDiscordDelivery`, `suppressDiscordUnknownDelivery`, `deleteDiscordConnector` |
 
@@ -276,7 +276,7 @@ See [Connectors](/sdk/connectors/). Owner routes.
 The daemon-health helpers `DAEMON_CONNECTION_LOST_MESSAGE`, `DAEMON_HEALTHY_MESSAGE`, `DAEMON_HEALTH_UNAVAILABLE_MESSAGE`, `DAEMON_RECOVERED_MESSAGE`, `describeDaemonWarningTransition` and `formatDaemonUnreachableWarning` produce the wording the CLI and TUI show when the daemon drops and returns.
 
 <Aside type="note">
-  Several areas the daemon serves have no SDK client: Telegram connectors, agent autonomy modes, provider API keys, the side-task model, coding apps and foreign (Claude Code and Codex) session import. Reach them with `client.requestJson` using the routes in the daemon README.
+  Several areas the daemon serves have no SDK client: Telegram connectors, agent autonomy modes, provider API keys, the side-task model and interactive process controls. Reach them with `client.requestJson` using the routes in the daemon README.
 </Aside>
 
 ## Example: structured error handling

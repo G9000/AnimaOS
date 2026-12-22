@@ -18,7 +18,6 @@ use crate::runs::{RunLedger, RunRecord, RunSource, RunStatus, RunSteer, RunStopR
 pub(super) fn message(agent_id: &str, key: &str, text: &str, mode: SessionRunMode) -> AcceptRun {
     AcceptRun {
         outcome: None,
-        document_edit_context: None,
         attachment_ids: Vec::new(),
         agent_id: agent_id.into(),
         session_id: "chat:s".into(),
@@ -608,7 +607,7 @@ async fn steers_left_beyond_the_queue_cap_are_offered_again_instead() {
             .unwrap()
             .pending_steers
             .push(RunSteer {
-                document_edit_context: None,
+                archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,
                 idempotency_key: "steer-2".into(),

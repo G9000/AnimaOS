@@ -159,44 +159,16 @@ it('keeps tool chains unavailable without the existing shell grant', async () =>
 });
 afterEach(() => vi.restoreAllMocks());
 
-it('grants existing-document editing only by an explicit separate switch', async () => {
-  const saveSettings = vi.fn(async () => true);
-  const current = agent({ toolNames: ['read_file', 'custom_permission'] });
-  renderPanel(current, { sections: ['builtins'], saveSettings });
-  const editing = await screen.findByRole('switch', { name: 'Edit existing documents' });
-  expect(editing).not.toBeChecked();
-  fireEvent.click(editing);
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ tools: [
-    ...current.toolNames, 'inspect_office_document', 'propose_document_edit', 'apply_document_edit',
-  ] }));
-  for (const profile of ['observe', 'collaborate', 'operate'] as const)
-    expect(toolNamesForProfile(profile)).not.toContain('apply_document_edit');
-});
-
-it('preserves a partial document grant across access-profile changes', async () => {
-  const saveSettings = vi.fn(async () => true);
-  renderPanel(agent({ toolNames: [...toolNamesForProfile('collaborate'), 'inspect_office_document'] }), { sections: ['access', 'builtins'], saveSettings });
-  fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ tools: [...toolNamesForProfile('observe'), 'inspect_office_document'] }));
-});
-
-it('does not offer document-editing grants to helpers', async () => {
-  renderPanel(agent({ workspaceRole: 'helper', toolNames: [] }), { sections: ['builtins'] });
-  expect(await screen.findByRole('switch', { name: 'Edit existing documents' })).toBeDisabled();
-});
-
-it('grants finished document creation only when the owner enables Files & documents', async () => {
+it('enables workspace file operations while preserving unrelated grants', async () => {
   const saveSettings = vi.fn(async () => true);
   renderPanel(agent({ toolNames: ['read_file', 'custom_permission'] }), {
     sections: ['builtins'],
     saveSettings,
   });
-  fireEvent.click(await screen.findByRole('switch', { name: 'Files & documents' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Workspace files' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({
-    tools: expect.arrayContaining(['read_file', 'custom_permission', 'write_document', 'read_document_source']),
+    tools: expect.arrayContaining(['read_file', 'custom_permission', 'write_file', 'edit_file']),
   })));
 });
 
@@ -592,7 +564,7 @@ describe('m83 independent owner web permissions', () => {
       const network = vi
         .spyOn(globalThis, 'fetch')
         .mockRejectedValue(new Error('No network in owner settings'));
-      const original = ['read_file', 'custom_permission', 'exa_search'];
+      const original = ['read_file', 'custom_permission', 'custom_search'];
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(agent({ toolNames: original }), { saveSettings });
       const selected = screen.getByRole('checkbox', { name: label });
@@ -932,7 +904,7 @@ describe('SettingsPanel access', () => {
       'search_conversations',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
+      'connected_search',
     ];
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), {
@@ -1093,8 +1065,8 @@ describe('SettingsPanel access', () => {
       'read_file',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1145,7 +1117,7 @@ describe('SettingsPanel access', () => {
       'memory_remove',
       'memory_consolidate',
       'legacy_workspace_tool',
-      'drive_read',
+      'list_dir',
     ];
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), { saveSettings });
@@ -1228,8 +1200,8 @@ describe('SettingsPanel access', () => {
     const currentTools = [
       'read_file',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1253,8 +1225,8 @@ describe('SettingsPanel access', () => {
       'read_file',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1672,96 +1644,6 @@ it('keys the active personality editor to the selected agent and disables it dur
   });
   expect(editor).toHaveAttribute('data-agent-id', 'agent-next');
   expect(editor).toHaveAttribute('data-disabled', 'true');
-});
-
-it('m67_read_document_is_off_when_absent_and_unrelated_saves_do_not_grant_it', async () => {
-  const saveSettings = vi.fn(async () => true);
-  const currentTools = ['read_file', 'memory_remove', 'legacy_workspace_tool'];
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  expect(
-    screen.getByRole('checkbox', {
-      name: 'Allow reading workspace documents',
-    }),
-  ).not.toBeChecked();
-  const name = screen.getByDisplayValue('Nova');
-  await userEvent.clear(name);
-  await userEvent.type(name, 'Nova Two');
-  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({ name: 'Nova Two' });
-  expect(saveSettings.mock.calls[0]?.[0]).not.toHaveProperty('tools');
-});
-
-it('m67_read_document_adds_only_its_opt_in_to_a_custom_tool_set', async () => {
-  const user = userEvent.setup();
-  const currentTools = ['read_file', 'memory_remove', 'legacy_workspace_tool'];
-  const saveSettings = vi.fn(async () => true);
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).not.toBeChecked();
-  await user.click(allowRead);
-  await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({
-    tools: [...currentTools, 'read_document'],
-  });
-});
-
-it('m67_read_document_reseeds_from_saved_opt_in_changes', async () => {
-  const currentAgent = agent({
-    toolNames: ['read_file', 'read_document', 'legacy_workspace_tool'],
-  });
-  const view = renderPanel(currentAgent);
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).toBeChecked();
-  await userEvent.click(allowRead);
-
-  view.rerender(
-    <SettingsPanel
-      {...view.props}
-      agent={{ ...currentAgent, toolNames: ['read_file'] }}
-    />,
-  );
-  expect(allowRead).not.toBeChecked();
-
-  view.rerender(
-    <SettingsPanel
-      {...view.props}
-      agent={{
-        ...currentAgent,
-        id: 'agent-next',
-        toolNames: ['read_file', 'read_document'],
-      }}
-    />,
-  );
-  expect(allowRead).toBeChecked();
-});
-
-it('m67_read_document_profile_replacement_clears_the_opt_in_until_reselected', async () => {
-  const user = userEvent.setup();
-  const saveSettings = vi.fn(async () => true);
-  const currentTools = ['read_file', 'read_document', 'legacy_workspace_tool'];
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).toBeChecked();
-  await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-  expect(allowRead).not.toBeChecked();
-  await user.click(allowRead);
-  await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({
-    tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'read_document'],
-  });
-  expect(toolNamesForProfile('collaborate')).not.toContain('read_document');
 });
 
 it('keeps avatar and name controls beside the active personality editor', async () => {

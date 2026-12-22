@@ -130,7 +130,7 @@ describe('m83 Search sources card', () => {
   });
 });
 
-describe('app and coding agent sessions in tool steps', () => {
+describe('app and external agent sessions in tool steps', () => {
   const appSession = {
     kind: 'app_session',
     id: 'app-3',
@@ -221,9 +221,9 @@ describe('app and coding agent sessions in tool steps', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /App read/ }));
     const card = screen.getByRole('region', {
-      name: 'Claude Code app session',
+      name: 'claude app session',
     });
-    expect(within(card).getByLabelText('Claude Code screen')).toHaveTextContent(
+    expect(within(card).getByLabelText('claude screen')).toHaveTextContent(
       '> Fix the flaky test',
     );
     expect(within(card).getByText(/^RUNNING/)).toBeVisible();
@@ -250,7 +250,7 @@ describe('app and coding agent sessions in tool steps', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Acp prompt/ }));
-    const card = screen.getByRole('region', { name: 'Codex coding agent' });
+    const card = screen.getByRole('region', { name: 'Codex ACP session' });
     expect(within(card).getByText('WAITING FOR YOU')).toBeVisible();
     expect(within(card).getByRole('list', { name: 'Plan' })).toHaveTextContent(
       'Keep the byte offset',
@@ -339,7 +339,7 @@ describe('app and coding agent sessions in tool steps', () => {
       />,
     );
     const cards = screen.getAllByRole('region', {
-      name: 'Claude Code app session',
+      name: 'claude app session',
     });
     expect(cards).toHaveLength(1);
     expect(within(cards[0]).getByText('EXITED · 0')).toBeVisible();

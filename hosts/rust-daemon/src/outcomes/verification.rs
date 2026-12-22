@@ -5,13 +5,12 @@ use anima_core::outcomes::{
 use std::path::Path;
 
 const MAX_FILE_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_EXISTENCE_BYTES: usize = 4 * MAX_FILE_BYTES;
 const MAX_TOTAL_BYTES: usize = 8 * MAX_FILE_BYTES;
 
 pub(super) fn file_limit(criterion: &OutcomeCriterion) -> usize {
     match criterion {
-        OutcomeCriterion::FileExists { .. } | OutcomeCriterion::Document { .. } => {
-            super::documents::MAX_DOCUMENT_BYTES
-        }
+        OutcomeCriterion::FileExists { .. } => MAX_EXISTENCE_BYTES,
         _ => MAX_FILE_BYTES,
     }
 }
@@ -83,7 +82,7 @@ pub(super) fn observe(
         let Some(path) = criterion.path() else {
             observation.detail = match criterion {
                 OutcomeCriterion::Quality { .. } => "An independent quality verifier has not been authorized; quality remains unverified",
-                _ => "The bound artifact inspection observation is unavailable; rendering or calculation is unverified",
+                _ => "This criterion has no current observation",
             }.into();
             return observation;
         };

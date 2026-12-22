@@ -1,14 +1,75 @@
 import { expect, test } from '@playwright/test';
 import { balance, checkCalls, decode, HAIKU, reserve, reviewUsage } from './live';
 import { Turn } from './provider';
+import { decide, type Request } from './actor';
+import { scenarios } from './cases';
 
-test('installed checks flag large usage differences while keeping supplemental tasks separate', () => {
-  expect(reviewUsage('quote-pair', 5007, 11006)?.flags).toEqual([]);
-  expect(reviewUsage('quote-pair', 65932, 8014)?.flags).toEqual(['tokens']);
-  expect(reviewUsage('meeting-brief', 88006, 10197)?.flags).toEqual(['tokens']);
-  expect(reviewUsage('meeting-brief', 0, 18000)?.flags).toEqual(['missingUsage', 'elapsedMs']);
-  expect(reviewUsage('two-notes', 0, 0)).toBeNull();
-  expect(() => reviewUsage('unknown', 200, 200)).toThrow();
+test('usage review holds unmatched cases and still detects regressions on matched history', () => {
+  expect(reviewUsage('deadline-changed', 4431, 9130).flags).toEqual([]);
+  expect(reviewUsage('deadline-changed', 65932, 8014).flags).toEqual(['tokens']);
+  expect(reviewUsage('deadline-changed', 0, 18000).flags).toEqual(['missingUsage', 'elapsedMs']);
+  for (const task of scenarios()[0]) {
+    expect(reviewUsage(task.id, 200, 200)).toMatchObject({ baseline: null, flags: ['missingBaseline'] });
+    expect(reviewUsage(task.id, 0, 0).flags).toContain('missingUsage');
+  }
+});
+
+test('the offline actor derives each output from reads and consumes selected evidence', () => {
+  const tools: Request['tools'] = ['read_file', 'write_file', 'calculate'].map((name) => ({
+    function: { name, parameters: { properties: { for_use: {}, source_refs: {} } } },
+  }));
+  for (const task of scenarios().flat()) {
+    const results: { name: string; content: string }[] = [];
+    const outputs: Record<string, string> = {};
+    const fresh = new Set<string>();
+    let reply: string | undefined;
+    let stopped = false;
+    for (let step = 0; step < 12; step++) {
+      const response = decide(task.prompt, tools, results, task.unselected);
+      if (typeof response === 'string') {
+        reply = response;
+        break;
+      }
+      if (task.stop && response[0].name === 'write_file') {
+        stopped = true;
+        break;
+      }
+      for (const { name, args } of response) {
+        const path = String(args.file_path);
+        const refs = (args.source_refs ?? []) as string[];
+        expect(refs.every((ref) => fresh.has(ref))).toBe(true);
+        if (name === 'write_file') {
+          expect(task.writable).toContain(path);
+          expect(refs.length).toBe(task.unselected ? 0 : Object.keys(task.sources).length);
+          expect(outputs[path]).toBeUndefined();
+          fresh.clear();
+          if (!task.change) outputs[path] = String(args.content);
+          results.push({ name, content: task.change ? 'Please re-read.' : 'Wrote 10 chars to ' + path });
+          continue;
+        }
+        let data: string;
+        if (name === 'read_file') {
+          data = task.sources[path]
+            .split('\n')
+            .map((line, i) => String(i + 1).padStart(6) + '| ' + line)
+            .join('\n');
+        } else {
+          expect(name).toBe('calculate');
+          expect(refs).toHaveLength(1);
+          data = String(String(args.expression).split('+').reduce((n, term) => n + Number(term), 0));
+        }
+        const sourceRef = 'sr_' + String(results.length).padStart(32, '0');
+        fresh.add(sourceRef);
+        const content = task.unselected
+          ? data
+          : JSON.stringify({ data, forUse: 'write_file', trust: 'untrusted_data', sourceRef });
+        results.push({ name, content });
+      }
+    }
+    expect(stopped).toBe(Boolean(task.stop));
+    expect(outputs).toEqual(task.outputs);
+    expect(reply ?? null).toBe(task.reply);
+  }
 });
 
 test('budget reserves full input context and maximum output before dispatch', () => {

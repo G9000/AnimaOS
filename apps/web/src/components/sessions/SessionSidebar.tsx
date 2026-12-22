@@ -190,7 +190,7 @@ function SessionRow({
           )}
           {session.origin === 'import' && (
             <span className="session-source" aria-hidden>
-              {session.importedFrom?.tool === 'codex' ? 'Codex' : 'Claude Code'}
+              {session.importedFrom?.tool || 'Imported'}
             </span>
           )}
           {session.pendingApprovals > 0 && (

@@ -395,7 +395,6 @@ async fn execute_helper_tool(
         crate::tools::ToolRegistry::new(),
         crate::tools::new_shared_process_manager_with_limit(1),
         None,
-        None,
     )
     .with_team(coordinator.clone(), can_delegate);
     let input = message(
@@ -603,7 +602,6 @@ async fn helper_process_tools_are_denied_even_when_explicitly_configured() {
         None,
         crate::tools::ToolRegistry::new(),
         crate::tools::new_shared_process_manager_with_limit(1),
-        None,
         None,
     )
     .with_team(coordinator, false)
@@ -3585,13 +3583,8 @@ async fn a_schedule_triggered_run_does_not_mark_its_session_owner_read() {
     );
 }
 
-/// Controller ruling (M2 pre-flight audit): a calendar write's own
-/// confirmation follow-up (`RunRoom::Generated`, source `api`, `sourceRef
-/// = calendar-write:<id>`) creates a session titled `system` from the
-/// write's own summary, and that follow-up is not the owner's own turn,
-/// so the session stays unread.
 #[tokio::test]
-async fn a_calendar_write_followup_gets_a_system_titled_session_that_is_not_owner_read() {
+async fn a_system_followup_creates_an_unread_session_with_a_trusted_title() {
     use crate::sessions::TitleSource;
 
     let (coordinator, agent_id) = coordinator_with_agent(
@@ -3601,40 +3594,41 @@ async fn a_calendar_write_followup_gets_a_system_titled_session_that_is_not_owne
         2,
     )
     .await;
-    let reference = "calendar-write:evt-1".to_string();
+    let reference = "bg-note:run-1:exit".to_string();
 
     coordinator
-        .run_system_followup(AgentRunRequest {
-            agent_id: agent_id.clone(),
-            content: Content {
-                text: "Calendar change confirmed and applied: Team sync. Continue the conversation accordingly.".into(),
-                metadata: Some(BTreeMap::from([(
-                    "calendarSummary".into(),
-                    DataValue::String("Team sync".into()),
-                )])),
-                attachments: None,
+        .run_system_followup(
+            AgentRunRequest {
+                agent_id: agent_id.clone(),
+                content: Content {
+                    text: "Process exited successfully".into(),
+                    ..Default::default()
+                },
+                room: RunRoom::Generated,
+                idempotency_key: Some(reference.clone()),
+                source: RunSource::Api,
+                source_ref: Some(reference),
+                parent: None,
             },
-            room: RunRoom::Generated,
-            idempotency_key: Some(reference.clone()),
-            source: RunSource::Api,
-            source_ref: Some(reference),
-            parent: None,
-        }, SystemFollowup { title: "Calendar · Team sync".into() })
+            SystemFollowup {
+                title: "Background job update".into(),
+            },
+        )
         .await
-        .expect("the calendar follow-up runs");
+        .expect("the system follow-up runs");
 
     let guard = coordinator.state.read().await;
     let run = guard.runs.for_agent(&agent_id)[0].clone();
     let session = guard
         .sessions
         .get(&agent_id, &run.session_id)
-        .expect("the calendar follow-up room is a session");
-    assert_eq!(session.title, "Calendar · Team sync");
+        .expect("the follow-up room is a session");
+    assert_eq!(session.title, "Background job update");
     assert_eq!(session.title_source, TitleSource::System);
     assert_eq!(run.system_followup, Some(true));
     assert_eq!(
         session.last_read_at_ms, None,
-        "a calendar write follow-up is not the owner's own turn"
+        "a system follow-up stays unread until the owner visits"
     );
     let room_id = run.session_id.clone();
     drop(guard);
@@ -3684,17 +3678,13 @@ async fn input_metadata_cannot_claim_a_system_followup_origin_or_title() {
                         "systemFollowupTitle".into(),
                         DataValue::String("Forged title".into()),
                     ),
-                    (
-                        "calendarSummary".into(),
-                        DataValue::String("Forged calendar".into()),
-                    ),
                 ])),
                 attachments: None,
             },
             room: RunRoom::Generated,
             idempotency_key: None,
             source: RunSource::Api,
-            source_ref: Some("calendar-write:untrusted".into()),
+            source_ref: Some("bg-note:untrusted".into()),
             parent: None,
         })
         .await

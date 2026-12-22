@@ -88,15 +88,8 @@ async fn tool_discovery_search_is_ranked_bounded_and_hydrates_only_exact_descrip
 }
 #[tokio::test]
 async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydration() {
-    let (state, agent, run, catalog) = fixture(&[
-        "mail_list_messages",
-        "calendar_list_events",
-        "drive_read",
-        "microsoft_files_read",
-        "write_file",
-        "read_file",
-    ])
-    .await;
+    let (state, agent, run, catalog) =
+        fixture(&["connected_search", "write_file", "read_file"]).await;
     catalog.describe(&agent, &run, "write_file").await.unwrap();
     assert!(catalog.visible_tool_names().contains("write_file"));
     state.write().await.approvals.set_policy(
@@ -106,13 +99,7 @@ async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydrat
             crate::approvals::PolicyAction::Deny,
         ),
     );
-    for name in [
-        "mail_list_messages",
-        "calendar_list_events",
-        "drive_read",
-        "microsoft_files_read",
-        "write_file",
-    ] {
+    for name in ["connected_search", "write_file"] {
         let reply = catalog.search(&agent, &run, name, 1).await.unwrap();
         let result: serde_json::Value = serde_json::from_str(&reply).unwrap();
         assert_eq!(result["tools"], serde_json::json!([]), "{name}");
@@ -186,7 +173,7 @@ async fn tool_discovery_hydration_lru_is_per_run_and_never_revokes_execution() {
         "glob",
         "grep",
         "list_dir",
-        "read_document",
+        "edit_file",
         "web_search",
         "web_fetch",
         "memory_search",

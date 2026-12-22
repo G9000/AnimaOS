@@ -25,7 +25,7 @@ The installers come from cargo-dist and put `anima` in dist's default location (
 
 `anima setup` asks for the workspace folder, the port and whether to start at login, and offers to import provider API keys found in your shell (a login-started Anima never sees the shell environment). It then starts Anima and opens the console. It is safe to re-run. `--yes` accepts the defaults and `--workspace <path>` names the folder.
 
-Imported keys reach chat and the other model calls. Memory embeddings, speech-to-text and coding-agent key passthrough still read the environment variable, so if you use them, set the variable in your login environment as well.
+Imported keys reach chat and the other model calls. Memory embeddings and speech-to-text still read the environment variable, so if you use them, set the variable in your login environment as well.
 
 Until `anima setup` has chosen a workspace, `anima`, `anima start` and `anima supervise` refuse to run and say ``Anima isn't set up yet. Run `anima setup` first.`` Anima also won't start its server in a workspace that is your home folder, contains `~/.animaos-swarm/` or is inside it, or that does not exist or is not a folder.
 

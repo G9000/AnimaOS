@@ -1,7 +1,6 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import {
   useEffect,
-  useCallback,
   useMemo,
   useRef,
   useState,
@@ -14,8 +13,6 @@ import {
   type Session,
   type BrowserSelection,
   type UploadedAttachment,
-  validPreviewEditContext,
-  type PreviewEditContext,
   type OutcomeDefinition,
 } from '@animaos/sdk';
 
@@ -30,7 +27,7 @@ import type { SlashCommand } from '../../lib/slash-commands';
 import { sessionUsageLine } from '../../lib/usage';
 import type { AgentDetail, ChatMessage } from '../../lib/types';
 import { Composer, MessageList } from '../ChatScreen';
-import { FirstTaskLauncher } from '../onboarding/FirstTaskGuide';
+import { PreviousLocalResult } from '../PreviousLocalResult';
 import type { ComposerModeState, ComposerModelState } from '../ComposerMode';
 import {
   buildHistory,
@@ -74,11 +71,8 @@ export interface SessionComposerState {
   sending: boolean;
   disabled: boolean;
   offline: boolean;
-  onSend: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => void;
-  /** A recovered or revised edit remains visible until it is sent or discarded. */
-  documentEditContext?: PreviewEditContext;
+  onSend: (text?: string, outcome?: OutcomeDefinition | null) => void;
   outcome?: OutcomeDefinition;
-  onClearDocumentEditContext?: () => void;
   error: string | null;
   onDismissError: () => void;
   recovery?: {
@@ -391,25 +385,12 @@ export function SessionView({
     saveAgentId === agent.id ? agent.name : GENERIC_SAVE_AGENT_NAME;
   const sessionId = session?.id ?? null;
   const viewRef = useRef<HTMLElement | null>(null);
-  const [previewSelection, setPreviewSelection] = useState<PreviewEditContext | null>(null);
   const [imageSelectionError, setImageSelectionError] = useState<string | null>(null);
   const [imageDraftFocus, setImageDraftFocus] = useState(0);
-  const selectedEditContext = previewSelection ?? composer.documentEditContext ?? null;
-  const selectionSubmitted = useRef(false);
-  const selectionGeneration = useRef(0);
-  const clearRecoveredEdit = composer.onClearDocumentEditContext;
   useResetOnChange([session?.agentId, sessionId, session?.clearGeneration, composer.disabled, composer.offline], () => {
-    setPreviewSelection(null);
     setImageSelectionError(null);
     setImageDraftFocus(0);
-    selectionSubmitted.current = false;
-    selectionGeneration.current++;
   });
-  const choosePreviewSelection = useCallback((context: PreviewEditContext | null) => {
-    selectionGeneration.current++;
-    setPreviewSelection(context && validPreviewEditContext(context) ? context : null);
-    if (!context) clearRecoveredEdit?.();
-  }, [clearRecoveredEdit]);
   const chooseSavedImage = (attachment: UploadedAttachment): boolean => {
     if (!session?.capabilities.send || composer.disabled || composer.offline || composer.sending || !composer.attachments?.onUseSaved) return false;
     const otherImage = composer.attachments.items.some((item) => (item.kind === 'image' || item.attachment?.kind === 'image' || item.savedAttachmentId) && (item.attachment?.id ?? item.savedAttachmentId) !== attachment.id);
@@ -421,7 +402,6 @@ export function SessionView({
       setImageSelectionError('This saved image could not be added. Remove an attachment and try again.');
       return false;
     }
-    choosePreviewSelection(null);
     setImageSelectionError(null);
     setImageDraftFocus((value) => value + 1);
     return true;
@@ -445,20 +425,6 @@ export function SessionView({
     }));
     return messages.some((message) => message.role === 'Tool' && typeof message.content.metadata?.toolCallId === 'string' && imageCalls.has(message.content.metadata.toolCallId));
   }, [messages, runs, session?.agentId, sessionId]);
-  useEffect(() => {
-    if (!selectedEditContext) return;
-    const generation = selectionGeneration.current;
-    // Wait for the draft chip and the phone's return to the conversation to commit.
-    const frame = requestAnimationFrame(() => {
-      if (selectionGeneration.current === generation) viewRef.current?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [selectedEditContext]);
-  useEffect(() => {
-    if (!selectionSubmitted.current || composer.draft) return;
-    selectionSubmitted.current = false;
-    setPreviewSelection(null);
-  }, [composer.draft]);
   const exportScope = useMemo(
     () =>
       saveAgentId && sessionId ? { agentId: saveAgentId, sessionId } : null,
@@ -483,7 +449,7 @@ export function SessionView({
       composer.attachments?.items.map((item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId)]),
     text: composer.draft,
     advanced: advancedInput,
-    eligible: !selectedEditContext && !browserTask?.selection &&
+    eligible: !browserTask?.selection &&
       (!session || (session.kind === 'chat' && ['web', 'api'].includes(session.origin) && !session.parentRunId && session.capabilities.send)) &&
       Boolean(composer.outcome || composer.literalDraft || !/^\s*\//.test(composer.draft)),
     disabled: composer.disabled || composer.offline || composer.sending,
@@ -499,12 +465,6 @@ export function SessionView({
   }, [waitingRunKey]);
   const sendWithSideQuestion = (override?: string) => {
     const text = override ?? composer.draft;
-    if (selectedEditContext && override === undefined) {
-      if (!text.trim() || composer.disabled || composer.offline || composer.sending) return;
-      selectionSubmitted.current = true;
-      composer.onSend(text, selectedEditContext);
-      return;
-    }
     if (
       !composer.literalDraft && !composer.outcome &&
       session?.kind === 'chat' &&
@@ -525,7 +485,7 @@ export function SessionView({
     }
     checks.submit((definition) => {
       if (definition === undefined) composer.onSend(override);
-      else composer.onSend(override, undefined, definition);
+      else composer.onSend(override, definition);
     });
   };
   const voiceKey =
@@ -833,6 +793,9 @@ export function SessionView({
         ) : null}
       </div>
       {renderMessages()}
+      {(!session || session.kind === 'chat') && !loadingHistory && items.length === 0 && (
+        <PreviousLocalResult />
+      )}
       {session?.kind === 'chat' && <ImageGallery agentId={session.agentId} sessionId={session.id} clearGeneration={session.clearGeneration ?? 0} refreshKey={imageRefresh} knownImageWork={knownImageWork} enabled={!composer.offline && !missing} />}
       {imageSelectionError && <p role="alert" className="px-4 text-sm text-danger">{imageSelectionError}</p>}
       {session?.kind === 'chat' && skillDrafts && (
@@ -901,7 +864,7 @@ export function SessionView({
           }
           runActive={composer.runActive}
           onStop={composer.onStop}
-          onSteer={selectedEditContext || checks.enabled || composer.outcome ? undefined : composer.onSteer}
+          onSteer={checks.enabled || composer.outcome ? undefined : composer.onSteer}
           conversationKey={voiceKey}
           voiceDisabled={composer.voiceDisabled}
           nativeVoice={
@@ -923,9 +886,6 @@ export function SessionView({
           model={advancedInput ? composer.model : undefined}
           tools={
             <>
-              {(!session || session.kind === 'chat') && !loadingHistory && !thinking &&
-                !composer.draft && !composer.disabled && !composer.attachments?.items.length &&
-                items.length === 0 && <FirstTaskLauncher location="chat" />}
               {checks.controls}
               {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (
@@ -940,7 +900,6 @@ export function SessionView({
                 )}
             </>
           }
-          context={selectedEditContext ? <section role="region" aria-label="Selected content for edit" className="mb-2 rounded-xl border border-line bg-panel p-3 text-sm"><div className="flex items-center justify-between gap-3"><strong className="min-w-0 break-words">{revealInvisible(selectedEditContext.source.path).text}</strong><button type="button" className={ghostBtnCls} aria-label="Remove selected content" onClick={() => choosePreviewSelection(null)}>Remove</button></div><p className="max-h-24 overflow-auto whitespace-pre-wrap break-words">{revealInvisible(selectedEditContext.selection.kind === 'html_text' ? selectedEditContext.selection.expected_text : selectedEditContext.selection.label).text}</p><p className="text-xs text-ink-3">Describe the change below. You will review the proposal before it is applied.</p></section> : undefined}
         />
       ) : (
         <div className="session-footer-note" role="note">
@@ -977,7 +936,6 @@ export function SessionView({
           agentId={session.agentId}
           sessionId={session.id}
           clearGeneration={session.clearGeneration ?? 0}
-          onEditSelection={session.capabilities.send && !composer.disabled && !composer.offline && !checks.enabled ? choosePreviewSelection : undefined}
           onUseSavedImage={session.capabilities.send && !composer.disabled && !composer.offline && composer.attachments?.onUseSaved ? chooseSavedImage : undefined}
         >
           {view}

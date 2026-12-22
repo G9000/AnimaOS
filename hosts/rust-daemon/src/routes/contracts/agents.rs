@@ -574,7 +574,6 @@ pub(crate) struct WorkspaceIdentityRequest {
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GenerateProfileRequest {
-    pub(crate) preset_id: String,
     pub(crate) intent: String,
     pub(crate) provider: Option<String>,
     pub(crate) model: Option<String>,

@@ -4,8 +4,8 @@
   "toolsets": {
     "assistant": [
       "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
-      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
-      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "memory_search", "memory_add", "web_search", "web_fetch", "bg_start",
+      "app_start", "acp_start", "create_automation",
       "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
     ]
   },

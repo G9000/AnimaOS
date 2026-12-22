@@ -1,6 +1,6 @@
 use super::*;
-use crate::document_edits::store::test_support::private_directory;
-use crate::document_edits::DocumentEditStore;
+use crate::private_storage::test_support::private_directory;
+use crate::private_storage::PrivateDirectory;
 use crate::state::DaemonState;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -48,9 +48,9 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
     let private = private_directory();
     let safe_workspace = tempfile::tempdir().unwrap();
     std::fs::write(safe_workspace.path().join("public.txt"), b"public fixture").unwrap();
-    let store_root = private.path().join("document-edits");
-    crate::document_edits::store::initialize_owned_directory(&store_root).unwrap();
-    let store = DocumentEditStore::open_existing(&store_root).unwrap();
+    let store_root = private.path().join("private-archive");
+    crate::private_storage::initialize_owned_directory(&store_root).unwrap();
+    let store = PrivateDirectory::open_existing(&store_root).unwrap();
     let target = match relation {
         Relation::Equal => store_root.clone(),
         Relation::Ancestor => private.path().to_path_buf(),
@@ -61,8 +61,7 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
         }
         Relation::MissingDescendant => store_root.join("missing-workspace"),
     };
-    // Copied proof bytes retain their source fixture binding; generic preview does not validate it.
-    let evidence = crate::document_edits::publication_readback_proof_fixture().await;
+    let evidence = br#"{"proposal_id":"proposal","owner_approval":{"id":"archived"}}"#.to_vec();
     std::fs::write(store_root.join("proof_proposal.json"), &evidence).unwrap();
     if matches!(relation, Relation::Descendant) {
         std::fs::write(target.join("proof_proposal.json"), &evidence).unwrap();
@@ -76,7 +75,7 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
     }
     let control_plane = private.path().join("control-plane.json");
     let mut daemon = DaemonState::new();
-    daemon.document_edit_store = Some(store);
+    daemon.publication_store = Some(store);
     if matches!(operation, Operation::Put | Operation::Restore) {
         daemon.workspace = Some(WorkspaceConfig {
             root_path: safe_workspace.path().to_path_buf(),
@@ -108,7 +107,6 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
                 "workspace": workspace,
                 "agent": {
                     "name": "Boundary lead",
-                    "presetId": "chief-of-staff",
                     "bio": "Isolated fixture",
                     "system": "Work only on the fixture",
                     "provider": "deterministic",
@@ -142,7 +140,7 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
         }
     };
     let evidence_path = match relation {
-        Relation::Ancestor => "document-edits/proof_proposal.json",
+        Relation::Ancestor => "private-archive/proof_proposal.json",
         Relation::Equal | Relation::Descendant | Relation::MissingDescendant => {
             "proof_proposal.json"
         }
@@ -189,7 +187,7 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
     );
     assert!(
         private_tree(private.path()) == before_tree,
-        "rejected {operation:?} changed persisted state or private staging"
+        "rejected {operation:?} changed persisted state or private archive"
     );
 }
 
@@ -254,13 +252,13 @@ async fn workspace_boundary_bootstrap_rejects_before_creating_private_store_desc
 async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool) {
     let private = private_directory();
     let safe_workspace = tempfile::tempdir().unwrap();
-    let staging_parent = private.path().join("staging-area");
+    let archive_parent = private.path().join("archive-area");
     let metadata_parent = private.path().join("work-area");
-    std::fs::create_dir(&staging_parent).unwrap();
+    std::fs::create_dir(&archive_parent).unwrap();
     std::fs::create_dir(&metadata_parent).unwrap();
-    let store_root = staging_parent.join("document-edits");
-    crate::document_edits::store::initialize_owned_directory(&store_root).unwrap();
-    let store = DocumentEditStore::open_existing(&store_root).unwrap();
+    let store_root = archive_parent.join("private-archive");
+    crate::private_storage::initialize_owned_directory(&store_root).unwrap();
+    let store = PrivateDirectory::open_existing(&store_root).unwrap();
     let metadata_file = metadata_parent.join("meeting-notes.json");
     let target = if excludes_metadata {
         let target = metadata_parent.join("team-workspace");
@@ -270,7 +268,7 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
     } else {
         metadata_parent
     };
-    assert!(!crate::document_edits::workspace_boundary::overlaps(
+    assert!(!crate::private_storage::workspace_boundary::overlaps(
         store.canonical_root().unwrap(),
         Some(&target),
     )
@@ -283,8 +281,8 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
         .unwrap();
     }
     let mut daemon = DaemonState::new();
-    daemon.document_edit_store = Some(store);
-    daemon.document_edits = crate::document_edits::metadata_review_registry_fixture().await;
+    daemon.publication_store = Some(store);
+    daemon.published_files = crate::published_files::archived_fixture();
     if matches!(operation, Operation::Put | Operation::Restore) {
         daemon.workspace = Some(WorkspaceConfig {
             root_path: safe_workspace.path().to_path_buf(),
@@ -301,14 +299,10 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
     request.save().await.unwrap();
     let persisted: crate::control_plane_store::ControlPlaneSnapshot =
         serde_json::from_slice(&std::fs::read(&metadata_file).unwrap()).unwrap();
-    let review = &persisted
-        .document_edits
-        .get("proposal")
-        .unwrap()
-        .draft
-        .content_review;
-    assert!(review.changes[0].before == "Private fixture original paragraph");
-    assert!(review.changes[0].after == "Private fixture revised paragraph");
+    assert_eq!(
+        persisted.published_files,
+        crate::published_files::archived_fixture()
+    );
     assert_eq!(
         metadata_file
             .canonicalize()
@@ -318,7 +312,7 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
     );
     let before_state = serde_json::to_vec(&state.read().await.control_plane_snapshot()).unwrap();
     let before_tree = private_tree(private.path());
-    let before_staging = private_tree(&staging_parent);
+    let before_archive = private_tree(&archive_parent);
     let workspace = serde_json::json!({
         "rootPath": target,
         "companyName": "Metadata boundary fixture",
@@ -334,7 +328,6 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
                 "workspace": workspace,
                 "agent": {
                     "name": "Boundary lead",
-                    "presetId": "chief-of-staff",
                     "bio": "Isolated fixture",
                     "system": "Work only on the fixture",
                     "provider": "deterministic",
@@ -373,15 +366,10 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
                 let preview = serde_json::to_value(preview).unwrap();
                 let observed: crate::control_plane_store::ControlPlaneSnapshot =
                     serde_json::from_str(preview["content"].as_str().unwrap()).unwrap();
-                let change = &observed
-                    .document_edits
-                    .get("proposal")
-                    .unwrap()
-                    .draft
-                    .content_review
-                    .changes[0];
-                assert!(change.before == "Private fixture original paragraph");
-                assert!(change.after == "Private fixture revised paragraph");
+                assert_eq!(
+                    observed.published_files,
+                    crate::published_files::archived_fixture()
+                );
                 true
             }
             Err(_) => false,
@@ -407,8 +395,8 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
         "generic listing exposed configured metadata"
     );
     assert!(
-        private_tree(&staging_parent) == before_staging,
-        "workspace change altered separate private staging"
+        private_tree(&archive_parent) == before_archive,
+        "workspace change altered separate private archive"
     );
     if excludes_metadata {
         let guard = state.read().await;
@@ -422,11 +410,11 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
         assert!(
             serde_json::to_vec(&state.read().await.control_plane_snapshot()).unwrap()
                 == before_state,
-            "rejected {operation:?} changed workspace, agents, or document metadata"
+            "rejected {operation:?} changed workspace, agents, or private metadata"
         );
         assert!(
             private_tree(private.path()) == before_tree,
-            "rejected {operation:?} changed metadata or private staging"
+            "rejected {operation:?} changed metadata or private archive"
         );
     }
 }

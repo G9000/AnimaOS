@@ -15,7 +15,6 @@ const CAP = 310_000; // micro-USD at standard pricing. No cache writes or server
 // A file-only baseline cannot isolate regressions in an installed console.
 // Crossing its bounds is still a reason to withhold sign-off and investigate.
 export function reviewUsage(id: string, tokens: number, elapsedMs: number) {
-  if (id === 'two-notes') return null;
   const path = resolve(
     __dirname,
     '../../../../../tools/task-eval/everyday/baseline/live-paired-updated.json',
@@ -26,7 +25,13 @@ export function reviewUsage(id: string, tokens: number, elapsedMs: number) {
   );
   assert.ok(report?.usageComplete && report.ledgerReconciled && protocol.toolPolicy === 'files');
   const prior = report.trials.find((r: { task: string }) => r.task === id);
-  assert.ok(prior?.correct && prior.routeAndUsageMatch);
+  if (!prior) {
+    const flags = ['missingBaseline'];
+    if (count(tokens) === 0) flags.push('missingUsage');
+    count(elapsedMs);
+    return { baseline: null, priorTokens: null, priorMs: null, flags };
+  }
+  assert.ok(prior.correct && prior.routeAndUsageMatch);
   const priorTokens = count(prior.usage.total_tokens);
   const priorMs = count(prior.elapsedMs);
   const flags: string[] = [];
@@ -197,10 +202,6 @@ export async function startLiveProvider(ledger: string) {
         const title = body.system.startsWith('You name conversations.');
         const review = body.system.startsWith('Review this server-selected evidence');
         assert.ok(review || raw.includes(JSON.stringify(turn.prompt).slice(1, -1)));
-        if (process.env.ANIMA_PILOT_CASE === 'two-notes' && body.max_tokens > 1024) {
-          body.max_tokens = 1024;
-          raw = JSON.stringify(body);
-        }
         if (title) state.titles++;
         else if (!review) turn.requests++;
         const post = (path: 'messages' | 'messages/count_tokens', data: string) =>

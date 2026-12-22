@@ -436,7 +436,7 @@ impl KnowledgeService {
                 read_retained_with_slots(
                     move || {
                         physical_scope.check_source(&physical_source)?;
-                        folder::read_document(&grant, &relative, &digest)
+                        folder::read_selected_bytes(&grant, &relative, &digest)
                             .map_err(|_| ProjectError::ScopeChanged)
                     },
                     &cancel,

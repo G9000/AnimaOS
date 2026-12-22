@@ -46,7 +46,6 @@ impl EmailCredentialStore for UncertainWriteStore {
 pub(crate) struct EmailFake {
     pub(crate) verifies: AtomicUsize,
     pub(crate) sends: AtomicUsize,
-    pub(crate) outgoing: std::sync::Mutex<Vec<EmailOutgoing>>,
     unknown: bool,
 }
 #[async_trait]
@@ -80,9 +79,8 @@ impl EmailTransport for EmailFake {
         &self,
         _: &EmailAccount,
         _: &EmailSecrets,
-        message: &EmailOutgoing,
+        _: &EmailOutgoing,
     ) -> Result<(), EmailError> {
-        self.outgoing.lock().unwrap().push(message.clone());
         self.sends.fetch_add(1, Ordering::SeqCst);
         if self.unknown {
             Err(EmailError::Unknown)
@@ -181,6 +179,37 @@ async fn generic_setup_verifies_without_oauth_or_sending_and_persists_no_passwor
     let json = serde_json::to_string(&state.control_plane_snapshot()).unwrap();
     assert!(!json.contains("secret-sentinel"));
     assert!(!json.contains("Password"));
+}
+
+#[tokio::test]
+async fn retired_draft_authority_cannot_be_replaced_by_automatic_or_manual_approval() {
+    let (state, manager, fake, _credentials, agent) = fixture(false).await;
+    let connector = manager.connect_email(&agent, setup(true)).await.unwrap();
+    let draft = manager
+        .create_draft(&agent, &connector.id, Provider::Email, draft_input())
+        .await
+        .unwrap();
+    let generation = {
+        let mut state = state.write().await;
+        state.mail_drafts.get_mut(&draft.id).unwrap().legacy_review = Some(serde_json::json!({}));
+        state.mail_records[&connector.id].auth_generation.clone()
+    };
+    assert_eq!(
+        manager
+            .resolve_email_automatic(&agent, &connector.id, &draft.id, &generation)
+            .await
+            .unwrap_err(),
+        MailError::Conflict
+    );
+    assert_eq!(
+        manager
+            .resolve(&agent, &connector.id, Provider::Email, &draft.id, true)
+            .await
+            .unwrap_err(),
+        MailError::Conflict
+    );
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    manager.shutdown().await;
 }
 
 #[tokio::test]

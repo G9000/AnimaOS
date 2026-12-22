@@ -5,9 +5,6 @@ pub(crate) mod generic;
 #[cfg(test)]
 pub(crate) mod generic_tests;
 mod mailbox;
-mod quote;
-use quote::Decision;
-pub(crate) use quote::{review_for_quote, QuoteDraftInput, QuoteReview};
 mod search;
 #[cfg(test)]
 mod tests;
@@ -116,8 +113,14 @@ impl DraftState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailDraft {
     pub(crate) id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) quote_review: Option<QuoteReview>,
+    // Keep retired approvals on disk. Their source checks can no longer be performed.
+    #[serde(
+        default,
+        rename = "quoteReview",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(ignore)]
+    pub(crate) legacy_review: Option<serde_json::Value>,
     pub(crate) connector_id: String,
     pub(crate) to: Vec<String>,
     pub(crate) subject: String,
@@ -127,6 +130,34 @@ pub(crate) struct MailDraft {
     pub(crate) created_at_ms: u64,
     pub(crate) resolved_at_ms: Option<u64>,
 }
+
+enum Decision {
+    Reject,
+    Approve,
+    Automatic(String),
+}
+
+impl Decision {
+    fn pending(
+        &self,
+        state: &DaemonState,
+        record: &MailRecord,
+        draft_id: &str,
+    ) -> Result<(), MailError> {
+        let draft = state
+            .mail_drafts
+            .get(draft_id)
+            .filter(|draft| draft.connector_id == record.connector.id)
+            .ok_or(MailError::NotFound)?;
+        if draft.state != DraftState::Pending
+            || (draft.legacy_review.is_some() && !matches!(self, Self::Reject))
+        {
+            return Err(MailError::Conflict);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
@@ -396,31 +427,11 @@ impl MailManager {
         let mut s = shared.write().await;
         let old_records = s.mail_records.clone();
         let old_drafts = s.mail_drafts.clone();
-        let old_tools = s
-            .agents
-            .values()
-            .map(|runtime| runtime.state())
-            .map(|state| (state.id, state.config.tools.unwrap_or_default()))
-            .collect::<Vec<_>>();
         let result = match f(&mut s) {
             Ok(result) => result,
             Err(error) => {
                 s.mail_records = old_records;
                 s.mail_drafts = old_drafts;
-                for (id, tools) in old_tools {
-                    if s.agents.get(&id).is_none_or(|runtime| {
-                        runtime.state().config.tools.unwrap_or_default() == tools
-                    }) {
-                        continue;
-                    }
-                    let _ = s.update_agent(
-                        &id,
-                        anima_core::AgentConfigUpdate {
-                            tools: Some(tools),
-                            ..Default::default()
-                        },
-                    );
-                }
                 return Err(error);
             }
         };
@@ -441,33 +452,12 @@ impl MailManager {
                 s.mail_drafts.remove(&id);
             }
         }
-        let tool_changes = old_tools
-            .into_iter()
-            .filter_map(|(id, previous)| {
-                let applied = s.agents.get(&id)?.state().config.tools.unwrap_or_default();
-                (applied != previous).then_some((id, previous, applied))
-            })
-            .collect::<Vec<_>>();
         let persist = s.control_plane_persist_request();
         drop(s);
         if persist.save().await.is_err() {
             let mut s = shared.write().await;
             s.mail_records = old_records;
             s.mail_drafts = old_drafts;
-            for (id, tools, applied) in tool_changes {
-                if s.agents.get(&id).is_none_or(|runtime| {
-                    runtime.state().config.tools.unwrap_or_default() != applied
-                }) {
-                    continue;
-                }
-                let _ = s.update_agent(
-                    &id,
-                    anima_core::AgentConfigUpdate {
-                        tools: Some(tools),
-                        ..Default::default()
-                    },
-                );
-            }
             return Err(MailError::Persistence);
         }
         Ok(result)
@@ -692,9 +682,12 @@ impl MailManager {
                 r.connector.status = "active".into();
                 r.connector.account_label = Some(label);
                 r.connector.updated_at_ms = now_ms();
-                let result = r.connector.clone();
-                update_tools(s, &pending.agent, true)?;
-                Ok(result)
+                s.get_agent(&pending.agent).ok_or(MailError::NotFound)?;
+                Ok(s.mail_records
+                    .get(&pending.id)
+                    .ok_or(MailError::NotFound)?
+                    .connector
+                    .clone())
             })
             .await;
         if result.is_err() {
@@ -845,36 +838,6 @@ impl MailManager {
         p: Provider,
         input: DraftInput,
     ) -> Result<MailDraft, MailError> {
-        self.create_draft_checked(agent, id, p, input, |_| Ok(()))
-            .await
-    }
-    pub(crate) async fn create_draft_checked(
-        &self,
-        agent: &str,
-        id: &str,
-        p: Provider,
-        input: DraftInput,
-        authorize: impl FnOnce(&DaemonState) -> Result<(), MailError>,
-    ) -> Result<MailDraft, MailError> {
-        self.create_local(agent, id, p, input, |s, _, _| {
-            authorize(s)?;
-            Ok(None)
-        })
-        .await
-    }
-
-    async fn create_local(
-        &self,
-        agent: &str,
-        id: &str,
-        p: Provider,
-        input: DraftInput,
-        authorize: impl FnOnce(
-            &DaemonState,
-            &MailRecord,
-            &MailDraft,
-        ) -> Result<Option<QuoteReview>, MailError>,
-    ) -> Result<MailDraft, MailError> {
         if !input.valid() {
             return Err(MailError::Invalid);
         }
@@ -893,9 +856,9 @@ impl MailManager {
             {
                 return Err(MailError::Conflict);
             }
-            let mut draft = MailDraft {
+            let draft = MailDraft {
                 id: uuid::Uuid::new_v4().to_string(),
-                quote_review: None,
+                legacy_review: None,
                 connector_id: id.into(),
                 to: input.to,
                 subject: input.subject,
@@ -905,7 +868,6 @@ impl MailManager {
                 created_at_ms: now_ms(),
                 resolved_at_ms: None,
             };
-            draft.quote_review = authorize(s, r, &draft)?;
             s.mail_drafts.insert(draft.id.clone(), draft.clone());
             Ok(draft)
         })
@@ -966,7 +928,7 @@ impl MailManager {
         draft_id: &str,
         decision: Decision,
     ) -> Result<MailDraft, MailError> {
-        if !decision.sends() {
+        if matches!(decision, Decision::Reject) {
             let lock = self.lock(agent, p).await;
             let _guard = lock.lock().await;
             return self
@@ -997,13 +959,10 @@ impl MailManager {
         let lock = self.lock(agent, p).await;
         let _g = lock.lock().await;
         let shared = self.shared()?;
-        let review = {
+        {
             let s = shared.read().await;
             let record = Self::record(&s, agent, id, p)?;
-            decision.pending(&s, record, draft_id)?.quote_review.clone()
-        };
-        if let Some(review) = review {
-            review.check_files(&shared, agent).await?;
+            decision.pending(&s, record, draft_id)?;
         }
         let token = self.token(agent, id, p, &config).await?;
         let claimed = self
@@ -1013,11 +972,33 @@ impl MailManager {
                 Self::mark_sending(s, draft_id)
             })
             .await?;
-        let result = match decision.dispatch_guard(&shared, agent, p, &claimed).await {
+        let result = match Self::dispatch_guard(&shared, agent, p, &claimed).await {
             Ok(_guard) => self.transport.send(p, token.access_token(), &claimed).await,
             Err(e) => Err(e),
         };
         self.finish_send(agent, id, p, draft_id, result).await
+    }
+
+    // Keep the lifecycle read lock through the single transport call.
+    async fn dispatch_guard<'a>(
+        shared: &'a SharedDaemonState,
+        agent: &str,
+        provider: Provider,
+        claimed: &MailDraft,
+    ) -> Result<tokio::sync::RwLockReadGuard<'a, DaemonState>, MailError> {
+        let guard = shared.read().await;
+        Self::record(&guard, agent, &claimed.connector_id, provider)?;
+        let current = guard
+            .mail_drafts
+            .get(&claimed.id)
+            .ok_or(MailError::NotFound)?;
+        if current.state != DraftState::Sending
+            || current.connector_id != claimed.connector_id
+            || current.legacy_review.is_some()
+        {
+            return Err(MailError::Conflict);
+        }
+        Ok(guard)
     }
 
     async fn finish_send(
@@ -1101,11 +1082,6 @@ impl MailManager {
             {
                 d.state = DraftState::Rejected;
                 d.resolved_at_ms = Some(now_ms())
-            }
-            if !s.mail_records.values().any(|r| {
-                !r.deleted && r.connector.agent_id == agent && r.connector.status == "active"
-            }) {
-                update_tools(s, agent, false)?
             }
             Ok(())
         })
@@ -1222,37 +1198,4 @@ impl MailManager {
             }
         }));
     }
-}
-fn update_tools(s: &mut DaemonState, agent: &str, add: bool) -> Result<(), MailError> {
-    let snapshot = s.get_agent(agent).ok_or(MailError::NotFound)?;
-    let tools = ["mail_list_messages", "mail_create_draft"];
-    let mut names = snapshot
-        .state
-        .config
-        .tools
-        .unwrap_or_default()
-        .into_iter()
-        .map(|t| t.name)
-        .filter(|n| add || !tools.contains(&n.as_str()))
-        .collect::<Vec<_>>();
-    if add {
-        for name in tools {
-            if !names.iter().any(|n| n == name) {
-                names.push(name.into())
-            }
-        }
-    }
-    let descriptors = s
-        .tool_registry
-        .resolve_descriptors(names)
-        .map_err(|_| MailError::Persistence)?;
-    s.update_agent(
-        agent,
-        anima_core::AgentConfigUpdate {
-            tools: Some(descriptors),
-            ..Default::default()
-        },
-    )
-    .map_err(|_| MailError::NotFound)?;
-    Ok(())
 }

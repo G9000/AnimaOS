@@ -231,9 +231,7 @@ impl MicrosoftFileManager {
         }
         if read_tool
             && (capture.status != MicrosoftFileStatus::Active
-                || !agent.state.config.tools.as_ref().is_some_and(|tools| {
-                    tools.iter().any(|tool| tool.name == "microsoft_files_read")
-                }))
+                || !agent.state.config.allows_tool("connected_search"))
         {
             return Err(MicrosoftFileError::PermissionDenied);
         }
@@ -243,56 +241,21 @@ impl MicrosoftFileManager {
         &self,
         previous: Option<MicrosoftFileRecord>,
         next: MicrosoftFileRecord,
-        grant: Option<bool>,
     ) -> Result<(), MicrosoftFileError> {
         let shared = self.shared()?;
         let _transaction = self.0.transactions.lock().await;
-        let (old_index, old_rules, old_tools, new_tools, persist) = {
+        let (old_index, old_rules, persist) = {
             let mut state = shared.write().await;
             if state.microsoft_file_records.get(&next.id) != previous.as_ref() {
                 return Err(MicrosoftFileError::Conflict);
             }
-            let old_tools = match state.get_agent(&next.agent_id) {
-                Some(agent) => agent.state.config.tools,
-                None if next.status == MicrosoftFileStatus::Disconnected && grant.is_none() => None,
-                None => return Err(MicrosoftFileError::NotFound),
-            };
+            if state.get_agent(&next.agent_id).is_none()
+                && next.status != MicrosoftFileStatus::Disconnected
+            {
+                return Err(MicrosoftFileError::NotFound);
+            }
             let old_index = state.connected_search.clone();
             let old_rules = state.account_workflows.clone();
-            if let Some(add) = grant {
-                let mut names = old_tools
-                    .clone()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|tool| tool.name)
-                    .collect::<Vec<_>>();
-                if add && !names.iter().any(|name| name == "microsoft_files_read") {
-                    names.push("microsoft_files_read".into());
-                }
-                if !add
-                    && next.status != MicrosoftFileStatus::Active
-                    && !state.microsoft_file_records.values().any(|record| {
-                        record.id != next.id
-                            && record.agent_id == next.agent_id
-                            && record.status == MicrosoftFileStatus::Active
-                    })
-                {
-                    names.retain(|name| name != "microsoft_files_read");
-                }
-                let tools = state
-                    .tool_registry
-                    .resolve_descriptors(names)
-                    .map_err(|_| MicrosoftFileError::Unavailable)?;
-                state
-                    .update_agent(
-                        &next.agent_id,
-                        anima_core::AgentConfigUpdate {
-                            tools: Some(tools),
-                            ..Default::default()
-                        },
-                    )
-                    .map_err(|_| MicrosoftFileError::NotFound)?;
-            }
             state
                 .microsoft_file_records
                 .insert(next.id.clone(), next.clone());
@@ -318,16 +281,7 @@ impl MicrosoftFileManager {
                 index.historical.clear();
                 crate::connected_search::retain_enrichment(index);
             }
-            let new_tools = state
-                .get_agent(&next.agent_id)
-                .and_then(|agent| agent.state.config.tools);
-            (
-                old_index,
-                old_rules,
-                old_tools,
-                new_tools,
-                state.control_plane_persist_request(),
-            )
+            (old_index, old_rules, state.control_plane_persist_request())
         };
         if persist.save().await.is_err() {
             let mut state = shared.write().await;
@@ -342,16 +296,6 @@ impl MicrosoftFileManager {
             }
             state.connected_search = old_index;
             state.account_workflows = old_rules;
-            if state
-                .get_agent(&next.agent_id)
-                .is_some_and(|agent| agent.state.config.tools == new_tools)
-            {
-                if let Some(runtime) = state.agents.get(&next.agent_id) {
-                    let mut config = runtime.config().clone();
-                    config.tools = old_tools;
-                    state.restore_agent_config(&next.agent_id, config);
-                }
-            }
             return Err(MicrosoftFileError::Persistence);
         }
         Ok(())
@@ -479,7 +423,7 @@ impl MicrosoftFileManager {
             updated_at_ms: now(),
             cleanup_generations: cleanup,
         };
-        self.edit_record(prior, record, Some(false)).await?;
+        self.edit_record(prior, record).await?;
         let mut pending = self.0.pending.lock().await;
         pending.insert(
             nonce,
@@ -594,10 +538,7 @@ impl MicrosoftFileManager {
         next.updated_at_ms = now();
         next.cleanup_generations
             .retain(|generation| generation != &next.generation);
-        if let Err(error) = self
-            .edit_record(Some(previous.clone()), next, Some(true))
-            .await
-        {
+        if let Err(error) = self.edit_record(Some(previous.clone()), next).await {
             let _ = self
                 .0
                 .credentials
@@ -888,7 +829,7 @@ impl MicrosoftFileManager {
             .checked_add(1)
             .ok_or(MicrosoftFileError::Capacity)?;
         next.updated_at_ms = now();
-        self.edit_record(Some(previous), next.clone(), None).await?;
+        self.edit_record(Some(previous), next.clone()).await?;
         Ok(next)
     }
 
@@ -995,15 +936,6 @@ impl MicrosoftFileManager {
         });
         Ok(metadata)
     }
-    pub(crate) async fn read_for_agent(
-        &self,
-        agent: String,
-        id: String,
-        key: String,
-    ) -> Result<MicrosoftSelectedRead, MicrosoftFileError> {
-        let generation = self.capture(&agent, &id).await?.generation;
-        self.read_selected(agent, id, generation, key).await
-    }
     pub(crate) async fn verify_selected(
         &self,
         agent: &str,
@@ -1030,9 +962,7 @@ impl MicrosoftFileManager {
         let mut next = previous.clone();
         next.status = MicrosoftFileStatus::ReauthRequired;
         next.updated_at_ms = now();
-        let result = self
-            .edit_record(Some(previous.clone()), next.clone(), Some(false))
-            .await;
+        let result = self.edit_record(Some(previous.clone()), next.clone()).await;
         if result == Err(MicrosoftFileError::Persistence) {
             // A failed save cannot justify serving content from a known-revoked source.
             let shared = self.shared()?;
@@ -1274,7 +1204,7 @@ impl MicrosoftFileManager {
             next.cleanup_generations
                 .retain(|value| value != &generation);
             next.updated_at_ms = now();
-            self.edit_record(Some(previous), next, None).await?;
+            self.edit_record(Some(previous), next).await?;
         }
         Ok(())
     }
@@ -1296,11 +1226,7 @@ impl MicrosoftFileManager {
                 let mut next = record.clone();
                 next.status = MicrosoftFileStatus::Disconnected;
                 next.updated_at_ms = now();
-                if self
-                    .edit_record(Some(record.clone()), next, Some(false))
-                    .await
-                    .is_err()
-                {
+                if self.edit_record(Some(record.clone()), next).await.is_err() {
                     continue;
                 }
             }
@@ -1350,7 +1276,7 @@ impl MicrosoftFileManager {
         next.status = MicrosoftFileStatus::Disconnected;
         next.selected_files.clear();
         next.updated_at_ms = now();
-        self.edit_record(Some(previous), next, Some(false)).await?;
+        self.edit_record(Some(previous), next).await?;
         self.0
             .pending
             .lock()

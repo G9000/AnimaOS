@@ -170,6 +170,16 @@ impl AppSession {
         Self::start_with_requirement(config, false)
     }
 
+    /// Check terminal backends without allocating a PTY, cgroup or child process.
+    /// The actual launch still checks the custody obtained for that session.
+    pub fn supports_contained_start() -> bool {
+        if cfg!(windows) {
+            return Containment::ProcessTree.is_strong();
+        }
+        Containment::ProcessGroup.is_strong()
+            || (cfg!(target_os = "linux") && Containment::Cgroup.is_strong())
+    }
+
     /// Start only when detached descendants can also be retired by Stop.
     /// ConPTY does not currently expose suspended Job assignment through the
     /// safe portable-pty API, so Windows refuses this mode before spawning.

@@ -4,15 +4,15 @@ import Wordmark from './Wordmark.astro';
 
 const examples = [
   {
-    name: 'Compare quotes', icon: 'doc', project: 'Field guide',
-    request: 'Who can print 200 copies by Friday for less?',
-    result: 'Both printers can deliver by Friday. Lumen Press saves you RM 120, including delivery.',
+    name: 'Compare files', icon: 'doc', project: 'Field guide',
+    request: 'Which stops are missing from the new trail list? Leave both files alone.',
+    result: 'I checked the stop IDs in both files. Two stops are missing from the new list. I kept the originals unchanged.',
     rows: [
-      ['Lumen Press', 'RM 760 + RM 80 delivery', 'RM 840'],
-      ['Paperfold', 'RM 900 + RM 60 delivery', 'RM 960'],
+      ['Old list', 'trail.csv', '28 stops'],
+      ['New list', 'route.txt', '26 stops'],
     ],
-    action: 'Review the draft',
-    detail: 'Hi Lumen, can you confirm delivery by Friday for 200 copies of our field guide at RM 840 including delivery? Thanks!',
+    action: 'Review the changes',
+    detail: 'Missing from route.txt\n07 · Willow bend\n19 · North lookout\nAll 26 other IDs match.',
   },
   {
     name: 'Delegate research', icon: 'agents', project: 'Launch party',
@@ -26,15 +26,15 @@ const examples = [
     detail: 'The gallery seats 48 with a projector. The café seats 32. The rooftop fits 60 but has no projector or microphone.',
   },
   {
-    name: 'Schedule a brief', icon: 'calendar', project: 'Morning brief',
-    request: 'Every weekday at 8, tell me what’s next and flag any clashes.',
-    result: 'Two meetings overlap this morning. The print review starts 15 minutes before your studio call ends.',
+    name: 'Schedule a check', icon: 'calendar', project: 'Field guide',
+    request: 'Every Friday at 8, check the links in our guide and tell me which ones need attention.',
+    result: 'I checked 18 links. One page moved and another did not respond. I left the guide unchanged.',
     rows: [
-      ['Studio call', 'Project team', '09:00 – 09:45'],
-      ['Print review', 'Lumen Press', '09:30 – 10:00'],
+      ['Trail map', 'New address', 'Moved'],
+      ['Bus timetable', 'No response', 'Retry'],
     ],
     action: 'View the schedule',
-    detail: 'Weekdays at 08:00, local time. Read the connected work calendar and post a summary here. Anima needs to be running at the scheduled time.',
+    detail: 'Fridays at 08:00, local time. Check the links in guide.md and report the results here. Anima needs to be running with access to the file and the sites.',
   },
   {
     name: 'Reuse a skill', icon: 'memory', project: 'Editorial',
@@ -114,8 +114,8 @@ const examples = [
             <p>{request}</p>
             {index === 0 && (
               <div class="documents">
-                <span><Icon name="doc" size={14} /> Lumen.pdf</span>
-                <span><Icon name="doc" size={14} /> Paperfold.pdf</span>
+                <span><Icon name="doc" size={14} /> trail.csv</span>
+                <span><Icon name="doc" size={14} /> route.txt</span>
               </div>
             )}
             <Wordmark width={54} />
@@ -129,7 +129,7 @@ const examples = [
               <summary>{action} <Icon name="down" size={14} /></summary>
               {index === 0 ? (
                 <label class="ph-field">
-                  <span>Sample reply to Lumen Press · Unsent</span>
+                  <span>Sample notes · Edit to try it</span>
                   <textarea class="ph-control" rows="4" autocomplete="off" spellcheck="false">{detail}</textarea>
                 </label>
               ) : <p>{detail}</p>}

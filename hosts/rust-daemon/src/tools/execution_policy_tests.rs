@@ -28,7 +28,6 @@ async fn hardening_host_tools_cannot_inherit_execution_authority_from_descriptor
         registry,
         new_shared_process_manager_with_limit(1),
         Some(root.path().into()),
-        None,
     );
     let agent = AgentState {
         id: "host-boundary-owner".into(),
@@ -112,7 +111,6 @@ async fn execution_run_preflight_accepts_explicit_integral_timeout() {
         registry,
         new_shared_process_manager_with_limit(1),
         Some(root.path().into()),
-        None,
     )
     .with_execution_service(Arc::new(service));
     let agent = AgentState {

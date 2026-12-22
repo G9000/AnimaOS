@@ -321,7 +321,7 @@ unchanged; completeness of semantic-only vector candidates remains unverified.
 | Family     | Examples                                                                         |
 | ---------- | -------------------------------------------------------------------------------- |
 | Memory     | `memory_search`, `memory_add`, `memory_update`, `recent_memories`                |
-| Web        | `web_fetch`, `exa_search`                                                        |
+| Web        | `web_fetch`, `web_search`                                                        |
 | Utility    | `get_current_time`, `calculate`                                                  |
 | Filesystem | `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit` |
 | Todo       | `todo_write`, `todo_read`                                                        |

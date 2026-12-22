@@ -91,8 +91,6 @@ export interface SessionRevision {
   session: Session;
   /** Restore as a draft only; sending again may repeat completed actions. */
   retryPrompt: string | null;
-  /** Retains the native restriction when retrying a selected document edit. */
-  retryDocumentEditContext?: import('./preview-context.js').PreviewEditContext | null;
   attachmentsOmitted: boolean;
   notice: string;
 }
@@ -130,7 +128,7 @@ export interface SessionMatch {
 }
 
 export interface SessionImportedFrom {
-  tool: 'claude-code' | 'codex';
+  tool: string;
   foreignSessionId: string | null;
   pathHash: string;
   cwd: string | null;
@@ -337,8 +335,6 @@ export type SessionMessageDocumentExtraction =
 export interface SessionMessageMetadata extends Record<string, unknown> {
   /** Narrow host projection, present only on successful native search results. */
   webSources?: WebSource[];
-  /** Refresh this saved reply through the run's quote comparison before display. */
-  quoteComparison?: boolean;
 }
 
 export interface SessionMessage {

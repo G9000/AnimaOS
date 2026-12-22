@@ -344,20 +344,21 @@ Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; t
 ```bash
 bun run --filter rust-daemon tool-eval            # graders, then catalog + discovery + harness in one build
 bun run --filter rust-daemon tool-eval-catalog    # descriptor and schema contract over every native tool
-bun run --filter rust-daemon tool-eval-discovery  # 103 labelled queries (35 held out) through the real search_tools ranking
+bun run --filter rust-daemon tool-eval-discovery  # current search_tools ranking and retired cases
 bun run --filter rust-daemon tool-eval-harness    # scripted-model harness regression cases (not model tests)
 bun run --filter rust-daemon tool-eval-graders    # node --test over the live tier's graders, aggregation and runner
 ```
 
 - Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
-- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. The original thresholds stay fixed. The current ranking returns an expected tool in the first three results for 58 of 58 standard requests and 21 of 28 held-out requests. It returns no tools for 8 of 10 standard negative requests and 5 of 7 held-out negative requests. See the contributor docs page `workflow/tool-eval` for the full breakdown.
-- The harness tier also runs a two-call chat with six long synthetic facts and deferred tools. The `chat-budget` output compares the same provider's serialized schemas with and without seven specialized controls, then reports estimated input and retained facts on each call. `model_estimate` uses the adapter estimator. `estimated_input` keeps the earlier character and descriptor estimate for comparison. These counts measure prompt construction. Use provider-reported usage to measure actual spend.
+- Discovery keeps the original 103 labels and thresholds in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. The report lists retired primary tools separately. Their cases do not affect the active scores. See the [routing methodology](../tools/task-eval/everyday/routing/README.md) for the two scripted policies.
+- The harness tier also runs a two-call chat with six long synthetic facts and deferred tools. The `chat-budget` output compares the same provider's serialized schemas with and without six deferred controls, then reports estimated input and retained facts on each call. `model_estimate` uses the adapter estimator. `estimated_input` keeps the earlier character and descriptor estimate for comparison. These counts measure prompt construction. Use provider-reported usage to measure actual spend.
 
 Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:
 
 ```bash
 TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
-bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # check case files only; no daemon, no model
+bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # validate case files offline
+bun run --filter rust-daemon tool-eval-live --check-workspace  # isolated write and permission checks with a deterministic model
 bun tools/tool-eval/run-tool-eval.mjs --help             # every TOOL_EVAL_* variable
 ```
 

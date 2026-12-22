@@ -857,7 +857,7 @@ async fn github_import_rechecks_stop_workspace_and_write_policy_after_transactio
             root: root.clone(),
             call: anima_core::ToolCall {
                 id: "import".into(),
-                name: "import_github_skill".into(),
+                name: "import_skill".into(),
                 args: Default::default(),
             },
             approved: true,

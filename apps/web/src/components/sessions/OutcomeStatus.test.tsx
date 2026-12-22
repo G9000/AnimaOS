@@ -25,6 +25,23 @@ it('renders nothing for ordinary runs and keeps criteria met distinct from accep
   expect(screen.queryByRole('button', { name: 'Accept this report' })).toBeNull();
 });
 
+it('keeps archived evidence visible without granting acceptance or rerunning checks', () => {
+  const get = vi.spyOn(daemon.outcomes, 'get');
+  const accept = vi.spyOn(daemon.outcomes, 'accept');
+  const saved: RunOutcome = {
+    ...outcome,
+    definition: { ...outcome.definition, criteria: [{ id: 'result', kind: 'document', path: 'saved.docx', check: 'complete_rendering' }] },
+  };
+  render(<OutcomeStatus run={runFixture('saved', { outcome: saved })} />);
+  fireEvent.click(screen.getByText('Archived report'));
+  expect(screen.getByText(/saved\.docx/)).toBeVisible();
+  expect(screen.getByText(saved.reportSha256!)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept this report' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Close task' })).toBeVisible();
+  expect(get).not.toHaveBeenCalled();
+  expect(accept).not.toHaveBeenCalled();
+});
+
 it('shows the exact evidence and accepts only the displayed revision and digest', async () => {
   const accept = vi.spyOn(daemon.outcomes, 'accept').mockResolvedValue(accepted);
   render(<OutcomeStatus run={runFixture('checked', { outcome })} />);

@@ -1,5 +1,5 @@
 // Tool results from app sessions (a terminal app the agent drives) and ACP
-// sessions (a coding agent driven over the Agent Client Protocol). The daemon
+// sessions (an external agent driven over the Agent Client Protocol). The daemon
 // returns them as JSON; anything that does not read as one falls back to the
 // plain result.
 
@@ -37,7 +37,7 @@ export interface AcpStep {
   title: string;
   toolKind: string;
   status: AcpStepStatus;
-  /** The owner's answer when the coding agent asked first. */
+  /** The owner's answer when the external agent asked first. */
   decision: 'allowed' | 'denied' | 'cancelled' | null;
 }
 
@@ -51,7 +51,7 @@ export interface AcpSessionView {
   stopReason: string | null;
   plan: AcpPlanEntry[];
   steps: AcpStep[];
-  /** What the coding agent said last. */
+  /** What the external agent said last. */
   message: string;
   /** A permission it asked for that has no answer yet. */
   waitingOn: { title: string; toolKind: string } | null;
@@ -212,7 +212,7 @@ function parseAcp(json: Json): AcpSessionView | null {
   };
 }
 
-/** A coding agent's later snapshot on top of an earlier one: each read only
+/** A external agent's later snapshot on top of an earlier one: each read only
  *  carries what happened since the last, so plan, steps and the last message
  *  carry over until something newer replaces them. */
 export function mergeAcpSnapshots(

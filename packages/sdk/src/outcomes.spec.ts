@@ -5,9 +5,8 @@ import type { OutcomeDefinition, RunOutcome } from './outcomes.js';
 const definition: OutcomeDefinition = {
   criteria: [
     { kind: 'response_text', id: 'answer', contains: 'Ready' },
-    { kind: 'file_exists', id: 'saved', path: 'results.xlsx' },
-    { kind: 'document', id: 'render', path: 'results.xlsx', check: 'complete_rendering' },
-    { kind: 'document', id: 'formulas', path: 'results.xlsx', check: 'recalculated_without_errors' },
+    { kind: 'file_exists', id: 'saved', path: 'results.txt' },
+    { kind: 'file_text', id: 'summary', path: 'results.txt', contains: 'Complete' },
     { kind: 'source_coverage', id: 'sources' },
   ],
   maxCorrections: 2,

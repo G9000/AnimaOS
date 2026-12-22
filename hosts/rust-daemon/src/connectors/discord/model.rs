@@ -109,9 +109,6 @@ pub(crate) struct DiscordBotCheck {
     pub(crate) application_id: String,
     pub(crate) bot: DiscordBotIdentity,
     pub(crate) owner_user_ids: Vec<String>,
-    /// Unique application owner; accepted team members do not gain guild management.
-    #[serde(default)]
-    pub(crate) management_owner_user_id: Option<String>,
     pub(crate) message_content_enabled: bool,
     pub(crate) invite_url: String,
 }
@@ -179,22 +176,6 @@ pub(crate) struct DiscordSendReceipt {
     pub(crate) message_id: String,
     pub(crate) channel_id: String,
 }
-pub(crate) struct DiscordFileUpload {
-    pub(crate) filename: String,
-    pub(crate) mime: String,
-    pub(crate) bytes: Vec<u8>,
-}
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DiscordFileReceipt {
-    pub(crate) sent: bool,
-    pub(crate) message_id: String,
-    pub(crate) channel_id: String,
-    pub(crate) attachment_id: String,
-    pub(crate) filename: String,
-    pub(crate) size: u64,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiscordConnectorRecord {

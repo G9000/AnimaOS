@@ -171,25 +171,17 @@ impl DriveManager {
         &self,
         previous: Option<DriveRecord>,
         next: DriveRecord,
-        grant: Option<bool>,
     ) -> Result<(), DriveError> {
         let shared = self.shared()?;
         let _txn = self.inner.transactions.lock().await;
-        let (prior_tools, next_tools, persist) = {
+        let persist = {
             let mut s = shared.write().await;
             if s.drive_records.get(&next.id) != previous.as_ref() {
                 return Err(DriveError::Conflict);
             }
-            let agent = s.get_agent(&next.agent_id).ok_or(DriveError::NotFound)?;
-            let prior = agent.state.config.tools;
-            if let Some(add) = grant {
-                set_drive_tools(&mut s, &next.agent_id, add)?;
-            }
-            let after = s
-                .get_agent(&next.agent_id)
-                .and_then(|a| a.state.config.tools);
+            s.get_agent(&next.agent_id).ok_or(DriveError::NotFound)?;
             s.drive_records.insert(next.id.clone(), next.clone());
-            (prior, after, s.control_plane_persist_request())
+            s.control_plane_persist_request()
         };
         if persist.save().await.is_err() {
             let mut s = shared.write().await;
@@ -198,24 +190,6 @@ impl DriveManager {
                     s.drive_records.insert(next.id.clone(), previous);
                 } else {
                     s.drive_records.remove(&next.id);
-                }
-            }
-            if s.get_agent(&next.agent_id)
-                .is_some_and(|a| a.state.config.tools == next_tools)
-            {
-                if let Some(tools) = prior_tools {
-                    s.update_agent(
-                        &next.agent_id,
-                        anima_core::AgentConfigUpdate {
-                            tools: Some(tools),
-                            ..Default::default()
-                        },
-                    )
-                    .map_err(|_| DriveError::Persistence)?;
-                } else if let Some(runtime) = s.agents.get_mut(&next.agent_id) {
-                    let mut config = runtime.config().clone();
-                    config.tools = None;
-                    s.restore_agent_config(&next.agent_id, config);
                 }
             }
             return Err(DriveError::Persistence);
@@ -293,7 +267,7 @@ impl DriveManager {
         next.status = DriveStatus::Disconnected;
         next.updated_at_ms = now_ms();
         queue_cleanup(&mut next, previous.generation.clone())?;
-        self.edit_record(Some(previous), next, Some(false)).await?;
+        self.edit_record(Some(previous), next).await?;
         self.inner
             .pending
             .lock()
@@ -351,38 +325,6 @@ fn queue_cleanup(record: &mut DriveRecord, generation: String) -> Result<(), Dri
         }
         record.cleanup_generations.push(generation);
     }
-    Ok(())
-}
-fn set_drive_tools(s: &mut DaemonState, agent: &str, add: bool) -> Result<(), DriveError> {
-    let snapshot = s.get_agent(agent).ok_or(DriveError::NotFound)?;
-    let mut names = snapshot
-        .state
-        .config
-        .tools
-        .unwrap_or_default()
-        .into_iter()
-        .map(|t| t.name)
-        .filter(|name| add || !DRIVE_TOOL_NAMES.contains(&name.as_str()))
-        .collect::<Vec<_>>();
-    if add {
-        for name in DRIVE_TOOL_NAMES {
-            if !names.iter().any(|n| n == name) {
-                names.push(name.into());
-            }
-        }
-    }
-    let tools = s
-        .tool_registry
-        .resolve_descriptors(names)
-        .map_err(|_| DriveError::Persistence)?;
-    s.update_agent(
-        agent,
-        anima_core::AgentConfigUpdate {
-            tools: Some(tools),
-            ..Default::default()
-        },
-    )
-    .map_err(|_| DriveError::NotFound)?;
     Ok(())
 }
 pub(crate) fn validate_snapshot(

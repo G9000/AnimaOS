@@ -128,9 +128,9 @@ impl RecoveryAdmission {
         if source.outcome.is_some() {
             return Err(ApiError::conflict("Outcome work requires inspection of its retained report; replay through generic recovery is disabled"));
         }
-        if request.document_edit_context != source.effective_input().document_edit_context {
+        if source.has_read_only_input() {
             return Err(ApiError::conflict(
-                "Selected document context cannot change during recovery",
+                "This saved request is read-only. Start a new message.",
             ));
         }
         let mut view = summary(source);
@@ -150,9 +150,8 @@ impl RecoveryAdmission {
                 || child.recovery_attempt != source.recovery_attempt.saturating_add(1)
                 || child.recovery_attempt > crate::runs::recovery::MAX_RECOVERY_ATTEMPTS
                 || saved.fingerprint != self.fingerprint
-                || child.input.document_edit_context
-                    != source.effective_input().document_edit_context
-                || child.document_edit_scope != source.document_edit_scope
+                || child.input.archived_selection != source.effective_input().archived_selection
+                || child.archived_scope != source.archived_scope
             {
                 return Err(ApiError::conflict(
                     "The saved continuation does not match this task",
@@ -308,7 +307,6 @@ impl AgentRunCoordinator {
                 source: source.source,
                 source_ref: None,
                 skill: source.effective_input().skill.clone(),
-                document_edit_context: source.effective_input().document_edit_context.clone(),
             };
             let start = self.web_start_with_attachments(
                 source.agent_id.clone(),
@@ -393,7 +391,6 @@ impl AgentRunCoordinator {
             source: RunSource::Web,
             source_ref: None,
             skill: source.effective_input().skill.clone(),
-            document_edit_context: source.effective_input().document_edit_context.clone(),
         };
         let start = self.web_start_with_attachments(
             agent,

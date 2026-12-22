@@ -135,7 +135,7 @@ fn helper_path_keeps_installed_tools_and_excludes_project_shims_and_duplicates()
 #[cfg(windows)]
 #[test]
 fn shell_search_path_skips_unusable_helpers_but_requires_fixed_directories() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let fixed = private.path().join("fixed");
     let helper = private.path().join("helper with spaces");
     let missing = private.path().join("missing");
@@ -168,7 +168,7 @@ fn shell_search_path_skips_unusable_helpers_but_requires_fixed_directories() {
 #[test]
 fn shell_process_paths_use_normal_spellings_without_changing_filesystem_identity() {
     use std::path::{Component, Prefix};
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let directory = private.path().join("normal directory with spaces");
     std::fs::create_dir(&directory).unwrap();
     let canonical = directory.canonicalize().unwrap();
@@ -231,7 +231,7 @@ fn environment_seal_covers_dependency_bytes_and_python_configuration() {
 
 #[test]
 fn failed_environment_cleanup_never_removes_an_unowned_or_redirected_path() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let outside = tempfile::tempdir().unwrap();
     let sentinel = outside.path().join("owner-file.txt");
     std::fs::write(&sentinel, "keep").unwrap();
@@ -242,7 +242,7 @@ fn failed_environment_cleanup_never_removes_an_unowned_or_redirected_path() {
 
 #[test]
 fn runtime_cleanup_failure_persists_marker_and_refuses_admission() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let root = private.path();
     let name = OPERATION_MARKER;
     assert_eq!(persisted_marker_count(root), 0);
@@ -271,8 +271,10 @@ fn runtime_cleanup_failure_persists_marker_and_refuses_admission() {
 
 #[test]
 fn runtime_quarantine_survives_aliases_removed_marker_and_root_recreation() {
-    let private = crate::document_edits::store::test_support::private_directory();
-    let root = private.path();
+    let private = crate::private_storage::test_support::private_directory();
+    let runtime = private.path().join("runtime");
+    let root = runtime.as_path();
+    crate::private_storage::initialize_owned_directory(root).unwrap();
     let alias = root
         .parent()
         .unwrap()
@@ -290,7 +292,7 @@ fn runtime_quarantine_survives_aliases_removed_marker_and_root_recreation() {
     assert_eq!(persisted_marker_count(&alias), 1);
     std::fs::remove_dir(root).unwrap();
     assert_eq!(persisted_marker_count(&alias), 1);
-    crate::document_edits::store::initialize_owned_directory(root).unwrap();
+    crate::private_storage::initialize_owned_directory(root).unwrap();
     assert_eq!(operation_key(&alias).unwrap(), logical_key);
     assert_eq!(persisted_marker_count(&alias), 1);
     assert!(PhysicalLease::admit(&alias, OPERATION_MARKER.into()).is_err());
@@ -421,7 +423,7 @@ fn allow() -> RuntimeAuthority {
 #[tokio::test]
 #[ignore = "requires explicitly selected real Python >=3.12; creates venv, no network"]
 async fn physical_python_preparation_and_exact_preflight_preserve_assets_and_clean_environment() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let package = physical_package("import os, sys, pathlib\nfrom helper import VALUE\np = pathlib.Path(__file__).parents[1]\nassert VALUE == 42\nassert (p/'assets/example.png').read_bytes() == bytes([137,80,78,71,0,1,2])\nassert sys.prefix != sys.base_prefix\nassert os.environ['HOME'] != os.environ.get('ORIGINAL_HOME')\nassert os.environ['PIP_CONFIG_FILE'] == os.devnull\nassert 'ANIMAOS_SKILL_PYTHON' not in os.environ\nassert 'PYTHONPATH' not in os.environ\nassert sys.argv[1:] == ['--help']\nprint('actual-preflight-passed')\n");
@@ -493,7 +495,7 @@ async fn physical_python_preparation_and_exact_preflight_preserve_assets_and_cle
 #[tokio::test]
 #[ignore = "requires explicitly selected real Python >=3.12; creates venv, no network"]
 async fn physical_python_mutated_source_invalidates_preflight_and_future_execution() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let package =
@@ -545,7 +547,7 @@ async fn physical_python_mutated_source_invalidates_preflight_and_future_executi
 #[tokio::test]
 #[ignore = "requires explicitly selected real Python >=3.12; creates venv, no network"]
 async fn physical_python_stop_retires_process_and_records_no_success() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let package = physical_package("import time\nprint('started', flush=True)\ntime.sleep(60)\n");
@@ -592,7 +594,7 @@ async fn physical_python_stop_retires_process_and_records_no_success() {
 #[tokio::test]
 #[ignore = "downloads pinned idna==3.10 wheel from public PyPI into an isolated fixture environment"]
 async fn physical_python_wheel_dependencies_are_installed_and_actually_importable() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let mut package = physical_package("from importlib.metadata import version\nimport idna\nassert version('idna') == '3.10'\nassert idna.encode('example.com') == b'example.com'\nprint('dependency-preflight-passed')\n");

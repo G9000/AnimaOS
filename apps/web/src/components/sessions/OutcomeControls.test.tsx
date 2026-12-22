@@ -30,19 +30,10 @@ it('requires a file path for a file check and carries the chosen correction cap'
   expect(outcomeDefinitionFromDraft({ ...fileDraft('report.txt'), maxCorrections: 3 }).error).toBe('Choose between 0 and 2 automatic corrections.');
 });
 
-it.each(['complete_rendering', 'recalculated_without_errors'] as const)('converts %s to an exact document check without required text', (kind) => {
-  const draft = (path: string): OutcomeDraft => ({ enabled: true, criteria: [{ id: 'result', kind: 'document', path, check: kind }], maxCorrections: 0, ownerRequired: true });
-  expect(outcomeDefinitionFromDraft(draft(''))).toEqual({ error: 'Enter the workspace file to check.' });
-  expect(outcomeDefinitionFromDraft(draft(' reports/result.xlsx '))).toEqual({ definition: {
-    criteria: [{ id: 'result', kind: 'document', path: 'reports/result.xlsx', check: kind }],
-    maxCorrections: 0, acceptance: 'owner_required',
-  } });
-});
-
-it.each([
-  ['complete_rendering', 'Document renders fully', 'Checks whether every page in the exported document view was rendered. This does not assess layout or visual quality.'],
-  ['recalculated_without_errors', 'Spreadsheet recalculates without errors', 'Checks all formulas in the original XLSX spreadsheet for recalculation errors. A spreadsheet without formulas also meets this check.'],
-] as const)('shows only the path and selected explanation for %s', (kind, label, explanation) => {
+it('shows only a file path for an existence check', () => {
+  const kind = 'file_exists';
+  const label = 'File exists';
+  const explanation = 'Checks the saved workspace file, including empty or binary files.';
   render(<Controls />);
   fireEvent.click(screen.getByText('Success criteria'));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Check this result' }));
@@ -51,8 +42,6 @@ it.each([
   expect(screen.getByRole('textbox', { name: 'Workspace file' })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Required text' })).not.toBeInTheDocument();
   expect(screen.getByText(explanation)).toBeInTheDocument();
-  expect(screen.getByText('If the check is unavailable or incomplete, the result stays unverified.')).toBeInTheDocument();
-  expect(screen.queryByText(/configured independent verifier/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('combobox', { name: 'Check' }), { target: { value: 'response_text' } });
   expect(screen.getByRole('textbox', { name: 'Required text' })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Workspace file' })).not.toBeInTheDocument();
@@ -70,18 +59,15 @@ it('offers bounded fields rather than raw definitions, and disabling the control
   expect(screen.getByRole('textbox', { name: 'Required text' })).toBeDisabled();
 });
 
-it('proposes independent saved-file, native rendering, calculation and project checks without enabling them', () => {
+it('proposes only saved-file and project source checks, regardless of file type', () => {
   const draft = suggestOutcome('Could you please create "reports/Q4 budget.xlsx" from all project sources?', true);
   expect(draft).toEqual({ enabled: false, maxCorrections: 0, ownerRequired: false, criteria: [
     { id: 'saved', kind: 'file_exists', path: 'reports/Q4 budget.xlsx' },
-    { id: 'render', kind: 'document', path: 'reports/Q4 budget.xlsx', check: 'complete_rendering' },
-    { id: 'formulas', kind: 'document', path: 'reports/Q4 budget.xlsx', check: 'recalculated_without_errors' },
     { id: 'sources', kind: 'source_coverage' },
   ] });
   expect(outcomeDefinitionFromDraft(draft!)).toEqual({});
-  expect(suggestOutcome('Save input.csv as output.docx.', false)?.criteria).toEqual([
-    { id: 'saved', kind: 'file_exists', path: 'output.docx' },
-    { id: 'render', kind: 'document', path: 'output.docx', check: 'complete_rendering' },
+  expect(suggestOutcome('Save input.csv as output.bin.', false)?.criteria).toEqual([
+    { id: 'saved', kind: 'file_exists', path: 'output.bin' },
   ]);
   expect(suggestOutcome('Export the chart to summary.pdf', false)?.criteria).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.pdf' }]);
   expect(suggestOutcome('Create summary.md from the data in input.xlsx', false)?.criteria).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.md' }]);
@@ -99,11 +85,10 @@ it.each([
   expect(suggestOutcome(text, false)).toBeNull();
 });
 
-it('rejects unsafe paths, wrong inspection formats and excess checks before dispatch', () => {
+it('rejects unsafe paths and excess checks before dispatch', () => {
   const enabled = { ...EMPTY_OUTCOME_DRAFT, enabled: true };
   for (const path of ['../a', 'x//a', 'CON.txt', 'a:b', 'a/*', 'a. ', 'a/./b', 'a/\\b', '文'.repeat(171)]) {
     expect(outcomeDefinitionFromDraft({ ...enabled, criteria: [{ id: 'a', kind: 'file_exists', path }] }).error).toBeDefined();
   }
-  expect(outcomeDefinitionFromDraft({ ...enabled, criteria: [{ id: 'a', kind: 'document', path: 'report.docx', check: 'recalculated_without_errors' }] }).error).toContain('XLSX');
   expect(outcomeDefinitionFromDraft({ ...enabled, criteria: Array.from({ length: 17 }, (_, index) => ({ id: String(index), kind: 'source_coverage' as const })) }).error).toContain('16');
 });

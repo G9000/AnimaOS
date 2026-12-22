@@ -1,6 +1,5 @@
 import type { DaemonClient } from './client.js';
 import type { BrowserSelection } from './browser.js';
-import type { PreviewEditContext } from './preview-context.js';
 import type { OutcomeDefinition, RunOutcome } from './outcomes.js';
 
 export type RunStatus =
@@ -135,7 +134,7 @@ export interface Run {
   status: RunStatus;
   /** Effective waiting order; absent on older daemons and null outside the queue. */
   queueOrder?: number | null;
-  input: { text: string; attachmentIds: string[]; skill: string | null; documentEditContext?: PreviewEditContext | null };
+  input: { text: string; attachmentIds: string[]; skill: string | null; readOnly?: boolean };
   createdAtMs: number;
   startedAtMs: number | null;
   finishedAtMs: number | null;
@@ -193,8 +192,6 @@ export interface StartRunInput {
   plan?: boolean;
   /** Explicit owner opt-in for a new immediately eligible Chat run; replay never renews it. */
   browserSelection?: BrowserSelection;
-  /** Exact selected preview data. Restricts this owner run to reviewed document edits. */
-  documentEditContext?: PreviewEditContext;
   /** Explicit public success criteria for this new run; unavailable for steers. */
   outcome?: OutcomeDefinition;
   /** The sender's IANA time zone; the daemon keeps it as the owner's, so

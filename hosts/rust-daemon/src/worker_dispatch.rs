@@ -9,18 +9,6 @@ struct Worker {
 
 const WORKERS: &[Worker] = &[
     Worker {
-        prefix: "--document-inspection-worker-",
-        version: "v1",
-        name: "document inspection",
-        entry: crate::document_inspection_worker_entry,
-    },
-    Worker {
-        prefix: "--document-edit-worker-",
-        version: "v1",
-        name: "document edit",
-        entry: crate::document_edit_worker_entry,
-    },
-    Worker {
         prefix: "--execution-worker-",
         version: "v1",
         name: "execution",

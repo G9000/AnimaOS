@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anima_document_store_sqlite::{DocumentStore, StoreError};
 use cap_fs_ext::MetadataExt;
 
-use crate::document_edits::store::DocumentEditStore;
+use crate::private_storage::PrivateDirectory;
 use crate::profile_owner::ProfileOwner;
 use crate::tools::workspace_bytes::{linked, WorkspaceBytes};
 
@@ -14,7 +14,7 @@ const DATABASE: &str = "knowledge.sqlite3";
 const UNAVAILABLE: &str = "Project knowledge cache custody is unavailable";
 
 pub(super) struct Cache {
-    custody: DocumentEditStore,
+    custody: PrivateDirectory,
     root: WorkspaceBytes,
     identity: (u64, u64),
     store: DocumentStore,
@@ -27,7 +27,7 @@ impl Cache {
     }
 
     pub(super) fn open(root: PathBuf, owner: Option<ProfileOwner>) -> Result<Arc<Self>, String> {
-        let mut custody = DocumentEditStore::open_existing(&root)?;
+        let mut custody = PrivateDirectory::open_existing(&root)?;
         if let Some(owner) = owner {
             custody = custody.with_owner(owner)?;
         }
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn refuses_hardlinked_cache_files_before_sqlite_open() {
-        let private = crate::document_edits::store::test_support::private_directory();
+        let private = crate::private_storage::test_support::private_directory();
         std::fs::write(private.path().join(DATABASE), b"").unwrap();
         std::fs::hard_link(private.path().join(DATABASE), private.path().join("alias")).unwrap();
         assert!(Cache::open(private.path().to_owned(), None).is_err());
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn cache_replacement_invalidates_retained_custody() {
-        let private = crate::document_edits::store::test_support::private_directory();
+        let private = crate::private_storage::test_support::private_directory();
         let cache = Cache::open(private.path().to_owned(), None).unwrap();
         let name = private.path().join(DATABASE);
         // Windows SQLite retains a file handle that can deny replacement itself.

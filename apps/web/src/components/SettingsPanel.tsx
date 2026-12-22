@@ -168,25 +168,18 @@ function AbilityToggle({
 
 const BUILT_IN_TOOL_GROUPS = [
   {
-    id: 'files-documents',
-    label: 'Files & documents',
-    help: 'Read and update workspace files, tasks and supported documents.',
+    id: 'workspace-files',
+    label: 'Workspace files',
+    help: 'Read and update workspace files and tasks.',
     tools: [
       'read_file', 'list_dir', 'glob', 'grep', 'write_file', 'edit_file',
-      'multi_edit', 'todo_read', 'todo_write', 'read_document',
-      'write_document', 'read_document_source',
+      'multi_edit', 'todo_read', 'todo_write',
     ],
-  },
-  {
-    id: 'document-editing',
-    label: 'Edit existing documents',
-    help: 'Inspect and propose changes to supported documents; applying each change requires your review.',
-    tools: ['inspect_office_document', 'propose_document_edit', 'apply_document_edit'],
   },
   {
     id: 'apps-terminals',
     label: 'Apps & terminals',
-    help: 'Run commands, background work, apps and coding agents.',
+    help: 'Run commands, background work, apps and external agents.',
     tools: [
       'bash', 'bg_start', 'bg_output', 'bg_stop', 'bg_list', 'bg_wait',
       'app_start', 'app_send', 'app_read', 'app_stop', 'app_list',
@@ -295,7 +288,6 @@ export function SettingsPanel({
   const hasConversationRead = agent.toolNames.includes(
     'read_conversation_window',
   );
-  const hasDocumentRead = agent.toolNames.includes('read_document');
   const hasWebSearch = agent.toolNames.includes('web_search');
   const hasWebFetch = agent.toolNames.includes('web_fetch');
   const hasToolChains = agent.toolNames.includes('execute_code');
@@ -319,7 +311,6 @@ export function SettingsPanel({
         tool !== 'memory_consolidate' &&
         !isBrowserTool(tool) &&
         tool !== 'read_conversation_window' &&
-        tool !== 'read_document' &&
         (tool !== 'web_search' ||
           (agent.toolNames.includes('search_tools') &&
             agent.toolNames.includes('describe_tool'))) &&
@@ -362,7 +353,6 @@ export function SettingsPanel({
     useState(hasMemoryConsolidate);
   const [allowConversationRead, setAllowConversationRead] =
     useState(hasConversationRead);
-  const [allowDocumentRead, setAllowDocumentRead] = useState(hasDocumentRead);
   const [allowWebSearch, setAllowWebSearch] = useState(hasWebSearch);
   const [allowWebFetch, setAllowWebFetch] = useState(hasWebFetch);
   const [allowToolChains, setAllowToolChains] = useState(hasToolChains);
@@ -434,7 +424,6 @@ export function SettingsPanel({
       hasMemoryRemove,
       hasMemoryConsolidate,
       hasConversationRead,
-      hasDocumentRead,
       hasWebSearch,
       hasWebFetch,
       hasToolChains,
@@ -465,7 +454,6 @@ export function SettingsPanel({
       setAllowMemoryRemove(hasMemoryRemove);
       setAllowMemoryConsolidate(hasMemoryConsolidate);
       setAllowConversationRead(hasConversationRead);
-      setAllowDocumentRead(hasDocumentRead);
       setAllowWebSearch(hasWebSearch);
       setAllowWebFetch(hasWebFetch);
       setAllowToolChains(hasToolChains);
@@ -532,7 +520,6 @@ export function SettingsPanel({
     allowMemoryRemove !== hasMemoryRemove ||
     allowMemoryConsolidate !== hasMemoryConsolidate ||
     allowConversationRead !== hasConversationRead ||
-    allowDocumentRead !== hasDocumentRead ||
     allowWebSearch !== hasWebSearch ||
     allowWebFetch !== hasWebFetch ||
     allowToolChains !== hasToolChains;
@@ -568,12 +555,7 @@ export function SettingsPanel({
           : [...agent.toolNames];
       for (const group of BUILT_IN_TOOL_GROUPS) {
         const enabled = toolGroupSelections[group.id];
-        if (enabled === undefined) {
-          if (accessDirty && group.id === 'document-editing') {
-            selectedTools = [...new Set([...selectedTools, ...group.tools.filter((tool) => agent.toolNames.includes(tool))])];
-          }
-          continue;
-        }
+        if (enabled === undefined) continue;
         selectedTools = enabled
           ? [...new Set([...selectedTools, ...group.tools])]
           : selectedTools.filter(
@@ -586,7 +568,6 @@ export function SettingsPanel({
           !isBrowserTool(tool) &&
           (tool !== 'memory_consolidate' || allowMemoryConsolidate) &&
           (tool !== 'read_conversation_window' || allowConversationRead) &&
-          (tool !== 'read_document' || allowDocumentRead) &&
           (tool !== 'web_search' || allowWebSearch) &&
           (tool !== 'web_fetch' || allowWebFetch) &&
           (!workflowsChanged ||
@@ -622,9 +603,6 @@ export function SettingsPanel({
         !patch.tools.includes('read_conversation_window')
       ) {
         patch.tools.push('read_conversation_window');
-      }
-      if (allowDocumentRead && !patch.tools.includes('read_document')) {
-        patch.tools.push('read_document');
       }
       if (allowWebSearch && !patch.tools.includes('web_search')) {
         patch.tools.push('web_search');
@@ -816,13 +794,6 @@ export function SettingsPanel({
       help: 'Sends the selected URL to the public site. Existing Network approval rules still apply.',
     },
     {
-      id: 'document-read',
-      label: 'Allow reading workspace documents',
-      checked: allowDocumentRead,
-      setChecked: setAllowDocumentRead,
-      help: 'Allows this agent to read a selected DOCX, PDF, or XLSX as bounded untrusted content. The original file is not uploaded.',
-    },
-    {
       id: 'conversation-read',
       label: 'Allow reading conversation context',
       checked: allowConversationRead,
@@ -852,9 +823,6 @@ export function SettingsPanel({
   ) => {
     setToolGroupSelections((current) => ({ ...current, [id]: enabled }));
     switch (id) {
-      case 'files-documents':
-        setAllowDocumentRead(enabled);
-        break;
       case 'apps-terminals':
         setAllowToolChains(enabled && toolChainStatus !== 'unsupported');
         break;
@@ -891,7 +859,6 @@ export function SettingsPanel({
     if (tool === 'memory_remove') return allowMemoryRemove;
     if (tool === 'memory_consolidate') return allowMemoryConsolidate;
     if (tool === 'read_conversation_window') return allowConversationRead;
-    if (tool === 'read_document') return allowDocumentRead;
     if (tool === 'web_search') return allowWebSearch;
     if (tool === 'web_fetch') return allowWebFetch;
     if (tool === 'execute_code') return allowToolChains;
@@ -1160,7 +1127,6 @@ export function SettingsPanel({
                               setAccessChanged(true);
                               setAllowMemoryRemove(false);
                               setAllowMemoryConsolidate(false);
-                              setAllowDocumentRead(false);
                               setAllowWebSearch(profileName === 'operate');
                               setAllowWebFetch(false);
                               setAllowToolChains(false);
@@ -1572,7 +1538,6 @@ export function SettingsPanel({
                               setAccessChanged(true);
                               setAllowMemoryRemove(false);
                               setAllowMemoryConsolidate(false);
-                              setAllowDocumentRead(false);
                               setAllowWebSearch(profileName === 'operate');
                               setAllowWebFetch(false);
                               setAllowToolChains(false);
@@ -1632,11 +1597,7 @@ export function SettingsPanel({
                           data-tool-grants={group.tools.join(' ')}
                           data-mixed={group.mixed || undefined}
                           checked={group.enabled}
-                          disabled={
-                            controlsDisabled ||
-                            (group.id === 'document-editing' &&
-                              agent.workspaceRole === 'helper')
-                          }
+                          disabled={controlsDisabled}
                           onChange={(event) =>
                             setBuiltInToolGroup(group.id, event.target.checked)
                           }

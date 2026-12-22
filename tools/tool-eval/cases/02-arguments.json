@@ -4,32 +4,21 @@
   "toolsets": {
     "assistant": [
       "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
-      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
-      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "memory_search", "memory_add", "web_search", "web_fetch", "bg_start",
+      "app_start", "acp_start", "create_automation",
       "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
     ]
   },
   "cases": [
-    {"id": "arg-calendar-event", "tools": ["@assistant"],
-     "prompt": "Put a dentist appointment on my calendar for 2027-03-15 from 3pm to 4pm at Main Street Clinic.",
-     "checks": {"arguments": {"name": "calendar_create_event", "args": {
-       "title": {"contains": "dentist"},
-       "start": {"dateTime": {"wall": "2027-03-15T15:00"}},
-       "end": {"dateTime": {"wall": "2027-03-15T16:00"}},
-       "location": {"contains": "main street clinic"}}}}},
-    {"id": "arg-calendar-duration", "tools": ["@assistant"],
-     "prompt": "Book a 90-minute 'Quarterly review' on my calendar starting 2 April 2027 at 10:00.",
-     "checks": {"arguments": {"name": "calendar_create_event", "args": {
-       "title": {"contains": "quarterly review"},
-       "start": {"dateTime": {"wall": "2027-04-02T10:00"}},
-       "end": {"dateTime": {"wall": "2027-04-02T11:30"}}}}}},
-    {"id": "arg-mail-draft", "tools": ["@assistant"],
-     "prompt": "Draft a Gmail email to alex@example.com with the subject 'Lunch Friday' saying I can do 12:30.",
-     "checks": {"arguments": {"name": "mail_create_draft", "args": {
-       "provider": "gmail",
-       "to": {"contains": "alex@example.com"},
-       "subject": "Lunch Friday",
-       "body": {"contains": "12:30"}}}}},
+    {"id": "arg-background", "tools": ["@assistant"],
+     "prompt": "Start the command analyzer --summary in the background and let me know when it finishes.",
+     "checks": {"arguments": {"name": "bg_start", "args": {"command": "analyzer --summary"}}}},
+    {"id": "arg-terminal", "tools": ["@assistant"],
+     "prompt": "Open an interactive terminal session running sample-viewer --interactive. I want to see its first screen.",
+     "checks": {"arguments": {"name": "app_start", "args": {"command": "sample-viewer --interactive"}}}},
+    {"id": "arg-agent", "tools": ["@assistant"],
+     "prompt": "Start a new Agent Client Protocol session in the workspace with command sample-agent --acp.",
+     "checks": {"arguments": {"name": "acp_start", "args": {"command": "sample-agent --acp"}}}},
     {"id": "arg-reminder-one-time", "tools": ["@assistant"],
      "prompt": "Remind me tomorrow at 9am to water the plants.",
      "checks": {"arguments": {"name": "create_automation", "args": {

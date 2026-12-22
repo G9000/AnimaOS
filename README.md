@@ -16,10 +16,9 @@ This repository contains the system: a reusable Rust agent runtime, the daemon t
 - **Work with files, code, and documents.** Agents can use workspace tools, run commands and background processes, research the web, and use configured services such as Google Drive, Calendar, and mail. Reviewed MCP tools and community bundles extend what they can use.
 - **Delegate bigger jobs.** An agent can bring in helpers for research, coding, or review, supervise their work, and bring the results back to your conversation.
 - **Build useful memory and skills.** Save preferences and facts, recall earlier work, and turn successful tasks into reusable skills. Review and manage what your agents keep.
-- **[Compare two supplier quotes](hosts/rust-daemon/README.md#comparing-two-supplier-quotes).** In owner chat, try `Compare quotes a.txt and b.txt`. Check the delivered totals, follow each figure back to the local files and edit an unsent reply. Sending requires a separate review and confirmation.
 - **Schedule recurring work.** Automations and background tasks run in the daemon while the console is closed. The daemon must stay running for that work to continue.
 - **Use chat and voice.** Type, dictate, or listen to replies. Paired private Telegram messages join the main conversation; Telegram groups and Discord channels have separate threads. Recorded-audio transcription and selected-reply speech are available as server opt-ins.
-- **See what happened.** Plans, helper progress, action records, a Needs-you inbox, and weekly reports make work, approvals, failures, and recorded usage visible.
+- **See what happened.** Plans, helper progress, action records and a Needs-you inbox make work, approvals, failures, and recorded usage visible.
 
 ## Choose how independently agents work
 
@@ -48,10 +47,9 @@ See the [installation guide](docs/companion/installing.md) for platform steps,
 updates, and the current validation and signing status. Build packages from source
 with the [release guide](tools/release/README.md#native-desktop-installers).
 
-Choose [**Try a task**](hosts/rust-daemon/README.md#trying-a-first-task) to
-compare two quotes or prepare a meeting brief before setting up an agent.
-Start with a labelled local example or select your own files. You can check
-the sources and open questions without a model or a connected account.
+During setup, choose a configured model and review what the agent can access.
+Choose **Skip, I'll type** to skip voice setup. In the chat, describe what
+you want in your own words. Nothing is submitted until you send it.
 
 ## Development quick start
 
@@ -88,6 +86,7 @@ Rust build outputs share a 32 GiB budget under `target/cargo`. The wrapped build
 Use `bun run rust:cache:status` to inspect cache size. For an explicit full reset, stop programs/builds using the cache, then run `bun run rust:cache:clean`; later builds will recompile. The maximum managed cache budget is 32 GiB. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it; higher values, including inherited overrides, are capped at 32 GiB, and child commands receive the effective limit. Checks permit temporary overshoot between scans, and raw Cargo commands or explicitly selected external target directories are outside the wrapper's live monitoring.
 
 - **Run it on a server:** the [VPS deployment guide](deploy/vps/README.md) covers HTTPS, owner authentication, credentials, backups and current limits.
+- [General-purpose agent capabilities](docs/companion/general-purpose-harness.md) explains how an agent uses files, scripts, programs and other agents, and which permissions each step needs.
 - **Day-to-day setup:** [Anima daily-use setup](docs/companion/daily-use.md) covers identity files, memory, approvals, schedules and connectors.
 
 ## Use the Rust core in your app
@@ -122,7 +121,7 @@ The interface is designed in [pen.dev](https://pen.dev) before it is built. [`de
 
 - the end-to-end journey and onboarding
 - the main chat, its states (working, offline, errors, plans, receipts) and the agent switcher
-- the Needs-you inbox and the weekly report
+- the Needs-you inbox and action history
 - chat moments, helpers, and every Settings page
 - the components sheet, mascot explorations and the landing page
 

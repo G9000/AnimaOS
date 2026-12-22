@@ -130,6 +130,42 @@ impl RunSource {
     }
 }
 
+// The saved turn digest covers the serialized bytes, including field order.
+// Keep this private wire shape for historical inputs only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ArchivedSelection {
+    version: u8,
+    source: ArchivedSource,
+    selection: ArchivedTarget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ArchivedSource {
+    Workspace {
+        path: String,
+        sha256: String,
+        scope: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ArchivedTarget {
+    HtmlText {
+        start_utf8: u32,
+        end_utf8: u32,
+        expected_text: String,
+    },
+    OfficeTarget {
+        format: String,
+        target_id: String,
+        label: String,
+        value: serde_json::Value,
+    },
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunInput {
@@ -138,9 +174,12 @@ pub(crate) struct RunInput {
     pub(crate) attachment_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) skill: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) document_edit_context:
-        Option<crate::document_edits::preview_context::PreviewEditContext>,
+    #[serde(
+        default,
+        rename = "documentEditContext",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archived_selection: Option<Box<ArchivedSelection>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,9 +254,12 @@ pub(crate) struct RunSteer {
     pub(crate) attachment_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) skill: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) document_edit_context:
-        Option<crate::document_edits::preview_context::PreviewEditContext>,
+    #[serde(
+        default,
+        rename = "documentEditContext",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archived_selection: Option<Box<ArchivedSelection>>,
     pub(crate) accepted_at_ms: u64,
 }
 
@@ -227,7 +269,7 @@ impl RunSteer {
             text: self.text.clone(),
             attachment_ids: self.attachment_ids.clone(),
             skill: self.skill.clone(),
-            document_edit_context: self.document_edit_context.clone(),
+            archived_selection: self.archived_selection.clone(),
         }
     }
 }
@@ -246,8 +288,13 @@ pub(crate) struct SteeredKey {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunRecord {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) quote_comparison: Option<Box<crate::tools::quotes::Report>>,
+    // Preserve older run snapshots on disk. The conversation holds the original rendered reply.
+    #[serde(
+        default,
+        rename = "quoteComparison",
+        skip_serializing_if = "Option::is_none"
+    )]
+    archived_result: Option<Box<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) outcome: Option<anima_core::outcomes::RunOutcome>,
     pub(crate) id: String,
@@ -268,9 +315,12 @@ pub(crate) struct RunRecord {
     pub(crate) idempotency_key: Option<String>,
     #[serde(default)]
     pub(crate) input: RunInput,
-    /// Host-captured custody for selected document turns; never accepted from request JSON.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) document_edit_scope: Option<crate::document_edits::OwnerInspectionScope>,
+    #[serde(
+        default,
+        rename = "documentEditScope",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) archived_scope: Option<serde_json::Value>,
     /// Accepted input stays immutable for delivery retries. Owner queue edits
     /// supply the input used by execution and recovery separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -371,7 +421,7 @@ impl RunRecord {
     pub(crate) fn running(start: RunStart, now_ms: u64) -> Self {
         Self {
             id: format!("run_{}", uuid::Uuid::new_v4()),
-            quote_comparison: None,
+            archived_result: None,
             outcome: None,
             agent_id: start.agent_id,
             session_id: start.session_id,
@@ -385,10 +435,10 @@ impl RunRecord {
                 text: truncate_to_bytes(&start.text, MAX_RUN_INPUT_TEXT_BYTES),
                 attachment_ids: Vec::new(),
                 skill: None,
-                document_edit_context: None,
+                archived_selection: None,
             },
             edited_input: None,
-            document_edit_scope: None,
+            archived_scope: None,
             queue_position: None,
             created_at_ms: now_ms,
             started_at_ms: Some(now_ms),
@@ -432,6 +482,15 @@ impl RunRecord {
 
     pub(crate) fn effective_input(&self) -> &RunInput {
         self.edited_input.as_ref().unwrap_or(&self.input)
+    }
+
+    pub(crate) fn has_read_only_input(&self) -> bool {
+        self.archived_result.is_some()
+            || self.effective_input().archived_selection.is_some()
+            || self
+                .outcome
+                .as_ref()
+                .is_some_and(|outcome| outcome.definition.is_archived())
     }
 
     pub(crate) fn queue_order(&self) -> u64 {
@@ -661,7 +720,7 @@ impl RunRecord {
                     steer.accepted_at_ms,
                 );
                 record.input = input;
-                record.document_edit_scope = self.document_edit_scope.clone();
+                record.archived_scope = self.archived_scope.clone();
                 record
             })
             .collect()
@@ -1164,32 +1223,29 @@ impl RunLedger {
             {
                 return Err("Invalid failed owner attempt references".into());
             }
-            if let Some(context) = &record.input.document_edit_context {
-                context.validate()?;
-                if record.source != RunSource::Web
+            if record.input.archived_selection.is_some()
+                && (record.source != RunSource::Web
                     || record.source_ref.is_some()
                     || record.parent_run_id.is_some()
                     || record.async_helper.is_some()
-                    || record.helper_completion.is_some()
-                {
-                    return Err("Selected document edits require an ordinary owner web run".into());
-                }
-            }
-            if record.input.document_edit_context.is_some() != record.document_edit_scope.is_some()
+                    || record.helper_completion.is_some())
             {
-                return Err("Selected document custody is missing or inconsistent".into());
+                return Err("Archived file selections require an ordinary owner web run".into());
+            }
+            if record.input.archived_selection.is_some() != record.archived_scope.is_some() {
+                return Err("Archived selection scope is missing or inconsistent".into());
             }
             if record.pending_steers.iter().any(|steer| {
-                steer.document_edit_context != record.effective_input().document_edit_context
+                steer.archived_selection != record.effective_input().archived_selection
             }) {
-                return Err("Selected document context changed in a saved steer".into());
+                return Err("Archived selection changed in a saved steer".into());
             }
             if let Some(edited) = &record.edited_input {
                 if edited.text.len() > MAX_RUN_INPUT_TEXT_BYTES
                     || (edited.text.trim().is_empty() && edited.attachment_ids.is_empty())
                     || edited.attachment_ids != record.input.attachment_ids
                     || edited.skill != record.input.skill
-                    || edited.document_edit_context != record.input.document_edit_context
+                    || edited.archived_selection != record.input.archived_selection
                     || !matches!(record.source, RunSource::Web | RunSource::Api)
                     || record.source_ref.is_some()
                     || record.parent_run_id.is_some()
@@ -1206,9 +1262,9 @@ impl RunLedger {
                     if parent.agent_id != record.agent_id
                         || parent.session_id != record.session_id
                         || record.recovery_attempt != parent.recovery_attempt.saturating_add(1)
-                        || record.input.document_edit_context
-                            != parent.effective_input().document_edit_context
-                        || record.document_edit_scope != parent.document_edit_scope
+                        || record.input.archived_selection
+                            != parent.effective_input().archived_selection
+                        || record.archived_scope != parent.archived_scope
                         || parent
                             .recovery
                             .as_ref()
@@ -1432,6 +1488,36 @@ mod tests {
     }
 
     #[test]
+    fn restored_inputs_keep_their_original_serialized_identity_without_allowing_recovery() {
+        for serialized in [
+            r#"{"text":"Prior turn","attachmentIds":[],"documentEditContext":{"version":1,"source":{"kind":"workspace","path":"old.html","sha256":"a","scope":"b"},"selection":{"kind":"html_text","start_utf8":1,"end_utf8":2,"expected_text":"e"}}}"#,
+            r#"{"text":"Prior turn","attachmentIds":[],"documentEditContext":{"version":1,"source":{"kind":"workspace","path":"old.docx","sha256":"a","scope":"b"},"selection":{"kind":"office_target","format":"docx","target_id":"1","label":"Title","value":{"kind":"text","text":"Saved"}}}}"#,
+        ] {
+            // Old snapshots can pass through a JSON value store that reorders keys.
+            let value: serde_json::Value = serde_json::from_str(serialized).unwrap();
+            let mut record = finished("owner", 5);
+            record.input = serde_json::from_value(value).unwrap();
+            record.status = RunStatus::Interrupted;
+            record.archived_scope = Some(json!({"workspace":"saved"}));
+            assert_eq!(serde_json::to_string(&record.input).unwrap(), serialized);
+            assert!(record.has_read_only_input());
+            assert!(!crate::runs::recovery::summary(&record).eligible);
+        }
+    }
+
+    #[test]
+    fn archived_result_survives_a_restore_without_appearing_on_new_runs() {
+        let mut snapshot = serde_json::to_value(finished("owner", 5)).unwrap();
+        assert!(snapshot.get("quoteComparison").is_none());
+        snapshot["quoteComparison"] = json!({"generation": 4, "rows": [{"path": "old.txt"}]});
+        let mut restored: RunRecord = serde_json::from_value(snapshot.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), snapshot);
+        assert!(restored.has_read_only_input());
+        restored.status = RunStatus::Interrupted;
+        assert!(!crate::runs::recovery::summary(&restored).eligible);
+    }
+
+    #[test]
     fn running_records_use_v4_run_ids_camel_case_and_serde_defaults() {
         let mut keyed = start("agent-a");
         keyed.idempotency_key = Some("key-1".into());
@@ -1460,7 +1546,7 @@ mod tests {
         assert!(value.get("steeredKeys").is_none());
         let mut steered = record.clone();
         steered.pending_steers = vec![RunSteer {
-            document_edit_context: None,
+            archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
             idempotency_key: "key-2".into(),
@@ -1622,7 +1708,7 @@ mod tests {
     fn restart_recovery_offers_the_steers_a_run_still_held_once() {
         let now = 5 * TERMINAL_RUN_RETENTION_MS;
         let steer = |key: &str, at: u64| RunSteer {
-            document_edit_context: None,
+            archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
             idempotency_key: key.into(),
@@ -1678,7 +1764,7 @@ mod tests {
         let mut run = record("agent-a", since - 100);
         run.pending_steers = vec![
             RunSteer {
-                document_edit_context: None,
+                archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,
                 idempotency_key: "old-pending".into(),
@@ -1686,7 +1772,7 @@ mod tests {
                 accepted_at_ms: since - 1,
             },
             RunSteer {
-                document_edit_context: None,
+                archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,
                 idempotency_key: "pending".into(),
@@ -1733,7 +1819,7 @@ mod tests {
         let mut ledger = RunLedger::default();
         let mut holding = mirrored("agent-a", now - 2 * TERMINAL_RUN_RETENTION_MS);
         holding.pending_steers = vec![RunSteer {
-            document_edit_context: None,
+            archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
             idempotency_key: "key-2".into(),
@@ -2147,7 +2233,7 @@ mod tests {
 
     fn steer(key: &str) -> RunSteer {
         RunSteer {
-            document_edit_context: None,
+            archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
             idempotency_key: key.into(),
@@ -2335,7 +2421,7 @@ mod tests {
                 .unwrap();
         assert!(key.input.is_none());
         let input = super::RunInput {
-            document_edit_context: None,
+            archived_selection: None,
             text: "raw".into(),
             attachment_ids: vec!["att-one".into(), "att-two".into()],
             skill: Some("raw-skill".into()),
@@ -2376,7 +2462,7 @@ mod tests {
         let mut run = record("agent-a", 10);
         run.start("model".into(), None, 11);
         run.pending_steers.push(RunSteer {
-            document_edit_context: None,
+            archived_selection: None,
             idempotency_key: "restart-steer".into(),
             text: "raw text".into(),
             attachment_ids: vec!["att-b".into(), "att-a".into()],

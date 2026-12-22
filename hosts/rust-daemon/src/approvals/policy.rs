@@ -23,10 +23,6 @@ const READ_TOOLS: &[&str] = &[
     "execution_status",
     "read_file",
     "checkpoint_list",
-    "read_document",
-    "read_document_source",
-    "inspect_office_document",
-    "propose_document_edit",
     "list_dir",
     "glob",
     "grep",
@@ -45,19 +41,9 @@ const READ_TOOLS: &[&str] = &[
     "list_workspace_agents",
     "list_helper_runs",
     "wait_helper_runs",
-    "calendar_list_events",
-    "mail_list_messages",
     "connected_search",
-    "drive_search",
-    "drive_read",
-    "microsoft_files_read",
     "search_conversations",
     "read_conversation_window",
-    "read_discord_thread",
-    "list_discord_channels",
-    "get_discord_channel",
-    "get_discord_channel_permissions",
-    "list_discord_threads",
     "export_chat",
     "load_skill",
     "skill_history",
@@ -68,33 +54,16 @@ const READ_TOOLS: &[&str] = &[
     "list_results",
     "check_automation_status",
 ];
-/// Tools that change files and records (spec §7.1). The mail draft and the
-/// calendar writes still only create records the owner approves in
-/// Connectors.
+/// Tools that change files and records (spec §7.1).
 const WRITE_TOOLS: &[&str] = &[
     "clear_main_chat",
     "rename_chat",
     "manage_chat_goal",
     "change_look",
     "set_agent_talk",
-    "rename_discord_thread",
-    "create_discord_channel",
-    "update_discord_channel",
-    "delete_discord_channel",
-    "reorder_discord_channels",
-    "set_discord_channel_permissions",
-    "delete_discord_channel_permission",
-    "create_discord_thread",
-    "update_discord_thread",
-    "manage_discord_thread_members",
-    "set_discord_voice_status",
-    "follow_discord_announcement",
-    "send_discord_file",
     "compact_chat",
     "show_result",
     "write_file",
-    "write_document",
-    "apply_document_edit",
     "doctor_repair",
     "doctor_undo",
     "create_standing_intent",
@@ -113,7 +82,6 @@ const WRITE_TOOLS: &[&str] = &[
     "memory_remove",
     "memory_consolidate",
     "propose_skill",
-    "import_github_skill",
     "import_skill",
     "remove_skill",
     "undo_skill",
@@ -126,10 +94,6 @@ const WRITE_TOOLS: &[&str] = &[
     "delete_automation",
     "complete_reminder",
     "snooze_reminder",
-    "mail_create_draft",
-    "calendar_create_event",
-    "calendar_update_event",
-    "calendar_delete_event",
     // A coding agent's edit, delete or move request (ACP), judged as a write.
     "acp_edit",
 ];
@@ -163,7 +127,6 @@ const EXEC_TOOLS: &[&str] = &[
 const NETWORK_TOOLS: &[&str] = &[
     "inspect_skill_source",
     "web_fetch",
-    "exa_search",
     "web_search",
     "acp_fetch",
     "generate_image",
@@ -307,7 +270,7 @@ pub(crate) fn matcher_kinds(tool: &str) -> &'static [MatcherKind] {
         "bash" | "bg_start" | "app_start" | "acp_start" | "acp_execute" => {
             &[MatcherKind::CommandPrefix, MatcherKind::Any]
         }
-        "write_file" | "write_document" | "edit_file" | "multi_edit" | "acp_edit" => {
+        "write_file" | "edit_file" | "multi_edit" | "acp_edit" => {
             &[MatcherKind::PathGlob, MatcherKind::Any]
         }
         "web_fetch" | "acp_fetch" => &[MatcherKind::Domain, MatcherKind::Any],
@@ -725,7 +688,6 @@ mod tests {
                 RiskClass::Read,
                 &[
                     "read_file",
-                    "read_document",
                     "list_dir",
                     "glob",
                     "grep",
@@ -739,11 +701,6 @@ mod tests {
                     "bg_wait",
                     "list_workspace_agents",
                     "list_helper_runs",
-                    "calendar_list_events",
-                    "mail_list_messages",
-                    "drive_search",
-                    "drive_read",
-                    "microsoft_files_read",
                     "search_conversations",
                     "read_conversation_window",
                     "load_skill",
@@ -765,14 +722,10 @@ mod tests {
                     "pause_automation",
                     "complete_reminder",
                     "snooze_reminder",
-                    "mail_create_draft",
-                    "calendar_create_event",
-                    "calendar_update_event",
-                    "calendar_delete_event",
                 ][..],
             ),
             (RiskClass::Exec, &["bash", "bg_start", "bg_stop"][..]),
-            (RiskClass::Network, &["web_fetch", "exa_search"][..]),
+            (RiskClass::Network, &["web_fetch", "web_search"][..]),
             (
                 RiskClass::Delegate,
                 &[

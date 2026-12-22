@@ -276,9 +276,7 @@ fn setup_imports_provider_key() {
         assert!(!text(stream).contains("sk-test-123"), "{}", text(stream));
     }
     assert!(text(&output.stdout).contains("OPENAI_API_KEY"));
-    let note = "Imported. Note: memory embeddings, speech-to-text and coding-agent key \
-                passthrough still read the environment variable; set it in your login \
-                environment if you use them.";
+    let note = "Imported. Memory embeddings and speech-to-text still read the environment variable. Set it in your login environment if you use them.";
     assert_eq!(
         text(&output.stdout).matches(note).count(),
         1,

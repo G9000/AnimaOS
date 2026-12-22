@@ -198,23 +198,6 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
     },
   ],
   [
-    'exa_search',
-    {
-      name: 'exa_search',
-      description:
-        'Search Exa for relevant pages and return cited excerpts from the result set.',
-      parameters: daemonObjectToolParameters(
-        {
-          query: { type: 'string' },
-          num_results: { type: 'number' },
-          include_text: { type: 'boolean' },
-          max_characters: { type: 'number' },
-        },
-        ['query']
-      ),
-    },
-  ],
-  [
     'get_current_time',
     {
       name: 'get_current_time',

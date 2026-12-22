@@ -11,9 +11,7 @@ use anima_core::skill_packages::{
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    parse_skill_file, SkillError, SkillService, SkillSupportingFile, MAX_SKILL_FILE_BYTES,
-};
+use super::{parse_skill_file, SkillError, SkillSupportingFile, MAX_SKILL_FILE_BYTES};
 
 const MAX_METADATA_BYTES: usize = 1024 * 1024;
 const MAX_WIRE_BYTES: usize = 48 * 1024 * 1024;
@@ -773,38 +771,6 @@ impl OwnerImportScope {
         Ok(())
     }
 }
-impl SkillService {
-    pub(crate) async fn import_github(
-        &self,
-        request: GitHubSkillRequest,
-        run: crate::runs::RunLink,
-        call: anima_core::ToolCall,
-        approved: bool,
-    ) -> Result<super::SkillDraft, SkillError> {
-        request
-            .validate()
-            .map_err(|error| SkillError::Invalid(error.to_string()))?;
-        let root = self.workspace().await?;
-        let scope = OwnerImportScope {
-            run,
-            root,
-            call,
-            approved,
-        };
-        scope.check(&*self.state.read().await, &scope.root)?;
-        let api =
-            PublicGitHub::new().map_err(|error| SkillError::Unavailable(error.to_string()))?;
-        let package = acquire(&request, &api)
-            .await
-            .map_err(|error| SkillError::Unavailable(error.to_string()))?;
-        let mut scoped = self.clone();
-        scoped.owner_import = Some(scope);
-        scoped
-            .import_package_from_github(package.bytes, request.slug, package.files, package.source)
-            .await
-    }
-}
-
 #[cfg(test)]
 #[path = "github_tests.rs"]
 mod tests;

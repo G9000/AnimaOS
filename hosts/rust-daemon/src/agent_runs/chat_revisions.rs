@@ -7,8 +7,6 @@ use anima_core::{DataValue, Message, MessageRole};
 pub(crate) struct ChatRevision {
     pub(crate) session_id: String,
     pub(crate) retry_prompt: Option<String>,
-    pub(crate) retry_document_edit_context:
-        Option<crate::document_edits::preview_context::PreviewEditContext>,
     pub(crate) attachments_omitted: bool,
 }
 
@@ -63,6 +61,16 @@ fn revision_prefix(
             })
             .ok_or_else(|| ApiError::conflict("There is no exchange to undo"))?;
         if mode == "retry" {
+            if messages[index]
+                .content
+                .metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.contains_key("documentEditContext"))
+            {
+                return Err(ApiError::conflict(
+                    "This saved request is read-only. Start a new message.",
+                ));
+            }
             retry = Some(original_input_text(&messages[index]));
             attachments_omitted = messages[index]
                 .content
@@ -166,9 +174,11 @@ impl AgentRunCoordinator {
                     .for_session(agent, session)
                     .into_iter()
                     .max_by_key(|record| record.created_at_ms)
-                    .is_some_and(|record| record.outcome.is_some())
+                    .is_some_and(|record| record.outcome.is_some() || record.has_read_only_input())
             {
-                return Err(ApiError::conflict("Outcome tasks retain their original limits; inspect the existing report instead of retrying as a new task"));
+                return Err(ApiError::conflict(
+                    "Review the saved result before starting a new request. This turn cannot be retried.",
+                ));
             }
             if super::main_chat_clear::clear_pending(&guard, agent, session)
                 || guard.runs.active_count_for_session(agent, session) > 0
@@ -194,35 +204,6 @@ impl AgentRunCoordinator {
                 "This conversation is too large to branch; export it instead",
             ));
         }
-        let retry_document_edit_context = if mode == "retry" {
-            let value = messages
-                .iter()
-                .rfind(|message| {
-                    message.role == MessageRole::User
-                        && !message
-                            .content
-                            .metadata
-                            .as_ref()
-                            .is_some_and(|metadata| metadata.contains_key("steer"))
-                })
-                .and_then(|message| message.content.metadata.as_ref())
-                .and_then(|metadata| metadata.get("documentEditContext"));
-            match value {
-                None => None,
-                Some(DataValue::String(text)) => {
-                    let context: crate::document_edits::preview_context::PreviewEditContext = serde_json::from_str(text).map_err(|_| ApiError::conflict("Selected document context is unavailable; select the content again"))?;
-                    context.validate().map_err(ApiError::conflict)?;
-                    Some(context)
-                }
-                Some(_) => {
-                    return Err(ApiError::conflict(
-                        "Selected document context is invalid; select the content again",
-                    ))
-                }
-            }
-        } else {
-            None
-        };
         let (mut messages, retry_prompt, mut attachments_omitted) =
             revision_prefix(messages, mode, through)?;
         let now = anima_core::primitives::now_millis();
@@ -291,7 +272,7 @@ impl AgentRunCoordinator {
                 return Err(ApiError::conflict("Too many new chats; try again shortly"));
             }
             let undo = guard
-                .commit_imported_session(record, messages.clone(), None)
+                .commit_session_branch(record, messages.clone())
                 .ok_or_else(ApiError::not_found)?;
             (
                 undo,
@@ -300,7 +281,7 @@ impl AgentRunCoordinator {
             )
         };
         if let Err(error) = persist.save().await {
-            self.state.write().await.revert_imported_session(undo);
+            self.state.write().await.revert_session_branch(undo);
             return Err(ApiError::service_unavailable(error.to_string()));
         }
         history.enqueue_committed(agent, &id, &messages);
@@ -312,7 +293,6 @@ impl AgentRunCoordinator {
         Ok(ChatRevision {
             session_id: id,
             retry_prompt,
-            retry_document_edit_context,
             attachments_omitted,
         })
     }
@@ -324,6 +304,24 @@ mod tests {
         add_chat, chat_request, coordinator_with, ScriptedModel, Step,
     };
     use super::*;
+
+    #[test]
+    fn saved_scoped_input_allows_history_but_cannot_be_retried_as_plain_chat() {
+        let mut message = crate::sessions::test_support::message(
+            "a",
+            "user",
+            "chat:test",
+            MessageRole::User,
+            "Saved input",
+            1,
+        );
+        message.content.metadata = Some(std::collections::BTreeMap::from([(
+            "documentEditContext".into(),
+            DataValue::String("{}".into()),
+        )]));
+        assert!(revision_prefix(vec![message.clone()], "retry", None).is_err());
+        assert!(revision_prefix(vec![message], "branch", None).is_ok());
+    }
 
     #[test]
     fn chat_revision_retry_restores_raw_input_and_marks_files_for_reattachment() {

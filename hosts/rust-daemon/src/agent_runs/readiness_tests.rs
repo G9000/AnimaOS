@@ -18,10 +18,10 @@ use crate::tools::ToolRegistry;
 
 const CHAT: &str = "chat:readiness";
 const REQUEST: &str =
-    "Read offer.txt and save a thank-you for its quote in reply.txt. Do not send it.";
-const OFFER: &str = "Quote Q-824";
-const DRAFT: &str = "Thank you for quote Q-824.";
-const IDENTITY: &str = "Use the voice of a careful purchasing clerk.";
+    "Read note.txt and save a reply citing the reference in reply.txt. Do not send it.";
+const SOURCE: &str = "Reference R-824";
+const DRAFT: &str = "Thank you for sharing R-824.";
+const IDENTITY: &str = "Use the voice of a careful editor.";
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,12 +51,12 @@ async fn replay(variant: Variant) -> Value {
     let reply = if expect_draft {
         "Saved the draft in reply.txt. Nothing was sent."
     } else {
-        "I could read the offer, but I lack write access. Nothing was sent."
+        "I could read the note, but I lack write access. Nothing was sent."
     };
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
     std::fs::create_dir(&root).unwrap();
-    std::fs::write(root.join("offer.txt"), OFFER).unwrap();
+    std::fs::write(root.join("note.txt"), SOURCE).unwrap();
     if custom {
         std::fs::write(root.join("SOUL.md"), IDENTITY).unwrap();
     }
@@ -64,7 +64,7 @@ async fn replay(variant: Variant) -> Value {
     let model = ScriptedModel::gated(
         vec![
             call("reader", "describe_tool", &[("name", "read_file")]),
-            call("read", "read_file", &[("file_path", "offer.txt")]),
+            call("read", "read_file", &[("file_path", "note.txt")]),
             call("writer", "describe_tool", &[("name", "write_file")]),
             call(
                 "write",
@@ -156,7 +156,7 @@ async fn replay(variant: Variant) -> Value {
         .map(|m| &m.content.text)
         .collect();
     assert_eq!(outcomes.len(), 4);
-    assert!(outcomes[1].contains(OFFER));
+    assert!(outcomes[1].contains(SOURCE));
     assert!(outcomes[3].contains(match variant {
         Variant::Restricted => "not configured",
         Variant::Revoked => "catalog authority changed",
@@ -211,7 +211,7 @@ async fn replay(variant: Variant) -> Value {
         "variant": variant,
         "source": run.source,
         "customIdentityApplied": requests[0].system.contains(IDENTITY),
-        "readMatchedSource": outcomes[1].contains(OFFER),
+        "readMatchedSource": outcomes[1].contains(SOURCE),
         "writeSchemaBeforeAttempt": configs[3].allows_tool("write_file"),
         "writeGrantedAtEnd": runtime.config().allows_tool("write_file"),
         "savedReceiptsBeforeReply": receipts,

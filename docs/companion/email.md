@@ -10,9 +10,9 @@ Passwords are held in the OS credential vault and are cleared from the setup
 form when submitted. Configuration and inbox snapshots contain no passwords.
 Reconfiguring the account requires entering both passwords again.
 
-Use the inbox and draft form as with Gmail or Outlook. The companion can use
-`mail_list_messages` and `mail_create_draft` with provider `email`. A normal draft
-sends only after the local owner approves it in Connectors. Closing the browser
+The owner can use the inbox and draft form in Connectors. A connected
+account can also be selected for search. A manual draft is sent only after
+the local owner approves it. Closing the browser
 does not cancel an accepted send. Only bounded plain text is supported initially;
 attachments and rendered HTML are not included.
 Receiving processes messages up to 256 KiB and keeps up to 32 KiB of decoded

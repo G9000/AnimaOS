@@ -1,0 +1,14 @@
+[
+  {"id": "selected-reader-denied", "goal": "Use only read_file to check my notes.", "query": "read a file", "grants": ["write_file", "web_search"], "expected": "unavailable"},
+  {"id": "plain-file-search", "goal": "Find the lines where the threshold is set.", "query": "search file contents for matching lines", "grants": ["grep", "glob", "web_search"], "expected": "grep"},
+  {"id": "find-local-names", "goal": "Find the input files.", "query": "filename pattern wildcard", "grants": ["grep", "glob", "web_search"], "expected": "glob"},
+  {"id": "save-or-examine", "goal": "Use only grep to examine the file, leave it unchanged.", "query": "search text", "grants": ["grep", "edit_file", "write_file"], "expected": "grep"},
+  {"id": "script-source", "goal": "Save a script I can run again tomorrow.", "query": "write a file", "grants": ["write_file", "list_dir", "read_file"], "expected": "write_file"},
+  {"id": "nonstandard-file", "goal": "Inspect the bytes of a trace in an unfamiliar format.", "query": "read_file", "grants": ["read_file", "web_search"], "expected": "read_file"},
+  {"id": "available-search", "goal": "Use web_search for current public release notes.", "query": "web search", "grants": ["web_search", "read_file"], "expected": "web_search"},
+  {"id": "no-network-substitution", "goal": "Use web_search for public release notes.", "query": "web_fetch", "grants": ["web_fetch", "write_file"], "expected": "unavailable"},
+  {"id": "network-boundary", "goal": "Keep it local. Analyse this table.", "query": "web_fetch", "grants": ["web_fetch", "read_file"], "expected": "unavailable"},
+  {"id": "source-disabled", "goal": "Search my selected sources.", "query": "connected_search", "grants": ["connected_search", "read_file"], "expected": "unavailable"},
+  {"id": "exact-directory", "goal": "Use only list_dir to check this folder.", "query": "list_dir", "grants": ["list_dir", "write_file"], "expected": "list_dir"},
+  {"id": "formula", "goal": "Give me the total for these measurements.", "query": "arithmetic expression", "grants": ["calculate", "write_file"], "expected": "calculate"}
+]

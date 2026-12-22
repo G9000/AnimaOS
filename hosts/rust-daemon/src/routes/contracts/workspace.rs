@@ -80,7 +80,6 @@ pub(crate) struct WorkspaceConfigRequest {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BootstrapAgentRequest {
     pub(crate) name: String,
-    pub(crate) preset_id: String,
     #[serde(default)]
     pub(crate) bio: Option<String>,
     #[serde(default)]

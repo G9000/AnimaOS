@@ -142,7 +142,7 @@ must describe the controlled application you intend to use:
   },
   "policies": [
     {
-      "id": "local-quotes",
+      "id": "local-exports",
       "template": {
         "id": "operator_template",
         "revision": 1,
@@ -150,8 +150,8 @@ must describe the controlled application you intend to use:
         "routes": [
           { "id": "home", "method": "GET", "path": "/" },
           { "id": "app", "method": "GET", "path": "/app.js" },
-          { "id": "quote", "method": "POST", "path": "/quote" },
-          { "id": "quote_csv", "method": "GET", "path": "/quote.csv" }
+          { "id": "export", "method": "POST", "path": "/export" },
+          { "id": "export_csv", "method": "GET", "path": "/export.csv" }
         ],
         "inputIds": [],
         "limits": {
@@ -206,7 +206,7 @@ loopback proxy refuses browser HTTP that bypasses interception; it never forward
 requests or CONNECT tunnels. Refusals count against the task budget, including
 browser startup traffic. This application boundary is not OS network isolation.
 
-The controlled quote task produced the exact75-byte CSV, one declared form POST,
+The archived controlled quote run produced the exact 75-byte CSV, one declared form POST,
 12 succeeded action receipts and an accepted JPEG. Scope Stop retained the CSV;
 separate runs checked ordinary Stop, redirect refusal, blocked links and a
 page-initiated native download with zero sink requests. Independent Windows process

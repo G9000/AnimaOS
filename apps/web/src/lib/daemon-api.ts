@@ -16,7 +16,6 @@ import {
   type AutomationPatch,
   type AutomationTrigger,
   type HeartbeatInput,
-  type MailProvider,
   type MemoryFactOptions,
   type CoreMemoryBlockName,
   type MemoryExportOptions,
@@ -38,7 +37,6 @@ import {
   type MemoryPatch,
   type PricingOverride,
   type RelationshipEndpointKind,
-  type FirstTaskInput,
   type WorkspaceBootstrapRequest,
   type AgentMemory,
   type AgentTasks,
@@ -404,17 +402,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** A key the owner may hand to coding apps this agent starts (fixed set;
- *  the value never leaves the daemon). */
-export interface CodingKey {
-  name: string;
-  label: string;
-  /** The daemon's secret store holds a value for it. */
-  saved: boolean;
-  /** Handed to coding apps this agent starts. */
-  enabled: boolean;
-}
-
 /** How much an agent asks before it acts (spec 2026-10-19). `custom`
  *  is never sent: it shows when the class policy matches neither preset. */
 export type AutonomyMode = 'free' | 'strict' | 'custom';
@@ -441,56 +428,6 @@ export interface AutonomyPatch {
   smartCheck?: boolean;
   denyPatterns?: string[];
   smartPolicy?: string;
-}
-
-export type ForeignSource = 'claude-code' | 'codex';
-
-/** A Claude Code or Codex conversation on this computer. `handle` stands
- *  for its file; the daemon never sends paths. */
-export interface ForeignSession {
-  handle: string;
-  source: ForeignSource;
-  title: string;
-  cwd: string | null;
-  /** Epoch milliseconds. */
-  modifiedAt: number;
-  sizeBytes: number;
-  foreignSessionId: string | null;
-}
-
-export interface ForeignSessionPreview {
-  title: string;
-  cwd: string | null;
-  source: ForeignSource;
-  messageCount: number;
-  messages: { role: 'user' | 'assistant'; text: string; at: number | null }[];
-}
-
-export interface ForeignImport {
-  sessionId: string;
-  title: string;
-  messageCount: number;
-  alreadyImported: boolean;
-}
-
-/** A coding CLI the daemon looked for on this computer. */
-export interface CodingApp {
-  id: string;
-  name: string;
-  found: boolean;
-  version: string | null;
-  /** Set when it is installed but cannot start. */
-  problem: string | null;
-  bundleId: string;
-  /** Its know-how bundle's manifest, installed through the community
-   *  bundle review. */
-  manifestText: string;
-}
-
-/** A know-how bundle the daemon ships (the generic coding handoff). */
-export interface CodingKnowHow {
-  bundleId: string;
-  manifestText: string;
 }
 
 /** Error.message prefix returned by the daemon when no generative provider is available. */
@@ -524,7 +461,6 @@ export const workspaceAvatarUrl = (revision: number) =>
   `/api/workspace/avatar?v=${revision}`;
 
 export interface GenerateProfileInput {
-  presetId: string;
   intent: string;
   provider: string;
   model: string;
@@ -542,7 +478,6 @@ export interface BootstrapWorkspaceInput extends WorkspaceBootstrapRequest {
   workspace: WorkspaceConfigInput;
   agent: {
     name: string;
-    presetId: string;
     bio: string;
     adjectives?: string[];
     style?: string;
@@ -589,7 +524,6 @@ export const daemon = {
   projects: setupClient.projects,
   // Reuse the native picker without changing the configured workspace.
   pickKnowledgeFolder: () => setupClient.workspace.pickFolder({ purpose: 'project_knowledge' }),
-  documentEdits: setupClient.documentEdits,
   taskRegressions: setupClient.taskRegressions,
   runs: setupClient.runs,
   interactions: setupClient.interactions,
@@ -622,7 +556,7 @@ export const daemon = {
     ),
   capabilities: () => setupClient.capabilities(),
   listWorkspaceFiles: () => setupClient.workspace.listFiles(),
-  readWorkspaceFile: (path: string, options: { cursor?: string; signal?: AbortSignal } = {}) => setupClient.workspace.readFile(path, options),
+  readWorkspaceFile: (path: string, options: { signal?: AbortSignal } = {}) => setupClient.workspace.readFile(path, options),
   downloadWorkspaceFile: (path: string, signal?: AbortSignal): Promise<Blob> =>
     setupClient.workspace.downloadFile(path, { signal }),
   agentTasks: (id: string) =>
@@ -791,18 +725,6 @@ export const daemon = {
     idempotencyKey: string,
   ) => setupClient.runs.start(agentId, sessionId, input, { idempotencyKey }),
   outcomes: setupClient.outcomes,
-  quoteComparisons: setupClient.quoteComparisons,
-  mailStatus: (agentId: string, provider: MailProvider) =>
-    setupClient.connectors.mailStatus(agentId, provider),
-  approveMailDraft: (
-    agentId: string,
-    provider: MailProvider,
-    connectorId: string,
-    draftId: string,
-    reviewVersion: string,
-  ) => setupClient.connectors.approveMailDraft(agentId, provider, connectorId, draftId, reviewVersion),
-  rejectMailDraft: (agentId: string, provider: MailProvider, connectorId: string, draftId: string) =>
-    setupClient.connectors.rejectMailDraft(agentId, provider, connectorId, draftId),
   stopRun: (agentId: string, runId: string) =>
     setupClient.runs.stop(agentId, runId),
   sessionRuns: (
@@ -989,7 +911,7 @@ export const daemon = {
     }),
   health: () => request<{ status: string }>('/health'),
 
-  /** Coding apps (app and ACP sessions the agent drives). */
+  /** Owner controls for interactive processes and agent sessions. */
   stopAppSession: (agentId: string, sessionId: string) =>
     request<{ stopped: boolean; treeGone: boolean }>(
       `/agents/${encodeURIComponent(agentId)}/app-sessions/${encodeURIComponent(sessionId)}/stop`,
@@ -1013,35 +935,6 @@ export const daemon = {
       method: 'PUT',
       body: JSON.stringify(patch),
     }),
-  codingKeys: (agentId: string) =>
-    request<{ keys: CodingKey[] }>(
-      `/agents/${encodeURIComponent(agentId)}/coding-keys`,
-    ),
-  setCodingKeys: (agentId: string, enabled: string[]) =>
-    request<{ keys: CodingKey[] }>(
-      `/agents/${encodeURIComponent(agentId)}/coding-keys`,
-      { method: 'PUT', body: JSON.stringify({ enabled }) },
-    ),
-  foreignSessions: (source: ForeignSource, cursor?: string | null) =>
-    request<{ sessions: ForeignSession[]; nextCursor: string | null }>(
-      `/foreign-sessions?source=${encodeURIComponent(source)}${
-        cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-      }`,
-    ),
-  foreignSessionPreview: (handle: string) =>
-    request<ForeignSessionPreview>(
-      `/foreign-sessions/${encodeURIComponent(handle)}/preview`,
-    ),
-  importForeignSession: (agentId: string, handle: string) =>
-    request<ForeignImport>(
-      `/agents/${encodeURIComponent(agentId)}/foreign-sessions/${encodeURIComponent(handle)}/import`,
-      { method: 'POST' },
-    ),
-  codingApps: () =>
-    request<{ apps: CodingApp[]; handoff: CodingKnowHow | null }>(
-      '/coding-apps',
-    ),
-
   listProviders: () => request<{ providers: DaemonProvider[] }>('/providers'),
 
   /** The key pool per provider; keys only ever come back masked. */
@@ -1285,9 +1178,6 @@ export const daemon = {
       body: JSON.stringify(input),
     }),
 
-  firstTask: (input: FirstTaskInput, signal: AbortSignal) =>
-    setupClient.workspace.firstTask(input, signal),
-
   bootstrapWorkspace: (
     input: BootstrapWorkspaceInput,
   ): Promise<{
@@ -1395,24 +1285,10 @@ export function toAgentDetail(snapshot: DaemonSnapshot): AgentDetail {
         id: m.id,
         roomId: m.roomId,
         role: mapRole(m.role),
-        content: {
-          text: savedMessageText(m.role, m.content.text, m.content.metadata),
-          metadata: m.content.metadata,
-        },
+        content: { text: m.content.text, metadata: m.content.metadata },
         created_at_ms: m.createdAtMs,
       })),
   };
-}
-
-// Branch selectors and other previews must not repeat a superseded quote.
-function savedMessageText(
-  role: string,
-  text: string,
-  metadata?: Record<string, unknown> | null,
-) {
-  return role === 'assistant' && metadata?.quoteComparison === true
-    ? 'Supplier quote comparison'
-    : text;
 }
 
 const SESSION_ROLES = {
@@ -1432,9 +1308,7 @@ export function toChatMessage(message: SessionMessage): ChatMessage {
     id: message.id,
     role: checkin ? 'System' : SESSION_ROLES[message.role],
     content: {
-      text: checkin
-        ? message.text.replace(CHECKIN_SUFFIX, '')
-        : savedMessageText(message.role, message.text, message.metadata),
+      text: checkin ? message.text.replace(CHECKIN_SUFFIX, '') : message.text,
       ...(message.attachments.length
         ? { attachments: message.attachments }
         : {}),
@@ -1442,20 +1316,4 @@ export function toChatMessage(message: SessionMessage): ChatMessage {
     },
     created_at_ms: message.createdAtMs,
   };
-}
-
-/** Installs a shipped know-how bundle for an agent through the usual
- *  community bundle review: its skills arrive as drafts the owner approves. */
-export async function installKnowHow(
-  agentId: string,
-  manifestText: string,
-): Promise<void> {
-  const review = await communityBundlesOwnerApi.review(agentId, {
-    manifestText,
-    programBindings: {},
-  });
-  await communityBundlesOwnerApi.install(agentId, {
-    reviewId: review.id,
-    reviewDigest: review.reviewDigest,
-  });
 }

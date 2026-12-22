@@ -84,11 +84,6 @@ pub(super) fn steer_content(
             DataValue::String(skill.clone()),
         );
     }
-    if let Some(context) = &steer.document_edit_context {
-        if let Ok(text) = serde_json::to_string(context) {
-            metadata.insert("documentEditContext".into(), DataValue::String(text));
-        }
-    }
     super::attachments::attachment_content(&steer.text, records, Some(metadata))
 }
 
@@ -115,7 +110,7 @@ pub(crate) fn steers_taken_in(messages: &[Message]) -> Vec<RunSteer> {
                 text: input.text,
                 attachment_ids: input.attachment_ids,
                 skill: input.skill,
-                document_edit_context: input.document_edit_context,
+                archived_selection: input.archived_selection,
                 accepted_at_ms: accepted_at_ms(&message.content).unwrap_or(message.created_at_ms),
             })
         })
@@ -178,8 +173,6 @@ pub(crate) enum SessionRunMode {
 #[derive(Clone, Debug)]
 pub(crate) struct AcceptRun {
     pub(crate) outcome: Option<anima_core::outcomes::OutcomeDefinition>,
-    pub(crate) document_edit_context:
-        Option<crate::document_edits::preview_context::PreviewEditContext>,
     pub(crate) agent_id: String,
     pub(crate) session_id: String,
     pub(crate) text: String,
@@ -295,7 +288,7 @@ fn replayed(
         || original.input.text != request.text
         || original.input.attachment_ids != request.attachment_ids
         || original.input.skill != request.skill
-        || original.input.document_edit_context != request.document_edit_context
+        || original.input.archived_selection.is_some()
         || original.outcome.as_ref().map(|outcome| &outcome.definition) != request.outcome.as_ref()
     {
         return Err(ApiError::conflict(IDEMPOTENCY_KEY_REUSED));
@@ -340,7 +333,7 @@ fn steer_replay(
             input.text == request.text
                 && input.attachment_ids == request.attachment_ids
                 && input.skill == request.skill
-                && input.document_edit_context == request.document_edit_context
+                && input.archived_selection.is_none()
         });
     if !same {
         return Err(ApiError::conflict(IDEMPOTENCY_KEY_REUSED));
@@ -536,7 +529,6 @@ impl AgentRunCoordinator {
                 .map_err(|error| ApiError::bad_request(error.to_string()))?;
             if request.mode != SessionRunMode::Queue
                 || !matches!(request.source, RunSource::Web | RunSource::Api)
-                || request.document_edit_context.is_some()
                 || browser.is_some()
             {
                 return Err(ApiError::bad_request_static(
@@ -649,29 +641,6 @@ impl AgentRunCoordinator {
             )?);
         }
         super::attachments::validate_attachment_ids(&request.attachment_ids)?;
-        let document_edit_scope = if let Some(context) = &request.document_edit_context {
-            if request.source != RunSource::Web
-                || request.source_ref.is_some()
-                || browser.is_some()
-                || request.skill.is_some()
-                || !request.attachment_ids.is_empty()
-            {
-                return Err(ApiError::bad_request_static(
-                    "Selected document edits require a dedicated ordinary owner web run",
-                ));
-            }
-            Some(
-                crate::document_edits::DocumentEditService::new(
-                    self.state.clone(),
-                    self.control_plane_transactions(),
-                )
-                .validate_preview_context(&request.agent_id, &request.session_id, context)
-                .await
-                .map_err(ApiError::conflict)?,
-            )
-        } else {
-            None
-        };
         if request.text.trim().is_empty() && request.attachment_ids.is_empty() {
             return Err(ApiError::bad_request_static(
                 "text or attachments are required",
@@ -725,30 +694,6 @@ impl AgentRunCoordinator {
             let Some(session) = guard.sessions.get(&request.agent_id, &request.session_id) else {
                 return Err(ApiError::not_found());
             };
-            if let Some(scope) = &document_edit_scope {
-                if &crate::document_edits::readonly_scope_in(
-                    &guard,
-                    &request.agent_id,
-                    &request.session_id,
-                )
-                .map_err(ApiError::conflict)?
-                    != scope
-                {
-                    return Err(ApiError::conflict(
-                        "Selected document owner scope changed before acceptance",
-                    ));
-                }
-                if let Some(admission) = &recovery {
-                    if guard
-                        .runs
-                        .get(&admission.source_run_id)
-                        .and_then(|record| record.document_edit_scope.as_ref())
-                        != Some(scope)
-                    {
-                        return Err(ApiError::conflict("Selected document workspace or owner scope changed before recovery; select the content again"));
-                    }
-                }
-            }
             if let Some(answer) = replayed(&guard, &request, now_ms)? {
                 return Ok(answer);
             }
@@ -802,11 +747,10 @@ impl AgentRunCoordinator {
             if request.mode == SessionRunMode::Steer {
                 if let Some(joining) = joinable_run(&guard, &request)? {
                     let run_id = joining.id.clone();
-                    if joining.effective_input().document_edit_context
-                        != request.document_edit_context
-                        || joining.document_edit_scope != document_edit_scope
-                    {
-                        return Err(ApiError::conflict("Selected document context cannot be introduced, removed or changed while steering; queue a new turn"));
+                    if joining.has_read_only_input() {
+                        return Err(ApiError::conflict(
+                            "This saved request is read-only. Start a new message.",
+                        ));
                     }
                     crate::projects::validate_active_lease(&guard, joining)
                         .map_err(|error| ApiError::conflict(error.to_string()))?;
@@ -821,7 +765,7 @@ impl AgentRunCoordinator {
                         text: request.text.clone(),
                         attachment_ids: request.attachment_ids.clone(),
                         skill: request.skill.clone(),
-                        document_edit_context: request.document_edit_context.clone(),
+                        archived_selection: None,
                         accepted_at_ms: self.acceptance_clock.next(),
                     };
                     guard
@@ -858,8 +802,6 @@ impl AgentRunCoordinator {
             );
             record.input.skill = request.skill.clone();
             record.input.attachment_ids = request.attachment_ids.clone();
-            record.input.document_edit_context = request.document_edit_context.clone();
-            record.document_edit_scope = document_edit_scope.clone();
             // This is the exact current scope reviewed at acceptance, including
             // recovery children. It is persisted before the run can be dispatched.
             record.project_witness = Some(project_witness);
@@ -1117,10 +1059,10 @@ impl AgentRunCoordinator {
                 .runs
                 .get(&left.run_id)
                 .and_then(|record| record.project_witness.clone());
-            let document_edit_scope = guard
+            let archived_scope = guard
                 .runs
                 .get(&left.run_id)
-                .and_then(|record| record.document_edit_scope.clone());
+                .and_then(|record| record.archived_scope.clone());
             let now_ms = now_millis();
             // The run's own record holds only steers its transcript took in.
             let mut open_slots = MAX_QUEUED_RUNS_PER_AGENT.saturating_sub(waiting_count(
@@ -1154,7 +1096,7 @@ impl AgentRunCoordinator {
                         accepted_at_ms,
                     );
                     record.input = input;
-                    record.document_edit_scope = document_edit_scope.clone();
+                    record.archived_scope = archived_scope.clone();
                     // A leftover was accepted into its parent's frozen context.
                     // Never silently adopt a newer grant after that context ended.
                     record.project_witness = project_witness.clone();
@@ -1251,33 +1193,6 @@ impl AgentRunCoordinator {
             return joinable_run(&guard, request).err().map(Err);
         }
         answer
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn replayed_run_with_document_context(
-        &self,
-        agent_id: &str,
-        session_id: &str,
-        text: &str,
-        idempotency_key: &str,
-        attachment_ids: &[String],
-        skill: Option<&str>,
-        document_edit_context: Option<&crate::document_edits::preview_context::PreviewEditContext>,
-    ) -> Option<Result<AcceptedRun, ApiError>> {
-        let request = AcceptRun {
-            outcome: None,
-            agent_id: agent_id.into(),
-            session_id: session_id.into(),
-            text: text.into(),
-            attachment_ids: attachment_ids.to_vec(),
-            idempotency_key: idempotency_key.into(),
-            mode: SessionRunMode::Queue,
-            source: RunSource::Web,
-            source_ref: None,
-            skill: skill.map(str::to_string),
-            document_edit_context: document_edit_context.cloned(),
-        };
-        self.replayed_request(&request).await
     }
 
     /// The start of an accepted web message: the owner's turn in the

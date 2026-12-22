@@ -35,10 +35,6 @@ export function outcomeDefinitionFromDraft(draft: OutcomeDraft): { definition?: 
       if (!row.path) return { error: 'Enter the workspace file to check.' };
       if (!validPath(row.path)) return { error: 'Use a relative workspace path without parent folders or wildcards.' };
     }
-    if (row.kind === 'document' && (row.check === 'complete_rendering'
-      ? !/\.(docx|pptx|xlsx)$/i.test(row.path) : !/\.xlsx$/i.test(row.path))) {
-      return { error: row.check === 'complete_rendering' ? 'Choose a DOCX, PPTX or XLSX file to check rendering.' : 'Choose an XLSX file to check calculations.' };
-    }
   }
   if (!Number.isInteger(draft.maxCorrections) || draft.maxCorrections < 0 || draft.maxCorrections > 2) return { error: 'Choose between 0 and 2 automatic corrections.' };
   const definition: OutcomeDefinition = {
@@ -51,7 +47,7 @@ export function outcomeDefinitionFromDraft(draft: OutcomeDraft): { definition?: 
 
 // Match a named deliverable, never an input mentioned after "from" or "using".
 function outputFile(request: string): string | undefined {
-  const action = /^(?:create|generate|make|build|prepare|write|save|export|produce|draft|update|edit|fix|recalculate)\s+(.+)$/i.exec(request);
+  const action = /^(?:create|generate|make|build|prepare|write|save|export|produce|draft|update|edit|fix)\s+(.+)$/i.exec(request);
   if (!action || /\b(?:not|never|without|don't|don’t)\b/i.test(request)) return;
   const body = action[1];
   const explicit = /(?:^|\s)(?:as|to|into|called|named)\s+(?=(?:[\x60"“']|[^\s]+\.\w+))/i.exec(body);
@@ -59,7 +55,7 @@ function outputFile(request: string): string | undefined {
   const file = /(?:^|\s)(?:\x60([^\x60]+)\x60|"([^"]+)"|“([^”]+)”|'([^']+)'|([\p{L}\p{N}_./\\-]+\.\w+))(?=$|[\s,;.!?])/u.exec(target);
   if (!file || /\b(?:with|using|from|of|in|based on|read|referencing|about|compare|summari[sz]e)\b/i.test(target.slice(0, file.index))) return;
   const path = file.slice(1).find(Boolean)?.replaceAll('\\', '/');
-  if (!path || !/\.(?:docx|pptx|xlsx|pdf|txt|csv|tsv|md|json|html?|png|jpe?g|svg|webp)$/i.test(path) || !validPath(path)) return;
+  if (!path || !/\.[\p{L}\p{N}_-]+$/u.test(path) || !validPath(path)) return;
   return path;
 }
 
@@ -69,11 +65,7 @@ export function suggestOutcome(text: string, project: boolean): OutcomeDraft | n
   if (!request || request.length > 2048 || /[\r\n]/.test(request)) return null;
   const criteria: OutcomeCriterion[] = [];
   const path = outputFile(request);
-  if (path) {
-    criteria.push({ id: 'saved', kind: 'file_exists', path });
-    if (/\.(?:xlsx|docx|pptx)$/i.test(path)) criteria.push({ id: 'render', kind: 'document', path, check: 'complete_rendering' });
-    if (/\.xlsx$/i.test(path)) criteria.push({ id: 'formulas', kind: 'document', path, check: 'recalculated_without_errors' });
-  }
+  if (path) criteria.push({ id: 'saved', kind: 'file_exists', path });
   const reply = /^(?:reply|respond|answer) (?:with|using|including) (?:exactly )?(?:"([^"]+)"|“([^”]+)”|'([^']+)')[.!?]?$/i.exec(request);
   if (reply) {
     const contains = reply[1] ?? reply[2] ?? reply[3];

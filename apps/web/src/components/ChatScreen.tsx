@@ -47,7 +47,6 @@ import { PendingMessage, RunActivity, ToolBlock } from './sessions/RunActivity';
 import { useAppearancePreferences } from '../lib/appearance-preferences';
 import { RunOutcomeCard } from './sessions/RunOutcomeCard';
 import { OutcomeStatus } from './sessions/OutcomeStatus';
-import { QuoteComparisonTurn } from './sessions/QuoteComparisonTurn';
 import { AutomationMessageCard } from './sessions/AutomationMessageCard';
 import { TaskReviewAction } from './learning/TaskReviewAction';
 import { TaskReviewProvider } from './learning/TaskReviewContext';
@@ -472,7 +471,6 @@ function dayDividers(transcript: readonly TranscriptItem[]): (string | null)[] {
  *  streams, so only the items that changed render again. */
 const TranscriptEntry = memo(function TranscriptEntry({
   item,
-  conversationKey,
   agentName,
   actions,
   agentId,
@@ -481,7 +479,6 @@ const TranscriptEntry = memo(function TranscriptEntry({
   turnTime,
 }: {
   item: TranscriptItem;
-  conversationKey?: string | null;
   agentName: string;
   /** When the reply this tool work leads into was sent. */
   turnTime?: number | null;
@@ -500,26 +497,6 @@ const TranscriptEntry = memo(function TranscriptEntry({
   );
   switch (item.kind) {
     case 'message':
-      if (
-        item.message.role === 'Assistant' &&
-        item.message.content.metadata?.quoteComparison === true
-      ) {
-        return (
-          <div className="chat-turn is-agent min-w-0 max-w-full">
-            <div className="chat-agent-head">
-              <span className="chat-agent-name">{agentName}</span>
-              <span className="chat-time">{formatTime(item.message.created_at_ms)}</span>
-            </div>
-            <div className="chat-body min-w-0 max-w-full break-words text-ink">
-              <QuoteComparisonTurn
-                agentId={agentId}
-                conversationKey={conversationKey}
-                message={item.message}
-              />
-            </div>
-          </div>
-        );
-      }
       return (
         <>
           <Bubble
@@ -754,8 +731,7 @@ export const MessageList = memo(function MessageList({
       !voiceSettings.readRepliesAfterSpeech ||
       !readAloud?.supported ||
       readAloud.disabled ||
-      !consumeRecentSpokenInput(conversationKey) ||
-      latestAssistant.content.metadata?.quoteComparison === true
+      !consumeRecentSpokenInput(conversationKey)
     )
       return;
     readAloud.read(latestAssistant.id, latestAssistant.content.text);
@@ -1068,7 +1044,6 @@ export const MessageList = memo(function MessageList({
                       )}
                       <TranscriptEntry
                         item={item}
-                        conversationKey={conversationKey}
                         agentName={agent.name}
                         actions={actions}
                         agentId={agent.id}
@@ -1138,9 +1113,7 @@ export function Composer({
   nativeVoice,
   savedAttachmentCount = 0,
   voiceDisabled = false,
-  ephemeral = false,
   tools,
-  context,
   mode,
   model,
 }: {
@@ -1176,14 +1149,10 @@ export function Composer({
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
-  /** Keep local task previews out of sent-message history and dictation. */
-  ephemeral?: boolean;
   nativeVoice?: NativeVoiceScope;
   savedAttachmentCount?: number;
   /** Additional session actions shown beside the composer. */
   tools?: ReactNode;
-  /** Current quoted selection, kept visible beside the editable draft. */
-  context?: ReactNode;
   /** Plan or Do for what is sent next; with `model`, the chip beside the
    *  message. */
   mode?: ComposerModeState;
@@ -1230,7 +1199,7 @@ export function Composer({
   const send = (text?: string) => {
     if (voice.active) return;
     if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
-    if (!ephemeral) pushSent(historyKey, text ?? draft);
+    pushSent(historyKey, text ?? draft);
     recallRef.current = { cursor: -1, stash: '' };
     onSend(text);
   };
@@ -1259,7 +1228,7 @@ export function Composer({
   const canPick = !disabled && !sending && !offline;
   const showStarterArea =
     showStarters && !voice.active && !transcriptionOpen && !disabled &&
-    !sending && !hasAttachments && !attachmentsBlocked && !context && !recovery;
+    !sending && !hasAttachments && !attachmentsBlocked && !recovery;
   const steerable = runActive && onSteer !== undefined;
 
   useResetOnChange([draft], () => setActiveIndex(0));
@@ -1360,7 +1329,6 @@ export function Composer({
             onPick={(command) => pick(command)}
           />
         )}
-        {context}
         {attachments && (
           <AttachmentChips
             items={attachments.items}
@@ -1418,7 +1386,6 @@ export function Composer({
                   // ↑ on the first line brings back the last message sent
                   // here, ↓ on the last line walks forward to the draft.
                   if (
-                    !ephemeral &&
                     !selected &&
                     !composing &&
                     !disabled &&
@@ -1512,7 +1479,7 @@ export function Composer({
               />
               <div className="composer-controls">
                 <ComposerMode mode={mode} model={model} />
-                {!ephemeral && <DictationControl
+                <DictationControl
                   scope={nativeVoice}
                   statusTarget={voiceStatus}
                   compact
@@ -1522,7 +1489,7 @@ export function Composer({
                   onFinish={voice.finish}
                   onTranscript={voice.receive}
                   onInterim={voice.setInterim}
-                />}
+                />
                 {runActive && onStop ? (
                   <button
                     type="button"

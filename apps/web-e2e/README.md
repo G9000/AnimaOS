@@ -42,7 +42,7 @@ bun run rust:build
 bun run --filter @animaos/web-e2e e2e-onboarding-transport
 ```
 
-Set `ANIMA_ANI34_DAEMON_BINARY` to an absolute path to a different prebuilt daemon when needed. On Linux, install Playwright's browser and OS dependencies with `bun x playwright install --with-deps chromium`. The account running the daemon needs normal access to its OS profile ownership registry. The test creates separate temporary profile and workspace directories and uses ephemeral loopback ports and credentials.
+Set `ANIMA_ANI34_DAEMON_BINARY` to an absolute path to a different prebuilt daemon when needed. On Linux, install Playwright's browser and OS dependencies with `bun x playwright install --with-deps chromium`. The account running the daemon needs normal access to its OS profile ownership registry. The test creates a private temporary home for its profile and workspace. On Windows it builds the SDK’s test helper in the validation cache to enforce owner-only access. The test uses ephemeral loopback ports and credentials.
 
 The built console signs in through the normal owner launch flow. The harness stops and restarts the daemon and injects a temporary HTTP 503 for the provider catalog. A deterministic loopback provider serves the recovered request through the daemon's normal model adapter. The test checks for one run submission and one completed assistant reply, then restarts the daemon again and verifies that reopening the same session retrieves the reply from persisted history.
 

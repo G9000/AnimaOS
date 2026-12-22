@@ -6,9 +6,7 @@ import {
   type StartRunResult,
   type UploadedAttachment,
   type BrowserSelection,
-  type PreviewEditContext,
   type OutcomeDefinition,
-  validPreviewEditContext,
 } from '@animaos/sdk';
 
 import { daemon } from '../lib/daemon-api';
@@ -48,8 +46,6 @@ export interface SessionSend {
   skill?: string;
   /** One in-memory owner selection; never restored from sessionStorage. */
   browserSelection?: BrowserSelection;
-  /** Exact data restriction, retained across retry and recovery without adding grants. */
-  documentEditContext?: PreviewEditContext;
   /** An explicit per-message definition, frozen before the first admission attempt. */
   outcome?: OutcomeDefinition;
   /** Plan mode when this message was sent; not restored after a reload. */
@@ -107,7 +103,6 @@ export interface PersistedSend {
   attachmentIds?: string[];
   attachments?: UploadedAttachment[];
   skill?: string;
-  documentEditContext?: PreviewEditContext;
   outcome?: OutcomeDefinition;
 }
 
@@ -134,8 +129,6 @@ function persistedOutcome(value: unknown): value is OutcomeDefinition {
       case 'file_text': return text(criterion.path, 512) && text(criterion.contains, 8192);
       case 'file_sha256': return text(criterion.path, 512) && sha(criterion.sha256);
       case 'file_json': return text(criterion.path, 512) && typeof criterion.pointer === 'string' && criterion.pointer.length <= 512 && 'expected' in criterion;
-      case 'document': return text(criterion.path, 512) && ['complete_rendering', 'recalculated_without_errors'].includes(String(criterion.check));
-      case 'artifact_inspection': return sha(criterion.reportSha256) && sha(criterion.subjectSha256) && ['complete_rendering', 'recalculated_without_errors'].includes(String(criterion.locator));
       case 'quality': return text(criterion.rubric, 8192);
       default: return false;
     }
@@ -166,18 +159,15 @@ function decodePersistedSend(value: unknown): PersistedSend | null {
     conversation: item.conversation,
     createdAtMs: item.createdAtMs as number,
   };
+  // Never restore a scoped legacy request as an unrestricted message.
+  if (item.documentEditContext !== undefined || item.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT')) return null;
   if (item.outcome !== undefined) {
-    if (item.documentEditContext !== undefined || item.browserSelection !== undefined) return null;
+    if (item.browserSelection !== undefined) return null;
     if (!persistedOutcome(item.outcome) || typeof item.agentId !== 'string' || !validAttachmentId(item.agentId) || typeof item.sessionId !== 'string' || !validAttachmentId(item.sessionId) || item.conversation !== `${item.agentId}\u0000session:${item.sessionId}`) return null;
     base.outcome = item.outcome;
     base.agentId = item.agentId;
     base.sessionId = item.sessionId;
   }
-  if (item.documentEditContext !== undefined) {
-    if (!validPreviewEditContext(item.documentEditContext) || typeof item.agentId !== 'string' || !validAttachmentId(item.agentId) || typeof item.sessionId !== 'string' || !validAttachmentId(item.sessionId) || item.conversation !== `${item.agentId}\u0000session:${item.sessionId}`) return null;
-    base.documentEditContext = item.documentEditContext;
-    base.agentId = item.agentId; base.sessionId = item.sessionId;
-  } else if (item.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT')) return null;
   if (item.skill !== undefined) {
     if (
       typeof item.skill !== 'string' ||
@@ -272,7 +262,6 @@ function toPersisted(send: SessionSend): PersistedSend {
     conversation: send.conversation,
     createdAtMs: send.createdAtMs,
     ...(send.skill ? { skill: send.skill } : {}),
-    ...(send.documentEditContext ? { documentEditContext: send.documentEditContext, agentId: send.agentId, sessionId: send.sessionId } : {}),
     ...(send.outcome ? { outcome: send.outcome, agentId: send.agentId, sessionId: send.sessionId } : {}),
     ...(send.attachmentIds?.length
       ? {
@@ -318,13 +307,9 @@ export class SendQueue {
   readonly send = (input: NewSessionSend): void => {
     if (this.sends.some((item) => item.key === input.key)) return;
     if (input.outcome && (input.telegram || input.discord || input.mode !== 'queue' ||
-        input.browserSelection || input.documentEditContext || !persistedOutcome(input.outcome) ||
+        input.browserSelection || !persistedOutcome(input.outcome) ||
         input.conversation !== `${input.agentId}\u0000session:${input.sessionId}`)) {
       this.callbacks.onFailed({ ...input, createdAtMs: Date.now(), failures: 0, steeringRunId: null }, new Error('Success criteria require a new web chat message.'));
-      return;
-    }
-    if ((input.documentEditContext !== undefined && (!validPreviewEditContext(input.documentEditContext) || input.telegram || input.discord || input.mode !== 'queue' || input.skill || input.browserSelection || input.attachmentIds?.length || input.conversation !== `${input.agentId}\u0000session:${input.sessionId}`)) || (!input.documentEditContext && input.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT'))) {
-      this.callbacks.onFailed({ ...input, createdAtMs: Date.now(), failures: 0, steeringRunId: null }, new Error('This edit needs a current content selection in its original web chat. Select the content again.'));
       return;
     }
     this.knownAttachments = rememberRunAttachments(
@@ -339,7 +324,6 @@ export class SendQueue {
       {
         ...input,
         ...(input.outcome ? { outcome: JSON.parse(JSON.stringify(input.outcome)) as OutcomeDefinition } : {}),
-        ...(input.documentEditContext ? { documentEditContext: JSON.parse(JSON.stringify(input.documentEditContext)) as PreviewEditContext } : {}),
         ...(input.browserSelection
           ? {
               browserSelection: {
@@ -479,7 +463,6 @@ export class SendQueue {
           ...(send.browserSelection
             ? { browserSelection: send.browserSelection }
             : {}),
-          ...(send.documentEditContext ? { documentEditContext: send.documentEditContext } : {}),
           ...(send.outcome ? { outcome: send.outcome } : {}),
           timeZone: localTimeZone(),
         },

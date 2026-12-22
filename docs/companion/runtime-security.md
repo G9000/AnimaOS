@@ -16,7 +16,7 @@ Library hosts restoring persistence can use `app_with_configured_persistence_for
 
 ## Execution defaults
 
-Host code execution is disabled by default, including shell, background jobs, Python programs and interactive/coding-agent input. Use an explicitly configured isolated execution target. An unavailable target never falls back to local execution.
+Host code execution is disabled by default, including shell, background jobs, Python programs and interactive terminal and external agent input. Use an explicitly configured isolated execution target. An unavailable target never falls back to local execution.
 
 An operator who deliberately wants host access can set `ANIMAOS_ALLOW_HOST_EXECUTION=1` before daemon startup, or set `allowHostExecution: true` in the operator-owned execution profiles file. The file must remain outside the model-writable workspace. This opt-in does not bypass tool grants, the approval floor, current owner authority, execution budgets or identity binding. Free autonomy does not enable it.
 

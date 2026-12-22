@@ -50,60 +50,6 @@ impl Setup {
             repair: "refresh",
         }
     }
-
-    fn connector(check: &'static str, active: bool, stale: bool, problem: &'static str) -> Self {
-        Self {
-            check,
-            configured: active,
-            verified: false,
-            stale: !active && stale,
-            problem: (!active).then_some(problem),
-            repair: "connections",
-        }
-    }
-}
-
-pub(crate) fn mail_provider_configured(
-    state: &DaemonState,
-    agent: &str,
-    provider: crate::connectors::mail::Provider,
-) -> bool {
-    mail_setup(state, agent, Some(provider)).configured
-}
-
-fn mail_setup(
-    state: &DaemonState,
-    agent: &str,
-    provider: Option<crate::connectors::mail::Provider>,
-) -> Setup {
-    let records = state.mail_records.values().filter(|r| {
-        !r.deleted
-            && r.connector.agent_id == agent
-            && provider.is_none_or(|p| r.connector.provider == p)
-    });
-    let manager = state
-        .mail_manager
-        .as_ref()
-        .and_then(|m| m.upgrade())
-        .is_some();
-    let active = manager && records.clone().any(|r| r.connector.status == "active");
-    let stale = records
-        .clone()
-        .any(|r| r.connector.last_synced_at_ms.is_some() || r.connector.status == "reauthRequired");
-    let mut setup = Setup::connector(
-        "Local mail account and last successful sync",
-        active,
-        stale,
-        "Connect or reauthorize a mail account for this agent.",
-    );
-    setup.verified = active
-        && records.into_iter().any(|r| {
-            r.connector.status == "active"
-                && r.connector
-                    .last_synced_at_ms
-                    .is_some_and(|ms| ms >= r.connector.updated_at_ms)
-        });
-    setup
 }
 
 pub(crate) fn candidate_configured(state: &DaemonState, agent: &str, name: &str) -> bool {
@@ -119,83 +65,23 @@ fn native_setup(
     name: &str,
     image_problem: impl FnOnce() -> Option<&'static str>,
 ) -> Setup {
-    use crate::connectors::{drive::DriveStatus, microsoft_files::MicrosoftFileStatus};
     match name {
-        "mail_list_messages" | "mail_create_draft" => mail_setup(state, agent, None),
-        "exa_search" => Setup::local(
-            "API-backed search configuration",
-            (!crate::tools::web::exa_configured())
-                .then_some("Configure API-backed search on this daemon."),
-        ),
-        "calendar_list_events"
-        | "calendar_create_event"
-        | "calendar_update_event"
-        | "calendar_delete_event" => {
-            let calendars = state
-                .calendar_connectors
-                .values()
-                .filter(|c| c.agent_id == agent && c.deleted_at_ms.is_none());
-            let active = state.has_calendar_manager()
-                && calendars
-                    .clone()
-                    .any(|c| c.is_active() && !c.reauth_required);
-            Setup::connector(
-                "Local calendar authorization",
-                active,
-                calendars.into_iter().any(|c| c.reauth_required),
-                "Connect or reauthorize a calendar for this agent.",
+        "connected_search" => Setup {
+            verified: false,
+            repair: "connections",
+            ..Setup::local(
+                "Owner-selected search sources",
+                (!crate::connected_search::has_enabled_source(state, agent))
+                    .then_some("Enable a connected source for search."),
             )
-        }
-        "drive_search" | "drive_read" => {
-            let drives = state.drive_records.values().filter(|r| r.agent_id == agent);
-            let active = state
-                .drive_manager
-                .as_ref()
-                .and_then(|m| m.upgrade())
-                .is_some()
-                && drives
-                    .clone()
-                    .any(|r| r.status == DriveStatus::Active && !r.selected_file_ids.is_empty());
-            Setup::connector(
-                "Local Drive authorization and file selection",
-                active,
-                drives.into_iter().any(|r| {
-                    matches!(
-                        r.status,
-                        DriveStatus::ReauthRequired | DriveStatus::Disconnected
-                    )
-                }),
-                "Connect Google Drive and select files for this agent.",
-            )
-        }
-        "microsoft_files_read" => {
-            let files = state
-                .microsoft_file_records
-                .values()
-                .filter(|r| r.agent_id == agent);
-            let active = state
-                .microsoft_files_manager
-                .as_ref()
-                .and_then(|m| m.upgrade())
-                .is_some()
-                && files.clone().any(|r| {
-                    r.status == MicrosoftFileStatus::Active && !r.selected_files.is_empty()
-                });
-            Setup::connector(
-                "Local Microsoft authorization and file selection",
-                active,
-                files.into_iter().any(|r| {
-                    matches!(
-                        r.status,
-                        MicrosoftFileStatus::ReauthRequired | MicrosoftFileStatus::Disconnected
-                    )
-                }),
-                "Connect Microsoft files and select files for this agent.",
-            )
-        }
+        },
         _ if crate::tools::requires_host_execution(name) => {
             let problem = if !state.execution.allows_host_execution() {
                 Some("Host execution is disabled on this daemon.")
+            } else if name == "app_start"
+                && !anima_process::session::AppSession::supports_contained_start()
+            {
+                Some("This host cannot stop all descendants of an interactive terminal program.")
             } else if name == "execute_code"
                 && state.tool_rpc_service.configuration_status() != "configured"
             {

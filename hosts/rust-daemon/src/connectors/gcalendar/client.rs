@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::store::GoogleOAuthTokens;
-use super::{url_encode, CalendarEventDraft, GoogleOAuthConfig};
+use super::{url_encode, GoogleOAuthConfig};
 #[path = "client_search.rs"]
 mod search;
 
@@ -38,19 +38,6 @@ impl std::fmt::Display for GoogleTransportError {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct GoogleCalendarEvent {
-    pub(crate) id: String,
-    pub(crate) title: String,
-    pub(crate) start: String,
-    pub(crate) end: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) location: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) description: Option<String>,
-}
-
 #[async_trait]
 pub(crate) trait GoogleCalendarTransport: Send + Sync {
     async fn search_events(
@@ -59,30 +46,8 @@ pub(crate) trait GoogleCalendarTransport: Send + Sync {
         calendar_id: &str,
         time_min: &str,
         time_max: &str,
-    ) -> Result<Vec<crate::connected_search::IndexedDocument>, GoogleTransportError> {
-        let events = self
-            .list_events(access_token, calendar_id, time_min, time_max)
-            .await?;
-        Ok(events
-            .into_iter()
-            .map(|e| {
-                let mut d = crate::connected_search::providers::document(
-                    crate::connected_search::DocumentKind::Event,
-                    e.id,
-                    calendar_id.into(),
-                    e.title,
-                    format!(
-                        "{}\n{}",
-                        e.description.unwrap_or_default(),
-                        e.location.unwrap_or_default()
-                    ),
-                );
-                d.event_start = Some(e.start);
-                d.event_end = Some(e.end);
-                d
-            })
-            .collect())
-    }
+    ) -> Result<Vec<crate::connected_search::IndexedDocument>, GoogleTransportError>;
+
     async fn exchange_code(
         &self,
         config: &GoogleOAuthConfig,
@@ -98,32 +63,6 @@ pub(crate) trait GoogleCalendarTransport: Send + Sync {
     /// Non-secret label for the connected account (the primary calendar id,
     /// which is normally the account email).
     async fn primary_calendar(&self, access_token: &str) -> Result<String, GoogleTransportError>;
-
-    async fn list_events(
-        &self,
-        access_token: &str,
-        calendar_id: &str,
-        time_min: &str,
-        time_max: &str,
-    ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError>;
-
-    async fn create_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<String, GoogleTransportError>;
-
-    async fn update_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError>;
-
-    async fn delete_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError>;
 }
 
 pub(crate) struct GoogleCalendarClient {
@@ -138,6 +77,16 @@ pub(crate) struct UnconfiguredGoogleTransport;
 
 #[async_trait]
 impl GoogleCalendarTransport for UnconfiguredGoogleTransport {
+    async fn search_events(
+        &self,
+        _access_token: &str,
+        _calendar_id: &str,
+        _time_min: &str,
+        _time_max: &str,
+    ) -> Result<Vec<crate::connected_search::IndexedDocument>, GoogleTransportError> {
+        Err(GoogleTransportError::Configuration)
+    }
+
     async fn exchange_code(
         &self,
         _config: &GoogleOAuthConfig,
@@ -155,40 +104,6 @@ impl GoogleCalendarTransport for UnconfiguredGoogleTransport {
     }
 
     async fn primary_calendar(&self, _access_token: &str) -> Result<String, GoogleTransportError> {
-        Err(GoogleTransportError::Configuration)
-    }
-
-    async fn list_events(
-        &self,
-        _access_token: &str,
-        _calendar_id: &str,
-        _time_min: &str,
-        _time_max: &str,
-    ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError> {
-        Err(GoogleTransportError::Configuration)
-    }
-
-    async fn create_event(
-        &self,
-        _access_token: &str,
-        _draft: &CalendarEventDraft,
-    ) -> Result<String, GoogleTransportError> {
-        Err(GoogleTransportError::Configuration)
-    }
-
-    async fn update_event(
-        &self,
-        _access_token: &str,
-        _draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
-        Err(GoogleTransportError::Configuration)
-    }
-
-    async fn delete_event(
-        &self,
-        _access_token: &str,
-        _draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
         Err(GoogleTransportError::Configuration)
     }
 }
@@ -218,55 +133,6 @@ struct GoogleTokenResponse {
 #[derive(Deserialize)]
 struct GoogleCalendarResource {
     id: String,
-}
-
-#[derive(Deserialize)]
-struct GoogleEventListResponse {
-    #[serde(default)]
-    items: Vec<GoogleEventResource>,
-}
-
-#[derive(Deserialize)]
-struct GoogleEventResource {
-    id: String,
-    summary: Option<String>,
-    location: Option<String>,
-    description: Option<String>,
-    start: Option<GoogleEventDateTime>,
-    end: Option<GoogleEventDateTime>,
-}
-
-#[derive(Deserialize)]
-struct GoogleEventDateTime {
-    #[serde(rename = "dateTime")]
-    date_time: Option<String>,
-    date: Option<String>,
-}
-
-impl GoogleEventDateTime {
-    fn value(self) -> String {
-        self.date_time.or(self.date).unwrap_or_default()
-    }
-}
-
-#[derive(Serialize)]
-struct GoogleEventBody<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    summary: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    location: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    description: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<GoogleEventBodyTime<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    end: Option<GoogleEventBodyTime<'a>>,
-}
-
-#[derive(Serialize)]
-struct GoogleEventBodyTime<'a> {
-    #[serde(rename = "dateTime")]
-    date_time: &'a str,
 }
 
 async fn read_bounded_json<T: for<'de> Deserialize<'de>>(
@@ -380,148 +246,5 @@ impl GoogleCalendarTransport for GoogleCalendarClient {
             .map_err(|_| GoogleTransportError::Unavailable)?;
         let parsed: GoogleCalendarResource = read_bounded_json(response).await?;
         Ok(parsed.id)
-    }
-
-    async fn list_events(
-        &self,
-        access_token: &str,
-        calendar_id: &str,
-        time_min: &str,
-        time_max: &str,
-    ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError> {
-        let url = format!(
-            "{}/calendars/{}/events?timeMin={}&timeMax={}&singleEvents=true&orderBy=startTime&maxResults=50",
-            GOOGLE_CALENDAR_API_BASE,
-            url_encode(calendar_id),
-            url_encode(time_min),
-            url_encode(time_max),
-        );
-        let response = self
-            .client
-            .get(url)
-            .bearer_auth(access_token)
-            .send()
-            .await
-            .map_err(|_| GoogleTransportError::Unavailable)?;
-        let parsed: GoogleEventListResponse = read_bounded_json(response).await?;
-        Ok(parsed
-            .items
-            .into_iter()
-            .map(|item| GoogleCalendarEvent {
-                id: item.id,
-                title: item.summary.unwrap_or_else(|| "(untitled)".to_string()),
-                start: item
-                    .start
-                    .map(GoogleEventDateTime::value)
-                    .unwrap_or_default(),
-                end: item.end.map(GoogleEventDateTime::value).unwrap_or_default(),
-                location: item.location,
-                description: item.description,
-            })
-            .collect())
-    }
-
-    async fn create_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<String, GoogleTransportError> {
-        let body = GoogleEventBody {
-            summary: Some(draft.title.as_str()),
-            location: draft.location.as_deref(),
-            description: draft.description.as_deref(),
-            start: Some(GoogleEventBodyTime {
-                date_time: draft.start.as_str(),
-            }),
-            end: Some(GoogleEventBodyTime {
-                date_time: draft.end.as_str(),
-            }),
-        };
-        let response = self
-            .client
-            .post(format!(
-                "{}/calendars/{}/events",
-                GOOGLE_CALENDAR_API_BASE,
-                url_encode(&draft.calendar_id)
-            ))
-            .bearer_auth(access_token)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| GoogleTransportError::Unavailable)?;
-        let parsed: GoogleCalendarResource = read_bounded_json(response).await?;
-        Ok(parsed.id)
-    }
-
-    async fn update_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
-        let event_id = draft
-            .event_id
-            .as_deref()
-            .ok_or(GoogleTransportError::Configuration)?;
-        let body = GoogleEventBody {
-            summary: (!draft.title.is_empty()).then_some(draft.title.as_str()),
-            location: draft.location.as_deref(),
-            description: draft.description.as_deref(),
-            start: (!draft.start.is_empty()).then_some(GoogleEventBodyTime {
-                date_time: draft.start.as_str(),
-            }),
-            end: (!draft.end.is_empty()).then_some(GoogleEventBodyTime {
-                date_time: draft.end.as_str(),
-            }),
-        };
-        let response = self
-            .client
-            .patch(format!(
-                "{}/calendars/{}/events/{}",
-                GOOGLE_CALENDAR_API_BASE,
-                url_encode(&draft.calendar_id),
-                url_encode(event_id)
-            ))
-            .bearer_auth(access_token)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| GoogleTransportError::Unavailable)?;
-        let _: serde_json::Value = read_bounded_json(response).await?;
-        Ok(())
-    }
-
-    async fn delete_event(
-        &self,
-        access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
-        let event_id = draft
-            .event_id
-            .as_deref()
-            .ok_or(GoogleTransportError::Configuration)?;
-        let response = self
-            .client
-            .delete(format!(
-                "{}/calendars/{}/events/{}",
-                GOOGLE_CALENDAR_API_BASE,
-                url_encode(&draft.calendar_id),
-                url_encode(event_id)
-            ))
-            .bearer_auth(access_token)
-            .send()
-            .await
-            .map_err(|_| GoogleTransportError::Unavailable)?;
-        let status = response.status();
-        if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
-            // Deleting an already-gone event converges to the desired state.
-            return Ok(());
-        }
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-            return Err(GoogleTransportError::Unauthorized);
-        }
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err(GoogleTransportError::RateLimited);
-        }
-        Err(GoogleTransportError::Unavailable)
     }
 }

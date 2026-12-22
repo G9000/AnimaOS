@@ -17,8 +17,6 @@ search does not automatically open every result.
 Native search sends the query to Exa's anonymous public MCP service. No API key
 or account is needed for this path, but the service can be unavailable or
 rate-limited. See the [upstream service documentation](https://github.com/exa-labs/exa-mcp-server).
-The separately configured `exa_search` tool still uses the daemon's Exa API key;
-native search never silently falls back to that paid path.
 
 Expand the search tool card to see **Search sources**. Those links come from the
 normalized successful search result and remain available in saved chat history.

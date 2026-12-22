@@ -14,10 +14,8 @@ import type {
   SessionReviseInput,
   SessionQueuedRunPatch,
   UploadedAttachment,
-  PreviewEditContext,
   OutcomeDefinition,
 } from '@animaos/sdk';
-import { validPreviewEditContext } from '@animaos/sdk';
 import type { SendAttachments } from './useSessionSends';
 import { useLatest } from './useLatest';
 import { ATTACHMENT_ERRORS } from '../lib/attachments';
@@ -68,7 +66,6 @@ export interface SessionCommandOptions {
     idempotencyKey: string;
     attachmentIds?: string[];
     skill?: string;
-    documentEditContext?: PreviewEditContext;
     outcome?: OutcomeDefinition;
   } | null;
   attachments?: readonly UploadedAttachment[];
@@ -98,7 +95,6 @@ export interface SessionCommandOptions {
     mode?: RunMode,
     skill?: string,
     attachments?: SendAttachments,
-    documentEditContext?: PreviewEditContext,
     outcome?: OutcomeDefinition,
   ) => void;
   /** The commands the composer offers: the built-ins and the skills. */
@@ -133,7 +129,7 @@ export interface SessionCommandOptions {
 export interface SessionCommands {
   /** Sends the draft, or `text` (a command picked from the menu), as a
    *  queued message; a slash command runs instead. */
-  send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => void;
+  send: (text?: string, outcome?: OutcomeDefinition | null) => void;
   /** Steers the draft into the reply in progress (⌘/Ctrl+Enter). */
   steer: () => void;
   /** Stops a run (spec §4.6): the reply in progress, or a queued message. */
@@ -208,7 +204,7 @@ export function useSessionCommands(
     const steerQueued = async (run: Run) => {
       const { session, activeRun, chatKey } = latest.current;
       if (!session || !chatKey || !activeRun || !session.capabilities.steer ||
-          run.outcome || activeRun.outcome)
+          run.input.readOnly || run.outcome || activeRun.outcome)
         return;
       try {
         await daemon.stopRun(run.agentId, run.id);
@@ -278,16 +274,12 @@ export function useSessionCommands(
           ...(throughMessageId ? { throughMessageId } : {}),
         });
         if (!stillOpen()) return;
-        const retryContext = revision.retryDocumentEditContext;
-        if ((retryContext != null && !validPreviewEditContext(retryContext)) || (!retryContext && revision.retryPrompt?.includes('BEGIN_PREVIEW_EDIT_CONTEXT'))) {
-          current.setError('This retry needs a current selection. Open the original file and select its content again.'); return;
-        }
         current.upsertSession(revision.session);
         current.updateChat(
           `${revision.session.agentId}\u0000session:${revision.session.id}`,
           {
             draft: revision.retryPrompt ?? '',
-            resend: retryContext && revision.retryPrompt ? { text: revision.retryPrompt, idempotencyKey: crypto.randomUUID(), documentEditContext: retryContext } : null,
+            resend: null,
             literalDraft: revision.retryPrompt !== null,
             delivery: null,
             error: null,
@@ -320,6 +312,7 @@ export function useSessionCommands(
         run.agentId !== session.agentId ||
         run.sessionId !== session.id ||
         run.status !== 'queued' ||
+        run.input.readOnly ||
         (run.outcome && patch.text !== undefined) ||
         run.startedAtMs !== null ||
         run.stop ||
@@ -414,22 +407,14 @@ export function useSessionCommands(
     };
 
     const submitted = new WeakSet<SessionCommandOptions>();
-    const submit = (mode: RunMode, override?: string, selectedContext?: PreviewEditContext, selectedOutcome?: OutcomeDefinition | null) => {
+    const submit = (mode: RunMode, override?: string, selectedOutcome?: OutcomeDefinition | null) => {
       const current = latest.current;
       if (!current.canSend() || current.attachmentsBlocked || submitted.has(current)) return;
       const rawText = override ?? current.draft;
-      const documentEditContext = selectedContext ?? current.resend?.documentEditContext;
-      if ((documentEditContext !== undefined && (!validPreviewEditContext(documentEditContext) || !current.session || current.session.kind !== 'chat' || !['web', 'api'].includes(current.session.origin) || current.session.parentRunId || !current.session.capabilities.send || current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)) || (!documentEditContext && rawText.includes('BEGIN_PREVIEW_EDIT_CONTEXT'))) {
-        current.setError('This edit needs a current content selection in its original web chat. Select the content again.');
-        return;
-      }
       const attachments = [...(current.attachments ?? [])];
       const attachmentIds = current.attachmentIds
         ? [...current.attachmentIds]
         : attachments.map((item) => item.id);
-      if (documentEditContext && attachmentIds.length > 0) {
-        current.setError('Remove attached files before sending a selected document edit.'); return;
-      }
       if (
         current.session?.kind === 'discord' &&
         attachmentIds.length > 0 &&
@@ -444,8 +429,7 @@ export function useSessionCommands(
       const sameAttachments =
         JSON.stringify(current.resend?.attachmentIds ?? []) ===
         JSON.stringify(attachmentIds);
-      const sameContext = JSON.stringify(current.resend?.documentEditContext) === JSON.stringify(documentEditContext);
-      const sameInput = current.resend?.text === rawText && sameAttachments && sameContext;
+      const sameInput = current.resend?.text === rawText && sameAttachments;
       const recovered = sameInput ? current.resend?.outcome : undefined;
       if (mode === 'steer' && (current.activeRun?.outcome || recovered)) {
         current.setError('Send a separate message to keep the reviewed checks unchanged.');
@@ -453,9 +437,9 @@ export function useSessionCommands(
       }
       // Null explicitly declines recovered checks. An omitted choice only reuses an exact input.
       const outcome = selectedOutcome === null ? undefined : selectedOutcome ?? recovered;
-      if (outcome && (documentEditContext || (current.session && (current.session.kind !== 'chat' ||
+      if (outcome && current.session && (current.session.kind !== 'chat' ||
           !['web', 'api'].includes(current.session.origin) || current.session.parentRunId ||
-          current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)))) {
+          current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)) {
         current.setError('Success criteria require a new web chat message.'); return;
       }
       const sameOutcome = JSON.stringify(current.resend?.outcome) === JSON.stringify(outcome);
@@ -466,7 +450,7 @@ export function useSessionCommands(
       const attached: SendAttachments | undefined = attachmentIds.length
         ? { attachmentIds, attachments }
         : undefined;
-      const parsed = current.literalDraft || documentEditContext || recovered
+      const parsed = current.literalDraft || recovered
         ? null
         : parseSlashCommand(text, current.slashCommands);
       // An unchanged recovered input already was a message, including API text
@@ -475,8 +459,8 @@ export function useSessionCommands(
       // A skill is a message: the whole text goes, with its skill (spec §15.3).
       const restored = current.resend?.outcome || outcome
         ? exactReplay
-        : current.resend?.text === text && sameAttachments && sameContext && sameOutcome;
-      const skill = documentEditContext ? undefined :
+        : current.resend?.text === text && sameAttachments && sameOutcome;
+      const skill =
         (exactReplay || recovered ? current.resend?.skill : parsed?.command.skill) ??
         (restored ? current.resend?.skill : undefined);
       if (command && !command.command.turn && !skill && current.chatKey) {
@@ -539,15 +523,13 @@ export function useSessionCommands(
       // A skill message never steers (the daemon refuses it).
       const sendMode =
         mode === 'steer' &&
-        !documentEditContext &&
         !parsed?.command.turn &&
         !skill &&
         activeRun &&
         session.capabilities.steer
           ? 'steer'
           : 'queue';
-      if (outcome) current.queueSend(session, chatKey, text, idempotencyKey, 'queue', skill, attached, documentEditContext, outcome);
-      else if (documentEditContext) current.queueSend(session, chatKey, text, idempotencyKey, 'queue', undefined, attached, documentEditContext);
+      if (outcome) current.queueSend(session, chatKey, text, idempotencyKey, 'queue', skill, attached, outcome);
       else if (attached)
         current.queueSend(
           session,
@@ -572,7 +554,7 @@ export function useSessionCommands(
     };
 
     return {
-      send: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => submit('queue', text, documentEditContext, outcome),
+      send: (text?: string, outcome?: OutcomeDefinition | null) => submit('queue', text, outcome),
       steer: () => submit('steer'),
       stopRun,
       steerQueued,
@@ -586,6 +568,7 @@ export function useSessionCommands(
           !chatKey ||
           run.agentId !== session.agentId ||
           run.sessionId !== session.id ||
+          run.input.readOnly ||
           !isOwnerWritten(run)
         )
           return false;
@@ -595,13 +578,8 @@ export function useSessionCommands(
         }
         if (session.kind === 'discord' && !latest.current.discordReady)
           return false;
-        const documentEditContext = run.input.documentEditContext;
-        if ((documentEditContext != null && (!validPreviewEditContext(documentEditContext) || session.kind !== 'chat' || !['web', 'api'].includes(session.origin) || session.parentRunId)) || (!documentEditContext && run.input.text.includes('BEGIN_PREVIEW_EDIT_CONTEXT'))) {
-          latest.current.setError('Select the original content again before retrying this edit.'); return false;
-        }
         const key = crypto.randomUUID();
-        if (documentEditContext) queueSend(session, chatKey, run.input.text, key, 'queue', undefined, run.input.attachmentIds.length ? { attachmentIds: [...run.input.attachmentIds] } : undefined, documentEditContext);
-        else if (run.input.attachmentIds.length)
+        if (run.input.attachmentIds.length)
           queueSend(
             session,
             chatKey,

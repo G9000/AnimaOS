@@ -2,13 +2,11 @@
 
 use std::path::Path;
 
+use anima_document_content::{DocumentSpec, GeneratedFormat};
 use cap_std::fs::Metadata;
 use sha2::{Digest, Sha256};
 
-use crate::tools::{
-    generated_documents,
-    workspace_bytes::{InstructionReadError, WorkspaceBytes},
-};
+use crate::tools::workspace_bytes::{InstructionReadError, WorkspaceBytes};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SafeFilePreview {
@@ -18,7 +16,6 @@ pub(crate) struct SafeFilePreview {
     pub(crate) capture_sha256: String,
     pub(crate) workspace_key: String,
     pub(crate) read_bytes: usize,
-    pub(crate) generated_document: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +47,86 @@ pub(crate) fn hidden(metadata: &Metadata) -> bool {
     }
 }
 
+pub(crate) fn format_from_path(path: &str) -> Option<GeneratedFormat> {
+    GeneratedFormat::from_extension(path.rsplit_once('.')?.1)
+}
+
+pub(crate) fn excluded_component(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.starts_with('.')
+        || matches!(
+            name.as_str(),
+            "node_modules"
+                | "target"
+                | "dist"
+                | "build"
+                | "vendor"
+                | "control-plane.json"
+                | "id_rsa"
+                | "id_ed25519"
+        )
+        || [
+            "secret",
+            "credential",
+            "token",
+            "api-key",
+            "api_key",
+            "private-key",
+            "private_key",
+        ]
+        .iter()
+        .any(|part| name.contains(part))
+        || [".pem", ".key", ".p12", ".pfx", ".keystore"]
+            .iter()
+            .any(|extension| name.ends_with(extension))
+}
+
+pub(crate) fn credential_fields(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    [
+        "private key-----",
+        "api_key=",
+        "api_key:",
+        "\"api_key\":",
+        "apikey=",
+        "\"apikey\":",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "bearer ",
+        "sk-proj-",
+        "github_pat_",
+        "ghp_",
+        "password=",
+        "password:",
+        "\"password\":",
+        "token=",
+        "\"token\":",
+        "\"secret\":",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker) || compact.contains(marker))
+}
+
+/// Inspect original logical text, before the renderer escapes Markdown punctuation.
+pub(crate) fn source_has_credentials(spec: &DocumentSpec) -> bool {
+    fn sensitive(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => {
+                credential_fields(text) || crate::logs::redact::redact_secrets(text) != *text
+            }
+            serde_json::Value::Array(values) => values.iter().any(sensitive),
+            serde_json::Value::Object(values) => values.values().any(sensitive),
+            _ => false,
+        }
+    }
+    serde_json::to_value(spec).map_or(true, |value| sensitive(&value))
+}
+
 pub(crate) fn capture(
     root: &Path,
     relative: &str,
@@ -59,8 +136,7 @@ pub(crate) fn capture(
         return Err(PreviewError::Excluded);
     }
     let workspace = WorkspaceBytes::open(root).map_err(|_| PreviewError::Unavailable)?;
-    let format = generated_documents::format_from_path(relative);
-    let generated_document = format.is_some();
+    let format = format_from_path(relative);
     let max = if format.is_some() {
         anima_document_content::MAX_GENERATED_DOCUMENT_BYTES
     } else {
@@ -68,7 +144,7 @@ pub(crate) fn capture(
     };
     let bytes = workspace
         .read_file_snapshot_with_policy(relative, max, |name, metadata| {
-            !generated_documents::excluded_component(name) && !hidden(metadata)
+            !excluded_component(name) && !hidden(metadata)
         })
         .map_err(|error| match error {
             InstructionReadError::Missing => PreviewError::Missing,
@@ -82,7 +158,7 @@ pub(crate) fn capture(
     let content = if let Some(format) = format {
         let document = anima_document_content::inspect_generated_document(format, &bytes)
             .map_err(|_| PreviewError::Unsupported)?;
-        if generated_documents::source_has_credentials(&document) {
+        if source_has_credentials(&document) {
             return Err(PreviewError::Unsafe);
         }
         anima_document_content::render_document(&document)
@@ -96,7 +172,7 @@ pub(crate) fn capture(
         {
             return Err(PreviewError::Unsupported);
         }
-        if generated_documents::credential_fields(text) {
+        if credential_fields(text) {
             return Err(PreviewError::Unsafe);
         }
         text.to_owned()
@@ -108,7 +184,6 @@ pub(crate) fn capture(
         capture_sha256,
         workspace_key: workspace_key(root),
         read_bytes: bytes.len(),
-        generated_document,
     })
 }
 

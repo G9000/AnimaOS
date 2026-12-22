@@ -29,7 +29,7 @@ fn fixture() -> (
         .id;
     let tools = state
         .tool_registry
-        .resolve_descriptors(["drive_read"])
+        .resolve_descriptors(["connected_search"])
         .unwrap();
     state
         .update_agent(

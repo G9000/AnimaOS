@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Session, PreviewEditContext } from '@animaos/sdk';
+import type { Session } from '@animaos/sdk';
 
 import { daemon } from '../lib/daemon-api';
 import {
@@ -23,7 +23,6 @@ function deferred<Value>() {
 }
 
 const CHAT_KEY = 'agent-main\u0000session:room-7';
-const editContext: PreviewEditContext = { version: 1, source: { kind: 'workspace', path: 'report.html', sha256: 'a'.repeat(64), scope: 'd'.repeat(64) }, selection: { kind: 'html_text', start_utf8: 3, end_utf8: 8, expected_text: 'Hello' } };
 const SKILLFUL = [
   ...SLASH_COMMANDS,
   {
@@ -101,7 +100,7 @@ describe('useSessionCommands', () => {
       act(() => result.current.send());
       const args = vi.mocked(options.queueSend).mock.calls[0];
       expect(args[3]).not.toBe(retry.idempotencyKey);
-      expect(args[8]).toBeUndefined();
+      expect(args[7]).toBeUndefined();
     }
   });
 
@@ -109,13 +108,13 @@ describe('useSessionCommands', () => {
     for (const choice of [null, { ...checked, maxCorrections: 1 }]) {
       const { result, options } = setup({ draft: retry.text, resend: retry });
       act(() => {
-        result.current.send(undefined, undefined, choice);
-        result.current.send(undefined, undefined, choice);
+        result.current.send(undefined, choice);
+        result.current.send(undefined, choice);
       });
       expect(options.queueSend).toHaveBeenCalledTimes(1);
       const args = vi.mocked(options.queueSend).mock.calls[0];
       expect(args[3]).not.toBe(retry.idempotencyKey);
-      expect(args[8]).toEqual(choice ?? undefined);
+      expect(args[7]).toEqual(choice ?? undefined);
     }
   });
 
@@ -143,7 +142,7 @@ describe('useSessionCommands', () => {
     const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }] };
     const { result, options } = setup({ draft: 'Write the report', resend: { text: 'Write the report', idempotencyKey: 'original', outcome } });
     act(() => result.current.send());
-    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', 'original', 'queue', undefined, undefined, undefined, outcome);
+    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', 'original', 'queue', undefined, undefined, outcome);
     const run = runFixture('checked', { sessionId: 'room-7', outcome: { definition: outcome, revision: 1, rootRunId: 'checked', taskSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64), modelSha256: 'c'.repeat(64), workspaceSha256: 'd'.repeat(64), iterations: [], consumedCorrections: 2, status: 'exhausted', repairPaths: [] } });
     act(() => expect(result.current.sendAgain(run)).toBe(false));
     expect(options.queueSend).toHaveBeenCalledTimes(1);
@@ -152,46 +151,23 @@ describe('useSessionCommands', () => {
   it('queues explicit criteria with a fresh message and never reuses a recovered key for different criteria', () => {
     const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }], maxCorrections: 2, acceptance: 'report_only' as const };
     const { result, options } = setup({ draft: 'Write the report', resend: { text: 'Write the report', idempotencyKey: 'old' } });
-    act(() => result.current.send(undefined, undefined, outcome));
-    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', expect.any(String), 'queue', undefined, undefined, undefined, outcome);
+    act(() => result.current.send(undefined, outcome));
+    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', expect.any(String), 'queue', undefined, undefined, outcome);
     expect(vi.mocked(options.queueSend).mock.calls[0][3]).not.toBe('old');
   });
   it('carries explicit criteria into a new chat without changing ordinary chat call arguments', () => {
     const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }] };
     const { result, options } = setup({ draft: 'Write the report', routeSessionId: null, session: null });
-    act(() => result.current.send(undefined, undefined, outcome));
+    act(() => result.current.send(undefined, outcome));
     expect(options.startChat).toHaveBeenCalledWith('Write the report', undefined, undefined, outcome);
   });
-  it('restores a revised preview edit as a restricted literal draft with a fresh request key', async () => {
-    vi.spyOn(daemon, 'reviseSession').mockResolvedValue({ session: sessionFixture('revision'), retryPrompt: 'Rewrite this', retryDocumentEditContext: editContext, attachmentsOmitted: false, notice: 'Review first.' });
-    const { result, options } = setup({ draft: '/retry' });
-    await act(async () => result.current.send());
-    expect(options.updateChat).toHaveBeenCalledWith('agent-main\u0000session:revision', expect.objectContaining({ draft: 'Rewrite this', literalDraft: true, resend: { text: 'Rewrite this', idempotencyKey: expect.any(String), documentEditContext: editContext } }));
+  it('does not resend a historical request with a read-only input', () => {
+    const { result, options } = setup();
+    const run = runFixture('archived', { sessionId: 'room-7', input: { text: 'Saved request', attachmentIds: [], skill: null, readOnly: true } });
+    act(() => expect(result.current.sendAgain(run)).toBe(false));
     expect(options.queueSend).not.toHaveBeenCalled();
   });
-  it('queues structured preview context without interpreting instructions as commands or steering', () => {
-    const { result, options } = setup({ draft: '/rename quoted instruction', activeRun: runFixture('active', { status: 'running' }) });
-    act(() => result.current.send('/rename quoted instruction', editContext));
-    expect(options.rename).not.toHaveBeenCalled();
-    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, '/rename quoted instruction', expect.any(String), 'queue', undefined, undefined, editContext);
-  });
-  it('retains preview context when a restored instruction is edited and when its run is sent again', () => {
-    const { result, options } = setup({ draft: 'Edited instruction', resend: { text: 'Original instruction', idempotencyKey: 'old', documentEditContext: editContext } });
-    act(() => result.current.send());
-    expect(vi.mocked(options.queueSend).mock.calls[0][7]).toEqual(editContext);
-    expect(vi.mocked(options.queueSend).mock.calls[0][3]).not.toBe('old');
-    act(() => result.current.sendAgain(runFixture('retry', { sessionId: 'room-7', input: { text: 'Original instruction', attachmentIds: [], skill: null, documentEditContext: editContext } })));
-    expect(vi.mocked(options.queueSend).mock.calls[1][7]).toEqual(editContext);
-  });
-  it('refuses missing preview context and connector delivery instead of dropping restrictions', () => {
-    const { result, options, rerender } = setup({ draft: 'Rewrite\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}' });
-    act(() => result.current.send());
-    expect(options.queueSend).not.toHaveBeenCalled();
-    rerender({ ...options, session: sessionFixture('room-7', { kind: 'telegram' }), telegramReady: true });
-    act(() => result.current.send('Rewrite this', editContext));
-    expect(options.queueSend).not.toHaveBeenCalled();
-    expect(options.setError).toHaveBeenCalled();
-  });
+
   it.each([
     '/rename changed',
     '/new',

@@ -100,7 +100,7 @@ const OWNER: &str = "http://localhost:4200";
 #[tokio::test]
 async fn knowledge_routes_require_explicit_owner_grants_and_current_project_membership() {
     let (app, state, a, _, outsider) = fixture().await;
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     state.write().await.project_knowledge =
         crate::projects::knowledge::KnowledgeService::open(private.path().to_owned(), None)
             .unwrap();

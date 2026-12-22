@@ -45,7 +45,6 @@ fn harness(agent_id: &str) -> Harness {
         ToolRegistry::new(),
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root.path().to_path_buf()),
-        None,
     )
     .with_execution_service(Arc::new(
         crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),

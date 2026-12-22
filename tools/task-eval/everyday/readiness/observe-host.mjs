@@ -3,11 +3,12 @@ import { createCliDaemonClient } from '../../../../packages/cli/src/client.ts';
 
 const probes = [
   'search_tools', 'describe_tool', 'read_file', 'write_file', 'edit_file',
-  'inspect_office_document', 'apply_document_edit', 'write_document',
-  'mail_list_messages', 'mail_create_draft', 'calendar_list_events', 'calendar_create_event',
-  'calendar_update_event', 'browser_observe', 'browser_navigate', 'browser_act',
+  'list_dir', 'glob', 'grep', 'connected_search', 'web_search', 'web_fetch',
+  'browser_observe', 'browser_navigate', 'browser_act', 'browser_transfer',
   'spawn_helper', 'spawn_helper_async', 'spawn_helpers', 'delegate_to_agent',
-  'bash', 'app_start', 'acp_start',
+  'bash', 'execute_code', 'bg_start', 'bg_wait', 'bg_stop',
+  'app_start', 'app_send', 'app_read', 'app_stop',
+  'acp_start', 'acp_prompt', 'acp_read', 'acp_cancel', 'acp_stop',
 ];
 
 function count(object, key) {
@@ -73,22 +74,13 @@ async function observe(client) {
     });
   }
 
-  let codingApps = null;
-  await read('codingApps', () => client.requestJson('/api/coding-apps'), response => {
-    codingApps = response.apps.filter(app =>
-      ['codex', 'claude-code', 'opencode', 'gemini-cli'].includes(app.id)
-    ).map(app => ({
-      id: app.id, detected: app.found, versionRead: Boolean(app.version),
-      bundled: Boolean(app.manifestText),
-    }));
-  });
   const { runtime } = inventory;
   const summary = {
     schemaVersion: 1, scope: 'localDaemonMetadata', observedAt: new Date().toISOString(),
     daemonVersion: runtime?.daemonVersion ?? null,
     buildRevision: runtime?.buildRevision ?? null, agents: agents.length,
     registeredTools: inventory.tools.length, uniqueNames: names.size,
-    grants, connections, mcp, browser, codingApps, unavailable,
+    grants, connections, mcp, browser, unavailable,
     externalContentReads: null,
   };
 

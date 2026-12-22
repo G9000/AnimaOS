@@ -70,7 +70,7 @@ agents:
   - name: researcher
     bio: Finds and checks facts
     system: Research the assigned topic and return concise findings.
-    tools: [web_fetch, exa_search]
+    tools: [web_fetch, read_file]
   - name: writer
     bio: Writes clear articles
     system: Turn findings into a polished article.
@@ -92,7 +92,7 @@ An old file with an `orchestrator` key and no `agents` is refused. There is no s
 
 ### Tools
 
-`tools` lists daemon tool names. Launch always gives every agent `memory_search` and `recent_memories` plus the memory plugin, and adds any of these you name: `memory_add`, `web_fetch`, `exa_search`, `get_current_time`, `calculate`, `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit`, `todo_write`, `todo_read`, `bash`, `bg_start`, `bg_output`, `bg_stop` and `bg_list` (`memory_recent` is accepted as an alias of `recent_memories`). Any other entry is ignored with a warning, so unknown names stay declarative. Naming a tool only requests it: the daemon's own checks and the tool's prerequisites (for example a configured workspace for file tools) still apply.
+`tools` lists daemon tool names. Launch always gives every agent `memory_search` and `recent_memories` plus the memory plugin, and adds any of these you name: `memory_add`, `web_fetch`, `get_current_time`, `calculate`, `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit`, `todo_write`, `todo_read`, `bash`, `bg_start`, `bg_output`, `bg_stop` and `bg_list` (`memory_recent` is accepted as an alias of `recent_memories`). Any other entry is ignored with a warning, so unknown names stay declarative. Naming a tool only requests it: the daemon's own checks and the tool's prerequisites (for example a configured workspace for file tools) still apply.
 
 ## Launch a Workspace
 

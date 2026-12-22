@@ -32,7 +32,7 @@ const IN_FLIGHT_LABELS: [keyof SystemInFlight, string][] = [
   ['jobs', 'Jobs'],
   ['backgroundProcesses', 'Background processes'],
   ['appSessions', 'App sessions'],
-  ['acpSessions', 'Coding-agent sessions'],
+  ['acpSessions', 'External agent sessions'],
   ['memoryReviews', 'Learning reviews'],
   ['skillEvaluations', 'Skill evaluations'],
   ['taskRegressions', 'Task comparisons'],

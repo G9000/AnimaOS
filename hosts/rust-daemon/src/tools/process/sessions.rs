@@ -1,4 +1,4 @@
-//! `app_*` and `acp_*` tools: open an interactive app or a coding agent, keep
+//! `app_*` and `acp_*` tools: open an interactive app or a agent session, keep
 //! it across turns, and stop it with its whole process tree.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -113,9 +113,7 @@ fn session_cwd(context: &ToolExecutionContext, call: &ToolCall) -> Result<PathBu
     )
 }
 
-/// The child's whole environment: the shell allowlist, a capable terminal,
-/// and the keys the owner chose to hand this agent's apps.
-fn session_env(agent_id: &str, terminal: bool) -> Vec<(String, String)> {
+fn session_env(terminal: bool) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = shell_env()
         .into_iter()
         .filter(|(name, _)| !terminal || *name != "TERM")
@@ -125,7 +123,6 @@ fn session_env(agent_id: &str, terminal: bool) -> Vec<(String, String)> {
         env.push(("TERM".to_string(), "xterm-256color".to_string()));
         env.push(("COLORTERM".to_string(), "truecolor".to_string()));
     }
-    env.extend(crate::coding_keys::child_env(agent_id));
     env
 }
 
@@ -145,7 +142,7 @@ fn new_live(agent: &AgentState, command: &str, cwd: PathBuf, kind: LiveKind) -> 
 fn app_of(agent_id: &str, id: &str) -> Result<Arc<AppSession>, String> {
     live_sessions().with(agent_id, id, |entry| match &entry.kind {
         LiveKind::App(app) => Ok(Arc::clone(&app.session)),
-        LiveKind::Acp(_) => Err(format!("{id} is a coding agent; use the acp_ tools")),
+        LiveKind::Acp(_) => Err(format!("{id} is a agent session; use the acp_ tools")),
     })?
 }
 
@@ -183,7 +180,7 @@ async fn app_start(
     let mut args = flags.clone();
     args.push(command.clone());
     let mut config = AppSessionConfig::new(shell.clone(), args, &cwd);
-    config.env = session_env(&agent_id, true);
+    config.env = session_env(true);
     config.cols = cols;
     config.rows = rows;
     let binding = context.command_binding.as_deref().ok_or_else(|| {
@@ -408,7 +405,7 @@ fn acp_error(command: &str, error: AcpError) -> String {
             format!("{command} cannot resume earlier sessions; start without session_id")
         }
         AcpError::Busy => {
-            "the coding agent is still working on the last prompt; acp_read it or acp_cancel first"
+            "the agent session is still working on the last prompt; acp_read it or acp_cancel first"
                 .to_string()
         }
         other => format!("{command}: {other}"),
@@ -473,15 +470,13 @@ async fn acp_start(
         program: PathBuf::from(&shell),
         args,
         cwd: cwd.clone(),
-        env: session_env(&agent_id, false),
+        env: session_env(false),
         env_clear: true,
         resume_session_id: resume,
-        // Modes in which a coding agent asks before acting, so its edits and
-        // commands reach the owner's approvals (Claude Code: `default`).
         ask_modes: vec!["default".to_string()],
     };
     let binding = context.command_binding.as_deref().ok_or_else(|| {
-        "Execution identity binding is missing; the coding agent did not start".to_string()
+        "Execution identity binding is missing; the agent session did not start".to_string()
     })?;
     revalidate_shell_launch(Some(binding), &shell, &flags, &command, &cwd)?;
     let session = Arc::new(
@@ -512,7 +507,6 @@ async fn acp_start(
     acp_snapshot_of(&agent_id, &id)
 }
 
-/// `npx -y @zed-industries/codex-acp` reads as `codex-acp`.
 fn program_name(command: &str) -> String {
     let words: Vec<&str> = command.split_whitespace().collect();
     let skip = ["npx", "bunx", "pnpm", "dlx", "-y", "--yes", "exec"];
@@ -643,14 +637,11 @@ mod tests {
 
     #[test]
     fn program_names_skip_runners() {
+        assert_eq!(program_name("npx -y @vendor/new-agent"), "new-agent");
+        assert_eq!(program_name("other-agent acp"), "other-agent");
         assert_eq!(
-            program_name("npx -y @zed-industries/codex-acp"),
-            "codex-acp"
-        );
-        assert_eq!(program_name("opencode acp"), "opencode");
-        assert_eq!(
-            program_name("/usr/local/bin/gemini --experimental-acp"),
-            "gemini"
+            program_name("/usr/local/bin/example-agent --experimental-acp"),
+            "example-agent"
         );
     }
 }

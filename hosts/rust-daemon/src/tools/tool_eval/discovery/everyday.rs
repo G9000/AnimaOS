@@ -17,6 +17,9 @@ async fn replay(probes: &BTreeMap<String, Probe>) -> serde_json::Value {
     for (id, probe) in probes {
         let mut reachable = false;
         for name in &probe.expected {
+            if was_removed(name) {
+                continue;
+            }
             assert!(registry.descriptor(name).is_some());
             reachable |= search(&catalog, &agent, &run, name, 1).await.first() == Some(name);
         }

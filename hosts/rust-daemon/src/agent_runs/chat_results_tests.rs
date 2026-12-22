@@ -223,7 +223,7 @@ async fn ordinary_owner_chat_publishes_a_dashboard_through_host_derived_result_c
     use crate::agent_runs::test_support::{chat_request, Step};
     use anima_core::{DataValue, ToolCall};
     let payload = json!({"kind":"dashboard","widgets":[{"id":"tasks","title":"Tasks","payload":{"kind":"tracker","columns":[{"key":"task","label":"Task","kind":"text"},{"key":"done","label":"Done","kind":"checkbox"}],"rows":[{"id":"first","cells":{"task":"Draft","done":false}}]}}]});
-    let DataValue::Object(args) = crate::tools::generated_documents::schema_data(
+    let DataValue::Object(args) = crate::tools::schema_data(
         json!({"expectedRevision":0,"requestKey":"derived_result","title":"Project dashboard","payload":payload}),
     ) else {
         unreachable!("fixture arguments are an object")

@@ -1,7 +1,5 @@
 //! Bounded native Discord REST transport. Mention/recovery source map: HERMES-NOTICE.
 use super::{
-    channel_admin_model::DiscordChannelAdminRequest,
-    channel_model::{DiscordChannelCreate, DiscordChannelEdit, DiscordGuildChannel},
     credentials::DiscordBotToken,
     model::*,
     text::{stable_nonce, valid_chunk},
@@ -30,10 +28,6 @@ const RESPONSE_LIMIT: usize = 1024 * 1024;
 pub(crate) const MAX_INBOUND_TEXT_CHARS: usize = 65_536;
 #[path = "client_attachments.rs"]
 mod attachments;
-#[path = "client_channel_admin.rs"]
-mod channel_admin;
-#[path = "client_channels.rs"]
-mod channels;
 pub(super) use attachments::valid_attachment_url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,47 +79,6 @@ impl fmt::Display for DiscordTransportError {
 impl std::error::Error for DiscordTransportError {}
 #[async_trait]
 pub(crate) trait DiscordTransport: Send + Sync {
-    async fn channel_admin(
-        &self,
-        _token: &DiscordBotToken,
-        _request: &DiscordChannelAdminRequest,
-    ) -> Result<serde_json::Value, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
-    async fn list_guild_channels(
-        &self,
-        _token: &DiscordBotToken,
-        _guild: &str,
-    ) -> Result<Vec<DiscordGuildChannel>, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
-    async fn create_guild_channel(
-        &self,
-        _token: &DiscordBotToken,
-        _guild: &str,
-        _create: &DiscordChannelCreate,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
-    async fn edit_guild_channel(
-        &self,
-        _token: &DiscordBotToken,
-        _guild: &str,
-        _channel: &str,
-        _edit: &DiscordChannelEdit,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
-    async fn send_file(
-        &self,
-        _token: &DiscordBotToken,
-        _channel: &str,
-        _file: &DiscordFileUpload,
-        _caption: &str,
-        _attempt_id: &str,
-    ) -> Result<DiscordFileReceipt, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
     async fn download_attachment(
         &self,
         _channel: &str,
@@ -185,15 +138,6 @@ pub(crate) trait DiscordTransport: Send + Sync {
         token: &DiscordBotToken,
         channel_id: &str,
     ) -> Result<String, DiscordTransportError>;
-    async fn read_thread_history(
-        &self,
-        _token: &DiscordBotToken,
-        _channel_id: &str,
-        _before: Option<&str>,
-        _limit: usize,
-    ) -> Result<Vec<DiscordMessage>, DiscordTransportError> {
-        Err(DiscordTransportError::Configuration)
-    }
     async fn receive(
         &self,
         token: &DiscordBotToken,
@@ -287,30 +231,7 @@ impl DiscordClient {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Result<T, DiscordTransportError> {
-        self.request_body(token, method, path, body, None).await
-    }
-    async fn request_body<T: DeserializeOwned>(
-        &self,
-        token: &DiscordBotToken,
-        method: Method,
-        path: &str,
-        body: Option<serde_json::Value>,
-        multipart: Option<(Vec<u8>, String)>,
-    ) -> Result<T, DiscordTransportError> {
-        self.request_body_expected(token, method, path, body, multipart, false)
-            .await
-    }
-
-    async fn request_body_expected<T: DeserializeOwned>(
-        &self,
-        token: &DiscordBotToken,
-        method: Method,
-        path: &str,
-        body: Option<serde_json::Value>,
-        multipart: Option<(Vec<u8>, String)>,
-        empty_ack: bool,
-    ) -> Result<T, DiscordTransportError> {
-        let sending = method != Method::GET;
+        let sending = method == Method::POST;
         let key: [u8; 32] = Sha256::digest(token.expose().as_bytes()).into();
         self.pace(key).await?;
         let url = self
@@ -327,11 +248,6 @@ impl DiscordClient {
             .header(AUTHORIZATION, header);
         if let Some(body) = body {
             request = request.json(&body);
-        }
-        if let Some((bytes, content_type)) = multipart {
-            request = request
-                .header(reqwest::header::CONTENT_TYPE, content_type)
-                .body(bytes);
         }
         let response = request.send().await.map_err(|error| {
             tracing::warn!(
@@ -405,10 +321,7 @@ impl DiscordClient {
                 _ => DiscordTransportError::HttpStatus { status },
             });
         }
-        if empty_ack && (status != 204 || !bytes.is_empty()) {
-            return Err(DiscordTransportError::Uncertain);
-        }
-        // Discord acknowledges typing and several administration endpoints with an empty 204.
+        // Discord's ephemeral typing endpoint acknowledges success with an empty 204.
         let bytes = if status == 204 && bytes.is_empty() {
             b"null".as_slice()
         } else {
@@ -534,19 +447,8 @@ impl WireChannel {
 }
 
 pub(crate) fn invite_url(application: &str) -> String {
-    // User-reviewed channel administration, history, uploads and thread permissions.
-    let permissions = (1u64 << 4)
-        | (1u64 << 10)
-        | (1u64 << 11)
-        | (1u64 << 15)
-        | (1u64 << 16)
-        | (1u64 << 28)
-        | (1u64 << 29)
-        | (1u64 << 34)
-        | (1u64 << 35)
-        | (1u64 << 36)
-        | (1u64 << 38)
-        | (1u64 << 48);
+    // Only text conversations/history and public thread creation are exercised.
+    let permissions = (1u64 << 10) | (1u64 << 11) | (1u64 << 16) | (1u64 << 35) | (1u64 << 38);
     format!("https://discord.com/oauth2/authorize?client_id={application}&scope=bot&permissions={permissions}&integration_type=0")
 }
 #[derive(Deserialize)]
@@ -604,67 +506,12 @@ impl WireMessage {
 }
 #[async_trait]
 impl DiscordTransport for DiscordClient {
-    async fn channel_admin(
-        &self,
-        token: &DiscordBotToken,
-        request: &DiscordChannelAdminRequest,
-    ) -> Result<serde_json::Value, DiscordTransportError> {
-        self.admin_request(token, request).await
-    }
-    async fn list_guild_channels(
-        &self,
-        token: &DiscordBotToken,
-        guild: &str,
-    ) -> Result<Vec<DiscordGuildChannel>, DiscordTransportError> {
-        self.guild_channels(token, guild).await
-    }
-    async fn create_guild_channel(
-        &self,
-        token: &DiscordBotToken,
-        guild: &str,
-        create: &DiscordChannelCreate,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        self.create_channel(token, guild, create).await
-    }
-    async fn edit_guild_channel(
-        &self,
-        token: &DiscordBotToken,
-        guild: &str,
-        channel: &str,
-        edit: &DiscordChannelEdit,
-    ) -> Result<DiscordGuildChannel, DiscordTransportError> {
-        self.edit_channel(token, guild, channel, edit).await
-    }
-    async fn read_thread_history(
-        &self,
-        token: &DiscordBotToken,
-        channel: &str,
-        before: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<DiscordMessage>, DiscordTransportError> {
-        if !(1..=25).contains(&limit) {
-            return Err(DiscordTransportError::InvalidInput);
-        }
-        self.page(token, channel, before, limit).await
-    }
-
     async fn download_attachment(
         &self,
         channel: &str,
         attachment: &DiscordAttachment,
     ) -> Result<Vec<u8>, DiscordTransportError> {
         self.download_file(channel, attachment).await
-    }
-    async fn send_file(
-        &self,
-        token: &DiscordBotToken,
-        channel: &str,
-        file: &DiscordFileUpload,
-        caption: &str,
-        attempt_id: &str,
-    ) -> Result<DiscordFileReceipt, DiscordTransportError> {
-        self.upload_file(token, channel, file, caption, attempt_id)
-            .await
     }
     async fn check_application(
         &self,
@@ -687,21 +534,6 @@ impl DiscordTransport for DiscordClient {
         {
             return Err(DiscordTransportError::InvalidResponse);
         }
-        let management_owner = if let Some(team) = value.get("team").filter(|v| !v.is_null()) {
-            team.get("owner_user_id")
-        } else {
-            value.get("owner").and_then(|owner| owner.get("id"))
-        };
-        let management_owner_user_id = match management_owner {
-            None | Some(serde_json::Value::Null) => None,
-            Some(value) => {
-                let id = value
-                    .as_str()
-                    .ok_or(DiscordTransportError::InvalidResponse)?;
-                provider_id(id)?;
-                Some(id.to_owned())
-            }
-        };
         let mut owners = Vec::new();
         if let Some(team) = value.get("team").filter(|v| !v.is_null()) {
             let members = team
@@ -738,7 +570,6 @@ impl DiscordTransport for DiscordClient {
             application_id: application_id.into(),
             bot,
             owner_user_ids: owners,
-            management_owner_user_id,
             message_content_enabled: flags & ((1 << 18) | (1 << 19)) != 0,
             invite_url: invite_url(application_id),
         })

@@ -1,4 +1,3 @@
-mod documents;
 mod journal;
 mod repair;
 #[cfg(test)]
@@ -229,8 +228,8 @@ fn observation_allowed(
         | OutcomeCriterion::FileText { .. }
         | OutcomeCriterion::FileSha256 { .. }
         | OutcomeCriterion::FileJson { .. } => "read_file",
-        OutcomeCriterion::Document { .. } | OutcomeCriterion::ArtifactInspection { .. } => {
-            "inspect_office_document"
+        OutcomeCriterion::ArchivedDocument { .. } | OutcomeCriterion::ArchivedInspection { .. } => {
+            return false
         }
         _ => return true,
     };
@@ -246,7 +245,7 @@ fn unavailable_observation(
         subject_sha256: None,
         report_sha256: None,
         locator: None,
-        detail: "The required current native read or inspection grant is unavailable".into(),
+        detail: "The required current file read grant is unavailable".into(),
     }
 }
 
@@ -273,6 +272,9 @@ pub(super) fn validate_publication(
     run: &RunLink,
     next: &RunOutcome,
 ) -> Result<(), String> {
+    if next.definition.is_archived() {
+        return Err("This saved report is read-only".into());
+    }
     let record = current(state, run)?;
     crate::projects::validate_outcome_sources(state, record).map_err(|error| error.to_string())?;
     let config = state
@@ -306,29 +308,6 @@ pub(super) fn validate_publication(
         let workspace =
             root.and_then(|root| crate::tools::workspace_bytes::WorkspaceBytes::open(root).ok());
         for criterion in &next.definition.criteria {
-            if let anima_core::outcomes::OutcomeCriterion::ArtifactInspection {
-                subject_sha256,
-                ..
-            } = criterion
-            {
-                let anchored = next.definition.criteria.iter().any(|candidate| {
-                    matches!(
-                        candidate,
-                        anima_core::outcomes::OutcomeCriterion::Document { .. }
-                    ) && latest
-                        .observations
-                        .iter()
-                        .find(|observation| observation.criterion_id == candidate.id())
-                        .is_some_and(|observation| {
-                            observation.subject_sha256.as_ref() == Some(subject_sha256)
-                        })
-                });
-                if !anchored {
-                    return Err(
-                        "Pinned report has no matching current document source witness".into(),
-                    );
-                }
-            }
             if let Some(path) = criterion.path() {
                 let limit = verification::file_limit(criterion);
                 let bytes = workspace
@@ -541,7 +520,6 @@ pub(crate) struct HostOutcomeReview {
     run: RunLink,
     root: Option<PathBuf>,
     config: AgentConfig,
-    inspections: crate::document_inspections::DocumentInspectionService,
 }
 
 impl HostOutcomeReview {
@@ -551,7 +529,6 @@ impl HostOutcomeReview {
         run: RunLink,
         root: Option<PathBuf>,
         config: AgentConfig,
-        inspections: crate::document_inspections::DocumentInspectionService,
     ) -> Self {
         Self {
             state,
@@ -559,7 +536,6 @@ impl HostOutcomeReview {
             run,
             root,
             config,
-            inspections,
         }
     }
 
@@ -630,32 +606,6 @@ impl HostOutcomeReview {
         &self,
         definition: &OutcomeDefinition,
         response: &str,
-        execution: &anima_core::execution_limits::ExecutionContext,
-        cancel: anima_core::CancelSignal,
-    ) -> Vec<anima_core::outcomes::OutcomeObservation> {
-        self.collect_observations(definition, response, None, Some(execution), cancel)
-            .await
-    }
-
-    async fn refresh_observations(
-        &self,
-        definition: &OutcomeDefinition,
-        response: &str,
-        previous: &[anima_core::outcomes::OutcomeObservation],
-        execution: Option<&anima_core::execution_limits::ExecutionContext>,
-        cancel: anima_core::CancelSignal,
-    ) -> Vec<anima_core::outcomes::OutcomeObservation> {
-        self.collect_observations(definition, response, Some(previous), execution, cancel)
-            .await
-    }
-
-    async fn collect_observations(
-        &self,
-        definition: &OutcomeDefinition,
-        response: &str,
-        previous: Option<&[anima_core::outcomes::OutcomeObservation]>,
-        execution: Option<&anima_core::execution_limits::ExecutionContext>,
-        cancel: anima_core::CancelSignal,
     ) -> Vec<anima_core::outcomes::OutcomeObservation> {
         let guard = self.state.read().await;
         let live = guard
@@ -683,87 +633,13 @@ impl HostOutcomeReview {
         filtered.criteria.retain(|criterion| {
             live.as_ref()
                 .is_some_and(|live| observation_allowed(criterion, &self.config, live))
-                && !matches!(
-                    criterion,
-                    OutcomeCriterion::Document { .. }
-                        | OutcomeCriterion::ArtifactInspection { .. }
-                        | OutcomeCriterion::SourceCoverage { .. }
-                )
+                && !matches!(criterion, OutcomeCriterion::SourceCoverage { .. })
         });
         ordinary.extend(verification::observe(
             &filtered,
             self.root.as_deref(),
             response,
         ));
-        let mut requests = Vec::new();
-        for criterion in &definition.criteria {
-            if !live
-                .as_ref()
-                .is_some_and(|live| observation_allowed(criterion, &self.config, live))
-            {
-                continue;
-            }
-            match criterion {
-                OutcomeCriterion::ArtifactInspection { subject_sha256, .. } => {
-                    let anchored = definition.criteria.iter().any(|candidate| {
-                        matches!(candidate, OutcomeCriterion::Document { path, .. }
-                            if self.root.as_deref().is_some_and(|root| {
-                                documents::capture_subject(root, path).is_ok_and(|actual| actual == *subject_sha256)
-                            }))
-                    });
-                    if anchored {
-                        requests.push(criterion.clone());
-                    } else {
-                        let mut unavailable = unavailable_observation(criterion);
-                        unavailable.detail = "A pinned report needs a path-based document criterion to recheck its current source bytes".into();
-                        ordinary.push(unavailable);
-                    }
-                }
-                OutcomeCriterion::Document { id, path, check } => {
-                    let Some(previous) = previous else {
-                        requests.push(criterion.clone());
-                        continue;
-                    };
-                    let Some(prior) = previous.iter().find(|prior| &prior.criterion_id == id)
-                    else {
-                        continue;
-                    };
-                    if let (Some(report), Some(subject)) =
-                        (&prior.report_sha256, &prior.subject_sha256)
-                    {
-                        requests.push(OutcomeCriterion::ArtifactInspection {
-                            id: id.clone(),
-                            report_sha256: report.clone(),
-                            subject_sha256: subject.clone(),
-                            locator: check.locator().into(),
-                        });
-                    } else if prior.verdict == OutcomeVerdict::Inconclusive
-                        && !cancel.is_cancelled()
-                    {
-                        // An unavailable engine has no report to fetch. Recheck its bytes
-                        // without launching another inspection or masking the other checks.
-                        let mut unverified = prior.clone();
-                        unverified.subject_sha256 = self
-                            .root
-                            .as_deref()
-                            .and_then(|root| documents::capture_subject(root, path).ok());
-                        ordinary.push(unverified);
-                    }
-                }
-                _ => {}
-            }
-        }
-        ordinary.extend(
-            documents::observe_documents(
-                requests,
-                self.root.as_deref(),
-                &self.run,
-                execution,
-                &self.inspections,
-                cancel,
-            )
-            .await,
-        );
         definition
             .criteria
             .iter()
@@ -802,7 +678,7 @@ impl HostOutcomeReview {
         .await
     }
 
-    pub(crate) async fn finalize(&self, runtime: &AgentRuntime, result: &mut TaskResult<Content>) {
+    pub(crate) async fn finalize(&self, result: &mut TaskResult<Content>) {
         let response = result
             .data
             .as_ref()
@@ -816,18 +692,7 @@ impl HostOutcomeReview {
                 OutcomeStatus::CriteriaMet | OutcomeStatus::AwaitingOwner | OutcomeStatus::Accepted
             ) {
                 if let Some(latest) = outcome.iterations.last() {
-                    let now = self
-                        .refresh_observations(
-                            &outcome.definition,
-                            response,
-                            &latest.observations,
-                            runtime.execution_context(),
-                            runtime
-                                .run_control()
-                                .map(|control| control.cancel.clone())
-                                .unwrap_or_else(anima_core::CancelSignal::new),
-                        )
-                        .await;
+                    let now = self.observations(&outcome.definition, response).await;
                     valid = result.status == TaskStatus::Success
                         && latest.reply_sha256 == digest(response.as_bytes())
                         && verification::same_subjects(&latest.observations, &now);
@@ -923,6 +788,13 @@ pub(crate) async fn owner_report(
                 .ok_or("Outcome is not configured for this run")?,
         )
     };
+    if original.definition.is_archived() {
+        return if accept.is_some() {
+            Err("This saved report is read-only".into())
+        } else {
+            Ok(original)
+        };
+    }
     if let Some((revision, report)) = &accept {
         if original.revision != *revision
             || original.status != OutcomeStatus::AwaitingOwner
@@ -937,7 +809,6 @@ pub(crate) async fn owner_report(
         run.clone(),
         root,
         config,
-        crate::document_inspections::DocumentInspectionService::new(state.clone()),
     );
     if matches!(
         original.status,
@@ -948,15 +819,7 @@ pub(crate) async fn owner_report(
         if let (Ok(outcome), Some(reply), Some(latest)) =
             (&fresh, &reply, original.iterations.last())
         {
-            let observations = review
-                .refresh_observations(
-                    &outcome.definition,
-                    reply,
-                    &latest.observations,
-                    None,
-                    anima_core::CancelSignal::new(),
-                )
-                .await;
+            let observations = review.observations(&outcome.definition, reply).await;
             valid = digest(reply.as_bytes()) == latest.reply_sha256
                 && verification::same_subjects(&latest.observations, &observations);
         }
@@ -1075,23 +938,8 @@ impl Evaluator for HostOutcomeReview {
             }
         };
         permit.revalidate().await?;
-        let observations = self
-            .observations(
-                &outcome.definition,
-                &response.text,
-                execution,
-                execution.cancel.clone(),
-            )
-            .await;
-        let again = self
-            .refresh_observations(
-                &outcome.definition,
-                &response.text,
-                &observations,
-                Some(execution),
-                execution.cancel.clone(),
-            )
-            .await;
+        let observations = self.observations(&outcome.definition, &response.text).await;
+        let again = self.observations(&outcome.definition, &response.text).await;
         let settled = permit
             .finish(anima_core::execution_limits::SettlementOutcome::Known(
                 Default::default(),

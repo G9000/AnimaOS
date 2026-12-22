@@ -28,12 +28,12 @@ pub(crate) struct PersistencePreflight {
     memory: Option<MemoryStoreChoice>,
     control_plane: Option<PathBuf>,
     history: Option<PathBuf>,
-    document_edits: Option<PathBuf>,
+    archive_root: Option<PathBuf>,
     project_knowledge: Option<PathBuf>,
     memory_publications: Option<PathBuf>,
 }
 
-enum DocumentEditsStartup<'a> {
+enum ArchiveStartup<'a> {
     /// Real startup validates retained evidence even with no configured root.
     Runtime(Option<&'a Path>),
     /// Existing loader tests isolate metadata migration from startup storage.
@@ -65,14 +65,19 @@ pub(crate) fn prepare_persistence_with_durable(
         .map(|path| ProfileOwner::resolve_path(path))
         .transpose()?;
     let explicit_tool_root = non_empty_env_path("ANIMAOS_RS_TOOL_RESULTS_DIR")?;
-    let document_edits = non_empty_env_path("ANIMAOS_RS_DOCUMENT_EDITS_DIR")?
+    // Existing profiles may have a private receipt root. New profiles never create it.
+    let archive_root = non_empty_env_path("ANIMAOS_RS_DOCUMENT_EDITS_DIR")?
         .or_else(|| {
             canonical_control_plane
                 .as_deref()
-                .and_then(default_document_edits_root)
+                .and_then(default_archive_root)
         })
         .map(|path| ProfileOwner::resolve_path(&path))
         .transpose()?;
+    let archive_root = match archive_root {
+        Some(root) if root.try_exists()? => Some(root),
+        _ => None,
+    };
     let mut resources = typed_profile_resources(
         canonical_control_plane.as_deref(),
         memory.as_ref(),
@@ -90,7 +95,7 @@ pub(crate) fn prepare_persistence_with_durable(
     if let Some(root) = &project_knowledge {
         resources.push(ProfileResource::Directory(root.clone()));
     }
-    if let Some(root) = &document_edits {
+    if let Some(root) = &archive_root {
         resources.push(ProfileResource::Directory(root.clone()));
     }
     if let Some(startup) = durable {
@@ -138,7 +143,7 @@ pub(crate) fn prepare_persistence_with_durable(
         memory,
         control_plane,
         history,
-        document_edits,
+        archive_root,
         project_knowledge,
         memory_publications,
     })
@@ -154,7 +159,7 @@ pub(crate) async fn configure_persistence(
         memory,
         control_plane,
         history,
-        document_edits,
+        archive_root,
         project_knowledge,
         memory_publications,
     } = preflight;
@@ -191,31 +196,29 @@ pub(crate) async fn configure_persistence(
     }
     let memory_store = configure_memory_store(state, memory_store).await?;
     configure_memory_embeddings(state, memory_store.as_ref(), owner.clone()).await?;
-    configure_control_plane_and_history_with_document_edits(
+    configure_control_plane_and_history_with_archive(
         state,
         control_plane_store,
         history,
-        DocumentEditsStartup::Runtime(document_edits.as_deref()),
+        ArchiveStartup::Runtime(archive_root.as_deref()),
     )
     .await?;
-    if let Some(root) = document_edits {
-        owner
+    if let Some(root) = archive_root {
+        let store = owner
             .with_directory(&root, || {
-                crate::document_edits::store::initialize_owned_directory(&root)
+                crate::private_storage::PrivateDirectory::open_existing(&root)
             })?
-            .map_err(io::Error::other)?;
-        let store = crate::document_edits::DocumentEditStore::open_existing(&root)
             .and_then(|store| store.with_owner(owner.clone()))
             .map_err(io::Error::other)?;
-        install_document_edit_store(&mut *state.write().await, store)?;
+        install_publication_store(&mut *state.write().await, store)?;
     }
     if let Some(root) = project_knowledge {
         owner
             .with_directory(&root, || {
-                crate::document_edits::store::initialize_owned_directory(&root)
+                crate::private_storage::initialize_owned_directory(&root)
             })?
             .map_err(io::Error::other)?;
-        crate::document_edits::workspace_boundary::ensure_separate(
+        crate::private_storage::workspace_boundary::ensure_separate(
             &root.canonicalize()?,
             state
                 .read()
@@ -234,13 +237,12 @@ pub(crate) async fn configure_persistence(
     Ok(())
 }
 
-fn install_document_edit_store(
+fn install_publication_store(
     state: &mut crate::state::DaemonState,
-    store: crate::document_edits::DocumentEditStore,
+    store: crate::private_storage::PrivateDirectory,
 ) -> io::Result<()> {
-    // Creation can resolve aliases that did not exist at the early decision.
     // Recheck the held store against the effective workspace before publishing it.
-    crate::document_edits::workspace_boundary::ensure_separate(
+    crate::private_storage::workspace_boundary::ensure_separate(
         store.canonical_root().map_err(io::Error::other)?,
         state
             .workspace
@@ -253,7 +255,7 @@ fn install_document_edit_store(
         .as_ref()
         .and_then(ControlPlaneStoreConfig::file_path)
     {
-        crate::document_edits::workspace_boundary::ensure_metadata_separate(
+        crate::private_storage::workspace_boundary::ensure_metadata_separate(
             metadata,
             state
                 .workspace
@@ -262,7 +264,7 @@ fn install_document_edit_store(
         )
         .map_err(io::Error::other)?;
     }
-    state.document_edit_store = Some(store);
+    state.publication_store = Some(store);
     Ok(())
 }
 
@@ -322,28 +324,22 @@ async fn configure_database(
     }
 }
 
-/// Protect original document evidence before backup, restore or recovery can change it.
-fn validate_document_storage(
-    staging_root: Option<&Path>,
+/// Check archived evidence and private paths before any backup or migration.
+fn validate_private_storage(
+    archive_root: Option<&Path>,
     metadata_file: Option<&Path>,
-    registry: &crate::document_edits::DocumentEditRegistry,
+    registry: &crate::published_files::PublishedFiles,
     configured_workspace: Option<&Path>,
 ) -> io::Result<()> {
     registry
         .validate()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    if staging_root.is_none() && registry != &crate::document_edits::DocumentEditRegistry::default()
-    {
-        return Err(io::Error::other(
-            "Document staging must be configured before recovering retained document evidence",
-        ));
-    }
-    if let Some(root) = staging_root {
-        crate::document_edits::workspace_boundary::ensure_separate(root, configured_workspace)
+    if let Some(root) = archive_root {
+        crate::private_storage::workspace_boundary::ensure_separate(root, configured_workspace)
             .map_err(io::Error::other)?;
     }
     if let Some(file) = metadata_file {
-        crate::document_edits::workspace_boundary::ensure_metadata_separate(
+        crate::private_storage::workspace_boundary::ensure_metadata_separate(
             file,
             configured_workspace,
         )
@@ -357,18 +353,13 @@ async fn configure_control_plane_store(
     state: &SharedDaemonState,
     config: Option<ControlPlaneStoreConfig>,
 ) -> io::Result<()> {
-    configure_control_plane_store_with_document_edits(
-        state,
-        config,
-        DocumentEditsStartup::LoaderOnly,
-    )
-    .await
+    configure_control_plane_store_with_archive(state, config, ArchiveStartup::LoaderOnly).await
 }
 
-async fn configure_control_plane_store_with_document_edits(
+async fn configure_control_plane_store_with_archive(
     state: &SharedDaemonState,
     config: Option<ControlPlaneStoreConfig>,
-    document_edits: DocumentEditsStartup<'_>,
+    archive_root: ArchiveStartup<'_>,
 ) -> io::Result<()> {
     if let Some(path) = config.as_ref().and_then(ControlPlaneStoreConfig::file_path) {
         if let Some(parent) = path
@@ -383,17 +374,17 @@ async fn configure_control_plane_store_with_document_edits(
         Some(config) => load_control_plane_snapshot(config).await?,
         None => None,
     };
-    match document_edits {
-        DocumentEditsStartup::Runtime(staging_root) => {
+    match archive_root {
+        ArchiveStartup::Runtime(archive_root) => {
             let metadata_file = config
                 .as_ref()
                 .and_then(ControlPlaneStoreConfig::file_path)
                 .map(PathBuf::as_path);
             if let Some(snapshot) = &snapshot {
-                validate_document_storage(
-                    staging_root,
+                validate_private_storage(
+                    archive_root,
                     metadata_file,
-                    &snapshot.document_edits,
+                    &snapshot.published_files,
                     snapshot
                         .workspace
                         .as_ref()
@@ -401,10 +392,10 @@ async fn configure_control_plane_store_with_document_edits(
                 )?;
             } else {
                 let guard = state.read().await;
-                validate_document_storage(
-                    staging_root,
+                validate_private_storage(
+                    archive_root,
                     metadata_file,
-                    &guard.document_edits,
+                    &guard.published_files,
                     guard
                         .workspace
                         .as_ref()
@@ -413,7 +404,7 @@ async fn configure_control_plane_store_with_document_edits(
             }
         }
         #[cfg(test)]
-        DocumentEditsStartup::LoaderOnly => {}
+        ArchiveStartup::LoaderOnly => {}
     }
     let Some(config) = config else {
         state.write().await.set_control_plane_store(None);
@@ -558,23 +549,23 @@ async fn configure_control_plane_and_history(
     control_plane: Option<ControlPlaneStoreConfig>,
     history_sqlite: Option<PathBuf>,
 ) -> io::Result<()> {
-    configure_control_plane_and_history_with_document_edits(
+    configure_control_plane_and_history_with_archive(
         state,
         control_plane,
         history_sqlite,
-        DocumentEditsStartup::LoaderOnly,
+        ArchiveStartup::LoaderOnly,
     )
     .await
 }
 
-async fn configure_control_plane_and_history_with_document_edits(
+async fn configure_control_plane_and_history_with_archive(
     state: &SharedDaemonState,
     control_plane: Option<ControlPlaneStoreConfig>,
     history_sqlite: Option<PathBuf>,
-    document_edits: DocumentEditsStartup<'_>,
+    archive_root: ArchiveStartup<'_>,
 ) -> io::Result<()> {
     let store = history_store_for(control_plane.as_ref(), history_sqlite).await?;
-    configure_control_plane_store_with_document_edits(state, control_plane, document_edits).await?;
+    configure_control_plane_store_with_archive(state, control_plane, archive_root).await?;
     let label = store.label();
     state.write().await.set_history(HistoryService::new(store));
     info!(history_store = label, "runtime history store configured");
@@ -905,7 +896,7 @@ pub(crate) fn default_tool_results_root(control_plane: &Path) -> Option<PathBuf>
     Some(control_plane.with_file_name(name))
 }
 
-fn default_document_edits_root(control_plane: &Path) -> Option<PathBuf> {
+fn default_archive_root(control_plane: &Path) -> Option<PathBuf> {
     Some(control_plane.parent()?.join("document-edits"))
 }
 
@@ -1168,7 +1159,7 @@ mod tests {
 
     #[test]
     fn profile_owner_two_real_startups_refuse_before_any_payload_or_backup_changes() {
-        let temp = crate::document_edits::store::test_support::private_directory();
+        let temp = crate::private_storage::test_support::private_directory();
         let control = temp.path().join("profile.json");
         let first = running_profile(&control, &temp.path().join("ready-one"));
         let before = profile_payload_snapshot(temp.path());
@@ -1190,8 +1181,8 @@ mod tests {
 
     #[test]
     fn profile_owner_two_real_startups_with_separate_profiles_are_independent() {
-        let one = crate::document_edits::store::test_support::private_directory();
-        let two = crate::document_edits::store::test_support::private_directory();
+        let one = crate::private_storage::test_support::private_directory();
+        let two = crate::private_storage::test_support::private_directory();
         let _one = running_profile(
             &one.path().join("state.json"),
             &one.path().join("ready-one"),
@@ -2436,13 +2427,13 @@ mod tests {
 }
 
 #[cfg(test)]
-mod document_storage_tests {
+mod private_storage_tests {
     use super::*;
-    use crate::document_edits::{DocumentEditRegistry, DocumentEditStore};
+    use crate::{private_storage::PrivateDirectory, published_files::PublishedFiles};
 
     struct Fixture {
-        _profile: crate::document_edits::store::test_support::PrivateTestDirectory,
-        _private: crate::document_edits::store::test_support::PrivateTestDirectory,
+        _profile: crate::private_storage::test_support::PrivateTestDirectory,
+        _private: crate::private_storage::test_support::PrivateTestDirectory,
         control: PathBuf,
         staging: PathBuf,
         backup: PathBuf,
@@ -2452,15 +2443,15 @@ mod document_storage_tests {
     }
 
     impl Fixture {
-        fn new(registry: DocumentEditRegistry, layout: &str) -> Self {
+        fn new(registry: PublishedFiles, layout: &str) -> Self {
             registry.validate().unwrap();
-            let profile = crate::document_edits::store::test_support::private_directory();
-            let private = crate::document_edits::store::test_support::private_directory();
+            let profile = crate::private_storage::test_support::private_directory();
+            let private = crate::private_storage::test_support::private_directory();
             let metadata_parent = profile.path().join("metadata");
             std::fs::create_dir(&metadata_parent).unwrap();
             let control = metadata_parent.join("meeting-notes.json");
-            let staging = private.path().join("document-edits");
-            crate::document_edits::store::initialize_owned_directory(&staging).unwrap();
+            let staging = private.path().join("private-archive");
+            crate::private_storage::initialize_owned_directory(&staging).unwrap();
             let workspace = match layout {
                 "metadata" => metadata_parent,
                 "stage" => private.path().to_path_buf(),
@@ -2471,7 +2462,7 @@ mod document_storage_tests {
             std::fs::create_dir_all(&workspace).unwrap();
             let mut snapshot = crate::state::DaemonState::new().control_plane_snapshot();
             snapshot.version = CONTROL_PLANE_STORE_VERSION - 1;
-            snapshot.document_edits = registry;
+            snapshot.published_files = registry;
             snapshot.workspace = Some(crate::control_plane_store::WorkspaceConfig {
                 root_path: workspace,
                 ..Default::default()
@@ -2499,10 +2490,10 @@ mod document_storage_tests {
         }
 
         async fn load(&self, staging: bool) -> io::Result<()> {
-            configure_control_plane_store_with_document_edits(
+            configure_control_plane_store_with_archive(
                 &self.state,
                 Some(ControlPlaneStoreConfig::Json(self.control.clone())),
-                DocumentEditsStartup::Runtime(staging.then_some(self.staging.as_path())),
+                ArchiveStartup::Runtime(staging.then_some(self.staging.as_path())),
             )
             .await
         }
@@ -2517,123 +2508,56 @@ mod document_storage_tests {
                 serde_json::to_value(guard.control_plane_snapshot()).unwrap(),
                 self.before
             );
-            assert!(guard.document_edit_store.is_none());
+            assert!(guard.publication_store.is_none());
             assert_eq!(std::fs::read_dir(&self.staging).unwrap().count(), 0);
         }
     }
 
-    async fn publication_registry() -> DocumentEditRegistry {
-        use crate::approvals::{
-            ApprovalDecisionKind, ApprovalRequest, ApprovalResolution, ApprovalStatus,
-            PendingApprovalStart, ResolvedBy,
-        };
-        use anima_core::{DataValue, ToolCall};
-        let mut registry = crate::document_edits::metadata_review_registry_fixture().await;
-        let record = registry.records().next().unwrap().clone();
-        let draft = record.draft;
-        let now = draft.created_at_ms + 1;
-        let DataValue::Object(args) = crate::tools::generated_documents::schema_data(
-            serde_json::json!({"proposal_id":draft.id,"review_sha256":record.review_sha256,"file_path":draft.file_path,"expected_destination":draft.expected_destination}),
-        ) else {
-            unreachable!()
-        };
-        let call = ToolCall {
-            id: "storage-fixture".into(),
-            name: "apply_document_edit".into(),
-            args,
-        };
-        let witness = crate::document_edits::approval::capture(&registry, &draft.scope, &call, now)
-            .unwrap()
-            .unwrap();
-        let projected = witness.approval_call(&call);
-        let mut approval = ApprovalRequest::pending(
-            PendingApprovalStart {
-                agent_id: &draft.scope.agent_id,
-                session_id: &draft.scope.session_id,
-                run_id: &draft.scope.run_id,
-                call: &projected,
-                timeout_ms: 1000,
-                reason: None,
-            },
-            now,
-        );
-        approval.resolve(
-            ApprovalStatus::Allowed,
-            ApprovalResolution {
-                decision: Some(ApprovalDecisionKind::AllowOnce),
-                note: None,
-                matcher: None,
-                rule_id: None,
-                resolved_by: ResolvedBy::Owner,
-                resolved_at_ms: now,
-            },
-        );
-        let proof = witness.resolved_approval(&call, &approval).unwrap();
-        registry
-            .begin_apply(
-                &draft.id,
-                &record.review_sha256,
-                &draft.scope,
-                &proof,
-                &call.id,
-                now,
-            )
-            .unwrap();
-        registry.begin_publication(&draft.id, &call.id).unwrap();
-        registry
-            .confirm_publication(&draft.id, &call.id, &draft.candidate_sha256, None, now)
-            .unwrap();
-        registry.validate().unwrap();
-        registry
-    }
-
     #[tokio::test]
-    async fn strict_document_storage_rejects_stage_overlap_before_restore() {
-        let fixture = Fixture::new(DocumentEditRegistry::default(), "stage");
+    async fn strict_private_storage_rejects_stage_overlap_before_restore() {
+        let fixture = Fixture::new(PublishedFiles::default(), "stage");
         assert!(fixture.load(true).await.is_err());
         fixture.assert_untouched().await;
-        let store = DocumentEditStore::open_existing(&fixture.staging).unwrap();
+        let store = PrivateDirectory::open_existing(&fixture.staging).unwrap();
         let mut guard = fixture.state.write().await;
         guard.workspace = Some(crate::control_plane_store::WorkspaceConfig {
             root_path: fixture.staging.parent().unwrap().to_path_buf(),
             ..Default::default()
         });
-        assert!(install_document_edit_store(&mut guard, store).is_err());
-        assert!(guard.document_edit_store.is_none());
+        assert!(install_publication_store(&mut guard, store).is_err());
+        assert!(guard.publication_store.is_none());
     }
 
     #[tokio::test]
-    async fn strict_document_storage_rejects_missing_staging_with_retained_evidence() {
+    async fn old_profiles_restore_without_the_private_directory() {
         for registry in [
-            crate::document_edits::metadata_review_registry_fixture().await,
-            publication_registry().await,
+            crate::published_files::archived_fixture(),
+            crate::published_files::publication_fixture("profile", "workspace"),
         ] {
-            let fixture = Fixture::new(registry, "child");
-            assert!(fixture.load(false).await.is_err());
-            fixture.assert_untouched().await;
+            let fixture = Fixture::new(registry.clone(), "child");
+            fixture.load(false).await.unwrap();
+            let guard = fixture.state.read().await;
+            assert!(guard.publication_store.is_none());
+            assert_eq!(guard.control_plane_snapshot().published_files, registry);
         }
     }
 
     #[tokio::test]
-    async fn strict_document_storage_allows_unconfigured_empty_state() {
+    async fn strict_private_storage_allows_unconfigured_empty_state() {
         let state = Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
-        configure_control_plane_store_with_document_edits(
-            &state,
-            None,
-            DocumentEditsStartup::Runtime(None),
-        )
-        .await
-        .unwrap();
+        configure_control_plane_store_with_archive(&state, None, ArchiveStartup::Runtime(None))
+            .await
+            .unwrap();
         assert_eq!(
-            state.read().await.document_edits,
-            DocumentEditRegistry::default()
+            state.read().await.published_files,
+            PublishedFiles::default()
         );
-        assert!(state.read().await.document_edit_store.is_none());
+        assert!(state.read().await.publication_store.is_none());
     }
 
     #[tokio::test]
-    async fn strict_document_metadata_rejects_overlap_even_with_empty_original_registry() {
-        let fixture = Fixture::new(DocumentEditRegistry::default(), "metadata");
+    async fn strict_profile_metadata_rejects_overlap_even_with_empty_original_registry() {
+        let fixture = Fixture::new(PublishedFiles::default(), "metadata");
         for staging_configured in [true, false] {
             assert!(fixture.load(staging_configured).await.is_err());
             fixture.assert_untouched().await;
@@ -2641,12 +2565,14 @@ mod document_storage_tests {
     }
 
     #[tokio::test]
-    async fn strict_document_metadata_preserves_prepared_and_published_evidence_before_restore() {
+    async fn strict_profile_metadata_preserves_prepared_and_published_evidence_before_restore() {
         for registry in [
-            crate::document_edits::metadata_review_registry_fixture().await,
-            publication_registry().await,
+            crate::published_files::archived_fixture(),
+            crate::published_files::publication_fixture("profile", "workspace"),
         ] {
-            let contains_review = registry.records().next().is_some();
+            let contains_review = serde_json::to_value(&registry).unwrap()["drafts"]
+                .get("proposal")
+                .is_some();
             let fixture = Fixture::new(registry, "metadata");
             if contains_review {
                 assert!(String::from_utf8_lossy(&fixture.original)
@@ -2658,9 +2584,9 @@ mod document_storage_tests {
     }
 
     #[tokio::test]
-    async fn strict_document_metadata_install_rechecks_the_configured_file() {
-        let fixture = Fixture::new(DocumentEditRegistry::default(), "metadata");
-        let store = DocumentEditStore::open_existing(&fixture.staging).unwrap();
+    async fn strict_profile_metadata_install_rechecks_the_configured_file() {
+        let fixture = Fixture::new(PublishedFiles::default(), "metadata");
+        let store = PrivateDirectory::open_existing(&fixture.staging).unwrap();
         let mut guard = fixture.state.write().await;
         guard.set_control_plane_store(Some(ControlPlaneStoreConfig::Json(fixture.control.clone())));
         guard.workspace = Some(crate::control_plane_store::WorkspaceConfig {
@@ -2668,8 +2594,8 @@ mod document_storage_tests {
             ..Default::default()
         });
         let before = serde_json::to_value(guard.control_plane_snapshot()).unwrap();
-        assert!(install_document_edit_store(&mut guard, store).is_err());
-        assert!(guard.document_edit_store.is_none());
+        assert!(install_publication_store(&mut guard, store).is_err());
+        assert!(guard.publication_store.is_none());
         assert_eq!(
             serde_json::to_value(guard.control_plane_snapshot()).unwrap(),
             before
@@ -2678,9 +2604,9 @@ mod document_storage_tests {
     }
 
     #[tokio::test]
-    async fn strict_document_metadata_allows_child_and_sibling_workspaces_excluding_the_file() {
+    async fn strict_profile_metadata_allows_child_and_sibling_workspaces_excluding_the_file() {
         for layout in ["child", "sibling"] {
-            let fixture = Fixture::new(DocumentEditRegistry::default(), layout);
+            let fixture = Fixture::new(PublishedFiles::default(), layout);
             fixture.load(true).await.unwrap();
             assert_eq!(std::fs::read(&fixture.backup).unwrap(), fixture.original);
         }
@@ -2688,9 +2614,9 @@ mod document_storage_tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn strict_document_metadata_refuses_unavailable_file_without_changes() {
+    async fn strict_profile_metadata_refuses_unavailable_file_without_changes() {
         use std::os::windows::fs::OpenOptionsExt;
-        let fixture = Fixture::new(DocumentEditRegistry::default(), "metadata");
+        let fixture = Fixture::new(PublishedFiles::default(), "metadata");
         let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0)

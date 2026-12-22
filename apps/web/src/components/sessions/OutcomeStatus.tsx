@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { OutcomeCriterion, OutcomeObservation, OutcomeStatus as Status, Run, RunOutcome } from '@animaos/sdk';
+import type { OutcomeObservation, OutcomeStatus as Status, Run, RunOutcome } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import { notifyGoalChange } from '../../hooks/useGoalActivity';
 
@@ -11,23 +11,25 @@ const LABELS: Record<Status, string> = {
   exhausted: 'Success criteria reached the run’s limit', stopped: 'Success criteria stopped',
 };
 
-export function describeOutcomeCriterion(criterion: OutcomeCriterion): string {
+type ReportCriterion = RunOutcome['definition']['criteria'][number];
+
+export function describeOutcomeCriterion(criterion: ReportCriterion): string {
   switch (criterion.kind) {
     case 'response_text': return `Reply contains “${criterion.contains}”`;
     case 'file_exists': return `${criterion.path} exists`;
     case 'source_coverage': return 'The model’s context includes every selected project source in full';
-    case 'document': return `${criterion.path}: ${criterion.check === 'complete_rendering' ? 'Complete rendering required' : 'Recalculation without errors required'}`;
+    case 'document': return [criterion.path, criterion.check.replaceAll('_', ' ')].join(' · ');
     case 'file_text': return `${criterion.path} contains “${criterion.contains}”`;
     case 'file_sha256': return `${criterion.path} matches SHA-256 ${criterion.sha256}`;
     case 'file_json': return `${criterion.path}: JSON value at ${criterion.pointer || '(root)'} must equal ${JSON.stringify(criterion.expected)}`;
-    case 'artifact_inspection': return `Artifact inspection ${criterion.reportSha256}, ${criterion.locator}`;
+    case 'artifact_inspection': return [criterion.reportSha256, criterion.locator].join(' · ');
     case 'quality': return criterion.rubric;
   }
 }
 
 const VERDICTS = { met: 'Passed', not_met: 'Not met', inconclusive: 'Unverified' };
 
-function criterionResult(criterion: OutcomeCriterion, iterations: RunOutcome['iterations']) {
+function criterionResult(criterion: ReportCriterion, iterations: RunOutcome['iterations']) {
   let latest: OutcomeObservation | undefined;
   const changes: string[] = [];
   for (const check of iterations) {
@@ -80,9 +82,10 @@ function OutcomeReport({ run, source, enabled }: { run: Run; source: RunOutcome;
   const changed = results.filter((row) => row.changes.length > 0).length;
   const allPassed = passed > 0 && passed === results.length;
   const stale = Boolean(error) || (current.status === 'needs_review' && allPassed);
-  const historical = stale || ['stopped', 'needs_input', 'checking', 'correcting'].includes(current.status);
+  const archived = current.definition.criteria.some((row) => row.kind === 'document' || row.kind === 'artifact_inspection');
+  const historical = archived || stale || ['stopped', 'needs_input', 'checking', 'correcting'].includes(current.status);
   const tally = [passed && `${passed} passed`, missing && `${missing} not met`, unverified && `${unverified} unverified`].filter(Boolean).join(' · ');
-  const canAccept = current.status === 'awaiting_owner' && current.definition.acceptance === 'owner_required' &&
+  const canAccept = !archived && current.status === 'awaiting_owner' && current.definition.acceptance === 'owner_required' &&
     allPassed && /^[a-f0-9]{64}$/i.test(current.reportSha256 ?? '');
   const disabled = !enabled || busy !== null;
   const request = async (action: Action) => {
@@ -120,7 +123,7 @@ function OutcomeReport({ run, source, enabled }: { run: Run; source: RunOutcome;
   };
   return <>
     <summary className="cursor-pointer" aria-live="polite">
-      <span className="font-medium text-ink">{LABELS[current.status]}</span>{' '}
+      <span className="font-medium text-ink">{archived ? 'Archived report' : LABELS[current.status]}</span>{' '}
       <span>{current.consumedCorrections}/{current.definition.maxCorrections ?? 2} corrections</span>
       <span className="mt-1 block">
         <span>{historical && current.iterations.length > 0 && 'Last check · '}{tally}</span>
@@ -138,7 +141,7 @@ function OutcomeReport({ run, source, enabled }: { run: Run; source: RunOutcome;
       </ul>
       {current.definition.criteria.some((criterion) => criterion.kind === 'quality') && <p>A quality criterion needs an independent verifier. Text and file identity checks cannot satisfy it.</p>}
       {current.definition.criteria.some((criterion) => criterion.kind === 'source_coverage') && <p>Source coverage checks what reached the model. It does not verify the reply’s accuracy.</p>}
-      <p>Meeting criteria is separate from your acceptance. File checks use the versions observed by the daemon.</p>
+      {archived ? <p>These are saved observations. You can no longer run or accept these checks.</p> : <p>Meeting criteria is separate from your acceptance. File checks use the versions observed by the daemon.</p>}
       <details><summary className="cursor-pointer">Evidence identity</summary><dl className="grid gap-1">
         <dt>Run</dt><dd className="font-mono">{current.rootRunId}</dd>
         <dt>Revision</dt><dd>{current.revision}</dd>

@@ -65,9 +65,6 @@ impl DaemonState {
             self.workspace
                 .as_ref()
                 .map(|workspace| workspace.root_path.clone()),
-            self.calendar_manager
-                .as_ref()
-                .and_then(|manager| manager.upgrade()),
         )
         .with_profile_owner(self.profile_owner())
         .with_tool_results(self.tool_result_store())
@@ -75,24 +72,8 @@ impl DaemonState {
         .with_execution_service(self.execution.clone())
         .with_checkpoint_root(self.checkpoint_root.clone())
         .with_owner_time_zone(self.owner_time_zone.clone())
-        .with_mail(self.mail_manager.as_ref().and_then(|mail| mail.upgrade()))
         .with_connected_search(
             self.connected_search_service
-                .as_ref()
-                .and_then(|service| service.upgrade()),
-        )
-        .with_drive(
-            self.drive_manager
-                .as_ref()
-                .and_then(|manager| manager.upgrade()),
-        )
-        .with_microsoft_files(
-            self.microsoft_files_manager
-                .as_ref()
-                .and_then(|manager| manager.upgrade()),
-        )
-        .with_document_edits(
-            self.document_edit_service
                 .as_ref()
                 .and_then(|service| service.upgrade()),
         )

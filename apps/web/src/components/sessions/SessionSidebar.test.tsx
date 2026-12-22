@@ -89,7 +89,7 @@ describe('SessionSidebar', () => {
       title: 'Imported · Fix flaky upload test',
       origin: 'import',
       importedFrom: {
-        tool: 'codex',
+        tool: 'archived-source',
         foreignSessionId: 'c-1',
         pathHash: 'abc',
         cwd: '/Users/ana/code/uploader',
@@ -98,7 +98,7 @@ describe('SessionSidebar', () => {
     });
     renderSidebar({ sessions: [imported] });
     const row = screen.getByRole('button', { name: 'Imported · Fix flaky upload test' });
-    expect(within(row).getByText('Codex')).toBeInTheDocument();
+    expect(within(row).getByText('archived-source')).toBeInTheDocument();
   });
 
   it('groups by day, nests helpers, and marks unread, working, and current rows', async () => {

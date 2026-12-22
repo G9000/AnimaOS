@@ -23,15 +23,6 @@ use crate::runtime_serde::{
     tool_step_input_json,
 };
 
-/// A host may answer a single, explicit request with one batch of ordinary
-/// tools. Results pass through the same approval, journal and evaluator path.
-/// The driver lives only for this turn and receives no conversation history.
-#[async_trait::async_trait]
-pub trait LocalTurn: Send + Sync {
-    fn calls(&self, tools: &[crate::agent::ToolDescriptor]) -> Vec<ToolCall>;
-    async fn reply(&self) -> Content;
-}
-
 #[path = "runtime/run_delta.rs"]
 mod run_delta;
 pub use run_delta::{new_room_id, RuntimeRunBase, RuntimeRunDelta, RuntimeRunUndo};
@@ -720,16 +711,15 @@ impl AgentRuntime {
         F: Fn(AgentState, Message, ToolCall) -> Fut,
         Fut: Future<Output = TaskResult<Content>>,
     {
-        self.run_in_room_with_driver(room_id, history, input, None, execute_tool)
+        self.run_with_context_and_tools_impl(room_id, history, input, execute_tool)
             .await
     }
 
-    pub async fn run_in_room_with_driver<F, Fut>(
+    async fn run_with_context_and_tools_impl<F, Fut>(
         &mut self,
         room_id: String,
         history: Vec<Message>,
         input: Content,
-        local: Option<&dyn LocalTurn>,
         execute_tool: F,
     ) -> TaskResult<Content>
     where
@@ -820,21 +810,17 @@ impl AgentRuntime {
             } else {
                 None
             };
-            let mut context_parts = if local.is_some() {
-                Vec::new()
-            } else {
-                match self
-                    .build_provider_context(&user_message, &mut provider_snapshots)
-                    .await
-                {
-                    Ok(parts) => parts,
-                    Err(error) => {
-                        let duration_ms = now_millis().saturating_sub(start);
-                        self.mark_failed(error, duration_ms);
-                        return self.last_task.clone().unwrap_or_else(|| {
-                            TaskResult::error("provider context failed", duration_ms)
-                        });
-                    }
+            let mut context_parts = match self
+                .build_provider_context(&user_message, &mut provider_snapshots)
+                .await
+            {
+                Ok(parts) => parts,
+                Err(error) => {
+                    let duration_ms = now_millis().saturating_sub(start);
+                    self.mark_failed(error, duration_ms);
+                    return self.last_task.clone().unwrap_or_else(|| {
+                        TaskResult::error("provider context failed", duration_ms)
+                    });
                 }
             };
             model_calls += 1;
@@ -921,9 +907,7 @@ impl AgentRuntime {
                 system.push_str(REPEATED_TOOL_CYCLE_HINT);
                 cycle_hint_pending = false;
             }
-            let messages = if local.is_some() {
-                Vec::new()
-            } else if let Some(budget) = &self.request_budget {
+            let messages = if let Some(budget) = &self.request_budget {
                 let (selected, estimate) = budget.project(
                     &mut system,
                     &conversation,
@@ -963,35 +947,6 @@ impl AgentRuntime {
                     )
                 });
                 let call = Box::pin(async {
-                    if let Some(driver) = local {
-                        if conversation[history_len + 1..]
-                            .iter()
-                            .any(|m| m.role == MessageRole::User)
-                        {
-                            return Err("The request changed. Start a new turn with the updated instructions.".into());
-                        }
-                        let calls = if model_calls == 1 && !wrapup {
-                            driver.calls(config.tools.as_deref().unwrap_or_default())
-                        } else {
-                            Vec::new()
-                        };
-                        let (content, tool_calls, stop_reason) = if calls.is_empty() {
-                            (driver.reply().await, None, ModelStopReason::End)
-                        } else {
-                            (Content::default(), Some(calls), ModelStopReason::ToolCall)
-                        };
-                        let response = crate::ModelGenerateResponse {
-                            content,
-                            tool_calls,
-                            stop_reason,
-                            usage: TokenUsage::default(),
-                        };
-                        return crate::ModelStreamSink::emit(
-                            &sink,
-                            crate::ModelStreamFrame::Final(response),
-                        )
-                        .await;
-                    }
                     if let Some(context) = &model_context {
                         if self.run_id.as_deref() != Some(context.execution.run_id.as_str()) {
                             return Err("Execution scope does not match the runtime run".into());

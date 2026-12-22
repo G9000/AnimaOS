@@ -1,5 +1,7 @@
 # Native harness acceptance
 
+These are dated results for earlier builds. Some tools recorded here have since been removed. See [the current harness guide](general-purpose-harness.md) for today’s capabilities and the checks still needed for release.
+
 ## M74 retained-handle retirement and report-save acceptance (2026-10-16)
 
 The Windows acceptance guard confirms retirement on the same retained process

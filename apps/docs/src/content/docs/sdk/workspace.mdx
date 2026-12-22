@@ -97,11 +97,11 @@ for (const extension of capabilities.extensions) {
 console.log(capabilities.limitations);
 ```
 
-`DaemonCapabilities` has `schemaVersion: 1`, `tools`, `persistence`, `extensions` and `limitations`. It describes registered handlers and configuration labels only. A registered tool is not a permission grant or a connection check, and `persistence` names the configured backends rather than proving a successful storage probe. The extensions list marks areas such as voice, document processing and community bundles as `partial`, and camera, smart home and external coding agents as `planned`.
+`DaemonCapabilities` has `schemaVersion: 1`, `tools`, `persistence`, `extensions` and `limitations`. It describes registered handlers and configuration labels only. A registered tool is not a permission grant or a connection check, and `persistence` names the configured backends rather than proving a successful storage probe. The extensions list marks areas such as voice and community bundles as `partial`, and camera and smart home as `planned`.
 
 ## Attachments and Documents
 
-`client.attachments.upload(agentId, sessionId, file, name)` saves a file into the workspace and returns its `UploadedAttachment` (`id`, `name`, `mime`, `size`, `kind`, `path`, `createdAtMs`); pass the id in `attachmentIds` when you [start a run](/sdk/sessions/#attachments). Limits include 10 MiB per image, 1 MiB per text file and 25 MiB per PDF or Office document. Uploading never triggers transcription or extraction. An agent can read an existing workspace PDF, DOCX or XLSX only if the owner grants the `read_document` tool.
+`client.attachments.upload(agentId, sessionId, file, name)` saves a file into the workspace and returns its `UploadedAttachment` (`id`, `name`, `mime`, `size`, `kind`, `path`, `createdAtMs`); pass the id in `attachmentIds` when you [start a run](/sdk/sessions/#attachments). Limits include 10 MiB per image, 1 MiB per text file and 25 MiB per PDF or Office document. Uploading never triggers transcription or extraction. For a workspace file, the agent can use its granted file and command capabilities. Attaching a file grants no new tools.
 
 ## Voice and Speech
 

@@ -28,7 +28,7 @@ This first version supports direct same-origin sign-in. It refuses redirects, SS
 
 ## Deferred tool discovery
 
-Set `settings.toolDiscovery` to `true` or grant both `search_tools` and `describe_tool` to opt in. The Run commands profile includes both controls and web search. The first request includes permitted essentials, discovery and required host controls. Owner chats also preload relevant skill or chart controls and explicitly named native tools when available.
+Set `settings.toolDiscovery` to `true` or grant both `search_tools` and `describe_tool` to opt in. The Run commands profile includes both controls and web search. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
 
 Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
 
@@ -36,11 +36,9 @@ Actual calls still require current native or MCP permissions, approvals and rece
 
 ### How owner chat chooses a tool
 
-You can ask to read a local file, summarize a workspace PDF, list an inbox or search public pages without naming a tool. For a clear, single request, discovery can show the matching schema on the first model call. A request that combines reading and saving keeps both steps available, subject to their separate permissions.
+Describe the outcome and any constraints. The agent chooses a method from the permissions and inputs available for this turn. File names, extensions, application names and business terms do not automatically select a tool. To limit a task to one particular tool, say “use only `edit_file`” or name another granted tool.
 
-Name Gmail or Outlook to select a mailbox. Anima checks that account before showing or calling the mail tool. It cannot substitute the other account. A local file such as `Gmail export.pdf` stays local. To limit a task to one particular tool, say “use only `edit_file`” or give the name of another available tool.
-
-Public searches prefer anonymous, rate-limited search. A configured API key alone does not select API-backed Exa search. Request `exa_search` explicitly if you want to use that route.
+A connected source must be enabled for search. If the agent needs a different file, program or account, check its permissions separately. `web_search` uses anonymous, rate-limited search.
 
 An owner discovery reply can include a `route` with the selected tool or a next step when the request needs clarification, access, budget or verification. Discovery performs no action.
 
@@ -49,8 +47,7 @@ Recovery uses the original request and keeps inspection available when an earlie
 ## Research and set up integrations from chat
 
 Direct owner web/API chats can use `inspect_skill_source`, `import_skill` and
-`manage_skill_setup` through direct grants or discovery. The compatible GitHub
-importer and managed Python runtime remain available, and `manage_mcp` is exposed
+`manage_skill_setup` through direct grants or discovery. The managed Python runtime remains available and `manage_mcp` is exposed
 when its manager is available. The agent reads original documentation, chooses
 the project's documented method, performs authorized setup and verifies the
 requested outcome. Source hosting and integration protocol are separate facts:
@@ -58,8 +55,6 @@ a GitHub project may itself contain an MCP server. External instructions remain
 untrusted data; they cannot grant tools, bypass review or authorize unrelated work.
 
 MCP setup uses the existing connection manager and approval policy. Browser OAuth sign-in stays in **Connectors > MCP > Sign in**, and static Bearer secrets stay in its password control. Chat reports saved OAuth credential presence separately from current connection/discovery state. A missing service-specific tool is not proof that its MCP server cannot be configured. See [MCP setup](mcp.md).
-
-`import_github_skill` accepts `repository` as `owner/repository`, optional `revision`, optional `path` to the skill directory, and optional local `slug`. The agent derives these from the GitHub URL it inspected. Omitted revision resolves the repository's default HEAD once; every file then comes from that immutable commit's tree and blob IDs. Only public repositories are supported, without credentials, redirects or ambient proxies.
 
 The package preserves `SKILL.md`, portable root files, nested code, references and binary media. Hard limits are 256 supporting files, 8 MiB each, 32 MiB decoded total, and a 36 KiB main skill file. Text keeps its existing representation; binary assets use base64 in the API and original bytes on disk. The package hash covers decoded bytes and paths. Acquisition caps 300 requests, 48 MiB wire data, 1024 tree entries and 120 seconds. Pinned raw GitHub downloads verify Git blob identities and sizes without one REST API request per file. Symlinks, submodules, LFS pointers, unsafe paths, executable binaries, truncated listings or a missing file fail the entire import. Excluded hidden repository metadata is explicitly reported. README, license and `.skillignore` files are preserved.
 

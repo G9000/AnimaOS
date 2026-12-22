@@ -24,12 +24,7 @@ import {
 import { PLAN_TOOL, parsePlan } from '../../lib/plan';
 import { formatTime } from '../ui-bits';
 import { PlanCard } from './PlanCard';
-import { DocumentEditCard } from '../documents/DocumentEditCard';
 import { ImageApprovalCard } from '../images/ImageApprovalCard';
-import { daemon } from '../../lib/daemon-api';
-
-const loadDocumentReview = (proposalId: string, agentId: string, sessionId: string, options: { signal: AbortSignal }): Promise<unknown> =>
-  daemon.documentEdits.review(proposalId, agentId, sessionId, options);
 
 const DECISIONS: readonly ApprovalDecision[] = [
   'allow_once',
@@ -106,9 +101,6 @@ function MatcherEditor({
 export function ApprovalCard(props: ApprovalCardProps) {
   if (props.approval.tool === 'generate_image' || props.approval.tool === 'edit_image') {
     return <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />;
-  }
-  if (props.approval.tool === 'apply_document_edit') {
-    return <DocumentEditCard approval={props.approval} onDecide={props.onDecide} load={loadDocumentReview} />;
   }
   // A plan reads as steps; one cut short falls back to the plain card.
   const plan =

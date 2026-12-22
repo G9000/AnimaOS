@@ -14,7 +14,6 @@ interface CompanionOptions {
   ownerName?: string;
   personality?: PersonalityPreset;
   purpose?: string;
-  codingInstruction?: string;
   mission?: string;
 }
 
@@ -28,7 +27,6 @@ export function companionPersonality({
   ownerName,
   personality = 'balanced',
   purpose,
-  codingInstruction,
   mission,
 }: CompanionOptions): string {
   return [
@@ -43,7 +41,6 @@ export function companionPersonality({
       purpose?.trim()
         ? `What you are for: ${paragraph(purpose)}`
         : 'Help the owner plan, research, organize files and follow through on everyday work.',
-      codingInstruction,
       mission?.trim() && `Workspace context: ${paragraph(mission)}`,
     ].filter(Boolean).join('\n'),
     defaultPersonality.trim(),

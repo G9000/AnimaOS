@@ -57,8 +57,6 @@ impl DiscordManager {
             return Ok(());
         };
         let title = text::thread_title(&title);
-        let title_lock = self.title_lock(c);
-        let _title = title_lock.lock().await;
         // A separate lifecycle claim lets reply delivery proceed during title I/O,
         // while credential changes still drain all in-flight native effects.
         let Some(_claim) = self.claim_title(&c.id, epoch) else {

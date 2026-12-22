@@ -1,12 +1,9 @@
 //! Native Discord channel and thread runtime. Adapted behavior: see HERMES-NOTICE.
 mod attachments;
-pub(crate) mod channel_admin_model;
-pub(crate) mod channel_model;
 pub(crate) mod client;
 pub(crate) mod credentials;
 mod delivery;
 pub(crate) mod gateway;
-pub(crate) mod guild_tools;
 mod inbound;
 mod interactions;
 mod lifecycle;
@@ -18,7 +15,6 @@ pub(crate) mod sender;
 pub(crate) mod text;
 #[cfg(test)]
 mod text_tests;
-pub(crate) mod thread_tools;
 mod titles;
 mod typing;
 use crate::agent_runs::AgentRunCoordinator;
@@ -28,7 +24,6 @@ use crate::state::DaemonState;
 use anima_service_adapters::connectors::{
     ConnectorReceiveRequest, ConnectorSendRequest, ConnectorTransport,
 };
-pub(crate) use channel_model::*;
 use client::{DiscordTransport, DiscordTransportError};
 use credentials::{DiscordBotToken, DiscordCredentialStore};
 pub(crate) use model::*;
@@ -161,7 +156,6 @@ pub(crate) struct DiscordManager {
     gateway: Option<Arc<dyn gateway::GatewayFactory>>,
     gateway_states: Arc<Mutex<HashMap<String, (u64, gateway::GatewayHealth)>>>,
     typing_workers: Arc<Mutex<HashMap<String, typing::TypingWorker>>>,
-    title_locks: Arc<StdMutex<HashMap<String, std::sync::Weak<Mutex<()>>>>>,
     intake: Arc<Mutex<()>>,
     discovered: Arc<Mutex<HashMap<String, Vec<(u64, String, String, Option<String>)>>>>,
     lifecycle: Arc<Mutex<()>>,
@@ -188,7 +182,6 @@ impl Clone for DiscordManager {
             gateway: self.gateway.clone(),
             gateway_states: self.gateway_states.clone(),
             typing_workers: self.typing_workers.clone(),
-            title_locks: self.title_locks.clone(),
             intake: self.intake.clone(),
             discovered: self.discovered.clone(),
             lifecycle: self.lifecycle.clone(),
@@ -224,7 +217,6 @@ impl DiscordManager {
             gateway: None,
             gateway_states: Arc::new(Mutex::new(HashMap::new())),
             typing_workers: Arc::new(Mutex::new(HashMap::new())),
-            title_locks: Arc::new(StdMutex::new(HashMap::new())),
             intake: Arc::new(Mutex::new(())),
             discovered: Arc::new(Mutex::new(HashMap::new())),
             lifecycle: Arc::new(Mutex::new(())),

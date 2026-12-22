@@ -1,225 +1,29 @@
-# Creating and reading documents
+# Files and attachments
 
-## Create finished files
+## Working with a file
 
-Enable **Files & documents** in the agent's built-in tool settings, then ask for
-a Word document (`.docx`), Excel workbook (`.xlsx`), PowerPoint presentation
-(`.pptx`), or PDF. For example:
+Tell Anima what you want to learn or change and identify the file.
+With workspace access, the agent can inspect a text file, search a directory
+or write a result. When a file needs a different reader, an agent with
+command access can use an installed program or write a small script.
+A terminal program runs with the host account's operating system access.
+Check the requested command, destination and any network access before approving.
 
-> Create a quarterly report as a Word document and a PDF, with a summary,
-> headings, next steps, and a table of results. Save them under reports.
+For a conversion or edit, a useful request is to save a separate copy and
+check it with an independent reader. If the program or permission is missing,
+the agent should say what it could verify. A file extension alone cannot
+establish that the operation succeeded.
 
-> Create an Excel workbook with separate Budget and Owners sheets, then make a
-> short PowerPoint briefing from the same information.
+## Downloading earlier files
 
-The native `write_document` tool creates the file from structured content without
-an Office installation, Python, a converter, or another service. Word documents
-and PDFs support headings, paragraphs, bullet lists, and tables. Workbooks
-support named sheets, column headings, and text, numeric, Boolean, or empty
-cells. Presentations support titled slides, text, bullets, and tables.
-
-The agent can return a **Download** link in the owner chat. Downloading starts
-only when you click it. You can also open **Files**, refresh, select the generated
-file, and choose **Download current file**. The **Content preview** shows readable
-text and tables; open the downloaded file in its usual application to inspect
-the final layout. Original text-file previews remain plain text.
-
-To revise an Anima-generated file, ask for the change and name its path. The
-agent uses `read_document_source` to read its complete source and current hash,
-then resubmits the revised document with that hash. Creating over an existing
-file without the hash, or revising a file that changed since it was read, is
-refused. Anima serializes its own document writes; external applications do not
-share that lock or its final file checks. Normal file-write approval,
-cancellation, and configured native file checkpoints still apply. Enabling a
-tool does not approve a particular write.
-Existing custom grants are preserved until you explicitly change them.
-
-This creation path revises Anima-generated files. Images, charts, spreadsheet
-formulas/calculation, and a visual Office editor are outside its scope. For
-supported changes to existing Office files, see the editing section below.
-Text beginning with `=` stays literal spreadsheet
-text. The document source is limited to 48 KiB and the finished file to 4 MiB;
-oversized content is refused. PDF uses an embedded font for supported
-left-to-right text and refuses missing glyphs or scripts requiring complex
-shaping/bidirectional layout rather than silently rendering them incorrectly.
-Word, Excel, and PowerPoint use their applications' text rendering. Slide content
-must fit its slide; split a large table or long text across slides when requested.
-
-Generated files include versioned source metadata. A readable preview, editable
-source, and binary download require the whole file to match its deterministic
-rendered source. Externally modified files, unknown source versions, and files
-without matching metadata are refused by this delivery path. Workspace path,
-hidden-file, link, and credential-field exclusions remain in effect. These
-checks establish content consistency, not authorship or business correctness.
-
-## Edit an existing Office document
-
-On Windows, enable **Edit existing documents** in the agent's built-in tool
-settings and save. This gives the agent access to inspect a supported document
-and propose edits; it does not approve a change. In your own chat, attach the
-Word (`.docx`), Excel (`.xlsx`) or PowerPoint (`.pptx`) file to your message, or
-name a file already in the workspace. Ask for the change and the workspace
-path where the result should be saved. The document's contents may enter the
-conversation and be sent to your selected model.
-
-Choose a workspace that excludes both private profile settings and private
-editing storage. A separate editing directory alone does not resolve a profile
-settings file inside the workspace. Keep existing editing data for recovery;
-do not redirect uncertain work to an empty directory or delete its evidence.
-
-When **Review document changes** appears, check the source, destination, all
-changes, and the before and after content. Choose **Apply these changes** to
-approve that specific change, or **Keep original** to decline it. Every new
-publication needs its own approval. If the review expires or the source or
-destination changes, ask for a fresh review. If a decision cannot be confirmed,
-refresh the chat and check its status before taking another action.
-
-An uploaded original remains unchanged. To keep an existing workspace source
-unchanged, ask for a new output path. The review identifies whether the result
-will create a new file or replace the reviewed existing file. After applying,
-use the download link or select the file in **Files** and choose
-**Download current file**. The content preview is structural; open the downloaded
-file in its usual Office application to check layout, appearance and calculations.
-
-Editing supports selected text changes in Word and PowerPoint, slide reordering,
-and supported Excel cell values, formulas and simple existing chart titles or
-series. Not every document feature or edit is supported. Complex or active
-content, unsafe links, protected or unsupported structures, and edits that
-cannot safely preserve dependent content can be refused. Formula support is
-limited, and some results need recalculation in a spreadsheet application.
-Documents and finished edited files are limited to 4 MiB. Existing PDF editing
-and a visual Office editor are not available here.
-
-The separate **Allow reading workspace documents** setting enables the reading
-workflow below; it is not a substitute for the editing permission.
-
-## Inspect Office layout and calculations
-
-On Windows, an operator can configure a pinned local LibreOffice installation
-for explicit inspection. Ask the agent to inspect the layout of a supported
-DOCX, XLSX or PPTX workspace file, selected attachment or private edit candidate.
-The existing `inspect_office_document` tool accepts `verify_layout: true` with
-the exact current source hash. Its ordinary structural inspection remains the
-default. Inspection reads the original bytes, exports that same document to PDF
-and renders the exported pages; it never saves changes to the Office source.
-
-The immutable report identifies the source, converter, configuration, selected
-font directories, PDF and page-image hashes. It records exported page coverage
-and measured non-background pixels. The font inventory excludes fonts supplied
-through other registrations or transient Windows resources. LibreOffice output
-can differ from Microsoft Office. Pixel counts cannot decide whether a blank
-page is intentional, text is clipped, or the document meets your requirements.
-Visual assessment and owner acceptance remain separate.
-
-For admitted workbooks, a separate calculation pass forces `calculateAll` and
-checks every original formula cell, including hidden and unprinted cells. It
-records calculation errors independently of page coverage and does not trust
-stored formula caches. The PDF covers the configured printed sheets and print
-areas; it does not establish complete rendering of hidden or unprinted content.
-
-The initial input subset is deliberately narrow: all external relationships
-and hyperlinks, active content, unknown XML elements or attributes, and unknown
-formula functions are refused before the converter opens a document. Macro
-execution and document updates are disabled, and interaction requests are
-rejected. These controls and checked Windows Job limits constrain resources and
-lifetime; they do not establish OS filesystem or network isolation.
-
-Each inspection accepts at most 4 MiB of source, a 2 MiB exported PDF and ten
-page images, with a 2 MiB PNG limit per page and a 60-second deadline. A longer
-export has partial page coverage. Missing engines, unsupported inputs and
-incomplete execution cannot establish successful inspection. Reports and pages
-use authenticated, non-cacheable owner routes and recheck source, session,
-project and grant authority on every delivery. Stored reports alone do not
-restore authority after restart; request a fresh inspection.
-
-An agent-run inspection also uses that run's existing shared capability and
-artifact allowance and remaining deadline. Corrections and verifier calls do
-not receive a new budget. The worker reserves a finite output ceiling before
-dispatch and records actual bytes after all owned processes and pipes retire;
-uncertain work keeps its conservative charge. Direct authenticated owner
-requests retain their separate per-request and private-storage bounds.
-
-Cleanup requires every captured process to finish and the complete lifetime
-process count to match those witnesses. At most eight processes may be active
-and 64 may participate over an inspection's lifetime. A missed short-lived
-process, uncertain retirement or failed checked removal retains the shared
-worker slot, private directory and conservative charge. Cleanup is not retried.
-The worker uses a fresh short, owner-private folder under the operator's original
-temporary root. Redirected, writable-by-others or overly long roots leave
-inspection unavailable. The task launcher preserves that root through
-`ANIMAOS_TASK_TEMP_ROOT`; ordinary launches use the operating system temporary
-directory. Directory setup consumes the same inspection deadline.
-
-Operator setup supplies both
-`ANIMA_DOCUMENT_INSPECTION_LIBREOFFICE_PROGRAM` (the absolute `program` directory)
-and `ANIMA_DOCUMENT_INSPECTION_LIBREOFFICE_TREE_SHA256` before daemon startup.
-The second value is the versioned whole-installation tree digest used by the
-worker, not the MSI hash or a JSON manifest-file hash. Files are sorted by
-relative path; the hash starts with `anima-office-engine-tree-v1\0`, then includes
-each UTF-8 forward-slash path length as a little-endian u64, path bytes, file
-length as a little-endian u64 and lowercase ASCII SHA-256 of the file bytes.
-The worker verifies and holds the pinned files during inspection. It never
-searches PATH for an Office installation or Python. Absent or invalid setup
-leaves inspection unavailable without preventing ordinary daemon startup.
-
-The owner API exposes `POST /api/document-inspections`,
-`GET /api/document-inspections/{report_sha256}` and
-`GET /api/document-inspections/{report_sha256}/pages/{page}` with `agent_id` and
-`session_id`. The SDK provides `client.documentInspections.inspect`, `get` and
-`page`. A report hash or observation locator is an evidence reference, never an
-approval, access grant or generic quality pass.
-
-## Download a generated report
-
-Ask the companion to save a text, Markdown or CSV report using its existing
-file-write permission and approvals. Open **Files**, refresh, select the report,
-then click **Download current file**. The authenticated action saves the selected
-basename and accepts complete UTF-8 files up to 1 MiB, including empty files, BOM
-and CRLF. Oversized, excluded or unsupported files are refused, rather than
-truncated. A preview can be shorter or unavailable independently of download.
-
-This captures current bytes at the click; it does not lock an earlier preview or
-create a chat attachment/artifact. Downloading leaves the workspace file intact.
-This text-report path supports `.txt`, `.md` and `.csv`. Verified Anima-generated
-Office/PDF files use the finished-file path above. Existing Files
-hidden/name/credential exclusions apply to the whole captured file, as
-heuristics rather than a complete secrecy guarantee. This adds no public
-sharing or general conversion of existing documents. See the
-[M68 plan](../superpowers/plans/2026-10-16-companion-report-downloads-m68.md).
-
-## Documents already in the workspace
-
-In the agent's Settings, enable **Allow reading workspace documents**, save, then
-ask it to read a workspace-relative DOCX, PDF or XLSX such as
-`reports/ledger.xlsx`. The `read_document` tool reads one file up to 2 MiB without
-uploading the original. Extracted text enters the conversation and can be sent to
-the selected model. The grant is off when absent; standard profiles do not add it.
-Existing explicitly granted helpers and connector-triggered runs can use it too.
-
-The result quotes the relative path and SHA-256 of the captured bytes, with typed
-locators and coverage under a 16 KiB total serialized limit. It is a captured
-snapshot, so it does not promise that the file still has those bytes afterward.
-Ordinary tool history can retain that snapshot across restart without opening or
-parsing the source again. Ask for another read when current contents are needed.
-No attachment or download entry is created and the source stays unchanged.
-
-The tool uses the same Windows worker and format limits described below. A
-configured workspace root and run cancellation are required; missing/unsafe,
-oversized or unsupported sources can be refused. Symlinks/reparse points and
-nonregular files are rejected; hard-link behavior follows existing workspace
-reads. Four physical source-read leases are shared with attachment admission, and
-one absolute ten-second deadline covers capture/extraction/fitting. Stop does not
-release capacity while physical work survives. No automatic retry or reparse for text-only reads. Explicit page inspection
-verifies and rerenders bounded pages during fresh model delivery.
-
-See the [M67 plan](../superpowers/plans/2026-10-16-companion-workspace-documents-m67.md).
-Local synthetic tool/history tests verify the workflow; they do not establish
-independent model answer quality. Explicit PDF page inspection is described below;
-editing and full Office visual fidelity remain separate.
+Use the original download in the conversation or the Files view when
+available. Older published files remain subject to access, identity, size
+and content checks. Saved receipts and previews do not authorize new work.
+If the file has changed, select its current version before asking for changes.
 
 ## Documents selected in chat
 
-With **Files & documents** enabled, attach supported UTF-8 text or source files
+With **Workspace files** enabled, attach supported UTF-8 text or source files
 up to 1 MiB each, including `.html`, `.htm`, `.hpp` and `.sh`. The agent receives a
 saved path and can use `read_file` to read the source as document data. Uploading
 a file does not run it or grant the agent access. When the agent reads a selected
@@ -277,14 +81,6 @@ A text-only model receives recognized text and a limitation about visual
 relationships. Pages share the four-image allowance with uploaded images.
 Omitted pages are identified; a partial view is not a full document review.
 
-For a PDF already in the workspace, enable **Allow reading workspace documents**
-and ask for the original page numbers. The read_document tool accepts one or
-two unique, ascending numbers in pages, for example pages 7 and 8. Text-only
-reads keep their existing behavior. Fresh image delivery rechecks the captured
-source hash and current read permission. Its transient user message follows
-all sibling tool results and is not saved as a new owner turn. Historical
-textual tool results remain captured snapshots.
-
 Click **Preview PDF page** beside an attachment to inspect an original page.
 Page links in the answer use the authenticated preview. Project citations also
 show their original PDF page after current access and source checks. Changed
@@ -309,10 +105,6 @@ retained text per indexing pass. Results identify OCR language and pipeline.
 A page without recognized text can have a page-only citation searchable by
 document title, with no invented passage. Other content remains partial.
 Derived cache entries never grant source access.
-
-This PDF path handles PDF sources. The explicit Office inspection path above
-can export admitted DOCX, XLSX and PPTX files through its separately configured
-backend. Existing text and stored-cell readers retain their documented coverage.
 
 ## Read stored workbook cells
 

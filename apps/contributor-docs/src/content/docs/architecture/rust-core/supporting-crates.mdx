@@ -39,11 +39,11 @@ Process custody: launch a program so its whole process tree can be stopped and p
 - `Custody::prepare(executable, args)` builds the containment and the command. `Containment` reports the guarantee: `JobObject` (Windows background commands), `Cgroup` (Linux with a delegated cgroup v2), `ProcessGroup` (macOS and Linux without delegation; a descendant that calls `setsid` escapes) or `ProcessTree` (Windows app sessions, killed with `taskkill /T /F`; a descendant whose parent already exited is missed).
 - `session::AppSession` runs a program on a real terminal: ConPTY on Windows, a PTY elsewhere (`portable-pty`), with a `vt100` screen model. `AppSession::start(AppSessionConfig)`, `send(text, keys)`, `screen()`, `output_since(cursor, max_bytes)`, `wait(from, WaitFor)` (text, regex, or output settled), `resize`, `exit`, `idle_for`, `stop`. On Unix the session answers terminal queries that full-screen apps block on (cursor position, size, status, device attributes).
 
-The daemon's `app_start` / `app_send` / `app_read` / `app_stop` and `bg_*` tools are built on it. See [Coding Apps and Helpers](/hosts/rust-daemon/coding/).
+The daemon checks `AppSession::supports_contained_start()` before offering an interactive launch. Its current terminal backends cannot guarantee full process containment. Background commands have a separate launch path. See [Programs and Helpers](/hosts/rust-daemon/coding/).
 
 ## anima-acp
 
-A host-agnostic client for the [Agent Client Protocol](https://agentclientprotocol.com): drive a coding agent (Claude Code, Codex, OpenCode, Gemini CLI through their ACP adapters) with typed events, real cancel, and permission requests routed to the host's own approvals.
+A host-agnostic client for the [Agent Client Protocol](https://agentclientprotocol.com): drive any installed ACP agent with typed events, real cancel, and permission requests routed to the host's own approvals.
 
 - Why its own JSON-RPC (`rpc.rs`) rather than Zed's crate: that crate brings a different runtime stack and spawns the agent itself, while every owner-launched program here must run under `anima_process::Custody` so Stop can prove the tree gone.
 - Implemented client surface: `initialize`, `session/new` and `session/load`, `session/prompt`, `session/cancel`, `session/update`, and serving `fs/read_text_file`, `fs/write_text_file` and `session/request_permission`. Unknown fields are ignored. No `terminal/*` is offered (agents use their own shell, inside the custody tree). `authenticate` is never called: an agent that needs a login surfaces as `AcpError::AuthRequired`.

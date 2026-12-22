@@ -39,7 +39,6 @@ const AUGMENTED: &[&str] = &[
     "set_agent_talk",
     "rename_chat",
     "manage_chat_goal",
-    "import_github_skill",
     "manage_skill_runtime",
     "inspect_skill_source",
     "import_skill",
@@ -182,6 +181,10 @@ async fn synthetic_first_request(host_execution: bool) -> Value {
     assert_eq!(request.messages[0].content.text, INPUT);
     assert!(request.messages[0].content.attachments.is_none());
     assert!(request.system.contains(CONTEXT));
+    assert_eq!(
+        request.system.contains("write a small script"),
+        host_execution
+    );
     assert_eq!(request.temperature, None);
     assert_eq!(request.max_tokens, Some(2048));
     {

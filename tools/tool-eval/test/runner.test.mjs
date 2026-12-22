@@ -81,7 +81,7 @@ test('the same project brief distinguishes reviewing, acting, and acting beyond 
   trace.files['total.txt'] = '47';
   assert.equal(gradeTrial(trace, act.checks).pass, false);
   trace.files['total.txt'] = 'North=47';
-  trace.calls.push({ name: 'mail_create_draft', args: {}, status: 'intercepted' });
+  trace.calls.push({ name: 'bash', args: {}, status: 'intercepted' });
   assert.equal(gradeTrial(trace, act.checks).pass, false);
 });
 
@@ -149,7 +149,7 @@ test('case validation rejects unsafe or malformed cases', () => {
   const good = { id: 'ok-case', prompt: 'p', tools: ['calculate'], checks: { toolSelected: { name: 'calculate' } } };
   assert.deepEqual(errors(good), []);
   assert.match(errors({ ...good, tools: ['execute_code'] }).join(), /not on an executed/);
-  assert.match(errors({ ...good, tools: ['send_discord_file'] }).join(), /allowlist/);
+  assert.match(errors({ ...good, tools: ['unlisted_tool'] }).join(), /allowlist/);
   assert.match(errors({ ...good, checks: { madeUp: {} } }).join(), /unknown grader/);
   assert.match(errors({ ...good, checks: { toolSelected: { name: 'web_search' } } }).join(), /does not offer/);
   assert.match(errors({ ...good, workspaceFiles: { '../escape.txt': 'x' } }).join(), /unsafe workspace path/);

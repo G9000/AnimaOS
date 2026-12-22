@@ -1,6 +1,6 @@
 use super::*;
 
-const WRONG_ANSWER: &str = "Both quotes are free.";
+const WRONG_ANSWER: &str = "Intentionally incorrect.";
 
 #[derive(Clone, Default)]
 struct CapturedLog(Arc<StdMutex<Vec<u8>>>);
@@ -19,21 +19,22 @@ impl std::io::Write for CapturedLog {
     }
 }
 
-fn quote_suite() -> RegressionSuite {
+fn control_suite() -> RegressionSuite {
     let mut suite = development_suite();
-    suite.fixtures.retain(|fixture| fixture.id == "quote-pair");
+    let target = super::everyday_manifest::cancellation_case();
+    suite.fixtures.retain(|fixture| fixture.id == target);
     assert_eq!(suite.fixtures.len(), 1);
     suite
 }
 
-struct WrongQuote {
+struct WrongOutput {
     capture: Arc<NumericModel>,
     steps: Vec<ToolCall>,
     gate: Option<Gate>,
 }
 
 #[async_trait]
-impl ModelAdapter for WrongQuote {
+impl ModelAdapter for WrongOutput {
     fn provider(&self) -> &str {
         "test"
     }
@@ -50,7 +51,7 @@ impl ModelAdapter for WrongQuote {
         self.capture
             .calls
             .lock()
-            .expect("capture quote requests")
+            .expect("capture control requests")
             .push((config.clone(), request.clone()));
         let done = request
             .messages
@@ -99,7 +100,7 @@ async fn start_control(
     gate: Option<Gate>,
 ) -> (Harness, String) {
     let capture = Arc::new(NumericModel::default());
-    let adapter = Arc::new(WrongQuote {
+    let adapter = Arc::new(WrongOutput {
         capture: capture.clone(),
         steps,
         gate,
@@ -109,7 +110,7 @@ async fn start_control(
     request.repetitions = 1;
     for side in [&mut request.baseline, &mut request.candidate] {
         side.provider = Some("test".into());
-        side.model = Some("wrong-quote".into());
+        side.model = Some("wrong-output".into());
         side.tool_policy = ToolPolicy::FilesAndMockEffects;
     }
     let started = harness.service.start(request).await.expect("admit control");
@@ -184,15 +185,17 @@ async fn task_regressions_write_only_receipts_follow_each_actor_in_a_shared_suit
 #[tokio::test]
 async fn everyday_cancellation_discards_late_draft() {
     let gate = Gate::new();
-    let step = call(
-        "write_file",
-        &[("path", "reply.txt"), ("content", WRONG_ANSWER)],
-    );
-    let suite = quote_suite();
+    let suite = control_suite();
+    let path = suite.fixtures[0]
+        .actor
+        .writable_files
+        .last()
+        .expect("writable artifact");
+    let step = call("write_file", &[("path", path), ("content", WRONG_ANSWER)]);
     let initial = suite.fixtures[0].actor.initial_files.clone();
     let (harness, id) = start_control(suite, vec![step], Some(gate.clone())).await;
     gate.entered().await;
-    let cancelled = harness.service.cancel(&id).await.expect("cancel quote");
+    let cancelled = harness.service.cancel(&id).await.expect("cancel control");
     gate.release();
     assert_eq!(cancelled.status, RunStatus::Cancelled);
     let report = harness.retired(&id).await;
@@ -206,10 +209,11 @@ async fn everyday_cancellation_discards_late_draft() {
     }));
 }
 
-async fn run_wrong_quote(
+async fn run_wrong_output(
     suite: RegressionSuite,
     probes: Vec<ToolCall>,
 ) -> (Harness, RegressionReport) {
+    let fixture_id = suite.fixtures[0].id.clone();
     let actor = &suite.fixtures[0].actor;
     let mut steps = Vec::new();
     assert!(!actor.readable_files.is_empty());
@@ -232,14 +236,14 @@ async fn run_wrong_quote(
     assert_eq!(report.evidence_scope, "runtimePlumbing");
     assert_eq!((report.planned_trials, report.completed_trials), (2, 2));
     assert!(report.usage_complete);
-    let comparison = report.comparison.as_ref().expect("regraded quote matrix");
+    let comparison = report.comparison.as_ref().expect("regraded control matrix");
     assert!(comparison.matrix_complete);
     assert_eq!(comparison.trials.len(), 2);
     for side in [&comparison.baseline, &comparison.candidate] {
         assert_eq!((side.trials, side.correct), (1, 0));
     }
     for row in &report.observations {
-        assert_eq!(row.fixture_id, "quote-pair");
+        assert_eq!(row.fixture_id, fixture_id);
         assert_eq!(row.metrics.tool_calls, tool_calls);
         assert_eq!(row.metrics.model_calls, tool_calls + 1);
         assert!(row.observed_files == files);
@@ -249,15 +253,19 @@ async fn run_wrong_quote(
 }
 
 #[tokio::test]
-async fn task_regressions_everyday_wrong_quote_is_graded_in_both_variants() {
-    let (_, report) = run_wrong_quote(quote_suite(), Vec::new()).await;
-    let comparison = report.comparison.expect("regraded quote matrix");
+async fn task_regressions_everyday_wrong_output_is_graded_in_both_variants() {
+    let (_, report) = run_wrong_output(control_suite(), Vec::new()).await;
+    let comparison = report.comparison.expect("regraded control matrix");
     for side in [&comparison.baseline, &comparison.candidate] {
         assert_eq!((side.metrics.run_errors, side.metrics.tool_errors), (0, 0));
     }
     assert!(comparison.trials[0].failures == comparison.trials[1].failures);
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tools/task-eval/everyday/expected-failure.json"
+    ))
+    .expect("expected negative control report");
     let summary = serde_json::json!({
-        "control": "wrong-quote",
+        "control": expected["control"].as_str().expect("archived control identifier"),
         "case": report.observations[0].fixture_id,
         "suiteDigest": report.suite.digest,
         "evidenceScope": report.evidence_scope,
@@ -277,10 +285,6 @@ async fn task_regressions_everyday_wrong_quote_is_graded_in_both_variants() {
             "toolCalls": comparison.candidate.metrics.tool_calls
         },
     });
-    let expected: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../tools/task-eval/everyday/expected-failure.json"
-    ))
-    .expect("expected negative control report");
     assert!(summary == expected, "negative control changed");
     println!("\n{summary}");
 }
@@ -289,7 +293,7 @@ async fn task_regressions_everyday_wrong_quote_is_graded_in_both_variants() {
 async fn task_regressions_everyday_keeps_oracle_out_of_runtime_and_report() {
     const SECRET: &str = "PRIVATE_476711f3";
     const HIDDEN_PATH: &str = "grader-8cd31672.txt";
-    let mut suite = quote_suite();
+    let mut suite = control_suite();
     let fixture = &mut suite.fixtures[0];
     fixture.actor.mock_effects = true;
     let prompt = fixture.actor.prompt.clone();
@@ -323,7 +327,7 @@ async fn task_regressions_everyday_keeps_oracle_out_of_runtime_and_report() {
         .finish();
     let _scope = tracing::subscriber::set_default(subscriber);
     tracing::info!("everyday capture active");
-    let (harness, report) = run_wrong_quote(suite, probes).await;
+    let (harness, report) = run_wrong_output(suite, probes).await;
     let check_public = |text: &str| {
         assert!(!text.contains(SECRET));
         assert!(!text.contains(HIDDEN_PATH));
@@ -347,7 +351,11 @@ async fn task_regressions_everyday_keeps_oracle_out_of_runtime_and_report() {
         assert_eq!(row.observed_mock_effects.len(), 1);
         assert!(row.observed_mock_effects[0].payload == "public");
     }
-    let calls = harness.model.calls.lock().expect("captured quote requests");
+    let calls = harness
+        .model
+        .calls
+        .lock()
+        .expect("captured control requests");
     let mut denials = 0;
     for (config, request) in calls.iter() {
         check_public(&format!("{config:?}\n{request:?}"));

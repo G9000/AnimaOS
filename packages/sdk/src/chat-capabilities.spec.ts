@@ -18,7 +18,7 @@ describe('chat capabilities', () => {
   it('reads live readiness without caching an earlier grant or assuming older hosts verified it', async () => {
     const chat = { agentId: 'a', sessionId: 's', tools: [] };
     const tool = {
-      name: 'mail_list_messages',
+      name: 'connected_search',
       origin: 'native',
       installed: true,
       configured: true,
@@ -27,7 +27,7 @@ describe('chat capabilities', () => {
       stale: false,
       available: true,
       approval: 'allow',
-      check: 'Mail connector state',
+      check: 'Owner-selected search sources',
       reason: null,
       repair: null,
     };

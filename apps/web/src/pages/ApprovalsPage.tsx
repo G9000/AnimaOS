@@ -10,7 +10,6 @@ import {
 } from '@animaos/sdk';
 
 import { AutonomyCard } from '../components/autonomy/AutonomyCard';
-import { CodingKeys } from '../components/coding/CodingKeys';
 import { ApprovalCard } from '../components/sessions/ApprovalCard';
 import {
   SettingsCard,
@@ -248,7 +247,7 @@ export function ApprovalsPage({
   access = null,
   policyRevision = 0,
 }: ApprovalsPageProps) {
-  const [section, setSection] = useState<'overview' | 'autonomy' | 'coding'>(
+  const [section, setSection] = useState<'overview' | 'autonomy'>(
     'overview',
   );
   const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
@@ -351,7 +350,7 @@ export function ApprovalsPage({
           <SettingsSection
             id="approvals-more"
             title="More permission settings"
-            description="How often it checks in, and keys for the coding apps it runs."
+            description="Choose when Anima checks with you."
           >
             <SettingsCard className="approvals-shortcuts">
               <button
@@ -363,19 +362,6 @@ export function ApprovalsPage({
                   <span className="sk-row-title">When it checks with you</span>
                   <span className="sk-row-desc">
                     Before every change, only for risky things, or rarely.
-                  </span>
-                </span>
-                <span aria-hidden="true">→</span>
-              </button>
-              <button
-                type="button"
-                className="sk-row sk-nav"
-                onClick={() => setSection('coding')}
-              >
-                <span className="sk-row-text">
-                  <span className="sk-row-title">Coding app keys</span>
-                  <span className="sk-row-desc">
-                    Keys the coding apps it runs can use.
                   </span>
                 </span>
                 <span aria-hidden="true">→</span>
@@ -447,15 +433,11 @@ export function ApprovalsPage({
           >
             Permissions
           </BackButton>
-          {section === 'autonomy' ? (
             <AutonomyCard
               agentId={agentId}
               revision={policyRevision + classRevision}
               onModeChanged={() => setPresetRevision((value) => value + 1)}
             />
-          ) : (
-            <CodingKeys agentId={agentId} />
-          )}
         </>
       )}
     </div>

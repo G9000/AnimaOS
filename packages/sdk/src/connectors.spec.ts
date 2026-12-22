@@ -135,6 +135,7 @@ describe('connector transport', () => {
     expect(
       await connectors.rejectMailDraft('a', 'gmail', 'c /?', 'd /?'),
     ).toEqual(draft);
+    expect(requests[3].init?.body).toBeUndefined();
     await connectors.disconnectMail('a', 'gmail', 'c /?');
     const prefix = '/api/agents/a/connectors/mail/gmail/c%20%2F%3F';
     expect(requests.map(({ url }) => url)).toEqual([
@@ -153,38 +154,32 @@ describe('connector transport', () => {
     ]);
   });
 
-  it('matches Calendar route envelopes and approval paths', async () => {
+  it('encodes Calendar connection paths and only reads saved history', async () => {
     const write = { id: 'w', state: 'applied' };
     const payload = {
       configured: true,
       connector: null,
       consentUrl: 'https://consent.example',
       writes: [write],
-      write,
     };
     const { connectors, requests } = transport(payload);
     expect(await connectors.calendarStatus('a /?')).toEqual(payload);
     expect(await connectors.connectCalendar('a /?')).toEqual(payload);
     expect(await connectors.calendarWrites('a /?', 'c /?')).toEqual([write]);
-    expect(
-      await connectors.approveCalendarWrite('a /?', 'c /?', 'w /?'),
-    ).toEqual(write);
-    expect(
-      await connectors.rejectCalendarWrite('a /?', 'c /?', 'w /?'),
-    ).toEqual(write);
     await connectors.disconnectCalendar('a /?', 'c /?');
     const prefix = '/api/agents/a%20%2F%3F/connectors/gcalendar';
     expect(requests.map(({ url }) => url)).toEqual([
       prefix,
       prefix,
       `${prefix}/c%20%2F%3F/writes`,
-      `${prefix}/c%20%2F%3F/writes/w%20%2F%3F/approve`,
-      `${prefix}/c%20%2F%3F/writes/w%20%2F%3F/reject`,
       `${prefix}/c%20%2F%3F`,
     ]);
-    expect(
-      [requests[1], ...requests.slice(3)].map(({ init }) => init?.method),
-    ).toEqual(['POST', 'POST', 'POST', 'DELETE']);
+    expect(requests.map(({ init }) => init?.method ?? 'GET')).toEqual([
+      'GET',
+      'POST',
+      'GET',
+      'DELETE',
+    ]);
   });
 
   it('propagates owner rejection without retrying a send', async () => {

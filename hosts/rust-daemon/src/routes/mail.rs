@@ -1,4 +1,4 @@
-use crate::connectors::mail::{MailConnector, MailDraft, MailMessage, QuoteDraftInput};
+use crate::connectors::mail::{MailConnector, MailDraft, MailMessage};
 use utoipa::ToSchema;
 
 #[derive(serde::Serialize, ToSchema)]
@@ -24,12 +24,30 @@ struct MailMessagesResponse {
 #[derive(serde::Serialize, ToSchema)]
 #[allow(dead_code)]
 struct MailDraftsResponse {
-    drafts: Vec<MailDraft>,
+    drafts: Vec<MailDraftView>,
 }
 #[derive(serde::Serialize, ToSchema)]
 #[allow(dead_code)]
 struct MailDraftResponse {
+    draft: MailDraftView,
+}
+
+#[derive(serde::Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct MailDraftView {
+    #[serde(flatten)]
     draft: MailDraft,
+    send_blocked: bool,
+}
+
+impl From<MailDraft> for MailDraftView {
+    fn from(mut draft: MailDraft) -> Self {
+        let send_blocked = draft.legacy_review.take().is_some();
+        Self {
+            draft,
+            send_blocked,
+        }
+    }
 }
 use super::{
     http::{json_response, request_query},
@@ -224,7 +242,10 @@ pub(super) async fn drafts(
         Err(e) => return error(e),
     };
     match s.mail.drafts(&agent, &id, p).await {
-        Ok(d) => response(StatusCode::OK, json!({"drafts":d})),
+        Ok(drafts) => response(
+            StatusCode::OK,
+            json!({"drafts": drafts.into_iter().map(MailDraftView::from).collect::<Vec<_>>()}),
+        ),
         Err(e) => error(e),
     }
 }
@@ -259,50 +280,15 @@ pub(super) async fn create_draft(
         Err(_) => return error(MailError::Invalid),
     };
     match s.mail.create_draft(&agent, &id, p, input).await {
-        Ok(d) => response(StatusCode::CREATED, json!({"draft":d})),
+        Ok(d) => response(
+            StatusCode::CREATED,
+            json!({"draft": MailDraftView::from(d)}),
+        ),
         Err(e) => error(e),
     }
 }
 #[utoipa::path(
- post, path = "/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft", tag = "connectors", request_body = QuoteDraftInput,
- params(("agent_id" = String, Path, description = "Agent identifier"), ("run_id" = String, Path, description = "Retained quote comparison")),
- responses((status = 201, description = "Saved for local review without delivery", body = MailDraftResponse),
- (status = 400, description = "Invalid review", body = super::contracts::ErrorBody),
- (status = 403, description = "Local owner authorization required", body = super::contracts::ErrorBody),
- (status = 404, description = "Agent or connector not found", body = super::contracts::ErrorBody),
- (status = 409, description = "Review already exists or source or account changed", body = super::contracts::ErrorBody),
- (status = 503, description = "Persistence unavailable", body = super::contracts::ErrorBody))
-)]
-pub(super) async fn create_quote_draft(
-    State(s): State<AppState>,
-    Path((agent, run)): Path<(String, String)>,
-    r: Request,
-) -> Response {
-    if let Err(e) = guard(&s, &r) {
-        return e;
-    }
-    let bytes = match axum::body::to_bytes(r.into_body(), 110_000).await {
-        Ok(b) => b,
-        Err(_) => return error(MailError::Invalid),
-    };
-    let input = match serde_json::from_slice::<QuoteDraftInput>(&bytes) {
-        Ok(v) => v,
-        Err(_) => return error(MailError::Invalid),
-    };
-    match s.mail.create_quote_draft(&agent, &run, input).await {
-        Ok(d) => response(StatusCode::CREATED, json!({"draft":d})),
-        Err(e) => error(e),
-    }
-}
-
-#[derive(serde::Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ReviewedApproval {
-    review_version: String,
-}
-
-#[utoipa::path(
- post, path = "/api/agents/{agent_id}/connectors/mail/{provider}/{connector_id}/drafts/{draft_id}/approve", tag = "connectors", request_body = Option<ReviewedApproval>,
+ post, path = "/api/agents/{agent_id}/connectors/mail/{provider}/{connector_id}/drafts/{draft_id}/approve", tag = "connectors",
  params(("agent_id" = String, Path, description = "Agent identifier"),("provider" = String, Path, description = "gmail, outlook or email"),("connector_id" = String, Path, description = "Mail connection identifier"),("draft_id" = String, Path, description = "Immutable local draft identifier")),
  responses((status = 200, description = "Mail operation result", body = MailDraftResponse),
  (status = 400, description = "Invalid mail request", body = super::contracts::ErrorBody),
@@ -351,28 +337,13 @@ async fn resolve(
         Ok(p) => p,
         Err(e) => return error(e),
     };
-    let review = if approve {
-        match axum::body::to_bytes(r.into_body(), 1024).await {
-            Ok(bytes) if bytes.is_empty() => None,
-            Ok(bytes) => match serde_json::from_slice::<ReviewedApproval>(&bytes) {
-                Ok(input) => Some(input.review_version),
-                Err(_) => return error(MailError::Invalid),
-            },
-            Err(_) => return error(MailError::Invalid),
-        }
-    } else {
-        None
-    };
-    let result = match review {
-        Some(version) => {
-            s.mail
-                .approve_reviewed(&agent, &id, p, &draft, &version)
-                .await
-        }
-        None => s.mail.resolve(&agent, &id, p, &draft, approve).await,
-    };
-    match result {
-        Ok(d) => response(StatusCode::OK, json!({"draft":d})),
+    if approve
+        && !matches!(axum::body::to_bytes(r.into_body(), 0).await, Ok(bytes) if bytes.is_empty())
+    {
+        return error(MailError::Invalid);
+    }
+    match s.mail.resolve(&agent, &id, p, &draft, approve).await {
+        Ok(d) => response(StatusCode::OK, json!({"draft": MailDraftView::from(d)})),
         Err(e) => error(e),
     }
 }
@@ -464,14 +435,14 @@ pub(super) async fn callback(
 }
 
 #[cfg(test)]
-pub(super) mod generic_email_tests {
+mod generic_email_tests {
     use crate::app::SharedDaemonState;
     use crate::connectors::mail::{
         generic_tests::{fixture, setup_json},
         MailManager,
     };
     use std::sync::{atomic::Ordering, Arc};
-    pub(crate) fn router(state: SharedDaemonState, mail: MailManager) -> axum::Router {
+    fn router(state: SharedDaemonState, mail: MailManager) -> axum::Router {
         let runs = crate::agent_runs::AgentRunCoordinator::new(
             state.clone(),
             Arc::new(tokio::sync::Semaphore::new(4)),
@@ -635,6 +606,84 @@ pub(super) mod generic_email_tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(body.contains("no longer valid"), "{body}");
         assert!(!body.contains("unknown"), "{body}");
+        manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn approve_requires_an_empty_body_and_cannot_authorize_an_archived_draft() {
+        use crate::connectors::mail::{DraftInput, Provider};
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        let (state, manager, fake, _credentials, agent) = fixture(false).await;
+        let setup = serde_json::from_value(setup_json(false)).unwrap();
+        let connector = manager.connect_email(&agent, setup).await.unwrap();
+        let draft = manager
+            .create_draft(
+                &agent,
+                &connector.id,
+                Provider::Email,
+                DraftInput {
+                    to: vec!["owner@example.com".into()],
+                    subject: "Reminder".into(),
+                    body: "Saved copy".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let app = router(state.clone(), manager.clone());
+        let url = format!(
+            "/api/agents/{agent}/connectors/mail/email/{}/drafts",
+            connector.id
+        );
+        let request = |method: &str, suffix: &str, body: &'static str| {
+            app.clone().oneshot(
+                crate::routes::owner_test_support::authenticate(
+                    Request::builder()
+                        .method(method)
+                        .uri(format!("{url}{suffix}"))
+                        .header("host", "127.0.0.1:8080"),
+                )
+                .body(Body::from(body))
+                .unwrap(),
+            )
+        };
+        let approve = format!("/{}/approve", draft.id);
+        assert_eq!(
+            request("POST", &approve, "{}").await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        state
+            .write()
+            .await
+            .mail_drafts
+            .get_mut(&draft.id)
+            .unwrap()
+            .legacy_review = Some(serde_json::json!({"version": "private-sentinel"}));
+        let response = request("GET", "", "").await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 32_768)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["drafts"][0]["sendBlocked"], true);
+        assert_eq!(value["drafts"][0]["body"], "Saved copy");
+        assert!(!value.to_string().contains("private-sentinel"));
+        assert_eq!(
+            request("POST", &approve, "").await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            request("POST", &format!("/{}/reject", draft.id), "")
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
         manager.shutdown().await;
     }
 

@@ -564,7 +564,7 @@ pub(crate) fn valid_relative_path(value: &str) -> bool {
         && value.split('/').all(|part| {
             !part.is_empty()
                 && !matches!(part, "." | "..")
-                && !crate::tools::generated_documents::excluded_component(part)
+                && !crate::workspace_file_preview::excluded_component(part)
         })
 }
 pub(crate) fn clean_title(value: &str) -> Result<String, ProjectError> {

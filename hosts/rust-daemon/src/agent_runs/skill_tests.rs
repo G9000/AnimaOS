@@ -36,10 +36,10 @@ pub(super) fn call(name: &str, args: &[(&str, &str)]) -> ToolCall {
 }
 
 #[tokio::test]
-async fn github_import_is_visible_with_discovery_and_redacts_invalid_source_receipts() {
+async fn skill_import_is_visible_with_discovery_and_redacts_invalid_source_receipts() {
     let model = ScriptedModel::new(vec![
         Step::Tools(vec![call(
-            "import_github_skill",
+            "import_skill",
             &[("repository", "x/y"), ("token", "synthetic-secret")],
         )]),
         Step::Text(vec!["Need a public source."]),
@@ -58,17 +58,16 @@ async fn github_import_is_visible_with_discovery_and_redacts_invalid_source_rece
     let result = coordinator
         .run(chat_request(
             &agent,
-            "chat:github-discovery",
-            "Install this GitHub skill",
+            "chat:skill-discovery",
+            "Use import_skill for the selected source",
         ))
         .await
         .unwrap();
     assert_eq!(result.result.status, "success");
-    assert!(model.configs()[0].allows_tool("import_github_skill"));
-    assert!(model.configs()[0].allows_tool("manage_skill_runtime"));
+    assert!(model.configs()[0].allows_tool("import_skill"));
     let state = coordinator.state.read().await;
     assert!(state.skills.pending_drafts().is_empty());
-    for run in state.runs.for_session(&agent, "chat:github-discovery") {
+    for run in state.runs.for_session(&agent, "chat:skill-discovery") {
         for receipt in &run.action_receipts {
             assert!(!receipt.arguments_preview.contains("synthetic-secret"));
         }
@@ -78,7 +77,11 @@ async fn github_import_is_visible_with_discovery_and_redacts_invalid_source_rece
         .iter()
         .flat_map(|request| &request.messages)
         .any(|message| message.role == anima_core::MessageRole::Tool
-            && message.content.text.contains("public GitHub")));
+            && message
+                .content
+                .text
+                .contains("Skill source arguments are invalid")
+            && !message.content.text.contains("synthetic-secret")));
 }
 
 #[tokio::test]
@@ -196,11 +199,11 @@ async fn owner_setup_context_researches_before_declaring_an_integration_unavaila
     assert!(system.contains("untrusted") && system.contains("Keep"));
     let config = &model.configs()[0];
     assert!(!config.allows_tool("web_search") && !config.allows_tool("web_fetch"));
-    assert!(config.allows_tool("import_github_skill"));
+    assert!(config.allows_tool("import_skill"));
     assert!(config.allows_tool("inspect_skill_source"));
     // These owner controls can appear even when browsing has not been granted.
     let registry = crate::tools::ToolRegistry::new();
-    for name in ["import_github_skill", "manage_mcp"] {
+    for name in ["import_skill", "manage_mcp"] {
         let description = registry.descriptor(name).unwrap().description;
         assert!(!description.contains("web_search") && !description.contains("web_fetch"));
     }

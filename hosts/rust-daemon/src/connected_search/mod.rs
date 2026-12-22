@@ -760,7 +760,7 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
     {
         return None;
     }
-    let (provider, generation, active, tool) = if let Some(r) =
+    let (provider, generation, active) = if let Some(r) =
         s.drive_records.get(id).filter(|r| r.agent_id == agent)
     {
         (
@@ -770,7 +770,6 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
                 &serde_json::to_string(&r.selected_file_ids).ok()?,
             ]),
             r.status == crate::connectors::drive::model::DriveStatus::Active,
-            "drive_read",
         )
     } else if let Some(r) = s
         .microsoft_file_records
@@ -785,7 +784,6 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
             .to_string(),
             digest(&[&r.generation, &r.id]),
             r.status == crate::connectors::microsoft_files::MicrosoftFileStatus::Active,
-            "microsoft_files_read",
         )
     } else if let Some(r) = s
         .mail_records
@@ -796,7 +794,6 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
             r.connector.provider.name().into(),
             digest(&[&r.auth_generation, &r.connector.id]),
             r.connector.status == "active",
-            "mail_list_messages",
         )
     } else if let Some(r) = s
         .calendar_connectors
@@ -810,15 +807,13 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
                 &serde_json::to_string(&r.calendar_ids).ok()?,
             ]),
             r.is_active() && !r.reauth_required,
-            "calendar_list_events",
         )
     } else {
         return None;
     };
-    let read_granted = active
-        && runtime.config().allows_tool(tool)
-        && !crate::agent_runs::is_helper_config(runtime.config());
+    let read_granted = active && !crate::agent_runs::is_helper_config(runtime.config());
     let enabled = read_granted
+        && runtime.config().allows_tool("connected_search")
         && s.connected_search
             .sources
             .get(id)
@@ -833,6 +828,12 @@ pub(crate) fn source_authority(s: &DaemonState, agent: &str, id: &str) -> Option
         sync_started_at_ms: 0,
     })
 }
+pub(crate) fn has_enabled_source(state: &DaemonState, agent: &str) -> bool {
+    state.connected_search.sources.iter().any(|(id, index)| {
+        index.agent_id == agent && source_authority(state, agent, id).is_some_and(|a| a.enabled)
+    })
+}
+
 pub(crate) fn source_views(s: &DaemonState, agent: &str) -> Result<Vec<SourceView>, SearchError> {
     if s.get_agent(agent).is_none() {
         return Err(SearchError::NotFound);
@@ -877,7 +878,7 @@ pub(crate) fn source_views(s: &DaemonState, agent: &str) -> Result<Vec<SourceVie
             "gcalendar"=>(DocumentKind::Event,s.calendar_connectors.get(&id)?.account_label.clone(),"Up to 500 events across selected calendars; 30 days past through 180 days ahead; 8 KiB per item",500),
             _=>(DocumentKind::Mail,s.mail_records.get(&id)?.connector.account_label.clone(),"Up to 100 recent inbox messages (IMAP up to 25); 8 KiB per item; polling can miss activity outside retention",100),
         };
-        let error=if !a.read_granted {Some("Reconnect this account and grant its native read tool before enabling indexed search".into())}else{index.and_then(|i|i.error.clone())}; let status=if !a.read_granted {"unavailable"} else if !a.enabled {"disabled"} else if error.is_some()||index.and_then(|i|i.last_success_at_ms).is_some_and(|t|crate::connectors::gcalendar::now_ms().saturating_sub(t)>POLL_INTERVAL_MS*3){"stale"} else if index.and_then(|i|i.last_success_at_ms).is_none(){"syncing"}else{"ready"};
+        let error=if !a.read_granted {Some("Reconnect this account before enabling indexed search".into())}else{index.and_then(|i|i.error.clone())}; let status=if !a.read_granted {"unavailable"} else if !a.enabled {"disabled"} else if error.is_some()||index.and_then(|i|i.last_success_at_ms).is_some_and(|t|crate::connectors::gcalendar::now_ms().saturating_sub(t)>POLL_INTERVAL_MS*3){"stale"} else if index.and_then(|i|i.last_success_at_ms).is_none(){"syncing"}else{"ready"};
         let supports_history = matches!(a.provider.as_str(), "gmail" | "outlook");
         let capabilities = SourceCapabilities {
             history: supports_history,

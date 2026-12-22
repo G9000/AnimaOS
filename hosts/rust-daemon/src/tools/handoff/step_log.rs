@@ -1,6 +1,6 @@
 //! A retry can recover a step before the normal tool checks. Remember the
 //! idempotency key and status without making run-local evidence replayable.
-use super::{participates, source_argument, References, FILE, MAIL};
+use super::{participates, source_argument, References, FILE};
 use anima_core::{DatabaseAdapter, PersistenceError, PersistenceResult, Step, StepStatus};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -23,7 +23,7 @@ impl StepLog {
             .as_object()?
             .keys()
             .any(|k| source_argument(k));
-        let implicit = matches!(name, FILE | MAIL | "calculate") && self.references.selected();
+        let implicit = matches!(name, FILE | "calculate") && self.references.selected();
         (explicit || implicit).then_some(name)
     }
 }

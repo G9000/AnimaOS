@@ -461,7 +461,7 @@ async fn m46_selected_inputs_pin_owned_session_workspace_bytes_and_total_cap() {
         .attachment(
             "att-owned",
             &f.run.session_id,
-            b"quantity,max_delivery_days\n3,2\n",
+            b"quantity,max_processing_ms\n3,2\n",
         )
         .await;
     let mut input = Fixture::input(false, None);
@@ -474,7 +474,7 @@ async fn m46_selected_inputs_pin_owned_session_workspace_bytes_and_total_cap() {
     assert_eq!(scope.selected_input_ids, vec![row.id.clone()]);
     std::fs::write(
         f.workspace.path().join(&row.path),
-        b"quantity,max_delivery_days\n9,9\n",
+        b"quantity,max_processing_ms\n9,9\n",
     )
     .unwrap();
     input.expected_version = Some(scope.version);

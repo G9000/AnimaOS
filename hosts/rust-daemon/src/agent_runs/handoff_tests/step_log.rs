@@ -89,7 +89,7 @@ async fn ordinary_steps_keep_their_result_and_pending_drafts_stay_unresolved() {
         idempotency_key: "draft".into(),
         status: StepStatus::Pending,
         input: Some(
-            serde_json::json!({"name":"mail_create_draft","args":{"sourceRef":"invalid","body":"private"}}),
+            serde_json::json!({"name":"write_file","args":{"sourceRef":"invalid","body":"private"}}),
         ),
         output: None,
         ..ordinary
@@ -103,7 +103,7 @@ async fn ordinary_steps_keep_their_result_and_pending_drafts_stay_unresolved() {
     assert_eq!(marker.status, StepStatus::Pending);
     assert_eq!(
         marker.input.unwrap(),
-        serde_json::json!({"name":"mail_create_draft","sourceHandoff":true})
+        serde_json::json!({"name":"write_file","sourceHandoff":true})
     );
 }
 

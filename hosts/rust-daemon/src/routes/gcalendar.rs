@@ -6,8 +6,7 @@ use crate::connectors::gcalendar::CalendarError;
 
 use super::contracts::{
     CalendarConnectEnvelope, CalendarConnectorResponse, CalendarStatusEnvelope,
-    CalendarWriteEnvelope, CalendarWriteResponse, CalendarWritesEnvelope, ConnectorErrorBody,
-    DeleteResponse,
+    CalendarWriteResponse, CalendarWritesEnvelope, ConnectorErrorBody, DeleteResponse,
 };
 use super::http::{json_response, request_query, LocalOwnerRejection};
 use super::AppState;
@@ -176,7 +175,7 @@ pub(super) async fn delete_gcalendar_connector(
     ),
     responses(
         (status = 403, description = "Local owner authorization required", body = ConnectorErrorBody),
-        (status = 200, description = "Pending and resolved calendar writes", body = CalendarWritesEnvelope),
+        (status = 200, description = "Read-only history of earlier calendar changes", body = CalendarWritesEnvelope),
         (status = 404, description = "Connector not found for agent", body = ConnectorErrorBody)
     )
 )]
@@ -202,85 +201,6 @@ pub(super) async fn list_calendar_writes(
     }
 }
 
-#[utoipa::path(
-    post,
-    path = "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/approve",
-    tag = "connectors",
-    params(
-        ("agent_id" = String, Path, description = "Agent identifier"),
-        ("connector_id" = String, Path, description = "Connector identifier"),
-        ("write_id" = String, Path, description = "Pending write identifier")
-    ),
-    responses(
-        (status = 200, description = "Calendar write applied or failed upstream", body = CalendarWriteEnvelope),
-        (status = 403, description = "Local owner authorization required", body = ConnectorErrorBody),
-        (status = 404, description = "Write or connector not found", body = ConnectorErrorBody),
-        (status = 409, description = "Write is no longer pending", body = ConnectorErrorBody),
-        (status = 503, description = "Google, vault, or persistence unavailable", body = ConnectorErrorBody)
-    )
-)]
-pub(super) async fn approve_calendar_write(
-    State(state): State<AppState>,
-    Path((agent_id, connector_id, write_id)): Path<(String, String, String)>,
-    request: axum::extract::Request,
-) -> AxumResponse {
-    if let Err(rejection) = state.local_owner.authorize(request.headers()) {
-        return local_owner_error(rejection);
-    }
-    match state
-        .calendar
-        .approve_write(&agent_id, &connector_id, &write_id)
-        .await
-    {
-        Ok(write) => no_store(json_response(
-            StatusCode::OK,
-            &CalendarWriteEnvelope {
-                write: CalendarWriteResponse::from_record(&write),
-            },
-        )),
-        Err(error) => calendar_error(error),
-    }
-}
-
-#[utoipa::path(
-    post,
-    path = "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/reject",
-    tag = "connectors",
-    params(
-        ("agent_id" = String, Path, description = "Agent identifier"),
-        ("connector_id" = String, Path, description = "Connector identifier"),
-        ("write_id" = String, Path, description = "Pending write identifier")
-    ),
-    responses(
-        (status = 200, description = "Calendar write rejected", body = CalendarWriteEnvelope),
-        (status = 403, description = "Local owner authorization required", body = ConnectorErrorBody),
-        (status = 404, description = "Write or connector not found", body = ConnectorErrorBody),
-        (status = 409, description = "Write is no longer pending", body = ConnectorErrorBody)
-    )
-)]
-pub(super) async fn reject_calendar_write(
-    State(state): State<AppState>,
-    Path((agent_id, connector_id, write_id)): Path<(String, String, String)>,
-    request: axum::extract::Request,
-) -> AxumResponse {
-    if let Err(rejection) = state.local_owner.authorize(request.headers()) {
-        return local_owner_error(rejection);
-    }
-    match state
-        .calendar
-        .reject_write(&agent_id, &connector_id, &write_id)
-        .await
-    {
-        Ok(write) => no_store(json_response(
-            StatusCode::OK,
-            &CalendarWriteEnvelope {
-                write: CalendarWriteResponse::from_record(&write),
-            },
-        )),
-        Err(error) => calendar_error(error),
-    }
-}
-
 fn callback_page(status: StatusCode, message: &str) -> AxumResponse {
     let escaped = message
         .replace('&', "&amp;")
@@ -300,11 +220,6 @@ fn callback_page(status: StatusCode, message: &str) -> AxumResponse {
 fn calendar_error(error: CalendarError) -> AxumResponse {
     match error {
         CalendarError::AgentNotFound | CalendarError::ConnectorNotFound => not_found_error(),
-        CalendarError::AlreadyConnected => error_response(
-            StatusCode::CONFLICT,
-            "connector_already_exists",
-            "agent already has an active Google Calendar connector",
-        ),
         CalendarError::Unconfigured => error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "calendar_oauth_unconfigured",
@@ -325,15 +240,10 @@ fn calendar_error(error: CalendarError) -> AxumResponse {
             "calendar_reauth_required",
             "Google Calendar access must be reauthorized",
         ),
-        CalendarError::WriteNotPending => error_response(
-            StatusCode::CONFLICT,
-            "calendar_write_not_pending",
-            "calendar write is no longer pending",
-        ),
-        CalendarError::InvalidDraft => error_response(
+        CalendarError::InvalidCalendarId => error_response(
             StatusCode::BAD_REQUEST,
-            "calendar_draft_invalid",
-            "calendar event draft is invalid",
+            "calendar_id_invalid",
+            "selected calendar identifier is invalid",
         ),
         CalendarError::Transport | CalendarError::AccountLookup => error_response(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -350,10 +260,10 @@ fn calendar_error(error: CalendarError) -> AxumResponse {
             "connector_persistence_unavailable",
             "connector state persistence is unavailable",
         ),
-        CalendarError::Conflict => error_response(
-            StatusCode::TOO_MANY_REQUESTS,
-            "calendar_write_backlog",
-            "too many pending calendar writes await approval",
+        CalendarError::SearchLimit => error_response(
+            StatusCode::BAD_REQUEST,
+            "calendar_search_limit",
+            "calendar search exceeded the source limit",
         ),
     }
 }
@@ -404,7 +314,7 @@ mod read_owner_guard_tests {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     #[tokio::test]
-    async fn calendar_status_and_writes_authorize_read_before_missing_agent_or_connector_lookup() {
+    async fn calendar_status_and_history_authorize_read_before_missing_agent_or_connector_lookup() {
         let state = std::sync::Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
         let app =
             crate::app::app_with_state_for_owner_test(state, crate::app::DaemonConfig::default());

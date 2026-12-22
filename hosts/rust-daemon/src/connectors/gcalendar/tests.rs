@@ -1,22 +1,18 @@
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use anima_core::{AgentConfig, DataValue, Message, MessageRole, ToolCall};
+use anima_core::AgentConfig;
 use async_trait::async_trait;
 use tokio::sync::{RwLock, Semaphore};
 use zeroize::Zeroizing;
 
 use crate::agent_runs::AgentRunCoordinator;
 use crate::app::SharedDaemonState;
-use crate::connectors::gcalendar::client::{
-    GoogleCalendarEvent, GoogleCalendarTransport, GoogleTransportError,
-};
+use crate::connectors::gcalendar::client::{GoogleCalendarTransport, GoogleTransportError};
 use crate::connectors::gcalendar::store::{
     GoogleCredentialStore, GoogleOAuthTokens, InMemoryGoogleCredentialStore,
 };
 use crate::connectors::gcalendar::{
-    now_ms, CalendarError, CalendarEventDraft, CalendarManager, CalendarWriteOperation,
-    CalendarWriteState, GoogleOAuthConfig, CALENDAR_TOOL_NAMES,
+    now_ms, CalendarError, CalendarManager, CalendarWriteRecord, GoogleOAuthConfig,
 };
 use crate::connectors::oauth_apps::{
     InMemoryOAuthAppVault, OAuthAppCredentials, OAuthAppService, OAuthEnvironment, OAuthProvider,
@@ -38,27 +34,12 @@ fn oauth_apps() -> OAuthAppService {
     )
 }
 
-fn tool_message() -> Message {
-    Message {
-        id: "message-tool".to_string(),
-        agent_id: "agent".to_string(),
-        room_id: "room".to_string(),
-        content: anima_core::Content::default(),
-        role: MessageRole::User,
-        created_at_ms: 1,
-    }
-}
-
 struct FakeGoogleTransport {
     account: Mutex<String>,
     exchanges: std::sync::atomic::AtomicUsize,
     tokens: Mutex<Option<Result<GoogleOAuthTokens, GoogleTransportError>>>,
     refreshed: Mutex<Option<Result<GoogleOAuthTokens, GoogleTransportError>>>,
-    events: Mutex<Vec<GoogleCalendarEvent>>,
-    created: Mutex<Vec<CalendarEventDraft>>,
-    updated: Mutex<Vec<CalendarEventDraft>>,
-    deleted: Mutex<Vec<CalendarEventDraft>>,
-    apply_error: Mutex<Option<GoogleTransportError>>,
+    searched: Mutex<Vec<String>>,
     exchange_entered: Mutex<Option<Arc<Semaphore>>>,
     exchange_gate: Mutex<Option<Arc<Semaphore>>>,
     primary_error: Mutex<Option<GoogleTransportError>>,
@@ -75,11 +56,7 @@ impl FakeGoogleTransport {
                 now_ms() + 3_600_000,
             )))),
             refreshed: Mutex::new(None),
-            events: Mutex::new(Vec::new()),
-            created: Mutex::new(Vec::new()),
-            updated: Mutex::new(Vec::new()),
-            deleted: Mutex::new(Vec::new()),
-            apply_error: Mutex::new(None),
+            searched: Mutex::new(Vec::new()),
             exchange_entered: Mutex::new(None),
             exchange_gate: Mutex::new(None),
             primary_error: Mutex::new(None),
@@ -129,50 +106,15 @@ impl GoogleCalendarTransport for FakeGoogleTransport {
         Ok(self.account.lock().unwrap().clone())
     }
 
-    async fn list_events(
+    async fn search_events(
         &self,
         _access_token: &str,
-        _calendar_id: &str,
+        calendar_id: &str,
         _time_min: &str,
         _time_max: &str,
-    ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError> {
-        Ok(self.events.lock().unwrap().clone())
-    }
-
-    async fn create_event(
-        &self,
-        _access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<String, GoogleTransportError> {
-        if let Some(error) = self.apply_error.lock().unwrap().take() {
-            return Err(error);
-        }
-        self.created.lock().unwrap().push(draft.clone());
-        Ok("event-created-1".to_string())
-    }
-
-    async fn update_event(
-        &self,
-        _access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
-        if let Some(error) = self.apply_error.lock().unwrap().take() {
-            return Err(error);
-        }
-        self.updated.lock().unwrap().push(draft.clone());
-        Ok(())
-    }
-
-    async fn delete_event(
-        &self,
-        _access_token: &str,
-        draft: &CalendarEventDraft,
-    ) -> Result<(), GoogleTransportError> {
-        if let Some(error) = self.apply_error.lock().unwrap().take() {
-            return Err(error);
-        }
-        self.deleted.lock().unwrap().push(draft.clone());
-        Ok(())
+    ) -> Result<Vec<crate::connected_search::IndexedDocument>, GoogleTransportError> {
+        self.searched.lock().unwrap().push(calendar_id.to_owned());
+        Ok(Vec::new())
     }
 }
 
@@ -226,10 +168,6 @@ async fn fixture_with_transport(
         transport.clone(),
         oauth_apps,
     );
-    state
-        .write()
-        .await
-        .set_calendar_manager(Some(manager.clone()));
     Fixture {
         state,
         manager,
@@ -465,16 +403,42 @@ fn test_config(name: &str) -> AgentConfig {
     }
 }
 
-fn draft() -> CalendarEventDraft {
-    CalendarEventDraft {
-        calendar_id: String::new(),
-        event_id: None,
-        title: "Lunch with Sam".to_string(),
-        start: "2026-09-02T12:00:00Z".to_string(),
-        end: "2026-09-02T13:00:00Z".to_string(),
-        location: None,
-        description: None,
-    }
+async fn archived_write(fixture: &Fixture, id: &str) -> CalendarWriteRecord {
+    let record: CalendarWriteRecord = serde_json::from_value(serde_json::json!({
+        "id": "old-write", "connectorId": id, "agentId": fixture.agent_id,
+        "operation": "Create", "summary": "Saved event", "state": "Pending", "createdAtMs": 1,
+        "draft": {"calendarId": "primary", "title": "Saved event", "start": "2026-09-02T12:00:00Z", "end": "2026-09-02T13:00:00Z"}
+    })).unwrap();
+    fixture
+        .state
+        .write()
+        .await
+        .calendar_writes
+        .insert(record.id.clone(), record.clone());
+    record
+}
+
+async fn enable_search(fixture: &Fixture, id: &str) -> String {
+    let mut state = fixture.state.write().await;
+    let tools = state
+        .tool_registry
+        .resolve_descriptors(["connected_search"])
+        .unwrap();
+    state
+        .update_agent(
+            &fixture.agent_id,
+            anima_core::AgentConfigUpdate {
+                tools: Some(tools),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let source = crate::connected_search::source_authority(&state, &fixture.agent_id, id).unwrap();
+    state.connected_search.sources.insert(
+        id.into(),
+        crate::connected_search::SourceIndex::new(&source),
+    );
+    source.generation
 }
 
 async fn connect(fixture: &Fixture) -> crate::connectors::gcalendar::GoogleCalendarConnectorRecord {
@@ -509,9 +473,14 @@ async fn begin_connect_creates_pairing_record_and_consent_url() {
     assert!(consent_url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
     assert!(consent_url.contains("access_type=offline"));
     assert!(consent_url.contains("state="));
-    // Reading the primary calendar's ID needs calendar details, not only events.
-    assert!(consent_url.contains("calendar.events"));
-    assert!(consent_url.contains("calendar.calendars.readonly"));
+    let scope = consent_url
+        .split("scope=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    assert_eq!(scope, super::url_encode("https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendars.readonly"));
 
     let duplicate = fixture.manager.begin_connect(&fixture.agent_id).await;
     let duplicate = duplicate.expect("pairing can restart").0;
@@ -530,14 +499,10 @@ async fn begin_connect_requires_oauth_configuration() {
 }
 
 #[tokio::test]
-async fn reconnect_preserves_identity_and_pending_writes_and_invalidates_old_nonce() {
+async fn reconnect_preserves_identity_and_read_only_history_and_invalidates_old_nonce() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let original = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .unwrap();
+    let write = archived_write(&fixture, &original.id).await;
     fixture
         .state
         .write()
@@ -605,14 +570,9 @@ async fn reconnect_preserves_identity_and_pending_writes_and_invalidates_old_non
 }
 
 #[tokio::test]
-async fn reconnect_cannot_transfer_pending_writes_to_another_account() {
+async fn reconnect_cannot_switch_to_another_account() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let original = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .unwrap();
     fixture
         .state
         .write()
@@ -649,22 +609,6 @@ async fn reconnect_cannot_transfer_pending_writes_to_another_account() {
             .unwrap()
             .access_token(),
         "access-initial"
-    );
-    assert_eq!(
-        fixture
-            .manager
-            .list_writes(&fixture.agent_id, &original.id)
-            .await
-            .unwrap(),
-        vec![write.clone()]
-    );
-    assert_eq!(
-        fixture
-            .manager
-            .approve_write(&fixture.agent_id, &original.id, &write.id)
-            .await
-            .unwrap_err(),
-        CalendarError::ReauthRequired
     );
 }
 
@@ -760,48 +704,6 @@ async fn concurrent_pairing_starts_share_one_connector_and_only_latest_nonce_com
 }
 
 #[tokio::test]
-async fn reconnect_with_unknown_original_account_rejects_unverifiable_pending_writes() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let original = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .unwrap();
-    fixture
-        .state
-        .write()
-        .await
-        .calendar_connectors
-        .get_mut(&original.id)
-        .unwrap()
-        .account_label = None;
-    let (pairing, _) = fixture
-        .manager
-        .begin_connect(&fixture.agent_id)
-        .await
-        .unwrap();
-    *fixture.transport.tokens.lock().unwrap() = Some(Ok(GoogleOAuthTokens::new(
-        Zeroizing::new("new-access".into()),
-        Zeroizing::new("new-refresh".into()),
-        now_ms() + 3_600_000,
-    )));
-    fixture
-        .manager
-        .complete_connect(&pairing.pending_auth.unwrap().nonce, "new")
-        .await
-        .unwrap();
-    let writes = fixture
-        .manager
-        .list_writes(&fixture.agent_id, &original.id)
-        .await
-        .unwrap();
-    assert_eq!(writes[0].id, write.id);
-    assert_eq!(writes[0].state, CalendarWriteState::Rejected);
-    assert!(writes[0].error.as_ref().unwrap().contains("account"));
-}
-
-#[tokio::test]
 async fn complete_connect_rejects_unknown_or_expired_nonce() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let result = fixture
@@ -812,7 +714,7 @@ async fn complete_connect_rejects_unknown_or_expired_nonce() {
 }
 
 #[tokio::test]
-async fn complete_connect_stores_tokens_activates_and_adds_calendar_tools() {
+async fn complete_connect_stores_tokens_without_changing_tool_grants() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let record = connect(&fixture).await;
     assert!(record.is_active());
@@ -833,69 +735,66 @@ async fn complete_connect_stores_tokens_activates_and_adds_calendar_tools() {
         .await
         .get_agent(&fixture.agent_id)
         .expect("agent snapshot");
-    let tool_names = snapshot
+    assert!(!snapshot
         .state
         .config
         .tools
-        .expect("tools configured")
         .iter()
-        .map(|tool| tool.name.clone())
-        .collect::<Vec<_>>();
-    for name in CALENDAR_TOOL_NAMES {
-        assert!(
-            tool_names.iter().any(|tool| tool == name),
-            "agent config should advertise {name}"
-        );
-    }
+        .flatten()
+        .any(|t| t.name.starts_with("calendar_")));
 }
 
 #[tokio::test]
-async fn list_events_requires_an_active_connector() {
+async fn search_reads_only_current_selected_calendars_after_owner_opt_in() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let result = fixture
-        .manager
-        .list_events_for_agent(
-            &fixture.agent_id,
-            None,
-            "2026-09-01T00:00:00Z",
-            "2026-09-02T00:00:00Z",
-        )
-        .await;
-    assert_eq!(result.unwrap_err(), CalendarError::NotConnected);
-
-    connect(&fixture).await;
+    let record = connect(&fixture).await;
     fixture
-        .transport
-        .events
-        .lock()
-        .unwrap()
-        .push(GoogleCalendarEvent {
-            id: "event-1".to_string(),
-            title: "Standup".to_string(),
-            start: "2026-09-01T09:00:00Z".to_string(),
-            end: "2026-09-01T09:15:00Z".to_string(),
-            location: None,
-            description: None,
-        });
-    let events = fixture
-        .manager
-        .list_events_for_agent(
-            &fixture.agent_id,
-            None,
-            "2026-09-01T00:00:00Z",
-            "2026-09-02T00:00:00Z",
-        )
+        .state
+        .write()
         .await
-        .expect("events should list");
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].title, "Standup");
+        .calendar_connectors
+        .get_mut(&record.id)
+        .unwrap()
+        .calendar_ids = vec!["selected".into()];
+    let generation = enable_search(&fixture, &record.id).await;
+    let search = |generation| {
+        fixture
+            .manager
+            .search_documents(&fixture.agent_id, &record.id, generation)
+    };
+    assert_eq!(
+        search("stale").await.unwrap_err(),
+        CalendarError::NotConnected
+    );
+    assert!(fixture.transport.searched.lock().unwrap().is_empty());
+    search(&generation).await.unwrap();
+    assert_eq!(
+        *fixture.transport.searched.lock().unwrap(),
+        vec!["selected"]
+    );
+    fixture
+        .state
+        .write()
+        .await
+        .calendar_connectors
+        .get_mut(&record.id)
+        .unwrap()
+        .calendar_ids = vec!["another".into()];
+    assert_eq!(
+        search(&generation).await.unwrap_err(),
+        CalendarError::NotConnected
+    );
+    assert_eq!(
+        *fixture.transport.searched.lock().unwrap(),
+        vec!["selected"]
+    );
 }
 
 #[tokio::test]
 async fn expired_tokens_refresh_and_rejected_refresh_flags_reauth() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let record = connect(&fixture).await;
-    // Force the stored token to be expired.
+    let generation = enable_search(&fixture, &record.id).await;
     fixture
         .credentials
         .put(
@@ -915,7 +814,7 @@ async fn expired_tokens_refresh_and_rejected_refresh_flags_reauth() {
     )));
     fixture
         .manager
-        .list_events_for_agent(&fixture.agent_id, None, "a", "b")
+        .search_documents(&fixture.agent_id, &record.id, &generation)
         .await
         .expect("refresh should recover access");
     assert_eq!(
@@ -945,7 +844,7 @@ async fn expired_tokens_refresh_and_rejected_refresh_flags_reauth() {
     *fixture.transport.refreshed.lock().unwrap() = Some(Err(GoogleTransportError::Unauthorized));
     let result = fixture
         .manager
-        .list_events_for_agent(&fixture.agent_id, None, "a", "b")
+        .search_documents(&fixture.agent_id, &record.id, &generation)
         .await;
     assert_eq!(result.unwrap_err(), CalendarError::ReauthRequired);
     let flagged = fixture
@@ -960,119 +859,10 @@ async fn expired_tokens_refresh_and_rejected_refresh_flags_reauth() {
 }
 
 #[tokio::test]
-async fn submit_write_validates_and_never_calls_google() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let result = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await;
-    assert_eq!(result.unwrap_err(), CalendarError::NotConnected);
-
-    connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("write should be recorded");
-    assert_eq!(write.state, CalendarWriteState::Pending);
-    assert_eq!(write.draft.calendar_id, "primary");
-    assert!(write.summary.contains("Lunch with Sam"));
-    assert!(
-        fixture.transport.created.lock().unwrap().is_empty(),
-        "submit must not call Google before approval"
-    );
-
-    let invalid = CalendarEventDraft {
-        title: String::new(),
-        ..draft()
-    };
-    let result = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, invalid)
-        .await;
-    assert_eq!(result.unwrap_err(), CalendarError::InvalidDraft);
-}
-
-#[tokio::test]
-async fn approve_applies_once_and_reject_blocks_approval() {
+async fn disconnect_removes_access_but_preserves_inert_history_across_restart() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
     let record = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("write recorded");
-
-    let approved = fixture
-        .manager
-        .approve_write(&fixture.agent_id, &record.id, &write.id)
-        .await
-        .expect("approval should apply");
-    assert_eq!(approved.state, CalendarWriteState::Applied);
-    assert_eq!(fixture.transport.created.lock().unwrap().len(), 1);
-
-    let again = fixture
-        .manager
-        .approve_write(&fixture.agent_id, &record.id, &write.id)
-        .await;
-    assert_eq!(again.unwrap_err(), CalendarError::WriteNotPending);
-
-    let second = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("second write recorded");
-    let rejected = fixture
-        .manager
-        .reject_write(&fixture.agent_id, &record.id, &second.id)
-        .await
-        .expect("rejection should succeed");
-    assert_eq!(rejected.state, CalendarWriteState::Rejected);
-    let after_reject = fixture
-        .manager
-        .approve_write(&fixture.agent_id, &record.id, &second.id)
-        .await;
-    assert_eq!(after_reject.unwrap_err(), CalendarError::WriteNotPending);
-    assert_eq!(
-        fixture.transport.created.lock().unwrap().len(),
-        1,
-        "rejected writes must never reach Google"
-    );
-}
-
-#[tokio::test]
-async fn failed_apply_marks_write_failed_with_sanitized_error() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let record = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("write recorded");
-    *fixture.transport.apply_error.lock().unwrap() = Some(GoogleTransportError::Unavailable);
-
-    let applied = fixture
-        .manager
-        .approve_write(&fixture.agent_id, &record.id, &write.id)
-        .await
-        .expect("failed apply still resolves the write");
-    assert_eq!(applied.state, CalendarWriteState::Failed);
-    let error = applied.error.expect("error recorded");
-    assert!(
-        !error.contains("access-initial"),
-        "error must not leak tokens"
-    );
-}
-
-#[tokio::test]
-async fn disconnect_tombstones_connector_rejects_pending_and_strips_tools() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let record = connect(&fixture).await;
-    let write = fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("write recorded");
+    let write = archived_write(&fixture, &record.id).await;
 
     fixture
         .manager
@@ -1087,28 +877,29 @@ async fn disconnect_tombstones_connector_rejects_pending_and_strips_tools() {
         .expect("connector retained as tombstone");
     assert!(!tombstoned.enabled);
     assert!(tombstoned.deleted_at_ms.is_some());
-    let write_after = guard
-        .calendar_writes
-        .get(&write.id)
-        .expect("write retained");
-    assert_eq!(write_after.state, CalendarWriteState::Rejected);
-    let tool_names = guard
-        .get_agent(&fixture.agent_id)
-        .expect("agent snapshot")
-        .state
-        .config
-        .tools
-        .map(|tools| {
-            tools
-                .iter()
-                .map(|tool| tool.name.clone())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    for name in CALENDAR_TOOL_NAMES {
-        assert!(!tool_names.iter().any(|tool| tool == name));
-    }
+    assert_eq!(guard.calendar_writes.get(&write.id), Some(&write));
+    let snapshot = guard.control_plane_snapshot();
     drop(guard);
+    let mut restored = DaemonState::new();
+    restored.restore_control_plane_snapshot(snapshot).unwrap();
+    assert_eq!(restored.calendar_writes.get(&write.id), Some(&write));
+    assert_eq!(
+        fixture
+            .manager
+            .list_writes(&fixture.agent_id, &record.id)
+            .await
+            .unwrap(),
+        vec![write]
+    );
+    assert_eq!(
+        fixture
+            .manager
+            .list_writes("another-agent", &record.id)
+            .await
+            .unwrap_err(),
+        CalendarError::ConnectorNotFound
+    );
+    assert!(fixture.transport.searched.lock().unwrap().is_empty());
     assert!(fixture
         .credentials
         .load(&record.id)
@@ -1134,11 +925,7 @@ async fn calendar_state_round_trips_through_the_control_plane_snapshot() {
         )
         .await
         .unwrap();
-    fixture
-        .manager
-        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
-        .await
-        .expect("write recorded");
+    let saved = archived_write(&fixture, &record.id).await;
 
     let snapshot = fixture.state.read().await.control_plane_snapshot();
     let serialized = serde_json::to_string(&snapshot).expect("snapshot serializes");
@@ -1154,17 +941,7 @@ async fn calendar_state_round_trips_through_the_control_plane_snapshot() {
         .restore_control_plane_snapshot(restored)
         .expect("calendar state should restore");
     assert!(target.calendar_connectors.contains_key(&record.id));
-    assert_eq!(target.calendar_writes.len(), 1);
-}
-
-#[test]
-fn calendar_followup_titles_preserve_summary_and_empty_fallback() {
-    assert_eq!(
-        super::followup_context(Some("Team sync")).title,
-        "Calendar · Team sync"
-    );
-    assert_eq!(super::followup_context(None).title, "Calendar update");
-    assert_eq!(super::followup_context(Some("  ")).title, "Calendar update");
+    assert_eq!(target.calendar_writes.get(&saved.id), Some(&saved));
 }
 
 #[tokio::test]
@@ -1228,97 +1005,4 @@ async fn legacy_calendar_followup_origin_is_restored_without_changing_source_ref
         )
         .unwrap();
     assert_eq!(second.control_plane_snapshot().runs, restored.runs);
-}
-
-#[tokio::test]
-async fn list_events_tool_reports_connection_guidance_when_unconnected() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    let (context, agent) = {
-        let guard = fixture.state.read().await;
-        (
-            guard.tool_execution_context(),
-            guard
-                .get_agent(&fixture.agent_id)
-                .expect("agent available")
-                .state,
-        )
-    };
-    let handler = crate::tools::ToolRegistry::new()
-        .lookup("calendar_list_events")
-        .unwrap();
-    let result = handler(
-        context,
-        agent,
-        tool_message(),
-        ToolCall {
-            id: "call-list".to_string(),
-            name: "calendar_list_events".to_string(),
-            args: BTreeMap::from([
-                (
-                    "time_min".to_string(),
-                    DataValue::String("2026-09-01T00:00:00Z".to_string()),
-                ),
-                (
-                    "time_max".to_string(),
-                    DataValue::String("2026-09-02T00:00:00Z".to_string()),
-                ),
-            ]),
-        },
-    )
-    .await;
-    let message = result.error.expect("tool should report an error");
-    assert!(
-        message.contains("not connected"),
-        "unexpected message: {message}"
-    );
-}
-
-#[tokio::test]
-async fn create_tool_records_pending_write_without_calling_google() {
-    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
-    connect(&fixture).await;
-    let (context, agent) = {
-        let guard = fixture.state.read().await;
-        (
-            guard.tool_execution_context(),
-            guard
-                .get_agent(&fixture.agent_id)
-                .expect("agent available")
-                .state,
-        )
-    };
-    let handler = crate::tools::ToolRegistry::new()
-        .lookup("calendar_create_event")
-        .unwrap();
-    let result = handler(
-        context,
-        agent,
-        tool_message(),
-        ToolCall {
-            id: "call-create".to_string(),
-            name: "calendar_create_event".to_string(),
-            args: BTreeMap::from([
-                (
-                    "title".to_string(),
-                    DataValue::String("Dentist".to_string()),
-                ),
-                (
-                    "start".to_string(),
-                    DataValue::String("2026-09-03T15:00:00Z".to_string()),
-                ),
-                (
-                    "end".to_string(),
-                    DataValue::String("2026-09-03T15:30:00Z".to_string()),
-                ),
-            ]),
-        },
-    )
-    .await;
-    let content = result.data.expect("tool should succeed");
-    assert!(content.text.contains("pending owner confirmation"));
-    assert!(content.text.contains("Dentist"));
-    assert!(fixture.transport.created.lock().unwrap().is_empty());
-
-    let guard = fixture.state.read().await;
-    assert_eq!(guard.calendar_writes.len(), 1);
 }

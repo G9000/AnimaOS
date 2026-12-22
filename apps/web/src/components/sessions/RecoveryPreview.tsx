@@ -9,7 +9,6 @@ import { toolLabel } from '../../lib/tool-labels';
 
 const fileWrites = new Set([
   'write_file',
-  'write_document',
   'edit_file',
   'multi_edit',
 ]);
@@ -152,15 +151,17 @@ function InspectRecoveryFile({ receipt }: { receipt: ActionReceipt }) {
       {error && <p role="alert">File inspection failed. {error}</p>}
       {file && (
         <div className="outcome-receipt-details">
-          <p>
-            Current workspace file contents
-            {file.truncated ? ' (shortened)' : ''}. Confirm the workspace and
-            file, then compare these contents with the intended change.
-          </p>
-          {file.officeContent ? (
-            <p>Open Files to inspect this document.</p>
+          {file.previewKind === 'download' ? (
+            <p>Open Files to download this saved file.</p>
           ) : (
-            <pre>{file.content}</pre>
+            <>
+              <p>
+                Current workspace file contents
+                {file.truncated ? ' (shortened)' : ''}. Confirm the workspace and
+                file, then compare these contents with the intended change.
+              </p>
+              <pre>{file.content}</pre>
+            </>
           )}
         </div>
       )}

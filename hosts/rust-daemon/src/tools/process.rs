@@ -382,7 +382,7 @@ pub(super) fn execute_bg_list(
 }
 
 /// Wakes the agent in the conversation that started the job when it ends on
-/// its own (the calendar follow-up path). `None` outside an agent run.
+/// its own. `None` outside an agent run.
 fn exit_notifier(context: &ToolExecutionContext) -> Option<ExitNotifier> {
     let coordinator = context.team.clone()?;
     let link = context.run_link.clone()?;

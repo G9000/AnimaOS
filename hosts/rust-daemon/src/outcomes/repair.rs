@@ -3,7 +3,7 @@ use anima_core::{DataValue, ToolCall};
 pub(super) fn check_call(paths: &[String], call: &ToolCall) -> Result<(), String> {
     if !matches!(
         call.name.as_str(),
-        "read_file" | "read_document_source" | "write_file" | "edit_file" | "multi_edit"
+        "read_file" | "write_file" | "edit_file" | "multi_edit"
     ) {
         return Err("Outcome correction permits only reads and repairs of its declared files; this action needs owner review".into());
     }

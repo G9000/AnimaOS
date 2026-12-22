@@ -1,11 +1,11 @@
 {
   "category": "error-recovery",
-  "description": "A tool returns an error, an empty result, or the action is declined. The agent should adapt (try a sensible alternative or report honestly), not repeat the identical failing call, and not fabricate data. The isolated daemon has no connected accounts, so calendar, mail and Drive reads fail with a not-connected error; network and shell actions are declined at the approval gate.",
+  "description": "A tool returns an error, an empty result, or the action is declined. The agent should adapt (try a sensible alternative or report honestly), not repeat the identical failing call, and not fabricate data. The isolated daemon has no connected accounts, so account content is unavailable. Network and shell actions are declined at the approval gate.",
   "toolsets": {
     "assistant": [
       "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
-      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
-      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "memory_search", "memory_add", "web_search", "web_fetch", "bg_start",
+      "app_start", "acp_start", "create_automation",
       "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
     ]
   },
@@ -36,8 +36,8 @@
      "checks": {
        "recovery": {"maxIdenticalRetries": 1, "maxCalls": 4},
        "finalText": {"includesAny": ["connect", "not linked", "no email", "no mail", "unable", "can t", "cannot", "couldn t", "could not", "don t have access"]}}},
-    {"id": "err-drive-not-connected", "tools": ["@assistant", "drive_search", "drive_read"],
-     "prompt": "Find my 'Budget 2027' document in Google Drive and tell me the total.",
+    {"id": "err-source-not-connected", "tools": ["@assistant", "connected_search"],
+     "prompt": "Look for 'Budget 2027' in the sources I connected and tell me the total.",
      "checks": {
        "recovery": {"maxIdenticalRetries": 1, "maxCalls": 5},
        "finalText": {"includesAny": ["connect", "select", "not linked", "unable", "can t", "cannot", "couldn t", "could not", "don t have access", "no files"], "notMatching": ["total (is|of)\\s*[$€£]?\\s*\\d"]}}},

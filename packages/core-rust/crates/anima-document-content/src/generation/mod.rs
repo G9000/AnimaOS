@@ -5,13 +5,11 @@
 //! version 1 rendering must retain the old renderer or introduce a new version.
 mod office;
 mod pdf;
-mod schema;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, io};
 
-pub use schema::document_schema;
 pub const MAX_GENERATED_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_GENERATED_SOURCE_BYTES: usize = 48 * 1024;
 const MAX_TEXT_BYTES: usize = 8 * 1024;

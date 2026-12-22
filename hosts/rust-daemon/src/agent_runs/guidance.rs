@@ -2,7 +2,16 @@
 use super::{is_helper_config, PEER_TOOLS};
 use anima_core::{AgentConfig, AgentRuntime};
 
-pub(super) const FILE_OUTPUT: &str = "Match the requested file content. For a named field, write the value alone unless the requested format includes a label. For example, the color in 'Color: Teal' is 'Teal'. Preserve case, punctuation and leading zeros. For a verbatim copy, preserve the full source text including labels and whitespace.";
+pub(super) fn computer_use(runtime: &mut AgentRuntime) {
+    runtime.add_tool_guidance(
+        &["write_file"],
+        "Match the requested output format and preserve exact content when asked. Check the saved result when authorized.".into(),
+    );
+    runtime.add_tool_guidance(
+        &["bash", "execute_code", "app_start"],
+        "Inspect available programs and their help when needed. You can write a small script to handle unfamiliar input or combine steps. Keep commands, scripts and their outputs within the authorized scope. Verify the result independently of the exit status.".into(),
+    );
+}
 
 pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str, standing: &str) -> String {
     let role = if is_helper_config(config) {

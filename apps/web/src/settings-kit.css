@@ -1702,7 +1702,7 @@
 }
 
 
-/* Permissions sub-pages (When it checks with you, Coding app keys): a
+/* Permission settings use a
  * quiet back link. */
 .settings-window .approvals-page:not([data-section='overview']) {
   display: flex;
@@ -1788,22 +1788,6 @@
 .autonomy-asks {
   font-size: 13px;
   color: var(--color-accent);
-}
-
-/* Keys for coding apps: the env name sits under the key's label; the note
- * under the list says where keys come from. */
-.coding-key-name {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: var(--color-ink-3);
-}
-
-.settings-window .coding-keys-note {
-  margin: 10px 0 0;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--color-ink-3);
 }
 
 /* ── Sub-pages: the way back and the page's own heading ──

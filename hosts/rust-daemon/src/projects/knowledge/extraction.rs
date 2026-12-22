@@ -75,8 +75,8 @@ pub(super) fn extracted_chunks(value: &ExtractedDocumentText) -> Result<Vec<Chun
 pub(super) fn unsafe_text(text: &str) -> bool {
     text.chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        || crate::tools::generated_documents::credential_fields(text)
-        || crate::foreign_sessions::redact_secrets(text) != text
+        || crate::workspace_file_preview::credential_fields(text)
+        || crate::logs::redact::redact_secrets(text) != text
 }
 
 #[cfg(test)]

@@ -37,7 +37,6 @@ const MODES: readonly { value: PresetMode; label: string; summary: string }[] =
 /** What asks in every mode (spec 2026-10-19, "the floor"). */
 export const ALWAYS_ASKS: readonly string[] = [
   'Sending email',
-  'Calendar changes',
   'Editing AGENTS.md or CLAUDE.md',
   'Installing bundles or MCP servers',
   'Handing keys to apps',

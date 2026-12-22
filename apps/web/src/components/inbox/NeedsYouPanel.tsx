@@ -52,7 +52,6 @@ export function NeedsYouPanel({
   done,
   onShowDone,
   onClose,
-  onOpenReport,
 }: {
   items: readonly NeedsYouItem[];
   agentName: string;
@@ -63,7 +62,6 @@ export function NeedsYouPanel({
   done: DoneToday;
   onShowDone: () => void;
   onClose: () => void;
-  onOpenReport?: () => void;
 }) {
   const [tab, setTab] = useState<'needs' | 'done'>('needs');
   const [busy, setBusy] = useState<string | null>(null);
@@ -255,17 +253,6 @@ export function NeedsYouPanel({
             ? 'Approvals here are the same ones shown in the chat.'
             : 'Everything the agent changed today. Reads and searches are left out.'}
         </span>
-        {onOpenReport && (
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenReport();
-            }}
-          >
-            Weekly report
-          </button>
-        )}
       </div>
     </div>
   );

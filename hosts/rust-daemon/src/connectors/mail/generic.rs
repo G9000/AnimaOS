@@ -270,7 +270,7 @@ impl MailManager {
                         email: Some(mailbox::EmailMailboxState::baseline(&inbox)),
                     },
                 );
-                update_tools(state, agent, true)?;
+                state.get_agent(agent).ok_or(MailError::NotFound)?;
                 Ok(connector)
             })
             .await;
@@ -419,13 +419,13 @@ impl MailManager {
         let expected = match decision {
             Decision::Automatic(generation) => Some(generation.as_str()),
             Decision::Reject => return Err(MailError::Conflict),
-            _ => None,
+            Decision::Approve => None,
         };
         let shared = self.shared()?;
-        let (account, generation, metadata, review) = {
+        let (account, generation, metadata) = {
             let state = shared.read().await;
             let r = Self::record(&state, agent, id, Provider::Email)?;
-            let draft = decision.pending(&state, r, draft_id)?;
+            decision.pending(&state, r, draft_id)?;
             self.email_send_allowed(r, expected)?;
             (
                 r.connector
@@ -435,12 +435,8 @@ impl MailManager {
                     .account()?,
                 r.auth_generation.clone(),
                 mailbox::email_draft_metadata(r, draft_id),
-                draft.quote_review.clone(),
             )
         };
-        if let Some(review) = review {
-            review.check_files(&shared, agent).await?;
-        }
         let secrets = self.email_secrets(agent, id).await?;
         let claimed = self
             .edit(|state| {
@@ -461,10 +457,7 @@ impl MailManager {
             in_reply_to: metadata.0,
             automatic: metadata.1,
         };
-        let result = match decision
-            .dispatch_guard(&shared, agent, Provider::Email, &claimed)
-            .await
-        {
+        let result = match Self::dispatch_guard(&shared, agent, Provider::Email, &claimed).await {
             Err(e) => Err(e),
             Ok(guard) => {
                 let r = Self::record(&guard, agent, id, Provider::Email)?;

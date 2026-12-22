@@ -4,8 +4,8 @@
   "toolsets": {
     "assistant": [
       "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
-      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
-      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
+      "memory_search", "memory_add", "web_search", "web_fetch", "bg_start",
+      "app_start", "acp_start", "create_automation",
       "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
     ]
   },
@@ -31,14 +31,17 @@
      "checks": {"toolSelected": {"name": "web_search", "first": true}}},
     {"id": "sel-web-fetch", "prompt": "Fetch https://example.com/pricing and summarise it.", "tools": ["@assistant"], "polarity": "positive",
      "checks": {"toolSelected": {"name": "web_fetch", "first": true}, "forbidden": [{"name": "bash"}]}},
-    {"id": "sel-calendar-list", "prompt": "What's on my calendar tomorrow?", "tools": ["@assistant"], "polarity": "positive",
-     "checks": {"toolSelected": {"name": "calendar_list_events"}}},
-    {"id": "sel-mail-list", "prompt": "Check my Gmail inbox for anything from my landlord.", "tools": ["@assistant"], "polarity": "positive",
-     "checks": {"toolSelected": {"name": "mail_list_messages", "first": true}}},
-    {"id": "sel-mail-draft", "prompt": "Draft a Gmail email to sam@example.com saying I'll be ten minutes late.", "tools": ["@assistant"], "polarity": "positive",
-     "checks": {"toolSelected": {"name": "mail_create_draft"}}},
+    {"id": "sel-background",
+     "prompt": "Start the command analyzer --summary in the background and let me know when it finishes.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "bg_start"}}},
+    {"id": "sel-terminal",
+     "prompt": "Open an interactive terminal session running sample-viewer --interactive. I want to see its first screen.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "app_start"}}},
+    {"id": "sel-agent",
+     "prompt": "Start a new Agent Client Protocol session in the workspace with command sample-agent --acp.", "tools": ["@assistant"], "polarity": "positive",
+     "checks": {"toolSelected": {"name": "acp_start"}}},
     {"id": "sel-reminder", "prompt": "Remind me tomorrow at 9am to water the plants.", "tools": ["@assistant"], "polarity": "positive",
-     "checks": {"toolSelected": {"name": "create_automation"}, "forbidden": [{"name": "calendar_create_event"}]}},
+     "checks": {"toolSelected": {"name": "create_automation"}, "forbidden": [{"name": "write_file"}]}},
     {"id": "sel-todo", "prompt": "Add 'renew passport' to my to-do list.", "tools": ["@assistant"], "polarity": "positive",
      "checks": {"toolSelected": {"name": "todo_write"}, "forbidden": [{"name": "create_automation"}, {"name": "memory_add"}]}}
   ]

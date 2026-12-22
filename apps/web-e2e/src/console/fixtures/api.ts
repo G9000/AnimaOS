@@ -597,6 +597,11 @@ export async function installConsoleFixture(
       return json(route, { connections: [] });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/community-bundles`)
       return json(route, { bundles: [] });
+    if (options.chatSuite && get && path === `/api/agents/${AGENT}/core-memory`)
+      return json(route, {
+        user: { used: 0, limit: 1500, entries: [] },
+        notes: { used: 0, limit: 2500, entries: [] },
+      });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/personality`)
       return json(route, {
         source: 'agent_config', path: null, content: 'Synthetic browser personality.',
@@ -876,6 +881,8 @@ export async function installConsoleFixture(
       return json(route, { connectors: [] });
     if (get && path === `/api/agents/${AGENT}/schedules`)
       return json(route, { schedules: [] });
+    if (get && path === `/api/agents/${AGENT}/goal-activity`)
+      return json(route, { goals: [] });
     if (path === `/api/agents/${AGENT}/sessions`) {
       if (get)
         return json(route, { sessions: state.sessions, nextCursor: null });
@@ -888,12 +895,17 @@ export async function installConsoleFixture(
       }
     }
     const scoped = path.match(
-      /^\/api\/agents\/companion\/sessions\/([^/]+)(?:\/(messages|runs|attachments))?$/,
+      /^\/api\/agents\/companion\/sessions\/([^/]+)(?:\/(messages|runs|attachments|goals))?$/,
     );
     if (scoped) {
       const id = scoped[1],
         record = state.sessions.find((s) => s.id === id);
       if (!record) throw new Error(`Unknown session ${id}`);
+      if (get && scoped[2] === 'goals')
+        return json(route, {
+          clearGeneration: record.clearGeneration ?? 0,
+          goals: [],
+        });
       if (get && scoped[2] === 'messages')
         return json(route, {
           messages: state.messages[id] ?? [],
@@ -927,7 +939,6 @@ export async function installConsoleFixture(
               'plan',
               'timeZone',
               'browserSelection',
-              'documentEditContext',
             ].includes(k),
           ),
         ).toBe(true);

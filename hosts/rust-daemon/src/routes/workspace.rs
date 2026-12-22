@@ -11,7 +11,6 @@ use super::contracts::{
     WorkspaceConfigRequest, WorkspaceConfigResponse, WorkspaceInspectAgentPreview,
     WorkspaceInspectResponse, WorkspaceResponse, WorkspaceResumeRequest, WorkspaceResumeResponse,
 };
-use super::profile::profile_preset;
 use super::workspace_file::{load_workspace_file, WorkspaceFile, WorkspaceFileAgent};
 use super::ApiError;
 use crate::app::SharedDaemonState;
@@ -285,7 +284,7 @@ fn validate_document_workspace(
     state: &crate::state::DaemonState,
     workspace: Option<&Path>,
 ) -> Result<(), ApiError> {
-    crate::document_edits::workspace_boundary::ensure_state_separate(state, workspace).map_err(
+    crate::private_storage::workspace_boundary::ensure_state_separate(state, workspace).map_err(
         |message| {
             if state.ensure_profile_owned().is_err() {
                 ApiError::service_unavailable(message)
@@ -302,15 +301,6 @@ fn prepare_bootstrap_agent(
     let name = agent.name.trim().to_string();
     if name.is_empty() {
         return Err(ApiError::bad_request_static("agent.name is required"));
-    }
-    // The preset shaped the already-generated profile fields (bio, system,
-    // style, adjectives) submitted with this request, so only its validity
-    // is checked here.
-    if profile_preset(agent.preset_id.trim()).is_none() {
-        return Err(ApiError::bad_request(format!(
-            "unknown presetId: {}",
-            agent.preset_id.trim()
-        )));
     }
     let system = agent.system.trim().to_string();
     if system.is_empty() {

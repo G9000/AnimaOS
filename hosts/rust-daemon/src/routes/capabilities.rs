@@ -191,8 +191,6 @@ pub(super) fn inventory(state: &DaemonState) -> CapabilityInventory {
             ("camera", "Camera observation", "planned", "Observe an authorized camera through a bounded perception module."),
             ("voice", "Voice", "partial", "Selected WAV transcription, local audio capture, and selected-reply speech output require explicit opt-in and configuration. Device coverage and provider quality remain unverified."),
             ("smart-home", "Smart home", "planned", "Connect devices, inspect their state, and verify authorized actions."),
-            ("document-engine", "Document processing", "partial", "Explicitly granted document tools inspect and propose bounded structural DOCX, XLSX and PPTX changes in private durable storage. Applying requires an exact owner AllowOnce review and current native authority. Generated documents and PDF output remain available through write_document. Selected PDF pages can be rendered on Windows with optional local OCR; recognition is unverified. Rendered Office fidelity remains unavailable."),
-            ("coding-agents", "External coding agents", "planned", "Connect an external coding worker through a bounded execution adapter."),
             ("community-bundles", "Community bundles", "partial", "Reviewed MCP and skill installation is implemented with explicit owner review and configuration. This does not provide an arbitrary execution bridge."),
         ].into_iter().map(|(id, label, status, description)| PlannedExtension { id, label, status, description }).collect(),
         limitations: vec![
@@ -201,7 +199,7 @@ pub(super) fn inventory(state: &DaemonState) -> CapabilityInventory {
             "Storage labels describe configuration, not a successful storage health check.",
             "Saved tasks and memories do not imply automatic resumption of interrupted runs. Uncertain scheduled actions require review.",
             "Background shell processes are managed only while this daemon is running. Shell access is not an operating-system sandbox.",
-            "Native text and document tools retain workspace authority and approvals. Imported Office edits cover a bounded structural subset with exact owner review; PDF recognition can be inaccurate or unavailable; spreadsheet calculation and rendered Office fidelity remain unavailable.",
+            "File changes require workspace access and follow approval policy. PDF recognition can be inaccurate or unavailable.",
             "Community bundles support reviewed MCP and skill installation. A portable arbitrary execution bridge is not available.",
         ],
     }
@@ -213,18 +211,6 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
             "utility",
             vec![
                 "A direct owner chat, workspace, durable image storage, a locally ready OpenAI credential, explicit tool grants and exact owner approval. Local configuration is not provider health; saved-byte readback does not prove visual correctness.",
-            ],
-        ),
-        "inspect_office_document" | "propose_document_edit" => (
-            "documents",
-            vec![
-                "A direct ordinary owner run, an explicit tool grant, durable profile metadata, private local staging and the shared isolated document worker. Proposals do not authorize publication.",
-            ],
-        ),
-        "apply_document_edit" => (
-            "documents",
-            vec![
-                "The current exact source, destination and review, an explicit tool grant, and the actual owner AllowOnce decision. No helper, RPC or automatic restart publication.",
             ],
         ),
         "execute_code" => (
@@ -242,18 +228,6 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
         "read_file" | "write_file" | "edit_file" | "multi_edit" | "list_dir" | "glob" | "grep" => (
             "workspace",
             vec!["Workspace access and an explicit tool grant."],
-        ),
-        "read_document" => (
-            "documents",
-            vec![
-                "A configured workspace, explicit document opt-in, and an explicit agent tool grant.",
-            ],
-        ),
-        "write_document" | "read_document_source" => (
-            "documents",
-            vec![
-                "A configured workspace and an explicit agent tool grant. Writes retain native approvals and configured checkpoints; revisions require the current generated-document hash.",
-            ],
         ),
         "todo_read" | "todo_write" => (
             "workspace",
@@ -284,13 +258,13 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
         name if name.starts_with("app_") => (
             "terminal",
             vec![
-                "Interactive apps on a real terminal, with the daemon user's operating-system permissions. At most four apps and coding agents open per agent.",
+                "Interactive apps on a real terminal, with the daemon user's operating-system permissions. At most four interactive sessions open per agent.",
             ],
         ),
         name if name.starts_with("acp_") => (
             "terminal",
             vec![
-                "Coding agents over the Agent Client Protocol. Their edit, command and fetch requests go through the owner's approvals.",
+                "Agents over the Agent Client Protocol. Their edit, command and fetch requests go through the owner's approvals.",
             ],
         ),
         "memory_search" | "memory_add" | "core_memory" | "memory_update" | "memory_remove"
@@ -318,37 +292,15 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
             "research",
             vec!["Network access to a public HTTP or HTTPS URL."],
         ),
-        "exa_search" => (
-            "research",
-            vec![
-                "A daemon-configured Exa API key and authorized provider usage; provider charges may apply.",
-            ],
-        ),
         "web_search" => (
             "research",
             vec![
                 "An explicit agent tool grant and ordinary Network approval. Sends only the query and bounded search options to Exa's anonymous public service; it may be rate-limited or unavailable. No API key or paid fallback.",
             ],
         ),
-        name if name.starts_with("calendar_") => (
-            "productivity",
-            vec!["A connected Google Calendar. Changes remain drafts until owner approval."],
-        ),
-        name if name.starts_with("drive_") => (
-            "productivity",
-            vec![
-                "Connected Google Drive, immutable selected file IDs, and a current agent tool grant.",
-            ],
-        ),
-        "microsoft_files_read" => (
-            "productivity",
-            vec![
-                "A separate connected Microsoft file account, owner-selected OneDrive files or an approved SharePoint site, and a current agent tool grant. Search requires separate opt-in; no file writes or workflow triggers.",
-            ],
-        ),
-        name if name.starts_with("mail_") => (
-            "productivity",
-            vec!["A connected mailbox. Sending follows the connector's owner approval flow."],
+        "connected_search" => (
+            "research",
+            vec!["An active source enabled by the owner for this agent and a current search grant."],
         ),
         _ => ("utility", vec!["An explicit agent tool grant."]),
     }

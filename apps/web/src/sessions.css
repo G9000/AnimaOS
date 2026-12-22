@@ -217,8 +217,7 @@
   border-color: transparent;
   color: var(--color-ink-2);
 }
-.session-drawer-panel .studio-tool-button:hover,
-.session-drawer-panel .session-drawer-import:hover {
+.session-drawer-panel .studio-tool-button:hover {
   background: var(--control-fill);
   color: var(--color-ink);
 }

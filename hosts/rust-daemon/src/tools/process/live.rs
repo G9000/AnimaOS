@@ -1,6 +1,5 @@
-//! Live sessions an agent keeps open across turns: interactive app sessions
-//! (a program on a terminal) and ACP sessions (a coding agent spoken to over
-//! the Agent Client Protocol).
+//! Agents can keep terminal programs and Agent Client Protocol (ACP)
+//! sessions running across turns.
 //!
 //! - At most [`MAX_LIVE_PER_AGENT`] live sessions per agent, both kinds
 //!   together. A session idle for [`IDLE_STOP`] is stopped; a finished one is
@@ -104,7 +103,7 @@ impl LiveSessions {
             .count();
         if live >= MAX_LIVE_PER_AGENT {
             return Err(format!(
-                "at most {MAX_LIVE_PER_AGENT} apps and coding agents can be open at once; stop one first (app_list, acp_list)"
+                "at most {MAX_LIVE_PER_AGENT} apps and external agents can be open at once; stop one first (app_list, acp_list)"
             ));
         }
         Ok(())
@@ -134,7 +133,7 @@ impl LiveSessions {
                 entry.last_used = Instant::now();
                 Ok(f(entry))
             }
-            _ => Err(format!("no open app or coding agent with id {id}")),
+            _ => Err(format!("no open app or ACP session with id {id}")),
         }
     }
 
@@ -178,7 +177,7 @@ impl LiveSessions {
                 acp.permissions.cancel_waiting();
                 Ok(Arc::clone(&acp.session))
             }
-            LiveKind::App(_) => Err(format!("{id} is an app session, not a coding agent")),
+            LiveKind::App(_) => Err(format!("{id} is an app session, not an ACP session")),
         })??;
         session.cancel().await.map_err(|error| error.to_string())
     }
@@ -303,7 +302,7 @@ pub(super) fn app_snapshot(
     outcome: Option<WaitOutcome>,
 ) -> Result<Value, String> {
     let LiveKind::App(app) = &mut entry.kind else {
-        return Err(format!("{id} is a coding agent; use the acp_ tools"));
+        return Err(format!("{id} is an ACP session; use the acp_ tools"));
     };
     let exit = app.session.exit();
     if exit.is_some() {

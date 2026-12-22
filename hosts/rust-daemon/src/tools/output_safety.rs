@@ -41,7 +41,7 @@ pub(super) fn sanitize_text(text: &str) -> String {
         sanitize_json_value(&mut json, 0);
         serde_json::to_string(&json).unwrap_or_else(|_| OVERSIZED.into())
     } else {
-        crate::foreign_sessions::redact_secrets(text)
+        crate::logs::redact::redact_secrets(text)
     }
 }
 
@@ -134,7 +134,7 @@ fn sanitize_json_value(value: &mut serde_json::Value, depth: usize) {
             *text = if text.len() > MAX_STRING_BYTES {
                 OVERSIZED.into()
             } else {
-                crate::foreign_sessions::redact_secrets(text)
+                crate::logs::redact::redact_secrets(text)
             };
         }
         serde_json::Value::Array(values) => {
@@ -201,7 +201,6 @@ mod integration_tests {
             None,
             registry,
             super::super::new_shared_process_manager_with_limit(1),
-            None,
             None,
         );
         let agent = AgentState {

@@ -6,7 +6,6 @@ import type {
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { MarkdownMessage } from './MarkdownMessage';
-import { OfficeContentPreview } from './documents/OfficeContentPreview';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -240,7 +239,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
               <div className="files-preview-head">
                 <h2>{selected ?? 'File preview'}</h2>
                 <span>
-                  {preview?.previewKind === 'document' || preview?.previewKind === 'office_content'
+                  {preview?.previewKind === 'document'
                     ? 'Content preview'
                     : 'Read only'}
                 </span>
@@ -298,7 +297,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
               )}
               {preview && (
                 <>
-                  {preview.truncated && preview.previewKind !== 'office_content' && (
+                  {preview.truncated && (
                     <p className="border-b border-line p-4 text-sm text-ink-3">
                       This preview is truncated.{' '}
                       {selectedSupportsDownload
@@ -306,9 +305,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
                         : 'Open the file locally to see its full contents.'}
                     </p>
                   )}
-                  {preview.previewKind === 'office_content' && selected ? (
-                    <OfficeContentPreview key={`${selected}:${preview.sha256 ?? ''}`} path={selected} file={preview} />
-                  ) : preview.previewKind === 'document' ? (
+                  {preview.previewKind === 'document' ? (
                     <div className="max-h-[65vh] space-y-4 overflow-auto p-4">
                       <p className="text-xs text-ink-3">
                         Open the downloaded file to see its final layout.

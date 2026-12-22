@@ -50,7 +50,6 @@ import {
   SearchIcon,
   XIcon,
 } from './icons';
-import { ImportConversationDialog } from './sessions/ImportConversationDialog';
 import { onOpenInbox } from '../lib/inbox-events';
 import { HeaderContextProvider } from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
@@ -124,13 +123,10 @@ function SessionDrawer({
   children,
   onClose,
   onNewChat,
-  onImport,
 }: {
   children: ReactNode;
   onClose: () => void;
   onNewChat: () => void;
-  /** Opens the dialog that imports a Claude Code or Codex conversation. */
-  onImport?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useLatest(onClose);
@@ -216,16 +212,6 @@ function SessionDrawer({
           </button>
         </div>
         {children}
-        {onImport && (
-          <button
-            type="button"
-            className="session-drawer-import"
-            onClick={onImport}
-          >
-            <DownloadIcon size={14} />
-            Import from Claude Code or Codex
-          </button>
-        )}
       </div>
       <div className="session-drawer-backdrop" aria-hidden onClick={onClose} />
     </div>
@@ -310,7 +296,6 @@ export function WorkspaceShell({
   searchMemories,
   onOpenMessage,
   inbox = null,
-  onOpenReport,
   onExportConversation,
   onShareConversation,
 }: {
@@ -384,8 +369,6 @@ export function WorkspaceShell({
     count: number;
     render: (close: () => void) => ReactNode;
   } | null;
-  /** Opens the weekly report. */
-  onOpenReport?: () => void;
   /** Downloads the conversation on screen as Markdown; absent when it
    *  cannot be exported. */
   onExportConversation?: () => void;
@@ -417,7 +400,6 @@ export function WorkspaceShell({
     if (settingsPageRef.current) settingsPageRef.current.scrollTop = 0;
   }, [page, settingsAgent.id]);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const desktopNavigation = useDesktopNavigation();
   const drawerShown = drawerOpen && sidebar !== null;
   const sessionsButtonRef = useRef<HTMLButtonElement>(null);
@@ -516,17 +498,6 @@ export function WorkspaceShell({
       group: 'Navigate',
       run: () => navigate({ kind: 'page', page: 'approvals' }),
     },
-    ...(onOpenReport
-      ? [
-          {
-            id: 'weekly-report',
-            title: 'Weekly report',
-            description: 'What it did this week, what it cost, what went wrong',
-            group: 'Navigate',
-            run: onOpenReport,
-          },
-        ]
-      : []),
     ...(onExportConversation
       ? [
           {
@@ -654,7 +625,6 @@ export function WorkspaceShell({
                   onOpenConversations={
                     sidebar !== null ? () => setDrawerOpen(true) : undefined
                   }
-                  onImport={() => setImportOpen(true)}
                   onOpenMemory={() =>
                     navigate({ kind: 'page', page: 'memory' })
                   }
@@ -973,28 +943,9 @@ export function WorkspaceShell({
             setDrawerOpen(false);
             newChat();
           }}
-          onImport={() => {
-            setDrawerOpen(false);
-            setImportOpen(true);
-          }}
         >
           {sidebar}
         </SessionDrawer>
-      )}
-      {importOpen && (
-        <ImportConversationDialog
-          agentId={mainAgent.id}
-          agentName={mainAgent.name}
-          onClose={() => setImportOpen(false)}
-          onImported={(imported) => {
-            setImportOpen(false);
-            navigate({
-              kind: 'session',
-              agentId: mainAgent.id,
-              sessionId: imported.sessionId,
-            });
-          }}
-        />
       )}
       {commandsOpen && (
         <CommandMenu

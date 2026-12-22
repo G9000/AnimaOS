@@ -51,16 +51,12 @@
     "paraphrase.mrrAt5": 0.59
   },
   "knownGaps": {
-    "neg-book-flight": "A request word also names or describes a tool and carries enough of the query's weight, so tools are returned although none fits.",
     "neg-transfer-money": "A request word also names or describes a tool and carries enough of the query's weight, so tools are returned although none fits.",
     "hold-sister-birthday": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "hold-team-call": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-function-used": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-home-address": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-task-done": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "hold-slide-deck": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-click-login": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "holdneg-dinner-table": "A request word also names or describes a tool and carries enough of the query's weight, so tools are returned although none fits.",
     "holdneg-printer": "A request word also names or describes a tool and carries enough of the query's weight, so tools are returned although none fits."
   },
   "cases": [

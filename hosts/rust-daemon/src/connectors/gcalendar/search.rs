@@ -12,7 +12,7 @@ impl CalendarManager {
             .filter(|r| r.id == id && r.is_active() && !r.reauth_required)
             .ok_or(CalendarError::NotConnected)?;
         if capture.calendar_ids.is_empty() || capture.calendar_ids.len() > 16 {
-            return Err(CalendarError::Conflict);
+            return Err(CalendarError::SearchLimit);
         }
         let now = chrono::Utc::now();
         let min = (now - chrono::Duration::days(30)).to_rfc3339();
@@ -47,7 +47,7 @@ impl CalendarManager {
                 },
             );
             if docs.len() > 500 {
-                return Err(CalendarError::Conflict);
+                return Err(CalendarError::SearchLimit);
             }
         }
         let current = self

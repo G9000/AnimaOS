@@ -16,7 +16,6 @@ import {
   updatePersonalitySection,
 } from '../../lib/personality-document';
 import {
-  communityBundlesOwnerApi,
   daemon,
   type DaemonProvider,
 } from '../../lib/daemon-api';
@@ -373,13 +372,12 @@ describe('CompanionSetup', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('keeps the M.O.T.H.E.R pairing step after a coder know-how warning', async () => {
+  it('can defer pairing after creating a companion without repeating setup', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const agent = { state: { id: 'coder', name: 'Coder' } };
+    const agent = { state: { id: 'anima', name: 'Anima' } };
     const create = vi
       .spyOn(daemon, 'bootstrapWorkspace')
       .mockResolvedValue({ agent } as never);
-    vi.spyOn(daemon, 'codingApps').mockRejectedValue(new Error('Unavailable'));
     vi.spyOn(daemon, 'workspaceContext').mockResolvedValue({
       revision: 'r1',
       status: 'independent',
@@ -391,18 +389,11 @@ describe('CompanionSetup', () => {
     const user = userEvent.setup();
     await start(user);
     await user.click(button('Continue'));
-    await user.click(button('Coder'));
+    expect(screen.queryByRole('button', { name: 'Coder' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
     await user.click(button('Continue'));
-    await screen.findByText(
-      /couldn’t check the coding apps|could not check|couldn't check/i,
-    );
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Almost there' }),
-    ).toBeVisible();
-    await user.click(button('Continue'));
     expect(
       await screen.findByRole('heading', { name: 'Connect M.O.T.H.E.R' }),
     ).toBeVisible();
@@ -923,12 +914,21 @@ describe('CompanionSetup', () => {
     expect(agent.tools).toEqual(
       expect.arrayContaining([
         'bash',
+        'app_start',
+        'app_send',
+        'app_read',
+        'app_stop',
+        'acp_start',
+        'acp_prompt',
+        'acp_read',
+        'acp_stop',
         'browser_navigate',
         'browser_observe',
         'browser_act',
       ]),
     );
     expect(agent.tools).not.toContain('browser_transfer');
+    expect(agent.tools).not.toContain('execute_code');
   });
 
   it('keeps the web off when the browser is set to Off', async () => {
@@ -992,111 +992,6 @@ describe('CompanionSetup', () => {
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
     expect(setAutonomy).toHaveBeenCalledWith('main', { mode: 'strict' });
-  });
-
-  it('starts from Coder: Operate, the coding apps found, and their know-how without blocking creation', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const create = vi.spyOn(daemon, 'bootstrapWorkspace').mockResolvedValue({
-      agent: { state: { id: 'coder', name: 'Coder' } },
-    } as never);
-    const setPolicy = vi.spyOn(daemon, 'setApprovalPolicy');
-    vi.spyOn(daemon, 'codingApps').mockResolvedValue({
-      apps: [
-        {
-          id: 'claude-code',
-          name: 'Claude Code',
-          found: true,
-          version: '2.1.286',
-          problem: null,
-          bundleId: 'anima.coding.claude-code',
-          manifestText: 'claude-manifest',
-        },
-        {
-          id: 'codex',
-          name: 'Codex',
-          found: true,
-          version: null,
-          problem: "installed but won't start",
-          bundleId: 'anima.coding.codex',
-          manifestText: 'codex-manifest',
-        },
-        {
-          id: 'opencode',
-          name: 'OpenCode',
-          found: false,
-          version: null,
-          problem: null,
-          bundleId: 'anima.coding.opencode',
-          manifestText: 'opencode-manifest',
-        },
-      ],
-      handoff: {
-        bundleId: 'anima.coding.delegate',
-        manifestText: 'handoff-manifest',
-      },
-    });
-    const review = vi
-      .spyOn(communityBundlesOwnerApi, 'review')
-      .mockImplementation(async (_agentId, input) => {
-        if (input.manifestText === 'handoff-manifest')
-          throw new Error('bad manifest');
-        return {
-          id: `review-${input.manifestText}`,
-          reviewDigest: 'digest',
-        } as never;
-      });
-    const install = vi
-      .spyOn(communityBundlesOwnerApi, 'install')
-      .mockResolvedValue({} as never);
-    const onCreated = vi.fn();
-    renderSetup({ onCreated });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    await user.click(button('Coder'));
-    expect(screen.getByRole('textbox', { name: 'Agent name' })).toHaveValue(
-      'Coder',
-    );
-    expect(screen.getByRole('textbox', { name: "What it's for" })).toHaveValue(
-      'Hands coding work to the coding apps on this computer, then reads the changes and runs the checks itself.',
-    );
-    await user.click(button('Continue'));
-    expect(screen.getByRole('radio', { name: /Run commands/ })).toBeChecked();
-    expect(
-      screen.getByRole('radio', { name: /^Only for risky things/ }),
-    ).toBeChecked();
-    const chips = await screen.findByRole('list', {
-      name: 'Coding apps on this computer',
-    });
-    expect(chips).toHaveTextContent('Claude CodeFound · 2.1.286');
-    expect(chips).toHaveTextContent('CodexNeeds reinstall');
-    expect(chips).toHaveTextContent('OpenCodeNot found');
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      "know-how for handing off work didn't install",
-    );
-    const agent = create.mock.calls[0][0].agent;
-    expect(agent.name).toBe('Coder');
-    expect(agent.tools).toEqual(
-      expect.arrayContaining(['app_start', 'acp_start']),
-    );
-    expect(agent.system).toContain('Hands coding work to the coding apps');
-    expect(setAutonomy).toHaveBeenCalledWith('coder', { mode: 'free' });
-    expect(setPolicy).not.toHaveBeenCalled();
-    // Codex is found but broken, so it gets no know-how.
-    expect(review.mock.calls.map(([, input]) => input.manifestText)).toEqual([
-      'claude-manifest',
-      'handoff-manifest',
-    ]);
-    expect(install).toHaveBeenCalledWith('coder', {
-      reviewId: 'review-claude-manifest',
-      reviewDigest: 'digest',
-    });
-    expect(install).toHaveBeenCalledTimes(1);
-    expect(onCreated).not.toHaveBeenCalled();
-    await user.click(button('Continue'));
-    expect(onCreated).toHaveBeenCalledOnce();
   });
 
   it('uploads a chosen avatar after the companion is created', async () => {

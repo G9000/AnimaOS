@@ -48,22 +48,6 @@ const fn default_max_corrections() -> u8 {
     MAX_OUTCOME_CORRECTIONS
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DocumentCheck {
-    CompleteRendering,
-    RecalculatedWithoutErrors,
-}
-
-impl DocumentCheck {
-    pub fn locator(self) -> &'static str {
-        match self {
-            Self::CompleteRendering => "complete_rendering",
-            Self::RecalculatedWithoutErrors => "recalculated_without_errors",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -100,12 +84,15 @@ pub enum OutcomeCriterion {
         id: String,
         contains: String,
     },
-    Document {
+    /// Deserialized solely to verify the integrity of saved reports.
+    #[serde(rename = "document")]
+    ArchivedDocument {
         id: String,
         path: String,
-        check: DocumentCheck,
+        check: String,
     },
-    ArtifactInspection {
+    #[serde(rename = "artifact_inspection")]
+    ArchivedInspection {
         id: String,
         report_sha256: String,
         locator: String,
@@ -126,8 +113,8 @@ impl OutcomeCriterion {
             | Self::FileSha256 { id, .. }
             | Self::FileJson { id, .. }
             | Self::ResponseText { id, .. }
-            | Self::Document { id, .. }
-            | Self::ArtifactInspection { id, .. }
+            | Self::ArchivedDocument { id, .. }
+            | Self::ArchivedInspection { id, .. }
             | Self::Quality { id, .. } => id,
         }
     }
@@ -138,7 +125,7 @@ impl OutcomeCriterion {
             | Self::FileText { path, .. }
             | Self::FileSha256 { path, .. }
             | Self::FileJson { path, .. }
-            | Self::Document { path, .. } => Some(path),
+            | Self::ArchivedDocument { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -149,7 +136,24 @@ impl OutcomeCriterion {
 }
 
 impl OutcomeDefinition {
+    pub fn is_archived(&self) -> bool {
+        self.criteria.iter().any(|criterion| {
+            matches!(
+                criterion,
+                OutcomeCriterion::ArchivedDocument { .. }
+                    | OutcomeCriterion::ArchivedInspection { .. }
+            )
+        })
+    }
+
     pub fn validate(&self) -> Result<(), OutcomeError> {
+        if self.is_archived() {
+            return Err(OutcomeError::ArchivedCriteria);
+        }
+        self.validate_stored()
+    }
+
+    fn validate_stored(&self) -> Result<(), OutcomeError> {
         if self.criteria.is_empty() || self.criteria.len() > MAX_OUTCOME_CRITERIA {
             return Err(OutcomeError::InvalidCriteria);
         }
@@ -177,7 +181,7 @@ impl OutcomeDefinition {
                     validate_pointer(pointer)?;
                     validate_json(expected)?;
                 }
-                OutcomeCriterion::ArtifactInspection {
+                OutcomeCriterion::ArchivedInspection {
                     report_sha256,
                     locator,
                     subject_sha256,
@@ -185,13 +189,16 @@ impl OutcomeDefinition {
                 } => {
                     validate_sha256(report_sha256)?;
                     validate_sha256(subject_sha256)?;
-                    if !valid_document_locator(locator) {
+                    if !valid_archived_locator(locator) {
                         return Err(OutcomeError::InvalidCriteria);
                     }
                 }
-                OutcomeCriterion::FileExists { .. }
-                | OutcomeCriterion::SourceCoverage { .. }
-                | OutcomeCriterion::Document { .. } => {}
+                OutcomeCriterion::FileExists { .. } | OutcomeCriterion::SourceCoverage { .. } => {}
+                OutcomeCriterion::ArchivedDocument { check, .. } => {
+                    if !valid_archived_locator(check) {
+                        return Err(OutcomeError::InvalidCriteria);
+                    }
+                }
                 OutcomeCriterion::Quality { rubric, .. } => {
                     validate_text(rubric, MAX_TEXT_BYTES)?;
                 }
@@ -295,6 +302,7 @@ pub enum OutcomeDisposition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutcomeError {
     InvalidCriteria,
+    ArchivedCriteria,
     DuplicateCriterion,
     InvalidId,
     InvalidPath,
@@ -315,6 +323,7 @@ pub enum OutcomeError {
 impl fmt::Display for OutcomeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::ArchivedCriteria => "saved report criteria are read-only",
             Self::InvalidCriteria => "outcome requires bounded, nonempty criteria",
             Self::DuplicateCriterion => "outcome criterion IDs must be unique",
             Self::InvalidId => "outcome identifier is invalid",
@@ -348,6 +357,9 @@ impl RunOutcome {
         model_sha256: String,
         workspace_sha256: String,
     ) -> Result<Self, OutcomeError> {
+        if definition.is_archived() {
+            return Err(OutcomeError::ArchivedCriteria);
+        }
         let record = Self {
             definition,
             revision: 1,
@@ -400,7 +412,7 @@ impl RunOutcome {
     }
 
     pub fn validate(&self) -> Result<(), OutcomeError> {
-        self.definition.validate()?;
+        self.definition.validate_stored()?;
         validate_id(&self.root_run_id)?;
         for value in [
             &self.task_sha256,
@@ -531,6 +543,9 @@ impl RunOutcome {
         &mut self,
         iteration: OutcomeIteration,
     ) -> Result<OutcomeDisposition, OutcomeError> {
+        if self.definition.is_archived() {
+            return Err(OutcomeError::ArchivedCriteria);
+        }
         self.validate()?;
         if !matches!(
             self.status,
@@ -694,23 +709,23 @@ fn validate_iteration(
                     return Err(OutcomeError::InvalidObservation);
                 }
             }
-            OutcomeCriterion::Document { check, .. } => {
+            OutcomeCriterion::ArchivedDocument { check, .. } => {
                 if observation.verdict == OutcomeVerdict::Inconclusive {
                     if observation
                         .locator
                         .as_deref()
-                        .is_some_and(|locator| locator != check.locator())
+                        .is_some_and(|locator| locator != check.as_str())
                     {
                         return Err(OutcomeError::InvalidObservation);
                     }
                 } else if observation.subject_sha256.is_none()
                     || observation.report_sha256.is_none()
-                    || observation.locator.as_deref() != Some(check.locator())
+                    || observation.locator.as_deref() != Some(check.as_str())
                 {
                     return Err(OutcomeError::InvalidObservation);
                 }
             }
-            OutcomeCriterion::ArtifactInspection {
+            OutcomeCriterion::ArchivedInspection {
                 report_sha256,
                 locator,
                 subject_sha256,
@@ -881,7 +896,7 @@ fn validate_pointer(value: &str) -> Result<(), OutcomeError> {
     Ok(())
 }
 
-fn valid_document_locator(value: &str) -> bool {
+fn valid_archived_locator(value: &str) -> bool {
     matches!(value, "complete_rendering" | "recalculated_without_errors")
 }
 
@@ -1021,15 +1036,6 @@ mod tests {
         let mut unknown = value;
         unknown["criteria"][0]["command"] = json!("run something");
         assert!(serde_json::from_value::<OutcomeDefinition>(unknown).is_err());
-        let criterion = OutcomeCriterion::ArtifactInspection {
-            id: "render".into(),
-            report_sha256: sha('a'),
-            locator: "complete_rendering".into(),
-            subject_sha256: sha('b'),
-        };
-        let encoded = serde_json::to_value(criterion).expect("criterion wire");
-        assert_eq!(encoded["kind"], "artifact_inspection");
-        assert_eq!(encoded["reportSha256"], sha('a'));
     }
 
     #[test]
@@ -1232,27 +1238,6 @@ mod tests {
             Ok(OutcomeDisposition::Pass)
         );
         assert_eq!(response.status, OutcomeStatus::CriteriaMet);
-    }
-
-    #[test]
-    fn artifact_evidence_must_match_the_exact_public_reference() {
-        let mut state = run(definition(vec![OutcomeCriterion::ArtifactInspection {
-            id: "render".into(),
-            report_sha256: sha('a'),
-            locator: "complete_rendering".into(),
-            subject_sha256: sha('b'),
-        }]));
-        let mut evidence = observation("render", OutcomeVerdict::Met);
-        evidence.report_sha256 = Some(sha('a'));
-        evidence.locator = Some("complete_rendering".into());
-        assert!(state
-            .settle(iteration(&state, vec![evidence.clone()]))
-            .is_err());
-        evidence.subject_sha256 = Some(sha('b'));
-        assert_eq!(
-            state.settle(iteration(&state, vec![evidence])),
-            Ok(OutcomeDisposition::Pass)
-        );
     }
 
     #[test]
@@ -1607,49 +1592,43 @@ mod tests {
     }
 
     #[test]
-    fn document_checks_require_finite_factual_evidence_and_can_scope_native_repairs() {
-        let requested = definition(vec![OutcomeCriterion::Document {
-            id: "document".into(),
-            path: "report.docx".into(),
-            check: DocumentCheck::CompleteRendering,
-        }]);
-        assert!(requested.validate().is_ok());
-        let encoded = serde_json::to_value(&requested).expect("document wire");
-        assert_eq!(encoded["criteria"][0]["kind"], "document");
-        assert_eq!(encoded["criteria"][0]["check"], "complete_rendering");
-        let mut state = run(requested.clone());
-        let mut evidence = observation("document", OutcomeVerdict::Met);
-        assert!(state
-            .settle(iteration(&state, vec![evidence.clone()]))
-            .is_err());
-        evidence.report_sha256 = Some(sha('a'));
-        evidence.locator = Some("arbitrary_fact".into());
-        assert!(state
-            .settle(iteration(&state, vec![evidence.clone()]))
-            .is_err());
-        evidence.locator = Some("recalculated_without_errors".into());
-        assert!(state
-            .settle(iteration(&state, vec![evidence.clone()]))
-            .is_err());
-        evidence.locator = Some("complete_rendering".into());
-        assert_eq!(
-            state.settle(iteration(&state, vec![evidence.clone()])),
-            Ok(OutcomeDisposition::Pass)
-        );
-        let mut failed = run(requested);
-        evidence.verdict = OutcomeVerdict::NotMet;
-        assert_eq!(
-            failed.settle(iteration(&failed, vec![evidence])),
-            Ok(OutcomeDisposition::Correct)
-        );
-        assert_eq!(failed.repair_paths, vec!["report.docx"]);
-        assert!(failed.validate().is_ok());
-        let arbitrary = definition(vec![OutcomeCriterion::ArtifactInspection {
-            id: "old".into(),
-            report_sha256: sha('a'),
-            locator: "arbitrary_fact".into(),
-            subject_sha256: sha('b'),
-        }]);
-        assert!(arbitrary.validate().is_err());
+    fn historical_criteria_round_trip_but_cannot_be_requested_or_resumed() {
+        for value in [
+            json!({"kind":"document","id":"old","path":"report.docx","check":"complete_rendering"}),
+            json!({"kind":"artifact_inspection","id":"old","reportSha256":sha('a'),"locator":"complete_rendering","subjectSha256":sha('b')}),
+        ] {
+            let criterion: OutcomeCriterion = serde_json::from_value(value.clone()).unwrap();
+            let archived = definition(vec![criterion]);
+            assert_eq!(archived.validate(), Err(OutcomeError::ArchivedCriteria));
+            assert_eq!(
+                RunOutcome::new(
+                    archived.clone(),
+                    "run".into(),
+                    sha('1'),
+                    sha('2'),
+                    sha('3'),
+                    sha('4')
+                ),
+                Err(OutcomeError::ArchivedCriteria)
+            );
+            let mut state = run(definition(vec![file("file", "notes.txt")]));
+            state.definition = archived;
+            let encoded = serde_json::to_value(&state).unwrap();
+            assert_eq!(encoded["definition"]["criteria"][0], value);
+            let mut restored: RunOutcome = serde_json::from_value(encoded).unwrap();
+            restored.validate().unwrap();
+            let mut evidence = observation("old", OutcomeVerdict::Met);
+            evidence.report_sha256 = Some(sha('a'));
+            evidence.subject_sha256 = Some(sha('b'));
+            evidence.locator = Some("complete_rendering".into());
+            let mut report = iteration(&restored, vec![evidence]);
+            validate_iteration(&restored.definition, &report, &restored.source_sha256).unwrap();
+            report.observations[0].locator = Some("other".into());
+            assert!(
+                validate_iteration(&restored.definition, &report, &restored.source_sha256).is_err()
+            );
+            assert_eq!(restored.settle(report), Err(OutcomeError::ArchivedCriteria));
+            assert_eq!(restored, state);
+        }
     }
 }
