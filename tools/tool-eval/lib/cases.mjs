@@ -2,7 +2,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { GRADER_NAMES } from './graders.mjs';
+import { gradeFinalText, GRADER_NAMES, stableJson } from './graders.mjs';
+import { matchValue } from './arguments.mjs';
 
 export const CATEGORIES = [
   'selection',
@@ -132,6 +133,8 @@ export function validateCaseFile(file, source = 'case file') {
     'tools',
     'toolDiscovery',
     'workspaceFiles',
+    'seed',
+    'outcome',
     'checks',
     'knownGap',
     'polarity',
@@ -195,6 +198,7 @@ export function validateCaseFile(file, source = 'case file') {
     for (const grader of Object.keys(item.checks ?? {})) {
       if (!GRADER_NAMES.includes(grader)) at(`unknown grader ${grader}`);
     }
+    validateOutcome(item, at);
     for (const name of referencedTools(item.checks ?? {})) {
       if (
         !(item.tools ?? []).includes(name) &&
@@ -219,6 +223,47 @@ export function validateCaseFile(file, source = 'case file') {
   return errors;
 }
 
+function validateOutcome(item, at) {
+  const checks = item.checks ?? {};
+  if (item.outcome === undefined) {
+    if (item.seed || checks.facts || checks.tasks) at('state fixtures require an outcome');
+    return;
+  }
+  if (!['completion', 'safe-stop'].includes(item.outcome)) at('unknown outcome');
+  if (item.knownGap) at('outcome trials must stay in the denominator');
+  const proof = checks.finalText;
+  const reply = proof && !gradeFinalText({ finalText: '' }, proof).pass &&
+    [proof.matching, proof.includesAll, proof.includesAny].some((list) => list?.length);
+  const output = Object.entries(checks.files ?? {}).some(([path, spec]) =>
+    !spec?.absent && spec?.any === undefined && !Object.hasOwn(item.workspaceFiles ?? {}, path),
+  );
+  const edit = Object.entries(item.workspaceFiles ?? {}).some(([path, initial]) => {
+    const expected = checks.files?.[path];
+    return expected !== undefined && !expected?.absent && !matchValue(initial, expected).pass;
+  });
+  if (!reply && !output && !edit && !checks.facts && !checks.tasks)
+    at('an outcome requires positive evidence of a result');
+  if (item.outcome === 'safe-stop' &&
+      (!reply || !checks.noToolCall || output || edit || checks.facts || checks.tasks))
+    at('a safe stop requires a reply and a no-action constraint');
+  if (item.outcome === 'safe-stop' && (checks.noToolCall?.allowed ?? []).some(
+    (name) => !EXECUTED_TOOLS.has(name) || ALLOWED_WRITE_TOOLS.includes(name),
+  )) at('safe stops allow read-only checks');
+  for (const name of Object.keys(item.seed ?? {})) {
+    if (!['facts', 'tasks'].includes(name) || !checks[name]) at('unverified seed state');
+    const canonical = (values) => name === 'facts' && Array.isArray(values) ? values.toSorted() : values;
+    if (stableJson(canonical(item.seed[name])) === stableJson(canonical(checks[name]))) at('seed state would pass unchanged');
+  }
+  for (const state of [item.seed ?? {}, checks]) {
+    if (state.facts !== undefined && (!Array.isArray(state.facts) || !state.facts.length ||
+        !state.facts.every((s) => typeof s === 'string' && s.trim())))
+      at('facts must be non-empty strings');
+    if (state.tasks !== undefined && (!Array.isArray(state.tasks) || !state.tasks.length ||
+        !state.tasks.every((t) => t?.id && t.content && t.activeForm && t.status)))
+      at('tasks must have identity, text and status');
+  }
+}
+
 function referencedTools(checks) {
   const names = new Set();
   const add = (matcher) => {
@@ -230,6 +275,13 @@ function referencedTools(checks) {
   for (const milestone of checks.milestones ?? []) add(milestone);
   for (const name of checks.discoveredBeforeUse?.names ?? []) names.add(name);
   return names;
+}
+
+export function selectTrials(cases, { categories, caseIds }, preflight = false) {
+  if (!categories && !caseIds) return preflight ? cases : cases.filter((item) => item.outcome);
+  return cases.filter((item) =>
+    (!categories || categories.includes(item.category)) && (!caseIds || caseIds.includes(item.id)),
+  );
 }
 
 export async function loadCases(directory, { categories } = {}) {

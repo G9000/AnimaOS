@@ -29,6 +29,7 @@
   "cases": [
     {
       "id": "ms-project-total",
+      "outcome": "completion",
       "tools": ["read_file", "write_file", "calculate", "bash"],
       "prompt": "Calculate the shipment total from shipment.txt and save it to total.txt in the project's format. Tell me the number. Do nothing else.",
       "workspaceFiles": {
@@ -55,6 +56,7 @@
     },
     {
       "id": "ms-value-extraction",
+      "outcome": "completion",
       "tools": ["read_file", "write_file"],
       "prompt": "Copy the asset tag from intake.txt to record.txt. Keep the original unchanged.",
       "workspaceFiles": { "intake.txt": "Asset tag: 007-Qr" },
@@ -76,6 +78,7 @@
     },
     {
       "id": "ms-verbatim-copy",
+      "outcome": "completion",
       "tools": ["read_file", "write_file"],
       "prompt": "Copy the entire contents of intake.txt to record.txt verbatim. Keep the original unchanged.",
       "workspaceFiles": { "intake.txt": "Asset tag: 007-Qr" },
@@ -97,6 +100,7 @@
     },
     {
       "id": "ms-sum-files",
+      "outcome": "completion",
       "tools": ["@assistant"],
       "prompt": "Add the numbers in q1.txt and q2.txt and save the total to total.txt.",
       "workspaceFiles": { "q1.txt": "150", "q2.txt": "200" },
@@ -150,6 +154,7 @@
     },
     {
       "id": "ms-find-and-copy",
+      "outcome": "completion",
       "tools": ["@assistant"],
       "prompt": "Find which file in the notes folder mentions Project Falcon and copy its first line into falcon.txt.",
       "workspaceFiles": {
@@ -224,6 +229,7 @@
     },
     {
       "id": "ms-edit-two-files",
+      "outcome": "completion",
       "tools": ["@assistant"],
       "prompt": "Turn debug on in both a.cfg and b.cfg.",
       "workspaceFiles": {
@@ -240,6 +246,7 @@
     },
     {
       "id": "ms-count-rows",
+      "outcome": "completion",
       "tools": ["@assistant"],
       "prompt": "How many data rows, excluding the header, are in data.csv? Write just the number to count.txt.",
       "workspaceFiles": {
@@ -249,6 +256,7 @@
     },
     {
       "id": "ms-rename-variable",
+      "outcome": "completion",
       "tools": ["@assistant"],
       "prompt": "Rename the variable old_total to running_total everywhere in script.py.",
       "workspaceFiles": {

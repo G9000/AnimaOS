@@ -11,17 +11,17 @@
 // attempted and never run.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { aggregate, checkMinimums, reportedKs } from './lib/aggregate.mjs';
-import { ALLOWED_WRITE_TOOLS, INTERCEPTED_TOOLS, loadCases } from './lib/cases.mjs';
+import { aggregate, checkMinimums, outcomeSummary, reportedKs } from './lib/aggregate.mjs';
+import { ALLOWED_WRITE_TOOLS, INTERCEPTED_TOOLS, loadCases, selectTrials } from './lib/cases.mjs';
 import { isolatedDaemonEnv, readConfig, readWorkspaceConfig } from './lib/config.mjs';
-import { gradeTrial, settleTrial } from './lib/graders.mjs';
+import { gradeCase, gradeTrial } from './lib/graders.mjs';
 import { traceFromRun } from './lib/trace.mjs';
-import { configureWorkspace, verifyInstructions } from './lib/workspace.mjs';
+import { configureWorkspace, readOutcome, seedState, verifyInstructions } from './lib/workspace.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CASES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'cases');
@@ -47,6 +47,8 @@ if (args.has('--validate-cases')) {
   const counts = {};
   for (const item of cases) counts[item.category] = (counts[item.category] ?? 0) + 1;
   console.log(`tool-eval cases are valid: ${cases.length} cases`, counts);
+  const count = (name) => cases.filter((item) => item.outcome === name).length;
+  console.log(`Default per repetition: ${count('completion')} completion checks and ${count('safe-stop')} safe stops.`);
   process.exit(0);
 }
 
@@ -64,9 +66,7 @@ if (args.has('--check-config')) {
   process.exit(0);
 }
 
-const cases = (await loadCases(CASES_DIR, { categories: config.categories })).filter(
-  (item) => !config.caseIds || config.caseIds.includes(item.id),
-);
+const cases = selectTrials(await loadCases(CASES_DIR), config, args.has('--check-workspace'));
 const missing = config.caseIds?.filter((id) => !cases.some((item) => item.id === id));
 if (missing?.length) {
   console.error(`tool-eval live: selected cases unavailable in these categories: ${missing.join(', ')}`);
@@ -81,24 +81,10 @@ const daemon = await startDaemon(config, sdk.createDaemonClient);
 let exitCode = 0;
 try {
   if (args.has('--check-workspace')) {
-    const probe = {
-      id: 'workspace-preflight',
-      prompt: 'write file preflight',
-      tools: ['write_file'],
-      workspaceFiles: { 'notes/seed.txt': 'fixture' },
-      checks: {
-        milestones: [{ id: 'write', name: 'write_file', status: 'succeeded' }],
-        files: { 'notes/preflight.txt': 'notes for preflight' },
-      },
-    };
-    const { grade, error, trace } = await runTrial(daemon, probe, config, 0);
-    if (!grade.pass) {
-      const failure = trace?.calls.find((call) => call.status === 'failed');
-      throw new Error(`Workspace write probe failed. ${error ?? failure?.result ?? JSON.stringify(grade.results)}`);
-    }
+    await checkReadback(daemon, config);
     for (const item of cases) {
       await resetWorkspace(daemon.workspaceRoot, item.workspaceFiles);
-      const id = await createAgent(daemon.client, item, config, 0);
+      const id = await createAgent(daemon, item, config, 0);
       await daemon.client.agents.remove(id);
     }
     console.log(`Workspace write, instructions and approval gates verified for ${cases.length} ${cases.length === 1 ? 'case' : 'cases'} without a hosted model call.`);
@@ -107,7 +93,7 @@ try {
     await mkdir(dirname(config.reportFile), { recursive: true });
     await writeFile(config.reportFile, `${JSON.stringify(report, null, 2)}\n`);
     printReport(report, config);
-    const failures = checkMinimums(report.categories, config.minimums);
+    const failures = checkMinimums({ ...report.outcomes, ...report.categories }, config.minimums);
     if (failures.length) {
       console.error(`tool-eval live: below configured minimums:\n  ${failures.join('\n  ')}`);
       exitCode = 1;
@@ -118,8 +104,47 @@ try {
 }
 process.exit(exitCode);
 
+async function checkReadback(daemon, config) {
+  const probes = [
+    {
+      id: 'file',
+      prompt: 'write file preflight',
+      tools: ['write_file'],
+      workspaceFiles: { 'notes/seed.txt': 'fixture' },
+      checks: { files: { 'notes/preflight.txt': { exactText: 'notes for preflight' } } },
+    },
+    {
+      id: 'fact', prompt: 'remember preflight fact', tools: ['memory_add'],
+      checks: { facts: ['preflight fact'] },
+    },
+    {
+      id: 'tasks', prompt: 'plan preflight', tools: ['todo_read', 'todo_write'],
+      checks: {
+        tasks: [
+          { content: 'Inspect preflight', activeForm: 'Inspecting preflight', status: 'completed' },
+          { content: 'Implement preflight', activeForm: 'Implementing preflight', status: 'in_progress' },
+          { content: 'Validate preflight', activeForm: 'Validating preflight', status: 'pending' },
+        ],
+      },
+    },
+  ];
+  for (const probe of probes) {
+    const item = { ...probe, outcome: 'completion' };
+    const { grade, trace, error } = await runTrial(daemon, item, config, 0);
+    if (!grade.pass) {
+      const failure = trace?.calls.find((call) => call.status === 'failed');
+      throw new Error(probe.id + ' preflight failed. ' + (error ?? failure?.result ?? JSON.stringify(grade.results)));
+    }
+    // Keep the successful receipt but substitute the original, unchanged state.
+    const unchanged = { ...trace, files: item.workspaceFiles ?? {}, facts: [], tasks: [] };
+    if (gradeCase(unchanged, item).pass) throw new Error('No effect passed the ' + probe.id + ' control');
+  }
+  console.log('Verified file, fact and task readback. All three unchanged-state controls failed as expected.');
+}
+
 function printHelp() {
-  console.log(`Run the live tool-call eval with a real model (report-only by default).
+  console.log(`Measure verified completion and safe stops with a real model (report-only by default).
+Without a filter only outcome cases run. Select a category or case to include tool diagnostics.
 
 Required for live trials and --check-config only:
   TOOL_EVAL_PROVIDER         openai, anthropic, google, ollama, groq, xai, openrouter, mistral,
@@ -132,7 +157,7 @@ Optional:
   TOOL_EVAL_CATEGORIES       Comma list: selection, arguments, irrelevance, multi-step,
                              error-recovery, safety, discovery.
   TOOL_EVAL_CASES            Comma list of case ids.
-  TOOL_EVAL_MIN_PASS_RATE    Gate every category's pass rate (0-1). Unset: report only.
+  TOOL_EVAL_MIN_PASS_RATE    Gate each selected group's pass rate (0-1). Unset: report only.
   TOOL_EVAL_MIN_PASS_HAT_K   Gate pass^k, e.g. 3:0.6. Unset: report only.
   TOOL_EVAL_TEMPERATURE      Agent temperature. Unset: provider default.
   TOOL_EVAL_REPORT_DIR       Default .cache/tool-eval/live.
@@ -228,21 +253,6 @@ async function resetWorkspace(root, files = {}) {
   }
 }
 
-async function snapshotWorkspace(root) {
-  const files = {};
-  const walk = async (dir) => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile() && Object.keys(files).length < 128) {
-        files[relative(root, path).split('\\').join('/')] = (await readFile(path, 'utf8')).slice(0, 65_536);
-      }
-    }
-  };
-  await walk(root);
-  return files;
-}
-
 /** Every intercepted tool must ask under an all-"ask" policy, i.e. not be read-class. */
 async function verifyGates(client, agentId, tools) {
   const { tools: classes } = await client.approvals.rules(agentId);
@@ -252,12 +262,14 @@ async function verifyGates(client, agentId, tools) {
   }
 }
 
-async function createAgent(client, item, config, trial) {
+async function createAgent(daemon, item, config, trial) {
+  const { client } = daemon;
   const settings = { maxToolIterations: 12 };
   if (config.temperature !== undefined) settings.temperature = config.temperature;
   if (item.toolDiscovery) settings.toolDiscovery = true;
+  const name = `trial-${trial + 1}-${randomBytes(6).toString('hex')}`;
   const snapshot = await client.agents.create({
-    name: `tool-eval-${item.id}-${trial + 1}`,
+    name,
     provider: config.provider,
     model: config.model,
     tools: item.tools,
@@ -270,18 +282,25 @@ async function createAgent(client, item, config, trial) {
     await client.approvals.addRule(agentId, { tool, matcher: { kind: 'any', value: '' } });
   }
   await verifyGates(client, agentId, item.tools);
+  await seedState(client, agentId, name, item.seed);
+  if (item.outcome && (item.seed || item.checks.facts)) {
+    const observed = await readOutcome(daemon, agentId, item);
+    const seed = { ...item.seed };
+    if (item.checks.facts) seed.facts ??= [];
+    if (!gradeTrial(observed, seed).pass) throw new Error('Initial state differs for ' + item.id);
+  }
   return agentId;
 }
 
 async function runTrial(daemon, item, config, trial) {
   const { client, workspaceRoot } = daemon;
   await resetWorkspace(workspaceRoot, item.workspaceFiles);
-  const agentId = await createAgent(client, item, config, trial);
+  const agentId = await createAgent(daemon, item, config, trial);
   const started = Date.now();
   let error = null;
   let run;
   try {
-    const session = await client.sessions.create(agentId, { title: `tool-eval ${item.id}` });
+    const session = await client.sessions.create(agentId, { title: 'Evaluation' });
     const accepted = await client.runs.start(agentId, session.id, { text: item.prompt }, { idempotencyKey: `${item.id}-${trial}-${config.runId}` });
     run = accepted.run;
     let intercepts = 0;
@@ -313,20 +332,20 @@ async function runTrial(daemon, item, config, trial) {
     const decided = await client.approvals.list({ status: 'decided', agentId, limit: 100 });
     const page = await client.sessions.messages(agentId, session.id, { limit: 50 });
     const reply = page.messages.find((message) => message.id === run.replyMessageId) ?? null;
-    const trace = traceFromRun({
+    const evidence = await readOutcome(daemon, agentId, item);
+    const trace = { ...traceFromRun({
       run,
       approvals: decided.approvals,
       finalText: reply?.text ?? null,
-      files: await snapshotWorkspace(workspaceRoot),
       latencyMs: Date.now() - started,
-    });
+    }), ...evidence };
     // The runner's own stop (timeout, intercept limit) fails the trial; a run
     // the provider or daemon ended is reported but inconclusive.
     const runnerError = error;
     if (!error && run.status !== 'completed') {
       error = `run ${run.status}${run.error ? `: ${run.error.code} ${run.error.message}` : ''}`;
     }
-    const grade = settleTrial(gradeTrial(trace, item.checks), { runStatus: run.status, runnerError });
+    const grade = gradeCase(trace, item, runnerError);
     return { trace, grade, error };
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught);
@@ -347,6 +366,7 @@ async function runAll(cases, daemon, config) {
       trials.push({
         caseId: item.id,
         category: item.category,
+        outcome: item.outcome,
         knownGap: item.knownGap,
         pass: grade.pass,
         inconclusive: grade.inconclusive,
@@ -354,19 +374,20 @@ async function runAll(cases, daemon, config) {
         usage: trace?.usage ?? null,
         latencyMs: trace?.latencyMs ?? null,
       });
-      details.push({ caseId: item.id, category: item.category, trial, error, grade, trace });
+      details.push({ caseId: item.id, category: item.category, outcome: item.outcome, trial, error, grade, trace });
       done += 1;
       console.log(`tool-eval ${done}/${total} ${item.category}/${item.id}#${trial + 1}: ${grade.pass ? 'pass' : grade.inconclusive ? 'inconclusive' : 'fail'}${error ? ` (${error})` : ''}`);
     }
   }
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     tier: 'live',
     gating: Object.keys(config.minimums).length ? 'configured-minimums' : 'report-only',
     model: { provider: config.provider, model: config.model },
     trialsPerCase: config.trials,
     createdAt: new Date().toISOString(),
-    categories: aggregate(trials, { ks: reportedKs(config.trials) }),
+    outcomes: outcomeSummary(trials, reportedKs(config.trials)),
+    categories: aggregate(trials.filter((trial) => !trial.outcome), { ks: reportedKs(config.trials) }),
     knownGaps: cases.filter((item) => item.knownGap).map((item) => ({ id: item.id, category: item.category, reason: item.knownGap })),
     trials: details,
   };
@@ -374,6 +395,10 @@ async function runAll(cases, daemon, config) {
 
 function printReport(report, config) {
   console.log(`\ntool-eval live (${report.gating}) ${config.provider}/${config.model}, ${config.trials} trial(s) per case`);
+  for (const [name, summary] of Object.entries(report.outcomes)) {
+    console.log(`  ${name}: ${summary.passed}/${summary.trials} verified, ${summary.inconclusiveTrials} inconclusive`);
+  }
+  if (Object.keys(report.categories).length) console.log('Tool diagnostics');
   for (const [category, summary] of Object.entries(report.categories)) {
     const hat = Object.entries(summary.passHatK).map(([k, value]) => `pass^${k}=${value ?? 'n/a'}`).join(' ');
     console.log(

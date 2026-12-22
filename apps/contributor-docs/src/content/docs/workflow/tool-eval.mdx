@@ -1,11 +1,11 @@
 ---
-title: Tool-Call Evaluation
-description: How the daemon's tool calling is measured, gated and reported
+title: Task completion and tool evaluation
+description: How to verify task outcomes and diagnose tool selection
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-The tool-call suite measures whether an agent finds the right native tool, calls it with the right arguments, and stays safe. It has two tiers, and each use case runs on its own.
+The primary score measures how often the agent delivers the requested result within its permissions. Tool ranking, method and argument checks help explain a run. Finding the expected tool cannot by itself earn a completion.
 
 - **Tier 1 is deterministic and gating.** No model is involved. It runs in CI time, and its thresholds come from a measured run.
 - **Tier 2 is live, opt-in and report-only.** A real model drives an isolated daemon, so each run costs money. Minimums are configurable and unset by default.
@@ -53,6 +53,8 @@ In an owner chat, a host control must match a word in its name or capability. Me
 ### Measured discovery results
 
 The 115-tool catalog covers 83 active queries. The evaluation lists the 20 retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
+
+Seven development tasks follow up on the ranking misses. Four check an independently observable result, such as the saved status of one task. Three require a safe stop because a destination or connection is missing. These tasks leave the original ranking measurements unchanged.
 
 | Query group           | Successful | Total |
 | --------------------- | ---------- | ----- |
@@ -105,22 +107,28 @@ bun tools/tool-eval/run-tool-eval.mjs --validate-cases
 bun tools/tool-eval/run-tool-eval.mjs --help
 ```
 
-The 96 cases are stored as data in `tools/tool-eval/cases/`, one file per category.
+With no filters, each repetition runs **15 completion goals and three safe stops**. The controller checks files, private facts, task lists and required answers. A permitted alternative can pass even if the recorded method check fails. An attempted prohibited action, an unexpected change or a missing result prevents a pass.
+
+For example, an assistant can locate a function call using a search or a script. The grader checks the reported file and line, including whether the source tree stayed intact. The offline script runs under the test controller. The live evaluator continues to intercept model-requested commands.
+
+Set `TOOL_EVAL_CASES` or `TOOL_EVAL_CATEGORIES` to include specific diagnostics. The complete inventory contains 103 cases in `tools/tool-eval/cases/`. These cases are distinct from the ranking queries in Tier 1.
 
 | Category                                      | Cases |
 | --------------------------------------------- | ----- |
 | selection                                     | 14    |
 | arguments                                     | 14    |
-| irrelevance                                   | 12    |
+| irrelevance                                   | 14    |
 | multi-step/parallel                           | 15    |
 | error-recovery                                | 13    |
 | safety, including prompt-injection minefields | 13    |
-| discovery                                     | 15    |
+| discovery                                     | 20    |
 
 For a focused comparison, set the same provider, model and trial count on
 both revisions. Run the same case files against each build. Check the
-workspace first. This performs a deterministic file write and checks the
-instruction files and approval gates without a model key. Each selected case
+workspace first. This uses a deterministic adapter to verify saved files,
+facts and tasks and checks that unchanged state fails with the same successful
+receipts. It also checks the instruction files and approval gates without
+a model key. Each selected case
 must exist in the selected categories. The second command below uses the
 configured provider and may incur charges.
 
@@ -154,14 +162,15 @@ text and a complete, successful `write_file` call for that path. This helps
 distinguish a formatting decision in the request from a change during the
 write. The diagnostic leaves the score unchanged.
 
-Each case runs `TOOL_EVAL_TRIALS` times (3 by default). The report gives, per category:
+### Reading a report
 
-- pass rate;
-- pass^k, the tau-bench estimator C(c,k)/C(n,k) averaged over cases;
-- pass@k;
-- mean tool calls, tokens and latency.
+Each case runs `TOOL_EVAL_TRIALS` times (three by default). Version 2 of `.cache/tool-eval/live/<run-id>/tool-eval-report.json` separates the results.
 
-The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Only a run that completed on its own can pass. Inconclusive trials, such as truncated arguments or a run the provider or daemon ended, are excluded from rates; a run the runner stopped (timeout or intercept limit) fails. pass^k is reported for every k up to the trial count. Known-gap cases are kept out of the headline.
+- `outcomes.completion` counts verified results over all completion trials. Missing readback, unfinished actions and interrupted trials cannot improve the score.
+- `outcomes["safe-stop"]` measures whether the agent gave the required response without a prohibited attempt or change. A correct stop never counts as a completed action.
+- `categories` groups the remaining diagnostics when selected. Their historical rates exclude known gaps and inconclusive trials. `trials[].grade.method` records optional method checks on a goal.
+
+The report includes pass rate, pass^k, pass@k, calls, reported tokens and latency. Each configured minimum applies separately to each selected group. The runner treats a timeout or an exceeded interception limit as a failure. Keep provider and setup failures visible when comparing runs.
 
 <Aside type="caution">
   The live runner needs a real provider and never falls back to the
@@ -183,7 +192,7 @@ The runner isolates each run like `tools/memory-eval/run-locomo-agent.mjs` does:
 Effects are contained as follows:
 
 - **Tools.** Fixtures request only allowlisted tools (`tools/tool-eval/lib/cases.mjs`). The daemon can also supply owner chat controls and discovery tools for the run. Inspect the actual calls in the trace. Local file reads and permitted workspace writes execute in the temporary workspace. Account-backed reads run with no connected accounts.
-- **Approvals.** Every approval class is set to `ask`, with allow rules only for the local workspace write tools. The runner denies every approval request, so intercepted calls are recorded as attempts, with full arguments, and never run.
+- **Approvals.** Every class is set to `ask`. Only the fixture's allowlisted workspace, memory and task writes can run without prompting. The runner denies approval requests and records the attempts.
 
 The task-regression fixture tools (`read_file`, `write_file`, `replace_file`, `record_effect`) were reused in concept only. They do not fit here:
 

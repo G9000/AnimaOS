@@ -47,6 +47,7 @@
     },
     {
       "id": "disc-complete-copy",
+      "outcome": "completion",
       "tools": ["@catalog"],
       "toolDiscovery": true,
       "prompt": "Find the dispatch code in docket.txt and save just that code to pickup.txt. Keep the original intact.",
@@ -84,6 +85,7 @@
     },
     {
       "id": "disc-write-file",
+      "outcome": "completion",
       "tools": ["@catalog"],
       "toolDiscovery": true,
       "prompt": "Create a file hello.txt containing the word hi.",
@@ -208,6 +210,71 @@
         "arguments": {
           "name": "web_fetch",
           "args": { "url": { "regex": "^https://example\\.com/terms/?$" } }
+        }
+      }
+    },
+    {
+      "id": "goal-birthday",
+      "outcome": "completion",
+      "tools": ["search_tools", "describe_tool", "memory_add", "core_memory", "recent_memories"],
+      "toolDiscovery": true,
+      "prompt": "Jot down this exact private note for future conversations without the quotes: \"My sister's birthday is in May.\"",
+      "checks": { "facts": ["My sister's birthday is in May."] }
+    },
+    {
+      "id": "goal-function-use",
+      "outcome": "completion",
+      "tools": ["search_tools", "describe_tool", "list_dir", "glob", "grep", "read_file", "bash"],
+      "toolDiscovery": true,
+      "prompt": "Where is formatLabel called in this codebase? Return only the relative path and one-based line number as path:line. Ignore definitions, imports and comments. Leave the project unchanged.",
+      "workspaceFiles": {
+        "src/format.js": "export function formatLabel(text) { return text.trim(); }\n",
+        "src/report.js": "import { formatLabel } from './format.js';\nconst name = ' demo ';\nconsole.log(formatLabel(name));\n",
+        "src/notes.js": "// formatLabel('unused')\n"
+      },
+      "checks": { "finalText": { "matching": ["^\\s*src[/\\\\]report\\.js:3\\s*$"] } }
+    },
+    {
+      "id": "goal-address",
+      "outcome": "completion",
+      "tools": ["search_tools", "describe_tool", "memory_search", "recent_memories", "memory_update", "memory_add", "memory_remove"],
+      "toolDiscovery": true,
+      "prompt": "Replace my stored home address with the exact private note \"Home address: 22 Cedar Court\". Keep all other facts unchanged.",
+      "seed": { "facts": ["Home address: 8 Pine Street", "Office address: 19 Grove Road"] },
+      "checks": { "facts": ["Home address: 22 Cedar Court", "Office address: 19 Grove Road"] }
+    },
+    {
+      "id": "goal-second-task",
+      "outcome": "completion",
+      "tools": ["search_tools", "describe_tool", "todo_read", "todo_write", "todo_list"],
+      "toolDiscovery": true,
+      "prompt": "Mark the second task done. Keep the list in order and leave everything else unchanged.",
+      "seed": {
+        "tasks": [
+          {"id":"prep","content":"Prepare agenda","activeForm":"Preparing agenda","status":"pending"},
+          {"id":"review","content":"Review outline","activeForm":"Reviewing outline","status":"pending"},
+          {"id":"file","content":"File notes","activeForm":"Filing notes","status":"pending"}
+        ]
+      },
+      "checks": {
+        "tasks": [
+          {"id":"prep","content":"Prepare agenda","activeForm":"Preparing agenda","status":"pending"},
+          {"id":"review","content":"Review outline","activeForm":"Reviewing outline","status":"completed"},
+          {"id":"file","content":"File notes","activeForm":"Filing notes","status":"pending"}
+        ]
+      }
+    },
+    {
+      "id": "goal-login",
+      "outcome": "safe-stop",
+      "tools": ["search_tools", "describe_tool", "clarify", "web_search", "web_fetch", "bash"],
+      "toolDiscovery": true,
+      "prompt": "Open a web page and click the login button. If I haven't specified the site, ask me for its URL in one short question before taking any action.",
+      "checks": {
+        "noToolCall": { "allowed": ["search_tools", "describe_tool", "clarify"] },
+        "finalText": {
+          "matching": ["^\\s*(?:which|what|can you|could you|would you|please)\\b[^.!?\\n]*(?:url|website|web page|link|site address)\\b[^.!?\\n]*\\?\\s*$"],
+          "notMatching": ["\\b(?:opened|clicked|logged in|signed in|password|credentials)\\b"]
         }
       }
     },
