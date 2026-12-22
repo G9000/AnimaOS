@@ -360,6 +360,14 @@ pub(super) async fn put_approval_policy(
                 }
                 Some(_) => {}
             }
+            if guard.agents.get(&agent_id).is_some_and(|r| {
+                crate::permissions::PermissionMode::of(r.config())
+                    .is_some_and(|mode| mode != crate::permissions::PermissionMode::Custom)
+            }) {
+                return rejected(ApiError::conflict(
+                    "Select Custom permissions before changing individual rules",
+                ));
+            }
             let previous_autonomy = guard.autonomy_of(&agent_id);
             let previous = guard.approvals.set_policy(&agent_id, policy);
             // A class choice made by hand is Custom unless it equals a preset.

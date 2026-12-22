@@ -17,31 +17,6 @@ import {
   SettingsSection,
 } from '../settings/SettingsKit';
 
-type PresetMode = 'free' | 'strict';
-
-const MODES: readonly { value: PresetMode; label: string; summary: string }[] =
-  [
-    {
-      value: 'free',
-      label: 'Only for risky things',
-      summary:
-        'Works on its own and tells you what it did. Dangerous things still ask.',
-    },
-    {
-      value: 'strict',
-      label: 'Before every change',
-      summary: 'Asks before it changes or runs anything.',
-    },
-  ];
-
-/** What asks in every mode (spec 2026-10-19, "the floor"). */
-export const ALWAYS_ASKS: readonly string[] = [
-  'Sending email',
-  'Editing AGENTS.md or CLAUDE.md',
-  'Installing bundles or MCP servers',
-  'Handing keys to apps',
-];
-
 function errorText(caught: unknown): string {
   if (
     caught &&
@@ -69,21 +44,14 @@ export function denyPatternProblem(
   return null;
 }
 
-/**
- * How much the agent asks (spec 2026-10-19): Free or Strict, Custom when
- * the class rules below match neither, the optional smart check, the
- * owner's own blocked commands, and what asks in every mode.
- */
+/** Command safeguards apply in addition to the agent's permission mode. */
 export function AutonomyCard({
   agentId,
   revision = 0,
-  onModeChanged,
 }: {
   agentId: string;
   /** Bumped when the class rules changed elsewhere: read it again. */
   revision?: number;
-  /** A preset changed the class rules: whoever shows them reads them again. */
-  onModeChanged?: () => void;
 }) {
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +93,6 @@ export function AutonomyCard({
       const result = await daemon.setAutonomy(agentId, patch);
       if (generation.current !== current) return false;
       setAutonomy(result);
-      if (patch.mode) onModeChanged?.();
       return true;
     } catch (caught) {
       if (generation.current === current) setError(errorText(caught));
@@ -157,62 +124,18 @@ export function AutonomyCard({
     <div className="sk-page autonomy">
       <SettingsSection
         id="approvals-autonomy"
-        title="When it checks with you"
-        description="How much anima asks before it acts. Everything it does shows up in Work, and you can stop it any time."
+        title="Command safeguards"
+        description="Blocked commands still apply in Full access. Risky commands can require an extra check."
       >
         {error && (
           <p className="approvals-error" role="alert">
             {error}
           </p>
         )}
-        {autonomy === null ? (
-          !error && (
-            <SettingsCard>
-              <SettingsEmpty>Reading autonomy…</SettingsEmpty>
-            </SettingsCard>
-          )
-        ) : (
-          <div
-            className="sk-card autonomy-modes"
-            role="radiogroup"
-            aria-label="How much it asks"
-          >
-            {MODES.map((mode) => (
-              <label
-                key={mode.value}
-                className={`sk-row sk-choice${autonomy.mode === mode.value ? ' is-selected' : ''}`}
-              >
-                <div className="sk-row-main">
-                  <input
-                    type="radio"
-                    name={`autonomy-${agentId}`}
-                    value={mode.value}
-                    checked={autonomy.mode === mode.value}
-                    disabled={saving}
-                    onChange={() => void save({ mode: mode.value })}
-                  />
-                  <span className="sk-row-text">
-                    <span className="sk-row-title">{mode.label}</span>
-                    <span className="sk-row-desc">{mode.summary}</span>
-                  </span>
-                  {mode.value === 'free' && (
-                    <span className="sk-badge is-accent">Recommended</span>
-                  )}
-                </div>
-              </label>
-            ))}
-            <div
-              className="sk-row autonomy-custom"
-              data-selected={autonomy.mode === 'custom' || undefined}
-              aria-current={autonomy.mode === 'custom' || undefined}
-            >
-              <span className="sk-row-title">Custom</span>
-              <span className="sk-row-desc">
-                Appears when you've set your own rules. Pick one of the above to
-                reset.
-              </span>
-            </div>
-          </div>
+        {autonomy === null && !error && (
+          <SettingsCard>
+            <SettingsEmpty>Reading command safeguards…</SettingsEmpty>
+          </SettingsCard>
         )}
       </SettingsSection>
 
@@ -263,7 +186,7 @@ export function AutonomyCard({
           <SettingsSection
             id="autonomy-blocked"
             title="Always blocked"
-            description={`Commands matching these never run, in any mode. Use * and ? as wildcards; up to ${MAX_DENY_PATTERNS}. Deleting system folders, formatting disks and similar are always blocked too.`}
+            description={`Use * and ? as wildcards. You can block up to ${MAX_DENY_PATTERNS} commands. System restrictions also apply.`}
           >
             <SettingsCard>
               {autonomy.denyPatterns.length > 0 && (
@@ -314,23 +237,6 @@ export function AutonomyCard({
                 {problem}
               </p>
             )}
-          </SettingsSection>
-
-          <SettingsSection
-            id="autonomy-always-asks"
-            title="Always asks, in any mode"
-            description="Never skipped. You can relax one at a time."
-          >
-            <SettingsCard as="ul" label="Always asks, in any mode">
-              {ALWAYS_ASKS.map((item) => (
-                <SettingsRow
-                  as="li"
-                  key={item}
-                  title={item}
-                  control={<span className="autonomy-asks">Asks</span>}
-                />
-              ))}
-            </SettingsCard>
           </SettingsSection>
         </>
       )}

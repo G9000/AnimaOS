@@ -1,11 +1,52 @@
+import type { ApprovalPolicy, PermissionMode } from '@animaos/sdk';
 import type { AgentDetail } from './types';
 
 export type AccessProfile = 'observe' | 'collaborate' | 'operate';
 export type DerivedAccessProfile = AccessProfile | 'custom';
 
-export const DEFAULT_ACCESS_PROFILE: AccessProfile = 'operate';
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'operate';
+export const PERMISSION_MODES: readonly {
+  value: PermissionMode;
+  label: string;
+  summary: string;
+}[] = [
+  {
+    value: 'read_only',
+    label: 'Read only',
+    summary:
+      'Inspect files, search and read web pages. Cannot edit files or run commands.',
+  },
+  {
+    value: 'operate',
+    label: 'Operate',
+    summary:
+      'Edit files, run programs and use the browser. Ask before running commands on this computer, delegating work or taking sensitive actions.',
+  },
+  {
+    value: 'full_access',
+    label: 'Full access',
+    summary:
+      'Run programs with your computer account’s permissions and network access. Use the browser, other agents and all available tools on connected MCP servers without routine approvals.',
+  },
+  {
+    value: 'custom',
+    label: 'Custom',
+    summary: 'Choose individual tools and when to ask for approval.',
+  },
+];
 
-/** Kept separate from presets because arbitrary Python needs an explicit grant. */
+export const DEFAULT_CUSTOM_POLICY: ApprovalPolicy = {
+  write: 'ask',
+  exec: 'ask',
+  network: 'allow',
+  delegate: 'ask',
+};
+
+export function newCustomTools(): string[] {
+  return [...OPERATE_TOOLS, 'browser_navigate', 'browser_observe'];
+}
+
+/** The optional Python runtime depends on shell access in Custom. */
 export const PROGRAMMATIC_TOOL_ACCESS = {
   name: 'execute_code',
   label: 'Allow programmatic tool chains',

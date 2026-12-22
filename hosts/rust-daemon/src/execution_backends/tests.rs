@@ -1,7 +1,8 @@
 use super::*;
+use serde_json::json;
 
 #[test]
-fn hardening_host_execution_requires_explicit_operator_opt_in() {
+fn embedded_and_managed_host_execution_requires_operator_opt_in() {
     assert!(!ExecutionService::default().allows_host_execution());
     assert!(
         !ExecutionService::from_json(r#"{"version":1,"targets":[]}"#)
@@ -14,7 +15,60 @@ fn hardening_host_execution_requires_explicit_operator_opt_in() {
             .allows_host_execution()
     );
 }
-use serde_json::json;
+
+#[test]
+fn permission_modes_respect_a_block_in_either_operator_setting() {
+    for (profile, flag, allowed) in [
+        (Some(false), Some(true), false),
+        (Some(true), Some(false), false),
+        (None, None, false),
+        (None, Some(true), true),
+        (Some(true), None, true),
+    ] {
+        let mut config = json!({"version":1, "targets":[]});
+        if let Some(value) = profile {
+            config["allowHostExecution"] = json!(value);
+        }
+        let service = ExecutionService::from_operator_profile(&config.to_string(), flag).unwrap();
+        assert_eq!(service.supports_host_execution(), allowed);
+    }
+}
+
+#[test]
+fn permission_modes_only_activate_for_local_owner_and_never_override_operator_blocks() {
+    use crate::permissions::PermissionMode;
+    let mut agent: anima_core::AgentConfig =
+        serde_json::from_value(json!({"name":"Local","model":"test"})).unwrap();
+    let local = ExecutionService::for_listener(true, None);
+    assert!(!local.allows_host_execution_for(&agent));
+    let managed =
+        ExecutionService::from_json(r#"{"version":1,"targets":[],"allowHostExecution":false}"#)
+            .unwrap();
+    for mode in [
+        PermissionMode::Operate,
+        PermissionMode::FullAccess,
+        PermissionMode::Custom,
+        PermissionMode::ReadOnly,
+    ] {
+        mode.store(&mut agent);
+        assert_eq!(
+            local.allows_host_execution_for(&agent),
+            mode != PermissionMode::ReadOnly
+        );
+        assert_eq!(
+            ExecutionService::for_listener(false, Some(true)).allows_host_execution_for(&agent),
+            mode != PermissionMode::ReadOnly
+        );
+        for service in [
+            ExecutionService::default(),
+            managed.clone(),
+            ExecutionService::for_listener(true, Some(false)),
+            ExecutionService::for_listener(false, None),
+        ] {
+            assert!(!service.allows_host_execution_for(&agent));
+        }
+    }
+}
 
 fn local(root: &std::path::Path) -> serde_json::Value {
     json!({"id":"local-test","label":"Test local","backend":{"kind":"local","executable":std::env::current_exe().unwrap(),"arguments":[],"workspaceRoot":root},"maxTimeoutMs":1000})

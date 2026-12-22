@@ -2406,10 +2406,17 @@ async fn list_agents_entry(State(state): State<AppState>, uri: Uri) -> AxumRespo
 async fn create_agent_entry(State(state): State<AppState>, request: AxumRequest) -> AxumResponse {
     match read_limited_body(request, state.config.max_request_bytes).await {
         Ok(body) => {
-            let _transaction = state.agent_runs.control_plane_transaction().await;
-            match agents::handle_create_agent(body, &state.daemon).await {
-                Ok(response) => json_response(StatusCode::CREATED, &response),
-                Err(error) => error.into_response(),
+            let operation = tokio::spawn(async move {
+                let _transaction = state.agent_runs.control_plane_transaction().await;
+                agents::handle_create_agent(body, &state.daemon).await
+            });
+            match operation.await {
+                Ok(Ok(response)) => json_response(StatusCode::CREATED, &response),
+                Ok(Err(error)) => error.into_response(),
+                Err(error) => {
+                    ApiError::service_unavailable(format!("agent creation failed: {error}"))
+                        .into_response()
+                }
             }
         }
         Err(response) => response,

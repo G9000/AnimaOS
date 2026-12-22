@@ -45,6 +45,7 @@ mod outcomes;
 mod owned_model;
 mod owner_look;
 mod paired_devices;
+mod permissions;
 mod private_storage;
 mod profile_owner;
 mod projects;

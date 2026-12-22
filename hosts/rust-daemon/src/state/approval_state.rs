@@ -165,10 +165,8 @@ impl DaemonState {
         self.approvals.unmirrored_decided(limit)
     }
 
-    /// What `call` needs in `session_id` (spec §7.2). A helper answers to
-    /// its companion's policy and rules and has no session allowances.
-    /// A new owner-made agent starts in Free (spec 2026-10-19). Helpers are
-    /// left alone: they use their companion's.
+    /// Legacy tool-list requests and internal agents keep their original preset.
+    /// Helpers use their companion's policy and rules.
     pub(crate) fn start_free(&mut self, agent_id: &str) {
         use crate::approvals::autonomy::{AgentAutonomy, AutonomyMode};
         let helper = self
@@ -248,7 +246,11 @@ impl DaemonState {
         call: &ToolCall,
     ) -> Verdict {
         let owner = config_helper_parent(&agent.config).unwrap_or(agent.id.as_str());
-        let policy = self.approvals.policy(owner);
+        let policy = crate::permissions::PermissionMode::policy_for_call(
+            &agent.config,
+            &call.name,
+            self.approvals.policy(owner),
+        );
         let rules = self.approvals.rules_for(owner);
         let allowances: &[SessionAllowance] = if is_helper_config(&agent.config) {
             &[]
@@ -283,7 +285,11 @@ impl DaemonState {
         call: &ToolCall,
     ) -> Verdict {
         let owner = config_helper_parent(&agent.config).unwrap_or(agent.id.as_str());
-        let policy = self.approvals.policy(owner);
+        let policy = crate::permissions::PermissionMode::policy_for_call(
+            &agent.config,
+            &call.name,
+            self.approvals.policy(owner),
+        );
         let rules = self.approvals.rules_for(owner);
         let autonomy = self.autonomy_of(owner);
         let allowances: &[SessionAllowance] = if is_helper_config(&agent.config) {

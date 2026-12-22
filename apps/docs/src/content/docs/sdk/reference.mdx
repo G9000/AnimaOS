@@ -276,10 +276,11 @@ See [Connectors](/sdk/connectors/). Owner routes.
 The daemon-health helpers `DAEMON_CONNECTION_LOST_MESSAGE`, `DAEMON_HEALTHY_MESSAGE`, `DAEMON_HEALTH_UNAVAILABLE_MESSAGE`, `DAEMON_RECOVERED_MESSAGE`, `describeDaemonWarningTransition` and `formatDaemonUnreachableWarning` produce the wording the CLI and TUI show when the daemon drops and returns.
 
 <Aside type="note">
-  Several areas the daemon serves have no SDK client: Telegram connectors, agent
-  autonomy modes, provider API keys, the side-task model and interactive process
-  controls. Reach them with `client.requestJson` using the routes in the daemon
-  README.
+  Use [agent permissions](/sdk/approvals/#agent-permissions) for access modes.
+  Several areas have no SDK client, including Telegram connectors, advanced
+  command restrictions, provider API keys, the side-task model and interactive
+  process controls. Reach them with `client.requestJson` using the routes in the
+  daemon README.
 </Aside>
 
 ## Example: structured error handling

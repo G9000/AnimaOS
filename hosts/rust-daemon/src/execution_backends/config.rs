@@ -8,7 +8,7 @@ pub(crate) const CONFIG_ENV: &str = "ANIMAOS_EXECUTION_PROFILES_FILE";
 pub(super) struct Configuration {
     pub version: u32,
     #[serde(default)]
-    pub allow_host_execution: bool,
+    pub allow_host_execution: Option<bool>,
     pub targets: Vec<ExecutionProfile>,
 }
 #[derive(Clone, Debug, Deserialize)]

@@ -609,6 +609,7 @@ export type {
 
 export type {
   AgentConfig,
+  AgentPermissions,
   AgentSettings,
   DelegationPolicy,
   DelegationRoute,
@@ -617,6 +618,7 @@ export type {
   Attachment,
   Content,
   ExecutionLimits,
+  PermissionMode,
   TaskResult,
   TokenUsage,
   UUID,

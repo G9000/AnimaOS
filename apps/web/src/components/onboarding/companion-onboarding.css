@@ -460,11 +460,9 @@ textarea.onboarding__input {
 /* Rows in a card answer the pointer; the chosen and the unavailable do not. */
 .onboarding__panel
   :is(.onboarding__options:not(.onboarding__options--inner), .onboarding__group)
-  > .onboarding__choice:not(
-    [data-checked],
-    .onboarding__choice--tab,
-    .onboarding__choice--browser
-  ):not(:has(> .onboarding__option input:disabled))
+  > .onboarding__choice:not([data-checked], .onboarding__choice--tab):not(
+    :has(> .onboarding__option input:disabled)
+  )
   > .onboarding__option:hover {
   background: rgb(var(--ink-rgb) / 0.03);
 }
@@ -474,7 +472,7 @@ textarea.onboarding__input {
 }
 
 /* The radio. Drawn here so every list of choices shares one indicator. */
-.onboarding__choice:not(.onboarding__choice--tab, .onboarding__choice--browser)
+.onboarding__choice:not(.onboarding__choice--tab)
   > .onboarding__option::before {
   content: '';
   box-sizing: border-box;
@@ -489,17 +487,13 @@ textarea.onboarding__input {
     border-width 160ms ease;
 }
 
-.onboarding__choice[data-checked]:not(
-    .onboarding__choice--tab,
-    .onboarding__choice--browser
-  )
+.onboarding__choice[data-checked]:not(.onboarding__choice--tab)
   > .onboarding__option::before {
   border: 5px solid var(--color-accent);
 }
 
 .onboarding__icon,
-.onboarding__mark,
-.onboarding__square {
+.onboarding__mark {
   display: none;
 }
 
@@ -560,12 +554,6 @@ textarea.onboarding__input {
 
 .onboarding__choice--tab[data-checked] .onboarding__option-title {
   color: var(--control-ink);
-}
-
-/* The browser setting is a row of its own, not one of a list of choices. */
-.onboarding__choice--browser > .onboarding__option {
-  align-items: center;
-  cursor: default;
 }
 
 .onboarding__choice:has(> .onboarding__option input:disabled)
@@ -634,58 +622,13 @@ textarea.onboarding__input {
   color: var(--color-ink-3);
 }
 
-/* What an access level allows, opened on demand. */
-.ob-means summary {
-  width: fit-content;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ob-ink);
-  text-decoration: underline;
-  text-decoration-color: rgb(var(--ink-rgb) / 0.3);
-  text-underline-offset: 3px;
-  cursor: pointer;
-  list-style: none;
+.onboarding__section .approvals-class .sk-row-main {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.ob-means summary:hover {
-  text-decoration-color: currentColor;
-}
-
-.ob-means summary::-webkit-details-marker {
-  display: none;
-}
-
-.ob-means[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* A small text action inside a row. */
-.onboarding__action {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill);
-  color: var(--control-ink);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-
-.onboarding__action:hover,
-.onboarding__action:focus-visible {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
-  color: var(--ob-ink);
+.onboarding__section .sk-segmented {
+  flex-wrap: wrap;
 }
 
 .onboarding__play {
@@ -783,7 +726,6 @@ textarea.onboarding__input {
 
 .onboarding__button:focus-visible,
 .onboarding__link:focus-visible,
-.onboarding__action:focus-visible,
 .onboarding__play:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -1050,44 +992,6 @@ textarea.onboarding__input {
 
 .ob-bubble--reply {
   background: var(--ob-card);
-}
-
-/* Access, opened: what it can and can't do. */
-.ob-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  color: var(--ob-ink);
-}
-
-.ob-list li {
-  display: flex;
-  gap: 8px;
-}
-
-/* A drawn tick, and a drawn cross for what stays off limits. */
-.ob-list li::before {
-  content: '';
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-  background: var(--color-mint, #6fd69a);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-.ob-list[data-kind='cannot'] li {
-  color: var(--color-ink-3);
-}
-
-.ob-list[data-kind='cannot'] li::before {
-  background: var(--color-ink-3);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E");
 }
 
 /* ------------------------------------------------------------------ stage */
@@ -1548,10 +1452,6 @@ textarea.onboarding__input {
   line-height: 1.6;
   white-space: normal;
   width: auto;
-}
-
-.ob-approval {
-  padding: 14px 16px 6px;
 }
 
 .ob-frame--accent .ob-tag__path {

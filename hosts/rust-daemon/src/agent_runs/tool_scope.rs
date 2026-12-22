@@ -213,6 +213,7 @@ pub(crate) fn select(
     if scope.owner_main {
         tools.push(registry.descriptor("clear_main_chat").unwrap());
     }
+    tools.retain(|tool| crate::permissions::PermissionMode::permits(config, &tool.name));
     tools
 }
 

@@ -1652,7 +1652,7 @@
   text-transform: none;
 }
 
-/* ── Choice rows (Access level): an inset, rounded hover like the nav
+/* ── Choice rows (Permission mode): an inset, rounded hover like the nav
  * rows, and a radio that matches the rest of the kit. ── */
 .settings-window .sk-card > .sk-choice,
 .settings-window .settings-access-options > .sk-choice {
@@ -1744,18 +1744,6 @@
   font-size: 13px;
 }
 
-.autonomy-custom {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding-left: 32px;
-  opacity: 0.55;
-}
-
-.autonomy-custom[data-selected] {
-  opacity: 1;
-}
-
 .autonomy-guidance {
   display: flex;
   flex-direction: column;
@@ -1796,11 +1784,6 @@
   height: 32px;
   font-family: var(--font-mono);
   font-size: 13px;
-}
-
-.autonomy-asks {
-  font-size: 13px;
-  color: var(--color-accent);
 }
 
 /* ── Sub-pages: the way back and the page's own heading ──

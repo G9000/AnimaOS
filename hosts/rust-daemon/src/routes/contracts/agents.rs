@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 
+use crate::approvals::ApprovalPolicy;
+use crate::permissions::{PermissionMode, MODE_KEY};
+
 use anima_core::{
     AgentConfig, AgentConfigUpdate, AgentRuntimeSnapshot, AgentSettings, AgentState, DataValue,
     DelegationPolicy, DelegationRoute, Message, MessageRole, ModelChoice, PluginDescriptor,
@@ -75,6 +78,8 @@ impl From<&ModelChoice> for ModelChoiceResponse {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentConfigResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) permission_mode: Option<PermissionMode>,
     pub(crate) name: String,
     pub(crate) model: String,
     pub(crate) bio: Option<String>,
@@ -444,6 +449,8 @@ fn parse_fallbacks(requests: Option<Vec<ModelChoiceRequest>>) -> Option<Vec<Mode
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentConfigRequest {
+    pub(crate) permission_mode: Option<PermissionMode>,
+    pub(crate) permission_policy: Option<ApprovalPolicy>,
     pub(crate) name: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) bio: Option<String>,
@@ -464,6 +471,8 @@ pub(crate) struct AgentConfigRequest {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentUpdateRequest {
+    pub(crate) permission_mode: Option<PermissionMode>,
+    pub(crate) permission_policy: Option<ApprovalPolicy>,
     pub(crate) name: Option<String>,
     pub(crate) bio: Option<String>,
     pub(crate) show_in_main_chat: Option<bool>,
@@ -479,6 +488,11 @@ pub(crate) struct AgentUpdateRequest {
 
 impl AgentUpdateRequest {
     pub(crate) fn into_domain(self) -> Result<AgentConfigUpdate, &'static str> {
+        PermissionMode::validate(
+            self.permission_mode,
+            self.permission_policy,
+            self.tools.is_some(),
+        )?;
         let name = self
             .name
             .map(|value| required_string(Some(value), "name must not be empty"))
@@ -501,7 +515,7 @@ impl AgentUpdateRequest {
         // Empty string clears provider/system back to the daemon default.
         let provider = self.provider.map(|value| value.trim().to_string());
         let system = self.system.map(|value| value.trim().to_string());
-        let tools = parse_tool_requests(self.tools)?;
+        let tools = parse_tool_requests(preset_tools(self.permission_mode).or(self.tools))?;
         let fallbacks = parse_fallbacks(self.fallbacks);
         let (execution_limits, delegation) = self
             .settings
@@ -595,8 +609,30 @@ pub(crate) struct AgentProfileEnvelope {
     pub(crate) profile: AgentProfileResponse,
 }
 
+fn preset_tools(mode: Option<PermissionMode>) -> Option<Vec<ToolDescriptorRequest>> {
+    mode.and_then(PermissionMode::tool_names)
+        .map(|names| names.into_iter().map(ToolDescriptorRequest::Name).collect())
+}
+
 impl AgentConfigRequest {
+    pub(crate) fn into_owner_config(mut self) -> Result<AgentConfig, &'static str> {
+        let mode = self.permission_mode.take();
+        PermissionMode::validate(mode, self.permission_policy.take(), self.tools.is_some())?;
+        self.tools = preset_tools(mode).or(self.tools);
+        let mut config = self.into_domain()?;
+        if let Some(mode) = mode {
+            if crate::agent_runs::is_helper_config(&config) {
+                return Err("Helpers use their companion's permissions");
+            }
+            mode.store(&mut config);
+        }
+        Ok(config)
+    }
+
     pub(crate) fn into_domain(self) -> Result<AgentConfig, &'static str> {
+        if self.permission_mode.is_some() || self.permission_policy.is_some() {
+            return Err("Only standalone agents can select permissions");
+        }
         Ok(AgentConfig {
             name: required_string(self.name, "name is required")?,
             model: required_string(self.model, "model is required")?,
@@ -674,6 +710,10 @@ impl PluginDescriptorRequest {
 
 impl AgentSettingsRequest {
     fn into_domain(mut self) -> Result<AgentSettings, &'static str> {
+        if self.additional.contains_key(MODE_KEY) || self.additional.contains_key("permissionMode")
+        {
+            return Err("Select permissionMode on the agent, outside settings");
+        }
         let mut settings = AgentSettings::default();
         settings.execution_limits = self
             .execution_limits
@@ -810,6 +850,7 @@ impl From<&AgentSettings> for AgentSettingsResponse {
             additional: value
                 .additional
                 .iter()
+                .filter(|(key, _)| key.as_str() != MODE_KEY)
                 .map(|(key, value)| (key.clone(), data_value_to_json(value)))
                 .collect(),
         }
@@ -819,6 +860,7 @@ impl From<&AgentSettings> for AgentSettingsResponse {
 impl From<&AgentConfig> for AgentConfigResponse {
     fn from(value: &AgentConfig) -> Self {
         Self {
+            permission_mode: PermissionMode::of(value),
             name: value.name.clone(),
             model: value.model.clone(),
             bio: value.bio.clone(),

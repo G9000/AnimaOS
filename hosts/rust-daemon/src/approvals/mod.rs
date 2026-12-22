@@ -126,7 +126,7 @@ impl PolicyAction {
 
 /// One agent's policy (spec §7.2). Read-class tools never ask, so there is
 /// no `read` entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApprovalPolicy {
     pub(crate) write: PolicyAction,

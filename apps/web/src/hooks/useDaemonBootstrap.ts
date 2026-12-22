@@ -19,6 +19,11 @@ export interface DaemonBootstrapOptions {
   live?: boolean;
 }
 
+type AgentPermissionsSnapshot = Pick<
+  DaemonSnapshot['state']['config'],
+  'tools' | 'permissionMode'
+>;
+
 export interface DaemonBootstrap {
   connection: DaemonConnection;
   hasConnected: boolean;
@@ -34,9 +39,9 @@ export interface DaemonBootstrap {
   retryProviders(): Promise<void>;
   refreshWorkspace(): Promise<void>;
   acceptAgentSnapshot(snapshot: DaemonSnapshot): void;
-  acceptAgentTools(
+  acceptAgentPermissions(
     id: string,
-    tools: DaemonSnapshot['state']['config']['tools'],
+    permissions: AgentPermissionsSnapshot,
   ): void;
   removeAgentSnapshot(id: string): void;
 }
@@ -104,7 +109,8 @@ export function useDaemonBootstrap(
         setAgents(sortAgentSnapshots(agentsResult.value.agents));
       }
       const online =
-        agentsResult.status === 'fulfilled' && healthResult.status === 'fulfilled';
+        agentsResult.status === 'fulfilled' &&
+        healthResult.status === 'fulfilled';
       setConnection(online ? 'online' : 'offline');
       if (online) setHasConnected(true);
     } finally {
@@ -227,8 +233,8 @@ export function useDaemonBootstrap(
     });
   }, []);
 
-  const acceptAgentTools = useCallback(
-    (id: string, tools: DaemonSnapshot['state']['config']['tools']) => {
+  const acceptAgentPermissions = useCallback(
+    (id: string, { tools, permissionMode }: AgentPermissionsSnapshot) => {
       collectionMutationEpochRef.current += 1;
       setAgents((current) =>
         current.map((snapshot) =>
@@ -237,7 +243,7 @@ export function useDaemonBootstrap(
                 ...snapshot,
                 state: {
                   ...snapshot.state,
-                  config: { ...snapshot.state.config, tools },
+                  config: { ...snapshot.state.config, tools, permissionMode },
                 },
               }
             : snapshot,
@@ -319,7 +325,7 @@ export function useDaemonBootstrap(
     retryProviders,
     refreshWorkspace,
     acceptAgentSnapshot,
-    acceptAgentTools,
+    acceptAgentPermissions,
     removeAgentSnapshot,
   };
 }

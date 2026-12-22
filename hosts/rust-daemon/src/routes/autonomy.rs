@@ -127,6 +127,16 @@ pub(super) async fn put_autonomy(
                 }
                 Some(_) => {}
             }
+            if input.mode.is_some()
+                && guard
+                    .agents
+                    .get(&agent_id)
+                    .is_some_and(|r| crate::permissions::PermissionMode::of(r.config()).is_some())
+            {
+                return rejected(ApiError::conflict(
+                    "Use the agent's Permissions settings to change modes",
+                ));
+            }
             let previous_record = guard.autonomy_of(&agent_id);
             let mut record = previous_record.clone();
             let mut previous_policy = None;

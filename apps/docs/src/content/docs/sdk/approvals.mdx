@@ -11,34 +11,68 @@ An agent's tool calls are judged by its **approval policy** before they run. A c
   Every approval route is an owner route: scripts need `Authorization: Bearer <ANIMA_LOCAL_ADMIN_TOKEN>` (see [Authentication](/sdk/client/#authentication)). Decide approvals only from an owner-facing surface, never from an agent's own tool allowlist.
 </Aside>
 
+## Agent permissions
+
+Set `permissionMode` when you create an agent, update one, or bootstrap the first agent in a workspace. The daemon saves the tool list and the approval policy together. Omit `tools` and `permissionPolicy` for a named preset.
+
+| Mode          | Behavior                                                                                                                                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_only`   | Inspect workspace files, search and read web pages. Editing, command execution and delegation are unavailable.                                                                                                                     |
+| `operate`     | Edit files. Ask before executing commands, using browser controls or delegating work unless an approved rule covers the action. This is the default in the console and standalone CLI.                                             |
+| `full_access` | Run programs with the OS account's file and network access and use available integrations without routine prompts. The owner must select this mode explicitly.                                                                     |
+| `custom`      | Supply a `tools` array and optionally a four-class `permissionPolicy`. An update without a policy keeps the existing class decisions. A new Custom agent asks about changes, execution and delegation and allows network requests. |
+
+On a standard loopback installation, choosing Operate, Full access or Custom makes granted programs available without a host setting. An operator can block host execution with `ANIMAOS_ALLOW_HOST_EXECUTION=0`. Platform limits, blocked command patterns, checks for irreversible actions and connection requirements still apply. Existing agents and older API requests without a mode keep their prior behavior. A tools-only edit to a named preset switches it to Custom.
+
+```typescript
+const { state } = await client.agents.create({
+  name: 'Local assistant',
+  model,
+  permissionMode: 'operate',
+});
+await client.agents.update(state.id, { permissionMode: 'read_only' });
+```
+
 ## Policy
 
-Tools belong to a risk class. `read` tools never ask. The policy sets an action for the other four classes:
+Tools belong to a risk class. `read` tools never ask. Operate uses these class decisions for other actions.
 
-| Class | Covers | Default |
-|-------|--------|---------|
-| `write` | Changing files and saved state | `allow` |
-| `exec` | Running commands and background processes | `ask` |
-| `network` | Outbound requests | `allow` |
-| `delegate` | Bringing in helpers or other agents | `allow` |
+| Class      | Covers                                    | Operate |
+| ---------- | ----------------------------------------- | ------- |
+| `write`    | Changing files and saved state            | `allow` |
+| `exec`     | Running commands and background processes | `ask`   |
+| `network`  | Outbound requests                         | `allow` |
+| `delegate` | Bringing in helpers or other agents       | `ask`   |
 
-Each action is `allow`, `ask` or `deny`. The SDK exports `DEFAULT_APPROVAL_POLICY` and `POLICY_CLASSES`.
+Each action is `allow`, `ask` or `deny`. Read the current policy before editing it. The SDK's `DEFAULT_APPROVAL_POLICY` is the legacy class fallback.
 
 ```typescript
 const policy = await client.approvals.policy(agentId);
 
-await client.approvals.setPolicy(agentId, { ...policy, exec: 'ask', network: 'ask' });
+await client.agents.update(agentId, {
+  permissionMode: 'custom',
+  tools: ['read_file', 'web_search'],
+  permissionPolicy: { ...policy, exec: 'deny', network: 'ask' },
+});
 ```
 
-`setPolicy()` replaces the whole policy (all four classes) and returns it; it answers `409` for a helper, whose policy is its companion's. The console's per-agent autonomy modes (Free, Strict, Custom) sit on top of this policy and are set through `GET` and `PUT /api/agents/{agent_id}/autonomy`, which the SDK has no helper for (use `client.requestJson`); editing the class policy directly gives a Custom mode. Blocked commands and protected-action checks apply regardless.
+`client.approvals.setPolicy()` replaces all four decisions for Custom and legacy agents. It returns `409` for a named preset or a helper. Helpers follow their companion's policy. Wait for active runs to finish before changing permission modes.
 
 ## Review and Decide
 
 ```typescript
-const { approvals } = await client.approvals.list({ status: 'pending', agentId });
+const { approvals } = await client.approvals.list({
+  status: 'pending',
+  agentId,
+});
 
 for (const approval of approvals) {
-  console.log(approval.tool, approval.class, approval.arguments, approval.expiresAtMs);
+  console.log(
+    approval.tool,
+    approval.class,
+    approval.arguments,
+    approval.expiresAtMs,
+  );
 }
 
 const decided = await client.approvals.decide(approvals[0].id, {
@@ -51,12 +85,12 @@ const decided = await client.approvals.decide(approvals[0].id, {
 
 An `Approval` carries `tool`, `class`, `arguments` (the call's arguments as JSON text, at most 16 KiB, with `argumentsTruncated`), `suggestedMatcher`, `matcherKinds`, `createdAtMs`, `expiresAtMs`, `status` (`pending`, `allowed`, `denied`, `stopped` or `expired`), `revision` and `resolution`. The model wrote the arguments, so show them as text, never as markup.
 
-| `decision` | Effect |
-|------------|--------|
-| `allow_once` | Let this call run |
+| `decision`      | Effect                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `allow_once`    | Let this call run                                                                         |
 | `allow_session` | Also allow matching calls for the rest of the session (at most 50 allowances per session) |
-| `allow_always` | Create a rule that allows matching calls (at most 100 rules per agent) |
-| `deny` | Refuse; the model is told `Denied by owner: <note>` |
+| `allow_always`  | Create a rule that allows matching calls (at most 100 rules per agent)                    |
+| `deny`          | Refuse; the model is told `Denied by owner: <note>`                                       |
 
 `decide(approvalId, { decision, revision, note?, matcher? })` needs the `revision` you read; a stale one is a `409` (`This approval changed; reload it and decide again`). `note` is at most `MAX_APPROVAL_NOTE_CHARS` (1,000) characters, and a denial's note reaches the model. `matcher` (`{ kind, value }`) applies to `allow_session` and `allow_always`; the approval's `suggestedMatcher` is used when it is absent. Repeating the same decision returns the approval unchanged, and deciding one already resolved another way (timeout, Stop or restart) is a `409`.
 
@@ -65,7 +99,10 @@ An `Approval` carries `tool`, `class`, `arguments` (the call's arguments as JSON
 A call that needs the owner waits up to 30 minutes (15 for a run started from Telegram). A timeout settles it as a denial noted `Approval timed out`. A daemon restart expires every pending approval. Helpers never wait: a call that would ask is denied. The `approval.requested` and `approval.resolved` [events](/sdk/sessions/#stream) announce changes; `isApprovalEvent()` narrows them.
 
 <Aside type="note">
-  Runs that nobody is watching also wait. With the default `exec: ask`, check-ins, jobs, Telegram and API runs that call `bash` wait for a decision, holding that automation or chat. For unattended shell work, set that agent's `exec` to `allow` or add a narrow rule.
+  Runs that nobody is watching also wait. With the default `exec: ask`,
+  check-ins, jobs, Telegram and API runs that call `bash` wait for a decision,
+  holding that automation or chat. For unattended shell work, set that agent's
+  `exec` to `allow` or add a narrow rule.
 </Aside>
 
 ## Rules
@@ -86,7 +123,11 @@ await client.approvals.removeRule(agentId, rule.id);
 `rules()` returns the agent's rules (oldest first) and every tool a rule can cover with its `class` and `matcherKinds`. Matcher kinds are `command_prefix`, `path_glob`, `domain` and `any` (an empty `value`). A command-prefix rule never covers a command containing a shell operator, and a path rule never covers an absolute path or one with `..`.
 
 <Aside type="caution">
-  Keep `exec` rules narrow. A rule for a shell, interpreter, HTTP client, package runner or `git`, or an `any` exec rule, lets the agent act as you on this machine, including through the loopback API. Workspace writes are allowed by default, so a file the agent can edit (`.git/config`, `package.json`) can turn a "safe" prefix rule into arbitrary code.
+  Keep `exec` rules narrow. A rule for a shell, interpreter, HTTP client,
+  package runner or `git`, or an `any` exec rule, lets the agent act as you on
+  this machine, including through the loopback API. Workspace writes are allowed
+  by default, so a file the agent can edit (`.git/config`, `package.json`) can
+  turn a "safe" prefix rule into arbitrary code.
 </Aside>
 
 ## Where Next

@@ -79,6 +79,8 @@ pub(crate) struct WorkspaceConfigRequest {
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BootstrapAgentRequest {
+    pub(crate) permission_mode: Option<crate::permissions::PermissionMode>,
+    pub(crate) permission_policy: Option<crate::approvals::ApprovalPolicy>,
     pub(crate) name: String,
     #[serde(default)]
     pub(crate) bio: Option<String>,
@@ -91,7 +93,7 @@ pub(crate) struct BootstrapAgentRequest {
     pub(crate) provider: Option<String>,
     pub(crate) model: String,
     #[serde(default)]
-    pub(crate) tools: Vec<String>,
+    pub(crate) tools: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]

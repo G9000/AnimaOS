@@ -348,7 +348,7 @@ for (const [index, group] of suites.entries()) {
         ? await startLiveProvider(process.env.ANIMA_PILOT_LEDGER ?? '')
         : await startProvider();
       const records: Record<string, unknown>[] = [];
-      let taskTools: string[] | undefined;
+      let sawBootstrap = false;
       const report = {
         diagnostic: compareDiscovery
           ? { discovery, taskToolsSha256: '' }
@@ -385,21 +385,12 @@ for (const [index, group] of suites.entries()) {
               request.method() === 'POST' &&
               pathname === '/api/workspace/bootstrap'
             ) {
-              // Only the separate offline comparison changes setup. Task grants stay identical.
               const body = request.postDataJSON() as WorkspaceBootstrapRequest;
-              expect(taskTools).toBeUndefined();
+              expect(sawBootstrap).toBe(false);
+              sawBootstrap = true;
               expect(body.agent.model).toBe(provider.model);
-              const granted = body.agent.tools ?? [];
-              expect(granted.filter(isDiscoveryTool).sort()).toEqual(
-                discoveryTools,
-              );
-              const ordinary = granted.filter((name) => !isDiscoveryTool(name));
-              taskTools = [...ordinary].sort();
-              expect(taskTools.length).toBeGreaterThan(0);
-              if (!discovery) {
-                body.agent.tools = ordinary;
-                return route.continue({ postData: JSON.stringify(body) });
-              }
+              expect(body.agent.permissionMode).toBe('operate');
+              expect(body.agent.tools).toBeUndefined();
             }
             if (request.method() === 'POST' && pathname.endsWith('/runs'))
               report.submissions++;
@@ -408,12 +399,33 @@ for (const [index, group] of suites.entries()) {
           try {
             await setup(page, app, provider.model);
             if (report.diagnostic) {
-              const { agents } = await app.read<{ agents: AgentSummary[] }>(
-                '/api/agents?view=summary',
+              expect(sawBootstrap).toBe(true);
+              const readOwner = async () => {
+                const { agents } = await app.read<{ agents: AgentSummary[] }>(
+                  '/api/agents?view=summary',
+                );
+                const owner = agents.find(
+                  (a) => a.state.config.name === 'Nova',
+                );
+                if (!owner) throw new Error('Pilot agent was not saved');
+                return owner.state;
+              };
+              const owner = await readOwner();
+              expect(owner.config.permissionMode).toBe('operate');
+              const granted =
+                owner.config.tools?.map((tool) => tool.name) ?? [];
+              expect(granted.filter(isDiscoveryTool).sort()).toEqual(
+                discoveryTools,
               );
-              const owner = agents.find((a) => a.state.config.name === 'Nova');
+              const taskTools = granted
+                .filter((name) => !isDiscoveryTool(name))
+                .sort();
+              expect(taskTools.length).toBeGreaterThan(0);
+              // Both arms keep the real preset policy. Only the offline control removes discovery.
+              if (!discovery) await app.setTools(owner.id, taskTools);
               const names =
-                owner?.state.config.tools?.map((tool) => tool.name) ?? [];
+                (await readOwner()).config.tools?.map((tool) => tool.name) ??
+                [];
               expect(names.filter(isDiscoveryTool).sort()).toEqual(
                 discovery ? discoveryTools : [],
               );

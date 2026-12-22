@@ -3,6 +3,7 @@ import type {
   Attachment,
   DelegationPolicy,
   ExecutionLimits,
+  PermissionMode,
   TokenUsage,
 } from './types.js';
 
@@ -102,6 +103,7 @@ export interface DaemonAgentSettings {
 }
 
 export interface DaemonAgentConfig {
+  permissionMode?: PermissionMode;
   name: string;
   model: string;
   bio: string | null;

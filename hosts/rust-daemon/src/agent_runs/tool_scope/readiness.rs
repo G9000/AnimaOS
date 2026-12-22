@@ -76,8 +76,20 @@ fn native_setup(
             )
         },
         _ if crate::tools::requires_host_execution(name) => {
-            let problem = if !state.execution.allows_host_execution() {
-                Some("Host execution is disabled on this daemon.")
+            let problem = if !state.execution.supports_host_execution() {
+                Some("Host execution is disabled by the daemon operator.")
+            } else if !state
+                .agents
+                .get(agent)
+                .is_some_and(|runtime| state.execution.allows_host_execution_for(runtime.config()))
+            {
+                return Setup {
+                    repair: "permissions",
+                    ..Setup::local(
+                        "Agent permissions",
+                        Some("Choose Operate or grant commands in Custom to run local programs."),
+                    )
+                };
             } else if name == "app_start"
                 && !anima_process::session::AppSession::supports_contained_start()
             {

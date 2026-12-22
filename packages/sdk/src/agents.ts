@@ -1,5 +1,6 @@
 import type {
   AgentConfig,
+  AgentPermissions,
   Content,
   DelegationPolicy,
   ExecutionLimits,
@@ -121,7 +122,12 @@ export interface AgentJobAttempt {
 }
 
 export interface AgentJob {
-  workflow?: { workflowId: string; stepId: string; stepIndex: number; attempt: number };
+  workflow?: {
+    workflowId: string;
+    stepId: string;
+    stepIndex: number;
+    attempt: number;
+  };
   goalId: string | null;
   id: string;
   agentId: string;
@@ -194,7 +200,7 @@ export interface AgentSchedule extends AgentScheduleInput {
   updatedAtMs: number;
 }
 
-export interface AgentUpdateInput {
+export interface AgentUpdateInput extends AgentPermissions {
   name?: string;
   bio?: string;
   /** Copy successful helper results into the owner's designated main chat. */

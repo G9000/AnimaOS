@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DaemonHttpError,
-  DEFAULT_APPROVAL_POLICY,
   type Approval,
   type ApprovalMatcher,
   type ApprovalPolicy,
-  type ApprovalPolicyAction,
   type ApprovalRule,
   type ApprovalTool,
-  type PolicyClass,
 } from '@animaos/sdk';
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon } from '../lib/daemon-api';
 import { pendingApprovals, type LiveState } from '../lib/session-events';
-
+import { useResetOnChange } from './useResetOnChange';
 export interface ApprovalsOptions {
   agentId: string;
   /** The companion stream's pending approvals. */
@@ -40,10 +37,6 @@ export interface ApprovalsView {
   /** The tools a rule can cover. */
   tools: ApprovalTool[];
   error: string | null;
-  setPolicyAction: (
-    klass: PolicyClass,
-    action: ApprovalPolicyAction,
-  ) => Promise<void>;
   /** True when the daemon kept the rule. */
   addRule: (tool: string, matcher: ApprovalMatcher) => Promise<boolean>;
   removeRule: (rule: ApprovalRule) => Promise<void>;
@@ -93,8 +86,11 @@ export function useApprovals({
   // A settled approval leaves the stream's pending set: the decided list
   // has a new entry.
   const pendingKey = Object.keys(streamApprovals).sort().join('\u0000');
-  const policyRef = useRef<ApprovalPolicy | null>(null);
-  const savesInFlight = useRef(0);
+  useResetOnChange([agentId, policyRevision], () => {
+    setPolicy(null);
+    setRules([]);
+    setTools([]);
+  });
   const loadMore = useRef<AbortController | null>(null);
 
   // No load-more outlives the list it would extend.
@@ -144,7 +140,6 @@ export function useApprovals({
     ]).then(
       ([nextPolicy, nextRules]) => {
         if (signal.aborted) return;
-        policyRef.current = nextPolicy;
         setPolicy(nextPolicy);
         setRules(nextRules.rules);
         setTools(nextRules.tools);
@@ -187,37 +182,6 @@ export function useApprovals({
       );
   }, [agentId, cursor, setError]);
 
-  // Built from the latest policy, not the rendered one, so two quick
-  // changes both stand. The choice shows at once; the daemon's answer
-  // replaces it when no newer change is still being saved.
-  const setPolicyAction = useCallback(
-    async (klass: PolicyClass, action: ApprovalPolicyAction) => {
-      const before = policyRef.current ?? DEFAULT_APPROVAL_POLICY;
-      const next = { ...before, [klass]: action };
-      policyRef.current = next;
-      setPolicy(next);
-      savesInFlight.current += 1;
-      try {
-        const saved = await daemon.setApprovalPolicy(agentId, next);
-        savesInFlight.current -= 1;
-        if (savesInFlight.current === 0) {
-          policyRef.current = saved;
-          setPolicy(saved);
-        }
-        setError('action', null);
-      } catch (caught) {
-        savesInFlight.current -= 1;
-        if (policyRef.current?.[klass] === action) {
-          const reverted = { ...policyRef.current, [klass]: before[klass] };
-          policyRef.current = reverted;
-          setPolicy(reverted);
-        }
-        setError('action', message(caught));
-      }
-    },
-    [agentId, setError],
-  );
-
   const addRule = useCallback(
     async (tool: string, matcher: ApprovalMatcher) => {
       try {
@@ -259,7 +223,6 @@ export function useApprovals({
     rules,
     tools,
     error: Object.values(errors).find((value) => value !== null) ?? null,
-    setPolicyAction,
     addRule,
     removeRule,
     refresh,

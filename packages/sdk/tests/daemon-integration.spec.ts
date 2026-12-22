@@ -225,6 +225,152 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       expect(modelStub!.requests).toHaveLength(calls);
     });
 
+    it('keeps Read only, Operate, Full access and Custom consistent with live readiness', async () => {
+      const { state: legacy } = await client.agents.create({
+        name: 'Legacy tools',
+        provider: 'openai',
+        model: 'sdk-availability',
+        tools: ['bash'],
+      });
+      const oldChat = await client.sessions.create(legacy.id);
+      await client.agents.update(legacy.id, { tools: ['bash', 'read_file'] });
+      const previous = await client.chatCapabilities.get(legacy.id, oldChat.id);
+      expect(
+        previous.readiness?.tools.find((t) => t.name === 'bash'),
+      ).toMatchObject({
+        configured: false,
+        available: false,
+        repair: 'permissions',
+        reason: expect.stringContaining('Operate'),
+      });
+      const { state } = await client.agents.create({
+        name: 'Local permissions',
+        provider: 'openai',
+        model: 'sdk-availability',
+        permissionMode: 'read_only',
+      });
+      const session = await client.sessions.create(state.id);
+      const capabilities = () =>
+        client.chatCapabilities.get(state.id, session.id);
+      const readOnly = await capabilities();
+      expect(readOnly.tools.map((t) => t.name)).toContain('read_file');
+      for (const name of ['bash', 'write_file', 'spawn_helper', 'manage_mcp']) {
+        expect(readOnly.tools.map((t) => t.name)).not.toContain(name);
+      }
+      for (const permissionMode of ['operate', 'full_access'] as const) {
+        await client.agents.update(state.id, { permissionMode });
+        const current = await capabilities();
+        expect(
+          current.readiness?.tools.find((t) => t.name === 'bash'),
+        ).toMatchObject({
+          configured: true,
+          permitted: true,
+          approval: permissionMode === 'operate' ? 'ask' : 'allow',
+        });
+      }
+      const custom = await client.agents.update(state.id, {
+        permissionMode: 'custom',
+        tools: ['bash'],
+        permissionPolicy: {
+          write: 'deny',
+          exec: 'deny',
+          network: 'ask',
+          delegate: 'deny',
+        },
+      });
+      expect(custom.state.config.permissionMode).toBe('custom');
+      expect(
+        (await capabilities()).readiness?.tools.find((t) => t.name === 'bash'),
+      ).toMatchObject({
+        approval: 'deny',
+        available: false,
+      });
+    });
+
+    it.runIf(process.platform === 'win32')(
+      'runs a local command only after Operate approval and without a routine Full access prompt',
+      async () => {
+        const home = await createPrivateTestHome('sdk-mode-');
+        let child: ChildProcess | undefined;
+        try {
+          const daemon = await startTestDaemon(
+            home.workspace,
+            modelStub!.baseUrl,
+            home.profile,
+          );
+          child = daemon.child;
+          const api = daemon.client;
+          for (const mode of ['operate', 'full_access'] as const) {
+            const { state } = await api.agents.create({
+              name: 'Local ' + mode,
+              provider: 'openai',
+              model: 'sdk-permissions',
+              permissionMode: mode,
+            });
+            const chat = await api.sessions.create(state.id);
+            const firstRequest = modelStub!.requests.length;
+            const { run } = await api.runs.start(
+              state.id,
+              chat.id,
+              { text: 'Use bash to echo sdk-mode-ok' },
+              { idempotencyKey: 'local-' + mode },
+            );
+            let current = run;
+            let prompts = 0;
+            const deadline = Date.now() + 20_000;
+            while (
+              !isTerminalRunStatus(current.status) &&
+              Date.now() < deadline
+            ) {
+              if (current.status === 'awaiting_approval') {
+                const { approvals } = await api.approvals.list({
+                  status: 'pending',
+                  agentId: state.id,
+                });
+                for (const approval of approvals) {
+                  expect(mode).toBe('operate');
+                  expect(approval.runId).toBe(run.id);
+                  expect(approval.tool).toBe('bash');
+                  expect(JSON.parse(approval.arguments).command).toBe(
+                    'echo sdk-mode-ok',
+                  );
+                  await api.approvals.decide(approval.id, {
+                    decision: 'allow_once',
+                    revision: approval.revision,
+                  });
+                  prompts++;
+                }
+              }
+              await delay(50);
+              current = await api.runs.get(state.id, run.id);
+            }
+            expect(current.status, current.error?.message).toBe('completed');
+            expect(prompts).toBe(mode === 'operate' ? 1 : 0);
+            expect(
+              current.actionReceipts?.filter(
+                (receipt) => receipt.name === 'bash',
+              ),
+            ).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+            const result = modelStub!.requests
+              .slice(firstRequest)
+              .flatMap(({ messages }) =>
+                Array.isArray(messages) ? messages : [],
+              )
+              .find(
+                (message) =>
+                  message.role === 'tool' &&
+                  message.tool_call_id === 'local-echo',
+              );
+            expect(result?.content).toContain('sdk-mode-ok');
+          }
+        } finally {
+          await stopDaemonProcess(child ?? null);
+          await home.cleanup();
+        }
+      },
+      60_000,
+    );
+
     it('refuses checked tasks before calling the model on an ephemeral daemon', async () => {
       const { state } = await client.agents.create({
         name: 'Ephemeral reviewer',
@@ -846,32 +992,61 @@ async function startOpenAiCompatibleStub(): Promise<{
     const startGoal =
       body.model === 'sdk-owner-goal' &&
       !messages.some((message) => message.role === 'tool');
+    const command =
+      body.model === 'sdk-permissions' &&
+      userContent.includes('echo sdk-mode-ok') &&
+      !messages.some((message) => message.tool_call_id === 'local-echo');
+    const discover =
+      command &&
+      !messages.some((message) => message.role === 'tool') &&
+      !(body.tools as Array<{ function: { name: string } }> | undefined)?.some(
+        (tool) => tool.function.name === 'bash',
+      );
+    const tool = startGoal
+      ? {
+          id: 'start-visit-goal',
+          name: 'manage_chat_goal',
+          args: {
+            action: 'start',
+            objective: 'Plan a visit',
+            status: 'waiting',
+          },
+        }
+      : discover
+        ? {
+            id: 'discover-shell',
+            name: 'describe_tool',
+            args: { name: 'bash' },
+          }
+        : command
+          ? {
+              id: 'local-echo',
+              name: 'bash',
+              args: { command: 'echo sdk-mode-ok' },
+            }
+          : undefined;
     response.setHeader('content-type', 'application/json');
     response.end(
       JSON.stringify({
         choices: [
           {
-            message: startGoal
+            message: tool
               ? {
                   role: 'assistant',
                   content: null,
                   tool_calls: [
                     {
-                      id: 'start-visit-goal',
+                      id: tool.id,
                       type: 'function',
                       function: {
-                        name: 'manage_chat_goal',
-                        arguments: JSON.stringify({
-                          action: 'start',
-                          objective: 'Plan a visit',
-                          status: 'waiting',
-                        }),
+                        name: tool.name,
+                        arguments: JSON.stringify(tool.args),
                       },
                     },
                   ],
                 }
               : { content: `stubbed: ${userContent}` },
-            finish_reason: startGoal ? 'tool_calls' : 'stop',
+            finish_reason: tool ? 'tool_calls' : 'stop',
           },
         ],
         usage: {

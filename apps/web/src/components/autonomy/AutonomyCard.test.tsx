@@ -26,68 +26,24 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
   const save = vi
     .spyOn(daemon, 'setAutonomy')
     .mockImplementation(async (_id, patch) => {
-      current = {
-        ...current,
-        ...patch,
-        ...(patch.mode === 'strict'
-          ? {
-              policy: {
-                write: 'ask',
-                exec: 'ask',
-                network: 'allow',
-                delegate: 'ask',
-              },
-            }
-          : {}),
-      };
+      current = { ...current, ...patch };
       return current;
     });
   return save;
 }
 
 describe('AutonomyCard', () => {
-  it('switches between the preset modes and tells whoever shows the rules', async () => {
-    const user = userEvent.setup();
-    const save = mockDaemon();
-    const onModeChanged = vi.fn();
-    render(<AutonomyCard agentId="agent-1" onModeChanged={onModeChanged} />);
-    const free = await screen.findByRole('radio', {
-      name: /^Only for risky things/,
-    });
-    expect(free).toBeChecked();
-    expect(screen.getByText('Recommended')).toBeVisible();
-    await user.click(
-      screen.getByRole('radio', { name: /^Before every change/ }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole('radio', { name: /^Before every change/ }),
-      ).toBeChecked(),
-    );
-    expect(save).toHaveBeenCalledWith('agent-1', { mode: 'strict' });
-    expect(onModeChanged).toHaveBeenCalledOnce();
-  });
-
-  it('shows Custom when the owner set their own rules, and reads again on a new revision', async () => {
+  it('keeps advanced controls without offering a second mode selector', async () => {
     vi.spyOn(daemon, 'autonomy')
       .mockResolvedValueOnce(FREE)
-      .mockResolvedValue({ ...FREE, mode: 'custom' });
+      .mockResolvedValue({ ...FREE, mode: 'custom', smartCheck: true });
     const { rerender } = render(<AutonomyCard agentId="agent-1" />);
-    expect(
-      await screen.findByRole('radio', { name: /^Only for risky things/ }),
-    ).toBeChecked();
-    const custom = () => screen.getByText('Custom').parentElement!;
-    expect(custom()).not.toHaveAttribute('aria-current');
+    const smart = await screen.findByRole('switch', { name: 'Smart check' });
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(smart).toHaveAttribute('aria-checked', 'false');
     rerender(<AutonomyCard agentId="agent-1" revision={1} />);
-    await waitFor(() =>
-      expect(custom()).toHaveAttribute('aria-current', 'true'),
-    );
-    expect(
-      screen.getByRole('radio', { name: /^Only for risky things/ }),
-    ).not.toBeChecked();
-    expect(
-      screen.getByRole('radio', { name: /^Before every change/ }),
-    ).not.toBeChecked();
+    await waitFor(() => expect(smart).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
   it('turns the smart check on', async () => {
@@ -172,19 +128,13 @@ describe('AutonomyCard', () => {
     );
   });
 
-  it('lists what always asks, in any mode', async () => {
+  it('explains hard restrictions without promising blanket approvals for other apps', async () => {
     mockDaemon();
     render(<AutonomyCard agentId="agent-1" />);
-    const asks = await screen.findByRole('list', {
-      name: 'Always asks, in any mode',
-    });
-    for (const item of [
-      'Sending email',
-      'Editing AGENTS.md or CLAUDE.md',
-      'Installing bundles or MCP servers',
-      'Handing keys to apps',
-    ])
-      expect(within(asks).getByText(item)).toBeVisible();
+    expect(
+      await screen.findByText(/Blocked commands still apply in Full access/),
+    ).toBeVisible();
+    expect(screen.queryByText('Sending email')).toBeNull();
   });
 
   it('says a helper follows its companion', async () => {

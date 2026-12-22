@@ -1,15 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  DEFAULT_APPROVAL_POLICY,
   POLICY_CLASSES,
   type Approval,
   type ApprovalMatcherKind,
-  type ApprovalPolicyAction,
+  type ApprovalPolicy,
   type PolicyClass,
   type Session,
 } from '@animaos/sdk';
 
 import { AutonomyCard } from '../components/autonomy/AutonomyCard';
+import { ACTION_LABELS } from '../components/settings/CustomPermissions';
 import { ApprovalCard } from '../components/sessions/ApprovalCard';
 import {
   SettingsCard,
@@ -34,17 +34,10 @@ import {
 import type { LiveState } from '../lib/session-events';
 import { sessionKey } from '../lib/session-groups';
 
-const ACTIONS: readonly ApprovalPolicyAction[] = ['allow', 'ask', 'deny'];
-const ACTION_LABELS: Record<ApprovalPolicyAction, string> = {
-  allow: 'Allow',
-  ask: 'Ask me first',
-  deny: 'Deny',
-};
-
 const POLICY_ROW_ACTIONS: Record<PolicyClass, string> = {
   write: 'Write files',
   exec: 'Run commands',
-  network: 'Read web pages',
+  network: 'Use the network',
   delegate: 'Ask other agents',
 };
 
@@ -91,7 +84,7 @@ function ClassRules({
     if (kept) setValue('');
   };
 
-  const decision = view.policy?.[klass] ?? DEFAULT_APPROVAL_POLICY[klass];
+  const decision = view.policy?.[klass];
   return (
     <div className="sk-row approvals-class" data-policy-class={klass}>
       <div className="sk-row-main">
@@ -100,7 +93,7 @@ function ClassRules({
           {rules.length > 0 && (
             <span className="sk-row-desc">
               {rules.length} {rules.length === 1 ? 'exception' : 'exceptions'}{' '}
-              always allowed
+              {decision === 'deny' ? 'inactive' : 'saved'}
             </span>
           )}
         </div>
@@ -117,24 +110,9 @@ function ClassRules({
               {adding ? '−' : '+'}
             </button>
           )}
-          <div
-            className="sk-segmented"
-            role="group"
-            aria-label={`Default decision for ${label}`}
-          >
-            {ACTIONS.map((action) => (
-              <button
-                key={action}
-                type="button"
-                data-tone={action}
-                aria-pressed={decision === action}
-                disabled={view.policy === null}
-                onClick={() => void view.setPolicyAction(klass, action)}
-              >
-                {action === 'deny' ? 'Block' : ACTION_LABELS[action]}
-              </button>
-            ))}
-          </div>
+          {decision && (
+            <span className="sk-badge">{ACTION_LABELS[decision]}</span>
+          )}
         </div>
       </div>
       {rules.length > 0 && (
@@ -145,7 +123,9 @@ function ClassRules({
               <li key={rule.id}>
                 <code>{rule.tool}</code>
                 <span className="approvals-rule-covers">{covers}</span>
-                <span className="sk-badge">Allow</span>
+                <span className="sk-badge">
+                  {decision === 'deny' ? 'Inactive' : 'Allow'}
+                </span>
                 <button
                   type="button"
                   className="ui-button is-quiet"
@@ -228,9 +208,8 @@ export interface ApprovalsPageProps {
   /** The sessions list, for each card's "Open" button. */
   sessions: readonly Session[];
   onOpenSession: (approval: Approval) => void;
-  /** What the companion may do at all, shown between what waits now and
-   *  the rules for what it must ask. */
-  access?: ReactNode;
+  /** One editor saves the tool set and approval defaults in a single patch. */
+  access?: (policy: ApprovalPolicy | null) => ReactNode;
   /** Bumped when the policy changed elsewhere: read it again. */
   policyRevision?: number;
 }
@@ -244,29 +223,18 @@ export function ApprovalsPage({
   streamOpen,
   sessions,
   onOpenSession,
-  access = null,
+  access,
   policyRevision = 0,
 }: ApprovalsPageProps) {
   const [section, setSection] = useState<'overview' | 'autonomy'>('overview');
   const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
-  // An autonomy preset rewrites the class rules, and a class rule may turn
-  // the autonomy Custom: each side reads the other again after a change.
-  const [presetRevision, setPresetRevision] = useState(0);
-  const [classRevision, setClassRevision] = useState(0);
-  const approvals = useApprovals({
+  const view = useApprovals({
     agentId,
     streamApprovals: live.approvals,
     streamOpen,
     epoch: live.epoch,
-    policyRevision: policyRevision + presetRevision,
+    policyRevision,
   });
-  const view: ApprovalsView = {
-    ...approvals,
-    setPolicyAction: async (klass, action) => {
-      await approvals.setPolicyAction(klass, action);
-      setClassRevision((value) => value + 1);
-    },
-  };
   const titles = new Map(
     sessions.map((session) => [sessionKey(session), session.title]),
   );
@@ -285,7 +253,7 @@ export function ApprovalsPage({
           {view.error}
         </p>
       )}
-      {section === 'overview' ? (
+      {section === 'overview' && (
         <>
           {view.pending.length > 0 && (
             <section className="approvals-notice" aria-live="polite">
@@ -333,11 +301,17 @@ export function ApprovalsPage({
               </div>
             </details>
           )}
-          {access}
+        </>
+      )}
+      {access && (
+        <div hidden={section !== 'overview'}>{access(view.policy)}</div>
+      )}
+      {section === 'overview' ? (
+        <>
           <SettingsSection
             id="approvals-rules"
-            title="What needs your OK"
-            description={`For each kind of action, ${agentName} goes ahead, asks you first, or is blocked. Use + to always allow something specific.`}
+            title="Saved approval rules"
+            description={`These rules apply to ${agentName} now. Use + to add an exception. Blocking an action overrides its exceptions.`}
           >
             <SettingsCard className="approvals-rules">
               {POLICY_CLASSES.map((klass) => (
@@ -345,11 +319,7 @@ export function ApprovalsPage({
               ))}
             </SettingsCard>
           </SettingsSection>
-          <SettingsSection
-            id="approvals-more"
-            title="More permission settings"
-            description="Choose when Anima checks with you."
-          >
+          <SettingsSection id="approvals-more" title="More permission settings">
             <SettingsCard className="approvals-shortcuts">
               <button
                 type="button"
@@ -357,9 +327,9 @@ export function ApprovalsPage({
                 onClick={() => setSection('autonomy')}
               >
                 <span className="sk-row-text">
-                  <span className="sk-row-title">When it checks with you</span>
+                  <span className="sk-row-title">Command safeguards</span>
                   <span className="sk-row-desc">
-                    Before every change, only for risky things, or rarely.
+                    Manage blocked commands and Smart check.
                   </span>
                 </span>
                 <span aria-hidden="true">→</span>
@@ -431,11 +401,7 @@ export function ApprovalsPage({
           >
             Permissions
           </BackButton>
-          <AutonomyCard
-            agentId={agentId}
-            revision={policyRevision + classRevision}
-            onModeChanged={() => setPresetRevision((value) => value + 1)}
-          />
+          <AutonomyCard agentId={agentId} revision={policyRevision} />
         </>
       )}
     </div>

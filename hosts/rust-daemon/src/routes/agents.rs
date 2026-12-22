@@ -8,11 +8,16 @@ use super::contracts::{
 use super::ApiError;
 use crate::agent_runs::{AgentRunCoordinator, AgentRunRequest, RunRoom, RUN_ADMISSION_SATURATED};
 use crate::app::SharedDaemonState;
+use crate::permissions::PermissionMode;
 use crate::runs::RunSource;
 use crate::state::UpdateAgentError;
 
 pub(crate) const AGENT_BUSY_MESSAGE: &str =
     "Agent has a run in progress; wait for it to finish before deleting it";
+
+#[cfg(test)]
+#[path = "agent_permission_tests.rs"]
+mod permission_modes;
 
 #[cfg(test)]
 mod execution_limit_persistence_tests {
@@ -194,28 +199,36 @@ fn check_fallbacks(config: &anima_core::AgentConfig) -> Result<(), ApiError> {
     Ok(())
 }
 
+pub(super) fn discard_new_agent(state: &mut crate::state::DaemonState, id: &str) {
+    state.remove_agent(id);
+    state.approvals.restore_policy(id, None);
+    state.autonomy.restore(id, None);
+}
+
 pub(crate) async fn handle_create_agent(
     body: Vec<u8>,
     state: &SharedDaemonState,
 ) -> Result<AgentEnvelope, ApiError> {
     let request: AgentConfigRequest = super::parse_json_body(body)?;
+    let mode = request.permission_mode;
+    let policy = request.permission_policy;
     let config = request
-        .into_domain()
+        .into_owner_config()
         .map_err(ApiError::bad_request_static)?;
     check_fallbacks(&config)?;
 
-    let (snapshot, persist_request) = {
-        let mut guard = state.write().await;
-        let snapshot = guard
-            .create_agent(config)
-            .map_err(|message| ApiError::bad_request(message))?;
-        guard.start_free(&snapshot.state.id);
-        (snapshot, guard.control_plane_persist_request())
-    };
-    persist_request
-        .save()
-        .await
-        .map_err(|error| ApiError::service_unavailable(error.to_string()))?;
+    let mut guard = state.write().await;
+    let snapshot = guard.create_agent(config).map_err(ApiError::bad_request)?;
+    let id = &snapshot.state.id;
+    if let Some(mode) = mode {
+        mode.apply(&mut guard, id, policy, true);
+    } else {
+        guard.start_free(id);
+    }
+    if let Err(error) = guard.control_plane_persist_request().save().await {
+        discard_new_agent(&mut guard, id);
+        return Err(ApiError::service_unavailable(error.to_string()));
+    }
 
     Ok(AgentEnvelope {
         agent: AgentRuntimeSnapshotResponse::from(&snapshot),
@@ -301,6 +314,8 @@ pub(crate) async fn handle_update_agent(
     state: &SharedDaemonState,
 ) -> Result<AgentEnvelope, ApiError> {
     let request: AgentUpdateRequest = super::parse_json_body(body)?;
+    let mode = request.permission_mode;
+    let policy = request.permission_policy;
     let mut patch = request
         .into_domain()
         .map_err(ApiError::bad_request_static)?;
@@ -310,6 +325,39 @@ pub(crate) async fn handle_update_agent(
     // persistence request does not acquire the daemon state lock.
     let mut guard = state.write().await;
     let previous = guard.get_agent(agent_id).ok_or_else(ApiError::not_found)?;
+    let current_mode = PermissionMode::of(&previous.state.config);
+    let mode = mode.or_else(|| {
+        (patch.tools.is_some() && current_mode.is_some()).then_some(PermissionMode::Custom)
+    });
+    if mode.is_some() {
+        if crate::agent_runs::is_helper_config(&previous.state.config) {
+            return Err(ApiError::conflict(
+                "Helpers use their companion's permissions",
+            ));
+        }
+        if guard.in_flight_runs(agent_id) > 0 {
+            return Err(ApiError::conflict(
+                "Finish the current run before changing permissions",
+            ));
+        }
+        if matches!(
+            mode,
+            Some(PermissionMode::Operate | PermissionMode::FullAccess)
+        ) {
+            if let Some(tools) = &mut patch.tools {
+                tools.extend(
+                    previous
+                        .state
+                        .config
+                        .tools
+                        .iter()
+                        .flatten()
+                        .filter(|tool| tool.name.starts_with("mcp_"))
+                        .cloned(),
+                );
+            }
+        }
+    }
     let yaml_update = guard
         .workspace
         .as_ref()
@@ -351,14 +399,32 @@ pub(crate) async fn handle_update_agent(
         })
         .transpose()
         .map_err(ApiError::service_unavailable)?;
-    let snapshot = match guard.update_agent(agent_id, patch) {
+    let mut snapshot = match guard.update_agent(agent_id, patch) {
         Ok(snapshot) => snapshot,
         Err(UpdateAgentError::InvalidTools(message)) => return Err(ApiError::bad_request(message)),
         Err(UpdateAgentError::NotFound) => return Err(ApiError::not_found()),
     };
+    let undo = if let Some(mode) = mode {
+        mode.store(&mut snapshot.state.config);
+        guard.restore_agent_config(agent_id, snapshot.state.config.clone());
+        let undo = mode.apply(&mut guard, agent_id, policy, false);
+        if let Err(error) = guard.refresh_mcp_permissions(agent_id) {
+            undo.restore(&mut guard, agent_id);
+            guard.restore_agent_config(agent_id, previous.state.config);
+            let _ = guard.refresh_mcp_permissions(agent_id);
+            return Err(ApiError::service_unavailable(error));
+        }
+        Some(undo)
+    } else {
+        None
+    };
     if let Some(update) = &yaml_update {
         if let Err(error) = update.apply() {
             guard.restore_agent_config(agent_id, previous.state.config);
+            if let Some(undo) = undo {
+                undo.restore(&mut guard, agent_id);
+                let _ = guard.refresh_mcp_permissions(agent_id);
+            }
             return Err(error);
         }
     }
@@ -388,6 +454,10 @@ pub(crate) async fn handle_update_agent(
             }
         }
         guard.restore_agent_config(agent_id, restored);
+        if let Some(undo) = undo {
+            undo.restore(&mut guard, agent_id);
+            let _ = guard.refresh_mcp_permissions(agent_id);
+        }
         if let Some(update) = &yaml_update {
             update.rollback().map_err(|rollback| {
                 ApiError::service_unavailable(format!(

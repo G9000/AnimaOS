@@ -68,8 +68,6 @@ function panel(
       resetError={null}
       saveSettings={save}
       resetAgent={vi.fn()}
-      // Individual abilities such as background helpers live with the
-      // built-in tools, beside the access level.
       sections={section === 'access' ? ['access', 'builtins'] : [section]}
     />
   );
@@ -118,8 +116,8 @@ describe('Helper routing and limits', () => {
     });
   });
 
-  it('preserves a partial legacy helper grant when another access setting changes', async () => {
-    const save = vi.fn(async () => true);
+  it('preserves a partial legacy helper grant when another tool changes', async () => {
+    const save = makeSave();
     render(
       panel(
         { ...agent, toolNames: ['read_file', 'spawn_helper_async'] },
@@ -128,13 +126,27 @@ describe('Helper routing and limits', () => {
       ),
     );
     expect(screen.getByLabelText('Allow background helpers')).not.toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: /Look only/ }));
+    fireEvent.click(screen.getByLabelText('Allow web search'));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
-    const patch = save.mock.calls[0][0] as { tools: string[] };
-    expect(
-      patch.tools.filter((tool) => BACKGROUND_TOOLS.includes(tool)),
-    ).toEqual(['spawn_helper_async']);
+    expect(save.mock.calls[0][0]).toEqual({
+      tools: ['read_file', 'spawn_helper_async', 'web_search'],
+    });
+  });
+
+  it('leaves a deliberate Read only switch to the daemon without carrying over helper grants', async () => {
+    const save = makeSave();
+    render(
+      panel(
+        { ...agent, toolNames: ['read_file', 'spawn_helper_async'] },
+        'access',
+        save,
+      ),
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0]).toEqual({ permissionMode: 'read_only' });
   });
 
   it('removes only the background helper group when the owner turns it off', async () => {

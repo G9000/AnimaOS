@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../../tools/workspace-dev/src/owner-console';
 
-export const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+export const digest = (bytes: Buffer | string) =>
+  createHash('sha256').update(bytes).digest('hex');
 
 export async function listen(server: Server) {
   await new Promise<void>((ready, reject) => {
@@ -45,13 +53,20 @@ export async function withInstallation(
     origin: string;
     launch: string;
     read: <T>(path: string) => Promise<T>;
+    setTools: (agent: string, tools: string[]) => Promise<void>;
     build: Record<string, unknown>;
   }) => Promise<void>,
 ) {
   const revision = process.env.ANIMA_PILOT_REVISION ?? '';
   assert.match(revision, /^[a-f0-9]{40}$/);
-  assert.equal(process.platform, 'win32', 'Only the Windows native install is covered');
-  const source = resolve(process.env.ANIMA_PILOT_BINARY ?? '../../target/cargo/release/anima.exe');
+  assert.equal(
+    process.platform,
+    'win32',
+    'Only the Windows native install is covered',
+  );
+  const source = resolve(
+    process.env.ANIMA_PILOT_BINARY ?? '../../target/cargo/release/anima.exe',
+  );
   const dist = resolve(process.env.ANIMA_PILOT_DIST ?? '../web/dist');
   const root = await mkdtemp(join(tmpdir(), 'anima-pilot-'));
   const exe = join(root, 'anima.exe');
@@ -131,7 +146,9 @@ export async function withInstallation(
       assert.ok(response.ok, 'Owner read failed with HTTP ' + response.status);
       return response.json() as Promise<T>;
     }
-    const { runtime } = await read<{ runtime: { buildRevision: string } }>('/api/capabilities');
+    const { runtime } = await read<{ runtime: { buildRevision: string } }>(
+      '/api/capabilities',
+    );
     assert.equal(runtime.buildRevision, revision);
     const index = await readFile(join(dist, 'index.html'), 'utf8');
     const entry = index.match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
@@ -154,6 +171,25 @@ export async function withInstallation(
       launch: consoleLaunchUrl(origin, token),
       workspace,
       read,
+      async setTools(agent, tools) {
+        const response = await fetch(
+          origin + '/api/agents/' + encodeURIComponent(agent),
+          {
+            method: 'PATCH',
+            headers: {
+              authorization: 'Bearer ' + token,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ permissionMode: 'custom', tools }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        assert.ok(
+          response.ok,
+          'Comparison grants failed with HTTP ' + response.status,
+        );
+      },
       build: {
         binary,
         revision,
@@ -169,7 +205,11 @@ export async function withInstallation(
     if (started) {
       const status = () => invoke('status').status;
       if (status() !== 3) {
-        assert.equal(invoke('quit', '--now').status, 0, 'Private supervisor failed to quit');
+        assert.equal(
+          invoke('quit', '--now').status,
+          0,
+          'Private supervisor failed to quit',
+        );
         await expect.poll(status, { timeout: 15_000 }).toBe(3);
       }
     }

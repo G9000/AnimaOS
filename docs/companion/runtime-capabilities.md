@@ -26,9 +26,22 @@ Drain and shutdown refuse new sign-in work. Pending sign-ins and physical contex
 
 This first version supports direct same-origin sign-in. It refuses redirects, SSO, popups, iframes, parent/sibling-domain cookies and personal-browser attachment. Use an installed supported browser engine and the existing verified worker configuration.
 
+## Agent permissions
+
+Choose a mode during setup or in an agent's Permissions settings. The daemon saves its tools and approval rules together. Existing agents keep their saved choices until you select a mode. Helpers follow their companion's approval rules.
+
+| Mode              | What the agent can do                                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read only         | Inspect files, search, read pages and answer questions. No file edits, program launches or delegation.                                                                                      |
+| Operate (default) | Edit files, write scripts and use programs or the browser. The agent asks before commands, browser actions and delegation unless an owner rule already covers the action.                   |
+| Full access       | Run programs as your OS user, interact with websites, and use available integrations and agents without routine prompts. Select this only for agents you trust with your files and network. |
+| Custom            | Select tools and choose Allow, Ask or Deny for changes, execution, network use and delegation.                                                                                              |
+
+On a normal local installation, Operate and Full access can run supported programs without an environment setting. Custom requires the relevant tools and approval policy. See [execution defaults](runtime-security.md#execution-defaults) for restrictions and the scope of host access.
+
 ## Deferred tool discovery
 
-Web setup defaults new agents to **Run commands** (Operate). This profile includes web search and both discovery tools, `search_tools` and `describe_tool`. Browser access starts at **Read pages**. Running local programs still requires host execution to be enabled. Existing agents keep their saved permissions.
+All three presets include `search_tools` and `describe_tool`. The model can discover additional permitted tools during a turn.
 
 Other profiles can enable discovery with `settings.toolDiscovery` or by granting both discovery tools. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
 

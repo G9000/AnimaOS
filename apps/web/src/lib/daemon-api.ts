@@ -8,6 +8,8 @@ import { PROVIDER_MODELS, type AgentDetail, type ChatMessage } from './types';
 import {
   createDaemonClient,
   type ActiveHours,
+  type AgentPermissions,
+  type PermissionMode,
   type ApprovalDecisionInput,
   type ApprovalListOptions,
   type ApprovalPolicy,
@@ -260,6 +262,7 @@ export interface DaemonSnapshot {
       bio?: string | null;
       adjectives?: string[] | null;
       style?: string | null;
+      permissionMode?: PermissionMode;
       tools?: DaemonToolDescriptor[] | null;
       /** Omitted by the daemon when there are none. */
       fallbacks?: ModelChoice[] | null;
@@ -276,7 +279,7 @@ export interface DaemonSnapshot {
   eventCount: number;
 }
 
-export interface AgentUpdateInput {
+export interface AgentUpdateInput extends AgentPermissions {
   name?: string;
   bio?: string;
   showInMainChat?: boolean;
@@ -476,16 +479,7 @@ export interface AgentProfile {
 
 export interface BootstrapWorkspaceInput extends WorkspaceBootstrapRequest {
   workspace: WorkspaceConfigInput;
-  agent: {
-    name: string;
-    bio: string;
-    adjectives?: string[];
-    style?: string;
-    system: string;
-    provider?: string;
-    model: string;
-    tools: string[];
-  };
+  agent: WorkspaceBootstrapRequest['agent'] & { bio: string };
 }
 
 export interface WorkspaceInspectAgentPreview {
@@ -1009,14 +1003,15 @@ export const daemon = {
 
   getAgent: (id: string) => request<{ agent: DaemonSnapshot }>(`/agents/${id}`),
 
-  /** name, model, and tool names are required by the daemon. */
-  createAgent: (input: {
-    name: string;
-    model: string;
-    tools: string[];
-    provider?: string;
-    system?: string;
-  }) =>
+  createAgent: (
+    input: AgentPermissions & {
+      name: string;
+      model: string;
+      tools?: string[];
+      provider?: string;
+      system?: string;
+    },
+  ) =>
     request<{ agent: DaemonSnapshot }>('/agents', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -1284,6 +1279,7 @@ export function toAgentDetail(snapshot: DaemonSnapshot): AgentDetail {
     showInMainChat: state.config.settings?.additional?.showInMainChat !== false,
     provider: state.config.provider ?? 'default',
     model: state.config.model,
+    permissionMode: state.config.permissionMode,
     toolNames: state.config.tools?.map((tool) => tool.name) ?? [],
     created_at_ms: state.createdAtMs,
     status: mapStatus(state.status),

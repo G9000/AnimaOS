@@ -6,6 +6,10 @@ This package builds the local `animaos` binary used for single-agent scaffolding
 
 `launch` is the primary TUI workflow. Use `--no-tui` only for automation, CI, or plain-text runs.
 
+Single-agent `run` and `chat` create an agent in **Operate** mode. It can edit
+files and asks before running local commands or delegating work. Review pending
+requests in the web console for that agent. The terminal waits for your decision.
+
 For daemon owner routes, the CLI reads `ANIMA_LOCAL_ADMIN_TOKEN_FILE` or
 `ANIMA_LOCAL_ADMIN_TOKEN`. On loopback only, it can also discover the dev token
 next to `ANIMAOS_RS_CONTROL_PLANE_FILE` (with `.admin-token` appended), or the

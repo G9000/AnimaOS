@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import type { PermissionMode } from '@animaos/sdk';
 import {
   daemon,
   MODEL_SUGGESTIONS,
@@ -14,10 +15,16 @@ import {
   type WorkspaceInspectFound,
 } from '../../lib/daemon-api';
 import {
-  DEFAULT_ACCESS_PROFILE,
-  toolNamesForProfile,
-  type AccessProfile,
+  DEFAULT_CUSTOM_POLICY,
+  DEFAULT_PERMISSION_MODE,
+  PERMISSION_MODES,
+  newCustomTools,
 } from '../../lib/agent-access';
+import {
+  CustomApprovalRules,
+  CustomCommandNotice,
+  CustomToolGrants,
+} from '../settings/CustomPermissions';
 import { savePreferredVoice } from '../../lib/voice-preference';
 import {
   companionPersonality,
@@ -28,19 +35,13 @@ import { ChatGptModelSelect } from '../ChatGptModelSelect';
 import {
   ArrowRightIcon,
   BoltIcon,
-  ChevronIcon,
   EyeIcon,
   FolderIcon,
-  GlobeIcon,
   HardDriveIcon,
   KeyRoundIcon,
   MoonIcon,
-  PencilIcon,
   RocketIcon,
-  ShieldCheckIcon,
   SlidersIcon,
-  SquareDotIcon,
-  SquareIcon,
   TerminalIcon,
   UserRoundIcon,
 } from '../icons';
@@ -69,111 +70,18 @@ type Step = 'welcome' | 'existing' | 'model' | 'you' | 'access' | 'voice';
 type ModelSource = 'chatgpt' | 'key' | 'local';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
-const STAGE_TIGHT = '(max-width: 1023px), (max-height: 780px)';
 
 const MEMORY_SUMMARY = {
   local: 'Keep its personality and memory in AnimaOS.',
   mother:
     'Pair your workspace, then review additive memory in Profile. Current pairing starts in legacy mode.',
 } as const;
-const ACCESS_ORDER: readonly AccessProfile[] = [
-  'observe',
-  'collaborate',
-  'operate',
-];
-type BrowserLevel = 'off' | 'read' | 'act' | 'files';
-const BROWSER_LEVELS: readonly {
-  value: BrowserLevel;
-  title: string;
-  summary: string;
-  tools: readonly string[];
-}[] = [
-  { value: 'off', title: 'Off', summary: 'Disable browser tools.', tools: [] },
-  {
-    value: 'read',
-    title: 'Read pages',
-    summary: 'Open and read pages. The default.',
-    tools: ['browser_navigate', 'browser_observe'],
-  },
-  {
-    value: 'act',
-    title: 'Click and type',
-    summary: 'Fill forms, press buttons. Asks before submitting.',
-    tools: ['browser_navigate', 'browser_observe', 'browser_act'],
-  },
-  {
-    value: 'files',
-    title: 'Files too',
-    summary: 'Download and upload files.',
-    tools: [
-      'browser_navigate',
-      'browser_observe',
-      'browser_act',
-      'browser_transfer',
-    ],
-  },
-];
-const BROWSER_SUMMARY: Record<BrowserLevel, string> = {
-  off: 'Browser tools are off.',
-  read: 'Reads web pages. Can’t click or download.',
-  act: 'Click and type · asks before submitting.',
-  files: 'Click, type, download and upload files.',
+const PERMISSION_ICONS: Record<PermissionMode, ReactNode> = {
+  read_only: <EyeIcon size={16} />,
+  operate: <TerminalIcon size={16} />,
+  full_access: <BoltIcon size={16} />,
+  custom: <SlidersIcon size={16} />,
 };
-
-/** What each level lets anima do, in plain words, before the owner picks. */
-const ACCESS_LEVELS: Record<
-  AccessProfile,
-  {
-    title: string;
-    summary: string;
-    icon: ReactNode;
-    can: readonly string[];
-    cannot: readonly string[];
-    warning?: string;
-  }
-> = {
-  observe: {
-    title: 'Look only',
-    summary: 'Reads, never touches.',
-    icon: <EyeIcon size={16} />,
-    can: [
-      'Read files in its home folder',
-      'Search its memory and your past chats',
-      'Read your todos',
-    ],
-    cannot: ['Change or delete any file', 'Run programs or commands'],
-  },
-  collaborate: {
-    title: 'Edit files',
-    summary: 'Reads and writes in its folder. Runs nothing.',
-    icon: <PencilIcon size={16} />,
-    can: [
-      'Everything in Look only',
-      'Create and edit files in its home folder',
-      'Keep todos, reminders and automations',
-      'Remember things about you',
-    ],
-    cannot: ['Run commands or programs', 'Touch files outside its folder'],
-  },
-  operate: {
-    title: 'Run commands',
-    summary:
-      'Runs programs and scripts with your account’s permissions when enabled.',
-    icon: <TerminalIcon size={16} />,
-    can: [
-      'Everything in Edit files',
-      'Run terminal commands when host execution is enabled',
-      'Search the web independently of the browser setting',
-      'Start background jobs and apps',
-      'Use interactive programs and talk to other agents through their command line',
-    ],
-    cannot: ['Ignore your ground rules'],
-    warning:
-      'Programs run with the computer account’s access. They can reach files outside the workspace and use the network.',
-  },
-};
-const ACCESS_NOTE =
-  'You can change permissions and approval rules in Settings.';
 
 const SOURCES: Record<
   ModelSource,
@@ -292,7 +200,6 @@ function Option({
   title,
   summary,
   icon,
-  mark,
   detail,
   tab,
 }: {
@@ -303,8 +210,6 @@ function Option({
   title: ReactNode;
   summary?: string;
   icon?: ReactNode;
-  /** A square radio on the right; choices with an icon go without. */
-  mark?: ReactNode;
   detail?: ReactNode;
   /** One word in a row of choices; the summary is read out, not shown. */
   tab?: boolean;
@@ -335,7 +240,7 @@ function Option({
             </span>
           ) : null}
         </span>
-        {mark ?? (icon ? null : <span className="onboarding__mark" />)}
+        {!icon && <span className="onboarding__mark" />}
       </label>
       {detail ? <div className="onboarding__detail">{detail}</div> : null}
     </div>
@@ -370,28 +275,13 @@ export function CompanionSetup({
   const [source, setSource] = useState<ModelSource | null>(null);
   const [sourceChosen, setSourceChosen] = useState(false);
   const [modelScope, setModelScope] = useState({ revision: 0, pending: false });
-  const [access, setAccess] = useState<AccessProfile>(DEFAULT_ACCESS_PROFILE);
-  // How much it asks, separate from what it can use; new agents start Free.
-  const [autonomy, setAutonomy] = useState<'free' | 'strict'>('free');
-  // A small window has no room on the stage for the approval card (under
-  // 900px wide it has no stage at all), so there the choice sits in the form.
-  const [narrow, setNarrow] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(STAGE_TIGHT).matches,
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
+    DEFAULT_PERMISSION_MODE,
   );
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(STAGE_TIGHT);
-    const update = () => setNarrow(query.matches);
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
+  const [customTools, setCustomTools] = useState(newCustomTools);
+  const [customPolicy, setCustomPolicy] = useState(DEFAULT_CUSTOM_POLICY);
   // Personality opens to show how it answers once the owner picks one.
   const [personalityOpen, setPersonalityOpen] = useState(false);
-  const [browser, setBrowser] = useState<BrowserLevel>('read');
-  const [browserOpen, setBrowserOpen] = useState(false);
   const [voiceURI, setVoiceURI] = useState<string | null>(null);
   const [speakingVoice, setSpeakingVoice] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<DaemonWorkspaceState | null>(null);
@@ -652,11 +542,11 @@ export function CompanionSetup({
         provider,
         model: resolvedModel,
         system,
-        tools: [
-          ...toolNamesForProfile(access),
-          ...(BROWSER_LEVELS.find((level) => level.value === browser)?.tools ??
-            []),
-        ],
+        permissionMode,
+        ...(permissionMode === 'custom' && {
+          tools: customTools,
+          permissionPolicy: customPolicy,
+        }),
       };
       const result = workspace?.configured
         ? await daemon.createAgent(config)
@@ -680,13 +570,6 @@ export function CompanionSetup({
         // The companion exists either way; a failed upload keeps the default orb.
         await daemon
           .setAgentAvatar(agentId, avatar.file)
-          .catch(() => undefined);
-      }
-      if (agentId) {
-        // The daemon starts new agents Free; the choice is saved either way,
-        // and one that fails to save never blocks the new agent.
-        await daemon
-          .setAutonomy(agentId, { mode: autonomy })
           .catch(() => undefined);
       }
       if (keepVoice) savePreferredVoice(voiceURI);
@@ -859,64 +742,6 @@ export function CompanionSetup({
     >
       {label}
     </button>
-  );
-
-  const autonomyChoice = (
-    <div className="onboarding__section">
-      <span
-        id="onboarding-autonomy-label"
-        className="onboarding__mono onboarding__mono--lead"
-      >
-        When it checks with you
-      </span>
-      <div
-        role="radiogroup"
-        aria-labelledby="onboarding-autonomy-label"
-        className="onboarding__options"
-      >
-        {(
-          [
-            {
-              value: 'free',
-              icon: <BoltIcon size={16} />,
-              title: (
-                <>
-                  Only for risky things
-                  <span className="onboarding__tag">Recommended</span>
-                </>
-              ),
-              summary:
-                'Works on its own and tells you what it did. Risky things still ask.',
-            },
-            {
-              value: 'strict',
-              icon: <ShieldCheckIcon size={16} />,
-              title: 'Before every change',
-              summary: 'Asks before it changes or runs anything.',
-            },
-          ] as const
-        ).map((choice) => (
-          <Option
-            key={choice.value}
-            name="onboarding-autonomy"
-            checked={autonomy === choice.value}
-            onChange={() => setAutonomy(choice.value)}
-            title={choice.title}
-            summary={choice.summary}
-            icon={choice.icon}
-            mark={
-              <span className="onboarding__square" aria-hidden="true">
-                {autonomy === choice.value ? (
-                  <SquareDotIcon size={16} />
-                ) : (
-                  <SquareIcon size={16} />
-                )}
-              </span>
-            }
-          />
-        ))}
-      </div>
-    </div>
   );
 
   /** What opens under the chosen way of reaching a model. */
@@ -1310,7 +1135,7 @@ export function CompanionSetup({
               </p>
               {personality === 'driven' && (
                 <p className="onboarding__hint">
-                  Still only does what Access allows. Risky steps still ask.
+                  Your permissions apply to every personality.
                 </p>
               )}
             </div>
@@ -1366,126 +1191,69 @@ export function CompanionSetup({
       <>
         {heading(
           'Where anima works',
-          'Its home folder, and how much it can do there.',
+          'Choose a home folder and permissions for this agent.',
         )}
         {folderField(false)}
         {resumeCard ?? (
           <>
             <div className="onboarding__section">
               <span id="onboarding-access-label" className="onboarding__label">
-                What it can do
+                Permission mode
               </span>
               <div
                 role="radiogroup"
                 aria-labelledby="onboarding-access-label"
                 className="onboarding__options"
               >
-                {ACCESS_ORDER.map((value) => {
-                  const level = ACCESS_LEVELS[value];
-                  return (
-                    <Option
-                      key={value}
-                      name="onboarding-access"
-                      checked={access === value}
-                      onChange={() => setAccess(value)}
-                      title={
-                        <>
-                          {level.title}
-                          {value === DEFAULT_ACCESS_PROFILE && (
-                            <span className="onboarding__tag">Recommended</span>
-                          )}
-                        </>
-                      }
-                      summary={level.summary}
-                      icon={level.icon}
-                      detail={
-                        access === value ? (
-                          <details className="ob-means">
-                            <summary>What that means</summary>
-                            <span className="onboarding__mono">Can</span>
-                            <ul className="ob-list" data-kind="can">
-                              {level.can.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            <span className="onboarding__mono">Can’t</span>
-                            <ul className="ob-list" data-kind="cannot">
-                              {level.cannot.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            {level.warning && (
-                              <p className="onboarding__notice">
-                                {level.warning}
-                              </p>
-                            )}
-                            <p className="onboarding__hint">{ACCESS_NOTE}</p>
-                          </details>
-                        ) : null
-                      }
-                    />
-                  );
-                })}
+                {PERMISSION_MODES.map(({ value, label, summary }) => (
+                  <Option
+                    key={value}
+                    name="onboarding-access"
+                    checked={permissionMode === value}
+                    onChange={() => setPermissionMode(value)}
+                    title={
+                      <>
+                        {label}
+                        {value === DEFAULT_PERMISSION_MODE && (
+                          <span className="onboarding__tag">Recommended</span>
+                        )}
+                      </>
+                    }
+                    summary={summary}
+                    icon={PERMISSION_ICONS[value]}
+                  />
+                ))}
               </div>
             </div>
-            <div className="onboarding__options">
-              <div
-                className="onboarding__choice onboarding__choice--browser"
-                data-open={browserOpen || undefined}
-              >
-                <div className="onboarding__option">
-                  <span className="onboarding__icon" aria-hidden="true">
-                    <GlobeIcon size={16} />
-                  </span>
-                  <span className="onboarding__option-text">
-                    <span className="onboarding__option-title">Browser</span>
-                    <span className="onboarding__option-desc">
-                      {BROWSER_SUMMARY[browser]}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="onboarding__action"
-                    aria-expanded={browserOpen}
-                    aria-controls="onboarding-browser-levels"
-                    onClick={() => setBrowserOpen((open) => !open)}
-                  >
-                    Customize
-                    {browserOpen && <ChevronIcon size={13} />}
-                  </button>
-                </div>
-                {browserOpen && (
-                  <div
-                    id="onboarding-browser-levels"
-                    className="onboarding__detail"
-                  >
-                    <span
-                      id="onboarding-browser-label"
-                      className="onboarding__mono"
-                    >
-                      What it can do in the browser
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-labelledby="onboarding-browser-label"
-                      className="onboarding__options onboarding__options--inner"
-                    >
-                      {BROWSER_LEVELS.map((level) => (
-                        <Option
-                          key={level.value}
-                          name="onboarding-browser"
-                          checked={browser === level.value}
-                          onChange={() => setBrowser(level.value)}
-                          title={level.title}
-                          summary={level.summary}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
+            {permissionMode === 'full_access' && (
+              <p className="onboarding__notice">
+                Programs can read and change files outside the home folder.
+                Choose this only for an agent you trust.
+              </p>
+            )}
+            {permissionMode === 'custom' && (
+              <div className="onboarding__section">
+                <CustomCommandNotice
+                  tools={customTools}
+                  policy={customPolicy}
+                />
+                <span className="onboarding__label">When to ask</span>
+                <CustomApprovalRules
+                  policy={customPolicy}
+                  onChange={(klass, action) =>
+                    setCustomPolicy((current) => ({
+                      ...current,
+                      [klass]: action,
+                    }))
+                  }
+                />
+                <span className="onboarding__label">Tools</span>
+                <CustomToolGrants
+                  tools={customTools}
+                  onChange={setCustomTools}
+                />
               </div>
-            </div>
-            {(narrow || embedded) && autonomyChoice}
+            )}
           </>
         )}
       </>
@@ -1625,11 +1393,6 @@ export function CompanionSetup({
                   <p>{greeting(ownerName.trim(), personality)}</p>
                 </div>
               </div>
-            </div>
-          )}
-          {step === 'access' && !narrow && !preview && (
-            <div className="ob-float ob-approval" style={STAGE_CARD}>
-              {autonomyChoice}
             </div>
           )}
           {step === 'voice' && speakingVoice && (

@@ -1,12 +1,16 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BROWSER_TOOL_ACCESS,
+  POLICY_CLASSES,
+  type ApprovalPolicy,
+  type PermissionMode,
+} from '@animaos/sdk';
+import {
   AGENT_TALK_TOOL_ACCESS,
   BACKGROUND_HELPER_TOOL_ACCESS,
-  DEFAULT_ACCESS_PROFILE,
+  DEFAULT_PERMISSION_MODE,
+  PERMISSION_MODES,
   isBrowserTool,
-  PROGRAMMATIC_TOOL_ACCESS,
   WORKFLOW_TOOL_ACCESS,
   WORKFLOW_TEMPLATE_TOOL_ACCESS,
   TOOL_RESULT_ACCESS,
@@ -17,7 +21,6 @@ import {
 import type { AgentDetail } from '../lib/types';
 import {
   MODEL_SUGGESTIONS,
-  daemon,
   type AgentUpdateInput,
   type DaemonProvider,
 } from '../lib/daemon-api';
@@ -36,6 +39,12 @@ import {
   SettingsRow,
   SettingsSection,
 } from './settings/SettingsKit';
+import {
+  CustomApprovalRules,
+  CustomCommandNotice,
+  CustomToolGrants,
+  groupToolNames,
+} from './settings/CustomPermissions';
 import { DelegationSettings } from './models/DelegationSettings';
 import { ProviderKeys } from './models/ProviderKeys';
 import { SideModel } from './models/SideModel';
@@ -76,28 +85,43 @@ const ACCESS_PROFILE_COPY: Record<
 
 const OWNER_NAME_LINE = /^The owner's name is (.+)\.$/m;
 
-/** A custom tool list, grouped by what the tools are for (the built-in
- *  groups), with connected and unknown tools after. Order within a group is
- *  the agent's own. */
-function groupToolNames(
-  names: readonly string[],
-): { label: string; tools: string[] }[] {
-  const groups = new Map<string, string[]>();
-  for (const name of names) {
-    const label =
-      BUILT_IN_TOOL_GROUPS.find((group) =>
-        (group.tools as readonly string[]).includes(name),
-      )?.label ?? (name.startsWith('mcp_') ? 'Connected tools' : 'Other');
-    groups.set(label, [...(groups.get(label) ?? []), name]);
-  }
-  const order = [
-    ...BUILT_IN_TOOL_GROUPS.map((group) => group.label),
-    'Connected tools',
-    'Other',
+const RETAINED_HELPER_GRANTS = new Set<string>([
+  ...WORKFLOW_TOOL_ACCESS.tools,
+  ...BACKGROUND_HELPER_TOOL_ACCESS.tools,
+  ...AGENT_TALK_TOOL_ACCESS.tools,
+  ...WORKFLOW_TEMPLATE_TOOL_ACCESS.tools,
+  TOOL_RESULT_ACCESS.name,
+]);
+
+function helperProfile(tools: readonly string[]) {
+  return deriveAccessProfile([
+    ...tools.filter(
+      (tool) =>
+        tool !== 'memory_remove' &&
+        tool !== 'memory_consolidate' &&
+        !isBrowserTool(tool) &&
+        tool !== 'read_conversation_window' &&
+        (tool !== 'web_search' ||
+          (tools.includes('search_tools') &&
+            tools.includes('describe_tool'))) &&
+        tool !== 'web_fetch' &&
+        !RETAINED_HELPER_GRANTS.has(tool) &&
+        tool !== 'execute_code',
+    ),
+    'read_conversation_window',
+  ]);
+}
+
+function helperToolsForProfile(
+  profile: AccessProfile,
+  tools: readonly string[],
+) {
+  return [
+    ...toolNamesForProfile(profile).filter(
+      (tool) => tool !== 'read_conversation_window' || tools.includes(tool),
+    ),
+    ...tools.filter((tool) => RETAINED_HELPER_GRANTS.has(tool)),
   ];
-  return [...groups]
-    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-    .map(([label, tools]) => ({ label, tools }));
 }
 
 function ownerNameFromSystem(system: string | null | undefined): string {
@@ -125,168 +149,6 @@ function systemWithOwnerName(
     : withoutOwnerName;
 }
 
-function AbilityToggle({
-  id,
-  label,
-  help,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  help: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="sk-row settings-ability">
-      <div className="sk-row-main">
-        <div className="sk-row-text">
-          <label className="sk-row-title" htmlFor={`settings-${id}`}>
-            {label}
-          </label>
-          <span className="sk-row-desc" id={`settings-${id}-help`}>
-            {help}
-          </span>
-        </div>
-        <div className="sk-row-control">
-          <input
-            id={`settings-${id}`}
-            type="checkbox"
-            aria-describedby={`settings-${id}-help`}
-            checked={checked}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.checked)}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const BUILT_IN_TOOL_GROUPS = [
-  {
-    id: 'workspace-files',
-    label: 'Workspace files',
-    help: 'Read and update workspace files and tasks.',
-    tools: [
-      'read_file',
-      'list_dir',
-      'glob',
-      'grep',
-      'write_file',
-      'edit_file',
-      'multi_edit',
-      'todo_read',
-      'todo_write',
-    ],
-  },
-  {
-    id: 'apps-terminals',
-    label: 'Apps & terminals',
-    help: 'Run commands, background work, apps and external agents.',
-    tools: [
-      'bash',
-      'bg_start',
-      'bg_output',
-      'bg_stop',
-      'bg_list',
-      'bg_wait',
-      'app_start',
-      'app_send',
-      'app_read',
-      'app_stop',
-      'app_list',
-      'acp_start',
-      'acp_prompt',
-      'acp_read',
-      'acp_cancel',
-      'acp_stop',
-      'acp_list',
-      'execute_code',
-    ],
-  },
-  {
-    id: 'research',
-    label: 'Research',
-    help: 'Search the web, your conversations and saved skills.',
-    tools: [
-      'web_search',
-      'web_fetch',
-      'search_conversations',
-      'read_conversation_window',
-      'load_skill',
-      'skill_history',
-    ],
-  },
-  {
-    id: 'browser',
-    label: 'Browser',
-    help: 'Navigate, inspect pages, interact and transfer files.',
-    tools: BROWSER_TOOL_ACCESS.map(({ name }) => name),
-  },
-  {
-    id: 'memory',
-    label: 'Memory',
-    help: 'Find, save, update and manage remembered facts.',
-    tools: [
-      'memory_search',
-      'memory_add',
-      'recent_memories',
-      'memory_update',
-      'memory_remove',
-      'memory_consolidate',
-    ],
-  },
-  {
-    id: 'team-coordination',
-    label: 'Team coordination',
-    help: 'Plan work and coordinate background helpers.',
-    tools: [
-      'propose_plan',
-      'spawn_helper_async',
-      'spawn_helpers',
-      'wait_helper_runs',
-      'list_helper_runs',
-      'steer_helper',
-      'stop_helper',
-    ],
-  },
-  {
-    id: 'connected-work',
-    label: 'Connected work',
-    help: 'Use automations and saved workflows.',
-    tools: [
-      'list_automations',
-      'check_automation_status',
-      'create_automation',
-      'pause_automation',
-      'complete_reminder',
-      'snooze_reminder',
-      ...WORKFLOW_TOOL_ACCESS.tools,
-      ...WORKFLOW_TEMPLATE_TOOL_ACCESS.tools,
-    ],
-  },
-  {
-    id: 'utilities',
-    label: 'Utilities',
-    help: 'Use time, calculations, clarifications and saved results.',
-    tools: [
-      'get_current_time',
-      'calculate',
-      'clarify',
-      'read_tool_result',
-      'propose_skill',
-      'remove_skill',
-      'undo_skill',
-    ],
-  },
-] as const;
-
-type BuiltInToolGroupId = (typeof BUILT_IN_TOOL_GROUPS)[number]['id'];
-
 /**
  * The companion's own settings, shown inside the Settings window. Saves
  * through PATCH /api/agents/:id: the conversation is kept and changes apply
@@ -306,9 +168,11 @@ export function SettingsPanel({
   refreshProviders,
   sections = ALL_SECTIONS,
   agents = [agent],
+  approvalPolicy = null,
 }: {
   agent: AgentDetail;
   agents?: readonly AgentDetail[];
+  approvalPolicy?: ApprovalPolicy | null;
   providers: DaemonProvider[] | null;
   saving: boolean;
   resetting: boolean;
@@ -327,47 +191,8 @@ export function SettingsPanel({
     return options.includes(agent.model) ? agent.model : '__custom__';
   }, [agent.provider, agent.model]);
   const agentToolsKey = JSON.stringify([...agent.toolNames].sort());
-  const hasMemoryRemove = agent.toolNames.includes('memory_remove');
-  const hasMemoryConsolidate = agent.toolNames.includes('memory_consolidate');
-  const hasConversationRead = agent.toolNames.includes(
-    'read_conversation_window',
-  );
-  const hasWebSearch = agent.toolNames.includes('web_search');
-  const hasWebFetch = agent.toolNames.includes('web_fetch');
-  const hasToolChains = agent.toolNames.includes('execute_code');
-  const hasWorkflows = WORKFLOW_TOOL_ACCESS.tools.every((tool) =>
-    agent.toolNames.includes(tool),
-  );
-  const hasBackgroundHelpers = BACKGROUND_HELPER_TOOL_ACCESS.tools.every(
-    (tool) => agent.toolNames.includes(tool),
-  );
-  const hasAgentTalk = AGENT_TALK_TOOL_ACCESS.tools.every((tool) =>
-    agent.toolNames.includes(tool),
-  );
-  const hasWorkflowTemplates = WORKFLOW_TEMPLATE_TOOL_ACCESS.tools.every(
-    (tool) => agent.toolNames.includes(tool),
-  );
-  const hasToolResultRead = agent.toolNames.includes(TOOL_RESULT_ACCESS.name);
-  const derivedAccess = deriveAccessProfile([
-    ...agent.toolNames.filter(
-      (tool) =>
-        tool !== 'memory_remove' &&
-        tool !== 'memory_consolidate' &&
-        !isBrowserTool(tool) &&
-        tool !== 'read_conversation_window' &&
-        (tool !== 'web_search' ||
-          (agent.toolNames.includes('search_tools') &&
-            agent.toolNames.includes('describe_tool'))) &&
-        tool !== 'web_fetch' &&
-        !WORKFLOW_TOOL_ACCESS.tools.some((name) => name === tool) &&
-        !BACKGROUND_HELPER_TOOL_ACCESS.tools.some((name) => name === tool) &&
-        !AGENT_TALK_TOOL_ACCESS.tools.some((name) => name === tool) &&
-        !WORKFLOW_TEMPLATE_TOOL_ACCESS.tools.some((name) => name === tool) &&
-        tool !== TOOL_RESULT_ACCESS.name &&
-        tool !== 'execute_code',
-    ),
-    'read_conversation_window',
-  ]);
+  // A legacy agent's tool names never imply consent to a named mode.
+  const savedMode = agent.permissionMode ?? null;
 
   const [name, setName] = useState(agent.name);
   const [bio, setBio] = useState(agent.bio ?? '');
@@ -385,39 +210,12 @@ export function SettingsPanel({
     seedModel === '__custom__' ? agent.model : '',
   );
   const [modelScope, setModelScope] = useState({ revision: 0, pending: false });
-  const [accessSelection, setAccessSelection] = useState<AccessProfile | null>(
-    derivedAccess === 'custom' ? null : derivedAccess,
+  const [permissionMode, setPermissionMode] = useState<PermissionMode | null>(
+    savedMode,
   );
-  const [accessChanged, setAccessChanged] = useState(false);
-  const [browserGrants, setBrowserGrants] = useState<string[]>(
-    agent.toolNames.filter(isBrowserTool),
-  );
-  const [allowMemoryRemove, setAllowMemoryRemove] = useState(hasMemoryRemove);
-  const [allowMemoryConsolidate, setAllowMemoryConsolidate] =
-    useState(hasMemoryConsolidate);
-  const [allowConversationRead, setAllowConversationRead] =
-    useState(hasConversationRead);
-  const [allowWebSearch, setAllowWebSearch] = useState(hasWebSearch);
-  const [allowWebFetch, setAllowWebFetch] = useState(hasWebFetch);
-  const [allowToolChains, setAllowToolChains] = useState(hasToolChains);
-  const [allowWorkflows, setAllowWorkflows] = useState(hasWorkflows);
-  // A partial legacy grant stays unchanged until the owner uses this toggle.
-  const [workflowsChanged, setWorkflowsChanged] = useState(false);
-  const [allowBackgroundHelpers, setAllowBackgroundHelpers] =
-    useState(hasBackgroundHelpers);
-  const [backgroundHelpersChanged, setBackgroundHelpersChanged] =
-    useState(false);
-  const [allowAgentTalk, setAllowAgentTalk] = useState(hasAgentTalk);
-  const [agentTalkChanged, setAgentTalkChanged] = useState(false);
-  const [allowWorkflowTemplates, setAllowWorkflowTemplates] =
-    useState(hasWorkflowTemplates);
-  const [templatesChanged, setTemplatesChanged] = useState(false);
-  const [allowToolResultRead, setAllowToolResultRead] =
-    useState(hasToolResultRead);
-  const [toolGroupSelections, setToolGroupSelections] = useState<
-    Partial<Record<BuiltInToolGroupId, boolean>>
-  >({});
-  const [toolChainStatus, setToolChainStatus] = useState('loading');
+  const [draftPolicy, setDraftPolicy] = useState<Partial<ApprovalPolicy>>({});
+  const [customTools, setCustomTools] = useState(agent.toolNames);
+  const accessSelection = isMainAgent ? null : helperProfile(customTools);
   const [savedFlash, setSavedFlash] = useState(false);
   const [orbStyleOpen, setOrbStyleOpen] = useState(false);
   // Which destructive action waits for confirmation, and which one ran last
@@ -434,25 +232,6 @@ export function SettingsPanel({
     agent.provider === mainAgent.provider &&
     agent.model === mainAgent.model;
   const shows = (section: SettingsSection) => sections.includes(section);
-  useEffect(() => {
-    if (!sections.includes('access') && !sections.includes('builtins')) return;
-    let active = true;
-    daemon
-      .capabilities()
-      .then((capabilities) => {
-        if (active)
-          setToolChainStatus(
-            capabilities.programmaticTools?.status ?? 'unknown',
-          );
-      })
-      .catch(() => {
-        if (active) setToolChainStatus('unknown');
-      });
-    return () => {
-      active = false;
-    };
-  }, [sections]);
-
   // Re-seed after an accepted agent update or a main-agent transition. Tool
   // order alone is not a config change and must not clobber an in-progress draft.
   useResetOnChange(
@@ -465,18 +244,7 @@ export function SettingsPanel({
       agent.provider,
       agent.model,
       agentToolsKey,
-      hasMemoryRemove,
-      hasMemoryConsolidate,
-      hasConversationRead,
-      hasWebSearch,
-      hasWebFetch,
-      hasToolChains,
-      hasWorkflows,
-      hasBackgroundHelpers,
-      hasAgentTalk,
-      hasWorkflowTemplates,
-      hasToolResultRead,
-      derivedAccess,
+      agent.permissionMode,
     ],
     () => {
       const options = MODEL_SUGGESTIONS[agent.provider] ?? [];
@@ -492,25 +260,9 @@ export function SettingsPanel({
       setProvider(agent.provider);
       setModel(seeded);
       setCustomModel(seeded === '__custom__' ? agent.model : '');
-      setAccessSelection(derivedAccess === 'custom' ? null : derivedAccess);
-      setAccessChanged(false);
-      setBrowserGrants(agent.toolNames.filter(isBrowserTool));
-      setAllowMemoryRemove(hasMemoryRemove);
-      setAllowMemoryConsolidate(hasMemoryConsolidate);
-      setAllowConversationRead(hasConversationRead);
-      setAllowWebSearch(hasWebSearch);
-      setAllowWebFetch(hasWebFetch);
-      setAllowToolChains(hasToolChains);
-      setAllowWorkflows(hasWorkflows);
-      setWorkflowsChanged(false);
-      setAllowBackgroundHelpers(hasBackgroundHelpers);
-      setBackgroundHelpersChanged(false);
-      setAllowAgentTalk(hasAgentTalk);
-      setAgentTalkChanged(false);
-      setAllowWorkflowTemplates(hasWorkflowTemplates);
-      setTemplatesChanged(false);
-      setAllowToolResultRead(hasToolResultRead);
-      setToolGroupSelections({});
+      setPermissionMode(savedMode);
+      setCustomTools(agent.toolNames);
+      setDraftPolicy({});
     },
   );
 
@@ -527,46 +279,24 @@ export function SettingsPanel({
   }, [resetError]);
 
   const resolvedModel = model === '__custom__' ? customModel.trim() : model;
-  const accessDirty =
-    accessChanged &&
-    accessSelection !== null &&
-    accessSelection !== derivedAccess;
-  const toolsDirty =
-    accessDirty ||
-    BUILT_IN_TOOL_GROUPS.some((group) => {
-      const selected = toolGroupSelections[group.id];
-      if (selected === undefined) return false;
-      return selected
-        ? group.tools.some((tool) => !agent.toolNames.includes(tool))
-        : group.tools.some((tool) => agent.toolNames.includes(tool));
-    }) ||
-    (workflowsChanged &&
-      WORKFLOW_TOOL_ACCESS.tools.some(
-        (tool) => agent.toolNames.includes(tool) !== allowWorkflows,
-      )) ||
-    (backgroundHelpersChanged &&
-      BACKGROUND_HELPER_TOOL_ACCESS.tools.some(
-        (tool) => agent.toolNames.includes(tool) !== allowBackgroundHelpers,
-      )) ||
-    (agentTalkChanged &&
-      AGENT_TALK_TOOL_ACCESS.tools.some(
-        (tool) => agent.toolNames.includes(tool) !== allowAgentTalk,
-      )) ||
-    (templatesChanged &&
-      WORKFLOW_TEMPLATE_TOOL_ACCESS.tools.some(
-        (tool) => agent.toolNames.includes(tool) !== allowWorkflowTemplates,
-      )) ||
-    allowToolResultRead !== hasToolResultRead ||
-    BROWSER_TOOL_ACCESS.some(
-      ({ name }) =>
-        browserGrants.includes(name) !== agent.toolNames.includes(name),
-    ) ||
-    allowMemoryRemove !== hasMemoryRemove ||
-    allowMemoryConsolidate !== hasMemoryConsolidate ||
-    allowConversationRead !== hasConversationRead ||
-    allowWebSearch !== hasWebSearch ||
-    allowWebFetch !== hasWebFetch ||
-    allowToolChains !== hasToolChains;
+  const toolsDirty = JSON.stringify([...customTools].sort()) !== agentToolsKey;
+  // Apply edited classes over the latest read so a refresh cannot revert
+  // another class (for example, a network denial set from a different client).
+  const customPolicy = approvalPolicy && { ...approvalPolicy, ...draftPolicy };
+  const policyDirty =
+    approvalPolicy &&
+    customPolicy &&
+    POLICY_CLASSES.some(
+      (klass) => customPolicy[klass] !== approvalPolicy[klass],
+    );
+  // Changing an old grant alone must never activate other dormant commands.
+  const chosenMode =
+    !shows('access') && savedMode && toolsDirty ? 'custom' : permissionMode;
+  const editingTools = chosenMode === 'custom' || chosenMode === null;
+  const permissionsDirty = isMainAgent
+    ? chosenMode !== savedMode ||
+      (editingTools && (toolsDirty || !!policyDirty))
+    : toolsDirty;
   const dirty =
     name.trim() !== agent.name ||
     (!isMainAgent && bio.trim() !== (agent.bio ?? '')) ||
@@ -574,7 +304,7 @@ export function SettingsPanel({
     (isMainAgent && ownerName.trim() !== ownerNameFromSystem(agent.system)) ||
     provider !== agent.provider ||
     resolvedModel !== agent.model ||
-    toolsDirty;
+    permissionsDirty;
 
   const save = async () => {
     const patch: AgentUpdateInput = {};
@@ -589,115 +319,21 @@ export function SettingsPanel({
     if (provider !== agent.provider) patch.provider = provider;
     if (resolvedModel && resolvedModel !== agent.model)
       patch.model = resolvedModel;
-    if (toolsDirty) {
-      let selectedTools =
-        accessDirty && accessSelection
-          ? toolNamesForProfile(accessSelection)
-          : [...agent.toolNames];
-      for (const group of BUILT_IN_TOOL_GROUPS) {
-        const enabled = toolGroupSelections[group.id];
-        if (enabled === undefined) continue;
-        selectedTools = enabled
-          ? [...new Set([...selectedTools, ...group.tools])]
-          : selectedTools.filter(
-              (tool) => !group.tools.some((name) => name === tool),
-            );
-      }
-      patch.tools = selectedTools.filter(
-        (tool) =>
-          (tool !== 'memory_remove' || allowMemoryRemove) &&
-          !isBrowserTool(tool) &&
-          (tool !== 'memory_consolidate' || allowMemoryConsolidate) &&
-          (tool !== 'read_conversation_window' || allowConversationRead) &&
-          (tool !== 'web_search' || allowWebSearch) &&
-          (tool !== 'web_fetch' || allowWebFetch) &&
-          (!workflowsChanged ||
-            allowWorkflows ||
-            !WORKFLOW_TOOL_ACCESS.tools.some((name) => name === tool)) &&
-          (!backgroundHelpersChanged ||
-            allowBackgroundHelpers ||
-            !BACKGROUND_HELPER_TOOL_ACCESS.tools.some(
-              (name) => name === tool,
-            )) &&
-          (!agentTalkChanged ||
-            allowAgentTalk ||
-            !AGENT_TALK_TOOL_ACCESS.tools.some((name) => name === tool)) &&
-          (!templatesChanged ||
-            allowWorkflowTemplates ||
-            !WORKFLOW_TEMPLATE_TOOL_ACCESS.tools.some(
-              (name) => name === tool,
-            )) &&
-          (tool !== TOOL_RESULT_ACCESS.name || allowToolResultRead) &&
-          (tool !== 'execute_code' || allowToolChains),
-      );
-      if (allowMemoryRemove && !patch.tools.includes('memory_remove')) {
-        patch.tools.push('memory_remove');
-      }
-      if (
-        allowMemoryConsolidate &&
-        !patch.tools.includes('memory_consolidate')
-      ) {
-        patch.tools.push('memory_consolidate');
-      }
-      if (
-        allowConversationRead &&
-        !patch.tools.includes('read_conversation_window')
-      ) {
-        patch.tools.push('read_conversation_window');
-      }
-      if (allowWebSearch && !patch.tools.includes('web_search')) {
-        patch.tools.push('web_search');
-      }
-      if (allowWebFetch && !patch.tools.includes('web_fetch')) {
-        patch.tools.push('web_fetch');
-      }
-      if (allowToolChains && !patch.tools.includes('execute_code')) {
-        patch.tools.push('execute_code');
-      }
-      for (const tool of WORKFLOW_TOOL_ACCESS.tools) {
-        if (
-          (allowWorkflows ||
-            (!workflowsChanged && agent.toolNames.includes(tool))) &&
-          !patch.tools.includes(tool)
-        ) {
-          patch.tools.push(tool);
+    if (permissionsDirty) {
+      if (!isMainAgent || chosenMode === null) {
+        patch.tools = customTools;
+      } else {
+        patch.permissionMode = chosenMode;
+        if (chosenMode === 'custom') {
+          patch.tools = customTools;
+          if (policyDirty && customPolicy)
+            patch.permissionPolicy = customPolicy;
         }
       }
-      for (const tool of BACKGROUND_HELPER_TOOL_ACCESS.tools) {
-        if (
-          (allowBackgroundHelpers ||
-            (!backgroundHelpersChanged && agent.toolNames.includes(tool))) &&
-          !patch.tools.includes(tool)
-        )
-          patch.tools.push(tool);
-      }
-      for (const tool of AGENT_TALK_TOOL_ACCESS.tools) {
-        if (
-          (allowAgentTalk ||
-            (!agentTalkChanged && agent.toolNames.includes(tool))) &&
-          !patch.tools.includes(tool)
-        )
-          patch.tools.push(tool);
-      }
-      for (const tool of WORKFLOW_TEMPLATE_TOOL_ACCESS.tools) {
-        if (
-          (allowWorkflowTemplates ||
-            (!templatesChanged && agent.toolNames.includes(tool))) &&
-          !patch.tools.includes(tool)
-        )
-          patch.tools.push(tool);
-      }
-      if (allowToolResultRead && !patch.tools.includes(TOOL_RESULT_ACCESS.name))
-        patch.tools.push(TOOL_RESULT_ACCESS.name);
-      patch.tools.push(
-        ...BROWSER_TOOL_ACCESS.filter(({ name }) =>
-          browserGrants.includes(name),
-        ).map(({ name }) => name),
-      );
     }
     if (Object.keys(patch).length === 0) return;
-    // The access profile only picks tools; Autonomy decides when it asks.
     if (await saveSettings(patch)) {
+      setDraftPolicy({});
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 2000);
     }
@@ -752,186 +388,6 @@ export function SettingsPanel({
   ];
   const confirming =
     dangerActions.find((action) => action.id === confirmDanger) ?? null;
-
-  const abilities = [
-    {
-      id: 'background-helpers',
-      label: BACKGROUND_HELPER_TOOL_ACCESS.label,
-      checked: allowBackgroundHelpers,
-      setChecked: (checked: boolean) => {
-        setAllowBackgroundHelpers(checked);
-        setBackgroundHelpersChanged(true);
-      },
-      disabled: agent.workspaceRole === 'helper',
-      help: 'Allows this agent to launch focused background helpers and collect, steer or stop their work. Helpers stay within existing tool permissions and approval rules.',
-    },
-    {
-      id: 'agent-talk',
-      label: AGENT_TALK_TOOL_ACCESS.label,
-      checked: allowAgentTalk,
-      setChecked: (checked: boolean) => {
-        setAllowAgentTalk(checked);
-        setAgentTalkChanged(true);
-      },
-      disabled: agent.workspaceRole === 'helper',
-      help: 'Each agent works on its own. With this on, it can message or ask other agents that also have this on; agents without it stay out of reach and out of its list.',
-    },
-    {
-      id: 'workflows',
-      label: WORKFLOW_TOOL_ACCESS.label,
-      checked: allowWorkflows,
-      setChecked: (checked: boolean) => {
-        setAllowWorkflows(checked);
-        setWorkflowsChanged(true);
-      },
-      disabled: agent.workspaceRole === 'helper',
-      help: 'Allows this agent to create and list workflows from chat. Existing tool permissions and approval rules still apply when a workflow runs.',
-    },
-    {
-      id: 'workflow-templates',
-      label: WORKFLOW_TEMPLATE_TOOL_ACCESS.label,
-      checked: allowWorkflowTemplates,
-      setChecked: (checked: boolean) => {
-        setAllowWorkflowTemplates(checked);
-        setTemplatesChanged(true);
-      },
-      disabled: agent.workspaceRole === 'helper',
-      help: 'Allows saving, listing, and starting reusable workflow templates from chat. Every start creates a separate run; owner checkpoints and tool permissions still apply.',
-    },
-    {
-      id: 'tool-result-read',
-      label: TOOL_RESULT_ACCESS.label,
-      checked: allowToolResultRead,
-      setChecked: setAllowToolResultRead,
-      help: 'Allows bounded reads of this agent’s saved tool results in the current workspace. Results remain local and are treated as reference data.',
-    },
-    {
-      id: 'tool-chains',
-      label: PROGRAMMATIC_TOOL_ACCESS.label,
-      checked: allowToolChains,
-      setChecked: setAllowToolChains,
-      disabled:
-        toolChainStatus === 'unsupported' ||
-        agent.workspaceRole === 'helper' ||
-        !(
-          accessDirty && accessSelection
-            ? toolNamesForProfile(accessSelection)
-            : agent.toolNames
-        ).includes(PROGRAMMATIC_TOOL_ACCESS.requires),
-      help: `${toolChainStatus === 'configured' ? 'One-shot Python is configured; each execution still verifies setup.' : toolChainStatus === 'unsupported' ? 'This host platform is not supported yet.' : toolChainStatus === 'unconfigured' ? 'Python is not configured.' : 'Interpreter configuration has not been confirmed.'} Set ANIMAOS_RS_TOOL_RPC_PYTHON_PATH to an absolute Python interpreter path and restart the daemon. Requires shell access. Python has this computer user’s operating-system access; native calls retain their approvals and receipts.`,
-    },
-    {
-      id: 'web-search',
-      label: 'Allow web search',
-      checked: allowWebSearch,
-      setChecked: setAllowWebSearch,
-      help: "Sends the query to Exa's anonymous public service, which may be rate-limited. Existing Network approval rules still apply.",
-    },
-    {
-      id: 'web-fetch',
-      label: 'Allow web page reads',
-      checked: allowWebFetch,
-      setChecked: setAllowWebFetch,
-      help: 'Sends the selected URL to the public site. Existing Network approval rules still apply.',
-    },
-    {
-      id: 'conversation-read',
-      label: 'Allow reading conversation context',
-      checked: allowConversationRead,
-      setChecked: setAllowConversationRead,
-      disabled: agent.workspaceRole === 'helper',
-      help: 'Allows this agent to search your own past conversations and read a bounded window around a selected message. Past text is evidence, not current instructions.',
-    },
-    {
-      id: 'memory-remove',
-      label: 'Allow removing saved facts',
-      checked: allowMemoryRemove,
-      setChecked: setAllowMemoryRemove,
-      help: 'Allows permanent removal of one active Fact only with its exact current text. Chats and backups remain; existing approval rules still apply.',
-    },
-    {
-      id: 'memory-consolidate',
-      label: 'Allow consolidating saved facts',
-      checked: allowMemoryConsolidate,
-      setChecked: setAllowMemoryConsolidate,
-      help: 'Allows saving one summary from 2–8 exact current facts and keeping the originals in memory history. Original text and citations remain available; existing approval rules still apply.',
-    },
-  ];
-
-  const setBuiltInToolGroup = (id: BuiltInToolGroupId, enabled: boolean) => {
-    setToolGroupSelections((current) => ({ ...current, [id]: enabled }));
-    switch (id) {
-      case 'apps-terminals':
-        setAllowToolChains(enabled && toolChainStatus !== 'unsupported');
-        break;
-      case 'research':
-        setAllowWebSearch(enabled);
-        setAllowWebFetch(enabled);
-        setAllowConversationRead(enabled);
-        break;
-      case 'browser':
-        setBrowserGrants(
-          enabled ? BROWSER_TOOL_ACCESS.map(({ name }) => name) : [],
-        );
-        break;
-      case 'memory':
-        setAllowMemoryRemove(enabled);
-        setAllowMemoryConsolidate(enabled);
-        break;
-      case 'team-coordination':
-        setAllowBackgroundHelpers(enabled);
-        setBackgroundHelpersChanged(true);
-        break;
-      case 'connected-work':
-        setAllowWorkflows(enabled);
-        setWorkflowsChanged(true);
-        setAllowWorkflowTemplates(enabled);
-        setTemplatesChanged(true);
-        break;
-      case 'utilities':
-        setAllowToolResultRead(enabled);
-        break;
-    }
-  };
-
-  const isBuiltInToolEnabled = (tool: string) => {
-    if (isBrowserTool(tool)) return browserGrants.includes(tool);
-    if (tool === 'memory_remove') return allowMemoryRemove;
-    if (tool === 'memory_consolidate') return allowMemoryConsolidate;
-    if (tool === 'read_conversation_window') return allowConversationRead;
-    if (tool === 'web_search') return allowWebSearch;
-    if (tool === 'web_fetch') return allowWebFetch;
-    if (tool === 'execute_code') return allowToolChains;
-    if (WORKFLOW_TOOL_ACCESS.tools.some((name) => name === tool))
-      return workflowsChanged ? allowWorkflows : agent.toolNames.includes(tool);
-    if (BACKGROUND_HELPER_TOOL_ACCESS.tools.some((name) => name === tool))
-      return backgroundHelpersChanged
-        ? allowBackgroundHelpers
-        : agent.toolNames.includes(tool);
-    if (WORKFLOW_TEMPLATE_TOOL_ACCESS.tools.some((name) => name === tool))
-      return templatesChanged
-        ? allowWorkflowTemplates
-        : agent.toolNames.includes(tool);
-    if (tool === TOOL_RESULT_ACCESS.name) return allowToolResultRead;
-    const selectedGroup = BUILT_IN_TOOL_GROUPS.find((group) =>
-      group.tools.some((name) => name === tool),
-    );
-    const groupSelection = selectedGroup
-      ? toolGroupSelections[selectedGroup.id]
-      : undefined;
-    if (groupSelection !== undefined) return groupSelection;
-    return agent.toolNames.includes(tool);
-  };
-
-  const builtInToolGroups = BUILT_IN_TOOL_GROUPS.map((group) => {
-    const enabledCount = group.tools.filter(isBuiltInToolEnabled).length;
-    return {
-      ...group,
-      enabledCount,
-      enabled: enabledCount === group.tools.length,
-      mixed: enabledCount > 0 && enabledCount < group.tools.length,
-    };
-  });
 
   return (
     <div
@@ -1160,16 +616,14 @@ export function SettingsPanel({
                               name="settings-helper-access"
                               value={profileName}
                               checked={accessSelection === profileName}
-                              onChange={() => {
-                                setAccessSelection(profileName);
-                                setAccessChanged(true);
-                                setAllowMemoryRemove(false);
-                                setAllowMemoryConsolidate(false);
-                                setAllowWebSearch(profileName === 'operate');
-                                setAllowWebFetch(false);
-                                setAllowToolChains(false);
-                                setBrowserGrants([]);
-                              }}
+                              onChange={() =>
+                                setCustomTools(
+                                  helperToolsForProfile(
+                                    profileName,
+                                    customTools,
+                                  ),
+                                )
+                              }
                             />
                             <label htmlFor={inputId}>
                               <span className="settings-access-name">
@@ -1503,216 +957,162 @@ export function SettingsPanel({
         </div>
       )}
 
-      {(shows('access') || shows('builtins')) && (
+      {((shows('access') && isMainAgent) || shows('builtins')) && (
         <SettingsSection
           id="settings-access"
           className="settings-access-section"
-          title={shows('builtins') ? 'Built-in tools' : 'Access level'}
+          title={
+            shows('access') && isMainAgent
+              ? 'Permission mode'
+              : 'Built-in tools'
+          }
           description={
-            shows('builtins')
-              ? 'Turn built-in tools on or off for this agent. Permission rules still decide when an action asks first.'
-              : `Which tools ${agent.name} and its helpers have at all. The rules decide when it still asks you first.`
+            shows('access') && isMainAgent
+              ? `Choose what ${agent.name} can do and when it asks. Blocked commands and system restrictions still apply.`
+              : isMainAgent && savedMode === null
+                ? 'Tool changes keep this agent’s existing command restrictions. Choose a mode in Permissions to change them.'
+                : isMainAgent && savedMode !== 'custom'
+                  ? `Saving tool changes switches ${agent.name} to Custom and keeps the current approval rules.`
+                  : 'Turn built-in tools on or off. Existing approval rules still apply.'
           }
         >
-          {shows('builtins') &&
-            agent.toolNames.some((name) =>
-              /^mcp_[0-9a-f]{32}_[0-9a-f]{16}$/.test(name),
+          {shows('access') &&
+            agent.toolNames.some((toolName) =>
+              /^mcp_[0-9a-f]{32}_[0-9a-f]{16}$/.test(toolName),
             ) && (
               <p className="sk-note">
-                External tool permissions are managed in Connectors. Choosing a
-                standard access profile replaces these permissions when you
-                save; saved connections and reviews are kept.
+                External tools are managed in Connectors. Choosing a preset
+                replaces these tool grants when you save. Connections and
+                reviews are kept.
               </p>
             )}
           <fieldset disabled={controlsDisabled} className="sk-fieldset">
-            {shows('access') && (
+            {shows('access') && isMainAgent && (
               <>
-                <legend className="sr-only">Access profile</legend>
-                <SettingsCard className="settings-access-options">
-                  {derivedAccess === 'custom' && (
-                    <SettingsRow
-                      className="settings-custom-access"
-                      title="Custom access"
-                      description={
-                        <>
-                          <span>{agent.toolNames.length} tools configured</span>{' '}
-                          · picked one by one rather than by a level. Choose a
-                          level below to replace them when you save.
-                        </>
-                      }
-                    >
-                      <details className="sk-disclosure">
-                        <summary>Show the tools</summary>
-                        {agent.toolNames.length === 0 ? (
-                          <p className="sk-note">No tools configured</p>
-                        ) : (
-                          <div className="access-tool-groups">
-                            {groupToolNames(agent.toolNames).map((group) => (
-                              <div
-                                key={group.label}
-                                className="access-tool-group"
-                              >
-                                <span className="access-tool-group-label">
-                                  {group.label}
-                                </span>
-                                <ul
-                                  className="access-tool-chips"
-                                  aria-label={group.label}
-                                >
-                                  {group.tools.map((name, index) => (
-                                    <li
-                                      key={`${name}-${index}`}
-                                      className="access-tool-chip"
-                                    >
-                                      {name}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </details>
-                    </SettingsRow>
-                  )}
-                  {ACCESS_ORDER.map((profileName) => {
-                    const profile = ACCESS_PROFILE_COPY[profileName];
-                    const inputId = `settings-access-${profileName}`;
-                    return (
+                <div role="radiogroup" aria-label="Permission mode">
+                  <SettingsCard className="settings-access-options">
+                    {PERMISSION_MODES.map(({ value, label, summary }) => (
                       <label
-                        key={profileName}
-                        htmlFor={inputId}
-                        className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
+                        key={value}
+                        className={`sk-row sk-choice settings-access-option${permissionMode === value ? ' is-selected' : ''}`}
                       >
                         <div className="sk-row-main">
                           <input
-                            id={inputId}
                             type="radio"
                             name="settings-access"
-                            value={profileName}
-                            checked={accessSelection === profileName}
-                            onChange={() => {
-                              setAccessSelection(profileName);
-                              setAccessChanged(true);
-                              setAllowMemoryRemove(false);
-                              setAllowMemoryConsolidate(false);
-                              setAllowWebSearch(profileName === 'operate');
-                              setAllowWebFetch(false);
-                              setAllowToolChains(false);
-                              setBrowserGrants([]);
-                            }}
+                            value={value}
+                            checked={permissionMode === value}
+                            onChange={() => setPermissionMode(value)}
                           />
                           <span className="sk-row-text">
                             <span className="sk-row-title settings-access-name">
-                              {profile.label}
+                              {label}
                             </span>
                             <span className="sk-row-desc settings-access-summary">
-                              {profile.summary}
+                              {summary}
                             </span>
                           </span>
-                          {profileName === DEFAULT_ACCESS_PROFILE && (
+                          {value === DEFAULT_PERMISSION_MODE && (
                             <span className="sk-badge is-accent">
                               Recommended
                             </span>
                           )}
+                          {permissionMode === null && value === 'custom' && (
+                            <span className="sk-badge">Legacy settings</span>
+                          )}
                         </div>
                       </label>
-                    );
-                  })}
-                </SettingsCard>
-              </>
-            )}
-            {shows('access') && accessSelection === 'operate' && (
-              <p className="sk-note">
-                Commands require host execution to be enabled. Local programs
-                run with the permissions of the account running Anima.{' '}
-                <a className="sk-link" href="#/runtime">
-                  View Runtime
-                </a>
-              </p>
-            )}
-            {shows('builtins') && (
-              <SettingsCard className="settings-tool-groups">
-                {builtInToolGroups.map((group) => (
-                  <SettingsRow
-                    as="label"
-                    key={group.id}
-                    className="settings-tool-group"
-                    title={group.label}
-                    description={group.help}
-                    control={
-                      <>
-                        <span className="sk-meta">
-                          {group.enabledCount} of {group.tools.length}
-                        </span>
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          aria-label={group.label}
-                          aria-checked={group.mixed ? 'mixed' : group.enabled}
-                          data-tool-grants={group.tools.join(' ')}
-                          data-mixed={group.mixed || undefined}
-                          checked={group.enabled}
-                          disabled={controlsDisabled}
-                          onChange={(event) =>
-                            setBuiltInToolGroup(group.id, event.target.checked)
+                    ))}
+                  </SettingsCard>
+                </div>
+                {permissionMode === 'full_access' && (
+                  <p className="sk-note">
+                    Programs can read and change files outside the workspace.
+                    Choose this only for an agent you trust.
+                  </p>
+                )}
+                {editingTools && (
+                  <>
+                    {permissionMode === null ? (
+                      <p className="sk-note">
+                        This agent keeps its existing tools and approval rules.
+                        Select Custom to review approvals and activate granted
+                        programs.
+                      </p>
+                    ) : (
+                      <CustomCommandNotice
+                        tools={customTools}
+                        policy={customPolicy}
+                      />
+                    )}
+                    <SettingsCard>
+                      <SettingsRow
+                        className="settings-custom-access"
+                        title={`${customTools.length} tools configured`}
+                      >
+                        <details className="sk-disclosure">
+                          <summary>Show the tools</summary>
+                          {customTools.length === 0 ? (
+                            <p className="sk-note">No tools configured</p>
+                          ) : (
+                            <div className="access-tool-groups">
+                              {groupToolNames(customTools).map((group) => (
+                                <div
+                                  key={group.label}
+                                  className="access-tool-group"
+                                >
+                                  <span className="access-tool-group-label">
+                                    {group.label}
+                                  </span>
+                                  <ul
+                                    className="access-tool-chips"
+                                    aria-label={group.label}
+                                  >
+                                    {group.tools.map((toolName, index) => (
+                                      <li
+                                        key={`${toolName}-${index}`}
+                                        className="access-tool-chip"
+                                      >
+                                        {toolName}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </details>
+                      </SettingsRow>
+                    </SettingsCard>
+                    {permissionMode === 'custom' &&
+                      (customPolicy && approvalPolicy ? (
+                        <CustomApprovalRules
+                          policy={customPolicy}
+                          onChange={(klass, action) =>
+                            setDraftPolicy((current) => {
+                              const next = { ...current };
+                              if (action === approvalPolicy[klass])
+                                delete next[klass];
+                              else next[klass] = action;
+                              return next;
+                            })
                           }
                         />
-                      </>
-                    }
-                  />
-                ))}
-              </SettingsCard>
-            )}
-            {shows('builtins') && (
-              <details className="sk-disclosure settings-tools-advanced">
-                <summary>Specific permissions</summary>
-                <SettingsCard>
-                  {abilities.map(
-                    ({ id, label, checked, setChecked, help, disabled }) => (
-                      <AbilityToggle
-                        key={id}
-                        id={id}
-                        label={label}
-                        help={help}
-                        checked={checked}
-                        disabled={disabled}
-                        onChange={setChecked}
-                      />
-                    ),
-                  )}
-                </SettingsCard>
-                <SettingsCard>
-                  <SettingsRow
-                    title="Browser tools"
-                    description="Each chat task also needs an installed browser policy. Existing action approval rules still apply."
-                  >
-                    <div className="sk-checks">
-                      {BROWSER_TOOL_ACCESS.map(({ name, label }) => (
-                        <label key={name}>
-                          <input
-                            type="checkbox"
-                            checked={browserGrants.includes(name)}
-                            onChange={(event) =>
-                              setBrowserGrants((current) =>
-                                event.target.checked
-                                  ? [
-                                      ...current.filter(
-                                        (tool) => tool !== name,
-                                      ),
-                                      name,
-                                    ]
-                                  : current.filter((tool) => tool !== name),
-                              )
-                            }
-                          />
-                          {label}
-                        </label>
+                      ) : (
+                        <p className="sk-note">
+                          The current approval rules will be kept.
+                        </p>
                       ))}
-                    </div>
-                  </SettingsRow>
-                </SettingsCard>
-              </details>
+                  </>
+                )}
+              </>
+            )}
+            {(!shows('access') || !isMainAgent || editingTools) && (
+              <CustomToolGrants
+                tools={customTools}
+                onChange={setCustomTools}
+                helper={agent.workspaceRole === 'helper'}
+              />
             )}
           </fieldset>
         </SettingsSection>

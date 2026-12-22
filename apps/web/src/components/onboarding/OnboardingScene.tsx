@@ -2,12 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { HaloOrb, type HaloPortrait } from '../halo/HaloOrb';
 
 export type SceneStep =
-  | 'welcome'
-  | 'existing'
-  | 'model'
-  | 'you'
-  | 'access'
-  | 'voice';
+  'welcome' | 'existing' | 'model' | 'you' | 'access' | 'voice';
 
 const KEYART = '/anima-keyart.webp';
 const FACE: HaloPortrait = {
@@ -285,9 +280,9 @@ export function OnboardingScene({
               className="ob-mono ob-outside"
               style={at(HOME[0], HOME[1] + HOME[3] + 16)}
             >
-              Everything else on this computer
+              Programs you allow can reach
               <br />
-              can’t be opened unless you add it.
+              files outside this folder.
             </p>
           </div>
           {children}

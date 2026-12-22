@@ -363,7 +363,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
     await next.click();
     await expect(
-      page.getByRole('radio', { name: /^Run commands.*Recommended/ }),
+      page.getByRole('radio', { name: /^Operate.*Recommended/ }),
     ).toBeChecked();
     await next.click();
     await page.getByRole('button', { name: "Skip, I'll type" }).click();
@@ -428,9 +428,10 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     const { agents }: { agents: AgentSnapshot[] } = await (
       await restored
     ).json();
-    const tools = agents
-      .find((agent) => agent.state.id === run.agentId)
-      ?.state.config.tools?.map((tool) => tool.name);
+    const config = agents.find((agent) => agent.state.id === run.agentId)?.state
+      .config;
+    expect(config?.permissionMode).toBe('operate');
+    const tools = config?.tools?.map((tool) => tool.name);
     expect(tools).toEqual(
       expect.arrayContaining([
         'bash',
@@ -440,10 +441,26 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         'describe_tool',
         'browser_navigate',
         'browser_observe',
+        'browser_act',
+        'browser_transfer',
+        'execute_code',
       ]),
     );
-    for (const name of ['browser_act', 'browser_transfer', 'execute_code'])
-      expect(tools).not.toContain(name);
+    const policy = await fetch(
+      new URL(`/api/agents/${run.agentId}/approval-policy`, daemonOrigin),
+      {
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    expect(policy.ok).toBe(true);
+    expect((await policy.json()).policy).toEqual({
+      write: 'allow',
+      exec: 'ask',
+      network: 'allow',
+      delegate: 'ask',
+    });
     const { messages } = await (await reopened).json();
     expect(
       messages.filter(
@@ -452,6 +469,47 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     ).toEqual([expect.objectContaining({ text: REPLY })]);
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
+
+    await page.goto(`${consoleOrigin}/#/approvals`);
+    const choices = page.getByRole('radiogroup', { name: 'Permission mode' });
+    await expect(
+      choices.getByRole('radio', { name: /^Operate/ }),
+    ).toBeChecked();
+    const blocked = page
+      .getByRole('group', { name: 'Default decision for Runs commands' })
+      .getByRole('button', { name: 'Block', exact: true });
+    for (const [mode, label] of [
+      ['read_only', /^Read only/],
+      ['full_access', /^Full access/],
+      ['custom', /^Custom/],
+      ['operate', /^Operate/],
+    ] as const) {
+      const option = choices.getByRole('radio', { name: label });
+      await option.check();
+      if (mode === 'full_access') {
+        await expect(
+          page.getByText(/Programs can read and change files outside/),
+        ).toBeVisible();
+      }
+      if (mode === 'custom') await blocked.click();
+      const update = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PATCH' &&
+          new URL(response.url()).pathname === `/api/agents/${run.agentId}`,
+      );
+      await page
+        .getByRole('button', { name: 'Save changes', exact: true })
+        .click();
+      const response = await update;
+      expect(response.status()).toBe(200);
+      expect((await response.json()).agent.state.config.permissionMode).toBe(
+        mode,
+      );
+      await page.reload();
+      await expect(option).toBeChecked();
+      if (mode === 'custom')
+        await expect(blocked).toHaveAttribute('aria-pressed', 'true');
+    }
     expect(runSubmissions).toBe(1);
     expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
   } catch (error) {

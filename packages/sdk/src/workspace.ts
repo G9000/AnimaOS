@@ -1,5 +1,6 @@
 import type { AgentSnapshot } from './agents.js';
 import type { DaemonClient } from './client.js';
+import type { AgentPermissions } from './types.js';
 
 export interface WorkspaceConfigRequest {
   rootPath: string;
@@ -28,7 +29,7 @@ export interface WorkspaceValidationResponse extends WorkspaceResponse {
   rootPathExists: boolean;
 }
 
-export interface BootstrapAgentRequest {
+export interface BootstrapAgentRequest extends AgentPermissions {
   name: string;
   bio?: string | null;
   adjectives?: string[] | null;

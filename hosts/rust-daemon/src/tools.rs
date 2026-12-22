@@ -665,8 +665,10 @@ impl ToolExecutionContext {
             Ok(selection) => selection.map(Arc::new),
             Err(reason) => return TaskResult::error(reason, 0),
         };
-        if requires_host_execution(&tool_call.name) && !self.execution.allows_host_execution() {
-            return TaskResult::error("Host code execution is disabled. Use an isolated execution_run target. An operator may explicitly enable host execution with ANIMAOS_ALLOW_HOST_EXECUTION=1; ordinary grants and approvals still apply.", 0);
+        if requires_host_execution(&tool_call.name)
+            && !self.execution.allows_host_execution_for(&agent.config)
+        {
+            return TaskResult::error("Host code execution is disabled. Check the agent's permissions and daemon restrictions, or use a configured isolated execution target.", 0);
         }
         if matches!(
             tool_call.name.as_str(),
@@ -1110,6 +1112,12 @@ impl ToolExecutionContext {
         agent: &AgentState,
         tool_call: &ToolCall,
     ) -> Result<(), TaskResult<Content>> {
+        if !crate::permissions::PermissionMode::permits(&agent.config, &tool_call.name) {
+            return Err(TaskResult::error(
+                "Read only permissions exclude this tool",
+                0,
+            ));
+        }
         if self.goal_check_run {
             let (Some(coordinator), Some(run)) = (&self.team, &self.run_link) else {
                 return Err(TaskResult::error("Goal check lost its run binding", 0));

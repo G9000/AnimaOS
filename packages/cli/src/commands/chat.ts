@@ -2,7 +2,9 @@ import { Command } from 'commander';
 import { createInterface, type Interface } from 'node:readline';
 import { createCliDaemonClient, type CliDaemonClient } from '../client.js';
 import {
+  DAEMON_APPROVAL_HINT,
   DAEMON_PROVIDER_HELP,
+  SINGLE_AGENT_DEFAULTS,
   getErrorMessage,
   resolveDaemonModelSettings,
 } from './utils.js';
@@ -21,7 +23,7 @@ interface ChatDeps {
 
 export async function executeChatCommand(
   opts: ChatOptions,
-  deps: ChatDeps = {}
+  deps: ChatDeps = {},
 ): Promise<void> {
   const provider = opts.provider?.trim() || 'openai';
 
@@ -36,8 +38,7 @@ export async function executeChatCommand(
       name: opts.name,
       model: opts.model,
       provider,
-      system:
-        'You are a helpful task agent. Use tools when needed. Be concise.',
+      ...SINGLE_AGENT_DEFAULTS,
       settings: resolveDaemonModelSettings(provider, opts.apiKey),
     });
   } catch (error) {
@@ -47,6 +48,7 @@ export async function executeChatCommand(
   }
 
   console.log(`AnimaOS Kit - ${opts.name} (${opts.model})`);
+  console.log(DAEMON_APPROVAL_HINT);
   console.log('Type "exit" to quit.\n');
 
   const rl =

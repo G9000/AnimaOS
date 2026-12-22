@@ -124,7 +124,7 @@ export function ComposerMode({
                   <small>
                     {mode.canPlan
                       ? 'Shows the steps, waits for your go'
-                      : 'Needs the Edit files level'}
+                      : 'Needs permission to propose plans'}
                   </small>
                 </span>
                 {planning && <CheckIcon size={13} />}
@@ -172,7 +172,9 @@ export function ComposerMode({
                           model.onEffort?.(effort);
                       }}
                     >
-                      {effort === null ? 'Auto' : (EFFORT_LABELS[effort] ?? effort)}
+                      {effort === null
+                        ? 'Auto'
+                        : (EFFORT_LABELS[effort] ?? effort)}
                     </button>
                   ))}
                 </div>

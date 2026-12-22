@@ -310,12 +310,21 @@ fn prepare_bootstrap_agent(
     if model.is_empty() {
         return Err(ApiError::bad_request_static("agent.model is required"));
     }
-    let tool_names = agent
-        .tools
+    let mode = agent.permission_mode;
+    crate::permissions::PermissionMode::validate(
+        mode,
+        agent.permission_policy,
+        agent.tools.is_some(),
+    )
+    .map_err(ApiError::bad_request_static)?;
+    let tool_names = mode
+        .and_then(crate::permissions::PermissionMode::tool_names)
+        .or(agent.tools)
+        .unwrap_or_default()
         .iter()
         .map(|tool| tool.trim().to_string())
         .collect::<Vec<_>>();
-    if tool_names.is_empty() {
+    if tool_names.is_empty() && mode.is_none() {
         return Err(ApiError::bad_request_static(
             "agent.tools must not be empty",
         ));
@@ -354,7 +363,7 @@ fn prepare_bootstrap_agent(
         })
         .collect::<Vec<_>>();
 
-    let config = AgentConfig {
+    let mut config = AgentConfig {
         name: name.clone(),
         model: model.clone(),
         bio: Some(bio.clone()),
@@ -371,6 +380,9 @@ fn prepare_bootstrap_agent(
         fallbacks: Vec::new(),
     };
 
+    if let Some(mode) = mode {
+        mode.store(&mut config);
+    }
     let yaml = WorkspaceFileAgent {
         name,
         bio,
@@ -404,6 +416,8 @@ pub(crate) async fn handle_bootstrap_workspace(
         validate_document_workspace(&guard, None)?;
     }
 
+    let mode = request.agent.permission_mode;
+    let policy = request.agent.permission_policy;
     let (config, agent_yaml) = prepare_bootstrap_agent(request.agent)?;
     {
         let guard = state.read().await;
@@ -442,13 +456,17 @@ pub(crate) async fn handle_bootstrap_workspace(
         validate_document_workspace(&guard, Some(&workspace_config.root_path))?;
         validate_document_workspace(&guard, None)?;
         let agent = guard.create_agent(config).map_err(ApiError::bad_request)?;
-        guard.start_free(&agent.state.id);
+        if let Some(mode) = mode {
+            mode.apply(&mut guard, &agent.state.id, policy, true);
+        } else {
+            guard.start_free(&agent.state.id);
+        }
         snapshots.push(agent);
         // Every workspace gets its steward together with its first agent.
         match crate::steward::ensure_steward(&mut guard, provider.as_deref(), Some(&model)) {
             Ok((steward, _)) => snapshots.push(steward),
             Err(error) => {
-                guard.remove_agent(&snapshots[0].state.id);
+                super::agents::discard_new_agent(&mut guard, &snapshots[0].state.id);
                 return Err(ApiError::bad_request(error));
             }
         }
@@ -510,7 +528,7 @@ async fn rollback_bootstrap(
     let rollback_request = {
         let mut guard = state.write().await;
         for snapshot in snapshots {
-            guard.remove_agent(&snapshot.state.id);
+            super::agents::discard_new_agent(&mut guard, &snapshot.state.id);
         }
         // Restore the fallback admitted before any bootstrap mutation.
         guard.set_workspace(None);
@@ -734,7 +752,7 @@ pub(crate) async fn handle_resume_workspace(
         }
         if let Some(error) = failure {
             for (id, _) in &created {
-                guard.remove_agent(id);
+                super::agents::discard_new_agent(&mut guard, id);
             }
             return Err(error);
         }
@@ -795,7 +813,7 @@ async fn rollback_resume(
     let rollback_request = {
         let mut guard = state.write().await;
         for (id, _) in created {
-            guard.remove_agent(id);
+            super::agents::discard_new_agent(&mut guard, id);
         }
         // Restore the previous configuration admitted before creating agents.
         guard.set_workspace(previous_workspace);

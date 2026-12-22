@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   isTerminalRunStatus,
+  type ApprovalPolicy,
   type Automation,
   type MemorySearchResult,
   type RunMode,
@@ -300,7 +301,7 @@ export function ViewHarness() {
     retryProviders,
     refreshWorkspace,
     acceptAgentSnapshot,
-    acceptAgentTools,
+    acceptAgentPermissions,
     removeAgentSnapshot,
   } = useDaemonBootstrap({ live: streamOpen });
   const agents = useMemo(
@@ -748,6 +749,7 @@ export function ViewHarness() {
   >({});
   const [resetError, setResetError] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [policyRevision, setPolicyRevision] = useState(0);
   const [newAgentWorkspaceEditing, setNewAgentWorkspaceEditing] =
     useState(false);
   const [mcpBusy, setMcpBusy] = useState(false);
@@ -1061,6 +1063,9 @@ export function ViewHarness() {
       if (adopted) {
         setSettingsSaveError(null);
         setSessionRereads((value) => value + 1);
+        if (patch.permissionMode || patch.tools || patch.permissionPolicy) {
+          setPolicyRevision((value) => value + 1);
+        }
       }
       return adopted;
     } catch (caught) {
@@ -1672,12 +1677,14 @@ export function ViewHarness() {
   const settingsBusy = savingSettings || resetting || newAgentWorkspaceEditing;
   const settingsPage = (
     sections: Parameters<typeof SettingsPanel>[0]['sections'],
+    approvalPolicy?: ApprovalPolicy | null,
   ) => (
     <SettingsPanel
       key={sections?.join()}
       refreshProviders={retryProviders}
       agent={agent}
       agents={agents}
+      approvalPolicy={approvalPolicy}
       providers={providers}
       saving={savingSettings || mcpBusy}
       resetting={resetting}
@@ -2276,7 +2283,8 @@ export function ViewHarness() {
                 }
                 // Only permissions are reconciled. A simultaneous poll may have
                 // newer name/model/system fields than the owner read above.
-                acceptAgentTools(agent.id, canonical.state.config.tools);
+                acceptAgentPermissions(agent.id, canonical.state.config);
+                setPolicyRevision((value) => value + 1);
                 mcpPermissionsUnknownRef.current = false;
                 setSettingsSaveError(null);
               }}
@@ -2352,6 +2360,8 @@ export function ViewHarness() {
           )}
           approvals={
             <ApprovalsPage
+              key={`${agent.id}:${agent.permissionMode ?? 'legacy'}`}
+              policyRevision={policyRevision}
               agentId={agent.id}
               agentName={agent.name}
               live={live.state}
@@ -2363,7 +2373,7 @@ export function ViewHarness() {
                   sessionId: approval.sessionId,
                 })
               }
-              access={settingsPage(['access'])}
+              access={(policy) => settingsPage(['access'], policy)}
             />
           }
           automations={

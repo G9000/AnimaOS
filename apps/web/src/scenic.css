@@ -3088,34 +3088,6 @@ button.scenic-thread[aria-expanded='true'] {
   content: none;
 }
 
-/* The mode you have chosen is the live item. */
-.autonomy-mode[data-selected] {
-  border-color: var(--color-accent);
-  background: rgb(var(--color-accent-rgb) / 0.08);
-}
-
-.autonomy-mode[data-selected]::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  left: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
-  pointer-events: none;
-  background:
-    linear-gradient(#121211, #121211) 1px 1px / 5px 5px,
-    linear-gradient(#121211, #121211) calc(100% - 1px) 1px / 5px 5px,
-    linear-gradient(#121211, #121211) 1px calc(100% - 1px) / 5px 5px,
-    linear-gradient(#121211, #121211) calc(100% - 1px) calc(100% - 1px) / 5px
-      5px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 0 0 / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 100% 0 / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 0 100% / 7px 7px,
-    linear-gradient(var(--color-accent), var(--color-accent)) 100% 100% / 7px
-      7px;
-  background-repeat: no-repeat;
-}
-
 /* ── Command menu ──
  * Grouped under mono headings; the chosen row is the live item. */
 

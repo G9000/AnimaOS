@@ -1857,6 +1857,8 @@ describe('ViewHarness workspace controller', () => {
         if (patch.provider) next.state.config.provider = patch.provider;
         if (patch.model) next.state.config.model = patch.model;
         if (patch.system !== undefined) next.state.config.system = patch.system;
+        if (patch.permissionMode)
+          next.state.config.permissionMode = patch.permissionMode;
         if (patch.tools)
           next.state.config.tools = patch.tools.map((tool) => ({
             name: tool,
@@ -1926,18 +1928,14 @@ describe('ViewHarness workspace controller', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Permissions' }));
-    await user.click(
-      await screen.findByRole('radio', { name: /^Run commands/ }),
-    );
+    await user.click(await screen.findByRole('radio', { name: /^Operate/ }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(updateAgent).toHaveBeenLastCalledWith('agent-main', {
-      tools: toolNamesForProfile('operate'),
+      permissionMode: 'operate',
     });
     expect(updateAgent).toHaveBeenCalledTimes(3);
     await waitFor(() =>
-      expect(
-        screen.getByRole('radio', { name: /^Run commands/ }),
-      ).toBeChecked(),
+      expect(screen.getByRole('radio', { name: /^Operate/ })).toBeChecked(),
     );
     await user.click(
       screen.getByRole('button', { name: 'Open companion chat' }),

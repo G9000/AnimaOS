@@ -162,6 +162,13 @@ afterEach(() => {
 });
 
 describe('toAgentDetail', () => {
+  it('uses the saved permission mode without inferring one from old tools', () => {
+    const current = snapshot();
+    expect(toAgentDetail(current).permissionMode).toBeUndefined();
+    current.state.config.permissionMode = 'read_only';
+    expect(toAgentDetail(current).permissionMode).toBe('read_only');
+  });
+
   it('maps only the helper role; standalone agents carry no rank', () => {
     const helper = snapshot();
     helper.state.config.settings = { additional: { workspaceRole: 'helper' } };

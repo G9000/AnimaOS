@@ -424,6 +424,61 @@ async fn autonomy_routes_refresh_access_and_fence_free_strict_free_dispatch() {
 }
 
 #[tokio::test]
+async fn permission_modes_preserve_reviewed_grants_and_custom_never_enables_all_connections() {
+    let f = Fixture::new().await;
+    let reviewed = f.reviewed().await;
+    f.grant(&reviewed, true).await.unwrap();
+    let alias = &reviewed.record.reviewed_tools[0].alias;
+    for (patch, access, selected) in [
+        (
+            json!({"permissionMode":"operate"}),
+            McpToolAccess::Review,
+            true,
+        ),
+        (
+            json!({"permissionMode":"full_access"}),
+            McpToolAccess::Automatic,
+            true,
+        ),
+        (
+            json!({"permissionMode":"custom","tools":["bash"]}),
+            McpToolAccess::Review,
+            false,
+        ),
+        (
+            json!({"permissionMode":"custom","tools":[alias]}),
+            McpToolAccess::Review,
+            true,
+        ),
+        (
+            json!({"permissionMode":"read_only"}),
+            McpToolAccess::Denied,
+            false,
+        ),
+    ] {
+        crate::routes::agents::handle_update_agent(
+            &f.agent,
+            serde_json::to_vec(&patch).unwrap(),
+            &f.state,
+        )
+        .await
+        .unwrap();
+        let state = f.state.read().await;
+        assert_eq!(
+            McpToolAccess::for_agent(&state, &f.agent),
+            access,
+            "{patch}"
+        );
+        let config = state.agents.get(&f.agent).unwrap().config();
+        assert_eq!(config.allows_tool(alias), selected, "{patch}");
+        if patch["permissionMode"] == "custom" {
+            assert_eq!(state.approvals.policy(&f.agent).exec, PolicyAction::Allow);
+        }
+    }
+    f.manager.shutdown().await;
+}
+
+#[tokio::test]
 async fn custom_policy_route_refreshes_allow_ask_and_deny_without_reconnecting() {
     let f = Fixture::new().await;
     let row = connected(&f).await;

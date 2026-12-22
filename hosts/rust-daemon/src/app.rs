@@ -415,6 +415,7 @@ pub async fn serve_with(
         guard.execution = Arc::new(
             crate::execution_backends::ExecutionService::from_environment(
                 guard.workspace.as_ref().map(|w| w.root_path.as_path()),
+                listener.local_addr()?.ip().is_loopback(),
             )
             .map_err(io::Error::other)?,
         );

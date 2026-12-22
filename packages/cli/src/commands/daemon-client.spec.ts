@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
-import { REMOTE_PROVIDER_IDS, providerKeyEnvNames } from '../provider-config.js';
+import {
+  REMOTE_PROVIDER_IDS,
+  providerKeyEnvNames,
+} from '../provider-config.js';
 
 const mockDaemonClient = {
   agents: {
@@ -21,14 +24,17 @@ const mockDaemonClient = {
 
 vi.mock('../client.js', () => ({
   DaemonHttpError: class DaemonHttpError extends Error {
-    constructor(public readonly status: number, public readonly body: unknown) {
+    constructor(
+      public readonly status: number,
+      public readonly body: unknown,
+    ) {
       super(
         typeof body === 'object' &&
           body !== null &&
           'error' in body &&
           typeof body.error === 'string'
           ? body.error
-          : `Daemon request failed with status ${status}`
+          : `Daemon request failed with status ${status}`,
       );
     }
   },
@@ -129,6 +135,7 @@ describe('CLI daemon-backed command cutover', () => {
     expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
       model: 'gpt-4o-mini',
       name: 'task-agent',
+      permissionMode: 'operate',
       provider: 'openai',
       system:
         'You are a helpful task agent. Use tools when needed. Be concise.',
@@ -136,7 +143,7 @@ describe('CLI daemon-backed command cutover', () => {
     expect(mockDaemonClient.agents.run).toHaveBeenCalledWith('agent-1', {
       text: 'Ship the daemon cutover',
     });
-    expect(logSpy).toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('web console'));
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -251,7 +258,7 @@ describe('CLI daemon-backed command cutover', () => {
       ],
       {
         from: 'node',
-      }
+      },
     );
 
     expect(mockDaemonClient.swarms.create).toHaveBeenCalledWith({
@@ -302,7 +309,7 @@ describe('CLI daemon-backed command cutover', () => {
       lastTask: null,
     });
     mockDaemonClient.agents.run.mockRejectedValue(
-      new Error('daemon unavailable')
+      new Error('daemon unavailable'),
     );
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -314,7 +321,7 @@ describe('CLI daemon-backed command cutover', () => {
         provider: 'openai',
         name: 'task-agent',
         tui: false,
-      })
+      }),
     ).resolves.toBeUndefined();
 
     expect(errorSpy).toHaveBeenCalledWith('Error:', 'daemon unavailable');
@@ -358,12 +365,13 @@ describe('CLI daemon-backed command cutover', () => {
         name: 'task-agent',
         apiKey: 'secret',
         tui: false,
-      })
+      }),
     ).resolves.toBeUndefined();
 
     expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
       model: 'gpt-4o-mini',
       name: 'task-agent',
+      permissionMode: 'operate',
       provider: 'openai',
       settings: { apiKey: 'secret' },
       system:
@@ -371,7 +379,7 @@ describe('CLI daemon-backed command cutover', () => {
     });
     expect(mockDaemonClient.agents.run).toHaveBeenCalledWith(
       'agent-run-override',
-      { text: 'Reject ignored api key' }
+      { text: 'Reject ignored api key' },
     );
     expect(logSpy).toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
@@ -401,7 +409,7 @@ describe('CLI daemon-backed command cutover', () => {
     readline.question.mockImplementation(
       (_prompt: string, callback: (input: string) => void) => {
         callback(inputs.shift() ?? 'exit');
-      }
+      },
     );
 
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -416,12 +424,13 @@ describe('CLI daemon-backed command cutover', () => {
       {
         client: mockDaemonClient,
         createReadline: () => readline,
-      }
+      },
     );
 
     expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
       model: 'gpt-4o-mini',
       name: 'task-agent',
+      permissionMode: 'operate',
       provider: 'openai',
       settings: undefined,
       system:
@@ -430,7 +439,7 @@ describe('CLI daemon-backed command cutover', () => {
     expect(mockDaemonClient.agents.run).toHaveBeenCalledWith('agent-chat-1', {
       text: 'hello daemon',
     });
-    expect(logSpy).toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('web console'));
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -463,13 +472,14 @@ describe('CLI daemon-backed command cutover', () => {
         {
           client: mockDaemonClient,
           createReadline: () => readline as any,
-        }
-      )
+        },
+      ),
     ).resolves.toBeUndefined();
 
     expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
       model: 'gpt-4o-mini',
       name: 'task-agent',
+      permissionMode: 'operate',
       provider: 'openai',
       settings: { apiKey: 'secret' },
       system:
@@ -481,7 +491,7 @@ describe('CLI daemon-backed command cutover', () => {
 
   it('reports daemon setup failures without throwing from chat', async () => {
     mockDaemonClient.agents.create.mockRejectedValue(
-      new Error('daemon unavailable')
+      new Error('daemon unavailable'),
     );
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -495,8 +505,8 @@ describe('CLI daemon-backed command cutover', () => {
         },
         {
           client: mockDaemonClient,
-        }
-      )
+        },
+      ),
     ).resolves.toBeUndefined();
 
     expect(errorSpy).toHaveBeenCalledWith('Error:', 'daemon unavailable');
@@ -538,7 +548,7 @@ describe('CLI daemon-backed command cutover', () => {
 
   it('reports daemon failures without throwing from the agents list command', async () => {
     mockDaemonClient.agents.list.mockRejectedValue(
-      new Error('daemon unavailable')
+      new Error('daemon unavailable'),
     );
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -547,7 +557,7 @@ describe('CLI daemon-backed command cutover', () => {
     await expect(
       buildProgram().parseAsync(['node', 'animaos', 'agents', 'list'], {
         from: 'node',
-      })
+      }),
     ).resolves.toBeInstanceOf(Command);
 
     expect(errorSpy).toHaveBeenCalledWith('Error:', 'daemon unavailable');

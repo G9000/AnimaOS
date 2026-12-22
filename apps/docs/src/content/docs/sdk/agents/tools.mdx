@@ -5,7 +5,7 @@ description: Registering daemon tools on an agent by name or JSON descriptor
 
 import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
-Tools are executed by the Rust daemon. The SDK does not run tool code: it tells the daemon which tools an agent may use, by name or by JSON descriptor.
+The Rust daemon runs tools. For most agents, [choose a permission mode](/sdk/approvals/#agent-permissions) and let the daemon select the tools. For Custom permissions, pass the tools by name or descriptor.
 
 <CardGrid>
   <Card title="By name">
@@ -15,7 +15,7 @@ Tools are executed by the Rust daemon. The SDK does not run tool code: it tells 
     Pass `{ name, description, parameters, examples }` to control what the model sees.
   </Card>
   <Card title="Granted per agent">
-    A tool runs only for agents whose `tools` list includes it, and approval policy still applies.
+    The daemon checks each call against the active agent's grants, run context and approval policy.
   </Card>
 </CardGrid>
 
@@ -91,7 +91,7 @@ const researcher = await client.agents.create(
 );
 ```
 
-Change an agent's tools later with `client.agents.update(id, { tools: [...] })`; an empty array clears them.
+To change tools, use `client.agents.update(id, { permissionMode: 'custom', tools: [...] })`. An empty array clears explicit tool grants. Choose Read only to restrict automatic owner controls as well.
 
 ## Practical Split
 
