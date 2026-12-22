@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { getConfig, render, screen, within } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,6 +48,21 @@ afterEach(() => {
 });
 
 describe('LogsPage', () => {
+  it('exposes the log severity choices to the SDK by name', async () => {
+    render(<LogsPage online />);
+    const agent = createAgent();
+    const choice = agent.snapshot().find((entry) => entry.label === 'Show at least');
+    expect(choice?.items?.map((item) => item.label)).toEqual(['All', 'Warnings', 'Errors']);
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [{ ref: 'Show at least', action: 'setValue', args: ['error'] }],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(lastOptions()?.level).toBe('error');
+    expect(screen.getByRole('radio', { name: 'Errors' })).toBeChecked();
+  });
+
   it('lists lines with time, level, target, and message', () => {
     const line = logLineFixture(1, {
       level: 'warn',
@@ -79,7 +95,9 @@ describe('LogsPage', () => {
 
     const levels = screen.getByRole('radiogroup', { name: 'Show at least' });
     expect(within(levels).getByRole('radio', { name: 'All' })).toBeChecked();
-    await user.click(within(levels).getByRole('radio', { name: 'Warnings' }));
+    within(levels).getByRole('radio', { name: 'All' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(within(levels).getByRole('radio', { name: 'Warnings' })).toHaveFocus();
     expect(lastOptions()?.level).toBe('warn');
     expect(
       within(levels).getByRole('radio', { name: 'Warnings' }),

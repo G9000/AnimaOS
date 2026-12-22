@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { UsageGroup, UsageTotals } from '@animaos/sdk';
 
+import { PhosphorIcon, type PhosphorIconName } from '../components/PhosphorIcon';
 import { UsageChart } from '../components/usage/UsageChart';
 import { UsageTable } from '../components/usage/UsageTable';
 import { useSessionUsage } from '../hooks/useSessionUsage';
@@ -98,10 +99,12 @@ function rememberAllAgentsRange(days: UsageRangeDays) {
 }
 
 function Card({
+  icon,
   label,
   value,
   children,
 }: {
+  icon: PhosphorIconName;
   label: string;
   value: string;
   children?: ReactNode;
@@ -110,7 +113,10 @@ function Card({
   const text = /[a-z]{3}/i.test(value) && !/^[\d$.,\s%]+[kKMB]?$/.test(value);
   return (
     <div className="usage-card" role="group" aria-label={label}>
-      <span className="usage-card-label">{label}</span>
+      <span className="usage-card-label">
+        <PhosphorIcon name={icon} size={16} />
+        {label}
+      </span>
       <strong
         className={`usage-card-value${text ? ' is-text' : ''}`}
         title={text ? value : undefined}
@@ -402,6 +408,7 @@ function AllAgentsUsagePage({
             disabled={exporting || !view.loaded}
             onClick={() => void exportCsv()}
           >
+            <PhosphorIcon name="download" />
             Export CSV
           </button>
         )}
@@ -416,6 +423,7 @@ function AllAgentsUsagePage({
             className="studio-tool-button"
             onClick={view.refresh}
           >
+            <PhosphorIcon name="again" />
             Refresh
           </button>
         </div>
@@ -429,6 +437,7 @@ function AllAgentsUsagePage({
         <>
           <div className="usage-cards">
             <Card
+              icon="calendar"
               label="This month"
               value={
                 monthTotals
@@ -450,21 +459,23 @@ function AllAgentsUsagePage({
                 <small>{costNote(monthTotals)}</small>
               )}
             </Card>
-            <Card label="Tokens" value={formatTokens(totals.totalTokens)}>
+            <Card icon="hash" label="Tokens" value={formatTokens(totals.totalTokens)}>
               <small>
                 {formatTokens(totals.promptTokens)} in ·{' '}
                 {formatTokens(totals.completionTokens)} out
               </small>
             </Card>
-            <Card label="Busiest chat" value={busiestChatName}>
+            <Card icon="chat" label="Busiest chat" value={busiestChatName}>
               {busiestChat && (
                 <small>
                   {formatCost(busiestChat.totals.costMicros)}
-                  {busiestChatAgents > 0 && ` · ${busiestChatAgents} agents`}
+                  {busiestChatAgents > 0 &&
+                    ` · ${busiestChatAgents} ${busiestChatAgents === 1 ? 'agent' : 'agents'}`}
                 </small>
               )}
             </Card>
             <Card
+              icon="sliders"
               label="Limit"
               value={
                 !limitLoaded
@@ -645,6 +656,7 @@ function SingleAgentUsagePage({
             disabled={exporting || !view.loaded}
             onClick={() => void exportCsv()}
           >
+            <PhosphorIcon name="download" />
             Export CSV
           </button>
         )}
@@ -659,6 +671,7 @@ function SingleAgentUsagePage({
             className="studio-tool-button"
             onClick={view.refresh}
           >
+            <PhosphorIcon name="again" />
             Refresh
           </button>
         </div>
@@ -671,19 +684,20 @@ function SingleAgentUsagePage({
       {!gone && totals && (
         <>
           <div className="usage-cards">
-            <Card label="Cost" value={formatCost(totals.costMicros)}>
+            <Card icon="chart" label="Cost" value={formatCost(totals.costMicros)}>
               {costNote(totals) && <small>{costNote(totals)}</small>}
               {subscriptionNote(totals) && (
                 <small>{subscriptionNote(totals)}</small>
               )}
             </Card>
-            <Card label="Tokens" value={formatTokens(totals.totalTokens)}>
+            <Card icon="hash" label="Tokens" value={formatTokens(totals.totalTokens)}>
               <small>
                 {formatTokens(totals.promptTokens)} in ·{' '}
                 {formatTokens(totals.completionTokens)} out
               </small>
             </Card>
             <Card
+              icon="chat"
               label="Busiest chat"
               value={busiestChat?.key || 'No chat yet'}
             >
@@ -694,9 +708,9 @@ function SingleAgentUsagePage({
                 </small>
               )}
             </Card>
-            <Card label="Calls" value={String(totals.calls)} />
+            <Card icon="pulse" label="Calls" value={String(totals.calls)} />
             {sessionId && chat && (
-              <Card label="This chat" value={formatTokens(chat.totalTokens)}>
+              <Card icon="chat" label="This chat" value={formatTokens(chat.totalTokens)}>
                 <small>{formatCost(chat.costMicros)}</small>
               </Card>
             )}

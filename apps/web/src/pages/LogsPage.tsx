@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { LogLevel } from '@animaos/sdk';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
 
-import { PauseIcon, PlayIcon } from '../components/icons';
+import { CopyIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons';
 import { LogLine } from '../components/system/LogLine';
 import { useLogs } from '../hooks/useLogs';
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
@@ -113,33 +117,32 @@ export function LogsPage({ online }: LogsPageProps) {
         <h2 className="sr-only">What the daemon is saying</h2>
       </div>
       <div className="system-toolbar logs-toolbar">
-        <div
-          className="logs-levels"
-          role="radiogroup"
+        <SegmentedControl<LevelChoice>
+          className="ph-segments logs-levels"
           aria-label="Show at least"
+          value={level}
+          onValueChange={(next) => {
+            if (next !== null) chooseLevel(next);
+          }}
         >
           {LEVEL_CHOICES.map((choice) => (
-            <button
-              key={choice.id}
-              type="button"
-              role="radio"
-              aria-checked={level === choice.id}
-              onClick={() => chooseLevel(choice.id)}
-            >
+            <SegmentedControlItem key={choice.id} value={choice.id}>
               {choice.label}{' '}
               {choice.id === 'error' && errorCount > 0 && (
                 <span className="logs-levels-count">· {errorCount}</span>
               )}
-            </button>
+            </SegmentedControlItem>
           ))}
-        </div>
+        </SegmentedControl>
         <form
           className="system-search logs-search"
           role="search"
           onSubmit={submitSearch}
         >
+          <SearchIcon size={16} />
           <input
             type="search"
+            className="field"
             aria-label="Search logs"
             placeholder="Filter lines"
             value={draft}
@@ -167,7 +170,7 @@ export function LogsPage({ online }: LogsPageProps) {
           aria-pressed={paused}
           onClick={() => setPaused((value) => !value)}
         >
-          {paused ? <PlayIcon size={12} /> : <PauseIcon size={12} />}
+          {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
           {paused ? 'Resume' : 'Pause'}
         </button>
         {paused && view.held > 0 && (
@@ -179,6 +182,7 @@ export function LogsPage({ online }: LogsPageProps) {
           disabled={view.lines.length === 0}
           onClick={() => void copyLines()}
         >
+          <CopyIcon size={16} />
           Copy
         </button>
         <span className="system-note" role="status">

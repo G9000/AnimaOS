@@ -1,5 +1,7 @@
 import { StrictMode, useLayoutEffect } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MicrophoneCapture } from './MicrophoneCapture';
 
@@ -41,6 +43,27 @@ describe('MicrophoneCapture', () => {
     captureMock.stateListener = null;
     captureMock.controllers.length = 0;
     captureMock.listeners.length = 0;
+  });
+
+  it('reserves the mic for an explicit action and keeps keyboard focus on Stop', async () => {
+    const agent = createAgent();
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(<MicrophoneCapture conversationKey="chat" disabled={false} onAdd={onAdd} />);
+    const result = await agent.act({ steps: [{ ref: 'Record audio', action: 'press' }] });
+    expect(result.ok).toBe(false);
+    expect(captureMock.controller.start).not.toHaveBeenCalled();
+    const record = screen.getByRole('button', { name: 'Record audio' });
+    record.focus();
+    await user.keyboard('{Enter}');
+    expect(captureMock.controller.start).toHaveBeenCalledOnce();
+    act(() => captureMock.stateListener?.({ status: 'requesting' }));
+    expect(record).toHaveFocus();
+    act(() => captureMock.stateListener?.({ status: 'recording', startedAt: Date.now() }));
+    expect(screen.getByRole('button', { name: 'Stop recording' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(captureMock.controller.stop).toHaveBeenCalledOnce();
+    expect(onAdd).not.toHaveBeenCalled();
   });
 
   it('starts only on Record and transfers the ready file only on Add recording', () => {

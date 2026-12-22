@@ -1,172 +1,156 @@
-import { AgentAvatar } from './AgentAvatar';
-import { useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
+import { useRef, useState } from 'react';
+
 import {
   AGENT_TALK_TOOL_ACCESS,
   deriveAccessProfile,
 } from '../lib/agent-access';
-import { formatTokens } from './ui-bits';
 import type { AgentDetail } from '../lib/types';
-import { ShieldIcon, SparkIcon } from './icons';
+import { AgentAvatar } from './AgentAvatar';
+import { PhosphorIcon } from './PhosphorIcon';
+import { SettingsCard } from './settings/SettingsKit';
+import { formatTokens } from './ui-bits';
 
-function titleCase(value: string) {
-  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+function communication(agent: AgentDetail) {
+  if (agent.isSteward) {
+    return {
+      label:
+        agent.name.trim().toLowerCase() === 'steward'
+          ? 'System agent'
+          : 'Steward',
+      hint: 'The workspace system agent. It works even without a language model.',
+    };
+  }
+  if (
+    AGENT_TALK_TOOL_ACCESS.tools.every((tool) => agent.toolNames.includes(tool))
+  ) {
+    return {
+      label: 'Talks with agents',
+      hint: 'Can talk with other agents that also allow it.',
+    };
+  }
+  return { label: 'Solo', hint: 'Works alone. Other agents cannot reach it.' };
 }
 
 export function AgentsView({
   agents,
   activeAgentId,
   onSelectAgent,
+  onCreateAgent,
+  locked = false,
 }: {
   agents: readonly AgentDetail[];
   activeAgentId: string;
   onSelectAgent?: (agentId: string) => void;
+  onCreateAgent?: () => void;
+  locked?: boolean;
 }) {
   const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const term = query.trim().toLowerCase();
   const visibleAgents = agents.filter((agent) =>
     `${agent.name} ${agent.provider} ${agent.model} ${agent.status}`
       .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+      .includes(term),
   );
-  return (
-    <section
-      className="studio-page h-full overflow-y-auto"
-      aria-labelledby="agents-view-heading"
-    >
-      <div className="mx-auto w-full max-w-4xl">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3">
-              STANDALONE AGENTS
-            </p>
-            <h2
-              id="agents-view-heading"
-              className="studio-page-title mt-3 text-ink"
-            >
-              Agents
-            </h2>
-          </div>
-          <span className="font-mono text-[12px] text-ink-3">
-            {agents.length} total
-          </span>
-        </div>
-        <p className="studio-page-intro">
-          Each agent works on its own. Inspect their access and current
-          activity.
-        </p>
 
-        <div className="studio-agent-search">
-          <input
-            type="search"
-            className="field"
-            aria-label="Search agents"
-            placeholder="Search by name, model, provider, or status…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <span role="status">
-            {visibleAgents.length} of {agents.length}
-          </span>
-        </div>
-        {!visibleAgents.length && (
-          <div className="studio-empty-result">
-            <span aria-hidden>⌕</span>
-            <p>No agents match your search.</p>
-            <button
-              type="button"
-              className="studio-tool-button"
-              onClick={() => setQuery('')}
+  return (
+    <section className="sk-section agent-directory" aria-label="Agent list">
+      <div className="agent-directory-tools">
+        <Input
+          ref={search}
+          type="search"
+          className="field"
+          aria-label="Search agents"
+          aria-description="Search by name, model, provider or status."
+          placeholder="Search agents…"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {onCreateAgent && (
+          <Button
+            className="ui-button is-primary"
+            onClick={onCreateAgent}
+            disabled={locked}
+          >
+            <PhosphorIcon name="plus" />
+            New agent
+          </Button>
+        )}
+      </div>
+      <span role="status" className="agent-directory-count">
+        {term ? `${visibleAgents.length} of ` : ''}
+        {agents.length} {agents.length === 1 ? 'agent' : 'agents'}
+      </span>
+      {!visibleAgents.length ? (
+        <div className="agent-directory-empty">
+          <p>{term ? 'No agents match your search.' : 'No agents yet.'}</p>
+          {term && (
+            <Button
+              className="ui-button"
+              onClick={() => {
+                setQuery('');
+                search.current?.focus();
+              }}
             >
               Clear search
-            </button>
-          </div>
-        )}
-        <div className="mt-6 grid gap-3 md:grid-cols-2">
+            </Button>
+          )}
+        </div>
+      ) : (
+        <SettingsCard>
           {visibleAgents.map((agent) => {
             const isActive = agent.id === activeAgentId;
-            const talks = AGENT_TALK_TOOL_ACCESS.tools.every((tool) =>
-              agent.toolNames.includes(tool),
-            );
-            const access = titleCase(deriveAccessProfile(agent.toolNames));
+            const kind = communication(agent);
+            const access = deriveAccessProfile(agent.toolNames);
+            const messages = agent.messages.length;
+            const tokens = agent.token_usage.total_tokens;
             return (
               <article
                 key={agent.id}
                 aria-label={`${agent.name} agent`}
-                className="studio-agent-card glass transition hover:border-line-strong"
+                aria-current={isActive ? 'true' : undefined}
+                className="agent-directory-row"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                        isActive
-                          ? 'bg-accent/15 text-accent'
-                          : 'bg-white/[0.04] text-ink-2'
-                      }`}
-                    >
-                      <AgentAvatar id={agent.id} name={agent.name} size={40} />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="truncate font-display text-sm font-semibold text-ink">
-                        {agent.name}
-                      </h3>
-                      <p
-                        className="truncate font-mono text-[11px] text-ink-3"
-                        title={`${agent.provider}/${agent.model}`}
-                      >
-                        {agent.provider}/{agent.model}
-                      </p>
-                    </div>
+                <AgentAvatar id={agent.id} name={agent.name} size={36} />
+                <div>
+                  <div className="agent-directory-name">
+                    <h3>{agent.name}</h3>
+                    <span title={kind.hint}>{kind.label}</span>
+                    {isActive && <span className="agent-current">Current</span>}
                   </div>
-                  <span
-                    className="rounded-full border border-line bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-ink-2"
-                    title={
-                      agent.isSteward
-                        ? 'The workspace system agent. It works even without a language model.'
-                        : talks
-                          ? 'Can talk with other agents that also allow it'
-                          : 'Works alone; other agents cannot reach it'
-                    }
-                  >
-                    {agent.isSteward
-                      ? 'Steward'
-                      : talks
-                        ? 'Talks with agents'
-                        : 'Solo'}
-                  </span>
-                </div>
-                <div className="studio-agent-usage">
-                  <span>
-                    <strong>{agent.messages.length}</strong> messages
-                  </span>
-                  <span>
-                    <strong>
-                      {formatTokens(agent.token_usage.total_tokens)}
-                    </strong>{' '}
-                    tokens
-                  </span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2 font-mono text-[11px] text-ink-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2 py-1">
-                    <SparkIcon size={11} /> Agent {agent.status}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2 py-1">
-                    <ShieldIcon size={11} /> Access {access}
-                  </span>
+                  <p className="agent-directory-model">
+                    {agent.provider}/{agent.model}
+                  </p>
                 </div>
                 {onSelectAgent && (
-                  <button
-                    type="button"
-                    className="mt-4 rounded-xl border border-line px-3 py-2 text-xs text-accent transition hover:bg-accent/10"
+                  <Button
+                    className="ui-button"
+                    disabled={locked}
                     onClick={() => onSelectAgent(agent.id)}
                     aria-label={`Chat with ${agent.name}`}
                   >
-                    {isActive ? 'Continue chat' : 'Open chat'}
-                  </button>
+                    <span>Chat</span>
+                    <PhosphorIcon name="right" />
+                  </Button>
                 )}
+                <div className="agent-directory-info">
+                  <span>{agent.status}</span>
+                  <span>
+                    <PhosphorIcon name="secure" />
+                    {access.charAt(0).toUpperCase() + access.slice(1)} access
+                  </span>
+                  <span>
+                    {messages} {messages === 1 ? 'message' : 'messages'} ·{' '}
+                    {formatTokens(tokens)} {tokens === 1 ? 'token' : 'tokens'}
+                  </span>
+                </div>
               </article>
             );
           })}
-        </div>
-      </div>
+        </SettingsCard>
+      )}
     </section>
   );
 }

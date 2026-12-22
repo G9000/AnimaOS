@@ -7,6 +7,7 @@ import { AgentRunsView } from './AgentRuns';
 import { WorkspaceGoals } from './WorkspaceGoals';
 import { WorkspaceWorkflows } from './WorkspaceWorkflows';
 import { AgentAvatar } from './AgentAvatar';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { BackButton } from './ui-bits';
 import { AgentProactiveView, AgentTasksView } from './AgentWork';
 import { useLatest } from '../hooks/useLatest';
@@ -14,6 +15,14 @@ import { useMenuButton } from '../hooks/useMenuButton';
 import { useRenderScope } from '../hooks/useRenderScope';
 
 type Section = 'Notes' | 'Tasks' | 'Schedules' | 'Runs' | 'Workflows' | 'Goals';
+const VIEW_ICONS: Record<Section, PhosphorIconName> = {
+  Tasks: 'list',
+  Workflows: 'workflow',
+  Notes: 'doc',
+  Schedules: 'calendar',
+  Runs: 'play',
+  Goals: 'focus',
+};
 type TaskStatusFilter = 'All' | 'In progress' | 'Pending' | 'Done';
 type Entry = {
   id: string;
@@ -291,8 +300,8 @@ export function WorkspaceHub({
           </div>
         ) : (
           <>
-            <div className="work-navigation">
-              <div role="tablist" aria-label="Work views" className="work-tabs">
+            <div className="work-navigation section-tabs-head">
+              <div role="tablist" aria-label="Work views" className="section-tabs-list">
                 {(['Tasks', 'Workflows'] as const).map((item) => (
                   <button
                     key={item}
@@ -323,9 +332,10 @@ export function WorkspaceHub({
                     }}
                     aria-selected={section === item}
                     aria-controls="hub-panel"
-                    className="work-tab"
+                    className="section-tab"
                     onClick={() => selectSection(item)}
                   >
+                    <PhosphorIcon name={VIEW_ICONS[item]} />
                     {item === 'Tasks'
                       ? `Tasks · ${taskCounts.All}`
                       : `Workflows${workflowCount === null ? '' : ` · ${workflowCount}`}`}
@@ -334,7 +344,9 @@ export function WorkspaceHub({
               </div>
               <div className="work-more-views">
                 <button {...more.triggerProps} id="hub-more" type="button">
+                  {showingMore && <PhosphorIcon name={VIEW_ICONS[section]} />}
                   {showingMore ? section : 'More'}
+                  <PhosphorIcon name="down" />
                 </button>
                 {more.open && (
                   <div {...more.menuProps} aria-label="More work views">
@@ -349,6 +361,7 @@ export function WorkspaceHub({
                           selectSection(item);
                         }}
                       >
+                        <PhosphorIcon name={VIEW_ICONS[item]} />
                         {item}
                       </button>
                     ))}
@@ -363,7 +376,7 @@ export function WorkspaceHub({
               className="space-y-6"
             >
               {section === 'Tasks' && (
-                <div className="work-status-filters" role="group" aria-label="Task status">
+                <div className="ph-segments work-status-filters" role="group" aria-label="Task status">
                   {(['All', 'In progress', 'Pending', 'Done'] as const).map((filter) => (
                     <button
                       key={filter}
@@ -459,6 +472,7 @@ export function WorkspaceHub({
                         setRevision((value) => value + 1);
                       }}
                     >
+                      <PhosphorIcon name="again" />
                       Refresh
                     </button>
                   </div>

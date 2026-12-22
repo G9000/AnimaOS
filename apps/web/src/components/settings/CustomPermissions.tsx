@@ -3,6 +3,7 @@ import {
   POLICY_CLASSES,
   type ApprovalPolicy,
   type ApprovalPolicyAction,
+  type PermissionMode,
   type PolicyClass,
 } from '@animaos/sdk';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../lib/agent-access';
 import { CLASS_LABELS } from '../../lib/approvals';
 import { daemon } from '../../lib/daemon-api';
+import type { PhosphorIconName } from '../PhosphorIcon';
 import { SettingsCard, SettingsRow } from './SettingsKit';
 
 const ACTIONS: readonly ApprovalPolicyAction[] = ['allow', 'ask', 'deny'];
@@ -23,6 +25,13 @@ export const ACTION_LABELS: Record<ApprovalPolicyAction, string> = {
   allow: 'Allow',
   ask: 'Ask me first',
   deny: 'Block',
+};
+
+export const PERMISSION_ICONS: Record<PermissionMode, PhosphorIconName> = {
+  read_only: 'eye',
+  operate: 'terminal',
+  full_access: 'bolt',
+  custom: 'sliders',
 };
 
 export function CustomCommandNotice({
@@ -122,28 +131,23 @@ function AbilityToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="sk-row settings-ability">
-      <div className="sk-row-main">
-        <div className="sk-row-text">
-          <label className="sk-row-title" htmlFor={`settings-${id}`}>
-            {label}
-          </label>
-          <span className="sk-row-desc" id={`settings-${id}-help`}>
-            {help}
-          </span>
-        </div>
-        <div className="sk-row-control">
-          <input
-            id={`settings-${id}`}
-            type="checkbox"
-            aria-describedby={`settings-${id}-help`}
-            checked={checked}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.checked)}
-          />
-        </div>
-      </div>
-    </div>
+    <SettingsRow
+      as="label"
+      className="settings-ability"
+      title={<span id={`settings-${id}-label`}>{label}</span>}
+      description={<span id={`settings-${id}-help`}>{help}</span>}
+      control={
+        <input
+          id={`settings-${id}`}
+          type="checkbox"
+          aria-labelledby={`settings-${id}-label`}
+          aria-describedby={`settings-${id}-help`}
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      }
+    />
   );
 }
 
@@ -156,6 +160,7 @@ const EXECUTION_TARGET_TOOLS = [
 const BUILT_IN_TOOL_GROUPS = [
   {
     id: 'workspace-files',
+    icon: 'folder',
     label: 'Workspace files',
     help: 'Read and update workspace files and tasks.',
     tools: [
@@ -172,6 +177,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'apps-terminals',
+    icon: 'terminal',
     label: 'Apps & terminals',
     help: 'Run commands, background work, apps and external agents.',
     tools: [
@@ -198,6 +204,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'research',
+    icon: 'search',
     label: 'Research',
     help: 'Search the web, your conversations and saved skills.',
     tools: [
@@ -213,12 +220,14 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'browser',
+    icon: 'globe',
     label: 'Browser',
     help: 'Navigate, inspect pages, interact and transfer files.',
     tools: BROWSER_TOOL_ACCESS.map(({ name }) => name),
   },
   {
     id: 'memory',
+    icon: 'memory',
     label: 'Memory',
     help: 'Find, save, update and manage remembered facts.',
     tools: [
@@ -232,12 +241,14 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'team-coordination',
+    icon: 'agents',
     label: 'Team coordination',
     help: 'Plan work and coordinate background helpers.',
     tools: ['propose_plan', ...BACKGROUND_HELPER_TOOL_ACCESS.tools],
   },
   {
     id: 'connected-work',
+    icon: 'workflow',
     label: 'Connected work',
     help: 'Use automations, saved workflows and approved connected sources.',
     tools: [
@@ -254,6 +265,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'utilities',
+    icon: 'tool',
     label: 'Utilities',
     help: 'Use time, calculations, images, clarifications and saved results.',
     tools: [
@@ -445,6 +457,7 @@ export function CustomToolGrants({
               as="label"
               key={group.id}
               className="settings-tool-group"
+              icon={group.icon}
               title={group.label}
               description={group.help}
               control={
@@ -488,6 +501,7 @@ export function CustomToolGrants({
         </SettingsCard>
         <SettingsCard>
           <SettingsRow
+            icon="globe"
             title="Browser tools"
             description="Browser actions still follow the selected browser policy."
           >

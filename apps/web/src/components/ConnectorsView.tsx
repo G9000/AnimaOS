@@ -35,6 +35,7 @@ import {
   CheckIcon,
   ChevronIcon,
   CopyIcon,
+  KeyRoundIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -1382,6 +1383,7 @@ export function ConnectorsView({
                   >
                     <summary className="sk-row sk-nav">
                       <span className="sk-row-text">
+                        <KeyRoundIcon size={16} />
                         <span className="sk-row-title">OAuth app setup</span>
                         <span className="sk-row-desc">
                           Add the daemon credentials used to start Google and

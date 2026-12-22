@@ -83,7 +83,20 @@ for (const [name, viewport] of [
     await expect(page.getByText('read_file', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Open companion chat' }).click();
 
-    await page.getByRole('button', { name: 'Second opinion' }).click();
+    const opinion = page.getByRole('button', { name: 'Second opinion' });
+    if (name === 'mobile') {
+      const reply = page.locator('.chat-turn.is-agent');
+      const actions = reply.getByRole('button', { name: 'Message actions' });
+      await expect(opinion).toBeHidden();
+      await actions.press('Enter');
+      await page.keyboard.press('Tab');
+      await expect(reply.getByRole('button', { name: 'Copy message' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(actions).toBeFocused();
+      await expect(opinion).toBeHidden();
+      await actions.click();
+    }
+    await opinion.click();
     await expect(page.getByRole('region', { name: 'Second opinion' })).toContainText('Repository and live state were not inspected.');
     const reviews = () => fixture.calls
       .filter(call => call.method === 'POST' && call.path.endsWith('/reviews'))

@@ -6,7 +6,7 @@ import {
   SPEECH_LOCALES,
   type VoiceSettings,
 } from '../../lib/voice-settings';
-import { PenIcon } from '../PenIcon';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { LocalVoicePreview } from './LocalVoicePreview';
 
 const languages = [...DICTATION_LANGUAGES].sort((a, b) =>
@@ -47,7 +47,10 @@ function MicrophoneInput({ settings }: { settings: VoiceSettings }) {
   return (
     <>
       <label className="voice-option">
-        <span>Microphone input</span>
+        <span>
+          <PhosphorIcon name="mic" />
+          Microphone input
+        </span>
         <select
           aria-label="Microphone input"
           value={settings.microphoneId}
@@ -91,12 +94,12 @@ export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
       className="settings-item profile-setting-row voice-preferences"
       aria-label="Voice input"
     >
-      <span className="settings-item-icon" aria-hidden="true">
-        <PenIcon name="microphone-fill" size={16} />
-      </span>
       <div className="voice-preferences-body">
         <label className="voice-option">
-          <strong>Chat microphone</strong>
+          <strong>
+            <PhosphorIcon name="mic" />
+            Chat microphone
+          </strong>
           <select
             aria-label="Chat microphone"
             value={dictationEngine}
@@ -140,7 +143,10 @@ function DictationOptions({ settings }: { settings: VoiceSettings }) {
             : 'Use local Whisper on this computer when configured. Ask before using the browser’s speech service.'}
       </small>
       <label className="voice-option">
-        <span>Spoken language</span>
+        <span>
+          <PhosphorIcon name="globe" />
+          Spoken language
+        </span>
         <select
           aria-label="Spoken language"
           value={language}
@@ -162,7 +168,10 @@ function DictationOptions({ settings }: { settings: VoiceSettings }) {
         </select>
       </label>
       <label className="voice-option">
-        <span>Push to talk</span>
+        <span>
+          <PhosphorIcon name="bolt" />
+          Push to talk
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -178,7 +187,10 @@ function DictationOptions({ settings }: { settings: VoiceSettings }) {
         Ctrl or ⌘ + Shift + D toggles dictation in the composer. Esc cancels.
       </small>
       <label className="voice-option">
-        <span>Clean up automatically</span>
+        <span>
+          <PhosphorIcon name="pencil" />
+          Clean up automatically
+        </span>
         <input
           type="checkbox"
           role="switch"
@@ -192,7 +204,10 @@ function DictationOptions({ settings }: { settings: VoiceSettings }) {
         the draft.
       </small>
       <label className="voice-terms">
-        <span>Personal dictionary</span>
+        <span>
+          <PhosphorIcon name="book" />
+          Personal dictionary
+        </span>
         <textarea
           aria-label="Personal dictionary"
           rows={2}

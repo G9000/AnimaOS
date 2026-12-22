@@ -37,7 +37,7 @@
   flex-direction: column;
   gap: 2px;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   padding: 12px;
 }
 .usage-card-label {
@@ -106,7 +106,7 @@
   font-size: 13px;
 }
 .usage-table a {
-  color: var(--color-action);
+  color: var(--ph-link);
   text-decoration: underline;
 }
 @media (max-width: 640px) {
@@ -155,7 +155,7 @@
 .system-field select,
 .system-search input {
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   padding: 6px 8px;
   background: var(--color-abyss);
   color: var(--color-ink);
@@ -185,7 +185,7 @@
   min-height: 12rem;
   overflow: auto;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   padding: 8px;
   background: var(--color-abyss);
   font-family: var(--font-mono);
@@ -233,7 +233,7 @@
   align-items: flex-start;
   gap: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   padding: 12px;
 }
 .system-card-warn {

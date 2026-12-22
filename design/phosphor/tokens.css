@@ -14,7 +14,8 @@
   font-display: swap;
 }
 
-:root {
+:root,
+.ph-dark {
   /* The six source colors from the Phosphor board. */
   --ph-black: #000000;
   --ph-graphite: #17171a;
@@ -67,7 +68,8 @@
   --ph-move: 170ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  .ph-dark {
     --ph-quick: 0ms;
     --ph-move: 0ms;
   }

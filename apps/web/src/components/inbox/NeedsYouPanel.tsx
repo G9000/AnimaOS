@@ -10,6 +10,7 @@ import {
 } from '../../lib/needs-you';
 import { PLAN_TOOL } from '../../lib/plan';
 import { XIcon } from '../icons';
+import { SectionTabs } from '../SectionTabs';
 
 export type DoneToday =
   | { state: 'loading' }
@@ -92,186 +93,183 @@ export function NeedsYouPanel({
 
   return (
     <div className="needs-you-panel">
-      <div className="needs-you-head">
-        <div className="needs-you-tabs" role="tablist" aria-label="Inbox">
+      <SectionTabs
+        label="Inbox"
+        items={[
+          { id: 'needs', label: `Needs you · ${items.length}` },
+          {
+            id: 'done',
+            label:
+              doneCount === null ? 'Done today' : `Done today · ${doneCount}`,
+          },
+        ]}
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          if (next === 'done') onShowDone();
+        }}
+        actions={
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === 'needs'}
-            onClick={() => setTab('needs')}
+            className="studio-tool-button"
+            aria-label="Close inbox"
+            onClick={onClose}
           >
-            Needs you · {items.length}
+            <XIcon />
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'done'}
-            onClick={() => {
-              setTab('done');
-              onShowDone();
-            }}
-          >
-            Done today{doneCount === null ? '' : ` · ${doneCount}`}
-          </button>
-        </div>
-        <button
-          type="button"
-          className="studio-tool-button"
-          aria-label="Close inbox"
-          onClick={onClose}
-        >
-          <XIcon size={14} />
-        </button>
-      </div>
-
-      {tab === 'needs' ? (
-        items.length === 0 ? (
-          <p className="needs-you-empty">
-            Nothing needs you right now. {agentName} will put anything that does
-            here, and on Telegram if it’s connected.
-          </p>
-        ) : (
-          <ul className="needs-you-list" aria-label="Waiting for you">
-            {items.map((item) => (
-              <li
-                key={item.id}
-                className="needs-you-item"
-                data-kind={item.kind}
-              >
-                <div className="needs-you-meta">
-                  <span className="needs-you-kind">
-                    {KIND_LABEL[item.kind]}
-                  </span>
-                  <span>{timeAgo(item.atMs)}</span>
-                </div>
-                <ItemBody item={item} />
-                <div className="needs-you-actions">
-                  {item.kind === 'approve' && (
-                    <>
+        }
+      >
+        {tab === 'needs' ? (
+          items.length === 0 ? (
+            <p className="needs-you-empty">
+              Nothing needs you right now. {agentName} will put anything that
+              does here, and on Telegram if it’s connected.
+            </p>
+          ) : (
+            <ul className="needs-you-list" aria-label="Waiting for you">
+              {items.map((item) => (
+                <li
+                  key={item.id}
+                  className="needs-you-item"
+                  data-kind={item.kind}
+                >
+                  <div className="needs-you-meta">
+                    <span className="needs-you-kind">
+                      {KIND_LABEL[item.kind]}
+                    </span>
+                    <span>{timeAgo(item.atMs)}</span>
+                  </div>
+                  <ItemBody item={item} />
+                  <div className="needs-you-actions">
+                    {item.kind === 'approve' && (
+                      <>
+                        <button
+                          type="button"
+                          className="needs-you-primary"
+                          disabled={busy === item.id}
+                          onClick={() => void decide(item, 'allow_once')}
+                        >
+                          {item.approval.tool === PLAN_TOOL
+                            ? 'Start plan'
+                            : 'Allow once'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === item.id}
+                          onClick={() => void decide(item, 'deny')}
+                        >
+                          {item.approval.tool === PLAN_TOOL
+                            ? 'Not now'
+                            : 'Deny'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            go(() =>
+                              openSession(
+                                item.approval.agentId,
+                                item.approval.sessionId,
+                              ),
+                            )
+                          }
+                        >
+                          Open chat
+                        </button>
+                      </>
+                    )}
+                    {item.kind === 'pair' && (
+                      <>
+                        <button
+                          type="button"
+                          className="needs-you-primary"
+                          disabled={busy === item.id}
+                          onClick={() =>
+                            void run(item.id, async () =>
+                              (await approvePairing(
+                                item.connector.id,
+                                item.chatId,
+                              ))
+                                ? null
+                                : 'Could not approve the chat. Try again from Connections.',
+                            )
+                          }
+                        >
+                          Approve chat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => go(() => openPage('connectors'))}
+                        >
+                          Open Connections
+                        </button>
+                      </>
+                    )}
+                    {item.kind === 'fix' && (
                       <button
                         type="button"
                         className="needs-you-primary"
-                        disabled={busy === item.id}
-                        onClick={() => void decide(item, 'allow_once')}
-                      >
-                        {item.approval.tool === PLAN_TOOL
-                          ? 'Start plan'
-                          : 'Allow once'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy === item.id}
-                        onClick={() => void decide(item, 'deny')}
-                      >
-                        {item.approval.tool === PLAN_TOOL ? 'Not now' : 'Deny'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          go(() =>
-                            openSession(
-                              item.approval.agentId,
-                              item.approval.sessionId,
-                            ),
-                          )
-                        }
-                      >
-                        Open chat
-                      </button>
-                    </>
-                  )}
-                  {item.kind === 'pair' && (
-                    <>
-                      <button
-                        type="button"
-                        className="needs-you-primary"
-                        disabled={busy === item.id}
-                        onClick={() =>
-                          void run(item.id, async () =>
-                            (await approvePairing(
-                              item.connector.id,
-                              item.chatId,
-                            ))
-                              ? null
-                              : 'Could not approve the chat. Try again from Connections.',
-                          )
-                        }
-                      >
-                        Approve chat
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => go(() => openPage('connectors'))}
                       >
                         Open Connections
                       </button>
-                    </>
+                    )}
+                    {item.kind === 'review' && (
+                      <button
+                        type="button"
+                        className="needs-you-primary"
+                        onClick={() => go(() => openPage('skills'))}
+                      >
+                        Review in Skills
+                      </button>
+                    )}
+                  </div>
+                  {errors[item.id] && (
+                    <p className="needs-you-error" role="alert">
+                      {errors[item.id]}
+                    </p>
                   )}
-                  {item.kind === 'fix' && (
-                    <button
-                      type="button"
-                      className="needs-you-primary"
-                      onClick={() => go(() => openPage('connectors'))}
-                    >
-                      Open Connections
-                    </button>
-                  )}
-                  {item.kind === 'review' && (
-                    <button
-                      type="button"
-                      className="needs-you-primary"
-                      onClick={() => go(() => openPage('skills'))}
-                    >
-                      Review in Skills
-                    </button>
-                  )}
+                </li>
+              ))}
+            </ul>
+          )
+        ) : done.state === 'loading' ? (
+          <p className="needs-you-empty" role="status">
+            Reading today’s activity…
+          </p>
+        ) : done.state === 'error' ? (
+          <p className="needs-you-error" role="alert">
+            {done.message}
+          </p>
+        ) : done.actions.length === 0 ? (
+          <p className="needs-you-empty">
+            {agentName} hasn’t changed anything today. Reads and searches aren’t
+            listed.
+          </p>
+        ) : (
+          <ul className="needs-you-list" aria-label="Done today">
+            {done.actions.map((action) => (
+              <li
+                key={action.id}
+                className="needs-you-done"
+                data-failed={action.failed || undefined}
+              >
+                <div className="needs-you-done-text">
+                  <strong>
+                    {action.title}
+                    {action.failed && (
+                      <span className="needs-you-failed"> · didn’t work</span>
+                    )}
+                  </strong>
+                  {action.detail && <span>{action.detail}</span>}
                 </div>
-                {errors[item.id] && (
-                  <p className="needs-you-error" role="alert">
-                    {errors[item.id]}
-                  </p>
-                )}
+                <time dateTime={new Date(action.atMs).toISOString()}>
+                  {clock(action.atMs)}
+                </time>
               </li>
             ))}
           </ul>
-        )
-      ) : done.state === 'loading' ? (
-        <p className="needs-you-empty" role="status">
-          Reading today’s activity…
-        </p>
-      ) : done.state === 'error' ? (
-        <p className="needs-you-error" role="alert">
-          {done.message}
-        </p>
-      ) : done.actions.length === 0 ? (
-        <p className="needs-you-empty">
-          {agentName} hasn’t changed anything today. Reads and searches aren’t
-          listed.
-        </p>
-      ) : (
-        <ul className="needs-you-list" aria-label="Done today">
-          {done.actions.map((action) => (
-            <li
-              key={action.id}
-              className="needs-you-done"
-              data-failed={action.failed || undefined}
-            >
-              <div className="needs-you-done-text">
-                <strong>
-                  {action.title}
-                  {action.failed && (
-                    <span className="needs-you-failed"> · didn’t work</span>
-                  )}
-                </strong>
-                {action.detail && <span>{action.detail}</span>}
-              </div>
-              <time dateTime={new Date(action.atMs).toISOString()}>
-                {clock(action.atMs)}
-              </time>
-            </li>
-          ))}
-        </ul>
-      )}
+        )}
+      </SectionTabs>
       <div className="needs-you-foot">
         <span>
           {tab === 'needs'

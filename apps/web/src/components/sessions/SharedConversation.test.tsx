@@ -20,7 +20,10 @@ it('waits for separate viewer credentials and never requests owner APIs', async 
   fireEvent.change(screen.getByLabelText('Viewer secret'), { target: { value: 'separate-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }));
   expect(await screen.findByRole('heading', { name: 'Plans' })).toBeInTheDocument();
-  expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Anima' })).toHaveClass('ph-wordmark');
+  const transcript = screen.getByRole('region', { name: 'Shared transcript' });
+  expect(transcript).toHaveTextContent('<img src="https://private.example/">');
+  expect(transcript.querySelector('img')).toBeNull();
   expect(screen.queryByRole('textbox', { name: /message/i })).not.toBeInTheDocument();
   expect(requests.every(({ url }) => url.startsWith('/api/shared/conversations/share-one'))).toBe(true);
   expect(requests.every(({ init }) => init?.credentials === 'omit')).toBe(true);

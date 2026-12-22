@@ -9,6 +9,7 @@ import {
   type SavedState,
 } from '../../hooks/useSaveToMemory';
 import type { ChatMessage } from '../../lib/types';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 type State =
   | { kind: 'idle' }
@@ -59,6 +60,7 @@ export function SaveToMemory({
           });
         }}
       >
+        <PhosphorIcon name={shown.kind === 'saved' ? 'check' : 'book'} />
         {shown.kind === 'saving'
           ? SAVING_LABEL
           : shown.kind === 'saved'

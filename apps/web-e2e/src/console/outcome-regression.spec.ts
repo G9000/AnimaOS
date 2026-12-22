@@ -288,7 +288,7 @@ for (const [name, viewport] of [
     await page.evaluate(() => {
       location.hash = '#/appearance';
     });
-    await page.getByRole('checkbox', { name: /Advanced input/ }).check();
+    await page.getByRole('switch', { name: /Advanced input/ }).click();
     await page.getByRole('button', { name: 'Open companion chat' }).click();
     await page
       .locator('summary')

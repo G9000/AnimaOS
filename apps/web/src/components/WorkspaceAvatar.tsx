@@ -1,3 +1,4 @@
+import { PhosphorIcon } from './PhosphorIcon';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useEffect, useRef, useState } from 'react';
 
@@ -144,19 +145,7 @@ export function WorkspaceAvatar({
           aria-hidden
           className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-black/45 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"
         >
-          <svg
-            width={mobile ? 12 : 14}
-            height={mobile ? 12 : 14}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M14.5 4 16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l1.5-3h5Z" />
-            <circle cx="12" cy="13" r="3" />
-          </svg>
+          <PhosphorIcon name="image" size={mobile ? 12 : 16} />
         </span>
       </button>
       <input

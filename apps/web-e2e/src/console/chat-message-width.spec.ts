@@ -2,6 +2,136 @@ import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
 import { createState, session } from './fixtures/state';
 
+function recent(name: string, lastActivityAtMs: number) {
+  return {
+    ...session('chat:' + name, name),
+    messageCount: 1,
+    lastActivityAtMs,
+  };
+}
+
+test('the empty main chat offers only this agent’s recent conversations and editable ideas', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:home'), mainChat: true };
+  state.sessions = [
+    main,
+    recent('First', 1),
+    recent('Third', 3),
+    recent('Second', 2),
+    recent('Latest', 4),
+    { ...recent('Archived', 7), archived: true },
+    { ...recent('Empty', 8), messageCount: 0 },
+    { ...recent('Helper', 9), agentId: 'helper' },
+    { ...recent('Job', 10), kind: 'job' },
+  ];
+  state.messages[main.id] = [];
+  state.messages['chat:Latest'] = [
+    {
+      id: 'old',
+      role: 'assistant',
+      text: 'Previous conversation.',
+      attachments: [],
+      metadata: {},
+      createdAtMs: Date.now(),
+    },
+  ];
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.setViewportSize({ width: 390, height: 730 });
+  await page.goto('/');
+  const list = page.getByRole('group', { name: 'Recent chats' });
+  await expect(list.getByRole('button')).toHaveText([
+    /^Latest/,
+    /^Third/,
+    /^Second/,
+  ]);
+  await expect(page.locator('.companion-chat-panel .agent-avatar')).toHaveCount(
+    0,
+  );
+  await page.getByRole('button', { name: 'Try a prompt' }).click();
+  await page.getByRole('button', { name: /Plan my day/ }).click();
+  const field = page.getByPlaceholder('Message Anima…');
+  await expect(field).toHaveValue('Help me plan my day');
+  await expect(list).toHaveCount(0);
+  await field.fill('');
+  await list.getByRole('button', { name: /^Latest/ }).click();
+  await expect(
+    page.getByText('Previous conversation.', { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Main chat', exact: true })
+    .first()
+    .click();
+  await expect(list).toBeVisible();
+  expect(state.runs).toHaveLength(0);
+  fixture.assertClean();
+});
+
+test('both speakers share a reading column and the default composer uses one unboxed row', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:column'), mainChat: true, messageCount: 2 };
+  state.sessions = [main];
+  state.messages[main.id] = (['user', 'assistant'] as const).map(
+    (role, index) => ({
+      role,
+      text: index ? 'I can help.' : 'Look at this draft.',
+      id: String(index),
+      createdAtMs: Date.now(),
+      attachments: [],
+      metadata: {},
+    }),
+  );
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/');
+  const user = page.locator('.chat-turn.is-user');
+  const assistant = page.locator('.chat-turn.is-agent');
+  await expect(user.getByText('You', { exact: true })).toBeVisible();
+  await expect(assistant.getByText('Anima', { exact: true })).toBeVisible();
+  const field = page.getByPlaceholder('Message Anima…');
+  await expect(field).toBeEditable();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 740 });
+    const lines = page.locator('.chat-body, .composer-bar');
+    const bounds = await lines.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        return {
+          x: box.x,
+          width: box.width,
+          background: style.backgroundColor,
+          shadow: style.boxShadow,
+        };
+      }),
+    );
+    expect(bounds).toHaveLength(3);
+    for (const box of bounds) {
+      expect(box.x).toBeCloseTo(bounds[0].x, 0);
+      expect(box.width).toBeCloseTo(bounds[0].width, 0);
+      expect(box.background).toBe('rgba(0, 0, 0, 0)');
+      expect(box.shadow).toBe('none');
+    }
+    const input = (await field.boundingBox())!;
+    for (const name of ['Add', 'Send']) {
+      const control = (await page
+        .getByRole('button', { name, exact: true })
+        .boundingBox())!;
+      expect(
+        Math.abs(control.y + control.height / 2 - input.y - input.height / 2),
+      ).toBeLessThan(4);
+    }
+    await field.fill('A draft that wraps onto multiple lines. '.repeat(12));
+    await expect
+      .poll(() => field.evaluate((el) => el.clientHeight))
+      .toBeGreaterThan(40);
+    await field.fill('');
+  }
+  fixture.assertClean();
+});
+
 test('a narrow advanced composer keeps the full line and an editable starter across navigation', async ({ page }) => {
   const state = createState();
   const chat = { ...session('chat:draft', 'Conversation'), mainChat: true, messageCount: 0 };
@@ -10,7 +140,7 @@ test('a narrow advanced composer keeps the full line and an editable starter acr
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 610 });
   await page.goto('/#/appearance');
-  await page.getByRole('checkbox', { name: /Advanced input/ }).check();
+  await page.getByRole('switch', { name: /Advanced input/ }).click();
   await page.getByRole('button', { name: 'Open companion chat' }).click();
   const field = page.getByPlaceholder('Message Anima…');
   await expect(field).toBeEditable();
@@ -42,17 +172,31 @@ test('composer menus stay below the header and let the keyboard leave on a short
   const input = page.getByPlaceholder('Message Anima…');
   await expect(input).toBeEditable();
   const add = page.getByRole('button', { name: 'Add', exact: true });
+  const menu = page.getByRole('menu');
+  const header = await page.locator('.scenic-topbar').boundingBox();
+  const expectMenuBelowHeader = async () => {
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+  };
+  const commands = page.getByRole('menuitem', { name: 'Commands' });
+  await add.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeFocused();
+  await expectMenuBelowHeader();
+  await page.keyboard.press('c');
+  await expect(commands).toBeFocused();
+  await expect(commands).toBeInViewport({ ratio: 1 });
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
   await add.press('ArrowUp');
-  await expect(page.getByRole('menuitem', { name: /Commands/ })).toBeFocused();
+  await expect(commands).toBeFocused();
   await page.keyboard.press('Tab');
   const picker = page.getByRole('button', { name: /Change how it works/ });
   await expect(picker).toBeFocused();
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(menu).toHaveCount(0);
   await picker.press('ArrowDown');
-  const menu = page.getByRole('menu');
-  const header = await page.locator('.scenic-topbar').boundingBox();
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+  await expect(page.getByRole('menuitemradio', { name: /^Do\b/ })).toBeFocused();
+  await expectMenuBelowHeader();
   await page.keyboard.press('End');
   const allModels = page.getByRole('menuitem', { name: /All models in Settings/ });
   await expect(allModels).toBeFocused();
@@ -64,6 +208,26 @@ test('composer menus stay below the header and let the keyboard leave on a short
     const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
     return el.scrollHeight > el.clientHeight && el.clientHeight % lineHeight === 0;
   })).toBe(true);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await input.fill('');
+  await add.press('ArrowUp');
+  await expect(commands).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('/');
+  await expect(page.getByRole('listbox', { name: 'Commands' })).toBeInViewport({ ratio: 1 });
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await input.fill('');
+  await page.getByText('Success criteria', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Check this result' }).check();
+  const acceptance = page.getByRole('checkbox', { name: 'Require my acceptance' });
+  await acceptance.focus();
+  await expect(acceptance).toBeInViewport({ ratio: 1 });
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect(send).toBeInViewport({ ratio: 1 });
   expect(state.runs).toHaveLength(0);
   fixture.assertClean();
 });
@@ -106,7 +270,7 @@ test('assistant replies use the full conversation width', async ({ page }) => {
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const reply = page.locator('.chat-turn.is-agent .scenic-agent-text');
+  const reply = page.locator('.chat-turn.is-agent .chat-body');
   await expect(reply).toBeVisible();
   const widths = await reply.evaluate((element) => ({
     reply: element.getBoundingClientRect().width,

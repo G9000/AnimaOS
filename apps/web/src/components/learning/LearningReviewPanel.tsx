@@ -10,6 +10,7 @@ import type {
   SkillDetail,
   SkillDraft,
 } from '@animaos/sdk';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { LearningSkillDraftForm } from './LearningSkillDraftForm';
 import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
@@ -281,6 +282,7 @@ export function LearningReviewPanel({
         <div className="sk-row">
           <div className="sk-row-main">
             <div className="sk-row-text">
+              <PhosphorIcon name="idea" />
               <label
                 htmlFor="learning-auto-review"
                 className="sk-row-title"
@@ -327,6 +329,7 @@ export function LearningReviewPanel({
             disabled={!api || loading || busy}
             onClick={() => void refreshReviews(generation.current, true)}
           >
+            <PhosphorIcon name="again" />
             {refreshing ? 'Refreshing reviews…' : 'Refresh reviews'}
           </button>
         </div>

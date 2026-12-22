@@ -319,7 +319,7 @@
 .clarification-card {
   min-width: 0;
   border: 1px solid var(--color-line);
-  border-radius: 16px;
+  border-radius: var(--panel-radius);
   background: var(--color-panel);
   padding: 20px;
   font-size: 14px;
@@ -346,7 +346,7 @@
   margin-top: 6px;
   padding: 9px 12px;
   border: 1px solid var(--color-line);
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   cursor: pointer;
 }
 .clarification-choice:has(input:checked) {
@@ -357,12 +357,12 @@
   flex-shrink: 0;
 }
 .clarification-card textarea {
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   resize: vertical;
   min-height: 64px;
 }
 .clarification-card button[type='submit'] {
-  border-radius: 10px;
+  border-radius: var(--control-radius);
   background: var(--color-ink);
   color: var(--color-panel);
   padding: 8px 16px;

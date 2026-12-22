@@ -1,5 +1,13 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  getConfig,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { ChatGptClient, type ChatGptModelsSnapshot } from '@animaos/sdk';
 import {
   afterEach,
@@ -68,8 +76,8 @@ function renderSetup(
 const button = (name: string) => screen.getByRole('button', { name });
 
 async function start(user: UserEvent) {
-  await waitFor(() => expect(button('Set it up')).toBeEnabled());
-  await user.click(button('Set it up'));
+  await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
+  await user.click(button('Set up Anima'));
 }
 
 async function toAccess(user: UserEvent) {
@@ -90,8 +98,8 @@ async function toVoice(user: UserEvent) {
 }
 
 async function openExisting(user: UserEvent) {
-  await waitFor(() => expect(button('Open it')).toBeEnabled());
-  await user.click(button('Open it'));
+  await waitFor(() => expect(button('Open workspace')).toBeEnabled());
+  await user.click(button('Open workspace'));
 }
 
 describe('CompanionSetup', () => {
@@ -111,7 +119,7 @@ describe('CompanionSetup', () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(savedWorkspace);
     renderSetup({ embedded: true });
     expect(
-      screen.queryByRole('button', { name: 'Set it up' }),
+      screen.queryByRole('button', { name: 'Set up Anima' }),
     ).not.toBeInTheDocument();
     await waitFor(() => expect(button('Continue')).toBeEnabled());
     expect(
@@ -1113,7 +1121,7 @@ describe('CompanionSetup', () => {
     const create = vi.spyOn(daemon, 'bootstrapWorkspace');
     renderSetup();
     expect(await screen.findByText('Storage unavailable')).toBeVisible();
-    expect(button('Set it up')).toBeDisabled();
+    expect(button('Set up Anima')).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
     expect(button('Retry workspace')).toBeVisible();
   });
@@ -1136,9 +1144,9 @@ describe('CompanionSetup', () => {
       .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
     renderSetup();
     const user = userEvent.setup();
-    await waitFor(() => expect(button('Set it up')).toBeEnabled());
+    await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
     expect(
-      screen.queryByRole('button', { name: 'Open it' }),
+      screen.queryByRole('button', { name: 'Open workspace' }),
     ).not.toBeInTheDocument();
     await toAccess(user);
     expect(
@@ -1191,6 +1199,114 @@ async function toVoiceFromModel(user: UserEvent) {
 describe('CompanionSetup form', () => {
   beforeEach(() => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+  });
+
+  it('offers only setup and resume, with no prescribed task to try', async () => {
+    renderSetup();
+    const user = userEvent.setup();
+    await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
+    expect(screen.getAllByRole('button')).toEqual([
+      button('Set up Anima'),
+      button('Open workspace'),
+    ]);
+    expect(button('Open workspace')).toHaveAccessibleDescription(
+      'Use your saved settings.',
+    );
+    await user.tab();
+    expect(button('Set up Anima')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(
+      screen.getByRole('heading', { name: 'Choose a model' }),
+    ).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Try a task' })).toBeNull();
+    await user.click(button('Back'));
+    expect(button('Set up Anima')).toBeEnabled();
+  });
+
+  it('exposes named SDK controls and lets the owner change introductions by keyboard', async () => {
+    const agent = createAgent();
+    renderSetup();
+    const user = userEvent.setup();
+    await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
+    const labels = () =>
+      agent
+        .snapshot()
+        .filter(
+          (entry) =>
+            !entry.offPage &&
+            entry.component !== 'more' &&
+            entry.component !== 'closed',
+        )
+        .map((entry) => {
+          expect(entry.label, entry.component + ' needs a name').toBeTruthy();
+          return entry.label;
+        });
+    expect(labels()).toEqual(
+      expect.arrayContaining(['Set up Anima', 'Open workspace']),
+    );
+    await act(async () => {
+      const result = await agent.act({
+        steps: [{ ref: 'Set up Anima', action: 'press' }],
+      });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+    await user.click(button('Continue'));
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        'Personality',
+        'Memory and context',
+        'Your name',
+        'Agent name',
+      ]),
+    );
+    const controls = agent.snapshot();
+    const choices = [
+      ['Personality', 'Quiet'],
+      ['Memory and context', 'M.O.T.H.E.R'],
+    ].map(([ref, label]) => {
+      const item = controls
+        .find((entry) => entry.label === ref)
+        ?.items?.find((option) => option.label === label);
+      expect(item, label).toBeDefined();
+      return { ref, action: 'setValue', args: [item!.value] };
+    });
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [
+          { ref: 'Your name', action: 'setValue', args: ['Jo'] },
+          ...choices,
+        ],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Your name' })).toHaveValue(
+      'Jo',
+    );
+    const quiet = screen.getByRole('radio', { name: 'Quiet' });
+    expect(quiet).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'M.O.T.H.E.R' })).toBeChecked();
+    quiet.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Balanced' })).toBeChecked();
+    expect(
+      screen.getByRole('heading', { name: 'Introductions' }),
+    ).toBeVisible();
+    await user.click(button('Continue'));
+    expect(labels()).toEqual(
+      expect.arrayContaining(['Home folder', 'Back', 'Continue']),
+    );
+    const folderChange = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [
+          { ref: 'Home folder', action: 'setValue', args: ['/workspace/jo'] },
+        ],
+      }),
+    );
+    expect(folderChange.ok, folderChange.error?.message).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Home folder' })).toHaveValue(
+      '/workspace/jo',
+    );
+    expect(daemon.inspectWorkspace).not.toHaveBeenCalled();
   });
 
   it('goes back from an existing workspace to the welcome step, not past it', async () => {

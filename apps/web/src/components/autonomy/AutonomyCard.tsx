@@ -9,6 +9,7 @@ import {
   type AgentAutonomy,
   type AutonomyPatch,
 } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { Switch } from '../ui-bits';
 import {
   SettingsCard,
@@ -148,12 +149,14 @@ export function AutonomyCard({
           >
             <SettingsCard>
               <SettingsRow
+                icon="spark"
                 title="Use the smart check"
                 control={
                   <Switch
                     checked={autonomy.smartCheck}
                     disabled={saving}
                     label="Smart check"
+                    agentConfirmation="Change the agent’s smart check setting."
                     onChange={(on) => void save({ smartCheck: on })}
                   />
                 }
@@ -228,6 +231,7 @@ export function AutonomyCard({
                   }}
                 />
                 <button type="submit" className="ui-button" disabled={saving}>
+                  <PhosphorIcon name="plus" />
                   Add
                 </button>
               </form>

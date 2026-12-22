@@ -21,6 +21,10 @@
 | `apps/*` | Web console, playground, end-to-end tests and Astro sites. |
 | `tools/workspace-dev` | Host selection, ports and process orchestration. `rust` is the only supported host. Keep host details out of clients. |
 
+### Web console UI
+
+Before using ui-sdk, follow the `ui-sdk` skill if installed and read `node_modules/@ui-sdk/react/docs/llms.txt` from `apps/web`. To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading and read `rendering.md` in the same directory.
+
 ### Agent behavior
 
 Trace a representative request through the runtime before tuning instructions. Keep policy in code. Check what reaches the model with custom identities, restricted tools and the final tool-free reply. Keep each rule in one place.

@@ -1,6 +1,7 @@
 import { useMenuButton } from '../hooks/useMenuButton';
+import { ComposerMenu } from './ComposerMenu';
 import { MODEL_SUGGESTIONS } from '../lib/daemon-api';
-import { BoltIcon, CheckIcon, ChevronIcon, ListChecksIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 
 /** Plan or Do for what the owner sends next. */
 export interface ComposerModeState {
@@ -73,8 +74,7 @@ export function ComposerMode({
         data-plan={planning || undefined}
         aria-label={`${mode ? (planning ? 'Plan' : 'Do') : 'Model'}, ${model ? model.current || model.provider : 'mode'}. Change how it works`}
       >
-        {mode &&
-          (planning ? <ListChecksIcon size={13} /> : <BoltIcon size={13} />)}
+        {mode && <PhosphorIcon name={planning ? 'list' : 'bolt'} />}
         {mode && <span>{planning ? 'Plan' : 'Do'}</span>}
         {mode && model && <i aria-hidden>·</i>}
         {model && (
@@ -82,10 +82,10 @@ export function ComposerMode({
             {model.current || model.provider}
           </span>
         )}
-        <ChevronIcon size={12} />
+        <PhosphorIcon name="down" />
       </button>
       {open && (
-        <div {...menuProps} className="composer-menu">
+        <ComposerMenu menu={menuProps}>
           {mode && (
             <div role="group" aria-label="How it works">
               <span className="composer-menu-label">How it works</span>
@@ -99,12 +99,12 @@ export function ComposerMode({
                   close();
                 }}
               >
-                <BoltIcon size={14} />
+                <PhosphorIcon name="bolt" />
                 <span>
                   <strong>Do</strong>
                   <small>Gets on with it</small>
                 </span>
-                {!planning && <CheckIcon size={13} />}
+                {!planning && <PhosphorIcon name="check" />}
               </button>
               <button
                 type="button"
@@ -118,7 +118,7 @@ export function ComposerMode({
                   close();
                 }}
               >
-                <ListChecksIcon size={14} />
+                <PhosphorIcon name="list" />
                 <span>
                   <strong>Plan</strong>
                   <small>
@@ -127,7 +127,7 @@ export function ComposerMode({
                       : 'Needs permission to propose plans'}
                   </small>
                 </span>
-                {planning && <CheckIcon size={13} />}
+                {planning && <PhosphorIcon name="check" />}
               </button>
             </div>
           )}
@@ -150,7 +150,7 @@ export function ComposerMode({
                   <span>
                     <strong>{name}</strong>
                   </span>
-                  {name === model.current && <CheckIcon size={13} />}
+                  {name === model.current && <PhosphorIcon name="check" />}
                 </button>
               ))}
               {model.onEffort && model.efforts && model.efforts.length > 0 && (
@@ -190,7 +190,7 @@ export function ComposerMode({
                   }}
                 >
                   {model.moreLabel ?? 'All models and providers…'}
-                  <span aria-hidden="true">→</span>
+                  <PhosphorIcon name="right" />
                 </button>
               )}
               {model.error && (
@@ -200,7 +200,7 @@ export function ComposerMode({
               )}
             </div>
           )}
-        </div>
+        </ComposerMenu>
       )}
     </div>
   );

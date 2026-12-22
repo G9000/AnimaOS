@@ -18,6 +18,7 @@ import {
   toolNamesForProfile,
   type AccessProfile,
 } from '../lib/agent-access';
+import { ownerNameFromSystem, systemWithOwnerName } from '../lib/owner-name';
 import type { AgentDetail } from '../lib/types';
 import {
   MODEL_SUGGESTIONS,
@@ -25,7 +26,7 @@ import {
   type DaemonProvider,
 } from '../lib/daemon-api';
 import { AlertIcon } from './icons';
-import { PenIcon } from './PenIcon';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { ProfileVoice } from './ProfileVoice';
 import { ChatGptConnection } from './ChatGptConnection';
 import { ChatGptModelSelect } from './ChatGptModelSelect';
@@ -43,6 +44,7 @@ import {
   CustomApprovalRules,
   CustomCommandNotice,
   CustomToolGrants,
+  PERMISSION_ICONS,
   groupToolNames,
 } from './settings/CustomPermissions';
 import { DelegationSettings } from './models/DelegationSettings';
@@ -65,25 +67,31 @@ const ACCESS_ORDER: readonly AccessProfile[] = [
 
 const ACCESS_PROFILE_COPY: Record<
   AccessProfile,
-  { label: string; summary: string; helperKicker?: string }
+  {
+    icon: PhosphorIconName;
+    label: string;
+    summary: string;
+    helperKicker?: string;
+  }
 > = {
   observe: {
+    icon: 'eye',
     label: 'Look only',
     summary: 'Reads files and todos. Changes nothing.',
   },
   collaborate: {
+    icon: 'pencil',
     label: 'Edit files',
     summary: 'Reads and edits files. Never runs commands.',
     helperKicker: 'Recommended',
   },
   operate: {
+    icon: 'terminal',
     label: 'Run commands',
     summary: 'Edits files, runs commands, uses apps and searches the web.',
     helperKicker: 'Rules still apply',
   },
 };
-
-const OWNER_NAME_LINE = /^The owner's name is (.+)\.$/m;
 
 const RETAINED_HELPER_GRANTS = new Set<string>([
   ...WORKFLOW_TOOL_ACCESS.tools,
@@ -122,31 +130,6 @@ function helperToolsForProfile(
     ),
     ...tools.filter((tool) => RETAINED_HELPER_GRANTS.has(tool)),
   ];
-}
-
-function ownerNameFromSystem(system: string | null | undefined): string {
-  return system?.match(OWNER_NAME_LINE)?.[1]?.trim() ?? '';
-}
-
-function systemWithOwnerName(
-  system: string | null | undefined,
-  ownerName: string,
-): string {
-  const existing = system ?? '';
-  const nextLine = `The owner's name is ${ownerName}.`;
-  if (ownerName) {
-    if (OWNER_NAME_LINE.test(existing)) {
-      return existing.replace(OWNER_NAME_LINE, nextLine);
-    }
-    return `${nextLine}\n\n${existing || 'You are a helpful task agent.'}`;
-  }
-
-  const withoutOwnerName = existing
-    .replace(/^The owner's name is .+\.(?:\r?\n){0,2}/m, '')
-    .trim();
-  return withoutOwnerName === 'You are a helpful task agent.'
-    ? ''
-    : withoutOwnerName;
 }
 
 /**
@@ -343,7 +326,7 @@ export function SettingsPanel({
   // helper can only be deleted.
   const dangerActions: readonly {
     id: DangerAction;
-    icon: 'arrow-counter-clockwise-fill' | 'x-circle-fill';
+    icon: 'again' | 'trash';
     title: string;
     help: string;
     open: string;
@@ -356,7 +339,7 @@ export function SettingsPanel({
       ? [
           {
             id: 'reset' as const,
-            icon: 'arrow-counter-clockwise-fill' as const,
+            icon: 'again' as const,
             title: `Reset ${agent.name}`,
             help: 'Clears personality and memory. Files stay.',
             open: 'Reset…',
@@ -374,7 +357,7 @@ export function SettingsPanel({
       : [
           {
             id: 'delete' as const,
-            icon: 'x-circle-fill' as const,
+            icon: 'trash' as const,
             title: `Delete ${agent.name}`,
             help: `Removes ${agent.name}, its chats and memories. Other agents stay.`,
             open: 'Delete…',
@@ -534,7 +517,7 @@ export function SettingsPanel({
                       className="settings-item-icon profile-model-icon"
                       aria-hidden="true"
                     >
-                      <PenIcon name="cpu-fill" size={16} />
+                      <PhosphorIcon name="chip" size={16} />
                     </span>
                     <div className="settings-item-text">
                       <strong>
@@ -601,50 +584,59 @@ export function SettingsPanel({
                     disabled={controlsDisabled}
                     className="settings-fieldset"
                   >
-                    <div className="settings-access-options">
+                    <SettingsCard className="settings-access-options">
                       {ACCESS_ORDER.map((profileName) => {
                         const profile = ACCESS_PROFILE_COPY[profileName];
                         const inputId = `settings-helper-access-${profileName}`;
                         return (
-                          <div
+                          <label
                             key={profileName}
-                            className={`settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
+                            htmlFor={inputId}
+                            className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
                           >
-                            <input
-                              id={inputId}
-                              type="radio"
-                              name="settings-helper-access"
-                              value={profileName}
-                              checked={accessSelection === profileName}
-                              onChange={() =>
-                                setCustomTools(
-                                  helperToolsForProfile(
-                                    profileName,
-                                    customTools,
-                                  ),
-                                )
-                              }
-                            />
-                            <label htmlFor={inputId}>
-                              <span className="settings-access-name">
-                                {profile.label}
-                              </span>
-                              <span className="settings-access-summary">
-                                {profile.summary}
+                            <div className="sk-row-main">
+                              <span className="sk-row-text">
+                                <PhosphorIcon name={profile.icon} size={16} />
+                                <span className="sk-row-title">
+                                  {profile.label}
+                                </span>
+                                <span className="sk-row-desc">
+                                  {profile.summary}
+                                </span>
                               </span>
                               {profile.helperKicker && (
-                                <span className="settings-access-kicker">
+                                <span
+                                  className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}
+                                >
                                   {profile.helperKicker}
                                 </span>
                               )}
-                            </label>
-                          </div>
+                              <input
+                                id={inputId}
+                                type="radio"
+                                name="settings-helper-access"
+                                value={profileName}
+                                checked={accessSelection === profileName}
+                                onChange={() =>
+                                  setCustomTools(
+                                    helperToolsForProfile(
+                                      profileName,
+                                      customTools,
+                                    ),
+                                  )
+                                }
+                              />
+                            </div>
+                          </label>
                         );
                       })}
-                    </div>
+                    </SettingsCard>
                   </fieldset>
                 </section>
                 <label className="settings-item settings-helper-main-chat">
+                  <span className="settings-item-icon" aria-hidden="true">
+                    <PhosphorIcon name="chat" />
+                  </span>
                   <span className="settings-item-text">
                     <strong>Shows up in the main chat</strong>
                     <small>
@@ -682,7 +674,7 @@ export function SettingsPanel({
                   onClick={() => setPersonalityEditing(true)}
                 >
                   <span className="settings-item-icon" aria-hidden="true">
-                    <PenIcon name="file-text-fill" size={16} />
+                    <PhosphorIcon name="doc" size={16} />
                   </span>
                   <span className="settings-item-text">
                     <strong>SOUL.md</strong>
@@ -719,7 +711,7 @@ export function SettingsPanel({
                       className="settings-item-icon profile-reset-icon"
                       aria-hidden="true"
                     >
-                      <PenIcon name={action.icon} size={16} />
+                      <PhosphorIcon name={action.icon} size={16} />
                     </span>
                     <div className="settings-item-text">
                       <h3 id={`settings-${action.id}`}>{action.title}</h3>
@@ -796,7 +788,7 @@ export function SettingsPanel({
                   data-testid="main-model"
                 >
                   <span className="settings-model-mark" aria-hidden="true">
-                    <PenIcon name="cpu-fill" size={16} />
+                    <PhosphorIcon name="chip" size={16} />
                   </span>
                   <div className="settings-model-text">
                     <strong>
@@ -997,20 +989,13 @@ export function SettingsPanel({
                         className={`sk-row sk-choice settings-access-option${permissionMode === value ? ' is-selected' : ''}`}
                       >
                         <div className="sk-row-main">
-                          <input
-                            type="radio"
-                            name="settings-access"
-                            value={value}
-                            checked={permissionMode === value}
-                            onChange={() => setPermissionMode(value)}
-                          />
                           <span className="sk-row-text">
-                            <span className="sk-row-title settings-access-name">
-                              {label}
-                            </span>
-                            <span className="sk-row-desc settings-access-summary">
-                              {summary}
-                            </span>
+                            <PhosphorIcon
+                              name={PERMISSION_ICONS[value]}
+                              size={16}
+                            />
+                            <span className="sk-row-title">{label}</span>
+                            <span className="sk-row-desc">{summary}</span>
                           </span>
                           {value === DEFAULT_PERMISSION_MODE && (
                             <span className="sk-badge is-accent">
@@ -1020,6 +1005,13 @@ export function SettingsPanel({
                           {permissionMode === null && value === 'custom' && (
                             <span className="sk-badge">Legacy settings</span>
                           )}
+                          <input
+                            type="radio"
+                            name="settings-access"
+                            value={value}
+                            checked={permissionMode === value}
+                            onChange={() => setPermissionMode(value)}
+                          />
                         </div>
                       </label>
                     ))}
@@ -1048,6 +1040,7 @@ export function SettingsPanel({
                     <SettingsCard>
                       <SettingsRow
                         className="settings-custom-access"
+                        icon="sliders"
                         title={`${customTools.length} tools configured`}
                       >
                         <details className="sk-disclosure">
@@ -1163,10 +1156,11 @@ export function SettingsPanel({
           // Nothing to save: the model page leaves the button out.
           data-idle={(!saving && !savedFlash && !dirty) || undefined}
         >
+          {savedFlash && !saving && <PhosphorIcon name="check" />}
           {saving
             ? 'Saving…'
             : savedFlash
-              ? 'Saved ✓'
+              ? 'Saved'
               : dirty
                 ? 'Save changes'
                 : 'No changes'}

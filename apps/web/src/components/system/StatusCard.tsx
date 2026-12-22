@@ -1,5 +1,17 @@
 import type { CardState, HealthCard } from '../../lib/status';
+import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 import { RevealedText } from '../memory/RevealedText';
+
+const CARD_ICONS: Record<HealthCard['id'], PhosphorIconName> = {
+  readiness: 'pulse',
+  storage: 'drive',
+  providers: 'chip',
+  connectors: 'plug',
+  automations: 'calendar',
+  approvals: 'secure',
+  runs: 'play',
+  daemon: 'computer',
+};
 
 /** State is a word and a shape, never color alone. */
 const STATE_MARK: Record<CardState, { shape: string; label: string }> = {
@@ -18,7 +30,10 @@ export function StatusCard({ card }: { card: HealthCard }) {
       aria-label={card.title}
     >
       <div className="system-card-head">
-        <h3>{card.title}</h3>
+        <h3>
+          <PhosphorIcon name={CARD_ICONS[card.id]} size={16} />
+          {card.title}
+        </h3>
         <span className="system-card-state">
           <span aria-hidden>{mark.shape}</span> {mark.label}
         </span>

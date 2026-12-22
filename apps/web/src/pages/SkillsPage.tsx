@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DaemonHttpError } from '@animaos/sdk';
 import type { Skill, SkillDraftProposer, SkillFile } from '@animaos/sdk';
 
+import { PhosphorIcon } from '../components/PhosphorIcon';
 import { SkillDraftCard } from '../components/skills/SkillDraftCard';
 import { SkillSupportingFiles } from '../components/skills/SkillSupportingFiles';
 import {
@@ -260,9 +261,11 @@ export function SkillsPage({
               setEditing({ skill: null });
             }}
           >
+            <PhosphorIcon name="plus" />
             New skill
           </button>
           <label className="ui-button skills-import">
+            <PhosphorIcon name="upload" />
             Import SKILL.md
             <input
               type="file"
@@ -279,6 +282,7 @@ export function SkillsPage({
             />
           </label>
           <label className="ui-button skills-import">
+            <PhosphorIcon name="folder" size={16} />
             Import skill folder
             <input
               type="file"
@@ -446,6 +450,7 @@ export function SkillsPage({
                               className="ui-button"
                               onClick={() => void openReview(skill)}
                             >
+                              <PhosphorIcon name="eye" />
                               Review
                             </button>
                           )}
@@ -454,6 +459,7 @@ export function SkillsPage({
                             className="ui-button"
                             onClick={() => void edit(skill)}
                           >
+                            <PhosphorIcon name="pencil" />
                             Edit
                           </button>
                           {confirming === skill.slug ? (
@@ -486,6 +492,7 @@ export function SkillsPage({
                               className="ui-button is-quiet"
                               onClick={() => setConfirming(skill.slug)}
                             >
+                              <PhosphorIcon name="trash" />
                               Delete
                             </button>
                           )}

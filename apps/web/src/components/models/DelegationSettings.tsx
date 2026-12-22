@@ -7,6 +7,7 @@ import {
   MODEL_SUGGESTIONS,
   type DaemonProvider,
 } from '../../lib/daemon-api';
+import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import {
   SettingsCard,
@@ -23,6 +24,7 @@ type LimitName =
   | 'maxOutputTokens';
 const LIMITS: {
   name: LimitName;
+  icon: PhosphorIconName;
   label: string;
   hint: string;
   initial: number;
@@ -32,6 +34,7 @@ const LIMITS: {
 }[] = [
   {
     name: 'maxConcurrent',
+    icon: 'agents',
     label: 'Concurrent helpers',
     hint: 'How many helpers can work at the same time.',
     initial: 4,
@@ -41,6 +44,7 @@ const LIMITS: {
   },
   {
     name: 'maxStartsPerRun',
+    icon: 'rocket',
     label: 'Helpers per run',
     hint: 'The most one reply can bring in.',
     initial: 4,
@@ -50,6 +54,7 @@ const LIMITS: {
   },
   {
     name: 'maxToolIterations',
+    icon: 'tool',
     label: 'Tool turns per helper',
     hint: 'Steps a helper can take before it stops.',
     initial: 8,
@@ -59,6 +64,7 @@ const LIMITS: {
   },
   {
     name: 'timeoutMs',
+    icon: 'clock',
     label: 'Time limit (seconds)',
     hint: 'How long one helper can keep working.',
     initial: 120000,
@@ -68,6 +74,7 @@ const LIMITS: {
   },
   {
     name: 'maxOutputTokens',
+    icon: 'hash',
     label: 'Output tokens per reply',
     hint: 'The longest answer a helper can write.',
     initial: 4096,
@@ -432,6 +439,7 @@ export function DelegationSettings({
           {LIMITS.map((limit) => (
             <SettingsRow
               key={limit.name}
+              icon={limit.icon}
               title={limit.label}
               description={limit.hint}
               control={
@@ -464,6 +472,7 @@ export function DelegationSettings({
         action={
           draft.routes.length < 8 && (
             <button type="button" className={ghostBtnCls} onClick={addRoute}>
+              <PhosphorIcon name="plus" />
               Add route
             </button>
           )
@@ -554,7 +563,7 @@ export function DelegationSettings({
                             })
                           }
                         >
-                          {by === -1 ? '↑' : '↓'}
+                          <PhosphorIcon name="down" className={by === -1 ? 'rotate-180' : undefined} />
                         </button>
                       ))}
                       <button
@@ -597,6 +606,7 @@ export function DelegationSettings({
                         }));
                       }}
                     >
+                      <PhosphorIcon name="plus" />
                       Add fallback
                     </button>
                   )}

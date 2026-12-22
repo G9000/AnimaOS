@@ -145,9 +145,9 @@
   height: 30px;
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--color-accent) 18%, transparent);
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 
 .workspace-artifact-file-info {
@@ -188,7 +188,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: var(--color-ink-2);
   text-decoration: none;
@@ -204,7 +204,7 @@
 }
 
 .workspace-artifact-action:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--ph-focus);
   outline-offset: 2px;
 }
 

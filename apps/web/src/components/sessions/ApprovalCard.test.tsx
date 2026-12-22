@@ -7,6 +7,113 @@ import { ApprovalCard } from './ApprovalCard';
 import { daemon } from '../../lib/daemon-api';
 
 describe('ApprovalCard', () => {
+  it('shows an exact command in chat and keeps the note and scope when reviewing it', async () => {
+    const user = userEvent.setup();
+    const approval = approvalFixture('inline');
+    const onDecide = vi.fn().mockResolvedValue(null);
+    render(
+      <ApprovalCard
+        inline
+        canPersist
+        approval={approval}
+        onDecide={onDecide}
+      />,
+    );
+    expect(screen.getByText('git status')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    const details = screen.getByRole('dialog', { name: 'Command details' });
+    expect(within(details).getByLabelText('Arguments').textContent).toBe(
+      approval.arguments,
+    );
+    expect(within(details).getByText(/Waits until/)).toBeVisible();
+    await user.click(
+      within(details).getByRole('button', { name: 'More options' }),
+    );
+    const options = within(
+      screen.getByRole('dialog', { name: 'Approval options' }),
+    );
+    await user.type(
+      options.getByLabelText('Note (optional)'),
+      '  check the draft  ',
+    );
+    await user.click(options.getByRole('button', { name: 'Edit' }));
+    await user.selectOptions(
+      options.getByLabelText('Match by'),
+      'Any call of this tool',
+    );
+    expect(options.getByText(/A rule this broad/)).toBeVisible();
+    await user.click(options.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText(/Note: check the draft/)).toBeVisible();
+    expect(onDecide).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    const reopened = within(screen.getByRole('dialog'));
+    expect(reopened.getByLabelText('Note (optional)')).toHaveValue(
+      '  check the draft  ',
+    );
+    expect(reopened.getByText(/A rule this broad/)).toBeVisible();
+    await user.click(
+      reopened.getByRole('button', { name: 'Allow for this session' }),
+    );
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith(approval, {
+      decision: 'allow_session',
+      matcher: { kind: 'any', value: '' },
+      note: 'check the draft',
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    { arguments: '{"command":"git status","cwd":"elsewhere"}' },
+    { arguments: '{"command":"git status","command":"pwd"}' },
+    { arguments: '{"command":' },
+    { arguments: '{"command":"git status"}', argumentsTruncated: true },
+    {
+      arguments: '{"command":"git status"}',
+      reason: 'dangerous_command' as const,
+    },
+    { arguments: '{"command":"git status"}', tool: 'other' },
+  ])('never hides extra or incomplete request data in chat (%j)', (change) => {
+    render(<ApprovalCard inline approval={approvalFixture('full', change)} />);
+    expect(screen.getByLabelText('Arguments').textContent).toBe(
+      change.arguments,
+    );
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    expect(!!screen.queryByText(/hard to undo/)).toBe(!!change.reason);
+    expect(!!screen.queryByText(/Arguments shortened/)).toBe(
+      !!change.argumentsTruncated,
+    );
+  });
+
+  it('leaves hidden characters visible and never treats the command as markup', () => {
+    const { container } = render(
+      <ApprovalCard
+        inline
+        approval={approvalFixture('hidden', {
+          arguments: '{"command":"<img src=x>\u202E"}',
+        })}
+      />,
+    );
+    expect(screen.getByLabelText('Arguments')).toHaveTextContent(
+      '<img src=x>\\u{202e}',
+    );
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('keeps any new approval reason next to the full request', () => {
+    const approval = approvalFixture('reason', {
+      reason: 'scope_changed',
+      reasonDetail: 'This request uses a different folder.',
+    });
+    render(<ApprovalCard inline approval={approval} />);
+    expect(
+      screen.getByText('This request uses a different folder.'),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Arguments').textContent).toBe(
+      approval.arguments,
+    );
+  });
+
   const imageArgs = {
     _anima_exact_image: true,
     prompt: '<img src=x> A blue bird',

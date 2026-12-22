@@ -3,7 +3,7 @@ import {
   showSystemNotification,
   useNotificationPermission,
 } from '../lib/system-notifications';
-import { BellIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 
 const STATUS: Record<
   ReturnType<typeof useNotificationPermission>['permission'],
@@ -29,9 +29,7 @@ export function NotificationsPage() {
         </h2>
         <div className="settings-list">
           <div className="settings-item">
-            <span className="settings-item-icon" aria-hidden="true">
-              <BellIcon size={16} />
-            </span>
+            <PhosphorIcon name="bell" />
             <div className="settings-item-text">
               <strong>Notify me when I am elsewhere</strong>
               <small role="status">{STATUS[permission]}</small>
@@ -76,18 +74,21 @@ export function NotificationsPage() {
         </h2>
         <div className="settings-list">
           <div className="settings-item">
+            <PhosphorIcon name="secure" />
             <div className="settings-item-text">
               <strong>Approvals</strong>
               <small>When an agent waits for you to allow or deny something.</small>
             </div>
           </div>
           <div className="settings-item">
+            <PhosphorIcon name="calendar" />
             <div className="settings-item-text">
               <strong>Automations and reminders</strong>
               <small>What scheduled work says in the main chat.</small>
             </div>
           </div>
           <div className="settings-item">
+            <PhosphorIcon name="off" />
             <div className="settings-item-text">
               <strong>With anima closed</strong>
               <small>

@@ -12,7 +12,7 @@ import {
   type WorkflowRun,
 } from '@animaos/sdk';
 import { ownerFetch } from '../../lib/owner-fetch';
-import { ChevronIcon } from '../icons';
+import { ChevronIcon, SearchIcon } from '../icons';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { AccountRuleEditor } from './AccountRuleEditor';
 import { SourceSearchSettings } from './SourceSearchSettings';
@@ -66,6 +66,7 @@ export function ConnectedAccountsPanel({
           onClick={() => setOpen(!open)}
         >
           <span className="sk-row-text">
+            <SearchIcon size={16} />
             <span className="sk-row-title">Search and account workflows</span>
             <span className="sk-row-desc">
               Search across connected accounts and set what it may do with

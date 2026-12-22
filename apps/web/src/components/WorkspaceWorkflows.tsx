@@ -1,3 +1,4 @@
+import { PhosphorIcon } from './PhosphorIcon';
 import { useEffect, useRef, useState } from 'react';
 import {
   DaemonHttpError,
@@ -402,6 +403,7 @@ export function WorkflowAgentView({
             aria-expanded={newWorkflowOpen}
             onClick={() => setNewWorkflowOpen((open) => !open)}
           >
+            <PhosphorIcon name={newWorkflowOpen ? 'close' : 'plus'} />
             {newWorkflowOpen ? 'Close' : 'New workflow'}
           </button>
         </header>
@@ -438,6 +440,7 @@ export function WorkflowAgentView({
             if (validContext()) setRefresh((value) => value + 1);
           }}
         >
+          <PhosphorIcon name="again" />
           Refresh workflows
         </button>
         {current?.paused && (
@@ -594,6 +597,7 @@ export function WorkflowAgentView({
               disabled={draft.steps.length >= 16}
               onClick={() => edit({ steps: [...draft.steps, newStep()] })}
             >
+              <PhosphorIcon name="plus" />
               Add step
             </button>
           </fieldset>

@@ -17,7 +17,7 @@
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+  border-radius: var(--panel-radius);
   padding: 0.5rem;
   background: var(--color-panel-2);
   font-size: 0.8rem;
@@ -51,14 +51,14 @@
   height: 2.5rem;
   width: 2.5rem;
   object-fit: contain;
-  border-radius: 0.4rem;
+  border-radius: var(--control-radius);
 }
 .studio-attachment-image {
   display: block;
   max-width: min(100%, 24rem);
   max-height: 18rem;
   object-fit: contain;
-  border-radius: 0.5rem;
+  border-radius: var(--chip-radius);
 }
 .studio-attachment-picker button,
 .studio-dictation-button,
@@ -67,7 +67,7 @@
 .studio-message-attachment button {
   cursor: pointer;
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--control-radius);
   padding: 0.25rem 0.5rem;
   color: var(--color-ink-2);
   font-size: 0.75rem;
@@ -79,9 +79,9 @@
   cursor: not-allowed;
 }
 .studio-attachment-dropzone[data-dragging] {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--ph-focus);
   outline-offset: 2px;
-  border-radius: 1rem;
+  border-radius: var(--panel-radius);
 }
 .studio-dictation-control {
   margin-top: 0.5rem;
@@ -89,5 +89,5 @@
 .studio-read-aloud[aria-pressed='true'],
 .studio-dictation-button[aria-pressed='true'] {
   border-color: var(--color-accent);
-  color: var(--color-accent);
+  color: var(--ph-link);
 }

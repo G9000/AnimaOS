@@ -317,7 +317,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
 
     await startDaemon();
     await page.goto(consoleLaunchUrl(consoleOrigin, ownerToken));
-    const setup = page.getByRole('button', { name: 'Set it up' });
+    const setup = page.getByRole('button', { name: 'Set up Anima' });
     await expect(setup).toBeEnabled();
     expect(runSubmissions).toBe(0);
     expect(providerRequests).toEqual([]);

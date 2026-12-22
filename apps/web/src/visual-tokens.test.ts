@@ -39,12 +39,18 @@ function cssRule(source: string, selector: string): string {
   return rule ?? '';
 }
 
-function cssHexToken(styles: string, token: string): string {
-  const value = styles.match(
-    new RegExp(`--color-${token}:\\s*(#[0-9a-f]{6})`, 'i'),
-  )?.[1];
-  expect(value).toBeDefined();
-  return value ?? '#000000';
+function hexToken(source: string, token: string): string {
+  const seen = new Set<string>();
+  let name = token;
+  while (!seen.has(name)) {
+    seen.add(name);
+    const value = source.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1];
+    if (value && /^#[0-9a-f]{6}$/i.test(value)) return value;
+    const alias = value?.match(/^var\(--([\w-]+)\)$/)?.[1];
+    if (!alias) break;
+    name = alias;
+  }
+  throw new Error(`Unresolved color --${token} through ${[...seen].join(' -> ')}`);
 }
 
 function relativeLuminance(hex: string): number {
@@ -71,9 +77,13 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe('Anima operator visual contract', () => {
+describe('Phosphor console visual contract', () => {
   const styles = read('styles.css');
   const studio = read('studio.css');
+  const tokens = read('../../../design/phosphor/tokens.css');
+  const theme = read('phosphor.css');
+  const palette = [cssRule(styles, '@theme'), cssRule(tokens, '.ph-dark')].join('\n');
+  const color = (name: string) => hexToken(palette, 'color-' + name);
   const productionPaths = [
     ...productionSources(sourceRoot),
     ...productionSources(resolve(sourceRoot, '../../../packages/ui/src')),
@@ -83,20 +93,38 @@ describe('Anima operator visual contract', () => {
     .map((path) => `${path}\n${readFileSync(path, 'utf8')}`)
     .join('\n');
 
-  it('defines the approved palette anchors exactly', () => {
-    // Neutral near-black ground, raised window, card: the look chosen on
-    // 2026-12-04 (see PRODUCT.md). Pink and mint are unchanged.
-    expect(cssHexToken(styles, 'abyss')).toBe('#0d0d0f');
-    expect(cssHexToken(styles, 'panel')).toBe('#17171a');
-    expect(cssHexToken(styles, 'panel-2')).toBe('#1d1d21');
-    expect(styles).toContain('#e94dab');
-    expect(styles).toContain('#6fd69a');
-    expect(cssHexToken(styles, 'line')).toBe('#2a2a30');
-    expect(cssHexToken(styles, 'ink')).toBe('#ededf0');
-    expect(cssHexToken(styles, 'ink-2')).toBe('#9a9aa5');
-    expect(cssHexToken(styles, 'ink-3')).toBe('#9a9aa5');
-    expect(cssHexToken(styles, 'accent-fg')).toBe('#191119');
-    expect(cssHexToken(styles, 'action')).toBe('#e978be');
+  it('uses the design library for Tailwind, shared controls and ui-sdk', () => {
+    expect(styles).toContain("@import '../../../design/phosphor/tokens.css';");
+    expect(styles).toContain("@import './phosphor.css';");
+    expect(theme).toContain('--ui-primary: var(--ph-action);');
+    expect(theme).toContain('--ui-ring: var(--ph-focus);');
+    expect(theme).toContain('--ui-radius: var(--ph-radius);');
+    const documented = between(read('../DESIGN.md'), 'colors:', 'typography:');
+    for (const [name, value] of Object.entries({
+      abyss: '#000000',
+      panel: '#17171a',
+      'panel-2': '#222226',
+      line: '#2a2a30',
+      ink: '#f4f3ef',
+      'ink-2': '#ceccd3',
+      'ink-3': '#a8a7b1',
+      'accent-fg': '#180e16',
+      accent: '#e94dab',
+      action: '#ef67b1',
+      mint: '#87d7a3',
+    })) {
+      expect(color(name)).toBe(value);
+      expect(documented).toContain(`  ${name}: "${value}"`);
+    }
+    expect(hexToken(palette, 'ph-focus')).toBe('#fb86be');
+  });
+
+  it('keeps controls square-edged and surfaces solid', () => {
+    expect(tokens).toContain('--ph-radius: 3px;');
+    for (const part of ['chip', 'control', 'panel', 'window']) {
+      expect(theme).toContain(`--${part}-radius: var(--ph-radius);`);
+    }
+    expect(production).not.toMatch(/(?:linear|radial|conic)-gradient\s*\(/i);
   });
 
   it('contains no legacy blue or purple accent tokens in production sources', () => {
@@ -116,17 +144,20 @@ describe('Anima operator visual contract', () => {
     );
   });
 
-  it('keeps core text at AA contrast and matches Fixer primary button colors', () => {
-    const abyss = cssHexToken(styles, 'abyss');
-    const panel = cssHexToken(styles, 'panel');
+  it('keeps Phosphor text, focused fields, and action labels at AA contrast', () => {
+    const abyss = color('abyss');
+    const panel = color('panel');
 
     for (const [foreground, background] of [
-      [cssHexToken(styles, 'ink'), abyss],
-      [cssHexToken(styles, 'ink-2'), abyss],
-      [cssHexToken(styles, 'ink-3'), abyss],
-      [cssHexToken(styles, 'ink-3'), panel],
-      [cssHexToken(styles, 'ink-3'), cssHexToken(styles, 'panel-2')],
-      [cssHexToken(styles, 'accent-fg'), cssHexToken(styles, 'action')],
+      [color('ink'), abyss],
+      [color('ink-2'), abyss],
+      [color('ink-3'), abyss],
+      [color('ink-3'), panel],
+      [color('ink-3'), color('panel-2')],
+      [color('accent-fg'), color('action')],
+      [color('accent-fg'), hexToken(palette, 'ph-action-pressed')],
+      [hexToken(palette, 'ph-focus'), hexToken(palette, 'ph-field-active')],
+      [hexToken(palette, 'ph-placeholder'), hexToken(palette, 'ph-field')],
     ]) {
       expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
     }
@@ -135,8 +166,8 @@ describe('Anima operator visual contract', () => {
       /primaryBtnCls = 'ui-button is-primary'/,
     );
     const primary = cssRule(styles, '.ui-button.is-primary');
-    expect(primary).toMatch(/background:\s*var\(--color-accent\)/);
-    expect(primary).toMatch(/color:\s*var\(--color-accent-fg\)/);
+    expect(primary).toMatch(/background:\s*var\(--ph-action\)/);
+    expect(primary).toMatch(/color:\s*var\(--ph-on-action\)/);
   });
 
   it('binds every safe-area edge to active surfaces without double-padding', () => {
@@ -176,10 +207,10 @@ describe('Anima operator visual contract', () => {
   it('keeps text on the dark sidebar and mobile header at AA contrast', () => {
     for (const selector of ['.studio-sidebar', '.studio-mobile-presence']) {
       const surface = cssRule(studio, selector);
+      expect(surface).toContain('background: var(--ph-canvas);');
+      expect(surface).not.toMatch(/--color-[\w-]+:/);
       for (const token of ['ink', 'ink-2', 'ink-3', 'accent']) {
-        expect(
-          contrastRatio(cssHexToken(surface, token), '#0d0d0f'),
-        ).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(color(token), color('abyss'))).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
@@ -194,7 +225,7 @@ describe('Anima operator visual contract', () => {
   });
 
   it('uses the shared pink RGB token for authored glow values', () => {
-    expect(styles).toContain('--color-accent-rgb: 233 77 171;');
+    expect(theme).toContain('--color-accent-rgb: 233 77 171;');
     expect(production).not.toMatch(
       /rgba?\(\s*255\s*,\s*57\s*,\s*127(?:\s*,|\s*\))/i,
     );
@@ -238,17 +269,14 @@ describe('Anima operator visual contract', () => {
 
   it('keeps ordinary conversation surfaces and secondary hover neutral', () => {
     const chat = read('components/ChatScreen.tsx');
-    const bubble = between(chat, 'function Bubble', 'const SUGGESTIONS');
-    const suggestions = between(
-      chat,
-      '{SUGGESTIONS.map',
-      'function ThinkingIndicator',
-    );
+    const turn = between(chat, 'function ChatTurn', 'function ThinkingIndicator');
+    const suggestions = read('components/ConversationStarters.tsx');
 
-    expect(bubble).toContain('bg-panel-2/90');
-    expect(bubble).not.toContain('accent');
+    expect(turn).toContain('className="chat-body ');
+    expect(turn).not.toMatch(/bg-panel|scenic-user-bubble|bg-accent/);
     expect(suggestions).toContain('studio-suggestion');
-    expect(suggestions).toContain('aria-label={`${s.label}. ${s.text}`}');
+    expect(suggestions).toContain('aria-description={s.text}');
+    expect(suggestions).toContain('{s.label}');
     expect(suggestions).toContain('onClick={() => onPick(s.text)}');
     expect(suggestions).not.toContain('accent');
     expect(suggestions).not.toMatch(/255,\s*57,\s*127/);

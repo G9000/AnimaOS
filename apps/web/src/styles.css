@@ -1,4 +1,8 @@
-@import 'tailwindcss';
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+@import '../../../design/phosphor/tokens.css';
+@import './phosphor.css';
 @import './studio.css';
 @import './cockpit.css';
 @import './operator.css';
@@ -23,39 +27,34 @@
 @source '../../packages/ui/src/**/*.{ts,tsx}';
 
 @theme {
-  /* Geist and Geist Mono, bundled (main.tsx), as in design/design.pen. */
-  --font-sans:
-    'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono:
-    'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
-  --font-display:
-    'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-serif: 'Fraunces Variable', Georgia, serif;
+  --font-sans: var(--ph-sans);
+  --font-mono: var(--ph-mono);
+  --font-display: var(--ph-sans);
 
-  /* Live Fixer dashboard / worker-site palette (ports 3000 and 3002). */
-  /* prettier-ignore */
-  --color-abyss: #0d0d0f;
-  /* prettier-ignore */
-  --color-panel: #17171a;
-  --color-panel-2: #1d1d21;
-  --color-line: #2a2a30;
-  --color-line-strong: #36363d;
-  --color-ink: #ededf0;
-  --color-ink-2: #9a9aa5;
-  --color-ink-3: #9a9aa5;
-  /* prettier-ignore */
-  --color-accent: #e94dab;
-  --color-action: #e978be;
-  --color-accent-fg: #191119;
-  /* prettier-ignore */
-  --color-mint: #6fd69a;
-  --color-danger: #f08c8c;
-  --color-amber: #e3bb70;
+  --radius-xs: var(--chip-radius);
+  --radius-sm: var(--control-radius);
+  --radius-md: var(--control-radius);
+  --radius-lg: var(--control-radius);
+  --radius-xl: var(--panel-radius);
+  --radius-2xl: var(--panel-radius);
+  --radius-3xl: var(--window-radius);
+  --color-abyss: var(--ph-canvas);
+  --color-panel: var(--ph-panel);
+  --color-panel-2: var(--ph-raised);
+  --color-line: var(--ph-line);
+  --color-line-strong: var(--ph-line-strong);
+  --color-ink: var(--ph-ink);
+  --color-ink-2: var(--ph-sub);
+  --color-ink-3: var(--ph-muted);
+  --color-accent: var(--ph-pink);
+  --color-action: var(--ph-action);
+  --color-accent-fg: var(--ph-on-action);
+  --color-mint: var(--ph-success);
+  --color-danger: var(--ph-error);
+  --color-amber: var(--ph-warning);
 }
 
 :root {
-  color-scheme: dark;
-  --color-accent-rgb: 233 77 171;
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
@@ -119,53 +118,18 @@ a {
 }
 
 :where(button, a, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
 }
 
-/* Text-entry controls show focus on their own edge: the accent line sits on
- * the border instead of a second square floating outside it. Wrappers that
- * draw focus themselves (composer, search) opt out with outline: none. */
 :where(
-  input:not(
-    [type='checkbox'],
-    [type='radio'],
-    [type='range'],
-    [type='file'],
-    [type='color'],
-    [type='button'],
-    [type='submit'],
-    [type='reset'],
-    [type='image']
-  ),
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset'], [type='image']),
   textarea,
   select
 ):focus-visible {
-  outline: 1px solid var(--color-accent);
-  outline-offset: -1px;
-}
-
-/* Hover lifts the border one step toward the ink colour. It only touches
- * border-color, so inputs without a border (search fields, the composer) are
- * unchanged; their wrappers carry the hover themselves. The extra specificity
- * is deliberate: most inputs set their border in a page-scoped rule. */
-:root
-  :is(
-    input:not(
-      [type='checkbox'],
-      [type='radio'],
-      [type='range'],
-      [type='file'],
-      [type='color'],
-      [type='button'],
-      [type='submit'],
-      [type='reset'],
-      [type='image']
-    ),
-    textarea,
-    select
-  ):hover:not(:focus-visible, :disabled, [aria-invalid='true']) {
-  border-color: color-mix(in srgb, var(--color-ink) 34%, transparent);
+  outline: none;
+  background-color: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
 input[type='radio'] {
@@ -184,122 +148,36 @@ input[type='radio'] {
 
 *::-webkit-scrollbar-thumb {
   background: rgba(164, 164, 177, 0.18);
-  border-radius: 999px;
+  border-radius: var(--ph-radius);
 }
 
 *::-webkit-scrollbar-thumb:hover {
   background: rgba(164, 164, 177, 0.32);
 }
 
-/* Neutral spatial field: atmosphere and grid without a chromatic wash. */
-.ambient {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  background:
-    radial-gradient(
-      circle at 50% -18%,
-      rgba(255, 255, 255, 0.065),
-      transparent 46%
-    ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.015), transparent 35%);
-}
-
-.ambient::before {
-  content: '';
-  position: absolute;
-  width: 28rem;
-  height: 28rem;
-  left: calc(50% - 14rem);
-  top: -19rem;
-  border-radius: 999px;
-  background: rgb(var(--color-accent-rgb) / 0.08);
-  filter: blur(90px);
-  animation: ambient-drift 18s ease-in-out infinite alternate;
-}
-
-/* Solid console surfaces */
-.glass {
+.glass,
+.glass-strong {
   background: var(--color-panel);
   border: 1px solid var(--color-line);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.025),
-    0 8px 24px -18px rgba(17, 17, 20, 0.16);
-  backdrop-filter: blur(16px);
 }
 
 .glass-strong {
-  background: var(--color-panel);
-  border: 1px solid var(--color-line-strong);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.035),
-    0 18px 50px -28px rgba(17, 17, 20, 0.2);
-  backdrop-filter: blur(22px);
-}
-
-.text-gradient {
-  color: var(--color-accent);
+  border-color: var(--color-line-strong);
 }
 
 .focus-glow:focus-within {
-  border-color: rgb(var(--color-accent-rgb) / 0.48);
-  box-shadow:
-    0 0 0 3px rgb(var(--color-accent-rgb) / 0.11),
-    0 18px 52px -26px rgb(var(--color-accent-rgb) / 0.42);
-}
-
-.spatial-canvas {
-  isolation: isolate;
-}
-
-.spatial-canvas::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at 50% 12%,
-    rgba(255, 255, 255, 0.025),
-    transparent 42%
-  );
-}
-
-/* Form controls
- * One shape for every control: 8px corners, a neutral hairline, a faint fill.
- * Page rules may tune size, but not invent a new look. */
-:root {
-  --ink-rgb: 237 237 240;
-  --well: rgb(0 0 0 / 0.3);
-  --control-radius: 6px;
-  --chip-radius: 4px;
-  --control-height: 32px;
-  --panel-radius: 9px;
-  --window-radius: 12px;
-  --control-line: rgb(255 255 255 / 0.1);
-  --control-line-hover: rgb(255 255 255 / 0.18);
-  --control-fill: rgb(255 255 255 / 0.055);
-  --control-fill-hover: rgb(255 255 255 / 0.09);
-  --control-ink: rgb(237 237 240 / 0.92);
-  --control-muted: rgb(237 237 240 / 0.6);
-  --hairline: rgb(255 255 255 / 0.06);
-  --segmented-track: rgb(0 0 0 / 0.28);
-  --segmented-thumb: rgb(255 255 255 / 0.1);
-  --segmented-thumb-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3);
-  --elevation-window: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
-  --elevation-popover: 0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
-  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23EDEDF0' stroke-opacity='.6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
 .field {
   width: 100%;
   min-height: var(--control-height);
   border-radius: var(--control-radius);
-  border: 1px solid var(--control-line);
-  background-color: var(--control-fill);
+  border: 1px solid transparent;
+  background-color: var(--ph-field);
   padding: 0.45rem 0.75rem;
-  font-size: 0.8125rem;
+  font-size: var(--ph-control-text);
   color: var(--color-ink);
   outline: none;
   transition:
@@ -315,13 +193,18 @@ select.field {
   padding-bottom: 0;
 }
 
-.field::placeholder {
-  color: var(--control-muted);
+:where(input, textarea)::placeholder {
+  color: var(--ph-placeholder);
+  opacity: 1;
 }
 
-.field:focus-visible {
-  border-color: rgb(var(--color-accent-rgb) / 0.7);
-  background-color: rgb(var(--ink-rgb) / 0.05);
+.field:enabled:hover {
+  background-color: var(--ph-field-hover);
+}
+
+.field:enabled:focus {
+  background-color: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
 select.field {
@@ -345,8 +228,8 @@ select.field {
   border: 1px solid var(--control-line);
   border-radius: var(--control-radius);
   background: var(--control-fill);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--ph-control-text);
+  font-weight: 530;
   line-height: 1;
   color: var(--control-ink);
   white-space: nowrap;
@@ -369,16 +252,20 @@ select.field {
 }
 
 .ui-button.is-primary {
-  border-color: transparent;
-  background: var(--color-accent);
-  color: var(--color-accent-fg);
-  font-weight: 600;
+  border-color: var(--ph-action-edge);
+  background: var(--ph-action);
+  color: var(--ph-on-action);
+  font-weight: 570;
 }
 
 .ui-button.is-primary:hover:not(:disabled) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--color-accent) 86%, white);
-  color: var(--color-accent-fg);
+  border-color: var(--ph-action-edge);
+  background: var(--ph-action-hover);
+  color: var(--ph-on-action);
+}
+
+.ui-button.is-primary:active:not(:disabled) {
+  background: var(--ph-action-pressed);
 }
 
 /* A primary with nothing to do steps back to a plain button rather than a
@@ -391,14 +278,14 @@ select.field {
 }
 
 .ui-button.is-danger {
-  border-color: rgb(240 140 140 / 0.36);
+  border-color: color-mix(in srgb, var(--ph-error) 36%, transparent);
   background: transparent;
   color: var(--color-danger);
 }
 
 .ui-button.is-danger:hover:not(:disabled) {
-  border-color: rgb(240 140 140 / 0.7);
-  background: rgb(240 140 140 / 0.08);
+  border-color: color-mix(in srgb, var(--ph-error) 70%, transparent);
+  background: color-mix(in srgb, var(--ph-error) 8%, transparent);
   color: var(--color-danger);
 }
 
@@ -423,7 +310,6 @@ select.field {
     color: var(--color-ink);
   }
 
-  /* Checkmarks use the same foreground as other accent-filled controls. */
   input[type='checkbox']:not([role='switch']) {
     appearance: none;
     display: inline-grid;
@@ -432,7 +318,7 @@ select.field {
     width: 16px;
     height: 16px;
     margin: 0;
-    border: 1px solid var(--control-line-hover);
+    border: 1px solid var(--ph-muted);
     border-radius: var(--chip-radius);
     background: var(--control-fill);
     cursor: pointer;
@@ -446,16 +332,16 @@ select.field {
   }
 
   input[type='checkbox']:not([role='switch']):checked {
-    border-color: var(--color-accent);
-    background: var(--color-accent);
+    border-color: var(--ph-action-edge);
+    background: var(--ph-action);
   }
 
   input[type='checkbox']:not([role='switch']):checked::before {
     content: '';
     width: 12px;
     height: 12px;
-    background: var(--color-accent-fg);
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.5 9.5 18 20 6'/%3E%3C/svg%3E") center / contain no-repeat;
+    background: var(--ph-on-action);
+    mask: url('../../../design/phosphor/icons/check.svg') center / contain no-repeat;
   }
 
   input[type='checkbox']:not([role='switch']):disabled {
@@ -484,26 +370,6 @@ select.field {
 }
 
 /* Code-native agent presence */
-.agent-orb {
-  background:
-    radial-gradient(
-      circle at 35% 28%,
-      rgba(255, 255, 255, 0.9),
-      transparent 12%
-    ),
-    radial-gradient(
-      circle at 48% 42%,
-      #f28ec9 0,
-      var(--color-accent) 38%,
-      #281e27 100%
-    );
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    0 0 0 8px rgb(var(--color-accent-rgb) / 0.055),
-    0 0 42px -8px rgb(var(--color-accent-rgb) / 0.72),
-    inset -8px -10px 18px rgba(17, 17, 20, 0.35);
-}
-
 .agent-orb-core {
   background: var(--color-accent);
   box-shadow:
@@ -512,30 +378,19 @@ select.field {
 }
 
 /* Motion */
-@keyframes ambient-drift {
-  from {
-    transform: translate3d(-3%, -1%, 0) scale(0.96);
-    opacity: 0.62;
-  }
-  to {
-    transform: translate3d(3%, 2%, 0) scale(1.04);
-    opacity: 1;
-  }
-}
-
 @keyframes msg-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.99);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .animate-msg-in {
-  animation: msg-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: msg-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes fade-in {
@@ -610,29 +465,6 @@ select.field {
 
 .animate-ripple {
   animation: ring-ripple 5.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-.text-shimmer {
-  background: linear-gradient(
-    100deg,
-    var(--color-ink-3) 35%,
-    var(--color-ink) 50%,
-    var(--color-ink-3) 65%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 2.8s linear infinite;
 }
 
 @keyframes dot-bounce {

@@ -5,6 +5,12 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
 import type { PermissionMode } from '@animaos/sdk';
 import {
   daemon,
@@ -24,32 +30,22 @@ import {
   CustomApprovalRules,
   CustomCommandNotice,
   CustomToolGrants,
+  PERMISSION_ICONS,
 } from '../settings/CustomPermissions';
 import { savePreferredVoice } from '../../lib/voice-preference';
 import {
   companionPersonality,
   type PersonalityPreset as Personality,
 } from '../../lib/companion-personality';
+import { pixelOrb } from '../PixelArt';
 import { ChatGptConnection } from '../ChatGptConnection';
 import { ChatGptModelSelect } from '../ChatGptModelSelect';
-import {
-  ArrowRightIcon,
-  BoltIcon,
-  EyeIcon,
-  FolderIcon,
-  HardDriveIcon,
-  KeyRoundIcon,
-  MoonIcon,
-  RocketIcon,
-  SlidersIcon,
-  TerminalIcon,
-  UserRoundIcon,
-} from '../icons';
+import { AnimaWordmark, PhosphorIcon } from '../PhosphorIcon';
 import { AddKeyForm } from '../models/AddKeyForm';
 import { PreviousLocalResult } from '../PreviousLocalResult';
 import { ResumeCard } from './ResumeCard';
 import { MicCheck, VoiceCheck } from './VoiceCheck';
-import { OnboardingScene, STAGE_CARD } from './OnboardingScene';
+import { OnboardingScene, type SceneStep as Step } from './OnboardingScene';
 import { MotherOnboarding } from './MotherOnboarding';
 import { WorkspaceFolderChange } from './WorkspaceFolderChange';
 import './companion-onboarding.css';
@@ -66,7 +62,6 @@ export interface CompanionSetupProps {
   onCreated(snapshot: DaemonSnapshot): void;
 }
 
-type Step = 'welcome' | 'existing' | 'model' | 'you' | 'access' | 'voice';
 type ModelSource = 'chatgpt' | 'key' | 'local';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
@@ -76,13 +71,6 @@ const MEMORY_SUMMARY = {
   mother:
     'Pair your workspace, then review additive memory in Profile. Current pairing starts in legacy mode.',
 } as const;
-const PERMISSION_ICONS: Record<PermissionMode, ReactNode> = {
-  read_only: <EyeIcon size={16} />,
-  operate: <TerminalIcon size={16} />,
-  full_access: <BoltIcon size={16} />,
-  custom: <SlidersIcon size={16} />,
-};
-
 const SOURCES: Record<
   ModelSource,
   { title: string; summary: string; icon: ReactNode }
@@ -90,17 +78,17 @@ const SOURCES: Record<
   local: {
     title: 'Run it locally',
     summary: 'Use Ollama, vLLM, LM Studio or another compatible server.',
-    icon: <HardDriveIcon size={15} />,
+    icon: <PhosphorIcon name="computer" size={24} />,
   },
   chatgpt: {
     title: 'Use my ChatGPT plan',
     summary: 'Sign in with your existing ChatGPT account.',
-    icon: <UserRoundIcon size={15} />,
+    icon: <PhosphorIcon name="user" size={24} />,
   },
   key: {
     title: 'Paste an API key',
     summary: 'Your provider bills you directly for usage.',
-    icon: <KeyRoundIcon size={15} />,
+    icon: <PhosphorIcon name="key" size={24} />,
   },
 };
 const SOURCE_GROUPS: readonly {
@@ -116,7 +104,6 @@ const PERSONALITIES: Record<
   {
     label: string;
     summary: string;
-    icon: ReactNode;
     traits: readonly (readonly [string, string])[];
     reply: string;
   }
@@ -124,7 +111,6 @@ const PERSONALITIES: Record<
   quiet: {
     label: 'Quiet',
     summary: 'Waits for you. Short answers.',
-    icon: <MoonIcon size={15} />,
     traits: [
       ['Starts things', 'Only when you ask'],
       ['Answers', 'A line or two'],
@@ -136,7 +122,6 @@ const PERSONALITIES: Record<
   balanced: {
     label: 'Balanced',
     summary: 'Suggests next steps when useful.',
-    icon: <SlidersIcon size={15} />,
     traits: [
       ['Starts things', 'When it’s clearly useful'],
       ['Answers', 'Short, longer when needed'],
@@ -148,7 +133,6 @@ const PERSONALITIES: Record<
   driven: {
     label: 'Driven',
     summary: 'Takes the lead and explains its thinking.',
-    icon: <RocketIcon size={15} />,
     traits: [
       ['Starts things', 'Takes the next step itself'],
       ['Answers', 'As long as it’s useful'],
@@ -190,8 +174,7 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/** One choice in a list. The chosen one is the live item: tinted, with square
- *  handles, and it can open a panel of its own right underneath. */
+/** The chosen option can show its details directly beneath the label. */
 function Option({
   name,
   checked,
@@ -201,7 +184,6 @@ function Option({
   summary,
   icon,
   detail,
-  tab,
 }: {
   name: string;
   checked: boolean;
@@ -211,14 +193,9 @@ function Option({
   summary?: string;
   icon?: ReactNode;
   detail?: ReactNode;
-  /** One word in a row of choices; the summary is read out, not shown. */
-  tab?: boolean;
 }) {
   return (
-    <div
-      className={`onboarding__choice${tab ? ' onboarding__choice--tab' : ''}`}
-      data-checked={checked || undefined}
-    >
+    <div className="onboarding__choice" data-checked={checked || undefined}>
       <label className="onboarding__option">
         <input
           type="radio"
@@ -235,12 +212,10 @@ function Option({
         <span className="onboarding__option-text">
           <span className="onboarding__option-title">{title}</span>
           {summary ? (
-            <span className={tab ? 'sr-only' : 'onboarding__option-desc'}>
-              {summary}
-            </span>
+            <span className="onboarding__option-desc">{summary}</span>
           ) : null}
         </span>
-        {!icon && <span className="onboarding__mark" />}
+        <PhosphorIcon name="check" className="onboarding__mark" />
       </label>
       {detail ? <div className="onboarding__detail">{detail}</div> : null}
     </div>
@@ -310,6 +285,7 @@ export function CompanionSetup({
   const submitting = useRef(false);
   const retryingRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const modelSelectRef = useRef<HTMLSelectElement>(null);
   const customModelInputRef = useRef<HTMLInputElement>(null);
 
@@ -607,7 +583,7 @@ export function CompanionSetup({
     else if (step === 'voice') await submit(true);
   };
 
-  const flowIndex = FLOW.indexOf(step);
+  const flowIndex = motherAgent ? -1 : FLOW.indexOf(step);
   const busy = creating || resuming;
   const chatGpt = providers?.find((item) => item.id === 'chatgpt');
   const selectedProvider = providers?.find((item) => item.id === provider);
@@ -626,10 +602,8 @@ export function CompanionSetup({
     (item) => item.requiresKey && !item.configured,
   );
 
-  const heading = (title: string, description: string, hero = false) => (
-    <div
-      className={`onboarding__heading${hero ? ' onboarding__heading--hero' : ''}`}
-    >
+  const heading = (title: string, description: string) => (
+    <div className="onboarding__heading">
       <h1 id="onboarding-step-heading" ref={headingRef} tabIndex={-1}>
         {title}
       </h1>
@@ -643,14 +617,15 @@ export function CompanionSetup({
       </label>
       <div className="onboarding__line">
         <span className="onboarding__field">
-          <FolderIcon size={15} aria-hidden="true" />
-          <input
+          <PhosphorIcon name="folder" size={24} />
+          <Input
+            ref={folderRef}
             id="companion-folder"
             className="onboarding__input onboarding__input--mono"
             value={rootPath}
             readOnly={workspace?.configured}
             disabled={busy}
-            onChange={(event) => changeRootPath(event.target.value)}
+            onValueChange={changeRootPath}
             spellCheck={false}
           />
         </span>
@@ -712,6 +687,7 @@ export function CompanionSetup({
       onSetupFresh={() => {
         setPreview(null);
         setFolderNote('Choose another folder to create a new companion.');
+        folderRef.current?.focus();
       }}
       onSetupFreshLabel="Choose another folder"
     />
@@ -722,26 +698,27 @@ export function CompanionSetup({
   // Keyed so React never turns a Back button into the submit button in place:
   // a click on Back would then also submit the step it lands on.
   const primary = (label: string, enabled: boolean) => (
-    <button
+    <Button
       key="primary"
       type="submit"
       disabled={!enabled || busy}
       className="onboarding__button onboarding__button--primary"
     >
       {label}
-      <ArrowRightIcon size={15} />
-    </button>
+      <PhosphorIcon name="right" />
+    </Button>
   );
   const back = (target: Step, label = 'Back') => (
-    <button
+    <Button
       key="back"
       type="button"
       className="onboarding__link"
       disabled={busy || changingWorkspace}
       onClick={() => goTo(target)}
     >
+      <PhosphorIcon name="left" />
       {label}
-    </button>
+    </Button>
   );
 
   /** What opens under the chosen way of reaching a model. */
@@ -800,7 +777,9 @@ export function CompanionSetup({
           </div>
           {value === 'key' && keyProviders.length > 0 && (
             <>
-              <span className="onboarding__mono">Add API key</span>
+              <span className="onboarding__mono">
+                <PhosphorIcon name="key-small" /> Add API key
+              </span>
               <AddKeyForm
                 providers={keyProviders}
                 buttonLabel="Add API key"
@@ -841,12 +820,12 @@ export function CompanionSetup({
                 >
                   Custom model
                 </label>
-                <input
+                <Input
                   ref={customModelInputRef}
                   id="onboarding-custom-model"
                   className="onboarding__input onboarding__input--mono"
                   value={customModel}
-                  onChange={(event) => setCustomModel(event.target.value)}
+                  onValueChange={setCustomModel}
                   placeholder="Provider model identifier"
                 />
               </>
@@ -869,11 +848,12 @@ export function CompanionSetup({
   } else if (step === 'welcome') {
     body = (
       <>
-        {heading(
-          "I'm at your command",
-          'Choose a model and what your agent can access. Then tell it what you want in your own words.',
-          true,
-        )}
+        <div className="onboarding__heading onboarding__heading--hero">
+          <AnimaWordmark className="onboarding__wordmark" />
+          <h1 id="onboarding-step-heading" ref={headingRef} tabIndex={-1}>
+            I'm at your command
+          </h1>
+        </div>
         <PreviousLocalResult />
         {workspaceError && (
           <div role="alert" className="onboarding__section">
@@ -891,24 +871,47 @@ export function CompanionSetup({
     );
     footer = (
       <>
-        {primary('Set it up', workspaceReady)}
+        <Button
+          key="setup"
+          type="submit"
+          className="onboarding__path"
+          disabled={!workspaceReady}
+          aria-labelledby="setup-title"
+          aria-describedby="setup-hint"
+        >
+          <PhosphorIcon name="spark" size={24} />
+          <span>
+            <strong id="setup-title">Set up Anima</strong>
+            <small id="setup-hint">
+              {workspace?.configured
+                ? 'Add an agent to this workspace.'
+                : 'Pick a folder and model.'}
+            </small>
+          </span>
+          <PhosphorIcon name="right" />
+        </Button>
+        {!workspace?.configured && (
+          <Button
+            key="open"
+            type="button"
+            className="onboarding__path"
+            disabled={!workspaceReady}
+            aria-labelledby="open-title"
+            aria-describedby="open-hint"
+            onClick={() => goTo('existing')}
+          >
+            <PhosphorIcon name="folder" size={24} />
+            <span>
+              <strong id="open-title">Open workspace</strong>
+              <small id="open-hint">Use your saved settings.</small>
+            </span>
+            <PhosphorIcon name="right" />
+          </Button>
+        )}
         {!workspace && !workspaceError && (
           <p role="status" className="onboarding__status" data-tone="pending">
             Loading your workspace…
           </p>
-        )}
-        {!workspace?.configured && (
-          <div className="onboarding__reopen">
-            <span>Already have a workspace?</span>
-            <button
-              type="button"
-              className="onboarding__link"
-              disabled={!workspaceReady}
-              onClick={() => goTo('existing')}
-            >
-              Open it
-            </button>
-          </div>
         )}
       </>
     );
@@ -917,7 +920,7 @@ export function CompanionSetup({
       <>
         {heading(
           'Open an existing workspace',
-          'Point anima at a folder that already holds a workspace. Nothing in it is changed.',
+          'Choose the folder you set up before. Checking it won’t change any files.',
         )}
         {folderField(true)}
         {resumeCard}
@@ -1029,14 +1032,14 @@ export function CompanionSetup({
           <label htmlFor="companion-owner" className="onboarding__label">
             Your name
           </label>
-          <input
+          <Input
             id="companion-owner"
             className="onboarding__input onboarding__input--name"
             value={ownerName}
             maxLength={80}
             autoComplete="given-name"
             placeholder="What anima should call you"
-            onChange={(event) => setOwnerName(event.target.value)}
+            onValueChange={setOwnerName}
           />
         </div>
         <div className="onboarding__section">
@@ -1045,16 +1048,16 @@ export function CompanionSetup({
           </div>
           <div className="onboarding__row onboarding__row--agent">
             <span className="onboarding__avatar">
-              {avatar ? <img src={avatar.url} alt="" /> : null}
+              {avatar ? <img src={avatar.url} alt="" /> : pixelOrb}
             </span>
             <div className="onboarding__line">
-              <input
+              <Input
                 id="companion-name"
                 aria-label="Agent name"
                 className="onboarding__input"
                 value={name}
                 maxLength={80}
-                onChange={(event) => setName(event.target.value)}
+                onValueChange={setName}
                 required
               />
               <label className="onboarding__link onboarding__link--action">
@@ -1062,7 +1065,7 @@ export function CompanionSetup({
                 <input
                   type="file"
                   accept="image/*"
-                  hidden
+                  className="sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
@@ -1094,26 +1097,31 @@ export function CompanionSetup({
               ? 'Offline personality'
               : 'Personality'}
           </span>
-          <div
-            role="radiogroup"
+          <SegmentedControl
             aria-labelledby="onboarding-personality-label"
             className="onboarding__tabs"
+            value={personality}
+            onValueChange={(value) => {
+              if (
+                value === 'quiet' ||
+                value === 'balanced' ||
+                value === 'driven'
+              ) {
+                setPersonality(value);
+                setPersonalityOpen(true);
+              }
+            }}
           >
             {(Object.keys(PERSONALITIES) as Personality[]).map((value) => (
-              <Option
+              <SegmentedControlItem
                 key={value}
-                tab
-                name="onboarding-personality"
-                checked={personality === value}
-                onChange={() => {
-                  setPersonality(value);
-                  setPersonalityOpen(true);
-                }}
-                title={PERSONALITIES[value].label}
-                summary={PERSONALITIES[value].summary}
-              />
+                value={value}
+                aria-description={PERSONALITIES[value].summary}
+              >
+                {PERSONALITIES[value].label}
+              </SegmentedControlItem>
             ))}
-          </div>
+          </SegmentedControl>
           <p className="onboarding__summary">
             {PERSONALITIES[personality].summary}
           </p>
@@ -1145,28 +1153,28 @@ export function CompanionSetup({
           <span id="onboarding-memory-label" className="onboarding__label">
             Memory and context
           </span>
-          <div
-            role="radiogroup"
+          <SegmentedControl
             aria-labelledby="onboarding-memory-label"
             className="onboarding__tabs"
+            value={memoryProvider}
+            onValueChange={(value) => {
+              if (value === 'local' || value === 'mother')
+                setMemoryProvider(value);
+            }}
           >
-            <Option
-              tab
-              name="onboarding-memory"
-              checked={memoryProvider === 'local'}
-              onChange={() => setMemoryProvider('local')}
-              title="This companion"
-              summary={MEMORY_SUMMARY.local}
-            />
-            <Option
-              tab
-              name="onboarding-memory"
-              checked={memoryProvider === 'mother'}
-              onChange={() => setMemoryProvider('mother')}
-              title="M.O.T.H.E.R"
-              summary={MEMORY_SUMMARY.mother}
-            />
-          </div>
+            <SegmentedControlItem
+              value="local"
+              aria-description={MEMORY_SUMMARY.local}
+            >
+              This companion
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              value="mother"
+              aria-description={MEMORY_SUMMARY.mother}
+            >
+              M.O.T.H.E.R
+            </SegmentedControlItem>
+          </SegmentedControl>
           <p className="onboarding__summary">
             {MEMORY_SUMMARY[memoryProvider]}
           </p>
@@ -1220,7 +1228,7 @@ export function CompanionSetup({
                       </>
                     }
                     summary={summary}
-                    icon={PERMISSION_ICONS[value]}
+                    icon={<PhosphorIcon name={PERMISSION_ICONS[value]} />}
                   />
                 ))}
               </div>
@@ -1297,10 +1305,12 @@ export function CompanionSetup({
 
   return (
     <main
-      className={`onboarding${embedded ? ' onboarding--embedded' : ''}`}
+      className={`onboarding ${embedded ? 'onboarding--embedded' : 'ph-dark'}`}
       data-step={step}
     >
-      {!embedded && <span className="onboarding__wordmark">anima</span>}
+      {!embedded && step !== 'welcome' && (
+        <AnimaWordmark className="onboarding__wordmark" />
+      )}
       <div className="onboarding__dock">
         <section className="onboarding__panel">
           <header>
@@ -1320,28 +1330,31 @@ export function CompanionSetup({
               </div>
             )}
             {flowIndex >= 0 && (
-              <p className="onboarding__step">
-                Step {flowIndex + 1} of {FLOW.length}
-              </p>
-            )}
-            {flowIndex >= 0 && (
-              <ol className="onboarding__progress" aria-label="Setup progress">
-                {FLOW.map((item, index) => (
-                  <li
-                    key={item}
-                    data-state={
-                      index < flowIndex
-                        ? 'complete'
-                        : index === flowIndex
-                          ? 'current'
-                          : 'upcoming'
-                    }
-                    aria-current={index === flowIndex ? 'step' : undefined}
-                  >
-                    <span className="sr-only">{item}</span>
-                  </li>
-                ))}
-              </ol>
+              <>
+                <p className="onboarding__step">
+                  Step {flowIndex + 1} of {FLOW.length}
+                </p>
+                <ol
+                  className="onboarding__progress"
+                  aria-label="Setup progress"
+                >
+                  {FLOW.map((item, index) => (
+                    <li
+                      key={item}
+                      data-state={
+                        index < flowIndex
+                          ? 'complete'
+                          : index === flowIndex
+                            ? 'current'
+                            : 'upcoming'
+                      }
+                      aria-current={index === flowIndex ? 'step' : undefined}
+                    >
+                      <span className="sr-only">{item}</span>
+                    </li>
+                  ))}
+                </ol>
+              </>
             )}
           </header>
           <form
@@ -1352,11 +1365,7 @@ export function CompanionSetup({
               void next();
             }}
           >
-            <fieldset
-              disabled={creating}
-              className="onboarding__body"
-              style={{ border: 0, minWidth: 0 }}
-            >
+            <fieldset disabled={creating} className="onboarding__body">
               {body}
             </fieldset>
             {/* Outside the scrolling body, so it is never under the footer. */}
@@ -1374,29 +1383,27 @@ export function CompanionSetup({
       </div>
       {!embedded && (
         <OnboardingScene
-          step={step}
+          step={motherAgent ? 'memory' : step}
           modelLabel={resolvedModel}
           sourceLabel={selectedProvider?.label ?? ''}
           rootPath={rootPath}
         >
           {step === 'you' && (
-            <div className="ob-float ob-preview" style={STAGE_CARD}>
+            <div className="ob-preview">
               <span className="onboarding__kicker">Preview</span>
               <div className="ob-preview__message">
                 <span className="onboarding__avatar">
-                  {avatar ? <img src={avatar.url} alt="" /> : null}
+                  {avatar ? <img src={avatar.url} alt="" /> : pixelOrb}
                 </span>
                 <div>
-                  <strong style={{ fontSize: 13 }}>
-                    {name.trim() || 'Anima'}
-                  </strong>
+                  <strong>{name.trim() || 'Anima'}</strong>
                   <p>{greeting(ownerName.trim(), personality)}</p>
                 </div>
               </div>
             </div>
           )}
           {step === 'voice' && speakingVoice && (
-            <div className="ob-float ob-playing" style={STAGE_CARD}>
+            <div className="ob-playing">
               <div className="ob-playing__row">
                 <span>Speaking · {speakingVoice}</span>
               </div>

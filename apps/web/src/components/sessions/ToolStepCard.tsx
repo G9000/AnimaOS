@@ -7,6 +7,7 @@ import { toolWebSources } from '../../lib/web-sources';
 import { savedToolResultId, ToolResultArtifact } from './ToolResultArtifact';
 import { ChatExportDownload, chatExportResult } from './ChatExportDownload';
 import { toolLabel } from '../../lib/tool-labels';
+import { ClockIcon } from '../icons';
 
 const STATUS_LABELS: Record<ToolStep['status'], string> = {
   running: 'running',
@@ -20,8 +21,10 @@ export function ToolStepCard({
   step,
   agentId,
   pinned = false,
+  awaitingApproval = false,
 }: {
   step: ToolStep;
+  awaitingApproval?: boolean;
   /** The agent that ran it, for an app session's Stop. */
   agentId?: string;
   /** Its session's latest snapshot is already shown under the steps: the
@@ -30,6 +33,7 @@ export function ToolStepCard({
 }) {
   const [open, setOpen] = useState(false);
   const resultId = useId();
+  const waiting = step.status === 'running' && awaitingApproval;
   const sources = toolWebSources(step.name, step.status, step.sources);
   const artifactId = savedToolResultId(step.result);
   const exported =
@@ -44,7 +48,9 @@ export function ToolStepCard({
         onClick={() => setOpen((value) => !value)}
       >
         <span className="tool-step-icon" aria-hidden>
-          {step.status === 'running' ? (
+          {waiting ? (
+            <ClockIcon size={12} />
+          ) : step.status === 'running' ? (
             <span className="tool-step-spinner" />
           ) : step.status === 'success' ? (
             '✓'
@@ -58,7 +64,9 @@ export function ToolStepCard({
         {step.argumentsPreview && (
           <span className="tool-step-args">{step.argumentsPreview}</span>
         )}
-        <span className="sr-only">, {STATUS_LABELS[step.status]}</span>
+        <span className="sr-only">
+          , {waiting ? 'waiting for approval' : STATUS_LABELS[step.status]}
+        </span>
         {step.durationMs !== null && (
           <span className="tool-step-duration">
             {formatElapsed(step.durationMs)}
@@ -77,9 +85,11 @@ export function ToolStepCard({
         <div id={resultId} className="tool-step-result">
           {step.result === null ? (
             <p>
-              {step.status === 'running'
-                ? 'Still running…'
-                : 'No result was recorded.'}
+              {waiting
+                ? 'Waiting for approval.'
+                : step.status === 'running'
+                  ? 'Still running…'
+                  : 'No result was recorded.'}
             </p>
           ) : (
             <StepResult

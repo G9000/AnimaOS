@@ -3,6 +3,7 @@ import { useMenuButton } from '../hooks/useMenuButton';
 import type { AgentDetail } from '../lib/types';
 import { companionAgents } from '../lib/active-agent';
 import { AgentAvatar } from './AgentAvatar';
+import { AnimaWordmark, PhosphorIcon } from './PhosphorIcon';
 import { HaloOrb } from './halo/HaloOrb';
 import { presenceLook } from './halo/presence-look';
 import type { PresenceMode } from '../lib/presence';
@@ -38,6 +39,7 @@ export function AgentSwitcher({
   agents,
   online,
   status,
+  compactStatus,
   busy,
   onSelect,
   onNewAgent,
@@ -59,6 +61,7 @@ export function AgentSwitcher({
   online: boolean;
   /** What the agent is doing now, from its presence. */
   status: string;
+  compactStatus?: string;
   /** The agent is doing something. */
   busy: boolean;
   onSelect?: (agentId: string) => void;
@@ -157,7 +160,11 @@ export function AgentSwitcher({
           <span className="agent-switch-text">
             <span className="agent-switch-name">
               <span className="scenic-wordmark" title={title ?? agent.name}>
-                {title ?? agent.name}
+                {!thread && agent.name.trim().toLowerCase() === 'anima' ? (
+                  <AnimaWordmark alt={agent.name} />
+                ) : (
+                  title ?? agent.name
+                )}
               </span>
               <ChevronIcon size={12} />
             </span>
@@ -166,7 +173,7 @@ export function AgentSwitcher({
               role="status"
               title={thread ? subtitle : status}
             >
-              {thread ? subtitle : status}
+              {thread ? subtitle : compactStatus ?? status}
             </span>
           </span>
         </button>
@@ -292,18 +299,7 @@ export function AgentSwitcher({
                     </span>
                   </span>
                   {active && (
-                    <svg
-                      className="agent-switch-check"
-                      width={15}
-                      height={15}
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      aria-hidden
-                    >
-                      <path d="m20 6-11 11-5-5" />
-                    </svg>
+                    <PhosphorIcon name="check" className="agent-switch-check" />
                   )}
                 </button>
               );

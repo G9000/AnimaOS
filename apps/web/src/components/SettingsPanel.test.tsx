@@ -414,7 +414,7 @@ describe('workflow chat permissions', () => {
         screen.getByRole('checkbox', { name: 'Allow removing saved facts' }),
       );
       fireEvent.click(
-        screen.getByRole('button', { name: /^(Save changes|Saved ✓)$/ }),
+        screen.getByRole('button', { name: /^(Save changes|Saved)$/ }),
       );
       await waitFor(() =>
         expect(saveSettings).toHaveBeenLastCalledWith({
@@ -668,7 +668,7 @@ describe('m83 independent owner web permissions', () => {
       screen.getByRole('checkbox', { name: 'Allow web page reads' }),
     );
     fireEvent.click(
-      screen.getByRole('button', { name: /^(Save changes|Saved ✓)$/ }),
+      screen.getByRole('button', { name: /^(Save changes|Saved)$/ }),
     );
     await waitFor(() =>
       expect(saveSettings).toHaveBeenLastCalledWith({
@@ -712,7 +712,7 @@ describe('m83 independent owner web permissions', () => {
       screen.getByRole('checkbox', { name: 'Allow web page reads' }),
     ).toBeChecked();
     expect(
-      screen.getByRole('button', { name: /^(No changes|Saved ✓)$/ }),
+      screen.getByRole('button', { name: /^(No changes|Saved)$/ }),
     ).toBeDisabled();
   });
 
@@ -1784,7 +1784,7 @@ it('M43 keeps native, dormant external and custom permissions during unrelated s
     screen.getByRole('checkbox', { name: 'Allow removing saved facts' }),
   );
   await userEvent.click(
-    screen.getByRole('button', { name: /^(Save changes|Saved ✓)$/ }),
+    screen.getByRole('button', { name: /^(Save changes|Saved)$/ }),
   );
   expect(saveSettings).toHaveBeenLastCalledWith({
     name: 'Nova Two',

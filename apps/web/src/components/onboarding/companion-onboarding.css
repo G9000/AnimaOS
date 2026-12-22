@@ -1,125 +1,78 @@
-/*
- * Onboarding. The stage beside the form is drawn in design pixels (a
- * 1408 x 868 canvas); --u is one design pixel at the current window size.
- */
 .onboarding {
-  --ob-ink: var(--color-ink);
-  --ob-hair: var(--control-line);
-  --ob-ground: var(--color-abyss);
-  --ob-card: var(--color-panel);
-  --ob-raised: var(--color-panel-2);
-  --u: min(100cqw / 1408, 100cqh / 868);
-  /* Where the form's top edge sits on the stage, in design pixels. */
-  --ob-top: 112;
-  /* The form's width: it scales with the stage, within sensible limits. */
-  --ob-form: clamp(300px, calc(388 * var(--u)), 388px);
+  --ob-gap: clamp(32px, 6vw, 88px);
+  --ob-gutter: max(6vw, (100% - 1100px) / 2);
+  --ob-ink: var(--ph-ink);
+  --ob-hair: var(--ph-line);
+  --ob-card: var(--ph-field);
   position: relative;
-  display: flex;
+  display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(18px, 4vh, 44px) var(--ob-gap);
   min-width: 0;
   min-height: 0;
+  padding: clamp(18px, 4vh, 48px) var(--ob-gutter);
   overflow: hidden;
-  container-type: size;
-  background: var(--ob-ground);
-  color: var(--color-ink);
-}
-
-/* First run is always the dark stage, whichever theme is chosen later, so the
- * tokens the form reads are pinned to their dark values here. */
-.onboarding:not(.onboarding--embedded) {
-  color-scheme: dark;
-  --color-abyss: #0d0d0f;
-  --color-panel: #17171a;
-  --color-panel-2: #1d1d21;
-  --color-line: #2a2a30;
-  --color-ink: #ededf0;
-  --color-ink-2: #9a9aa5;
-  --color-ink-3: #9a9aa5;
-  --color-danger: #f08c8c;
-  --ink-rgb: 237 237 240;
-  --well: rgb(0 0 0 / 0.3);
-  --control-line: rgb(255 255 255 / 0.1);
-  --control-line-hover: rgb(255 255 255 / 0.18);
-  --control-fill: rgb(255 255 255 / 0.055);
-  --control-fill-hover: rgb(255 255 255 / 0.09);
-  --control-ink: rgb(237 237 240 / 0.92);
-  --control-muted: rgb(237 237 240 / 0.6);
-  --hairline: rgb(255 255 255 / 0.06);
-  --segmented-thumb: rgb(255 255 255 / 0.1);
-  --segmented-thumb-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3);
-  --elevation-popover:
-    0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
-  --control-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23EDEDF0' stroke-opacity='.6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-}
-
-.onboarding {
-  --segmented-track: rgb(var(--ink-rgb) / 0.07);
-}
-
-.onboarding ::selection {
-  background: rgb(var(--color-accent-rgb) / 0.35);
+  overflow-wrap: anywhere;
+  background: var(--ph-canvas);
+  color: var(--ob-ink);
+  font: var(--ph-body);
 }
 
 .onboarding[data-step='welcome'] {
-  --ob-top: 226;
+  --ob-gap: clamp(16px, 3vw, 44px);
+  grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  overflow-y: auto;
 }
 
-/* The dock gives the form a definite box to sit and scroll within. */
 .onboarding__dock {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
   display: flex;
+  grid-column: 1;
+  grid-row: 2;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding-top: max(
-    56px,
-    calc(50cqh - 434 * var(--u) + var(--ob-top) * var(--u))
-  );
-  padding-bottom: 24px;
-  /* On the design grid, but never closer than 32px to the orb's frame. */
-  padding-left: max(
-    16px,
-    min(
-      calc(50cqw - 528 * var(--u)),
-      calc(50cqw - 115 * var(--u) - 32px - var(--ob-form))
-    )
-  );
-  pointer-events: none;
-}
-
-/* The form: one column on the left of every step. */
-.onboarding__panel {
-  pointer-events: auto;
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: min(var(--ob-form), calc(100% - 32px));
+  width: 100%;
+  min-width: 0;
   min-height: 0;
 }
 
-.onboarding__wordmark {
-  position: absolute;
-  top: max(20px, calc(50cqh - 434 * var(--u) + 52 * var(--u)));
-  left: max(28px, calc(50cqw - 704 * var(--u) + 64 * var(--u)));
-  z-index: 2;
-  font-family: var(--font-sans);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  color: var(--ob-ink);
+.onboarding__panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
-/* Where you are: four short bars and the count beside them. */
+.onboarding .onboarding__wordmark {
+  display: block;
+  width: 94px;
+  height: auto;
+}
+
+.onboarding[data-step='welcome'] .onboarding__dock {
+  grid-row: 1;
+  max-width: 390px;
+  max-height: 100%;
+  overflow: auto;
+}
+
+.onboarding[data-step='welcome'] .onboarding__panel {
+  flex: none;
+}
+
+.onboarding__heading--hero .onboarding__wordmark {
+  width: clamp(144px, 23vw, 240px);
+  max-width: 80%;
+}
+
 .onboarding__panel > header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
+  padding-bottom: var(--ph-space-2);
 }
 
 .onboarding__panel > header:empty {
@@ -127,42 +80,31 @@
 }
 
 .onboarding__step {
-  order: 2;
   margin: 0;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink-3);
+  font: var(--ph-code);
+  color: var(--ph-muted);
 }
 
 .onboarding__progress {
   display: flex;
-  gap: 4px;
-  margin: 0;
+  gap: 5px;
   padding: 0;
+  margin: 0;
   list-style: none;
 }
 
 .onboarding__progress li {
-  width: 24px;
-  height: 4px;
-  border-radius: 2px;
-  background: rgb(var(--ink-rgb) / 0.14);
-  transition: background-color 200ms ease;
+  width: 22px;
+  height: 2px;
+  background: var(--ph-line-strong);
 }
 
 .onboarding__progress li[data-state='complete'] {
-  background: rgb(var(--ink-rgb) / 0.5);
+  background: var(--ph-muted);
 }
 
 .onboarding__progress li[data-state='current'] {
-  background: var(--color-accent);
-}
-
-.onboarding__counter,
-.onboarding__kicker {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-ink-3);
+  background: var(--ph-action);
 }
 
 .onboarding__form {
@@ -176,417 +118,270 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--ph-space-6);
   min-height: 0;
-  /* Only the middle scrolls; the way forward stays in view, and what runs on
-   * below fades out. The side room keeps focus rings from being clipped. */
-  margin: 0 -4px;
-  padding: 16px 4px 28px;
+  min-width: 0;
+  margin: 0 -6px;
+  padding: 8px 6px 24px;
   overflow-y: auto;
+  border: 0;
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--ink-rgb) / 0.18) transparent;
-  mask-image: linear-gradient(
-    transparent,
-    #000 14px,
-    #000 calc(100% - 24px),
-    transparent
-  );
+  scrollbar-color: var(--ph-line-strong) transparent;
 }
 
-/* A step taller than the window scrolls; its cards never squash to fit. */
 .onboarding__body > * {
   flex-shrink: 0;
 }
 
-.onboarding__heading h1 {
+.onboarding__heading h1,
+h2.onboarding__heading {
   margin: 0;
-  font-family: var(--font-sans);
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  font: var(--ph-heading);
+  letter-spacing: -0.045em;
   text-wrap: balance;
-  color: var(--ob-ink);
 }
 
-/* The heading takes focus on each step for screen readers; it is not a
- * control, so it shows no ring. */
-.onboarding__heading h1:focus {
+.onboarding__heading h1:focus,
+h2.onboarding__heading:focus,
+.ob-resume h2:focus {
   outline: none;
 }
 
-.onboarding__heading--hero h1 {
-  font-size: clamp(34px, 3.3vw, 42px);
-  line-height: 1.1;
-  letter-spacing: -0.03em;
-}
-
 .onboarding__heading p {
-  margin: 10px 0 0;
+  margin: 9px 0 0;
   font-size: 15px;
-  line-height: 1.55;
-  color: var(--color-ink-3);
+  line-height: 1.5;
+  color: var(--ph-muted);
 }
 
-.onboarding__heading--hero p {
-  margin-top: 16px;
-  font-size: 16px;
+.onboarding[data-step='welcome'] .onboarding__body {
+  flex: none;
+  margin: 0;
+  padding: 0 0 clamp(28px, 5vw, 54px);
+  overflow: visible;
 }
 
-.onboarding__section {
+.onboarding__heading--hero h1 {
+  margin-top: 17px;
+  color: var(--ph-sub);
+  font-size: clamp(16px, 2.6vw, 23px);
+  font-weight: 440;
+  line-height: 1.36;
+  letter-spacing: -0.036em;
+}
+
+.onboarding__heading--hero h1::after {
+  content: '.';
+}
+
+.onboarding__section,
+.onboarding__detail {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ph-space-2);
+  min-width: 0;
 }
 
 .onboarding__label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ob-ink);
+  font: var(--ph-label);
+  color: var(--ph-ink);
 }
 
 .onboarding__label-row {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-/* Small captions: field names inside an opened choice. */
-.onboarding__mono {
-  font-size: 13px;
-  color: var(--color-ink-3);
-}
-
-.onboarding__mono--lead {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ob-ink);
-}
-
-.onboarding__hint {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-ink-3);
-}
-
-/* What the chosen word in a row of choices means. */
-.onboarding__summary {
-  margin: 2px 0 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-ink-3);
-}
-
-/* Fields are the same boxed control as everywhere else in the app. */
-.onboarding__input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill);
-  color: var(--ob-ink);
-  font-size: 15px;
-  outline: none;
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.onboarding__input::placeholder {
-  color: var(--color-ink-3);
-}
-
-.onboarding__input:hover:not(:focus-visible, [readonly], :disabled) {
-  border-color: var(--control-line-hover);
-}
-
-.onboarding__input:focus-visible {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
-}
-
-select.onboarding__input {
-  appearance: none;
-  padding-right: 32px;
-  background: var(--control-fill) var(--control-chevron) no-repeat right 12px
-    center;
-  cursor: pointer;
-}
-
-select.onboarding__input option {
-  background: var(--color-panel);
-  color: var(--ob-ink);
-}
-
-textarea.onboarding__input {
-  height: auto;
-  padding: 10px 12px;
-  line-height: 1.5;
-}
-
-.onboarding__input[readonly] {
-  color: var(--color-ink-3);
-}
-
-.onboarding__input--mono {
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
-/* A field and what you can do with it, side by side. */
-.onboarding__line {
-  display: flex;
-  flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 0 var(--ph-space-2);
+}
+
+.onboarding__mono,
+.onboarding__kicker,
+.onboarding__group-label {
+  color: var(--ph-muted);
+  font: var(--ph-code);
+}
+
+.onboarding__hint,
+.onboarding__summary,
+.onboarding__option-desc {
+  margin: 0;
+  font: 400 13px/1.5 var(--ph-sans);
+  color: var(--ph-muted);
+}
+
+.onboarding__summary {
+  color: var(--ph-sub);
+}
+
+:is(.onboarding__input, .onboarding .field) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ph-control);
+  height: auto;
+  padding: 11px 13px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background-color: var(--ph-field);
+  box-shadow: none;
+  color: var(--ph-ink);
+  font: 400 16px/1.5 var(--ph-sans);
+  transition:
+    background-color var(--ph-quick),
+    box-shadow var(--ph-quick);
+}
+
+:is(.onboarding__input, .onboarding .field)::placeholder {
+  color: var(--ph-placeholder);
+}
+
+:is(.onboarding__input, .onboarding .field):hover:not(
+    :disabled,
+    [readonly],
+    :focus
+  ) {
+  background-color: var(--ph-field-hover);
+}
+
+:is(.onboarding__input, .onboarding .field):focus {
+  background-color: var(--ph-field-active);
+  outline: none;
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.onboarding__input.onboarding__input--mono {
+  font: 400 14px/1.5 var(--ph-mono);
+}
+
+.onboarding select:is(.onboarding__input, .field) {
+  appearance: none;
+  padding-right: 40px;
+  text-overflow: ellipsis;
+  background-image: url('../../../../../design/phosphor/icons/down.svg');
+  background-repeat: no-repeat;
+  background-size: 16px;
+  background-position: right 12px center;
+}
+
+.onboarding__line,
+.onboarding__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
   min-width: 0;
 }
 
-.onboarding__line > .onboarding__input {
+.onboarding__row--agent > .onboarding__line,
+.onboarding__line > .onboarding__input,
+.onboarding__field {
   flex: 1 1 150px;
+  min-width: 0;
 }
 
-/* A path field with its icon inside the box. */
 .onboarding__field {
   position: relative;
   display: flex;
-  flex: 1 1 170px;
   align-items: center;
-  min-width: 0;
-  color: var(--color-ink-3);
 }
 
 .onboarding__field svg {
   position: absolute;
   left: 12px;
-  flex: none;
-  pointer-events: none;
 }
 
 .onboarding__field .onboarding__input {
-  padding-left: 36px;
-}
-
-.onboarding__row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+  padding-left: 42px;
 }
 
 .onboarding__row--agent {
-  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--ph-space-3);
 }
 
 .onboarding__hint--avatar {
-  padding-left: 52px;
+  margin-left: 56px;
 }
 
-.onboarding__row--agent .onboarding__avatar {
-  width: 40px;
-  height: 40px;
-}
-
-/* A list of choices is one card; each choice is a row with a radio. */
-.onboarding__options {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-card);
-}
-
-/* Grouped choices: each group is its own card, named in its first row. */
-.onboarding__options:has(> .onboarding__group) {
-  gap: 16px;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
+.onboarding__options,
 .onboarding__group {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-card);
+  min-width: 0;
+  border-top: 1px solid var(--ph-line);
+}
+
+.onboarding__options:has(> .onboarding__group) {
+  border-top: 0;
+}
+
+.onboarding__group + .onboarding__group {
+  border-top: 0;
 }
 
 .onboarding__group-label {
   display: block;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--hairline);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-ink-3);
-}
-
-/* A list inside an opened choice is plain rows, never a card in a card. */
-.onboarding__options--inner {
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  padding: var(--ph-space-3) 0 0;
 }
 
 .onboarding__choice {
-  position: relative;
+  border-bottom: 1px solid var(--ph-line);
 }
 
-.onboarding__choice + .onboarding__choice {
-  border-top: 1px solid var(--hairline);
+.onboarding__choice:not([data-checked]) .onboarding__mark {
+  visibility: hidden;
 }
 
 .onboarding__option {
   position: relative;
   display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px 16px;
+  align-items: center;
+  gap: var(--ph-space-3);
+  min-height: 56px;
+  padding: var(--ph-space-3) 4px;
   cursor: pointer;
-  transition: background-color 160ms ease;
+  transition: background-color var(--ph-quick);
 }
 
-/* Rows in a card answer the pointer; the chosen and the unavailable do not. */
-.onboarding__panel
-  :is(.onboarding__options:not(.onboarding__options--inner), .onboarding__group)
-  > .onboarding__choice:not([data-checked], .onboarding__choice--tab):not(
-    :has(> .onboarding__option input:disabled)
-  )
-  > .onboarding__option:hover {
-  background: rgb(var(--ink-rgb) / 0.03);
+.onboarding__option:has(input:disabled) {
+  color: var(--ph-muted);
+  cursor: not-allowed;
 }
 
-.onboarding__options--inner .onboarding__option {
-  padding: 10px 0;
+.onboarding__option:has(input:enabled):hover {
+  background: var(--ph-field-hover);
 }
 
-/* The radio. Drawn here so every list of choices shares one indicator. */
-.onboarding__choice:not(.onboarding__choice--tab)
-  > .onboarding__option::before {
-  content: '';
-  box-sizing: border-box;
-  flex: none;
+.onboarding__option:has(input:focus-visible) {
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.onboarding__option input[type='radio'] {
+  position: absolute;
+  left: 4px;
   width: 16px;
   height: 16px;
-  margin-top: 2px;
-  border: 1.5px solid rgb(var(--ink-rgb) / 0.36);
-  border-radius: 50%;
-  transition:
-    border-color 160ms ease,
-    border-width 160ms ease;
-}
-
-.onboarding__choice[data-checked]:not(.onboarding__choice--tab)
-  > .onboarding__option::before {
-  border: 5px solid var(--color-accent);
-}
-
-.onboarding__icon,
-.onboarding__mark {
-  display: none;
-}
-
-.onboarding__options--pair {
-  flex-direction: row;
-}
-
-.onboarding__tag {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-ink-3);
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-
-/* A row of words to choose between: the segmented control. */
-.onboarding__tabs {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--control-radius);
-  background: var(--segmented-track);
-}
-
-.onboarding__choice--tab + .onboarding__choice--tab {
-  border-top: 0;
-}
-
-.onboarding__choice--tab > .onboarding__option {
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 6px;
-  text-align: center;
-}
-
-.onboarding__choice--tab[data-checked] > .onboarding__option {
-  background: var(--segmented-thumb);
-  box-shadow: var(--segmented-thumb-shadow);
-}
-
-.onboarding__choice--tab .onboarding__option-text {
-  flex: none;
-}
-
-.onboarding__choice--tab .onboarding__option-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--control-muted);
-}
-
-.onboarding__choice--tab[data-checked] .onboarding__option-title {
-  color: var(--control-ink);
-}
-
-.onboarding__choice:has(> .onboarding__option input:disabled)
-  > .onboarding__option {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.onboarding__choice:has(> .onboarding__option input:focus-visible)
-  > .onboarding__option {
-  box-shadow: inset 0 0 0 2px rgb(var(--color-accent-rgb) / 0.75);
-}
-
-.onboarding__option input[type='radio'],
-.onboarding__option input[type='checkbox'] {
-  position: absolute;
+  margin: 0;
   opacity: 0;
-  pointer-events: none;
+}
+
+.onboarding__icon {
+  display: grid;
+  flex: 0 0 20px;
+  place-items: center;
 }
 
 .onboarding__option-text {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 2px;
+  flex: 1;
   min-width: 0;
+  gap: 2px;
+  cursor: inherit;
 }
 
 .onboarding__option-title {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--ob-ink);
+  font: var(--ph-label);
 }
 
 .onboarding__option-title--clip {
@@ -595,31 +390,63 @@ textarea.onboarding__input {
   white-space: nowrap;
 }
 
-.onboarding__option-desc {
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--color-ink-3);
+.onboarding__tag {
+  display: inline-block;
+  margin-left: var(--ph-space-2);
+  color: var(--ph-focus);
+  font: var(--ph-caption);
 }
 
-/* What opens under the chosen option, lined up with its title. */
 .onboarding__detail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 16px 14px 44px;
-}
-
-.onboarding__options--inner .onboarding__detail {
-  padding: 0 0 12px 28px;
+  gap: var(--ph-space-3);
+  padding: 0 4px var(--ph-space-4) 36px;
 }
 
 .onboarding__detail--flush {
-  padding: 4px 0 0;
+  padding: 0;
 }
 
-.onboarding__detail label {
-  font-size: 13px;
-  color: var(--color-ink-3);
+/* Equal hit areas let the current choice keep its place as labels change. */
+.onboarding .onboarding__tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: var(--ph-field);
+}
+
+.onboarding__tabs [role='radio'] {
+  width: 100%;
+  min-height: var(--ph-touch);
+  height: auto;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-muted);
+  font: 480 14px/1.4 var(--ph-sans);
+  white-space: normal;
+}
+
+.onboarding__tabs [role='radio']:hover {
+  background: var(--ph-raised);
+  color: var(--ph-sub);
+}
+
+.onboarding__tabs [role='radio'][aria-checked='true'] {
+  background: var(--ph-line-strong);
+  color: var(--ph-ink);
+  font-weight: 570;
+}
+
+.onboarding__tabs [role='radio']:focus-visible {
+  box-shadow: inset 0 -2px var(--ph-focus);
+  outline: none;
 }
 
 .onboarding__section .approvals-class .sk-row-main {
@@ -631,246 +458,229 @@ textarea.onboarding__input {
   flex-wrap: wrap;
 }
 
-.onboarding__play {
-  display: grid;
-  order: 3;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin: -4px -6px -4px 0;
-  padding: 0;
+.onboarding__button,
+.onboarding__link,
+.onboarding__play,
+.ob-mic__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ph-space-2);
+  min-height: var(--ph-touch);
+  height: auto;
   border: 0;
-  border-radius: var(--control-radius);
-  background: none;
-  color: var(--color-ink-3);
+  border-radius: var(--ph-radius);
+  padding: 8px 12px;
+  background: var(--ph-field);
+  color: var(--ph-ink);
+  font: var(--ph-label);
   cursor: pointer;
+  white-space: normal;
+  text-align: center;
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color var(--ph-quick),
+    color var(--ph-quick);
 }
 
-.onboarding__play:hover {
-  background: var(--control-fill-hover);
-  color: var(--ob-ink);
-}
-
-.onboarding__choice[data-checked] .onboarding__play {
-  color: var(--color-accent);
+.onboarding
+  :is(
+    .onboarding__button,
+    .onboarding__play,
+    .ob-mic__check,
+    .onboarding__link--action
+  ):hover:not(:disabled) {
+  background-color: var(--ph-raised);
 }
 
 .onboarding__button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-radius: var(--control-radius);
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease;
-}
-
-.onboarding__button:disabled {
-  cursor: not-allowed;
+  min-height: var(--ph-control);
+  padding: 10px 18px;
+  font: var(--ph-button);
 }
 
 .onboarding__button--primary {
-  background: var(--color-accent);
-  color: var(--color-accent-fg);
+  background: var(--ph-action);
+  color: var(--ph-on-action);
 }
 
-.onboarding__button--primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 86%, white);
+.onboarding .onboarding__button--primary:enabled:hover {
+  background-color: var(--ph-action-hover);
 }
 
-/* A primary with nothing to do steps back to a plain button rather than a
- * faded block of accent. */
-.onboarding__button--primary:disabled {
-  border-color: var(--control-line);
-  background: var(--control-fill);
-  color: var(--control-muted);
+.onboarding .onboarding__button--primary:enabled:active {
+  background-color: var(--ph-action-pressed);
 }
 
-.onboarding__button--secondary {
-  padding: 0 14px;
-  border-color: var(--control-line);
-  background: var(--control-fill);
-  color: var(--control-ink);
-  font-size: 13px;
-  font-weight: 500;
+.onboarding__button--primary:enabled .ph-icon {
+  filter: var(--ph-action-icon);
 }
 
-.onboarding__button--secondary:hover:not(:disabled) {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
+.onboarding
+  :is(.onboarding__button, .onboarding__play, .ob-mic__check):disabled {
+  background: var(--ph-field);
+  color: var(--ph-muted);
+  cursor: not-allowed;
 }
 
-.onboarding__button--secondary:disabled {
-  opacity: 0.5;
+.onboarding__play {
+  order: 3;
+  flex: none;
+  width: var(--ph-touch);
+  padding: 0;
 }
 
-.onboarding__button--small {
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-
-.onboarding__button:focus-visible,
-.onboarding__link:focus-visible,
-.onboarding__play:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-/* The quiet way back. */
 .onboarding__link {
-  display: inline-flex;
-  align-items: center;
-  height: 40px;
-  margin-left: -12px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--control-radius);
+  padding: 6px 2px;
   background: none;
-  color: var(--color-ink-3);
+  color: var(--ph-sub);
   font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    color 160ms ease;
 }
 
 .onboarding__link:hover:not(:disabled) {
-  background: var(--control-fill);
-  color: var(--ob-ink);
+  color: var(--ph-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* Something you can do with the field beside it: a plain button. */
 .onboarding__link--action {
-  flex: none;
-  margin-left: 0;
-  border: 1px solid var(--control-line);
-  background: var(--control-fill);
-  color: var(--control-ink);
-  font-size: 13px;
-  white-space: nowrap;
+  position: relative;
+  min-height: var(--ph-control);
+  padding: 8px 12px;
+  background: var(--ph-field);
+  color: var(--ph-ink);
 }
 
-.onboarding__link--action:hover:not(:disabled) {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
-}
-
-.onboarding__link--small {
-  height: 32px;
-  font-size: 13px;
-}
-
-.onboarding__link:disabled {
+.onboarding__link:disabled,
+.onboarding__path:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.6;
+}
+
+.onboarding
+  :is(
+    .onboarding__button,
+    .onboarding__link,
+    .onboarding__play,
+    .ob-mic__check,
+    summary
+  ):focus-visible,
+.onboarding__link:has(input:focus-visible) {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
 }
 
 .onboarding__footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding-top: 8px;
+  gap: var(--ph-space-2);
+  padding-top: var(--ph-space-4);
+  border-top: 1px solid var(--ph-line);
 }
 
 .onboarding__footer:empty {
   display: none;
 }
 
-/* The way forward holds one place on every step: the form fills the dock,
- * the middle takes up the slack. */
-@media (min-width: 901px) {
-  .onboarding:not(.onboarding--embedded):not(
-      [data-step='welcome'],
-      [data-step='existing']
-    )
-    .onboarding__panel {
-    flex: 1 1 auto;
-  }
-  /* A rule above it makes that place a bar of its own, so a short step reads
-   * as a finished page rather than a form with its buttons adrift. */
-  .onboarding:not(.onboarding--embedded):not(
-      [data-step='welcome'],
-      [data-step='existing']
-    )
-    .onboarding__footer {
-    margin-top: 8px;
-    padding-top: 16px;
-    border-top: 1px solid var(--ob-hair);
-  }
-}
-
-/* On a narrow screen the page scrolls, so the way forward rides the bottom
- * edge instead: a short step still fills the screen. */
-@media (max-width: 900px) {
-  .onboarding:not(.onboarding--embedded):not(
-      [data-step='welcome'],
-      [data-step='existing']
-    )
-    .onboarding__panel {
-    flex: 1 0 auto;
-  }
-  .onboarding:not(.onboarding--embedded):not(
-      [data-step='welcome'],
-      [data-step='existing']
-    )
-    .onboarding__dock {
-    padding-bottom: 0;
-  }
-  .onboarding:not(.onboarding--embedded):not(
-      [data-step='welcome'],
-      [data-step='existing']
-    )
-    .onboarding__footer {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    margin: 0 -16px -24px;
-    padding: 12px 16px 28px;
-    border-top: 1px solid var(--ob-hair);
-    background: var(--ob-ground);
-  }
-}
-
 .onboarding[data-step='welcome'] .onboarding__footer {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  row-gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
 }
 
-.onboarding__reopen {
-  display: flex;
-  flex: 0 0 100%;
-  flex-wrap: wrap;
+.onboarding .onboarding__path {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  gap: 13px;
   align-items: center;
-  gap: 0 2px;
-  font-size: 13px;
-  color: var(--color-ink-3);
+  width: 100%;
+  min-height: 79px;
+  height: auto;
+  padding: 14px 4px 14px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ph-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ph-ink);
+  font: var(--ph-button);
+  text-align: left;
+  white-space: normal;
+  transition: background-color var(--ph-quick);
 }
 
-.onboarding__reopen .onboarding__link {
-  margin: 0;
-  padding-inline: 6px;
-  font-size: inherit;
-  color: var(--ob-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.onboarding__path strong {
+  font-weight: inherit;
+}
+
+.onboarding__path > .ph-icon:first-child {
+  width: 24px;
+  height: 24px;
+}
+
+.onboarding__path small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ph-muted);
+  font: 400 13px/1.45 var(--ph-sans);
+}
+
+.onboarding__path:enabled:hover {
+  background: var(--ph-field-hover);
+}
+
+.onboarding__path > .ph-icon:last-child {
+  opacity: 0.64;
+  transition:
+    translate var(--ph-move),
+    opacity var(--ph-quick);
+}
+
+.onboarding__path:is(:hover, :focus-visible) > .ph-icon:last-child {
+  translate: 2px;
+  opacity: 1;
+}
+
+.onboarding__path:enabled:active,
+.onboarding__path:focus-visible {
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
+  outline: none;
+}
+
+.ob-resume {
+  display: grid;
+  gap: var(--ph-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ob-resume h2 {
+  scroll-margin-block: 16px;
+  margin: 0 0 4px;
+  font: 560 19px/1.35 var(--ph-sans);
+  letter-spacing: -0.025em;
+}
+
+.ob-resume__row {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-3);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ph-line);
+  font: var(--ph-label);
+}
+
+.ob-resume__row strong {
+  font-weight: 550;
+}
+
+.ob-resume__row > div {
+  min-width: 0;
+}
+
+.ob-resume__row code {
+  font: var(--ph-code);
 }
 
 .onboarding__status {
@@ -886,12 +696,11 @@ textarea.onboarding__input {
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
-  background: var(--color-mint, #6fd69a);
+  background: var(--ph-success);
 }
 
 .onboarding__status[data-tone='pending']::before {
-  background: rgb(var(--ink-rgb) / 0.35);
+  background: var(--ph-muted);
 }
 
 .onboarding__alert {
@@ -904,14 +713,15 @@ textarea.onboarding__input {
 /* Errors sit between the body and the footer, always in view. */
 .onboarding__alert--slot {
   margin: 0 0 12px;
+  max-height: 25vh;
+  overflow: auto;
 }
 
 .onboarding__notice {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgb(227 187 112 / 0.35);
-  border-radius: var(--control-radius);
-  background: rgb(227 187 112 / 0.06);
+  border-left: 2px solid var(--ph-warning);
+  background: var(--ph-field);
   font-size: 13px;
   line-height: 1.5;
   color: var(--color-ink-2);
@@ -925,27 +735,25 @@ textarea.onboarding__input {
   flex: none;
   overflow: hidden;
   border: 1px solid var(--ob-hair);
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 50%, #f4f3ef 0 9%, transparent 22%),
-    radial-gradient(
-      circle at 50% 50%,
-      rgb(var(--color-accent-rgb) / 0.95) 0 24%,
-      rgb(var(--color-accent-rgb) / 0.35) 46%,
-      transparent 68%
-    ),
-    #0d0d0f;
+  border-radius: var(--ph-radius);
+  color: var(--color-accent);
+  background: var(--ph-field);
 }
 
+.onboarding__avatar svg,
 .onboarding__avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-/* The shared key row grows sideways in settings; here it is one line tall. */
 .onboarding__section > .key-add-row {
   flex: none;
+  flex-wrap: wrap;
+}
+
+.onboarding__section > .key-add-row > input {
+  flex: 1 1 140px;
 }
 
 .onboarding__connection {
@@ -984,7 +792,7 @@ textarea.onboarding__input {
   padding: 8px 12px;
   border: 1px solid var(--hairline);
   border-radius: var(--panel-radius);
-  background: rgb(var(--ink-rgb) / 0.06);
+  background: var(--ph-raised);
   font-size: 13px;
   line-height: 1.5;
   color: var(--ob-ink);
@@ -994,240 +802,113 @@ textarea.onboarding__input {
   background: var(--ob-card);
 }
 
-/* ------------------------------------------------------------------ stage */
-
 .onboarding__scene {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: var(--ob-ground);
-  --orb: min(72%, 560px);
-}
-
-.ob-stage {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: calc(1408 * var(--u));
-  height: calc(868 * var(--u));
-  translate: -50% -50%;
-}
-
-.ob-deco {
-  display: contents;
-}
-
-/* Anything placed with --x/--y/--w/--h sits on the design canvas. */
-.ob-stage .ob-window,
-.ob-stage .ob-caption,
-.ob-stage .ob-mono,
-.ob-stage .ob-note,
-.ob-stage .ob-frame,
-.ob-stage .ob-float,
-.ob-stage .ob-stage__orb {
-  position: absolute;
-  left: calc(var(--x) * var(--u));
-  top: calc(var(--y) * var(--u));
-  width: calc(var(--w) * var(--u));
-  height: calc(var(--h) * var(--u));
-}
-
-.ob-stage .ob-stage__orb {
-  opacity: 0.95;
-}
-
-.ob-lens__clip {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
-/* The stage art is drawn like a selection on a canvas: square hairline boxes
- * with a handle on each corner. It is the one place the setup keeps square
- * corners; the cards and controls beside it stay rounded. */
-.ob-stage .ob-frame {
-  border: 1px solid var(--ob-hair);
-}
-
-.ob-frame .ob-frame__orb {
-  position: absolute;
-  inset: 0;
-}
-
-/* Windows onto anima's portrait. */
-.ob-window {
-  position: absolute;
-  border: 1px solid rgb(var(--ink-rgb) / 0.82);
-  background: var(--ob-ground);
-}
-
-.ob-window--accent {
-  border-color: var(--color-accent);
-}
-
-.ob-window .ob-window__orb {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* A handle sits centred on each corner of a window or frame. */
-.ob-handle {
-  position: absolute;
-  box-sizing: border-box;
-  width: 7px;
-  height: 7px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.82);
-  background: var(--ob-ground);
-}
-
-:is(.ob-window--accent, .ob-frame--accent) > .ob-handle {
-  border-color: var(--color-accent);
-}
-
-.ob-handle[data-corner='tl'] {
-  top: -4px;
-  left: -4px;
-}
-
-.ob-handle[data-corner='tr'] {
-  top: -4px;
-  right: -4px;
-}
-
-.ob-handle[data-corner='bl'] {
-  bottom: -4px;
-  left: -4px;
-}
-
-.ob-handle[data-corner='br'] {
-  right: -4px;
-  bottom: -4px;
-}
-
-/* Annotations on the art: a number, then what the window shows. */
-.ob-caption,
-.ob-tag {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.ob-stage .ob-caption {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  width: auto;
-  height: auto;
-  padding: 3px 6px;
-  background: var(--ob-ground);
-}
-
-.ob-caption i {
-  font-style: normal;
-  color: var(--color-ink-3);
-}
-
-.ob-caption b {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 400;
-  color: var(--ob-ink);
-}
-
-.ob-caption b[data-hot] {
-  color: var(--color-accent);
-}
-
-/* The live annotation carries a drawn spark. */
-.ob-caption b[data-hot]::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  rotate: 45deg;
-}
-
-.ob-mono {
-  font-size: 13px;
-  white-space: nowrap;
-  color: var(--color-ink-3);
-}
-
-/* What the frame holds, written inside its top edge. */
-.ob-tag {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-accent);
-}
-
-.ob-tag__path {
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--color-ink-2);
-}
-
-.ob-tag i {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--color-accent);
-}
-
-.ob-stage .ob-note {
+  grid-column: 2;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ph-space-4);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.onboarding__scene[data-step='welcome'] {
+  grid-row: 1;
+}
+
+.ob-art {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  width: min(100%, 264px);
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.onboarding__scene[data-step='welcome'] .ob-art {
+  width: min(100%, 648px);
+}
+
+.onboarding__scene[data-step='voice'] .ob-art {
+  width: min(100%, 500px);
+}
+
+.ob-plate {
+  position: relative;
+  width: min(100%, 51vh, 500px);
+  aspect-ratio: 1;
+}
+
+.onboarding__scene[data-step='access'] .ob-plate {
+  width: min(100%, 34vh, 340px);
+}
+
+.ob-plate figure {
+  position: absolute;
+  inset: 17% 26% 11% 1%;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px solid #833861;
+}
+
+.ob-plate figure img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ob-plate figcaption {
+  position: absolute;
+  bottom: 4px;
+  left: 6px;
+  font: 500 10px/1.5 var(--ph-mono);
+  color: var(--ph-petal);
+}
+
+.ob-plate > img {
+  position: absolute;
+  top: 4%;
+  right: 2%;
+  width: 37%;
+  border: 1px solid #b84b83;
+}
+
+.ob-caption,
+.ob-preview,
+.ob-playing {
+  flex: none;
+  width: min(100%, 360px);
+  overflow-wrap: anywhere;
+}
+
+.ob-caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   gap: 4px;
-  box-sizing: border-box;
-  height: auto;
-  padding: 14px 16px;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-raised);
-  box-shadow: var(--elevation-popover);
-  font-size: 13px;
   color: var(--color-ink-3);
+  text-align: center;
+  font-size: 13px;
 }
 
-.ob-note strong {
-  margin-top: 4px;
-  font-family: var(--font-mono);
+.ob-caption strong {
   font-size: 15px;
-  font-weight: 400;
+  font-weight: 500;
+}
+
+.ob-caption strong,
+.ob-caption code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ob-ink);
-}
-
-/* Cards that sit on the stage and are part of the step. */
-.ob-stage .ob-float {
-  box-sizing: border-box;
-  height: auto;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-raised);
-  box-shadow: var(--elevation-popover);
-}
-
-/* Choices inside a stage card are plain rows: the card is the container. */
-.ob-float .onboarding__options {
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
-.ob-float .onboarding__option {
-  padding: 10px 0;
-}
-
-.ob-float .onboarding__detail {
-  padding: 0 0 12px 28px;
 }
 
 .ob-playing {
@@ -1250,7 +931,6 @@ textarea.onboarding__input {
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--color-accent);
 }
 
@@ -1260,7 +940,7 @@ textarea.onboarding__input {
   color: var(--ob-ink);
 }
 
-/* The bars span the card at any stage size. */
+/* Keep the waveform aligned with the voice caption. */
 .ob-playing .ob-wave {
   justify-content: space-between;
 }
@@ -1331,11 +1011,9 @@ textarea.onboarding__input {
 .ob-mic {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--ob-hair);
-  border-radius: var(--panel-radius);
-  background: var(--ob-card);
+  gap: var(--ph-space-3);
+  padding: var(--ph-space-4) 0;
+  border-block: 1px solid var(--ph-line);
 }
 
 .ob-mic__row {
@@ -1368,31 +1046,7 @@ textarea.onboarding__input {
 
 .ob-mic__check {
   flex: none;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--control-ink);
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-
-.ob-mic__check:hover:not(:disabled),
-.ob-mic__check:focus-visible {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
-}
-
-.ob-mic__check:disabled {
-  border-color: transparent;
-  background: none;
-  cursor: default;
-  color: var(--color-mint, #6fd69a);
+  font-size: 14px;
 }
 
 .ob-mic__level {
@@ -1406,12 +1060,12 @@ textarea.onboarding__input {
   width: 2px;
   height: 6px;
   border-radius: 1px;
-  background: rgb(var(--ink-rgb) / 0.18);
+  background: var(--ph-line-strong);
 }
 
 .ob-mic__level i[data-on='true'] {
   height: 12px;
-  background: var(--color-mint, #6fd69a);
+  background: var(--ph-success);
 }
 
 .ob-mic__level i[data-on='true'][data-hot='true'] {
@@ -1422,42 +1076,6 @@ textarea.onboarding__input {
   margin: 0;
   font-size: 13px;
   color: var(--color-ink-3);
-}
-
-/* The home folder: a narrow frame drawn in the accent, tinted inside. */
-.ob-stage .ob-frame--accent {
-  border-color: var(--color-accent);
-  background: rgb(var(--color-accent-rgb) / 0.04);
-}
-
-/* The orb sits small in the middle of its folder, with room around it. */
-.ob-frame--accent .ob-frame__orb {
-  inset: 50% auto auto 50%;
-  width: 76%;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-}
-
-.ob-frame--accent .ob-tag {
-  top: 14px;
-  left: 14px;
-  max-width: calc(100% - 28px);
-  min-width: 0;
-  box-sizing: border-box;
-  white-space: nowrap;
-}
-
-.ob-stage .ob-outside {
-  margin: 0;
-  line-height: 1.6;
-  white-space: normal;
-  width: auto;
-}
-
-.ob-frame--accent .ob-tag__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .ob-preview {
@@ -1472,6 +1090,18 @@ textarea.onboarding__input {
   gap: 12px;
 }
 
+.ob-preview__message > div {
+  min-width: 0;
+}
+
+.ob-preview__message strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
 .ob-preview__message p {
   margin: 4px 0 0;
   font-size: 14px;
@@ -1484,140 +1114,142 @@ textarea.onboarding__input {
   height: 28px;
 }
 
-/* Shared setup pieces take the form's control radius. */
-.onboarding .rounded-xl,
-.onboarding .rounded-2xl,
-.onboarding .rounded-lg,
-.onboarding .field {
-  border-radius: var(--control-radius);
-}
-
-@media (max-width: 900px) {
-  .onboarding__dock {
-    align-items: stretch;
-    padding: 56px 16px 16px;
-    overflow-y: auto;
-  }
-  .onboarding__panel {
-    width: auto;
-    flex: none;
-    padding: 8px 0 24px;
-  }
-  .onboarding__body {
-    overflow: visible;
-    mask-image: none;
-  }
-  .onboarding__wordmark {
-    top: 20px;
-    left: 20px;
-  }
-
-  /* On a narrow screen the orb leads the welcome, then rides the top bar
-   * beside the wordmark while the form scrolls beneath it. */
-  .onboarding:not(.onboarding--embedded) .onboarding__dock {
-    top: 56px;
-    padding-top: 0;
-  }
-  .onboarding__scene {
-    z-index: 2;
-    background: none;
-    pointer-events: none;
-  }
-  .ob-stage {
-    inset: 0;
-    width: auto;
-    height: auto;
-    translate: none;
-  }
-  .ob-stage
-    :is(
-      .ob-window,
-      .ob-caption,
-      .ob-handle,
-      .ob-note,
-      .ob-mono,
-      .ob-outside,
-      .ob-tag,
-      .ob-float
-    ) {
-    display: none;
-  }
-  .ob-stage :is(.ob-stage__orb, .ob-frame) {
-    top: 8px;
-    right: 16px;
-    left: auto;
-    width: 40px;
-    height: 40px;
-  }
-  .ob-stage .ob-frame {
-    border: 0;
-    background: none;
-  }
-  .ob-stage .ob-frame .ob-frame__orb {
-    inset: 0;
-    width: auto;
-    translate: none;
-  }
-
-  .onboarding__heading h1 {
-    font-size: 26px;
-  }
-
-  .onboarding__heading--hero h1 {
-    font-size: clamp(30px, 9vw, 36px);
-  }
-}
-
-/* A tall narrow screen has room under the welcome for the orb at full size. */
-@media (max-width: 900px) and (min-height: 800px) {
-  .onboarding__scene[data-step='welcome'] .ob-stage .ob-stage__orb {
-    --ob-orb: min(76cqw, 340px, 100cqh - 506px);
-    top: auto;
-    right: auto;
-    bottom: 16px;
-    left: 50%;
-    width: var(--ob-orb);
-    height: var(--ob-orb);
-    translate: -50% 0;
-  }
-}
-
-/* Settings already supplies a window and heading. Use its actual content area,
- * without the full-screen stage, and read the page's own theme. */
+/* In Settings the page supplies the scroll area and appearance. */
 .onboarding.onboarding--embedded {
-  --ob-card: var(--friendly-card, var(--color-panel));
   display: block;
-  container-type: normal;
+  padding: 0;
   background: transparent;
   overflow: visible;
 }
 
-.onboarding--embedded .onboarding__dock {
-  position: relative;
-  align-items: stretch;
-  padding: 0;
-  overflow: visible;
-}
-
 .onboarding--embedded .onboarding__panel {
-  width: 100%;
-  max-width: 640px;
+  width: min(100%, 640px);
   margin: 0 auto;
   padding: 12px 0 24px;
   flex: none;
-  overflow: visible;
 }
 
 .onboarding--embedded .onboarding__body {
   overflow: visible;
-  mask-image: none;
 }
 
-.onboarding--embedded .onboarding__heading h1 {
-  font-size: clamp(26px, 4vw, 32px);
-  overflow-wrap: anywhere;
+@media (max-width: 900px) {
+  .onboarding:not([data-step='welcome'], .onboarding--embedded) {
+    --ob-gutter: max(20px, (100% - 600px) / 2);
+    grid-template-columns: minmax(0, 1fr) 54px;
+    row-gap: 12px;
+    padding-block: 14px 18px;
+  }
+
+  .onboarding > .onboarding__wordmark {
+    align-self: center;
+  }
+
+  .onboarding:not([data-step='welcome']) .onboarding__dock {
+    grid-column: 1 / -1;
+  }
+
+  .onboarding__scene:not([data-step='welcome']) {
+    grid-row: 1;
+    height: 44px;
+  }
+
+  .onboarding__scene:not([data-step='welcome']) .ob-art {
+    width: 44px;
+  }
+
+  .onboarding__scene:not([data-step='welcome']) > :not(.ob-art),
+  .ob-plate figcaption {
+    display: none;
+  }
+
+  .onboarding__heading:not(.onboarding__heading--hero) h1,
+  h2.onboarding__heading {
+    font-size: 26px;
+  }
 }
 
-.onboarding--embedded .onboarding__row {
-  flex-wrap: wrap;
+@media (max-width: 590px) {
+  .onboarding[data-step='welcome'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(135px, 1fr);
+    justify-items: center;
+    gap: 16px;
+    padding: clamp(18px, 6vh, 42px) 22px 14px;
+  }
+
+  .onboarding__heading--hero .onboarding__wordmark {
+    width: 142px;
+  }
+
+  .onboarding .onboarding__path {
+    min-height: 70px;
+    padding-block: 12px;
+  }
+
+  .onboarding__scene[data-step='welcome'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .onboarding__scene[data-step='welcome'] .ob-art {
+    width: min(100%, 330px);
+  }
+}
+
+@media (max-width: 480px) {
+  .onboarding__body {
+    gap: 20px;
+  }
+
+  .onboarding[data-step='existing'] .onboarding__field {
+    flex-basis: 100%;
+  }
+
+  .onboarding__input.onboarding__input--mono {
+    font-size: 16px;
+  }
+
+  .onboarding__scene[data-step='voice'] .ob-art {
+    width: 80px;
+    max-width: none;
+    align-self: flex-end;
+  }
+
+  .onboarding__detail {
+    padding-inline: 0;
+  }
+
+  .onboarding__tabs [role='radio'] {
+    font-size: 13px;
+  }
+
+  .onboarding__footer {
+    padding-top: 10px;
+  }
+
+  .onboarding__footer .onboarding__button {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-height: 440px) {
+  .onboarding:not([data-step='welcome']) {
+    grid-template-rows: auto minmax(260px, 1fr);
+    overflow-y: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .onboarding__option:has(input:focus-visible),
+  .onboarding .onboarding__path:focus-visible,
+  .onboarding :is(.onboarding__input, .field):focus,
+  .onboarding__tabs [role='radio']:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .onboarding__tabs [role='radio'][aria-checked='true'] {
+    border: 2px solid Highlight;
+  }
 }

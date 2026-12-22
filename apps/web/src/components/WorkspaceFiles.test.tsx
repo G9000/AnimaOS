@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { daemon } from '../lib/daemon-api';
+import { PhosphorIcon } from './PhosphorIcon';
 import { WorkspaceFiles } from './WorkspaceFiles';
 
 afterEach(() => vi.restoreAllMocks());
@@ -19,6 +20,40 @@ const files = [
   },
   { path: 'plan.txt', name: 'plan.txt', sizeBytes: 2000, modifiedAtMs: 1000 },
 ];
+
+it('distinguishes file types without adding icon names to the file buttons', async () => {
+  const samples = [
+    ['Cover.PNG', 'image'],
+    ['interview.wav', 'speaker'],
+    ['budget.xlsx', 'chart'],
+    ['app.tsx', 'code'],
+    ['notes.png.txt', 'doc'],
+    ['README', 'doc'],
+  ] as const;
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files: samples.map(([name]) => ({
+      ...files[0],
+      name,
+      path: `work/${name}`,
+    })),
+    truncated: false,
+  });
+  render(<WorkspaceFiles online />);
+  expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeVisible();
+  for (const [name, glyph] of samples) {
+    const row = await screen.findByRole('button', {
+      name: (label) => label.includes(`work/${name}`),
+    });
+    const icon = row.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    const reference = render(<PhosphorIcon name={glyph} />);
+    expect(icon?.querySelector('image')).toHaveAttribute(
+      'href',
+      reference.container.querySelector('image')!.getAttribute('href'),
+    );
+    reference.unmount();
+  }
+});
 
 it('offers a previously saved file as a download without inspecting or fetching its contents', async () => {
   const path = 'reports/copy.docx';

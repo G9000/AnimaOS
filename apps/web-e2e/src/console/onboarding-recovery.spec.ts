@@ -24,7 +24,7 @@ test('daemon and provider recovery produce one persisted first reply', async ({
   fixture.setRouteFailure('GET', '/api/agents', null);
   await retryConnection.click();
 
-  await page.getByRole('button', { name: 'Set it up' }).click();
+  await page.getByRole('button', { name: 'Set up Anima' }).click();
   const retryProviders = page.getByRole('button', { name: 'Retry providers' });
   await expect(retryProviders).toBeVisible();
   const healthChecks = fixture.calls.filter(

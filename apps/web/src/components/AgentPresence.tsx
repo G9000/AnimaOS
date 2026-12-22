@@ -33,7 +33,7 @@ function AgentIdentity({
         >
           {agent.name}
         </p>
-        <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-accent">
+        <span className="rounded-xs border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-accent">
           {isMain ? 'Companion' : 'Helper'}
         </span>
       </div>

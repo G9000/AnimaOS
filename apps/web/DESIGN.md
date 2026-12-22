@@ -1,151 +1,157 @@
 ---
 name: AnimaOS Console
-description: The owner's console for anima. One quiet dark window, one control shape, and an accent that only ever means something.
+description: The AnimaOS owner console uses the shared Phosphor palette, pixel artwork and Geist type.
 colors:
   # Dark theme (default). Surfaces, darkest to lightest.
-  code-ground: "#0a0a0c"
-  abyss: "#0d0d0f"
-  sunken: "#131316"
+  code-ground: "#000000"
+  abyss: "#000000"
+  sunken: "#151518"
   panel: "#17171a"
-  panel-2: "#1d1d21"
-  raised: "#26262b"
+  panel-2: "#222226"
+  raised: "#222226"
   line: "#2a2a30"
-  line-strong: "#36363d"
+  line-strong: "#39393f"
   # Dark theme ink.
-  ink: "#ededf0"
-  ink-2: "#9a9aa5"
-  ink-3: "#9a9aa5"
+  ink: "#f4f3ef"
+  ink-2: "#ceccd3"
+  ink-3: "#a8a7b1"
   # Accent (default: Anima pink) and status.
   accent: "#e94dab"
-  action: "#e978be"
-  accent-fg: "#191119"
-  mint: "#6fd69a"
-  danger: "#f08c8c"
-  amber: "#e3bb70"
-  # Dark theme control tokens (alpha over whatever surface they sit on).
-  control-fill: "rgb(255 255 255 / 0.055)"
-  control-fill-hover: "rgb(255 255 255 / 0.09)"
-  control-line: "rgb(255 255 255 / 0.1)"
-  control-line-hover: "rgb(255 255 255 / 0.18)"
-  control-ink: "rgb(237 237 240 / 0.92)"
-  control-muted: "rgb(237 237 240 / 0.6)"
-  hairline: "rgb(255 255 255 / 0.06)"
-  segmented-track: "rgb(0 0 0 / 0.28)"
-  segmented-thumb: "rgb(255 255 255 / 0.1)"
-  well: "rgb(0 0 0 / 0.3)"
-  # Light theme. Same roles, cool neutral whites.
-  light-abyss: "#f3f3f5"
+  action: "#ef67b1"
+  action-hover: "#f873b9"
+  action-pressed: "#e54ea3"
+  focus: "#fb86be"
+  field-active: "#211920"
+  placeholder: "#a7a3ae"
+  accent-fg: "#180e16"
+  mint: "#87d7a3"
+  danger: "#fa9a9a"
+  amber: "#edbf76"
+  # Phosphor controls use solid fills.
+  control-fill: "#151518"
+  control-fill-hover: "#222226"
+  control-line: "#2a2a30"
+  control-line-hover: "#39393f"
+  control-ink: "#f4f3ef"
+  control-muted: "#a8a7b1"
+  hairline: "#2a2a30"
+  segmented-track: "#151518"
+  segmented-thumb: "#2a2a30"
+  well: "#151518"
+  # Light theme with warm neutrals, white panels and deeper pink controls.
+  light-abyss: "#faf9f8"
   light-panel: "#ffffff"
-  light-card: "#fafafb"
-  light-panel-2: "#ececf0"
-  light-line: "#e2e2e7"
-  light-line-strong: "#d0d0d7"
-  light-ink: "#17171a"
-  light-ink-2: "#5d5d68"
-  light-ink-3: "#6b6b76"
-  light-accent-fg: "#21101c"
-  light-danger: "#b94242"
-  light-control-fill: "#ffffff"
-  light-control-fill-hover: "#f6f6f8"
-  light-control-line: "rgb(23 23 26 / 0.13)"
-  light-control-line-hover: "rgb(23 23 26 / 0.26)"
-  light-control-ink: "rgb(23 23 26 / 0.92)"
-  light-control-muted: "rgb(23 23 26 / 0.62)"
-  light-hairline: "rgb(23 23 26 / 0.08)"
-  light-segmented-track: "rgb(23 23 26 / 0.06)"
-  light-segmented-thumb: "#ffffff"
-  light-well: "rgb(23 23 26 / 0.045)"
+  light-card: "#ffffff"
+  light-panel-2: "#e7e4e7"
+  light-line: "#ddd9dd"
+  light-line-strong: "#aaa4ac"
+  light-ink: "#211f22"
+  light-ink-2: "#48424b"
+  light-ink-3: "#645d66"
+  light-accent: "#a21661"
+  light-action: "#a21661"
+  light-accent-fg: "#ffffff"
+  light-danger: "#ac3434"
+  light-amber: "#814e00"
+  light-mint: "#17653e"
+  light-control-fill: "#eeecee"
+  light-control-fill-hover: "#e7e4e7"
+  light-control-line: "#ddd9dd"
+  light-control-line-hover: "#aaa4ac"
+  light-control-ink: "#211f22"
+  light-control-muted: "#645d66"
+  light-hairline: "#ddd9dd"
+  light-segmented-track: "#eeecee"
+  light-segmented-thumb: "#ddd9dd"
+  light-well: "#eeecee"
   # The other accent presets an owner can pick.
   accent-lavender: "#8c93ff"
   accent-amber: "#e8b04b"
   accent-sage: "#7fcb8a"
   accent-coral: "#ff6b5b"
   accent-paper: "#ece6da"
-  light-accent-paper: "#3a3a42"
+  light-accent-paper: "#303035"
 typography:
   display:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(24px, 2.3vw, 30px)"
-    fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: "-0.025em"
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "clamp(1.5rem, 5cqi, 2.0625rem)"
+    fontWeight: 568
+    lineHeight: 1.15
+    letterSpacing: "-0.04em"
   headline:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "22px"
-    fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: "-0.02em"
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "2.0625rem"
+    fontWeight: 568
+    lineHeight: 1.15
+    letterSpacing: "-0.04em"
   title:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "20px"
     fontWeight: 600
     letterSpacing: "-0.01em"
   section:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.4
   row-title:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 500
     lineHeight: 1.45
   body:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.5
   body-chat:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.75
+    lineHeight: 1.62
   control:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "13px"
-    fontWeight: 500
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 530
     lineHeight: 1
   secondary:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    fontFamily: "'Geist', system-ui, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.5
   label:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "11px"
-    fontWeight: 500
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 460
     lineHeight: 1.4
-    letterSpacing: "0.06em"
+    letterSpacing: "0"
   mono:
-    fontFamily: "'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace"
+    fontFamily: "'Geist Mono', ui-monospace, monospace"
     fontSize: "12px"
     fontWeight: 400
   keycap:
-    fontFamily: "'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace"
+    fontFamily: "'Geist Mono', ui-monospace, monospace"
     fontSize: "11px"
     fontWeight: 400
     lineHeight: 1.4
   onboarding-heading:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "30px"
-    fontWeight: 600
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "33px"
+    fontWeight: 568
     lineHeight: 1.15
-    letterSpacing: "-0.02em"
+    letterSpacing: "-0.04em"
   onboarding-hero:
-    fontFamily: "'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-    fontSize: "clamp(34px, 3.3vw, 42px)"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.03em"
+    fontFamily: "'Geist', system-ui, sans-serif"
+    fontSize: "clamp(16px, 2.6vw, 23px)"
+    fontWeight: 440
+    lineHeight: 1.36
+    letterSpacing: "-0.036em"
 rounded:
-  chip: "4px"
-  segment: "6px"
-  control: "6px"
-  panel: "9px"
-  window: "12px"
-  frame: "20px"
-  composer: "12px"
-  pill: "999px"
+  chip: "3px"
+  segment: "3px"
+  control: "3px"
+  panel: "3px"
+  window: "3px"
 spacing:
   segment-gap: "2px"
   control-gap: "8px"
@@ -153,15 +159,16 @@ spacing:
   row-x: "16px"
   row-gap: "20px"
   section-gap: "32px"
-  gutter: "clamp(20px, 3vw, 36px)"
-  control-height: "32px"
-  control-height-compact: "28px"
-  control-height-onboarding: "40px"
-  row-min-height: "56px"
-  nav-width: "clamp(192px, 20vw, 236px)"
-  content-max: "880px"
-  chat-max: "760px"
-  window-max: "1180px"
+  gutter: "clamp(20px, 4vw, 56px)"
+  control-height: "38px"
+  control-height-compact: "34px"
+  control-height-onboarding: "46px"
+  touch-min: "44px"
+  row-min-height: "60px"
+  nav-width: "clamp(210px, 21vw, 252px)"
+  content-max: "824px"
+  chat-max: "720px"
+  window-max: "100%"
 components:
   button-secondary:
     backgroundColor: "{colors.control-fill}"
@@ -169,19 +176,19 @@ components:
     typography: "{typography.control}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "32px"
+    height: "38px"
   button-secondary-hover:
     backgroundColor: "{colors.control-fill-hover}"
     textColor: "{colors.ink}"
   button-primary:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.action}"
     textColor: "{colors.accent-fg}"
     typography: "{typography.control}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "32px"
+    height: "38px"
   button-primary-hover:
-    backgroundColor: "color-mix(in srgb, #e94dab 86%, white)"
+    backgroundColor: "{colors.action-hover}"
     textColor: "{colors.accent-fg}"
   button-primary-disabled:
     backgroundColor: "{colors.control-fill}"
@@ -191,65 +198,65 @@ components:
     textColor: "{colors.danger}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "32px"
+    height: "38px"
   button-danger-hover:
-    backgroundColor: "rgb(240 140 140 / 0.08)"
+    backgroundColor: "color-mix(in srgb, {colors.danger} 8%, transparent)"
     textColor: "{colors.danger}"
   button-quiet:
     backgroundColor: "transparent"
     textColor: "{colors.control-muted}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "32px"
+    height: "38px"
   button-quiet-hover:
     backgroundColor: "{colors.control-fill}"
     textColor: "{colors.ink}"
   button-onboarding-primary:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.action}"
     textColor: "{colors.accent-fg}"
     rounded: "{rounded.control}"
     padding: "0 16px"
-    height: "40px"
+    height: "46px"
   field:
     backgroundColor: "{colors.control-fill}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "32px"
+    height: "38px"
   field-onboarding:
     backgroundColor: "{colors.control-fill}"
     textColor: "{colors.ink}"
     rounded: "{rounded.control}"
     padding: "0 12px"
-    height: "40px"
+    height: "46px"
   segmented-track:
     backgroundColor: "{colors.segmented-track}"
     rounded: "{rounded.control}"
-    padding: "2px"
+    padding: "3px"
   segmented-segment:
     backgroundColor: "transparent"
     textColor: "{colors.control-muted}"
     typography: "{typography.control}"
     rounded: "{rounded.segment}"
     padding: "0 12px"
-    height: "28px"
+    height: "38px"
   segmented-segment-selected:
     backgroundColor: "{colors.segmented-thumb}"
     textColor: "{colors.control-ink}"
   switch:
     backgroundColor: "{colors.control-fill}"
     rounded: "{rounded.chip}"
-    width: "34px"
-    height: "20px"
+    width: "44px"
+    height: "24px"
   switch-on:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.action}"
   checkbox:
     backgroundColor: "{colors.control-fill}"
     rounded: "{rounded.chip}"
     size: "16px"
   checkbox-checked:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.action}"
   section-card:
     backgroundColor: "transparent"
     rounded: "0px"
@@ -258,20 +265,20 @@ components:
     typography: "{typography.row-title}"
     padding: "12px 16px"
   settings-window:
-    backgroundColor: "{colors.panel}"
-    rounded: "{rounded.window}"
-    width: "min(1180px, calc(100% - 48px))"
+    backgroundColor: "{colors.abyss}"
+    rounded: "0px"
+    width: "100%"
   nav-item:
     backgroundColor: "transparent"
     textColor: "{colors.ink-2}"
     rounded: "{rounded.control}"
     padding: "6px 10px"
-    height: "32px"
+    height: "38px"
   nav-item-current:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.field-active}"
+    textColor: "{colors.focus}"
   chip:
-    backgroundColor: "rgb(237 237 240 / 0.07)"
+    backgroundColor: "rgb(244 243 239 / 0.07)"
     textColor: "{colors.ink-2}"
     typography: "{typography.mono}"
     rounded: "{rounded.chip}"
@@ -279,16 +286,16 @@ components:
   badge:
     backgroundColor: "transparent"
     textColor: "{colors.ink-3}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.chip}"
     padding: "2px 7px"
   keycap:
-    backgroundColor: "rgb(237 237 240 / 0.04)"
+    backgroundColor: "rgb(244 243 239 / 0.04)"
     textColor: "{colors.ink-2}"
     typography: "{typography.keycap}"
     rounded: "{rounded.chip}"
     padding: "1px 5px"
   error-notice:
-    backgroundColor: "color-mix(in srgb, #f08c8c 7%, transparent)"
+    backgroundColor: "color-mix(in srgb, {colors.danger} 7%, transparent)"
     textColor: "{colors.danger}"
     typography: "{typography.body}"
     rounded: "{rounded.control}"
@@ -297,7 +304,7 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
     rounded: "0px"
-    padding: "14px 8px"
+    padding: "19px 8px"
   project-row-hover:
     backgroundColor: "{colors.control-fill}"
   service-row:
@@ -305,9 +312,9 @@ components:
     typography: "{typography.body}"
     padding: "12px 16px"
   service-row-hover:
-    backgroundColor: "rgb(237 237 240 / 0.04)"
+    backgroundColor: "rgb(244 243 239 / 0.04)"
   service-row-open:
-    backgroundColor: "rgb(233 77 171 / 0.08)"
+    backgroundColor: "color-mix(in srgb, {colors.accent} 8%, transparent)"
   drawer:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
@@ -320,17 +327,14 @@ components:
     rounded: "{rounded.window}"
     width: "min(100%, 720px)"
   composer:
-    backgroundColor: "{colors.panel}"
+    backgroundColor: "transparent"
     textColor: "{colors.ink}"
     typography: "{typography.body-chat}"
-    rounded: "{rounded.composer}"
-    padding: "8px"
-  user-bubble:
-    backgroundColor: "{colors.raised}"
+    padding: "8px 0"
+  chat-turn:
+    backgroundColor: "transparent"
     textColor: "{colors.ink}"
     typography: "{typography.body-chat}"
-    rounded: "{rounded.panel}"
-    padding: "10px 16px"
   code-block:
     backgroundColor: "{colors.code-ground}"
     textColor: "{colors.ink}"
@@ -345,292 +349,188 @@ components:
     padding: "12px 16px"
 ---
 
-# Design System: AnimaOS Console
+# AnimaOS Console
 
 ## Overview
 
-**Creative North Star: "The Quiet Window"**
+The owner comes here to talk to an agent and see what it did. Keep the current agent, the conversation and the next action easy to find. The dithered orb identifies the agent in the header. Keep portrait art in onboarding and give the conversation the full reading column.
 
-The owner comes here to talk to an agent and see what it did. Keep the current agent, the conversation and the next action easy to find. The dithered orb and the portrait art give the console its identity. Use plain type and a quiet background around them.
+Phosphor uses a true-black canvas, flat graphite controls, warm white type and a lowercase wordmark. Keep the accent for attention, the active location and the next action. The main chat stays mounted when the owner opens a project or a setting.
 
-The default is near-black with Anima Pink. Use 13px interface text, 32px controls and 56px rows. Conversation opens to 1rem on a 1.75 line for longer reading. The main chat stays mounted when the owner checks a project or setting.
+The source files serve different purposes.
 
-The owner can change the theme (dark, light, match system), the accent (six presets or their own colour), text size, density and motion. Every surface is built from tokens so those choices reach it without page-specific work.
-
-**Key characteristics**
-- A single raised window for settings, with hairlines between rows.
-- Buttons, fields and selects share a 6px radius, a hairline edge and a faint fill.
-- Geist for interface text. Use Geist Mono for literal values, code and key hints.
-- The accent is a signal, never a fill for its own sake.
-- The light theme uses the same structure on cool whites.
-- State changes are quick (120 to 160ms) and nothing moves that does not have to.
-
-**Source of truth.** Colour and font tokens are the Tailwind theme block at the top of `src/styles.css`; control, radius and elevation tokens are the root block under "Form controls" in the same file. The light theme, accent presets, text size, density and reduce-motion rules live in `src/scenic.css`. The settings kit is `src/settings-kit.css`, the window and chat shell `src/friendly.css`, onboarding `src/components/onboarding/companion-onboarding.css`. `src/visual-tokens.test.ts` pins the palette anchors and dark-theme contrast; change it only on purpose.
+- [Phosphor tokens](../../design/phosphor/tokens.css) provide the palette, local Geist fonts, spacing, type, corners and motion. The [screen library](../../design/phosphor/index.html) illustrates the design with sample data.
+- [styles.css](src/styles.css) loads the ui-sdk layer, Tailwind and the SDK components once, then maps the Phosphor palette to Tailwind. [phosphor.css](src/phosphor.css) connects those roles to ui-sdk and the console’s own controls. It also defines light mode, accent presets, compact density and shared tabs.
+- [Appearance preferences](src/lib/appearance-preferences.ts) resolve the system theme and calculate legible text, focus lines and icons for custom colours. [scenic.css](src/scenic.css) applies text size and message spacing. Use `.ph-dark` for standalone setup and highlighted code that needs its own dark palette.
+- [friendly.css](src/friendly.css) lays out chat and settings. [settings-kit.css](src/settings-kit.css) and [settings-pages.css](src/settings-pages.css) define rows and their controls. [Onboarding styles](src/components/onboarding/companion-onboarding.css) place the artwork and setup steps.
+- [Visual checks](src/visual-tokens.test.ts) cover the palette, contrast and solid fills. [Browser checks](../web-e2e/src/console/console-surfaces.spec.ts) exercise the production UI, including the welcome paths, custom accents and narrow screens.
 
 ## Colors
 
-A neutral, faintly cool greyscale with one chromatic voice. Every value below is a token; pages reach for the token, never the hex.
-
 ### Primary
-- **Anima Pink** (`accent`, #e94dab): the default accent and the brand colour. It marks the orb, where you are, what is switched on, the one primary action, keyboard focus, and anything waiting on the owner. Read it through `--color-accent`, or `rgb(var(--color-accent-rgb) / a)` for tints, so the owner's accent choice applies.
-- **On-Accent Ink** (`accent-fg`, #191119): text and icons on an accent fill. Each accent choice supplies its own; never hard-code white.
-- **Accent, Lighter Step** (`action`, #e978be): a lighter step of the accent that each preset also supplies. A handful of status marks use it; new work rarely needs it.
 
-Accent presets (each sets the accent, its lighter step, its on-accent ink and its RGB channels together):
+Use `--ph-pink` (#e94dab) for the default brand colour. Give primary actions `--ph-action` (#ef67b1), `--ph-on-action` (#180e16), `--ph-action-hover` (#f873b9) and `--ph-action-pressed` (#e54ea3). Use `--ph-focus` (#fb86be) for the writing line, selected tab and focus indicators. These roles can differ even with a single accent.
 
-| Preset | Accent token | Lighter step | On-accent ink |
+| Preset | Dark accent | Dark action | Light accent and action |
 | --- | --- | --- | --- |
-| Pink (default) | `accent` | `action` | `accent-fg` |
-| Lavender | `accent-lavender` | #aeb3ff | #11121c |
-| Amber | `accent-amber` | #f0c36e | #1c160a |
-| Sage | `accent-sage` | #a1dda8 | #102014 |
-| Coral | `accent-coral` | #ff9185 | #24110f |
-| Paper | `accent-paper` (on the light theme it turns to ink, `light-accent-paper`) | #f6f1e8 (light: #17171a) | #171614 (light: #ffffff) |
-| Custom | the owner's hex | 25% toward white | #171614 on light accents, #ffffff on dark |
+| Pink | #e94dab | #ef67b1 | #a21661 |
+| Lavender | #8c93ff | #aeb3ff | #4d44a1 |
+| Amber | #e8b04b | #f0c36e | #884700 |
+| Sage | #7fcb8a | #a1dda8 | #23663a |
+| Coral | #ff6b5b | #ff9185 | #a33727 |
+| Paper | #ece6da | #f6f1e8 | #303035 |
 
-### Secondary
-- **Go Mint** (`mint`, #6fd69a; #2f7d3c inside settings on the light theme): connected, ready, allowed. A status colour, not a second accent.
-- **Soft Red** (`danger`, #f08c8c; light theme `light-danger`, #b94242): destructive actions and errors only.
-- **Caution Amber** (`amber`, #e3bb70; #8a5a00 inside settings on the light theme): waiting, warning, needs a look.
+Custom colours keep the owner’s exact fill. The foreground adapts to the fill and the focus line adapts to the surrounding surface. Follow `--ph-link` for accent text, `--ph-action-edge` for action boundaries and `--ph-action-icon` for pixel icons on a filled button. Foreground contrast for ordinary text should reach 4.5:1.
 
-Task and log states use these three and nothing else: done and connected are mint, waiting and warnings amber, errors danger; a task in progress is plain ink and a cancelled one muted. Older off-token values (#62d393, #f2b44b, #ff6b5b) are overridden inside settings.
+### Status and surfaces
 
-### Neutral
-- **Abyss** (`abyss`, #0d0d0f): the app ground and the top bar.
-- **Sunken** (`sunken`, #131316): the settings navigation column, one step off the ground.
-- **Window** (`panel`, #17171a): the raised settings window, the command menu, the composer, option cards in onboarding.
-- **Card** (`panel-2`, #1d1d21) gives small standalone panels and onboarding notes a distinct surface. Settings lists share the window background.
-- **Raised** (`raised`, #26262b): hover and current-item fill in navigation and menus, the owner's chat bubble.
-- **Code Ground** (`code-ground`, #0a0a0c): code blocks in chat, in both themes.
-- **Line** (`line`, #2a2a30) and **Strong Line** (`line-strong`, #36363d) separate the composer, menus and other shell surfaces.
-- **Ink** (`ink`, #ededf0): primary text.
-- **Muted Ink** (`ink-2` and `ink-3`, both #9a9aa5 in dark): descriptions, placeholders, secondary labels. Light theme separates them (`light-ink-2` #5d5d68, `light-ink-3` #6b6b76).
-- **Control tokens** (`control-fill`, `control-line`, `control-ink`, `control-muted` and their hover steps): translucent white in dark, solid white and translucent ink in light. Because they are alpha over the surface, a control looks right on the window, on a card, or on the ground without a per-surface variant.
-- **Hairline** (`hairline`): the divider between rows and the edge of a card. Fainter than a control's edge on purpose.
-- **Well** (`well`): a recessed fill for tool output and inline results.
+| Role | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `--ph-canvas` | #000000 | #faf9f8 | Chat, top bar, settings and navigation |
+| `--ph-panel` | #17171a | #ffffff | Dialogs, menus and drawers |
+| `--ph-field` | #151518 | #eeecee | Fields, control tracks and wells |
+| `--ph-raised` | #222226 | #e7e4e7 | Hover and secondary surfaces |
+| `--ph-line` | #2a2a30 | #ddd9dd | Dividers and selected segments |
+| `--ph-line-strong` | #39393f | #aaa4ac | Stronger control edges |
+| `--ph-ink` | #f4f3ef | #211f22 | Primary text |
+| `--ph-sub` | #ceccd3 | #48424b | Secondary text |
+| `--ph-muted` | #a8a7b1 | #645d66 | Supporting text and metadata |
+| `--ph-success` | #87d7a3 | #17653e | Connected, allowed, complete |
+| `--ph-warning` | #edbf76 | #814e00 | Waiting or requiring review |
+| `--ph-error` | #fa9a9a | #ac3434 | Errors and destructive actions |
 
-Sunken, Raised and the light theme's card have no `--color-*` name. They are shell-scoped variables (`--friendly-sunken`, `--friendly-raised`, `--friendly-card`) that exist inside the app shell; the settings window exposes the card as `--settings-card`.
-
-Light theme maps role for role: ground `light-abyss` (#f3f3f5), window `light-panel` (#ffffff), card `light-card` (#fafafb), raised `light-panel-2` (#ececf0), lines `light-line` and `light-line-strong`, ink `light-ink`. It is switched by `data-appearance-theme='light'` on the root element; "match system" resolves to one of the two.
-
-### Named Rules
-**The Signal Rule.** The accent identifies the orb, the current location, an active choice, the primary action or a request for attention. Ordinary messages, conversation starters, menu icons and hover states use neutral ink. Use the owner’s chosen accent for an agent unless the owner gave that orb its own colour.
-
-**The Token Rule.** Never write the pink hex, or `rgb(233 77 171 …)`, in a rule. Use `--color-accent` and `--color-accent-rgb`. For ink that must follow the theme use `--color-ink`, `--color-ink-2`, `--color-ink-3` or `rgb(var(--ink-rgb) / a)`. A literal colour is a surface that ignores the owner's settings.
-
-**The On-Accent Ink Rule.** Text on an accent fill is `--color-accent-fg`, never a hard-coded white. Every preset pairs its accent with a dark ink; a dark accent (a dark custom colour, or Paper once it turns to ink on the light theme) supplies a light one. The primary button's colours are asserted by test.
+Pair each status colour with a word or icon. Show work in progress in ordinary ink and cancelled work in muted ink. Keep messages and secondary hovers neutral. The owner can give an individual orb its own colour.
 
 ## Typography
 
-**Display Font:** Geist Variable. There is no separate display face.
-**Body Font:** Geist Variable (with -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif).
-**Label/Mono Font:** Geist Mono Variable (with ui-monospace, Cascadia Code, Consolas, monospace).
+Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Geist Mono for literal values such as file paths, commands, identifiers and keyboard shortcuts. Use sentence case for headings, navigation and controls.
 
-**Character:** One sans at a handful of sizes and three weights (400, 500, 600). Hierarchy comes from weight and ink, not from size jumps or tracking. The mono face appears only where the text is literally what a machine reads.
-
-### Hierarchy
-- The **greeting** uses weight 600 at `clamp(24px, 2.3vw, 30px)`, with 1.2 line height and -0.025em tracking. It sits beside the active agent’s avatar.
-- A **page title** uses weight 600 at 22px in settings and 24px on Projects.
-- **Title** (600, 20px, -0.01em): the heading of a sub-page or an editor inside settings.
-- **Section** (600, 15px, 1.4): the heading above a group of rows, one step above the row titles it heads. Sentence case, no tracking. A group inside a section (Repeating, Recent reviews, Available tools) steps down to 13px at 600.
-- **Row Title** (500, 14px, 1.45): the name of a setting in a row, and option titles in onboarding.
-- **Body** (400, 13px, 1.5): descriptions under row titles, help text, table cells. Muted ink. Cap at 62 to 66ch.
-- **Body, Chat** (400, 1rem, 1.75): messages. Sized in rem, so it follows the owner's text-size setting (the root is 15, 16 or 17px). Interface text sized in px does not.
-- **Control** (500, 13px): button, select and segment text. Primary buttons step to 600.
-- **Secondary** (400, 12px, 1.5): the scope line above a page title, timestamps, counters, captions.
-- **Label** (500, 11px, 0.06em, uppercase): group labels in the settings navigation. Also the size, without uppercase or tracking, of badges.
-- **Mono** (400, 12px Geist Mono): tool names in chips, environment variable names, file paths, counts and times at the end of a row.
-- **Keycap** (400, 11px Geist Mono): key hints, set in a small keycap. 10px is the floor for any text; nothing goes smaller.
-- **Onboarding** uses 30px step questions and a welcome line that scales from 34px to 42px on desktop. Keep supporting copy short and in muted ink.
-
-### Named Rules
-**The Mono Means Literal Rule.** Geist Mono is for text the owner could paste into a terminal or a config file: a key, a path, a model id, a shortcut. Headings, labels and status words are sans.
-
-**The No Serif Rule.** Every heading is Geist, the home greeting included. A serif token is still defined in the theme; nothing in the system calls for it.
-
-**The Sentence Case Rule.** Headings, buttons and labels are sentence case. The settings navigation's group labels are the one uppercase style to reuse.
+- The **greeting** uses weight 568 from 1.5rem to 2.0625rem, line height 1.15 and −0.04em tracking. Show the saved name when available. Leave space for two lines.
+- **Page titles** use the 33px Phosphor heading scale. Projects can shrink to 26px. Below 768px the Settings section picker takes the page title’s place.
+- **Sub-page headings** use 20px. Give **section headings** 15px semibold type and **row names** 14px medium type.
+- **Chat** uses 1rem with line height 1.62. The owner can choose a root size of 15, 16 or 17px.
+- **Controls** use 0.875rem with medium weight. Primary actions use weight 570. Use 13px for supporting text and 12px for scope, times and captions.
+- **Onboarding** uses the shared heading and 16px body scale. Step questions drop to 26px in the narrow layout. Keep the wordmark as artwork.
 
 ## Layout
 
-The application fills 100dvh with safe areas applied once at the root. A transparent bar at least 64px tall separates the active agent on the left from navigation on the right. It drops to 56px on phones.
+Fill 100dvh and respect the device safe areas. The top bar reserves 66px on desktop and 57px below 768px. Put the active agent, thread and status on the left and workspace actions on the right.
 
-**Conversation.** Centre the writing area and messages in one column up to 760px wide. Keep 24px between turns, or 16px in compact density. An empty conversation puts the greeting just above the composer. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
+**Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
-**Settings.** Centre one window up to 1180px wide with 24px minimum side margins. Leave 16px above it and 24px below. Keep navigation between 192px and 236px wide. Use a single column of sections up to 880px wide with 20–36px gutters. Usage, logs, files, work and diagnostics can fill the page. The heading and agent scope stay visible while the owner scrolls. Changing sections starts at the top.
+**Settings.** Fill the workspace below the top bar. Keep the sidebar between 210px and 252px wide. The usual reading column is at most 824px, with 20–56px desktop gutters. Allow wider work areas for data-heavy sections. Keep the heading and scope visible while the owner scrolls the page. Changing sections starts at the top.
 
 **Projects.** Use a single list up to 1040px wide. Show the project name, members and counts in one row. The empty page leads directly to the creation form.
 
-**Onboarding.** The form is one column on the left, 300 to 388px wide; the orb stage is drawn on a 1408 by 868 design canvas that scales with the window. Only the middle of the form scrolls, and its cards never squash to fit: a long step scrolls. The footer holds the same position on every step, under a hairline rule, so the way forward never moves.
+**Onboarding.** Place the form on the left and the matching artwork on the right. Long forms scroll between the step indicator and the footer. Keep approval choices and recovery actions reachable when the illustration is compact.
 
-**Responsive behaviour.**
-- At 960px and below, navigation uses named icon buttons. Keep the thread title and pending approval count in view.
-- Below 900px, onboarding becomes a scrolling column with the orb beside the wordmark. Keep the step actions at the bottom. On tall phones the welcome page also has room for the larger orb.
-- Below 768px, settings fills the space under the top bar. A single 44px section picker carries the current page name. Keep the agent scope below it.
-- Below 560px, rows can stack the control under its label. Keep a single switch next to its label.
-- In a writing area 440px wide or narrower, show the starters in 40px rows. On short screens, allow the row to scroll horizontally. At 430px and below, History lives in the agent menu.
-- Layouts are required to hold from 320px to 1440px wide.
+### Responsive behaviour
 
-**Density.** Compact tightens message spacing to 16px and navigation rows from 32px to 28px. It does not change control height.
+- At 960px and below, collapse header labels while retaining accessible button names. Memory remains accessible through the agent menu.
+- At 900px and below, move the setup emblem next to the wordmark. At 590px and below, stack the welcome artwork below the choices.
+- Below 768px, show the 44px Settings picker and the current agent scope. Use short status text and keep the pending count visible.
+- At 560px and below, stack controls where the label loses room. Keep switches beside the label. Project tabs may wrap to a second line.
+- At 430px and below, keep History in the agent menu. Short windows prioritise the draft and send controls.
+- Verify the console from 320px through large desktop sizes. Include large type, compact density, long names, filenames and a non-default accent.
 
-## Elevation & Depth
+**Density.** Compact reduces the message gap from 26px to 16px, the standard row minimum from 60px to 50px and the desktop control height from 38px to 34px. Keep at least a 44px target for primary touch controls.
 
-Separate the ground, window and raised controls with neutral tones and hairlines. Reserve shadow for floating surfaces and the composer. Keep panels opaque.
+## Elevation and shape
 
-### Shadow Vocabulary
-- **Window** (`--elevation-window`: `0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3)`): the settings window and the command menu. Light theme uses the same geometry in ink at 12% and 6%.
-- **Popover** (`--elevation-popover`: `0 12px 32px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3)`): menus, dropdown panels and the floating cards on the onboarding stage. Light theme: ink at 14% and 8%.
-- **Segment Thumb** (`--segmented-thumb-shadow`: `inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3)`): the chosen segment of a segmented control, and nothing else.
-- **Composer** (`0 8px 28px rgb(0 0 0 / 0.28)`; light `rgb(23 23 26 / 0.08)`): the message box, so it reads as resting above the conversation.
-- **Focus Halo** (`0 0 0 3px rgb(var(--color-accent-rgb) / 0.2)`): the ring around a focused text field or select inside settings and onboarding. It is a focus state, not elevation.
+Keep settings and project lists flat on the canvas. Separate rows with a 1px hairline. Reserve `--elevation-popover` for floating menus and `--elevation-window` for overlays. Use a plain dim backdrop. A selected segment changes fill and weight.
 
-### Named Rules
-**Surface depth.** The window holds flat groups of rows. Use one inset surface when an interaction needs it, such as a code block or a menu.
+Buttons, fields, segments, chips, panels and menus use the 3px Phosphor corner. Keep circular avatars, radio marks and status dots. Use a solid 2px bottom edge for a field’s focus and a visible outline for a button’s keyboard focus.
 
-**The Flat Card Rule.** Cards and rows have no shadow. If something inside the window needs a shadow, it is a popover.
-
-## Shapes
-
-Chips and checkboxes use `--chip-radius` (4px). Buttons and fields share `--control-radius` (6px). Panels and popovers use `--panel-radius` (9px). Windows and the composer use `--window-radius` (12px). Keep avatars, radio marks and status dots circular.
-
-Use the same corner on all four sides of a message. Position and the sender’s name distinguish the two sides of the conversation.
-
-Edges are 1px. Controls use the control line, cards and row dividers the fainter hairline. Dividers inside a card run its full width. Nothing has a thicker border on one side.
-
-**Control size.** Use 32px height by default, 28px for compact actions and 40px in onboarding. Keep the same corner radius.
+Use the sender’s name and spacing to distinguish turns. Keep both messages and the composer free of enclosing shapes.
 
 ## Components
 
-### Buttons
-Plain and even: the secondary button is the default, and it looks exactly like a select or a field at rest.
-- Default buttons are 32px tall with 6px corners, 12px inline padding and a 6px gap between icon and label. Text is 13px.
-- **Secondary:** control fill, control line, control ink at weight 500. Hover lifts fill and line one step and brings the text to full ink.
-- **Primary:** accent fill, on-accent ink, weight 600, no border. Hover mixes the accent 14% toward white. One per surface: the action the panel exists for.
-- **Primary, disabled:** steps back to a plain secondary in muted ink at full opacity. Never a faded block of accent.
-- **Danger:** transparent, danger text, a danger line at 36%; hover raises the line to 70% and adds an 8% tint. Destructive actions only.
-- **Quiet:** no fill or line, muted ink; hover gains the control fill. For low-stakes actions in a toolbar or row, and the 32px square close button of a window.
-- **Disabled (others):** 45% opacity, not-allowed cursor.
-- **Compact:** 28px tall with 9 to 10px padding inside cards, composers and toolbars.
-- **Onboarding:** the footer's primary and back actions are 40px tall with 14px text (primary 600, back a quiet 500); in-row actions are 28px secondaries.
-- Top bar actions have a minimum height of 34px on desktop and 40px on narrower screens. Use muted ink and a neutral hover. A waiting item gets a subtle accent edge and tint.
-- **Transition:** 160ms ease on border, background and colour.
+### Buttons and fields
 
-### Fields and Selects
-- Single-line fields share button geometry and colours. Give placeholder text the muted ink token and let text areas grow with their content.
-- **Select:** native select with the appearance removed and one drawn chevron (`--control-chevron`, an inline SVG that swaps with the theme) 10 to 12px from the right edge. A select that is a row's control sits on its label's line, label left and picker right, 320px wide at most.
-- **Hover:** the edge lifts toward ink.
-- **Focus:** the edge takes the accent and the field gains the 3px focus halo. Outside settings a text field shows a 1px accent outline on its own edge instead of a ring floating outside it.
-- **Onboarding:** 40px tall with 15px text; a path field carries its icon inside the box at 12px.
-- **Write box:** a text area and its action share one frame, so the button belongs to what is typed. The frame takes the hover and focus edge; the text area inside shows none.
+- Use a secondary button by default. Set a control fill, a line, medium-weight text, 12px inline padding and a 6px gap beside the icon. Hover raises the fill and edge one step.
+- Use one filled primary action for the main task. When it becomes unavailable, give it the neutral control fill and muted text. Use the quiet treatment for low-stakes actions.
+- Reserve danger ink and a 36% danger edge for destructive actions. On hover raise the edge to 70% and add an 8% tint. Pair every consequential choice with a clear label.
+- Use `--control-height` for ordinary actions, `--ph-control` (46px) for setup actions and large fields, and `--ph-touch` (44px) for touch targets, toolbar icons and close controls.
+- Give inputs a solid field fill, muted placeholder and an accessible label. Focus changes the fill and draws a 2px inset line in `--ph-focus`. Put focus on the shared surface when a draft and its action occupy one row.
+- Use the pixel chevron in `--control-chevron` for native selects and reserve room for it on the right. Allow long values and labels to wrap. Place short controls on the same line as their label when space allows.
 
-### Segmented Control
-A row of words to choose between, for two to four options that fit on one line.
-- Set the track on the segmented surface with the control radius, 2px padding and 2px gaps. Settings tracks also have a hairline edge.
-- **Segment:** 28px tall, 12px inline padding, 6px corners, 13px at weight 500, muted ink; hover brings the text to ink.
-- **Selected:** segmented-thumb fill with the thumb shadow, full ink.
-- **Tones:** in permission rows the chosen "allow" segment reads green and "deny" red, text only.
-- **Onboarding:** segments are 32px and share the width equally.
+### Segmented controls and tabs
 
-### Switches, Checkboxes, Radios
-- Use a 34 by 20px **switch** with 4px corners and a 12px square thumb. A checked switch has an accent track and a contrasting thumb. The thumb moves 14px in 140ms and rests halfway for a mixed group.
-- A **checkbox** is 16px square with 4px corners. Its tick uses the on-accent foreground, including on custom accents.
-- **Radio:** a drawn 16px ring (1.5px, ink at about 35%). Chosen: the ring takes the accent, with an 8px accent dot in settings and a thick 5px accent ring in onboarding. The whole row is the target.
-- **Focus:** a 2px accent outline, 2 to 3px off the control.
+Use the ui-sdk `SegmentedControl` for a short, exclusive setting like theme, density or minimum log severity. The shared `.ph-segments` style gives choices a flat field track, 3px padding, 2px gaps and a stronger fill for the selected choice. Preserve checked state, keyboard movement and a visible focus indicator. In permission rows the words Allow and Deny carry their own meaning and status colour.
+
+Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the list an accessible label. Tabs are at least 44px tall, with a 2px underline on the active tab. Use manual activation when switching triggers a request, as in Projects, Inbox and importing a conversation. Memory can switch as focus moves because the data is already available. The Work page keeps a separate More menu for Notes, Schedules, Runs and Goals.
+
+### Switches, checkboxes and radios
+
+- Use a 44px square target for a **switch** with a 44 by 24px track, a 16px square thumb and 4px end insets. The thumb moves 20px with the motion token. A mixed group rests in the middle. Both the native switch and the SDK switch use these rules.
+- A **checkbox** is 16px square with 3px corners. Its tick uses the on-action foreground, including on custom colours.
+- Make the whole label or row the target for a **radio**. Keep the selected mark and the focus indicator visually distinct.
+- Preserve the existing approval or confirmation step when changing a sensitive value. Propagate locked and disabled states to the control.
 
 ### Sections and rows
-The unit every settings page is built from.
+
 - Give a section a 15px semibold heading, an optional description and one action aligned to the right. Start the list 12px below. Keep sections 32px apart. The shared spacing lives in `src/settings-pages.css`.
-- **Fold:** a "show more" line is 13px muted text with a small drawn chevron that turns when it opens, never the browser's triangle. A closed fold adds no gap.
-- **Refresh and similar section actions** are ordinary secondary buttons. A page has one accent button for its main action (New skill, Add a server); buttons repeated per row (Grant, Connect) stay secondary.
-- Use `.sk-card` to group rows between two horizontal hairlines on the window surface.
-- **Row:** 12px by 16px padding, at least 56px tall. Title (14px, 500) and description (13px, muted) on the left; one control, or a small group 8px apart, on the right. Rows are divided by a single hairline.
-- **Row that opens a page:** the whole row is the button; hover takes the control fill and a small chevron at the right nudges 2px.
-- **Row that opens in place:** the same row with a 14px drawn chevron that turns over (120ms) while its content is open underneath.
-- **Row that opens a drawer:** a list of services is one card with a row each: a 32px icon, a 13px name over a muted line, the status at the right and a small drawn chevron at the end. Hover is a 4% ink fill. While its drawer is open the row holds an 8% accent tint.
-- **Row you pick:** the whole row is the target, with a radio at the left. The chosen row holds an accent tint at 7 to 8%.
-- **Actions on a record:** a remembered item, a fact or a person in a list carries quiet 28px buttons (Edit, Forget, Remove), level with its first line. A note about an action sits under the action, right-aligned, never beside it. A single action that changes a setting stays a secondary button.
-- **Record row:** what the item says leads at 14px; its kind, importance, date and tags follow on one 12px muted line, in plain words (no pill around the kind).
-- **Key and value list:** a 150px label column in 13px muted, the value left-aligned beside it, 10px by 16px rows. Runtime and Diagnostics share it.
-- **Card footer:** Save and Discard sit right-aligned in a 10px by 16px strip at the bottom of the card.
-- Explain an empty list in one line. Offer the first action directly when the owner can create an item.
+- Group rows between horizontal hairlines with `.sk-card`. Keep names and descriptions together, with a control or compact group of actions at the end. Start with a 60px minimum row and allow it to grow with the content.
+- A row that opens a page has a full-width target and a chevron. A disclosure turns its chevron as it opens. Place additional fields underneath their controlling choice.
+- Service rows show the service mark, name, description, status and chevron. The active drawer keeps its row tinted. Keep repeated actions such as Grant, Connect, Edit and Forget secondary.
+- Lead each **memory row** with 15px text. Keep kind, importance, date and tags on a muted 12px line. Show the pixel loop in the Memory header when space allows. On phones, place the type and sort selectors side by side.
+- Runtime and Diagnostics share a key and value list. Keep literal values selectable, and put a long value below its key on a small screen.
+- Align Save and Discard with the controls they affect. Explain empty lists in one line and provide a first action where appropriate.
 
-### Chips and Badges
-- Use a 4px **chip** with 12px mono text and 2px by 7px padding for literal values such as tool names.
-- **Badge:** a pill with a control-line edge, 11px muted text. An accent badge takes the accent for text and a 45% accent edge.
-- **Tag:** a pill with an 8% ink fill and 12px medium text, used beside option titles in onboarding.
-- The selected theme shows an accent outline and a checkmark. Name the system choice “Match system” so it stays accurate as the system changes.
-- Place key hints in a 4px keycap with a control-line edge and 11px mono type.
+### Chips, notices and icons
 
-### Notices
-- **Error:** one recipe wherever something fails. Danger text at 13px on a 7% danger tint, a danger edge at 32%, 8px corners, 8px by 12px padding, placed where the failure happened. When there is a way out, the message and an ordinary secondary button share one line (up to 760px wide); the button is not red. Inside a card it sits within the row it belongs to. Rows that fail to load, drawers and dialogs all use it.
-- **Needs you:** a similar box in the accent (an accent edge at 35 to 40%, a 6% tint, 8 or 12px corners), with its action as an ordinary button.
-- **Caution:** the same box in amber (35% edge, 6% tint) with muted text, used in onboarding.
+- Use compact 3px corners for chips, tags, badges and key hints. Keep literal values in 12px mono and key hints in 11px mono. Keep status words in Geist.
+- Put an error where it happened, with danger text, a faint danger tint, a thin edge and a recovery action when available. Use amber for caution. Use a quiet accent edge for a request that needs the owner.
+- Use [PhosphorIcon](src/components/PhosphorIcon.tsx) for the shared SVG library. The key and computer drawings have compact variants. Give icon-only buttons a name and keep decorative artwork out of the accessibility tree.
+- Keep 16px setting icons beside their labels, including when a field moves below its label. The phone picker uses the selected section’s navigation icon.
+- Use icons to distinguish tool groups, access levels, file types and actions. Keep repeated decisions such as Allow, Ask and Block in text. On narrow screens, put tool counts below their switches.
+- Use the microphone for recording, the speaker for reading aloud, Play for a voice preview and Stop when playback or recording ends on press. Keep keyboard focus on the same control. The [voice artwork](../../design/phosphor/artwork/voice.png) is still at rest. During recording the level meter follows the microphone.
+- Set the lowercase lettering on its own. Use the real agent name or thread title when it differs from the default, and preserve the owner’s avatar.
 
 ### Navigation
-- **Settings navigation** starts with the agent picker and search field. Group items under Personal, Workspace and Advanced. Keep navigation 192–236px wide with 32px rows, muted labels and one consistent set of icons.
-- Mark the active page with a neutral fill, medium weight and a small accent dot.
+
+- Start Settings with the agent picker and search. Group destinations under Personal, Workspace and Advanced. Render inactive navigation icons in muted ink. The current page uses the focus colour, a subtle active fill and `aria-current="page"`.
 - The **page header** names the section and the agent it affects, or all agents. A short description explains what changes. Keep the close button at the top right.
-- **Sub-pages:** a 28px outlined back button named for where it goes, then a 20px title.
-- The **top bar** shows the active agent’s avatar, name or thread title at 16px and status at 12px. History, Projects, Search and Settings have direct controls. Show the inbox when an item needs the owner.
-- **Advanced:** the last group is closed behind a toggle in the group-label style, with an outline caret that turns when it opens.
-- On phones the current section doubles as the navigation picker. Preserve access to all pages and the agent switcher.
+- **Manage agents** opens a searchable list. Keep agents at the same level, mark the current one and show the model, access, activity and chat action together. New agent opens the existing setup flow.
+- Name the back button for the destination. Keep Advanced behind its disclosure. On phones the section picker replaces the sidebar and the top bar retains agent switching.
+- The header shows the agent’s avatar, name or thread title and status. Give History, Projects, Search, Memory and Settings a direct route when there is room. Show the Inbox count when an item needs the owner. Keep the full status in the agent menu.
 
-### Menus and the Command Menu
-- Menus use the window surface, 9px corners and 5px padding. Items have the control radius. Arrow keys move among enabled choices. Home and End jump to either end. Escape restores focus to the opener and Tab leaves the menu.
+### Menus, drawers and dialogs
+
+- Menus use the panel surface, 3px corners and 5px padding. Arrow keys move among enabled choices. Home and End jump to either end. Escape returns focus to the opener. Tab leaves the menu.
 - **Search** opens a window up to 720px wide over a plain dim backdrop. Show the search icon, input and a close action in one row. Use familiar icons, sentence-case groups and a neutral fill on the current result. Omit repeated instructions and hide the keyboard legend when space is tight.
-
-### Drawers and Dialogs
 - **History** opens from the left, up to 372px wide. Give project links and conversations room to scroll. The connection drawer opens from the right, up to 540px wide. Both share the window surface and a hairline edge.
-- **Buttons:** the shared pair: neutral controls at 32px, and one filled accent primary that steps back to a neutral control when disabled.
-- **Errors:** the shared error notice.
+- For dialogs, use the shared primary and secondary pair, a named close control and an explicit heading. Keep previews and long lists scrollable within the available height.
 
 ### Conversation
-- **Agent message:** plain text on the ground, no bubble. Name in 13px, time in 12px muted, quiet text actions underneath.
-- **Owner messages** align right on the raised surface, with 10px by 16px padding and the panel radius.
-- **Composer.** Give the writing line the whole width. Put Add, optional model and mode controls, dictation and Send below it. Use 8px padding, the window radius and a neutral focus ring. The 38px send button uses ink on the active state and a quieter fill when disabled.
-- **Conversation starters** are plain, left-aligned text actions below an empty composer. Selecting one puts an editable draft in the field and moves focus there. Sending is always a separate action.
-- **Code block:** always dark (`code-ground`), 8px corners, a header strip with the language in 12px mono and a text Copy button, then 12px mono on a 20px line. It stays dark in the light theme because the highlighter's colours are made for a dark ground.
-- **Tables:** window surface (`panel`, so they follow the theme), 8px corners, a 4% ink header row, 9px by 12px cells.
-- **Cards in chat** (plans, approvals, scheduled work): 12px corners and a 12% ink edge. The edge turns accent only while the card is waiting on the owner.
+
+- **Messages** share a left edge. Use a small pixel mark beside the agent’s name, 14px names and muted 12px times. Keep actions available by hover, keyboard and touch. On narrow screens, a three-dot button beside the sender reveals the actions below that message.
+- **Composer.** Place Add, the draft, dictation and Send on one line above a hairline. Use a solid accent line on focus and a solid square Send button when ready. Give the draft a full row when advanced controls need more space. Open menus on the side with more room.
+- During **local dictation**, the dotted ribbon follows microphone levels. Hold it still with reduced motion. Keep the status and timer when browser speech provides no levels.
+- **Recent chats** shows up to three previous conversations with this agent in an empty main chat. Omit archived, empty and non-chat sessions. Open the selected conversation directly.
+- **Conversation starters** appear when there is no recent history or the owner chooses “Try a prompt”. Selecting one puts an editable draft in the field and moves focus there. Sending is always a separate action.
+- Keep highlighted **code blocks** dark in either theme, with a language label, a Copy button and 12px mono text on a 20px line. Scroll long lines inside the code block.
+- Align **tables** with the message text. Separate rows with hairlines and keep the background transparent. Use 0.8125rem headers, 0.875rem cells and tabular figures.
+- **Approvals** appear in the flow of the conversation. Show a complete, simple command and the one-time choices directly. Keep the full request in Details and longer access in More options. Keep extra parameters, warnings and truncation notices visible. Images, document edits and plans retain their own reviews.
 
 ### Projects
-- Lead with the 24px page name and a single create action. Provide a direct route back to chat.
-- Use hairlines between projects. Each row has a folder icon, the 15px project name, members and counts. On narrow screens put the counts below the name. Detail panels use the window surface, panel radius and 20px padding.
-- **Tabs:** plain text buttons, 36px tall, on a hairline; the selected tab has a 2px accent underline and full ink at weight 500.
-- **Controls:** the shared secondary button, field and select.
+
+- Lead with the page name and one creation action. Provide a direct route back to chat.
+- Separate projects with hairlines. Give each a stable pixel mark derived from its ID, a 16px name, members and counts. On narrow screens put the counts below the name.
+- Keep the project’s working agent visible above the section tabs. Group the brief, knowledge search and linked sources with dividers. Show revision recovery alongside the draft only when the shared version has changed.
 
 ### Onboarding
-The first-run flow uses the same controls at a larger size, beside a stage that holds the orb.
-- **Step bar:** four 24 by 4px bars, 4px apart, with "Step n of 4" in 12px beside them. Done bars are ink at 50%, the current bar is the accent, the rest ink at 14%.
-- **Option list:** one card on the window surface (control-line edge, 9px corners) of rows divided by hairlines. Each row has the drawn radio, a 14px title and a 13px muted description. What a choice needs opens underneath it, indented to line up with its title. A named group puts its 12px label in the card's first row.
-- **Stage:** each step has its own composition, drawn like a selection on a canvas: square hairline boxes with a 7px handle on each corner. Welcome is the bare orb with a lens on its eyes and a small accent window beside it; the model and introductions steps put the orb in a 500px square frame with a portrait window on its top right corner (wide for the model, tall for introductions); the folder step uses a narrow accent frame, faintly tinted, labelled with the folder, under a wide strip window; the voice step is the bare orb with an accent lens on its mouth. Two things never move between steps: the orb's centre and the side card. The stage art is the one deliberate exception to rounded corners in the product: keep it square, and keep the cards and controls beside it rounded.
-- The welcome artwork and folder label use 11px mono captions. Keep the index muted and use the accent for the current step.
-- **Stage cards:** small floating cards (card surface, 9px corners, popover shadow) say what the current choice means. They all open from one position at one width. In a window under 1024px wide or 780px tall the folder step's approval choice moves into the form, because the stage has no room for it.
-- **Footer:** Back on the left, the primary action on the right, in the same place on every step, with a hairline rule and 16px above it. On a narrow screen it sticks to the bottom edge.
-- **Voice step:** each voice is an option row with a 28px play button. One small bar indicator in the accent appears on a row only while that voice is speaking. The microphone check is a card in the form under the voices (hairline edge, 9px corners) at every size; the stage holds no control on this step, only a card that shows the sample line while a voice plays.
-- **Theme:** standalone first run is always dark and pins its tokens to the dark values. The same flow embedded in settings (640px wide at most) follows the page theme and uses the settings card surface.
 
-## Do's and Don'ts
+- Welcome offers exactly **Set up Anima** and **Open workspace**. Keep the two choices together, with the original framed eye portrait and 4× detail to their right on wider screens. Only Welcome uses the portrait.
+- New setup leads through model, introduction, access and voice. Label the current step and show four 22 by 2px progress marks. Returning owners can open an existing workspace and resume their conversation.
+- Keep choices, details, permission decisions and error recovery accessible in the form. Use the matching model and workspace plates, iris and voice artwork. Keep captions next to the relevant selection. Compact layouts preserve every action.
+- Keep Back and the primary action in a consistent footer. Voice preview shows the speaking state and a sample. Keep the microphone check reachable below the voice choices.
+- Standalone setup stays dark. Embedded setup uses the current settings theme.
 
-### Do:
-- **Do** reuse section headings, flat lists, buttons, fields, switches, segmented controls and notices across settings.
-- **Do** read every colour through a token: `--color-accent` and `--color-accent-rgb` for the accent, `--color-ink`, `--color-ink-2`, `--color-ink-3` and `rgb(var(--ink-rgb) / a)` for text, the control tokens for control surfaces.
-- **Do** use the shared corner and height tokens in `src/styles.css`.
-- **Do** check every new surface in dark and light, with a non-pink accent, at large text size, in compact density, and with reduce motion on.
-- **Do** keep core text at 4.5:1 or better. In the dark theme this is enforced by test for ink and muted ink on ground, window and card; in light it is on you to check.
-- **Do** keep state transitions between 120 and 160ms with plain ease, and honour both the reduce-motion setting (`data-appearance-reduce-motion='true'`) and the operating-system preference.
-- **Do** draw icons as SVG (inline, or as a mask), including ticks, crosses and chevrons.
-- **Do** say whose setting it is: a page header's scope line states one agent or all agents.
+## Review checklist
 
-### Don't:
-- **Don't** put a small uppercase or mono kicker above a heading. The scope line above a page title is information in sentence case, and the navigation's group labels divide a list; neither is a pattern for decorating headings.
-- **Don't** give a rounded box a thicker or coloured bar on one side. State is shown by the edge colour all the way round, or by a tint.
-- **Don't** use hard offset shadows. The only shadows are the window, popover, segment-thumb and composer shadows above.
-- **Don't** use gradient text.
-- **Don't** use glass or backdrop blur as decoration. Surfaces are solid; a backdrop is a plain dim.
-- **Don't** use Unicode characters as icons.
-- **Don't** use the accent for decoration, for marks and icons, for pressed states, for ordinary chat surfaces, or for secondary hover. If it does not pass the Signal Rule it is neutral.
-- **Don't** hard-code white text on the accent; use the on-accent token. And don't use the accent as small text on a light surface: pink on white is about 3.4:1.
-- **Don't** nest a card in a card, or add a shadow to a card.
-- **Don't** add a new control height or corner radius to a single page.
-- **Don't** set type below 10px, use a serif, or set headings in the mono face.
-- **Don't** add motion beyond state changes. What moves today is a control changing state, a message or panel fading in once (220 to 420ms), and the orb.
+- Check light and dark mode, system preference changes, custom accents, reduced motion, compact density and large text. Verify touch and keyboard navigation at narrow and short sizes.
+- Reuse the shared tokens and the established controls. Keep role and state visible to assistive technology. Verify focus after closing a menu or dialog and retain the owner’s draft and filters.
+- Use flat fills and ordered pixel artwork. Keep portraits, decorative gradients, glass, nested cards and hard offset shadows out of the conversation. Avoid Unicode substitutes for icons.
+- Keep motion short. Use `--ph-quick` (120ms) and `--ph-move` (170ms), and respect both the owner’s motion preference and the operating system.
+- Run `node design/phosphor/audit.mjs` from the repository root after adding a screen, component or stylesheet. The inventory connects examples to sources. Use the web tests and built-console checks to verify behaviour.

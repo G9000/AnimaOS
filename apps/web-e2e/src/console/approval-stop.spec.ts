@@ -2,22 +2,27 @@ import { test, expect } from '@playwright/test';
 import type { Approval } from '@animaos/sdk';
 import { openConsole, send, about } from './fixtures/journeys';
 
-for (const decision of ['Allow once', 'Deny'])
+for (const decision of ['Allow once', 'Deny', 'Start plan'])
   test(`pending approval: ${decision} settles once`, async ({ page }) => {
     const fixture = await openConsole(page),
       run = await send(page, fixture);
+    const plan = decision === 'Start plan';
     const approval: Approval = {
       id: 'approval_1',
       agentId: run.agentId,
       sessionId: run.sessionId,
       runId: run.id,
       toolCallId: 'call_1',
-      tool: 'bash',
-      class: 'exec',
-      arguments: '{"command":"git status"}',
+      tool: plan ? 'propose_plan' : 'bash',
+      class: plan ? 'write' : 'exec',
+      arguments: plan
+        ? JSON.stringify({ title: 'Review notes', steps: ['Read the notes'] })
+        : '{"command":"git status"}',
       argumentsTruncated: false,
-      suggestedMatcher: { kind: 'command_prefix', value: 'git status' },
-      matcherKinds: ['command_prefix', 'any'],
+      suggestedMatcher: plan
+        ? { kind: 'any', value: '' }
+        : { kind: 'command_prefix', value: 'git status' },
+      matcherKinds: plan ? ['any'] : ['command_prefix', 'any'],
       createdAtMs: Date.now(),
       expiresAtMs: Date.now() + 1800000,
       status: 'pending',
@@ -30,25 +35,85 @@ for (const decision of ['Allow once', 'Deny'])
       ...about(run),
       stepId: `${run.id}:1`,
       toolCallId: 'call_1',
-      name: 'bash',
+      name: approval.tool,
       argumentsPreview: approval.arguments,
       argumentsTruncated: false,
     });
     await fixture.emit({ type: 'run.awaiting_approval', ...about(run), run });
     await fixture.emit({ type: 'approval.requested', ...about(run), approval });
+    const card = page.getByRole('region', {
+      name: plan ? 'Plan: Review notes' : 'Approval needed: bash',
+    });
+    await expect(card).toBeVisible();
+    expect(
+      await card.evaluate(
+        (node) => getComputedStyle(node, '::after').backgroundImage,
+      ),
+    ).toBe('none');
+    await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(card).toHaveCSS('border-top-width', '0px');
+    if (decision === 'Deny') {
+      await page.setViewportSize({ width: 320, height: 570 });
+      await expect(card.getByText('git status', { exact: true })).toBeVisible();
+      const more = card.getByRole('button', { name: 'More options' });
+      const allow = card.getByRole('button', { name: 'Allow once' });
+      expect((await more.boundingBox())!.y).toBeCloseTo(
+        (await allow.boundingBox())!.y,
+        0,
+      );
+      await card.getByRole('button', { name: 'Details' }).click();
+      const details = page.getByRole('dialog', { name: 'Command details' });
+      await expect(details.getByLabel('Arguments')).toHaveText(
+        approval.arguments,
+      );
+      await details.getByRole('button', { name: 'More options' }).click();
+      const options = page.getByRole('dialog', { name: 'Approval options' });
+      await expect(options).toBeInViewport({ ratio: 1 });
+      await expect(
+        options.getByRole('button', { name: 'Close' }),
+      ).toBeFocused();
+      await options.getByLabel('Note (optional)').fill('Leave it for now');
+      await page.keyboard.press('Escape');
+      await expect(options).toHaveCount(0);
+      await expect(card.getByRole('button', { name: 'Details' })).toBeFocused();
+      await expect(card.getByText(/Note: Leave it for now/)).toBeVisible();
+      expect(
+        fixture.calls.some((call) => call.path.endsWith('/decision')),
+      ).toBe(false);
+    }
+    await expect(
+      page.getByText(
+        plan ? 'Waiting for your approval…' : 'Can I run this command?',
+      ),
+    ).toBeVisible();
+    await expect(page.locator('.tool-block-live')).toHaveCount(0);
+    const author = page.locator('.run-activity .chat-agent-name');
+    await expect(author).toBeVisible();
+    expect(
+      await author.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
     await page.getByRole('button', { name: decision, exact: true }).click();
     await expect
       .poll(
         () => fixture.calls.filter((c) => c.path.endsWith('/decision')).length,
       )
       .toBe(1);
+    if (decision === 'Deny') {
+      expect(
+        fixture.calls.find((call) => call.path.endsWith('/decision'))?.body,
+      ).toEqual({
+        decision: 'deny',
+        note: 'Leave it for now',
+        revision: 1,
+      });
+    }
     await fixture.emit({ type: 'approval.resolved', ...about(run), approval });
     await fixture.emit({
       type: 'tool.finished',
       ...about(run),
       stepId: `${run.id}:1`,
       toolCallId: 'call_1',
-      name: 'bash',
+      name: approval.tool,
       status: decision === 'Deny' ? 'error' : 'success',
       durationMs: 1,
       resultPreview: decision === 'Deny' ? 'Denied by owner' : 'Clean tree',

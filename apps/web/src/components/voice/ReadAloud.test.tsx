@@ -45,11 +45,15 @@ function Replies({ disabled = false }: { disabled?: boolean }) {
 
 it('uses one session controller and exposes read/stop labels and browser speaking state', async () => {
   render(<Replies />);
-  await userEvent.click(
-    screen.getAllByRole('button', { name: 'Read aloud' })[0],
-  );
+  const button = screen.getAllByRole('button', { name: 'Read aloud' })[0];
+  const glyph = () => button.querySelector('svg[aria-hidden="true"] image')?.getAttribute('href');
+  const speaker = glyph();
+  expect(speaker).toBeTruthy();
+  await userEvent.click(button);
   expect(synthesis.speak.mock.calls[0][0].text).toBe('First reply');
   act(() => synthesis.speak.mock.calls[0][0].onstart?.());
+  expect(glyph()).toBeTruthy();
+  expect(glyph()).not.toBe(speaker);
   expect(screen.getByRole('button', { name: 'Stop reading' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -57,6 +61,7 @@ it('uses one session controller and exposes read/stop labels and browser speakin
   await userEvent.click(screen.getByRole('button', { name: 'Read aloud' }));
   expect(synthesis.speak.mock.calls[1][0].text).toBe('Second reply');
   act(() => synthesis.speak.mock.calls[1][0].onstart?.());
+  expect(glyph()).toBe(speaker);
   await userEvent.click(screen.getByRole('button', { name: 'Stop reading' }));
   expect(screen.getAllByRole('button', { name: 'Read aloud' })).toHaveLength(2);
 });

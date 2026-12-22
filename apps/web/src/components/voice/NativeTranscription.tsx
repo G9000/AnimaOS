@@ -6,6 +6,7 @@ import { localVoiceFailure } from '../../lib/local-voice';
 import { revealInvisible } from '../../lib/skills';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 export interface NativeVoiceScope {
   agentId: string;
@@ -248,6 +249,7 @@ export function NativeTranscription({
                 className="studio-tool-button mt-2"
                 onClick={start}
               >
+                <PhosphorIcon name={local ? 'computer-small' : 'globe'} />
                 {local ? 'Transcribe locally' : 'Transcribe with OpenAI API'}
               </button>
             )}
@@ -267,7 +269,7 @@ export function NativeTranscription({
                   });
                 }}
               >
-                Stop transcription
+                <PhosphorIcon name="stop" /> Stop transcription
               </button>
             </div>
           )}
@@ -302,14 +304,14 @@ export function NativeTranscription({
                   setPreview(null);
                 }}
               >
-                Use transcript
+                <PhosphorIcon name="check" /> Use transcript
               </button>{' '}
               <button
                 type="button"
                 className="studio-tool-button"
                 onClick={() => setPreview(null)}
               >
-                Discard
+                <PhosphorIcon name="trash" /> Discard
               </button>
             </div>
           )}

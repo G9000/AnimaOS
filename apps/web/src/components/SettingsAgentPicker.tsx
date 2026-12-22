@@ -1,10 +1,29 @@
-import { useMenuButton } from '../hooks/useMenuButton';
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu';
 import { companionAgents } from '../lib/active-agent';
 import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
-import { PenIcon } from './PenIcon';
+import { PhosphorIcon } from './PhosphorIcon';
 import { HaloOrb } from './halo/HaloOrb';
 import { CheckIcon, PlusIcon } from './icons';
+
+function avatar(item: AgentDetail) {
+  return (
+    <AgentAvatar
+      id={item.id}
+      name={item.name}
+      size={20}
+      fallback={<HaloOrb energy={0.4} className="agent-switch-orb" />}
+    />
+  );
+}
 
 export function SettingsAgentPicker({
   agent,
@@ -19,78 +38,61 @@ export function SettingsAgentPicker({
   onCreateAgent?: () => void;
   locked: boolean;
 }) {
-  const { open, close, triggerProps, menuProps } = useMenuButton();
   const companions = companionAgents(agents);
-
-  const choose = (id: string) => {
-    close();
-    if (id !== agent.id) onSelect?.(id);
-  };
 
   return (
     <div className="settings-agent-picker">
-      <button
-        {...triggerProps}
-        type="button"
-        className="settings-agent-picker-trigger"
-        aria-label={`Settings agent: ${agent.name}`}
-        disabled={locked}
-      >
-        <AgentAvatar
-          id={agent.id}
-          name={agent.name}
-          size={20}
-          fallback={<HaloOrb energy={0.4} className="agent-switch-orb" />}
-        />
-        <span className="settings-agent-picker-name">{agent.name}</span>
-        <PenIcon name="caret-down" size={12} />
-      </button>
-      {open && (
-        <div
-          {...menuProps}
+      <Menu modal={false}>
+        <MenuTrigger
+          className="settings-agent-picker-trigger"
+          aria-label={`Settings agent: ${agent.name}`}
+          disabled={locked}
+        >
+          {avatar(agent)}
+          <span className="settings-agent-picker-name">{agent.name}</span>
+          <PhosphorIcon name="down" />
+        </MenuTrigger>
+        <MenuContent
           className="settings-agent-picker-menu"
           aria-label="Choose an agent for settings"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
         >
-          {companions.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={item.id === agent.id}
-              className="settings-agent-picker-option"
-              disabled={locked}
-              onClick={() => choose(item.id)}
-            >
-              <AgentAvatar
-                id={item.id}
-                name={item.name}
-                size={20}
-                fallback={<HaloOrb energy={0.4} className="agent-switch-orb" />}
-              />
-              <span>{item.name}</span>
-              {item.id === agent.id && (
-                <span className="settings-agent-picker-check" aria-hidden>
-                  <CheckIcon size={14} />
-                </span>
-              )}
-            </button>
-          ))}
-          <div className="settings-agent-picker-divider" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="settings-agent-picker-create"
-            disabled={locked || !onCreateAgent}
-            onClick={() => {
-              close();
-              onCreateAgent?.();
+          <MenuRadioGroup
+            value={agent.id}
+            aria-label="Companions"
+            onValueChange={(id) => {
+              if (id !== agent.id) onSelect?.(id);
             }}
           >
-            <PlusIcon size={14} />
+            {companions.map((item) => (
+              <MenuRadioItem
+                key={item.id}
+                value={item.id}
+                label={item.name}
+                className="settings-agent-picker-option"
+                disabled={locked}
+                closeOnSelect
+              >
+                {avatar(item)}
+                <span className="settings-agent-picker-name">{item.name}</span>
+                {item.id === agent.id && <CheckIcon />}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          <MenuSeparator />
+          <MenuItem
+            className="settings-agent-picker-option"
+            value="new-agent"
+            disabled={locked || !onCreateAgent}
+            onSelect={() => onCreateAgent?.()}
+          >
+            <PlusIcon />
             New agent…
-          </button>
-        </div>
-      )}
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

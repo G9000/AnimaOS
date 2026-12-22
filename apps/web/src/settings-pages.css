@@ -26,7 +26,7 @@
     .tools-section-head h3
   ) {
   margin: 0;
-  font: 600 15px/1.4 var(--font-sans);
+  font: 580 0.9375rem/1.4 var(--ph-sans);
   letter-spacing: 0;
   text-transform: none;
   color: var(--friendly-ink);
@@ -46,7 +46,7 @@
     .anima-app-card .system-card-head h3
   ) {
   margin: 0;
-  font: 600 13px/1.4 var(--font-sans);
+  font: 570 var(--ph-control-text)/1.4 var(--ph-sans);
   letter-spacing: 0;
   text-transform: none;
   color: var(--friendly-ink);
@@ -196,6 +196,7 @@
   )
   > summary {
   display: flex;
+  min-height: var(--control-height);
   align-items: center;
   gap: 6px;
   width: fit-content;
@@ -317,6 +318,28 @@
   text-transform: none;
 }
 
+.settings-window :is(.files-search, .logs-search) {
+  position: relative;
+}
+
+.settings-window :is(.files-search, .logs-search) > .ph-icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+}
+
+:root .scenic-shell.friendly-shell .settings-window :is(.files-search, .logs-search) input[type='search'] {
+  padding-inline-start: 38px;
+}
+
+.settings-window :is(.usage-card-label, .system-card-head h3, .runtime-section h2):has(> .ph-icon) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 :root
   .scenic-shell.friendly-shell
   .settings-window
@@ -344,7 +367,7 @@
   font: 500 12px/1.4 var(--font-sans);
   letter-spacing: 0;
   text-transform: none;
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 
 :root .scenic-shell.friendly-shell .settings-window .skill-draft-header {
@@ -359,7 +382,7 @@
   .settings-window
   .skill-draft-header
   > strong {
-  font: 600 15px/1.4 var(--font-sans);
+  font: 580 0.9375rem/1.4 var(--ph-sans);
   letter-spacing: 0;
   color: var(--friendly-ink);
 }
@@ -385,8 +408,7 @@
   .skill-draft-header
   > .studio-tool-button {
   align-self: center;
-  height: 28px;
-  min-height: 0;
+  min-height: var(--control-height);
   margin-block: -4px;
   margin-left: auto;
 }
@@ -571,7 +593,7 @@
 
 .chat-readiness .sk-link {
   align-self: flex-start;
-  min-height: 28px;
+  min-height: var(--control-height);
   font-size: 13px;
 }
 
@@ -612,7 +634,7 @@
 /* The status reads as a badge, like every other state on these pages. */
 :root .scenic-shell.friendly-shell .settings-window .mcp-status {
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -689,22 +711,6 @@
 :root .scenic-shell.friendly-shell .settings-window .bundle-row > button {
   align-self: flex-start;
   width: auto;
-}
-
-/* ── Memory ──
- * The lists are cards, like every other list in settings. */
-:root .scenic-shell.friendly-shell .settings-window .memory-list {
-  border: 1px solid var(--sk-hairline);
-  border-radius: var(--settings-card-radius);
-  background: var(--settings-card, var(--color-panel-2));
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-item {
-  padding: 12px 16px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-section {
-  gap: 12px;
 }
 
 /* ── Automations ── */
@@ -798,6 +804,12 @@
   max-width: 100%;
 }
 
+@media (max-width: 480px) {
+  :root .scenic-shell.friendly-shell .settings-window .work-status-filters {
+    width: 100%;
+  }
+}
+
 :root .scenic-shell.friendly-shell .settings-window .work-row {
   padding: 12px 16px;
 }
@@ -822,7 +834,7 @@
 }
 
 :root .scenic-shell.friendly-shell .settings-window .work-row-who > button {
-  height: 28px;
+  min-height: var(--control-height);
   margin-left: 4px;
   padding: 0 9px;
   border-radius: var(--settings-control-radius);
@@ -920,10 +932,10 @@
   .settings-window
   .health-log-filters
   > button {
-  height: 28px;
+  min-height: var(--control-height);
   padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background: transparent;
   font: 500 13px/1 var(--font-sans);
   color: var(--control-muted);
@@ -1097,9 +1109,9 @@
   > .skill-actions
   > button[type='submit']:not(:disabled) {
   border-color: transparent;
-  background: var(--color-accent);
+  background: var(--ph-action);
   font-weight: 600;
-  color: var(--color-accent-fg);
+  color: var(--ph-on-action);
 }
 
 :root
@@ -1119,9 +1131,9 @@
   .skill-actions
   .skill-draft-keep {
   border-color: transparent;
-  background: var(--color-accent);
+  background: var(--ph-action);
   font-weight: 600;
-  color: var(--color-accent-fg);
+  color: var(--ph-on-action);
 }
 
 /* Labels set in mono capitals by utility classes read as words too. */
@@ -1143,10 +1155,6 @@
   .settings-window
   :is(.approvals-page, .settings-model-columns) {
   gap: 32px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-page {
-  row-gap: 24px;
 }
 
 :root .scenic-shell.friendly-shell .settings-window .work-stack {
@@ -1211,7 +1219,7 @@
   color: var(--friendly-ink);
 }
 
-/* Buttons: 32px, 13px, 500, whoever drew them. */
+/* Settings actions share the control height and label weight. */
 :root
   .scenic-shell.friendly-shell
   .settings-window
@@ -1259,14 +1267,8 @@
   padding: 0;
 }
 
-:root .scenic-shell.friendly-shell .settings-window .approvals-add-exception {
-  width: 28px;
-  height: 28px;
-}
-
 :root .scenic-shell.friendly-shell .settings-window .usage-limit-edit {
-  height: 28px;
-  min-height: 0;
+  min-height: var(--control-height);
   padding: 0 10px;
   font: 500 13px/1 var(--font-sans);
 }
@@ -1499,18 +1501,14 @@
   color: var(--control-muted);
 }
 
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-more-views
-  > button::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin: 0 1px 3px 2px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+.work-more-views > button[aria-expanded='true'] > .ph-icon:last-child {
+  transform: rotate(180deg);
+}
+
+.work-more-views [role='menuitemradio'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 :root
@@ -1573,63 +1571,6 @@
   grid-column: 1;
 }
 
-/* ── Memory ──
- * What it remembers leads; the kind, importance and date follow in plain
- * words. Actions on a remembered item are quiet on every tab. */
-:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-content {
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-meta {
-  font-size: 12px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-item .memory-label {
-  display: inline-block;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  font: 500 12px/1.5 var(--font-sans);
-  text-transform: none;
-  color: var(--color-ink-2, var(--friendly-ink));
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-item
-  .memory-label::first-letter {
-  text-transform: uppercase;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-item > .memory-actions {
-  margin-top: -4px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-item
-  > .memory-actions
-  .studio-tool-button {
-  height: 28px;
-  padding: 0 9px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--control-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-item
-  > .memory-actions
-  .studio-tool-button:hover:not(:disabled) {
-  background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--friendly-ink);
-}
-
 /* An automation is a record too: its actions are quiet. */
 :root
   .scenic-shell.friendly-shell
@@ -1637,7 +1578,7 @@
   .automation-row
   .automation-actions
   .studio-tool-button {
-  height: 28px;
+  min-height: var(--control-height);
   padding: 0 9px;
   border-color: transparent;
   background: transparent;
@@ -1651,53 +1592,6 @@
   .automation-actions
   .studio-tool-button:hover:not(:disabled) {
   background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--friendly-ink);
-}
-
-/* A note about an action sits under it, not beside it. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-item
-  > .memory-actions:has(> .memory-note) {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  max-width: 240px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-item
-  > .memory-actions
-  > .memory-note {
-  padding-right: 9px;
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: right;
-}
-
-/* People & things: the connections after the people are a section of their
- * own, not a group stuck to the list above. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-section
-  > .memory-list
-  + .memory-group {
-  gap: 12px;
-  margin-top: 20px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-section
-  > .memory-list
-  + .memory-group
-  > h4 {
-  font: 600 15px/1.4 var(--font-sans);
   color: var(--friendly-ink);
 }
 
@@ -1773,7 +1667,7 @@
   display: inline-flex;
   padding: 1px 7px;
   border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   font: 400 11px/1.5 var(--font-sans);
   color: var(--friendly-muted);
 }
@@ -1911,89 +1805,6 @@
     margin-left: -9px;
   }
 
-  /* Memory: the view tabs get the full width and scroll sideways; Refresh and
-   * Export drop to their own line. Each memory reads full width, with its
-   * actions underneath instead of squeezing the text into a sliver. */
-  :root .scenic-shell.friendly-shell .settings-window .memory-page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-page
-    > .memory-tabs {
-    grid-column: 1;
-    grid-row: 1;
-    flex-wrap: nowrap;
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .memory-tab {
-    flex: none;
-    white-space: nowrap;
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-page
-    > .memory-header:first-child {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: start;
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .memory-item {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-item
-    > .memory-actions {
-    grid-column: 1;
-    grid-row: auto;
-    flex-wrap: wrap;
-  }
-
-  /* Borderless buttons line their words up with the text above them. */
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-item
-    > .memory-actions:has(
-      > :is(.ui-button.is-quiet, .studio-tool-button):first-child
-    ) {
-    margin-left: -9px;
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-item
-    > .memory-actions:has(> .memory-note) {
-    align-items: flex-start;
-    max-width: none;
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .memory-item
-    > .memory-actions
-    > .memory-note {
-    padding-left: 9px;
-    text-align: left;
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .memory-item > .memory-actions {
-    margin-top: 0;
-  }
-
   /* Work: status and agent share the first line; the task reads full width
    * under them. */
   :root .scenic-shell.friendly-shell .settings-window .work-row,
@@ -2055,8 +1866,8 @@
 :root[data-appearance-theme='light']
   .scenic-shell.friendly-shell
   .settings-window {
-  --color-mint: #2f7d3c;
-  --color-amber: #8a5a00;
+  --color-mint: var(--ph-success);
+  --color-amber: var(--ph-warning);
 }
 
 /* Status edges follow the status colour. */
@@ -2069,4 +1880,108 @@
   .settings-window
   .mcp-status[data-tone='wait'] {
   border-color: color-mix(in srgb, var(--color-amber) 40%, transparent);
+}
+
+.agent-directory {
+  container-type: inline-size;
+}
+
+.agent-directory-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.agent-directory-tools .field {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 460px;
+  margin-right: auto;
+}
+
+.agent-directory-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 7px 12px;
+  align-items: center;
+  padding-block: 16px;
+  color: var(--ph-ink);
+}
+
+.agent-directory-name,
+.agent-directory-info,
+.agent-directory-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.agent-directory-name {
+  column-gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.agent-directory-name h3 {
+  margin: 0;
+  font: var(--ph-label);
+}
+
+.agent-directory-name span,
+.agent-directory-count,
+.agent-directory-info,
+.agent-directory-empty {
+  color: var(--ph-muted);
+  font-size: var(--ph-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-directory-name .agent-current {
+  color: var(--ph-focus);
+}
+
+.agent-directory-model {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ph-sub);
+  font: var(--ph-code);
+}
+
+.agent-directory-row > button {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+.agent-directory-info {
+  grid-column: 2;
+  line-height: 1.5;
+}
+
+.agent-directory-info span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@container (max-width: 500px) {
+  .agent-directory-row {
+    gap: 12px 8px;
+  }
+  .agent-directory-name {
+    column-gap: 8px;
+  }
+  .agent-directory-name h3 {
+    width: 100%;
+  }
+  .agent-directory-row > button {
+    grid-row: 1;
+  }
+  .agent-directory-info {
+    grid-column: 1 / -1;
+    column-gap: 12px;
+  }
+  .agent-directory-tools .field {
+    max-width: none;
+  }
 }

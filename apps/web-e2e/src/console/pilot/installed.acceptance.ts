@@ -22,7 +22,7 @@ async function setup(page: Page, app: App, model: string) {
   });
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
-  await button('Set it up').click();
+  await button('Set up Anima').click();
   await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
   await page.getByLabel('Custom model').fill(model);
   await button('Continue').click();
@@ -359,7 +359,7 @@ for (const [index, group] of suites.entries()) {
         browser: 'msedge ' + browser.version(),
         build: {},
         owner: [
-          'Set it up',
+          'Set up Anima',
           'Custom model',
           'Nova',
           'Default access',

@@ -279,7 +279,7 @@ describe('DelegationSettings draft', () => {
     );
     expect(save).toHaveBeenCalledOnce();
     expect(
-      screen.getByRole('button', { name: 'Save helper settings' }),
+      await screen.findByRole('button', { name: 'Save helper settings' }),
     ).toBeDisabled();
   });
 

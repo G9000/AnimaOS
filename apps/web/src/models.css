@@ -307,7 +307,7 @@
 .key-warning {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgb(227 187 112 / 0.3);
+  border: 1px solid color-mix(in srgb, var(--ph-warning) 30%, transparent);
   border-radius: var(--panel-radius);
   font-size: 13px;
   color: var(--color-ink-2);
@@ -316,7 +316,7 @@
 .key-error {
   margin: 0;
   font-size: 13px;
-  color: var(--color-danger, #e5484d);
+  color: var(--ph-error);
 }
 
 /* ── Side-task model ── */

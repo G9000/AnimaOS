@@ -215,6 +215,11 @@ test('memory editor retains importance and tags controls after changing text', a
   const fixture = await installConsoleFixture(page, undefined, {
     chatSuite: {},
   });
+  await page.route(`**/api/agents/${AGENT}/core-memory`, (route) => {
+    expect(route.request().method()).toBe('GET');
+    const empty = { used: 0, limit: 1024, entries: [] };
+    return route.fulfill({ json: { user: empty, notes: empty } });
+  });
   const memory = {
     id: 'm61-offline-editor',
     agentId: AGENT,

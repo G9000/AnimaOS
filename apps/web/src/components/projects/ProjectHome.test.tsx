@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
+import { act, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@animaos/sdk';
 import { ProjectHome } from './ProjectHome';
@@ -26,6 +28,32 @@ describe('shared project home', () => {
         addKnowledgeFolder: vi.fn().mockResolvedValue(project) },
       mutate: vi.fn((action: (api: unknown) => Promise<unknown>) => action((fixtures.view as { api: unknown }).api)) };
   });
+  it('links all five panel names and waits for activation before opening a project section', async () => {
+    const user = userEvent.setup();
+    setup();
+    const list = screen.getByRole('tablist', { name: 'Project sections' });
+    const tabs = within(list).getAllByRole('tab');
+    expect(tabs).toHaveLength(5);
+    for (const tab of tabs) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!);
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+    }
+    tabs[0].focus();
+    await user.keyboard('{End}');
+    expect(tabs[4]).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'Chats' })).toBeVisible();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('tabpanel', { name: 'Members' })).toBeVisible();
+    const bridge = createAgent();
+    const result = await getConfig().asyncWrapper(() =>
+      bridge.act({
+        steps: [{ ref: 'Project sections', action: 'setValue', args: ['Outputs'] }],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(screen.getByRole('tabpanel', { name: 'Outputs' })).toBeVisible();
+  });
+
   it('opens a member chat with its original owner and keeps the shared project identity on agent selection', () => {
     const { select, navigate } = setup();
     fireEvent.change(screen.getByLabelText('Working as'), { target: { value: 'b' } });
@@ -36,6 +64,8 @@ describe('shared project home', () => {
   it('keeps an edited brief after a conflict and requires review against the latest revision', async () => {
     const view = setup();
     fireEvent.click(screen.getByRole('tab', { name: 'Sources' }));
+    const useLatest = 'Use latest revision with my draft';
+    expect(screen.queryByRole('button', { name: useLatest })).toBeNull();
     fireEvent.change(screen.getByLabelText('Project instructions'), { target: { value: 'My unsaved changes' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save brief' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Project changed'));
@@ -43,6 +73,10 @@ describe('shared project home', () => {
     view.rerender(<ProjectHome agentId="a" agents={agents} projectId={project.id} onSelectAgent={view.select} navigate={view.navigate} />);
     expect(screen.getByLabelText('Project instructions')).toHaveValue('My unsaved changes');
     expect(screen.getByRole('button', { name: 'Save brief' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: useLatest }));
+    expect(screen.getByLabelText('Project instructions')).toHaveValue('My unsaved changes');
+    expect(screen.queryByRole('button', { name: useLatest })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save brief' })).toBeEnabled();
   });
   it('hides cached source payloads when project access is invalidated', () => {
     fixtures.view.preview = { text: 'Selected donor payload' };

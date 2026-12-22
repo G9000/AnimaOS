@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
+import { getConfig, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +32,7 @@ describe('settings agent picker', () => {
     const onSelect = vi.fn();
     render(
       <SettingsAgentPicker
+        locked={false}
         agent={agent('main', 'Nova')}
         agents={[
           agent('main', 'Nova'),
@@ -63,10 +65,52 @@ describe('settings agent picker', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('selects a keyboard match only after confirmation and returns focus', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <SettingsAgentPicker
+        locked={false}
+        agent={agent('main', 'Nova')}
+        agents={[agent('main', 'Nova'), agent('scout', 'Scout')]}
+        onSelect={onSelect}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Settings agent: Nova' });
+    trigger.focus();
+    await user.keyboard('{ArrowDown}s');
+    expect(screen.getByRole('menuitemradio', { name: 'Scout' })).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('scout');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('exposes the named menu and its actions to the SDK', async () => {
+    const onCreateAgent = vi.fn();
+    render(
+      <SettingsAgentPicker
+        locked={false}
+        agent={agent('main', 'Nova')}
+        agents={[agent('main', 'Nova')]}
+        onCreateAgent={onCreateAgent}
+      />,
+    );
+    const bridge = createAgent();
+    const result = await getConfig().asyncWrapper(() =>
+      bridge.act({
+        steps: [{ ref: 'Settings agent: Nova', action: 'press', args: ['New agent…'] }],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(onCreateAgent).toHaveBeenCalledOnce();
+  });
+
   it('closes with Escape and restores focus to the picker', async () => {
     const user = userEvent.setup();
     render(
       <SettingsAgentPicker
+        locked={false}
         agent={agent('main', 'Nova')}
         agents={[agent('main', 'Nova'), agent('scout', 'Scout')]}
         onSelect={vi.fn()}

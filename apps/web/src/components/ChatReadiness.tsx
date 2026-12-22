@@ -7,6 +7,7 @@ import type {
 import { chatCapabilitiesApi } from '../lib/daemon-api';
 import type { Navigate } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
+import { PhosphorIcon } from './PhosphorIcon';
 import {
   SettingsCard,
   SettingsRow,
@@ -151,6 +152,7 @@ function ScopedReadiness({
           disabled={!snapshot}
           onClick={recheck}
         >
+          <PhosphorIcon name="again" />
           Recheck chat tools
         </button>
       }
@@ -189,7 +191,7 @@ function ScopedReadiness({
             </span>
             <input
               type="search"
-              className="tools-search"
+              className="field tools-search"
               aria-label="Search chat tools"
               placeholder="Find a tool or service…"
               value={query}

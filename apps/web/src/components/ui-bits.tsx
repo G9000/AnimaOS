@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { Switch as SDKSwitch, SwitchThumb } from '@ui-sdk/react/switch';
+import { PhosphorIcon } from './PhosphorIcon';
 
 export const labelCls =
   'mb-1.5 block font-mono text-[12px] font-medium uppercase tracking-[0.14em] text-ink-3';
@@ -12,34 +14,25 @@ export function Switch({
   checked,
   onChange,
   label,
+  agentConfirmation,
   disabled,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
-  label?: string;
+  label: string;
+  agentConfirmation: string;
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <SDKSwitch
+      checked={checked}
       aria-label={label}
+      data-agent-confirm={agentConfirmation}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative h-5.5 w-10 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${
-        checked
-          ? 'border-accent/60 bg-accent/85'
-          : 'border-line-strong bg-white/[0.05]'
-      }`}
-      style={{ height: 22 }}
+      onCheckedChange={onChange}
     >
-      <span
-        className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow transition-all duration-200 ${
-          checked ? 'left-[calc(100%-1.25rem)]' : 'left-0.5'
-        }`}
-      />
-    </button>
+      <SwitchThumb />
+    </SDKSwitch>
   );
 }
 
@@ -63,16 +56,7 @@ export function BackButton({
       disabled={disabled}
       onClick={onClick}
     >
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path
-          d="M10 3.5 5.5 8l4.5 4.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <PhosphorIcon name="left" />
       <span className="sr-only">Back to</span> {children}
     </button>
   );
@@ -105,7 +89,7 @@ export function ErrorBanner({
           className="shrink-0 cursor-pointer text-danger transition hover:text-ink"
           aria-label="Dismiss"
         >
-          ✕
+          <PhosphorIcon name="close" />
         </button>
       )}
     </div>

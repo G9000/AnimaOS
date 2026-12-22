@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { createAgent, type AgentStep } from '@ui-sdk/react/agent';
 import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1664,13 +1665,13 @@ describe('Composer keyboard safety', () => {
       onDismissError: vi.fn(),
     };
     const view = render(<Composer key="home" {...props} />);
-    screen.getByRole('textbox', { name: 'Message Nova' }).focus();
+    act(() => screen.getByRole('textbox', { name: 'Message Nova' }).focus());
     view.rerender(<Composer key="main" {...props} />);
     const replaced = screen.getByRole('textbox', { name: 'Message Nova' });
     expect(replaced).toHaveFocus();
     expect(replaced.selectionStart).toBe('Half-typed'.length);
 
-    replaced.blur();
+    act(() => replaced.blur());
     view.rerender(<Composer key="other" {...props} />);
     expect(
       screen.getByRole('textbox', { name: 'Message Nova' }),
@@ -1754,6 +1755,59 @@ describe('Composer commands and live replies', () => {
     expect(screen.queryByRole('button', { name: /Plan my day/ })).toBeNull();
   });
 
+  it('lets ui-sdk find the starters and start commands without sending', async () => {
+    const ui = createAgent();
+    const perform = (step: AgentStep) =>
+      act(async () => {
+        const result = await ui.act({ steps: [step] });
+        expect(result.ok, result.error?.message).toBe(true);
+      });
+    const props = composerProps({ showStarters: true });
+    render(<Composer {...props} />);
+    const controls = ui.snapshot().filter(
+      (entry) =>
+        !entry.offPage &&
+        entry.component !== 'more' &&
+        entry.component !== 'closed',
+    );
+    for (const entry of controls) expect(entry.label).toBeTruthy();
+    expect(controls.map((entry) => entry.label)).toEqual(
+      expect.arrayContaining([
+        'Add',
+        'What can you do?',
+        'Plan my day',
+        'Set a check-in',
+      ]),
+    );
+    await perform({ ref: 'Add', action: 'setOpen', args: [true] });
+    expect(screen.getByRole('menuitem', { name: /Commands/ })).toBeVisible();
+    await perform({ ref: 'Add', action: 'press', args: ['Commands'] });
+    expect(props.setDraft).toHaveBeenCalledWith('/');
+    await perform({ ref: 'Plan my day', action: 'press' });
+    expect(props.setDraft).toHaveBeenLastCalledWith('Help me plan my day');
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('finds Add actions by typing, waits for selection and returns focus on Escape', async () => {
+    const user = userEvent.setup();
+    const props = composerProps({
+      attachments: { items: [], onAdd: vi.fn(), onRemove: vi.fn() },
+    });
+    render(<Composer {...props} />);
+    const add = screen.getByRole('button', { name: 'Add' });
+    act(() => add.focus());
+    await user.keyboard('{ArrowDown}c');
+    expect(screen.getByRole('menuitem', { name: /Commands/ })).toHaveFocus();
+    expect(props.setDraft).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(add).toHaveFocus();
+    await user.keyboard('{Enter}c{Enter}');
+    expect(props.setDraft).toHaveBeenCalledExactlyOnceWith('/');
+    expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('offers attachments and commands under + and closes it with Escape', async () => {
     const onAdd = vi.fn();
     const props = composerProps({
@@ -1761,28 +1815,45 @@ describe('Composer commands and live replies', () => {
     });
     render(<Composer {...props} />);
     const add = screen.getByRole('button', { name: 'Add' });
-    await userEvent.click(add);
+    act(() => add.focus());
+    await userEvent.keyboard('{ArrowDown}');
     expect(add).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('menuitem', { name: /Attach files/ })).toHaveFocus();
+    const attach = screen.getByRole('menuitem', { name: /Attach files/ });
+    expect(attach).toBeVisible();
+    expect(attach).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Record audio' })).not.toBeInTheDocument();
-    const file = new File(['hello'], 'hello.txt', { type: 'text/plain' });
-    await userEvent.upload(screen.getByLabelText('Choose attachments'), file);
-    expect(onAdd).toHaveBeenCalledWith([file]);
     await userEvent.keyboard('{Escape}');
     expect(add).toHaveAttribute('aria-expanded', 'false');
     expect(add).toHaveFocus();
+    await userEvent.click(add);
+    const input = screen.getByLabelText('Choose attachments');
+    const open = vi.spyOn(input, 'click');
+    await userEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(add).toHaveAttribute('aria-expanded', 'false');
+    const file = new File(['hello'], 'hello.txt', { type: 'text/plain' });
+    await userEvent.upload(input, file);
+    expect(onAdd).toHaveBeenCalledWith([file]);
 
     // Commands starts a / in the empty message, which opens their menu.
-    await userEvent.click(add);
-    await userEvent.keyboard('{End}{Enter}');
+    act(() => add.focus());
+    await userEvent.keyboard('{ArrowUp}{Enter}');
     expect(props.setDraft).toHaveBeenCalledWith('/');
     expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus();
   });
 
   it('keeps Commands for an empty message, so a draft is never replaced', async () => {
-    render(<Composer {...composerProps({ draft: 'half a thought' })} />);
+    const props = composerProps({ draft: 'half a thought' });
+    render(<Composer {...props} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(screen.getByRole('menuitem', { name: /Commands/ })).toBeDisabled();
+    const commands = screen.getByRole('menuitem', { name: /Commands/ });
+    expect(commands).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(commands);
+    await userEvent.keyboard('{Home}{Enter}');
+    expect(props.setDraft).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveValue(
+      'half a thought',
+    );
   });
   it('offers the matching commands and runs one with Enter', () => {
     const props = composerProps({ draft: '/co' });
@@ -1906,7 +1977,7 @@ describe('Composer commands and live replies', () => {
     expect(input).toHaveAttribute('aria-controls', listbox.id);
     expect(input).toHaveAttribute('aria-activedescendant', option.id);
 
-    input.focus();
+    act(() => input.focus());
     expect(document.activeElement).toBe(input);
     await userEvent.click(option);
     expect(document.activeElement).toBe(input);
