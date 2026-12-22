@@ -219,7 +219,8 @@ const PERSONALITIES: Record<
       ['Answers', 'A line or two'],
       ['Explains its thinking', 'Only if you ask'],
     ],
-    reply: 'Migration 0042 timed out. I’d check whether it finished before retrying.',
+    reply:
+      'Migration 0042 timed out. I’d check whether it finished before retrying.',
   },
   balanced: {
     label: 'Balanced',
@@ -1535,8 +1536,8 @@ export function CompanionSetup({
             {retryConnection && (
               <div className="onboarding__section">
                 <p role="alert" className="onboarding__alert">
-                  Anima is offline. Start it to continue setup. Your choices
-                  are still here.
+                  Anima is offline. Start it to continue setup. Your choices are
+                  still here.
                 </p>
                 <button
                   type="button"
@@ -1608,10 +1609,7 @@ export function CompanionSetup({
           rootPath={rootPath}
         >
           {step === 'you' && (
-            <div
-              className="ob-float ob-preview"
-              style={STAGE_CARD}
-            >
+            <div className="ob-float ob-preview" style={STAGE_CARD}>
               <span className="onboarding__kicker">Preview</span>
               <div className="ob-preview__message">
                 <span className="onboarding__avatar">
@@ -1627,18 +1625,12 @@ export function CompanionSetup({
             </div>
           )}
           {step === 'access' && !narrow && !preview && (
-            <div
-              className="ob-float ob-approval"
-              style={STAGE_CARD}
-            >
+            <div className="ob-float ob-approval" style={STAGE_CARD}>
               {autonomyChoice}
             </div>
           )}
           {step === 'voice' && speakingVoice && (
-            <div
-              className="ob-float ob-playing"
-              style={STAGE_CARD}
-            >
+            <div className="ob-float ob-playing" style={STAGE_CARD}>
               <div className="ob-playing__row">
                 <span>Speaking · {speakingVoice}</span>
               </div>
@@ -1656,8 +1648,8 @@ export function CompanionSetup({
                 ))}
               </span>
               <p>
-                “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is
-                how I'll sound.”
+                “Hi{ownerName.trim() ? ` ${ownerName.trim()}` : ''}. This is how
+                I'll sound.”
               </p>
             </div>
           )}

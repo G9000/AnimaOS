@@ -47,7 +47,8 @@
 
 /* Anything stacked above the chat (a side thread's header, notices) stays
  * on top of it and clickable. */
-.scenic-shell :has(> :is(.studio-conversation-body, .chat-results-layout))
+.scenic-shell
+  :has(> :is(.studio-conversation-body, .chat-results-layout))
   > :has(~ :is(.studio-conversation-body, .chat-results-layout)) {
   position: relative;
   z-index: 2;
@@ -667,7 +668,9 @@ button.scenic-thread[aria-expanded='true'] {
   border-radius: var(--control-radius);
 }
 
-.scenic-shell:not(:has([data-main-chat='true'])) .studio-messages .rounded-full {
+.scenic-shell:not(:has([data-main-chat='true']))
+  .studio-messages
+  .rounded-full {
   border-radius: var(--control-radius);
 }
 
@@ -1185,7 +1188,9 @@ button.scenic-thread[aria-expanded='true'] {
  * (copy, read aloud, save) appear on hover or focus, and stay visible on
  * touch screens and under the latest message. */
 
-.scenic-shell .studio-message-tail { max-width: 760px; }
+.scenic-shell .studio-message-tail {
+  max-width: 760px;
+}
 
 .scenic-shell .studio-messages {
   max-width: 760px;
@@ -2311,8 +2316,14 @@ button.scenic-thread[aria-expanded='true'] {
     position: fixed;
     top: calc(var(--safe-area-top) + var(--scenic-topbar-h) + 4px);
     right: calc(var(--safe-area-right) + 12px);
-    width: min(440px, 100vw - var(--safe-area-left) - var(--safe-area-right) - 24px);
-    max-height: calc(100dvh - var(--scenic-topbar-h) - var(--safe-area-top) - var(--safe-area-bottom) - 16px);
+    width: min(
+      440px,
+      100vw - var(--safe-area-left) - var(--safe-area-right) - 24px
+    );
+    max-height: calc(
+      100dvh - var(--scenic-topbar-h) - var(--safe-area-top) -
+        var(--safe-area-bottom) - 16px
+    );
   }
 }
 
@@ -3363,7 +3374,8 @@ button.scenic-thread[aria-expanded='true'] {
   padding: 0 28px 0 10px;
   border: 1px solid var(--control-line);
   border-radius: var(--control-radius);
-  background: var(--control-fill) var(--control-chevron) no-repeat right 9px center;
+  background: var(--control-fill) var(--control-chevron) no-repeat right 9px
+    center;
   appearance: none;
   font-size: 13px;
   color: var(--color-ink);
@@ -5306,7 +5318,9 @@ details.settings-item > :not(summary) {
   scrollbar-width: none;
 }
 
-.scenic-shell [data-main-chat='true'] .studio-message-scroller::-webkit-scrollbar {
+.scenic-shell
+  [data-main-chat='true']
+  .studio-message-scroller::-webkit-scrollbar {
   display: none;
 }
 
@@ -5322,12 +5336,19 @@ details.settings-item > :not(summary) {
   padding-bottom: 20px;
 }
 
-.scenic-shell [data-main-chat='true'] .studio-message-anchor:has(> .chat-turn.is-user),
-.scenic-shell [data-main-chat='true'] .studio-message-anchor:has(> .chat-turn.is-user) + .studio-message-anchor {
+.scenic-shell
+  [data-main-chat='true']
+  .studio-message-anchor:has(> .chat-turn.is-user),
+.scenic-shell
+  [data-main-chat='true']
+  .studio-message-anchor:has(> .chat-turn.is-user)
+  + .studio-message-anchor {
   margin-top: 4px;
 }
 
-.scenic-shell [data-main-chat='true'] .studio-message-anchor:first-of-type:has(> .chat-turn) {
+.scenic-shell
+  [data-main-chat='true']
+  .studio-message-anchor:first-of-type:has(> .chat-turn) {
   margin-top: 0;
 }
 
@@ -5358,7 +5379,10 @@ details.settings-item > :not(summary) {
   white-space: normal;
 }
 
-.scenic-shell [data-main-chat='true'] .chat-turn [data-testid='markdown-message'] {
+.scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-testid='markdown-message'] {
   font-size: 14px;
   line-height: 1.55;
   color: inherit;
@@ -5366,7 +5390,9 @@ details.settings-item > :not(summary) {
 
 /* In-chat cards use the same quiet paper-dark surface and 8px corners as
  * the Pen draft card. Keep active approvals marked with their accent edge. */
-.scenic-shell [data-main-chat='true'] :is(
+.scenic-shell
+  [data-main-chat='true']
+  :is(
     .plan-card,
     .approval-card,
     .automation-card,
@@ -5470,19 +5496,34 @@ details.settings-item > :not(summary) {
   padding: 14px;
 }
 
-.scenic-shell [data-main-chat='true'] .chat-turn [data-markdown-overflow='table'] {
+.scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-markdown-overflow='table'] {
   border-color: rgb(var(--ink-rgb) / 0.12);
   border-radius: 8px;
   background: var(--color-panel);
 }
 
-.scenic-shell [data-main-chat='true'] .chat-turn [data-markdown-overflow='table'] th,
-.scenic-shell [data-main-chat='true'] .chat-turn [data-markdown-overflow='table'] td {
+.scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-markdown-overflow='table']
+  th,
+.scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-markdown-overflow='table']
+  td {
   padding: 9px 12px;
   border-color: rgb(var(--ink-rgb) / 0.1);
 }
 
-.scenic-shell [data-main-chat='true'] .chat-turn [data-markdown-overflow='table'] th {
+.scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-markdown-overflow='table']
+  th {
   background: rgb(var(--ink-rgb) / 0.04);
   color: var(--color-ink-3);
   font-weight: 500;
@@ -5507,15 +5548,15 @@ details.settings-item > :not(summary) {
   line-height: 1.4;
 }
 
-.scenic-shell [data-main-chat='true'] :is(
-    .plan-card-head,
-    .automation-card-head,
-    .approval-card-header
-  ) {
+.scenic-shell
+  [data-main-chat='true']
+  :is(.plan-card-head, .automation-card-head, .approval-card-header) {
   color: #ededf0;
 }
 
-.scenic-shell [data-main-chat='true'] :is(
+.scenic-shell
+  [data-main-chat='true']
+  :is(
     .plan-card-actions button,
     .plan-card-status button,
     .automation-card-actions .studio-tool-button,
@@ -5529,9 +5570,11 @@ details.settings-item > :not(summary) {
   border-left-width: 1px;
 }
 
-.scenic-shell [data-main-chat='true']
+.scenic-shell
+  [data-main-chat='true']
   .plan-card:not(.plan-card-note):has(.plan-card-actions, .plan-card-status),
-.scenic-shell [data-main-chat='true']
+.scenic-shell
+  [data-main-chat='true']
   .approval-card:not(:has(.approval-card-sent)),
 .scenic-shell [data-main-chat='true'] .automation-card[data-state='due'] {
   border-color: var(--color-accent);
@@ -5629,16 +5672,23 @@ details.settings-item > :not(summary) {
   font-size: 10px;
 }
 
-.scenic-shell [data-main-chat='true'] .action-receipts li[data-status='failed'] {
+.scenic-shell
+  [data-main-chat='true']
+  .action-receipts
+  li[data-status='failed'] {
   color: #f0a0a0;
 }
 
-.scenic-shell [data-main-chat='true']
-  .action-receipts li[data-status='failed'] .action-receipt-status {
+.scenic-shell
+  [data-main-chat='true']
+  .action-receipts
+  li[data-status='failed']
+  .action-receipt-status {
   color: #f07d7d;
 }
 
-.scenic-shell [data-main-chat='true']
+.scenic-shell
+  [data-main-chat='true']
   :is(.studio-message-attachment, .studio-attachment-chip) {
   border-color: rgb(var(--ink-rgb) / 0.12);
   border-radius: 8px;
@@ -5646,7 +5696,8 @@ details.settings-item > :not(summary) {
   color: #ededf0;
 }
 
-.scenic-shell [data-main-chat='true']
+.scenic-shell
+  [data-main-chat='true']
   :is(.studio-message-attachment button, .studio-attachment-chip button) {
   border-radius: 6px;
 }
@@ -5830,14 +5881,34 @@ details.settings-item > :not(summary) {
   border-color: var(--color-ink);
 }
 
-.appearance-accent-choice [data-accent='pink'] { background: #e94dab; }
-.appearance-accent-choice [data-accent='lavender'] { background: #8c93ff; }
-.appearance-accent-choice [data-accent='amber'] { background: #e8b04b; }
-.appearance-accent-choice [data-accent='sage'] { background: #7fcb8a; }
-.appearance-accent-choice [data-accent='coral'] { background: #ff6b5b; }
-.appearance-accent-choice [data-accent='paper'] { background: #ededf0; }
+.appearance-accent-choice [data-accent='pink'] {
+  background: #e94dab;
+}
+.appearance-accent-choice [data-accent='lavender'] {
+  background: #8c93ff;
+}
+.appearance-accent-choice [data-accent='amber'] {
+  background: #e8b04b;
+}
+.appearance-accent-choice [data-accent='sage'] {
+  background: #7fcb8a;
+}
+.appearance-accent-choice [data-accent='coral'] {
+  background: #ff6b5b;
+}
+.appearance-accent-choice [data-accent='paper'] {
+  background: #ededf0;
+}
 .appearance-accent-choice [data-accent='custom'] {
-  background: conic-gradient(#ff6b5b, #e8b04b, #7fcb8a, #4bb8e8, #8c93ff, #e94dab, #ff6b5b);
+  background: conic-gradient(
+    #ff6b5b,
+    #e8b04b,
+    #7fcb8a,
+    #4bb8e8,
+    #8c93ff,
+    #e94dab,
+    #ff6b5b
+  );
 }
 
 .appearance-accent-name {
@@ -5986,7 +6057,10 @@ details.settings-item > :not(summary) {
   line-height: 1.35;
 }
 
-.studio-command-backdrop .studio-command-option > span:nth-child(2) > small:last-child {
+.studio-command-backdrop
+  .studio-command-option
+  > span:nth-child(2)
+  > small:last-child {
   font-family: var(--font-mono);
   font-size: 10px;
 }
@@ -5997,7 +6071,10 @@ details.settings-item > :not(summary) {
   white-space: nowrap;
 }
 
-.studio-command-backdrop .studio-command-option > span:nth-child(2) > small:first-of-type {
+.studio-command-backdrop
+  .studio-command-option
+  > span:nth-child(2)
+  > small:first-of-type {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -6117,8 +6194,10 @@ details.settings-item > :not(summary) {
 /* The paper accent is near-white, so on the light theme it turns to ink:
  * a neutral accent that can still be seen. The orb keeps its own colour. */
 :root[data-appearance-theme='light'][data-appearance-accent='paper'],
-:root[data-appearance-theme='light'][data-appearance-accent='paper'] .studio-sidebar,
-:root[data-appearance-theme='light'][data-appearance-accent='paper'] .safe-bottom-dock {
+:root[data-appearance-theme='light'][data-appearance-accent='paper']
+  .studio-sidebar,
+:root[data-appearance-theme='light'][data-appearance-accent='paper']
+  .safe-bottom-dock {
   --color-accent: #3a3a42;
   --color-action: #17171a;
   --color-accent-fg: #ffffff;
@@ -6149,9 +6228,12 @@ details.settings-item > :not(summary) {
   --hairline: rgb(23 23 26 / 0.08);
   --segmented-track: rgb(23 23 26 / 0.06);
   --segmented-thumb: #ffffff;
-  --segmented-thumb-shadow: 0 1px 2px rgb(23 23 26 / 0.14), 0 0 0 1px rgb(23 23 26 / 0.04);
-  --elevation-window: 0 24px 60px rgb(23 23 26 / 0.12), 0 2px 8px rgb(23 23 26 / 0.06);
-  --elevation-popover: 0 12px 32px rgb(23 23 26 / 0.14), 0 1px 3px rgb(23 23 26 / 0.08);
+  --segmented-thumb-shadow:
+    0 1px 2px rgb(23 23 26 / 0.14), 0 0 0 1px rgb(23 23 26 / 0.04);
+  --elevation-window:
+    0 24px 60px rgb(23 23 26 / 0.12), 0 2px 8px rgb(23 23 26 / 0.06);
+  --elevation-popover:
+    0 12px 32px rgb(23 23 26 / 0.14), 0 1px 3px rgb(23 23 26 / 0.08);
 }
 
 :root[data-appearance-theme='light'] body,
@@ -6186,7 +6268,9 @@ details.settings-item > :not(summary) {
   color: #5d5d68;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell .settings-window-nav.studio-sidebar {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  .settings-window-nav.studio-sidebar {
   border-right-color: rgb(23 23 26 / 0.1);
   background: #ededf1;
 }
@@ -6324,7 +6408,9 @@ details.settings-item > :not(summary) {
   border-radius: var(--control-radius);
   padding: 16px;
   background: rgb(var(--ink-rgb) / 0.035);
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 .connections-service-list > .connections-wide,
 .connections-chat-list > .connections-wide {
@@ -6555,7 +6641,9 @@ details.settings-item > :not(summary) {
   color: var(--color-ink);
   font-size: 13px;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 .connections-add:hover {
   border-color: var(--color-accent);
@@ -6791,7 +6879,9 @@ details.settings-item > :not(summary) {
   color: var(--color-ink);
   font-size: 13px;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 .oauth-save {
   border-color: var(--color-accent);
@@ -6887,7 +6977,9 @@ details.settings-item > :not(summary) {
   font-size: 13px;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 .conn-btn:hover:not(:disabled) {
   border-color: var(--color-ink-2);
@@ -7673,41 +7765,80 @@ details.settings-item > :not(summary) {
   color: #3a3a42;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell .studio-composer-box.composer-bar,
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .studio-composer-box.composer-bar {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  .studio-composer-box.composer-bar,
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .studio-composer-box.composer-bar {
   border-color: rgb(23 23 26 / 0.18);
   background: rgb(255 255 255 / 0.96);
 }
 
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .composer-bar textarea {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .composer-bar
+  textarea {
   color: #17171a;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .chat-turn .scenic-user-bubble {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  .scenic-user-bubble {
   background: #e2e2e7;
   color: #17171a;
   text-shadow: none;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .chat-turn .scenic-agent-text,
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .chat-turn [data-testid='markdown-message'] {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  .scenic-agent-text,
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .chat-turn
+  [data-testid='markdown-message'] {
   color: #25231f;
   text-shadow: none;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] :is(.session-kept-summary, .action-receipts-card, .plan-card, .approval-card, .automation-card, .automation-notice, .helper-card, .run-outcome, .tool-block-card) {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  :is(
+    .session-kept-summary,
+    .action-receipts-card,
+    .plan-card,
+    .approval-card,
+    .automation-card,
+    .automation-notice,
+    .helper-card,
+    .run-outcome,
+    .tool-block-card
+  ) {
   border-color: #e2e2e7;
   background: #ffffff;
   color: #17171a;
 }
 
-:root[data-appearance-theme='light'] .scenic-shell [data-main-chat='true'] .tool-block-simple {
+:root[data-appearance-theme='light']
+  .scenic-shell
+  [data-main-chat='true']
+  .tool-block-simple {
   color: #5d5d68;
 }
 
 :root[data-appearance-theme='light'] .studio-nav-item.is-row:hover,
-:root[data-appearance-theme='light'] .studio-nav-item.is-row[aria-current='page'],
-:root[data-appearance-theme='light'] .studio-nav-item.is-tab[aria-current='page'] {
+:root[data-appearance-theme='light']
+  .studio-nav-item.is-row[aria-current='page'],
+:root[data-appearance-theme='light']
+  .studio-nav-item.is-tab[aria-current='page'] {
   background: rgb(23 23 26 / 0.07);
   color: #17171a;
 }
@@ -7723,21 +7854,40 @@ details.settings-item > :not(summary) {
   color: #5d5d68;
 }
 
-:root[data-appearance-text-size='small'] { font-size: 15px; }
-:root[data-appearance-text-size='default'] { font-size: 16px; }
-:root[data-appearance-text-size='large'] { font-size: 17px; }
+:root[data-appearance-text-size='small'] {
+  font-size: 15px;
+}
+:root[data-appearance-text-size='default'] {
+  font-size: 16px;
+}
+:root[data-appearance-text-size='large'] {
+  font-size: 17px;
+}
 
-:root[data-appearance-density='compact'] .scenic-shell [data-main-chat='true'] .studio-messages {
+:root[data-appearance-density='compact']
+  .scenic-shell
+  [data-main-chat='true']
+  .studio-messages {
   gap: 16px;
 }
 
-:root[data-appearance-density='compact'] .scenic-shell [data-main-chat='true'] .plan-card-steps li,
-:root[data-appearance-density='compact'] .scenic-shell [data-main-chat='true'] .action-receipts li {
+:root[data-appearance-density='compact']
+  .scenic-shell
+  [data-main-chat='true']
+  .plan-card-steps
+  li,
+:root[data-appearance-density='compact']
+  .scenic-shell
+  [data-main-chat='true']
+  .action-receipts
+  li {
   min-height: 34px;
   padding-block: 6px;
 }
 
-:root[data-appearance-density='compact'] .settings-window-nav .studio-nav-item.is-row {
+:root[data-appearance-density='compact']
+  .settings-window-nav
+  .studio-nav-item.is-row {
   height: 28px;
 }
 
@@ -8209,12 +8359,20 @@ details.settings-item > :not(summary) {
   color: rgb(23 23 26 / 0.45);
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .studio-nav-item.is-row {
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .studio-nav-item.is-row {
   color: rgb(23 23 26 / 0.65);
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .studio-nav-item.is-row > svg,
-:root[data-appearance-theme='light'] .settings-window-nav .settings-search > svg {
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .studio-nav-item.is-row
+  > svg,
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .settings-search
+  > svg {
   color: rgb(23 23 26 / 0.55);
 }
 
@@ -8234,7 +8392,8 @@ details.settings-item > :not(summary) {
 
 :root[data-appearance-theme='light']
   .settings-window-nav
-  .studio-nav-item.is-row[aria-current='page'] > svg {
+  .studio-nav-item.is-row[aria-current='page']
+  > svg {
   color: var(--color-accent);
 }
 
@@ -8244,24 +8403,37 @@ details.settings-item > :not(summary) {
   color: rgb(23 23 26 / 0.55);
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .settings-search:hover {
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .settings-search:hover {
   border-color: rgb(23 23 26 / 0.22);
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .settings-search:focus-within {
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .settings-search:focus-within {
   border-color: rgb(23 23 26 / 0.3);
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .settings-search input {
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .settings-search
+  input {
   color: #17171a;
 }
 
-:root[data-appearance-theme='light'] .settings-window-nav .settings-search input::placeholder,
+:root[data-appearance-theme='light']
+  .settings-window-nav
+  .settings-search
+  input::placeholder,
 :root[data-appearance-theme='light'] .settings-window-nav .settings-search kbd {
   color: rgb(23 23 26 / 0.45);
 }
 
-:root[data-appearance-theme='light'] .settings-window-head .settings-scope strong {
+:root[data-appearance-theme='light']
+  .settings-window-head
+  .settings-scope
+  strong {
   color: #17171a;
 }
 
@@ -8271,34 +8443,44 @@ details.settings-item > :not(summary) {
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-identity-summary strong,
+  .profile-identity-summary
+  strong,
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-setting-row .settings-item-text strong,
+  .profile-setting-row
+  .settings-item-text
+  strong,
 :root[data-appearance-theme='light']
   .settings-profile
-  .settings-danger .settings-item-text h3 {
+  .settings-danger
+  .settings-item-text
+  h3 {
   color: #17171a;
 }
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-identity-summary small,
+  .profile-identity-summary
+  small,
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-setting-row .settings-item-text small,
+  .profile-setting-row
+  .settings-item-text
+  small,
 :root[data-appearance-theme='light']
   .settings-profile
-  .settings-danger .settings-item-text p,
-:root[data-appearance-theme='light']
-  .settings-profile
-  .profile-voice-select {
+  .settings-danger
+  .settings-item-text
+  p,
+:root[data-appearance-theme='light'] .settings-profile .profile-voice-select {
   color: #5d5d68;
 }
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-setting-row .settings-item-icon svg {
+  .profile-setting-row
+  .settings-item-icon
+  svg {
   color: rgb(23 23 26 / 0.6);
 }
 
@@ -8310,7 +8492,8 @@ details.settings-item > :not(summary) {
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .profile-soul-open .settings-item-action {
+  .profile-soul-open
+  .settings-item-action {
   color: #5d5d68;
 }
 
@@ -8327,13 +8510,17 @@ details.settings-item > :not(summary) {
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .personality-preset-group-inline label span {
+  .personality-preset-group-inline
+  label
+  span {
   color: #5d5d68;
 }
 
 :root[data-appearance-theme='light']
   .settings-profile
-  .personality-preset-group-inline label.is-selected span {
+  .personality-preset-group-inline
+  label.is-selected
+  span {
   color: #17171a;
 }
 
@@ -8529,9 +8716,7 @@ details.settings-item > :not(summary) {
   background: rgb(23 23 26 / 0.015);
 }
 
-:root[data-appearance-theme='light']
-  .settings-window
-  .settings-workflow-card {
+:root[data-appearance-theme='light'] .settings-window .settings-workflow-card {
   border-color: rgb(23 23 26 / 0.14);
 }
 
@@ -8571,7 +8756,10 @@ details.settings-item > :not(summary) {
   color: rgb(23 23 26 / 0.78);
 }
 
-:root[data-appearance-theme='light'] .connections-app-row.is-unavailable > div > p,
+:root[data-appearance-theme='light']
+  .connections-app-row.is-unavailable
+  > div
+  > p,
 :root[data-appearance-theme='light'] .connections-app-row button:disabled {
   color: rgb(23 23 26 / 0.4);
 }

@@ -99,7 +99,13 @@ describe('workspace access profiles', () => {
       expect(toolNamesForProfile('observe')).not.toContain(tool);
       expect(toolNamesForProfile('collaborate')).not.toContain(tool);
     }
-    expect(deriveAccessProfile(OPERATE_TOOLS.filter((tool) => tool !== 'generate_image' && tool !== 'edit_image'))).toBe('custom');
+    expect(
+      deriveAccessProfile(
+        OPERATE_TOOLS.filter(
+          (tool) => tool !== 'generate_image' && tool !== 'edit_image',
+        ),
+      ),
+    ).toBe('custom');
   });
   it('grants correction only to write profiles and keeps existing tool sets custom', () => {
     expect(toolNamesForProfile('observe')).not.toContain('memory_update');

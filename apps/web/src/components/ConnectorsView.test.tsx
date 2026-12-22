@@ -30,7 +30,13 @@ const api = vi.hoisted(() => ({
   configureOauthApp: vi.fn(),
   removeOauthApp: vi.fn(),
 }));
-const microsoftFiles = vi.hoisted(() => ({ status: vi.fn(), connect: vi.fn(), files: vi.fn(), select: vi.fn(), disconnect: vi.fn() }));
+const microsoftFiles = vi.hoisted(() => ({
+  status: vi.fn(),
+  connect: vi.fn(),
+  files: vi.fn(),
+  select: vi.fn(),
+  disconnect: vi.fn(),
+}));
 vi.mock('@animaos/sdk', () => ({
   createDaemonClient: () => ({ connectors: api, microsoftFiles }),
 }));
@@ -457,7 +463,10 @@ it('fp02 overlapping explicit status reconciliation cannot release a pending bun
 });
 beforeEach(() => {
   vi.resetAllMocks();
-  microsoftFiles.status.mockResolvedValue({ configured: false, connectors: [] });
+  microsoftFiles.status.mockResolvedValue({
+    configured: false,
+    connectors: [],
+  });
   vi.spyOn(mcpOwnerApi, 'list').mockResolvedValue([]);
   vi.spyOn(mcpOwnerApi, 'toolNames').mockResolvedValue(['read_file']);
   vi.spyOn(communityBundlesOwnerApi, 'list').mockResolvedValue([]);
@@ -516,9 +525,7 @@ it('M43_owner_connectors_expose_the_external_tools_review_section', async () => 
     await screen.findByRole('textbox', { name: 'Connection label' }),
   ).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Server URL' })).toBeVisible();
-  expect(
-    screen.getByRole('button', { name: 'Save server' }),
-  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save server' })).toBeVisible();
 });
 it('M45_owner_connectors_expose_the_community_bundles_review_region', () => {
   render(<ConnectorsView agentId="main" telegram={null} />);
@@ -673,7 +680,12 @@ it('keeps blocked drafts readable and rejectable without offering delivery', asy
   expect(screen.getByText(/can no longer be verified/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Send saved draft' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Reject draft' }));
-  expect(api.rejectMailDraft).toHaveBeenCalledWith('main', 'gmail', 'gmail-1', 'draft-1');
+  expect(api.rejectMailDraft).toHaveBeenCalledWith(
+    'main',
+    'gmail',
+    'gmail-1',
+    'draft-1',
+  );
   expect(api.approveMailDraft).not.toHaveBeenCalled();
 });
 
@@ -856,9 +868,7 @@ it('retains calendar controls when history cannot be loaded', async () => {
     await screen.findByRole('button', { name: 'Disconnect Google Calendar' }),
   ).toBeVisible();
   expect(
-    screen.getByText(
-      'Could not load calendar history. Refresh to try again.',
-    ),
+    screen.getByText('Could not load calendar history. Refresh to try again.'),
   ).toBeVisible();
 });
 it('does not reveal old consent after changing agents during connection', async () => {
@@ -933,7 +943,9 @@ it('shows OAuth redirect URIs and accessible credential fields', async () => {
       'One OAuth app enables Gmail, Google Calendar, and selected Google Drive files.',
     ),
   ).toBeVisible();
-  expect(screen.getByText('Enables Outlook and Microsoft files.')).toBeVisible();
+  expect(
+    screen.getByText('Enables Outlook and Microsoft files.'),
+  ).toBeVisible();
   expect(
     await screen.findByText(
       'http://127.0.0.1:8080/api/connectors/google/callback',
@@ -1319,17 +1331,20 @@ it('explains where to get credentials, opened until the provider is set up', asy
   render(<ConnectorsView agentId="main" telegram={null} />);
   fireEvent.click(screen.getByText('OAuth app setup'));
 
-  const google = within(screen.getByRole('region', { name: 'Google OAuth app' }));
+  const google = within(
+    screen.getByRole('region', { name: 'Google OAuth app' }),
+  );
   const microsoft = within(
     screen.getByRole('region', { name: 'Microsoft OAuth app' }),
   );
   await waitFor(() =>
-    expect(google.getByText('Get these from Google Cloud').closest('details')).toHaveProperty('open', true),
+    expect(
+      google.getByText('Get these from Google Cloud').closest('details'),
+    ).toHaveProperty('open', true),
   );
-  expect(google.getByRole('link', { name: 'Google Cloud Console' })).toHaveAttribute(
-    'href',
-    'https://console.cloud.google.com/projectcreate',
-  );
+  expect(
+    google.getByRole('link', { name: 'Google Cloud Console' }),
+  ).toHaveAttribute('href', 'https://console.cloud.google.com/projectcreate');
   expect(
     google.getByText(/Redirect URIs list just below this guide/),
   ).toBeInTheDocument();
@@ -1349,7 +1364,9 @@ it('still shows the redirect URIs when the daemon cannot give them', async () =>
   render(<ConnectorsView agentId="main" telegram={null} />);
   fireEvent.click(screen.getByText('OAuth app setup'));
 
-  const google = within(screen.getByRole('region', { name: 'Google OAuth app' }));
+  const google = within(
+    screen.getByRole('region', { name: 'Google OAuth app' }),
+  );
   expect(
     await google.findByText(
       'http://127.0.0.1:8080/api/connectors/mail/gmail/callback',

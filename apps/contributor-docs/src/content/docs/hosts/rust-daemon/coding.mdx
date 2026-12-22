@@ -25,12 +25,12 @@ The underlying terminal library supports sending text and keys, reading a screen
 
 `acp_start` takes the launch command for any installed Agent Client Protocol (ACP) program. Send a prompt with `acp_prompt`, read progress using `acp_read` and use `acp_cancel` or `acp_stop` to end the turn or session. Permission requests pass through the same approval policy as other work.
 
-| ACP request | Approval tool | Class |
-|-------------|---------------|-------|
-| edit, delete, move | `acp_edit` | write |
-| run a command | `acp_execute` | exec |
-| fetch | `acp_fetch` | network |
-| anything else | `acp_other` | exec |
+| ACP request        | Approval tool | Class   |
+| ------------------ | ------------- | ------- |
+| edit, delete, move | `acp_edit`    | write   |
+| run a command      | `acp_execute` | exec    |
+| fetch              | `acp_fetch`   | network |
+| anything else      | `acp_other`   | exec    |
 
 Anima confines file operations mediated through ACP to the session directory. An external program handles its own sign-in. The agent needs an approved command and a usable installation. Check the returned work independently before reporting success.
 

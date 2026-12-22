@@ -14,7 +14,9 @@ it('does not show an entry on a new tab or when storage is unavailable', () => {
   const { container, unmount } = render(<PreviousLocalResult />);
   expect(container).toBeEmptyDOMElement();
   unmount();
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Unavailable'); });
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('Unavailable');
+  });
   expect(render(<PreviousLocalResult />).container).toBeEmptyDOMElement();
 });
 

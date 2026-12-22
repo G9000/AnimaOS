@@ -211,7 +211,9 @@ describe('WorkspaceShell', () => {
     expect(draft).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Open settings' }));
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Open companion chat' }),
+    );
     const history = screen.getByRole('button', { name: 'History' });
     await user.click(history);
     expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
@@ -1068,8 +1070,12 @@ describe('WorkspaceShell', () => {
       />,
     );
     expect(screen.getByText('Manage connections')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Manage external tools (MCP)' }));
-    expect(screen.getByText('Registered tools and runtime details')).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Manage external tools (MCP)' }),
+    );
+    expect(
+      screen.getByText('Registered tools and runtime details'),
+    ).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Telegram' }),
     ).not.toBeInTheDocument();

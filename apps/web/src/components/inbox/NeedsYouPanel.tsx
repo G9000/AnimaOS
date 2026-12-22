@@ -29,7 +29,10 @@ function timeAgo(ms: number, now = Date.now()): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
-  return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return new Date(ms).toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 function clock(ms: number): string {
@@ -75,8 +78,10 @@ export function NeedsYouPanel({
     if (error) setErrors((current) => ({ ...current, [id]: error }));
   };
 
-  const decide = (item: NeedsYouItem & { kind: 'approve' }, decision: ApprovalDecision) =>
-    run(item.id, () => decideApproval(item.approval, { decision }));
+  const decide = (
+    item: NeedsYouItem & { kind: 'approve' },
+    decision: ApprovalDecision,
+  ) => run(item.id, () => decideApproval(item.approval, { decision }));
 
   const go = (action: () => void) => {
     action();
@@ -122,15 +127,21 @@ export function NeedsYouPanel({
       {tab === 'needs' ? (
         items.length === 0 ? (
           <p className="needs-you-empty">
-            Nothing needs you right now. {agentName} will put anything that
-            does here, and on Telegram if it’s connected.
+            Nothing needs you right now. {agentName} will put anything that does
+            here, and on Telegram if it’s connected.
           </p>
         ) : (
           <ul className="needs-you-list" aria-label="Waiting for you">
             {items.map((item) => (
-              <li key={item.id} className="needs-you-item" data-kind={item.kind}>
+              <li
+                key={item.id}
+                className="needs-you-item"
+                data-kind={item.kind}
+              >
                 <div className="needs-you-meta">
-                  <span className="needs-you-kind">{KIND_LABEL[item.kind]}</span>
+                  <span className="needs-you-kind">
+                    {KIND_LABEL[item.kind]}
+                  </span>
                   <span>{timeAgo(item.atMs)}</span>
                 </div>
                 <ItemBody item={item} />
@@ -143,7 +154,9 @@ export function NeedsYouPanel({
                         disabled={busy === item.id}
                         onClick={() => void decide(item, 'allow_once')}
                       >
-                        {item.approval.tool === PLAN_TOOL ? 'Start plan' : 'Allow once'}
+                        {item.approval.tool === PLAN_TOOL
+                          ? 'Start plan'
+                          : 'Allow once'}
                       </button>
                       <button
                         type="button"
@@ -175,7 +188,10 @@ export function NeedsYouPanel({
                         disabled={busy === item.id}
                         onClick={() =>
                           void run(item.id, async () =>
-                            (await approvePairing(item.connector.id, item.chatId))
+                            (await approvePairing(
+                              item.connector.id,
+                              item.chatId,
+                            ))
                               ? null
                               : 'Could not approve the chat. Try again from Connections.',
                           )
@@ -183,7 +199,10 @@ export function NeedsYouPanel({
                       >
                         Approve chat
                       </button>
-                      <button type="button" onClick={() => go(() => openPage('connectors'))}>
+                      <button
+                        type="button"
+                        onClick={() => go(() => openPage('connectors'))}
+                      >
                         Open Connections
                       </button>
                     </>
@@ -232,11 +251,17 @@ export function NeedsYouPanel({
       ) : (
         <ul className="needs-you-list" aria-label="Done today">
           {done.actions.map((action) => (
-            <li key={action.id} className="needs-you-done" data-failed={action.failed || undefined}>
+            <li
+              key={action.id}
+              className="needs-you-done"
+              data-failed={action.failed || undefined}
+            >
               <div className="needs-you-done-text">
                 <strong>
                   {action.title}
-                  {action.failed && <span className="needs-you-failed"> · didn’t work</span>}
+                  {action.failed && (
+                    <span className="needs-you-failed"> · didn’t work</span>
+                  )}
                 </strong>
                 {action.detail && <span>{action.detail}</span>}
               </div>

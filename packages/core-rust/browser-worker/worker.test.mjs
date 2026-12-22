@@ -3754,8 +3754,16 @@ test(
         supplied.inputs = [];
         supplied.scope.inputIds = [];
         supplied.outputs = [
-          { id: 'csv-1', kind: 'csv', filePath: path.join(cwd, 'export-1.csv') },
-          { id: 'csv-2', kind: 'csv', filePath: path.join(cwd, 'export-2.csv') },
+          {
+            id: 'csv-1',
+            kind: 'csv',
+            filePath: path.join(cwd, 'export-1.csv'),
+          },
+          {
+            id: 'csv-2',
+            kind: 'csv',
+            filePath: path.join(cwd, 'export-2.csv'),
+          },
           {
             id: 'shot-1',
             kind: 'screenshot',

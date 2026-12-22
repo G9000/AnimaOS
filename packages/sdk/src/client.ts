@@ -19,7 +19,10 @@ import { InteractionsClient } from './interactions.js';
 import { RunsClient } from './runs.js';
 import { OutcomesClient } from './outcomes.js';
 import { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
-import { AccountWorkflowsClient, ConnectedSearchClient } from './connected-accounts.js';
+import {
+  AccountWorkflowsClient,
+  ConnectedSearchClient,
+} from './connected-accounts.js';
 import { MicrosoftFilesClient } from './microsoft-files.js';
 import { ProjectsClient } from './projects.js';
 import { TaskRegressionsClient } from './task-regressions.js';

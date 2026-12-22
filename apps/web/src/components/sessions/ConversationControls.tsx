@@ -76,7 +76,8 @@ export function ConversationControls({
   )
     return null;
   const patch = async (run: Run, input: SessionQueuedRunPatch) => {
-    if (!onQueuePatch || busy || (run.outcome && input.text !== undefined)) return;
+    if (!onQueuePatch || busy || (run.outcome && input.text !== undefined))
+      return;
     setBusy(run.id);
     try {
       if (await onQueuePatch(run, input)) setEditing(null);
@@ -209,19 +210,24 @@ export function ConversationControls({
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {run.outcome ? (
-                        <span className="self-center text-xs text-ink-3">Cancel and resend to change this message or its checks.</span>
-                      ) : <button
-                        type="button"
-                        className={ghostBtnCls}
-                        disabled={!enabled || Boolean(busy)}
-                        aria-label={`Edit queued message ${index + 1}`}
-                        onClick={() => {
-                          setEditing(run.id);
-                          setText(run.input.text);
-                        }}
-                      >
-                        Edit
-                      </button>}
+                        <span className="self-center text-xs text-ink-3">
+                          Cancel and resend to change this message or its
+                          checks.
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={ghostBtnCls}
+                          disabled={!enabled || Boolean(busy)}
+                          aria-label={`Edit queued message ${index + 1}`}
+                          onClick={() => {
+                            setEditing(run.id);
+                            setText(run.input.text);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={ghostBtnCls}

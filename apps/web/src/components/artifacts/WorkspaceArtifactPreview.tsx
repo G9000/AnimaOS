@@ -12,7 +12,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { ImageVersion, UploadedAttachment } from '@animaos/sdk';
-import { ImageArtifactPreview, type ImagePreviewSelection } from '../images/ImageArtifactPreview';
+import {
+  ImageArtifactPreview,
+  type ImagePreviewSelection,
+} from '../images/ImageArtifactPreview';
 import { daemon } from '../../lib/daemon-api';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import {
@@ -22,7 +25,10 @@ import {
   workspaceArtifactPath,
 } from './artifact-document';
 import { useArtifactResize } from './useArtifactResize';
-import { reduceArtifactMotion, useArtifactFullscreenMotion } from './useArtifactFullscreenMotion';
+import {
+  reduceArtifactMotion,
+  useArtifactFullscreenMotion,
+} from './useArtifactFullscreenMotion';
 import {
   CodeIcon,
   DownloadIcon,
@@ -37,11 +43,33 @@ const ArtifactScope = createContext<
   ((path: string, opener: HTMLElement) => void) | null
 >(null);
 const InsideLink = createContext(false);
-const ImageArtifactScope = createContext<((selection: ImagePreviewSelection, opener: HTMLElement) => void) | null>(null);
+const ImageArtifactScope = createContext<
+  ((selection: ImagePreviewSelection, opener: HTMLElement) => void) | null
+>(null);
 
-export function ImageArtifactLink({ versions, versionId, label, children }: { versions: readonly ImageVersion[]; versionId: string; label: string; children: ReactNode }) {
+export function ImageArtifactLink({
+  versions,
+  versionId,
+  label,
+  children,
+}: {
+  versions: readonly ImageVersion[];
+  versionId: string;
+  label: string;
+  children: ReactNode;
+}) {
   const open = useContext(ImageArtifactScope);
-  return <button type="button" className="text-left text-accent" aria-label={label} disabled={!open} onClick={(event) => open?.({ versions, versionId }, event.currentTarget)}>{children}</button>;
+  return (
+    <button
+      type="button"
+      className="text-left text-accent"
+      aria-label={label}
+      disabled={!open}
+      onClick={(event) => open?.({ versions, versionId }, event.currentTarget)}
+    >
+      {children}
+    </button>
+  );
 }
 
 export function ArtifactLinkBoundary({ children }: { children: ReactNode }) {
@@ -140,15 +168,23 @@ function ArtifactSession({
     },
     [cancelFullscreen],
   );
-  const openImage = useCallback((selection: ImagePreviewSelection, element: HTMLElement) => {
-    if (!selection.versions.some((version) => version.id === selection.versionId)) return;
-    focusDraft.current = false;
-    opener.current = element;
-    cancelFullscreen();
-    setClosing(false);
-    setPath(null);
-    setImage(selection);
-  }, [cancelFullscreen]);
+  const openImage = useCallback(
+    (selection: ImagePreviewSelection, element: HTMLElement) => {
+      if (
+        !selection.versions.some(
+          (version) => version.id === selection.versionId,
+        )
+      )
+        return;
+      focusDraft.current = false;
+      opener.current = element;
+      cancelFullscreen();
+      setClosing(false);
+      setPath(null);
+      setImage(selection);
+    },
+    [cancelFullscreen],
+  );
   useEffect(() => {
     if (hasPreview && !closing) {
       panel.current?.focus();
@@ -158,7 +194,9 @@ function ArtifactSession({
     // Restore once so the delayed unmount can't steal a later selection.
     if (!opener.current || opener.current.closest('[inert]')) return;
     const target = focusDraft.current
-      ? layoutRef.current?.querySelector<HTMLElement>('[data-workspace-composer]')
+      ? layoutRef.current?.querySelector<HTMLElement>(
+          '[data-workspace-composer]',
+        )
       : opener.current;
     opener.current = null;
     if (target?.isConnected) target.focus();
@@ -169,13 +207,16 @@ function ArtifactSession({
     setImage(null);
     setClosing(false);
   }, [cancelFullscreen]);
-  const useSavedImage = useCallback((attachment: UploadedAttachment) => {
-    if (!onUseSavedImage?.(attachment)) return false;
-    focusDraft.current = true;
-    if (window.matchMedia?.('(max-width: 767px)').matches) finishClose();
-    else cancelFullscreen();
-    return true;
-  }, [onUseSavedImage, finishClose, cancelFullscreen]);
+  const useSavedImage = useCallback(
+    (attachment: UploadedAttachment) => {
+      if (!onUseSavedImage?.(attachment)) return false;
+      focusDraft.current = true;
+      if (window.matchMedia?.('(max-width: 767px)').matches) finishClose();
+      else cancelFullscreen();
+      return true;
+    },
+    [onUseSavedImage, finishClose, cancelFullscreen],
+  );
   useEffect(() => {
     if (!closing || fullscreen) return;
     // Retain the document for its exit; reopening cancels this cleanup.
@@ -217,7 +258,8 @@ function ArtifactSession({
     if (closing) return;
     // Release focus before hiding the still-mounted panel during its exit.
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && panel.current?.contains(focused)) focused.blur();
+    if (focused instanceof HTMLElement && panel.current?.contains(focused))
+      focused.blur();
     stopResizing();
     if (fullscreen) {
       setClosing(true);
@@ -253,76 +295,91 @@ function ArtifactSession({
   return (
     <ArtifactScope.Provider value={open}>
       <ImageArtifactScope.Provider value={openImage}>
-      <div
-        ref={layoutRef}
-        className="workspace-artifact-layout chat-results-layout relative flex h-full min-h-0 min-w-0 flex-1"
-        data-open={hasPreview && !closing}
-        data-resizing={resizing || undefined}
-        data-fullscreen={fullscreen || undefined}
-        data-fullscreen-animating={fullscreenAnimating || undefined}
-        data-fullscreen-closing={(fullscreen && closing) || undefined}
-        style={
-          {
-            '--artifact-preview-width': `${100 - chatShare}%`,
-          } as CSSProperties
-        }
-      >
         <div
-          id={chatPaneId}
-          className="workspace-artifact-conversation flex min-h-0 min-w-0 flex-1 flex-col"
+          ref={layoutRef}
+          className="workspace-artifact-layout chat-results-layout relative flex h-full min-h-0 min-w-0 flex-1"
+          data-open={hasPreview && !closing}
+          data-resizing={resizing || undefined}
+          data-fullscreen={fullscreen || undefined}
+          data-fullscreen-animating={fullscreenAnimating || undefined}
+          data-fullscreen-closing={(fullscreen && closing) || undefined}
+          style={
+            {
+              '--artifact-preview-width': `${100 - chatShare}%`,
+            } as CSSProperties
+          }
         >
-          {children}
-        </div>
-        {hasPreview && !closing && !fullscreen && (
-          <div className="workspace-artifact-divider-slot">
-            <div
-              role="separator"
-              tabIndex={0}
-              aria-label="Resize chat and artifact preview"
-              aria-orientation="vertical"
-              aria-controls={chatPaneId}
-              aria-valuemin={Math.round(minimum)}
-              aria-valuemax={Math.round(100 - minimum)}
-              aria-valuenow={Math.round(chatShare)}
-              aria-valuetext={`${Math.round(chatShare)}% chat, ${Math.round(100 - chatShare)}% artifact preview`}
-              title="Drag to resize. Double-click to reset."
-              className="workspace-artifact-divider"
-              {...dividerHandlers}
-            />
+          <div
+            id={chatPaneId}
+            className="workspace-artifact-conversation flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            {children}
           </div>
-        )}
-        <div ref={slotRef} className="workspace-artifact-slot">
-          {hasPreview && (
-            <aside
-              ref={panel}
-              tabIndex={-1}
-              aria-label="Artifact preview"
-              role={fullscreen ? 'dialog' : undefined}
-              aria-modal={fullscreen || undefined}
-              aria-hidden={closing || undefined}
-              inert={closing || undefined}
-              className="flex h-full min-h-0 w-full flex-col border-l border-line bg-panel outline-none"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  escape();
-                }
-              }}
-            >
-              {image ? <ImageArtifactPreview key={image.versionId} selection={image} agentId={agentId} onSelect={(versionId) => setImage({ ...image, versionId })} onUseSaved={onUseSavedImage ? useSavedImage : undefined} onClose={close} fullscreen={targetFullscreen} onToggleFullscreen={toggleFullscreen} /> : path && <ArtifactFile
-                key={path}
-                path={path}
-                storageKey={`anima-artifact:${JSON.stringify([agentId, sessionId, clearGeneration, path])}`}
-                onClose={close}
-                onEscape={escape}
-                fullscreen={targetFullscreen}
-                onToggleFullscreen={toggleFullscreen}
-              />}
-            </aside>
+          {hasPreview && !closing && !fullscreen && (
+            <div className="workspace-artifact-divider-slot">
+              <div
+                role="separator"
+                tabIndex={0}
+                aria-label="Resize chat and artifact preview"
+                aria-orientation="vertical"
+                aria-controls={chatPaneId}
+                aria-valuemin={Math.round(minimum)}
+                aria-valuemax={Math.round(100 - minimum)}
+                aria-valuenow={Math.round(chatShare)}
+                aria-valuetext={`${Math.round(chatShare)}% chat, ${Math.round(100 - chatShare)}% artifact preview`}
+                title="Drag to resize. Double-click to reset."
+                className="workspace-artifact-divider"
+                {...dividerHandlers}
+              />
+            </div>
           )}
+          <div ref={slotRef} className="workspace-artifact-slot">
+            {hasPreview && (
+              <aside
+                ref={panel}
+                tabIndex={-1}
+                aria-label="Artifact preview"
+                role={fullscreen ? 'dialog' : undefined}
+                aria-modal={fullscreen || undefined}
+                aria-hidden={closing || undefined}
+                inert={closing || undefined}
+                className="flex h-full min-h-0 w-full flex-col border-l border-line bg-panel outline-none"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    escape();
+                  }
+                }}
+              >
+                {image ? (
+                  <ImageArtifactPreview
+                    key={image.versionId}
+                    selection={image}
+                    agentId={agentId}
+                    onSelect={(versionId) => setImage({ ...image, versionId })}
+                    onUseSaved={onUseSavedImage ? useSavedImage : undefined}
+                    onClose={close}
+                    fullscreen={targetFullscreen}
+                    onToggleFullscreen={toggleFullscreen}
+                  />
+                ) : (
+                  path && (
+                    <ArtifactFile
+                      key={path}
+                      path={path}
+                      storageKey={`anima-artifact:${JSON.stringify([agentId, sessionId, clearGeneration, path])}`}
+                      onClose={close}
+                      onEscape={escape}
+                      fullscreen={targetFullscreen}
+                      onToggleFullscreen={toggleFullscreen}
+                    />
+                  )
+                )}
+              </aside>
+            )}
+          </div>
         </div>
-      </div>
       </ImageArtifactScope.Provider>
     </ArtifactScope.Provider>
   );
@@ -373,7 +430,10 @@ function ArtifactFile({
           abort.signal,
         );
         const bytes = await blob.arrayBuffer();
-        const source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+        const source = new TextDecoder('utf-8', {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
         if (abort.signal.aborted) return;
         let snapshot = '[]';
         try {

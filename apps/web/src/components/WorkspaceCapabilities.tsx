@@ -75,11 +75,15 @@ export function WorkspaceCapabilities({ online }: { online: boolean }) {
             // rest of Settings usable even when the inventory is incomplete.
             if (
               !Array.isArray(result?.tools) ||
-              !result.tools.every((tool) => Array.isArray(tool?.requirements)) ||
+              !result.tools.every((tool) =>
+                Array.isArray(tool?.requirements),
+              ) ||
               !result.persistence ||
               !Array.isArray(result.extensions) ||
               !Array.isArray(result.limitations) ||
-              (result.runtime && (!result.runtime.images?.configuration || !result.runtime.pdfPages))
+              (result.runtime &&
+                (!result.runtime.images?.configuration ||
+                  !result.runtime.pdfPages))
             ) {
               setError('The daemon returned an incomplete tool list.');
             } else {
@@ -173,15 +177,45 @@ export function WorkspaceCapabilities({ online }: { online: boolean }) {
         </div>
       ) : inventory ? (
         <>
-          <section aria-label="Running backend support" className="tools-authority">
+          <section
+            aria-label="Running backend support"
+            className="tools-authority"
+          >
             <h3>Running backend support</h3>
-            {inventory.runtime ? <>
-              <p>Instance {inventory.runtime.instanceId} · version {inventory.runtime.daemonVersion} · observed {new Date(inventory.runtime.observedAtMs).toLocaleString()}</p>
-              <p>{inventory.runtime.images.ledgerVersion === 1 ? 'Image history API supported' : 'Image history API unadvertised'} · {inventory.runtime.pdfPages.version === 1 ? 'PDF page preview API supported' : 'PDF page preview API unadvertised'}.</p>
-              {inventory.runtime.buildRevision && <p>Backend build {inventory.runtime.buildRevision}</p>}
-              <p>Image configuration {inventory.runtime.images.configuration.state}. {inventory.runtime.images.configuration.reason}</p>
-              <p>{inventory.runtime.limits}</p>
-            </> : <p>This backend does not advertise image history or PDF page preview support. Code checks do not confirm features in the running backend.</p>}
+            {inventory.runtime ? (
+              <>
+                <p>
+                  Instance {inventory.runtime.instanceId} · version{' '}
+                  {inventory.runtime.daemonVersion} · observed{' '}
+                  {new Date(inventory.runtime.observedAtMs).toLocaleString()}
+                </p>
+                <p>
+                  {inventory.runtime.images.ledgerVersion === 1
+                    ? 'Image history API supported'
+                    : 'Image history API unadvertised'}{' '}
+                  ·{' '}
+                  {inventory.runtime.pdfPages.version === 1
+                    ? 'PDF page preview API supported'
+                    : 'PDF page preview API unadvertised'}
+                  .
+                </p>
+                {inventory.runtime.buildRevision && (
+                  <p>Backend build {inventory.runtime.buildRevision}</p>
+                )}
+                <p>
+                  Image configuration{' '}
+                  {inventory.runtime.images.configuration.state}.{' '}
+                  {inventory.runtime.images.configuration.reason}
+                </p>
+                <p>{inventory.runtime.limits}</p>
+              </>
+            ) : (
+              <p>
+                This backend does not advertise image history or PDF page
+                preview support. Code checks do not confirm features in the
+                running backend.
+              </p>
+            )}
           </section>
           <section
             aria-labelledby="registered-tools-heading"

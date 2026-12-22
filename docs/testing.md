@@ -193,17 +193,17 @@ Each test writes `test-output/memory-eval/<ability>.json`. A case fails the gate
 
 The chat retrieval run passed 137 of 173 cases across all nine suites, up from 115. Each case produced the same outcome in all three trials. The original thresholds and expected answers are unchanged.
 
-| Eval | Cases | Passed | Known gaps | Measured | Threshold |
-| --- | --- | --- | --- | --- | --- |
-| information_extraction | 24 | 21 | 3 | pass 0.875, hit 0.870, MRR 0.812 | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
-| multi_session | 19 | 14 | 5 | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66 |
-| temporal_reasoning | 20 | 18 | 2 | pass 0.900, hit 0.818, MRR 0.818 | 0.83 / 0.79 / 0.75 |
-| knowledge_updates | 19 | 13 | 6 | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750 | 0.50 / 0.89 / 0.64 |
-| abstention | 22 | 13 | 9 | false-positive rate 0.500, control hit 1.000 | FPR ≤ 0.91, hit ≥ 0.98 |
-| write_decisions | 23 | 14 | 9 | decision accuracy 0.591 | ≥ 0.57 |
-| scope_isolation | 21 | 21 | 0 | pass 1.000, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02 |
-| retention | 14 | 12 | 2 | pass 0.857 | ≥ 0.69 |
-| persistence | 11 | 11 | 0 | pass 1.000 | ≥ 0.98 |
+| Eval                   | Cases | Passed | Known gaps | Measured                                                 | Threshold                           |
+| ---------------------- | ----- | ------ | ---------- | -------------------------------------------------------- | ----------------------------------- |
+| information_extraction | 24    | 21     | 3          | pass 0.875, hit 0.870, MRR 0.812                         | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
+| multi_session          | 19    | 14     | 5          | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66           |
+| temporal_reasoning     | 20    | 18     | 2          | pass 0.900, hit 0.818, MRR 0.818                         | 0.83 / 0.79 / 0.75                  |
+| knowledge_updates      | 19    | 13     | 6          | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750   | 0.50 / 0.89 / 0.64                  |
+| abstention             | 22    | 13     | 9          | false-positive rate 0.500, control hit 1.000             | FPR ≤ 0.91, hit ≥ 0.98              |
+| write_decisions        | 23    | 14     | 9          | decision accuracy 0.591                                  | ≥ 0.57                              |
+| scope_isolation        | 21    | 21     | 0          | pass 1.000, FPR 0.000, control hit 1.000                 | pass ≥ 0.88, FPR ≤ 0.02             |
+| retention              | 14    | 12     | 2          | pass 0.857                                               | ≥ 0.69                              |
+| persistence            | 11    | 11     | 0          | pass 1.000                                               | ≥ 0.98                              |
 
 The contributor guide at `architecture/rust-core/anima-memory/evaluation` lists all 36 known misses. They include questions with plausible distractors, missing links between related events, conflicting statements without an explicit replacement, write decisions and retention of important facts. The deterministic suite uses the local memory engine and JSON snapshots. SQLite persistence and live model behavior need separate checks.
 
@@ -220,6 +220,7 @@ The live runner starts its own isolated daemon (`cargo run -p anima-daemon`) on 
 For each case it tells an agent facts in separate sessions (separate `roomId`s), asks in a fresh session, and grades with code. Grading covers answer substrings, abstention phrases, and the agent's stored memories read back through the daemon.
 
 Tunables:
+
 - `MEMORY_AGENT_EVAL_TRIALS`: trials per case, default 3.
 - `MEMORY_AGENT_EVAL_ABILITIES` or `--ability=`: restrict the abilities.
 - `MEMORY_AGENT_EVAL_CASES`: restrict to listed case ids.

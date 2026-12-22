@@ -6,15 +6,15 @@ The agent can inspect the files, find an installed reader, write a small script 
 
 ## Choosing a method
 
-| Capability | What the agent can do | What to verify |
-| --- | --- | --- |
-| Workspace files | List and search a directory, inspect text, edit or write a file. Use an authorized program for binary data or a format that needs a reader. | Confirm the selected paths, current source version and saved contents. Checkpoints apply only to supported native writes. |
-| Commands and scripts | Run a command in the workspace, inspect help or run a script with an available interpreter. The optional Python bridge has its own setup and grant. | Check the executable, working directory, inputs and approved effects. Inspect the output even after a successful exit. |
-| Background work | Start a job, inspect output, wait for progress or stop it. | Check the job identity, exit and result. A stopped conversation can still have independent sessions. |
-| Interactive software | A terminal session requires a host that can stop every child process. The current daemon cannot open these sessions. | Check whether the program accepts a single command or supports an approved protocol. Ask before changing the requested method. |
-| Other agents | Use an installed CLI or the Agent Client Protocol. Internal delegation also supports bounded tasks and review. | Inspect the returned work directly. Check the child session, permissions, remaining budget and whether it has stopped. |
-| Web and browser | Search public pages, fetch permitted content or use an approved browser session. | Confirm the origin, session, permitted actions and final visible state. Browser access does not grant control of other desktop windows. |
-| Connected resources | Query owner-selected sources or use an explicitly available MCP tool. | Check the selected account, permissions, version and source result. A successful connection alone cannot confirm a read or change. |
+| Capability           | What the agent can do                                                                                                                               | What to verify                                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace files      | List and search a directory, inspect text, edit or write a file. Use an authorized program for binary data or a format that needs a reader.         | Confirm the selected paths, current source version and saved contents. Checkpoints apply only to supported native writes.               |
+| Commands and scripts | Run a command in the workspace, inspect help or run a script with an available interpreter. The optional Python bridge has its own setup and grant. | Check the executable, working directory, inputs and approved effects. Inspect the output even after a successful exit.                  |
+| Background work      | Start a job, inspect output, wait for progress or stop it.                                                                                          | Check the job identity, exit and result. A stopped conversation can still have independent sessions.                                    |
+| Interactive software | A terminal session requires a host that can stop every child process. The current daemon cannot open these sessions.                                | Check whether the program accepts a single command or supports an approved protocol. Ask before changing the requested method.          |
+| Other agents         | Use an installed CLI or the Agent Client Protocol. Internal delegation also supports bounded tasks and review.                                      | Inspect the returned work directly. Check the child session, permissions, remaining budget and whether it has stopped.                  |
+| Web and browser      | Search public pages, fetch permitted content or use an approved browser session.                                                                    | Confirm the origin, session, permitted actions and final visible state. Browser access does not grant control of other desktop windows. |
+| Connected resources  | Query owner-selected sources or use an explicitly available MCP tool.                                                                               | Check the selected account, permissions, version and source result. A successful connection alone cannot confirm a read or change.      |
 
 Host execution can reach resources available to the operating system account. A working directory does not isolate a program. The daemon applies its command approval policy, but it cannot enforce native file limits inside an arbitrary program. Use an isolated host when that boundary is required. Keep secrets in the appropriate application or connector.
 
@@ -29,13 +29,13 @@ Host execution can reach resources available to the operating system account. A 
 
 The [retired names](../../hosts/rust-daemon/src/state/retired_tools.rs) are removed from saved agent, manager and worker grants on restore. A removed tool receives no substitute permission. Existing connections, files, transcripts and past receipts retain their own access checks.
 
-| Earlier feature | Current behavior |
-| --- | --- |
-| Prescribed first task, supplier quotes, meeting flow, recurring brief and job-role templates | Start with any owner request. Recurring work uses the owner's instructions and schedule. |
+| Earlier feature                                                                                | Current behavior                                                                                                                  |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Prescribed first task, supplier quotes, meeting flow, recurring brief and job-role templates   | Start with any owner request. Recurring work uses the owner's instructions and schedule.                                          |
 | Named coding app detection, bundled playbooks, provider key forwarding and conversation import | Use an installed program or external agent by command. Programs handle their own sign-in. Existing conversations remain readable. |
-| Dedicated document creation, inspection and edit tools | Use granted files and programs. [Selected attachments and earlier publications](documents.md) keep their read and download paths. |
-| Provider-specific mailbox, calendar, file-store and Discord administration tools | Owner connections, selected-source access and ordinary communication channels remain separate from tool permissions. |
-| Provider-specific paid search and skill import shortcuts | General web search and reviewed source import remain available. |
+| Dedicated document creation, inspection and edit tools                                         | Use granted files and programs. [Selected attachments and earlier publications](documents.md) keep their read and download paths. |
+| Provider-specific mailbox, calendar, file-store and Discord administration tools               | Owner connections, selected-source access and ordinary communication channels remain separate from tool permissions.              |
+| Provider-specific paid search and skill import shortcuts                                       | General web search and reviewed source import remain available.                                                                   |
 
 ## Verification
 

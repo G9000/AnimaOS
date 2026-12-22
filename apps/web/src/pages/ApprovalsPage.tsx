@@ -247,9 +247,7 @@ export function ApprovalsPage({
   access = null,
   policyRevision = 0,
 }: ApprovalsPageProps) {
-  const [section, setSection] = useState<'overview' | 'autonomy'>(
-    'overview',
-  );
+  const [section, setSection] = useState<'overview' | 'autonomy'>('overview');
   const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
   // An autonomy preset rewrites the class rules, and a class rule may turn
   // the autonomy Custom: each side reads the other again after a change.
@@ -433,11 +431,11 @@ export function ApprovalsPage({
           >
             Permissions
           </BackButton>
-            <AutonomyCard
-              agentId={agentId}
-              revision={policyRevision + classRevision}
-              onModeChanged={() => setPresetRevision((value) => value + 1)}
-            />
+          <AutonomyCard
+            agentId={agentId}
+            revision={policyRevision + classRevision}
+            onModeChanged={() => setPresetRevision((value) => value + 1)}
+          />
         </>
       )}
     </div>

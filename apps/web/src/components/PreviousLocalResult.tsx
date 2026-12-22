@@ -11,7 +11,10 @@ function previousResult() {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved.markdown !== 'string') return null;
     const { markdown, ...details } = saved;
-    return { markdown: String(markdown), details: JSON.stringify(details, null, 2) };
+    return {
+      markdown: String(markdown),
+      details: JSON.stringify(details, null, 2),
+    };
   } catch {
     return null;
   }
@@ -33,14 +36,22 @@ export function PreviousLocalResult() {
 
   return (
     <details className="mx-4 max-h-56 overflow-auto text-sm text-ink-2">
-      <summary className="cursor-pointer">Previous local result from this tab</summary>
+      <summary className="cursor-pointer">
+        Previous local result from this tab
+      </summary>
       <p>This saved copy has not been rechecked. It stays out of chat.</p>
-      <pre className="whitespace-pre-wrap break-words">{revealInvisible(saved.markdown).text}</pre>
+      <pre className="whitespace-pre-wrap break-words">
+        {revealInvisible(saved.markdown).text}
+      </pre>
       <details>
         <summary className="cursor-pointer">Saved details and sources</summary>
-        <pre className="whitespace-pre-wrap break-words">{revealInvisible(saved.details).text}</pre>
+        <pre className="whitespace-pre-wrap break-words">
+          {revealInvisible(saved.details).text}
+        </pre>
       </details>
-      <button type="button" className="underline" onClick={clear}>Clear saved copy</button>
+      <button type="button" className="underline" onClick={clear}>
+        Clear saved copy
+      </button>
       {error && <p role="alert">Could not clear this tab’s saved copy.</p>}
     </details>
   );

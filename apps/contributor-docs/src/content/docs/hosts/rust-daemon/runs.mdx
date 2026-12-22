@@ -9,13 +9,13 @@ This is the daemon's conversation machinery. Behavior lives in `agent_runs.rs` a
 
 A session is one conversation room of one agent plus its record. Its id equals the room id (ids are up to 200 bytes of `A-Za-z0-9._:-`; legacy rooms map to a stable `legacy-room:<hash>` id).
 
-| Kind | Created by |
-|------|-----------|
-| `chat` | The owner, through `POST /api/agents/{id}/sessions` (60 per agent per minute) |
-| `telegram`, `discord` | A connector's dedicated thread |
-| `checkin` | A schedule (room `schedule:<id>`) |
-| `job` | A job's runs |
-| `helper` | A helper agent's delegated work |
+| Kind                  | Created by                                                                    |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `chat`                | The owner, through `POST /api/agents/{id}/sessions` (60 per agent per minute) |
+| `telegram`, `discord` | A connector's dedicated thread                                                |
+| `checkin`             | A schedule (room `schedule:<id>`)                                             |
+| `job`                 | A job's runs                                                                  |
+| `helper`              | A helper agent's delegated work                                               |
 
 Titles are 1 to 120 characters; a new chat titled `New chat` takes its title from its first message, and the daemon generates AI titles for new chats (only the real daemon, never embedded or test constructors). `GET /api/agents/{id}/sessions/{sid}` also reports `contextUsage`, an estimate of the model-visible history plus the session summary against the context budget.
 
@@ -33,12 +33,12 @@ Before each model call the runtime counts the actual system text, visible tool s
 
 Every message to an agent becomes a **run** in a durable ledger (`runs/ledger.rs`).
 
-| Aspect | Values |
-|--------|--------|
-| Status | `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `cancelled`, `interrupted` |
-| Source | `web`, `api`, `telegram`, `discord`, `schedule`, `job`, `delegation`, `peer` |
+| Aspect    | Values                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| Status    | `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `cancelled`, `interrupted`       |
+| Source    | `web`, `api`, `telegram`, `discord`, `schedule`, `job`, `delegation`, `peer`                      |
 | Retention | Finished runs kept 24 hours, at most 50 per agent in the ledger, then read from the history store |
-| Limits | Input text 32 KiB, 10 attachments, 50 recorded steps, 50 recorded tool starts, 50 action receipts |
+| Limits    | Input text 32 KiB, 10 attachments, 50 recorded steps, 50 recorded tool starts, 50 action receipts |
 
 `POST /api/agents/{id}/sessions/{sid}/runs` (with an `Idempotency-Key`) answers `202` with a `queued` run that starts once the session's earlier messages finish and an agent slot and a global permit are free. At most 8 messages may wait per agent (`MAX_QUEUED_RUNS_PER_AGENT`); the ninth gets `429`. Runs in the same room always execute in order; different rooms of one agent run concurrently up to `ANIMAOS_RS_MAX_RUNS_PER_AGENT`. Helpers always run one task at a time.
 
@@ -52,19 +52,19 @@ Concurrent rooms of one agent run on isolated copies of the runtime and merge ba
 
 **Steer.** `POST .../runs` with `"mode": "steer"` while the session has a running run adds the message to that run's `SteeringInbox`. The run reads it before its next model call (`run.steered`). A steer the run never reads becomes a queued message after the run ends, or an `interrupted` run (`queue_full_before_start`) if 8 are already waiting. After a restart each unread steer comes back as `interrupted` (`restart_before_start`). A retried key answers `200` with the run it joined.
 
-**Stop.** `POST /api/agents/{id}/runs/{run_id}/stop` answers `202`. A queued run is cancelled immediately. A running run records `stop.requestedAtMs` *before* the cancel signal is sent, then ends `cancelled` at its next checkpoint: before the next model call, while streaming (the request is dropped), or before the next tool batch. Tools already running finish except `bash`, whose direct child is killed; background processes keep running. Streamed text stays as a message marked `stopped`, never-run tool calls get `Cancelled before running (stopped by owner)`, helpers and delegations started by the run are stopped too, and unread steers become `interrupted` runs (`stopped_before_start`). A job attempt stopped this way moves the job to `needs_review`; a stopped schedule fire records `stopped` and the schedule stays enabled.
+**Stop.** `POST /api/agents/{id}/runs/{run_id}/stop` answers `202`. A queued run is cancelled immediately. A running run records `stop.requestedAtMs` _before_ the cancel signal is sent, then ends `cancelled` at its next checkpoint: before the next model call, while streaming (the request is dropped), or before the next tool batch. Tools already running finish except `bash`, whose direct child is killed; background processes keep running. Streamed text stays as a message marked `stopped`, never-run tool calls get `Cancelled before running (stopped by owner)`, helpers and delegations started by the run are stopped too, and unread steers become `interrupted` runs (`stopped_before_start`). A job attempt stopped this way moves the job to `needs_review`; a stopped schedule fire records `stopped` and the schedule stays enabled.
 
 ## Live Events
 
 `GET /api/agents/{id}/events` is one SSE stream per agent covering the agent, its helpers and delegated sessions (`live/`). The first event is `stream.snapshot` (active runs, their current step text up to 64 KiB and tool cards, up to 50). Then:
 
-| Group | Events |
-|-------|--------|
-| Sessions | `session.created`, `session.updated`, `session.deleted` |
-| Runs | `run.queued`, `run.started`, `run.awaiting_approval`, `run.progress` (for example `phase: "compacting"`), `run.steered`, `run.completed`, `run.failed`, `run.cancelled`, `run.interrupted` |
-| Output | `step.delta` (flushed at least every 50 ms or 512 bytes), `message.created`, `tool.started`, `tool.finished`, `model.fallback` |
-| Approvals | `approval.requested`, `approval.resolved` |
-| Other | `skill.updated`, `automation.updated` |
+| Group     | Events                                                                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sessions  | `session.created`, `session.updated`, `session.deleted`                                                                                                                                    |
+| Runs      | `run.queued`, `run.started`, `run.awaiting_approval`, `run.progress` (for example `phase: "compacting"`), `run.steered`, `run.completed`, `run.failed`, `run.cancelled`, `run.interrupted` |
+| Output    | `step.delta` (flushed at least every 50 ms or 512 bytes), `message.created`, `tool.started`, `tool.finished`, `model.fallback`                                                             |
+| Approvals | `approval.requested`, `approval.resolved`                                                                                                                                                  |
+| Other     | `skill.updated`, `automation.updated`                                                                                                                                                      |
 
 Every event has `type`, `agentId`, optional `sessionId` / `runId`, a per-stream `seq` (also the SSE `id`) and `at`. A stream that falls behind gets `stream.resync` with `missed`; there is no replay, so a reconnect starts from a new snapshot (`Last-Event-ID` is ignored). Keep-alive comments every 15 seconds; at most 16 open streams per agent (`429`). Browsers allow about 6 connections per origin over HTTP/1.1, so many open console tabs can starve other requests through the dev proxy.
 
@@ -72,13 +72,13 @@ Every event has `type`, `agentId`, optional `sessionId` / `runId`, a per-stream 
 
 Every native tool has a risk class (`approvals/policy.rs`):
 
-| Class | Tools (examples) |
-|-------|------------------|
-| read | `read_file`, `list_dir`, `glob`, `grep`, `memory_search`, `recent_memories`, `bg_list`, `bg_output`, `bg_wait`, `app_read`, `acp_read`, `load_skill`, `list_automations`, `connected_search`, `search_conversations` |
-| write | `write_file`, `edit_file`, `multi_edit`, `todo_write`, `memory_add`, `core_memory`, `memory_update`, `memory_remove`, `memory_consolidate`, `propose_skill`, `create_automation`, `update_automation`, `delete_automation`, `acp_edit` |
-| exec | `bash`, `execute_code`, `bg_start`, `bg_stop`, `browser_*`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop`, `acp_execute`, `acp_other`; **any tool the table does not name** |
-| network | `web_fetch`, `web_search`, `acp_fetch` |
-| delegate | `delegate_to_agent`, `spawn_helper`, `spawn_helper_async`, `steer_helper`, `stop_helper`, `send_message`, `broadcast_message`, `trigger_automation` |
+| Class    | Tools (examples)                                                                                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| read     | `read_file`, `list_dir`, `glob`, `grep`, `memory_search`, `recent_memories`, `bg_list`, `bg_output`, `bg_wait`, `app_read`, `acp_read`, `load_skill`, `list_automations`, `connected_search`, `search_conversations`                   |
+| write    | `write_file`, `edit_file`, `multi_edit`, `todo_write`, `memory_add`, `core_memory`, `memory_update`, `memory_remove`, `memory_consolidate`, `propose_skill`, `create_automation`, `update_automation`, `delete_automation`, `acp_edit` |
+| exec     | `bash`, `execute_code`, `bg_start`, `bg_stop`, `browser_*`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop`, `acp_execute`, `acp_other`; **any tool the table does not name**                 |
+| network  | `web_fetch`, `web_search`, `acp_fetch`                                                                                                                                                                                                 |
+| delegate | `delegate_to_agent`, `spawn_helper`, `spawn_helper_async`, `steer_helper`, `stop_helper`, `send_message`, `broadcast_message`, `trigger_automation`                                                                                    |
 
 Each agent has a policy (`write`, `exec`, `network`, `delegate`, each `allow`, `ask` or `deny`), rules and per-session allowances. Read-class tools never ask. The **autonomy** modes (`approvals/autonomy.rs`) are presets: **Free** (all four classes `allow`), **Strict** (`write`, `exec` and `delegate` ask; `network` allowed) and **Custom** (the owner's own class choices, and the mode of every agent saved before autonomy existed). In every mode a floor stays: destructive commands are blocked, the owner's deny patterns are blocked (at most 50, 200 characters each), and commands that are hard to undo still ask unless an owner rule covers them.
 

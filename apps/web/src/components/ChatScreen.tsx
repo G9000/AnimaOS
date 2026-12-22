@@ -65,15 +65,16 @@ import {
 } from '../lib/sent-history';
 import { SlashCommandMenu } from './sessions/SlashCommandMenu';
 import { toolLabel } from '../lib/tool-labels';
-import {
-  AttachmentDropZone,
-} from './attachments/AttachmentControls';
+import { AttachmentDropZone } from './attachments/AttachmentControls';
 import { AttachmentChips } from './attachments/AttachmentChips';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
 import { useComposerDictation } from '../hooks/useComposerDictation';
-import { NativeTranscription, type NativeVoiceScope } from './voice/NativeTranscription';
+import {
+  NativeTranscription,
+  type NativeVoiceScope,
+} from './voice/NativeTranscription';
 import { MicrophoneCapture } from './voice/MicrophoneCapture';
 import { ReadAloud } from './voice/ReadAloud';
 import type { ReadAloudController } from '../hooks/useReadAloud';
@@ -268,16 +269,18 @@ function EmptyState({ agent }: { agent: AgentDetail }) {
   return (
     <div className="chat-greeting">
       <AgentAvatar id={agent.id} name={agent.name} size={62} />
-      <h2 aria-label={`Say something to ${agent.name}`}>
-        {greetingForNow()}
-      </h2>
+      <h2 aria-label={`Say something to ${agent.name}`}>{greetingForNow()}</h2>
     </div>
   );
 }
 
 function ConversationStarters({ onPick }: { onPick: (text: string) => void }) {
   return (
-    <div className="chat-starters" role="group" aria-label="Conversation starters">
+    <div
+      className="chat-starters"
+      role="group"
+      aria-label="Conversation starters"
+    >
       {SUGGESTIONS.map((s) => (
         <button
           type="button"
@@ -355,7 +358,7 @@ function itemTime(item: TranscriptItem): number | null {
     ? item.message.created_at_ms
     : item.kind === 'receipts'
       ? item.createdAtMs
-    : null;
+      : null;
 }
 
 function ActionReceiptCard({
@@ -581,7 +584,12 @@ const TranscriptEntry = memo(function TranscriptEntry({
     case 'learning-review':
       return <TaskReviewAction run={item.run} />;
     case 'outcome-check':
-      return <OutcomeStatus run={item.run} enabled={actions?.outcomeReviewEnabled ?? true} />;
+      return (
+        <OutcomeStatus
+          run={item.run}
+          enabled={actions?.outcomeReviewEnabled ?? true}
+        />
+      );
     case 'model-note':
       return <p className="model-note">{item.text}</p>;
     case 'pending':
@@ -673,7 +681,10 @@ export const MessageList = memo(function MessageList({
     const scroller = scrollerRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      viewport.current = { width: scroller.clientWidth, height: scroller.clientHeight };
+      viewport.current = {
+        width: scroller.clientWidth,
+        height: scroller.clientHeight,
+      };
       if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
     });
     // Wrapping changes when the window or keyboard changes size, even
@@ -724,7 +735,10 @@ export const MessageList = memo(function MessageList({
       };
       return;
     }
-    if (!latestAssistant || lastAutoRead.current.messageId === latestAssistant.id)
+    if (
+      !latestAssistant ||
+      lastAutoRead.current.messageId === latestAssistant.id
+    )
       return;
     lastAutoRead.current.messageId = latestAssistant.id;
     if (
@@ -958,9 +972,12 @@ export const MessageList = memo(function MessageList({
             // changed, before its resize notification. It isn't a scroll up.
             const size = viewport.current;
             if (
-              atBottom.current && size &&
-              (size.width !== element.clientWidth || size.height !== element.clientHeight)
-            ) return;
+              atBottom.current &&
+              size &&
+              (size.width !== element.clientWidth ||
+                size.height !== element.clientHeight)
+            )
+              return;
             atBottom.current =
               element.scrollHeight - element.scrollTop - element.clientHeight <
               80;
@@ -1209,7 +1226,11 @@ export function Composer({
   const [blurred, setBlurred] = useState(false);
   const inputLabel = label ?? `Message ${agentName}`;
   const suggestions = commands ? slashSuggestions(draft, commands) : [];
-  const menuOpen = !voice.active && suggestions.length > 0 && dismissedFor !== draft && !blurred;
+  const menuOpen =
+    !voice.active &&
+    suggestions.length > 0 &&
+    dismissedFor !== draft &&
+    !blurred;
   const selected = menuOpen
     ? suggestions[Math.min(activeIndex, suggestions.length - 1)]
     : null;
@@ -1227,8 +1248,14 @@ export function Composer({
     (draft.trim().length > 0 || hasAttachments);
   const canPick = !disabled && !sending && !offline;
   const showStarterArea =
-    showStarters && !voice.active && !transcriptionOpen && !disabled &&
-    !sending && !hasAttachments && !attachmentsBlocked && !recovery;
+    showStarters &&
+    !voice.active &&
+    !transcriptionOpen &&
+    !disabled &&
+    !sending &&
+    !hasAttachments &&
+    !attachmentsBlocked &&
+    !recovery;
   const steerable = runActive && onSteer !== undefined;
 
   useResetOnChange([draft], () => setActiveIndex(0));
@@ -1272,7 +1299,10 @@ export function Composer({
   };
 
   return (
-    <div className="studio-composer safe-composer" data-starting={showStarterArea || undefined}>
+    <div
+      className="studio-composer safe-composer"
+      data-starting={showStarterArea || undefined}
+    >
       <div className="composer-inner mx-auto w-full max-w-3xl">
         {recovery && (
           <div className="studio-draft-recovery">
@@ -1342,10 +1372,25 @@ export function Composer({
         )}
         {transcriptionOpen && nativeVoice && attachments && (
           <section aria-label="Transcribe audio" className="mb-2">
-            <MicrophoneCapture conversationKey={historyKey} disabled={!canPick || voiceDisabled} onAdd={attachments.onAdd} />
-            <NativeTranscription scope={nativeVoice} conversationKey={historyKey} items={attachments.items}
-              disabled={!canPick || voiceDisabled} onUse={voice.append} />
-            <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>Close transcription</button>
+            <MicrophoneCapture
+              conversationKey={historyKey}
+              disabled={!canPick || voiceDisabled}
+              onAdd={attachments.onAdd}
+            />
+            <NativeTranscription
+              scope={nativeVoice}
+              conversationKey={historyKey}
+              items={attachments.items}
+              disabled={!canPick || voiceDisabled}
+              onUse={voice.append}
+            />
+            <button
+              type="button"
+              className="studio-tool-button"
+              onClick={() => setTranscriptionOpen(false)}
+            >
+              Close transcription
+            </button>
           </section>
         )}
         {tools}
@@ -1398,11 +1443,16 @@ export function Composer({
                     const field = e.currentTarget;
                     const up = e.key === 'ArrowUp';
                     const onEdge = up
-                      ? !field.value.slice(0, field.selectionStart).includes('\n')
+                      ? !field.value
+                          .slice(0, field.selectionStart)
+                          .includes('\n')
                       : !field.value.slice(field.selectionEnd).includes('\n');
                     const free =
                       recallRef.current.cursor !== -1 || draft.length === 0;
-                    if (onEdge && (up ? free : recallRef.current.cursor !== -1)) {
+                    if (
+                      onEdge &&
+                      (up ? free : recallRef.current.cursor !== -1)
+                    ) {
                       const items = loadSent(historyKey);
                       const step = up
                         ? recallOlder(items, recallRef.current, draft)
@@ -1450,7 +1500,10 @@ export function Composer({
                     else send();
                   }
                 }}
-                onFocus={() => { voice.onFocus(); setBlurred(false); }}
+                onFocus={() => {
+                  voice.onFocus();
+                  setBlurred(false);
+                }}
                 onBlur={() => setBlurred(true)}
                 rows={1}
                 aria-label={inputLabel}
@@ -1463,9 +1516,16 @@ export function Composer({
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
               <ComposerAdd
-                onTranscription={nativeVoice && attachments && !voiceDisabled && !voice.active ? () => setTranscriptionOpen(true) : undefined}
+                onTranscription={
+                  nativeVoice && attachments && !voiceDisabled && !voice.active
+                    ? () => setTranscriptionOpen(true)
+                    : undefined
+                }
                 attachments={
-                  attachments && { disabled: !canPick, onAdd: attachments.onAdd }
+                  attachments && {
+                    disabled: !canPick,
+                    onAdd: attachments.onAdd,
+                  }
                 }
                 commands={
                   commands && {

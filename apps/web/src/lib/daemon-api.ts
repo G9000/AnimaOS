@@ -523,7 +523,8 @@ export const daemon = {
   chatResults: setupClient.chatResults,
   projects: setupClient.projects,
   // Reuse the native picker without changing the configured workspace.
-  pickKnowledgeFolder: () => setupClient.workspace.pickFolder({ purpose: 'project_knowledge' }),
+  pickKnowledgeFolder: () =>
+    setupClient.workspace.pickFolder({ purpose: 'project_knowledge' }),
   taskRegressions: setupClient.taskRegressions,
   runs: setupClient.runs,
   interactions: setupClient.interactions,
@@ -538,10 +539,16 @@ export const daemon = {
     setupClient.agentFiles.workspaceContext(id, options),
   memoryPublications: (id: string, options: { signal?: AbortSignal } = {}) =>
     setupClient.agentFiles.memoryPublications(id, options),
-  controlMemoryPublication: (id: string, publicationId: string, input: import('@animaos/sdk').ControlMemoryPublication) =>
+  controlMemoryPublication: (
+    id: string,
+    publicationId: string,
+    input: import('@animaos/sdk').ControlMemoryPublication,
+  ) =>
     setupClient.agentFiles.controlMemoryPublication(id, publicationId, input),
-  saveWorkspaceContext: (id: string, input: import('@animaos/sdk').SaveWorkspaceContext) =>
-    setupClient.agentFiles.saveWorkspaceContext(id, input),
+  saveWorkspaceContext: (
+    id: string,
+    input: import('@animaos/sdk').SaveWorkspaceContext,
+  ) => setupClient.agentFiles.saveWorkspaceContext(id, input),
   saveAgentPersonality: (
     id: string,
     input: import('@animaos/sdk').SaveAgentPersonality,
@@ -556,7 +563,8 @@ export const daemon = {
     ),
   capabilities: () => setupClient.capabilities(),
   listWorkspaceFiles: () => setupClient.workspace.listFiles(),
-  readWorkspaceFile: (path: string, options: { signal?: AbortSignal } = {}) => setupClient.workspace.readFile(path, options),
+  readWorkspaceFile: (path: string, options: { signal?: AbortSignal } = {}) =>
+    setupClient.workspace.readFile(path, options),
   downloadWorkspaceFile: (path: string, signal?: AbortSignal): Promise<Blob> =>
     setupClient.workspace.downloadFile(path, { signal }),
   agentTasks: (id: string) =>
@@ -648,10 +656,17 @@ export const daemon = {
     setupClient.learning.createSkillDraft(agentId, reviewId, proposalId, input),
   goalJobs: (id: string, options: { signal?: AbortSignal } = {}) =>
     setupClient.goals.jobs(id, options),
-  chatGoals: (agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}) =>
-    setupClient.sessions.goals(agentId, sessionId, options),
-  updateChatGoal: (agentId: string, sessionId: string, goalId: string, patch: ChatGoalPatch) =>
-    setupClient.sessions.updateGoal(agentId, sessionId, goalId, patch),
+  chatGoals: (
+    agentId: string,
+    sessionId: string,
+    options: { signal?: AbortSignal } = {},
+  ) => setupClient.sessions.goals(agentId, sessionId, options),
+  updateChatGoal: (
+    agentId: string,
+    sessionId: string,
+    goalId: string,
+    patch: ChatGoalPatch,
+  ) => setupClient.sessions.updateGoal(agentId, sessionId, goalId, patch),
   goalActivity: (agentId: string, options: { signal?: AbortSignal } = {}) =>
     setupClient.sessions.goalActivity(agentId, options),
   listSessions: (agentId: string, options: SessionListOptions = {}) =>
@@ -662,13 +677,23 @@ export const daemon = {
     setupClient.sessions.main(agentId),
   createSession: (
     agentId: string,
-    input: { title?: string; projectId?: string; projectRevision?: number; memberGeneration?: number } = {},
+    input: {
+      title?: string;
+      projectId?: string;
+      projectRevision?: number;
+      memberGeneration?: number;
+    } = {},
   ): Promise<Session> => setupClient.sessions.create(agentId, input),
   setSessionProject: (
     agentId: string,
     sessionId: string,
-    input: { projectId: string | null; expectedBindingRevision: number; expectedProjectRevision?: number },
-  ): Promise<Session> => setupClient.sessions.setProject(agentId, sessionId, input),
+    input: {
+      projectId: string | null;
+      expectedBindingRevision: number;
+      expectedProjectRevision?: number;
+    },
+  ): Promise<Session> =>
+    setupClient.sessions.setProject(agentId, sessionId, input),
   downloadAttachment: (
     agentId: string,
     attachmentId: string,
@@ -679,7 +704,8 @@ export const daemon = {
     attachmentId: string,
     page: number,
     options: { signal?: AbortSignal } = {},
-  ) => setupClient.attachments.previewPage(agentId, attachmentId, page, options),
+  ) =>
+    setupClient.attachments.previewPage(agentId, attachmentId, page, options),
   images: setupClient.images,
   updateSession: (
     agentId: string,
@@ -839,7 +865,8 @@ export const daemon = {
   approveSkillDraft: (id: string, approval: SkillDraftApproval = {}) =>
     setupClient.skills.approveDraft(id, approval),
   rejectSkillDraft: (id: string) => setupClient.skills.rejectDraft(id),
-  skillEvaluationSuite: (slug: string) => setupClient.skills.evaluationSuite(slug),
+  skillEvaluationSuite: (slug: string) =>
+    setupClient.skills.evaluationSuite(slug),
   saveSkillComparisonExample: (slug: string, suite: SkillEvaluationSuite) =>
     setupClient.skills.setEvaluationSuite(slug, suite, { onlyIfMissing: true }),
   compareSkillDraft: (id: string) => setupClient.skills.evaluateDraft(id),

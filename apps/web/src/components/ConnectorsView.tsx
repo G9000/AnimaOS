@@ -50,7 +50,10 @@ import { useConnectorLifetime } from '../hooks/useConnectorLifetime';
 import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 
-const client = createDaemonClient({ baseUrl: '', fetch: ownerFetch }).connectors;
+const client = createDaemonClient({
+  baseUrl: '',
+  fetch: ownerFetch,
+}).connectors;
 
 const ConnectorContext = createContext({
   owner: '',
@@ -393,7 +396,9 @@ function MailCard({
       }
       title={name}
       description={
-        provider === 'email' ? 'Any mailbox (IMAP/SMTP)' : 'Read mail, draft replies'
+        provider === 'email'
+          ? 'Any mailbox (IMAP/SMTP)'
+          : 'Read mail, draft replies'
       }
       icon={
         provider === 'email' ? (
@@ -797,7 +802,8 @@ function OAuthAppCard({
   };
 
   const assumed = !status && Boolean(resource.error);
-  const uris = status?.redirectUris ?? (assumed ? DEFAULT_REDIRECT_URIS[provider] : []);
+  const uris =
+    status?.redirectUris ?? (assumed ? DEFAULT_REDIRECT_URIS[provider] : []);
   const statusText =
     resource.loading && !status
       ? 'Loading setup…'
@@ -821,11 +827,7 @@ function OAuthAppCard({
           role="status"
           className="connections-row-status"
           data-tone={
-            status?.configured
-              ? 'ok'
-              : resource.error
-                ? 'attention'
-                : 'idle'
+            status?.configured ? 'ok' : resource.error ? 'attention' : 'idle'
           }
         >
           {statusText}
@@ -836,7 +838,9 @@ function OAuthAppCard({
           {status.source && (
             <div>
               <dt>Stored in</dt>
-              <dd>{status.source === 'vault' ? 'Daemon vault' : 'Environment'}</dd>
+              <dd>
+                {status.source === 'vault' ? 'Daemon vault' : 'Environment'}
+              </dd>
             </div>
           )}
           {status.clientIdHint && (
@@ -1173,13 +1177,19 @@ export function ConnectorsView({
     requestAnimationFrame(() => {
       element.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
       element
-        .querySelector<HTMLInputElement>(`input[aria-label="${name} client ID"]`)
+        .querySelector<HTMLInputElement>(
+          `input[aria-label="${name} client ID"]`,
+        )
         ?.focus({ preventScroll: true });
     });
   };
   const [query, setQuery] = useState('');
-  const settled = directory.entries.length > 0 && directory.entries.every((entry) => isSettled(entry.status));
-  const nothingListed = !directory.entries.some((entry) => isListed(entry.status));
+  const settled =
+    directory.entries.length > 0 &&
+    directory.entries.every((entry) => isSettled(entry.status));
+  const nothingListed = !directory.entries.some((entry) =>
+    isListed(entry.status),
+  );
   const busyClaims = useRef(0);
   const [mcpRefreshRequired, setMcpRefreshRequired] = useState(false);
   useResetOnChange([lifetime.token], () => {
@@ -1211,309 +1221,325 @@ export function ConnectorsView({
       value={{ owner: agentId, online, epoch, disabled }}
     >
       <ServiceDirectoryContext.Provider value={directory}>
-      <OAuthSetupContext.Provider value={openOAuthSetup}>
-      <section aria-label="Connectors" className="connections-page" data-mode={mode}>
-        <div className="connections-stack">
-          <h1 className="sr-only">Connectors</h1>
-          {!online && (
-            <p role="status" className="text-xs text-ink-3">
-              Offline — reconnect to review current connection status.
-            </p>
-          )}
-          {(mode === 'all' || mode === 'tools') && (
-            <section className="connections-section" aria-label="External tools">
-              <McpConnectionsPanel
-                key={`${agentId}:mcp`}
-                agentId={agentId}
-                online={online}
-                epoch={epoch}
-                disabled={disabled || ownerBusy || mcpRefreshRequired}
-                permissionsUncertain={mcpPermissionsUncertain}
-                permissionsBusy={mcpPermissionsBusy || ownerBusy}
-                onGrantsChanged={async (names) => {
-                  await onMcpGrantsChanged?.(names);
-                  if (lifetime.isCurrent(lifetime.token))
-                    setMcpRefreshRequired(false);
-                }}
-                onBusyChanged={reportOwnerBusy}
-                onPermissionsUncertain={onMcpPermissionsUncertain}
-              />
-              {mcpRefreshRequired && (
-                <p className="text-xs text-ink-3">
-                  A bundle changed its saved components. Use Refresh status in
-                  External tools before editing those connections; your entered
-                  fields are kept.
+        <OAuthSetupContext.Provider value={openOAuthSetup}>
+          <section
+            aria-label="Connectors"
+            className="connections-page"
+            data-mode={mode}
+          >
+            <div className="connections-stack">
+              <h1 className="sr-only">Connectors</h1>
+              {!online && (
+                <p role="status" className="text-xs text-ink-3">
+                  Offline — reconnect to review current connection status.
                 </p>
               )}
-              <CommunityBundlesPanel
-                key={`${agentId}:bundles`}
-                agentId={agentId}
-                online={online}
-                epoch={epoch}
-                disabled={disabled || ownerBusy}
-                permissionsUncertain={mcpPermissionsUncertain}
-                permissionsBusy={mcpPermissionsBusy || ownerBusy}
-                onGrantsChanged={async (names) => {
-                  await onMcpGrantsChanged?.(names);
-                  if (lifetime.isCurrent(lifetime.token))
-                    setMcpRefreshRequired(true);
-                }}
-                onBusyChanged={reportOwnerBusy}
-                onPermissionsUncertain={onMcpPermissionsUncertain}
-              />
-            </section>
-          )}
-          {(mode === 'all' || mode === 'connections') && (
-            <>
-              <section className="connections-section" aria-labelledby="service-connections-heading">
-                <div className="connections-section-heading connections-section-bar">
-                  <div>
-                    <h2 id="service-connections-heading">Connections</h2>
-                    <p>What {agentName} is connected to.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="connections-add"
-                    aria-haspopup="dialog"
-                    onClick={() => openCatalog(catalog.current)}
-                  >
-                    <PlusIcon size={14} />
-                    Add connection
-                  </button>
-                </div>
-                <div className="connections-service-list">
-                  <MailCard
-                    key={`${agentId}:gmail:${oauthGeneration.google}`}
-                    agentId={agentId}
-                    provider="gmail"
-                  />
-                  <MailCard
-                    key={`${agentId}:email`}
-                    agentId={agentId}
-                    provider="email"
-                  />
-                  <CalendarCard
-                    key={`${agentId}:calendar:${oauthGeneration.google}`}
-                    agentId={agentId}
-                  />
-                  <GoogleDriveCard
-                    key={`${agentId}:drive:${oauthGeneration.google}`}
+              {(mode === 'all' || mode === 'tools') && (
+                <section
+                  className="connections-section"
+                  aria-label="External tools"
+                >
+                  <McpConnectionsPanel
+                    key={`${agentId}:mcp`}
                     agentId={agentId}
                     online={online}
                     epoch={epoch}
-                    disabled={disabled}
+                    disabled={disabled || ownerBusy || mcpRefreshRequired}
+                    permissionsUncertain={mcpPermissionsUncertain}
+                    permissionsBusy={mcpPermissionsBusy || ownerBusy}
+                    onGrantsChanged={async (names) => {
+                      await onMcpGrantsChanged?.(names);
+                      if (lifetime.isCurrent(lifetime.token))
+                        setMcpRefreshRequired(false);
+                    }}
+                    onBusyChanged={reportOwnerBusy}
+                    onPermissionsUncertain={onMcpPermissionsUncertain}
                   />
-                  <MailCard
-                    key={`${agentId}:outlook:${oauthGeneration.microsoft}`}
-                    agentId={agentId}
-                    provider="outlook"
-                  />
-                  <MicrosoftFilesCard
-                    key={`${agentId}:microsoft-files:${oauthGeneration.microsoft}`}
+                  {mcpRefreshRequired && (
+                    <p className="text-xs text-ink-3">
+                      A bundle changed its saved components. Use Refresh status
+                      in External tools before editing those connections; your
+                      entered fields are kept.
+                    </p>
+                  )}
+                  <CommunityBundlesPanel
+                    key={`${agentId}:bundles`}
                     agentId={agentId}
                     online={online}
                     epoch={epoch}
                     disabled={disabled || ownerBusy}
+                    permissionsUncertain={mcpPermissionsUncertain}
+                    permissionsBusy={mcpPermissionsBusy || ownerBusy}
+                    onGrantsChanged={async (names) => {
+                      await onMcpGrantsChanged?.(names);
+                      if (lifetime.isCurrent(lifetime.token))
+                        setMcpRefreshRequired(true);
+                    }}
+                    onBusyChanged={reportOwnerBusy}
+                    onPermissionsUncertain={onMcpPermissionsUncertain}
                   />
-                  <ServiceRow
-                    id="telegram"
-                    group="chat"
-                    title="Telegram"
-                    summary="Chat from your phone"
-                    status={telegramStatus ?? 'Not connected'}
-                    icon={<BrandIcon brand="telegram" />}
+                </section>
+              )}
+              {(mode === 'all' || mode === 'connections') && (
+                <>
+                  <section
+                    className="connections-section"
+                    aria-labelledby="service-connections-heading"
                   >
-                    <p className="text-xs leading-relaxed text-ink-3">
-                      Private chats join your main chat; groups get their own
-                      thread.
-                    </p>
-                    {telegram}
-                  </ServiceRow>
-                  {discord && (
-                    <ServiceRow
-                      id="discord"
-                      group="chat"
-                      title="Discord"
-                      summary="Chat from your servers"
-                      status={discordStatus ?? 'Not connected'}
-                      icon={<BrandIcon brand="discord" />}
-                    >
-                      {discord}
-                    </ServiceRow>
-                  )}
-                </div>
-                {settled && nothingListed && (
-                  <p className="connections-empty">
-                    Nothing is connected yet. Use Add connection to link an
-                    account or a chat app.
-                  </p>
-                )}
-              </section>
-              <ConnectedAccountsPanel
-                agentId={agentId}
-                online={online}
-                epoch={epoch}
-                disabled={disabled || ownerBusy}
-                onGrantsChanged={onMcpGrantsChanged}
-              />
-              <details
-                className="sk-card connections-oauth-setup"
-                ref={oauthSetup}
-              >
-                <summary className="sk-row sk-nav">
-                  <span className="sk-row-text">
-                    <span className="sk-row-title">OAuth app setup</span>
-                    <span className="sk-row-desc">
-                      Add the daemon credentials used to start Google and
-                      Microsoft account connections.
-                    </span>
-                  </span>
-                  <ChevronIcon size={14} className="sk-nav-caret" />
-                </summary>
-                <div className="oauth-grid">
-                  <OAuthAppCard
-                    key={`${agentId}:google`}
-                    provider="google"
-                    onChanged={() => oauthChanged('google')}
-                  />
-                  <OAuthAppCard
-                    key={`${agentId}:microsoft`}
-                    provider="microsoft"
-                    onChanged={() => oauthChanged('microsoft')}
-                  />
-                </div>
-              </details>
-              <dialog
-                ref={catalog}
-                className="connections-catalog"
-                aria-label="Add a connection"
-                onClose={() => setQuery('')}
-                onClick={(event) => {
-                  if (event.target === event.currentTarget)
-                    closeCatalog(catalog.current);
-                }}
-              >
-                <header className="connections-catalog-head">
-                  <div>
-                    <p className="connections-drawer-title">Add a connection</p>
-                    <p>Pick what {agentName} can use.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="connections-drawer-close"
-                    aria-label="Close the catalogue"
-                    onClick={() => closeCatalog(catalog.current)}
-                  >
-                    <XIcon size={16} />
-                  </button>
-                </header>
-                <label className="connections-catalog-search">
-                  <SearchIcon size={14} />
-                  <input
-                    type="search"
-                    aria-label="Search integrations"
-                    placeholder="Search integrations"
-                    autoComplete="off"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </label>
-                <div className="connections-catalog-body">
-                  {(() => {
-                    const needle = query.trim().toLowerCase();
-                    const all = [
-                      ...directory.entries.map((entry) => ({
-                        ...entry,
-                        unavailable: false,
-                      })),
-                      {
-                        id: 'whatsapp',
-                        title: 'WhatsApp',
-                        summary: 'Not available yet',
-                        group: 'chat' as const,
-                        status: '',
-                        icon: <BrandIcon brand="whatsapp" />,
-                        unavailable: true,
-                      },
-                      {
-                        id: 'slack',
-                        title: 'Slack',
-                        summary: 'Not available yet',
-                        group: 'chat' as const,
-                        status: '',
-                        icon: <BrandIcon brand="slack" />,
-                        unavailable: true,
-                      },
-                    ];
-                    const groups = SERVICE_GROUPS.map((group) => ({
-                      ...group,
-                      items: all.filter(
-                        (entry) =>
-                          entry.group === group.id &&
-                          `${entry.title} ${entry.summary} ${group.label}`
-                            .toLowerCase()
-                            .includes(needle),
-                      ),
-                    })).filter((group) => group.items.length > 0);
-                    if (groups.length === 0)
-                      return (
-                        <p className="connections-empty">
-                          Nothing matches “{query.trim()}”.
+                    <div className="connections-section-heading connections-section-bar">
+                      <div>
+                        <h2 id="service-connections-heading">Connections</h2>
+                        <p>What {agentName} is connected to.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="connections-add"
+                        aria-haspopup="dialog"
+                        onClick={() => openCatalog(catalog.current)}
+                      >
+                        <PlusIcon size={14} />
+                        Add connection
+                      </button>
+                    </div>
+                    <div className="connections-service-list">
+                      <MailCard
+                        key={`${agentId}:gmail:${oauthGeneration.google}`}
+                        agentId={agentId}
+                        provider="gmail"
+                      />
+                      <MailCard
+                        key={`${agentId}:email`}
+                        agentId={agentId}
+                        provider="email"
+                      />
+                      <CalendarCard
+                        key={`${agentId}:calendar:${oauthGeneration.google}`}
+                        agentId={agentId}
+                      />
+                      <GoogleDriveCard
+                        key={`${agentId}:drive:${oauthGeneration.google}`}
+                        agentId={agentId}
+                        online={online}
+                        epoch={epoch}
+                        disabled={disabled}
+                      />
+                      <MailCard
+                        key={`${agentId}:outlook:${oauthGeneration.microsoft}`}
+                        agentId={agentId}
+                        provider="outlook"
+                      />
+                      <MicrosoftFilesCard
+                        key={`${agentId}:microsoft-files:${oauthGeneration.microsoft}`}
+                        agentId={agentId}
+                        online={online}
+                        epoch={epoch}
+                        disabled={disabled || ownerBusy}
+                      />
+                      <ServiceRow
+                        id="telegram"
+                        group="chat"
+                        title="Telegram"
+                        summary="Chat from your phone"
+                        status={telegramStatus ?? 'Not connected'}
+                        icon={<BrandIcon brand="telegram" />}
+                      >
+                        <p className="text-xs leading-relaxed text-ink-3">
+                          Private chats join your main chat; groups get their
+                          own thread.
                         </p>
-                      );
-                    return groups.map((group) => (
-                      <section key={group.id} aria-label={group.label}>
-                        <h3 className="connections-catalog-group">
-                          {group.label}
-                        </h3>
-                        <ul>
-                          {group.items.map((entry) => (
-                            <li
-                              key={entry.id}
-                              className={
-                                entry.unavailable ? 'is-unavailable' : undefined
-                              }
-                            >
-                              <span className="connections-row-icon">
-                                {entry.icon}
-                              </span>
-                              <div>
-                                <strong>{entry.title}</strong>
-                                <p>{entry.summary}</p>
-                              </div>
-                              {entry.unavailable ? (
-                                <button
-                                  type="button"
-                                  disabled
-                                  aria-label={`Add ${entry.title} (not available yet)`}
+                        {telegram}
+                      </ServiceRow>
+                      {discord && (
+                        <ServiceRow
+                          id="discord"
+                          group="chat"
+                          title="Discord"
+                          summary="Chat from your servers"
+                          status={discordStatus ?? 'Not connected'}
+                          icon={<BrandIcon brand="discord" />}
+                        >
+                          {discord}
+                        </ServiceRow>
+                      )}
+                    </div>
+                    {settled && nothingListed && (
+                      <p className="connections-empty">
+                        Nothing is connected yet. Use Add connection to link an
+                        account or a chat app.
+                      </p>
+                    )}
+                  </section>
+                  <ConnectedAccountsPanel
+                    agentId={agentId}
+                    online={online}
+                    epoch={epoch}
+                    disabled={disabled || ownerBusy}
+                    onGrantsChanged={onMcpGrantsChanged}
+                  />
+                  <details
+                    className="sk-card connections-oauth-setup"
+                    ref={oauthSetup}
+                  >
+                    <summary className="sk-row sk-nav">
+                      <span className="sk-row-text">
+                        <span className="sk-row-title">OAuth app setup</span>
+                        <span className="sk-row-desc">
+                          Add the daemon credentials used to start Google and
+                          Microsoft account connections.
+                        </span>
+                      </span>
+                      <ChevronIcon size={14} className="sk-nav-caret" />
+                    </summary>
+                    <div className="oauth-grid">
+                      <OAuthAppCard
+                        key={`${agentId}:google`}
+                        provider="google"
+                        onChanged={() => oauthChanged('google')}
+                      />
+                      <OAuthAppCard
+                        key={`${agentId}:microsoft`}
+                        provider="microsoft"
+                        onChanged={() => oauthChanged('microsoft')}
+                      />
+                    </div>
+                  </details>
+                  <dialog
+                    ref={catalog}
+                    className="connections-catalog"
+                    aria-label="Add a connection"
+                    onClose={() => setQuery('')}
+                    onClick={(event) => {
+                      if (event.target === event.currentTarget)
+                        closeCatalog(catalog.current);
+                    }}
+                  >
+                    <header className="connections-catalog-head">
+                      <div>
+                        <p className="connections-drawer-title">
+                          Add a connection
+                        </p>
+                        <p>Pick what {agentName} can use.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="connections-drawer-close"
+                        aria-label="Close the catalogue"
+                        onClick={() => closeCatalog(catalog.current)}
+                      >
+                        <XIcon size={16} />
+                      </button>
+                    </header>
+                    <label className="connections-catalog-search">
+                      <SearchIcon size={14} />
+                      <input
+                        type="search"
+                        aria-label="Search integrations"
+                        placeholder="Search integrations"
+                        autoComplete="off"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                      />
+                    </label>
+                    <div className="connections-catalog-body">
+                      {(() => {
+                        const needle = query.trim().toLowerCase();
+                        const all = [
+                          ...directory.entries.map((entry) => ({
+                            ...entry,
+                            unavailable: false,
+                          })),
+                          {
+                            id: 'whatsapp',
+                            title: 'WhatsApp',
+                            summary: 'Not available yet',
+                            group: 'chat' as const,
+                            status: '',
+                            icon: <BrandIcon brand="whatsapp" />,
+                            unavailable: true,
+                          },
+                          {
+                            id: 'slack',
+                            title: 'Slack',
+                            summary: 'Not available yet',
+                            group: 'chat' as const,
+                            status: '',
+                            icon: <BrandIcon brand="slack" />,
+                            unavailable: true,
+                          },
+                        ];
+                        const groups = SERVICE_GROUPS.map((group) => ({
+                          ...group,
+                          items: all.filter(
+                            (entry) =>
+                              entry.group === group.id &&
+                              `${entry.title} ${entry.summary} ${group.label}`
+                                .toLowerCase()
+                                .includes(needle),
+                          ),
+                        })).filter((group) => group.items.length > 0);
+                        if (groups.length === 0)
+                          return (
+                            <p className="connections-empty">
+                              Nothing matches “{query.trim()}”.
+                            </p>
+                          );
+                        return groups.map((group) => (
+                          <section key={group.id} aria-label={group.label}>
+                            <h3 className="connections-catalog-group">
+                              {group.label}
+                            </h3>
+                            <ul>
+                              {group.items.map((entry) => (
+                                <li
+                                  key={entry.id}
+                                  className={
+                                    entry.unavailable
+                                      ? 'is-unavailable'
+                                      : undefined
+                                  }
                                 >
-                                  Soon
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  aria-label={`${isListed(entry.status) ? 'Manage' : 'Add'} ${entry.title}`}
-                                  onClick={() => {
-                                    closeCatalog(catalog.current);
-                                    directory.ask(entry.id);
-                                  }}
-                                >
-                                  {isListed(entry.status) ? 'Manage' : 'Add'}
-                                </button>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    ));
-                  })()}
-                </div>
-              </dialog>
-            </>
-          )}
-        </div>
-      </section>
-      </OAuthSetupContext.Provider>
+                                  <span className="connections-row-icon">
+                                    {entry.icon}
+                                  </span>
+                                  <div>
+                                    <strong>{entry.title}</strong>
+                                    <p>{entry.summary}</p>
+                                  </div>
+                                  {entry.unavailable ? (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      aria-label={`Add ${entry.title} (not available yet)`}
+                                    >
+                                      Soon
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label={`${isListed(entry.status) ? 'Manage' : 'Add'} ${entry.title}`}
+                                      onClick={() => {
+                                        closeCatalog(catalog.current);
+                                        directory.ask(entry.id);
+                                      }}
+                                    >
+                                      {isListed(entry.status)
+                                        ? 'Manage'
+                                        : 'Add'}
+                                    </button>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        ));
+                      })()}
+                    </div>
+                  </dialog>
+                </>
+              )}
+            </div>
+          </section>
+        </OAuthSetupContext.Provider>
       </ServiceDirectoryContext.Provider>
     </ConnectorContext.Provider>
   );

@@ -92,11 +92,14 @@ export class WorkspaceClient {
     return this.client.requestJson('/api/workspace/files');
   }
 
-  readFile(path: string, options: { signal?: AbortSignal } = {}): Promise<WorkspaceFileResponse> {
+  readFile(
+    path: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<WorkspaceFileResponse> {
     const query = `path=${encodeURIComponent(path)}`;
-    return this.client.requestJson(
-      `/api/workspace/file?${query}`, { signal: options.signal },
-    );
+    return this.client.requestJson(`/api/workspace/file?${query}`, {
+      signal: options.signal,
+    });
   }
 
   downloadFile(
@@ -157,8 +160,12 @@ export class WorkspaceClient {
     });
   }
 
-  pickFolder(options: { purpose?: 'project_knowledge' } = {}): Promise<WorkspacePickFolderResponse> {
-    const query = options.purpose ? `?${new URLSearchParams({ purpose: options.purpose })}` : '';
+  pickFolder(
+    options: { purpose?: 'project_knowledge' } = {},
+  ): Promise<WorkspacePickFolderResponse> {
+    const query = options.purpose
+      ? `?${new URLSearchParams({ purpose: options.purpose })}`
+      : '';
     return this.client.requestJson(`/api/workspace/pick-folder${query}`, {
       method: 'POST',
     });

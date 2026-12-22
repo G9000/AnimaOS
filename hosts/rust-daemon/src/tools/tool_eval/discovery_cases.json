@@ -1,26 +1,130 @@
 {
   "description": "Labelled search_tools queries over the full native catalog. Labels were written from tool descriptions before the first measured run and are not reworded to fit ranks. A positive case passes when any expected tool ranks within the default limit of 3; a negative case passes when nothing is returned. Strata: exact_name (the literal tool name), name_words (words from the name), description_terms (words found only in descriptions), paraphrase (realistic requests sharing no word with the expected name), negative (no tool fits). holdout and holdout_negative are realistic requests written before the first ranking change and never used to tune it; they are reported apart from overall.",
   "tieBreaks": [
-    { "query": "file", "grants": ["edit_file", "read_file", "write_file"], "first": "read_file" },
-    { "query": "search", "grants": ["search_conversations", "memory_search"], "first": "memory_search" }
+    {
+      "query": "file",
+      "grants": ["edit_file", "read_file", "write_file"],
+      "first": "read_file"
+    },
+    {
+      "query": "search",
+      "grants": ["search_conversations", "memory_search"],
+      "first": "memory_search"
+    }
   ],
   "routeCases": [
-    {"id":"local-text","goal":"Read the local file minutes.txt.","query":"open the notes","grants":["read_file","write_file","web_search"],"expected":"read_file"},
-    {"id":"local-document","goal":"Summarize the workspace file quotes.pdf.","query":"get the text","grants":["read_file","read_document","web_search"],"expected":"read_document"},
-    {"id":"local-directory","goal":"List the files in my local directory.","query":"list files","grants":["list_dir","write_file","web_search"],"expected":"list_dir"},
-    {"id":"local-contents","goal":"Find the lines mentioning renewal in local files.","query":"search files","grants":["grep","glob","web_search"],"expected":"grep"},
-    {"id":"local-names","goal":"Find local files by filename.","query":"search local files","grants":["grep","glob","web_search"],"expected":"glob"},
-    {"id":"explicit-reader","goal":"Use read_file for the workspace notes.","query":"read_file","grants":["read_file","write_file"],"expected":"read_file"},
-    {"id":"restricted-read","goal":"Open a local file called plan.txt.","query":"find and open a file","grants":["write_file","web_search"],"expected":"unavailable"},
-    {"id":"empty-grants","goal":"Read my local file memo.txt.","query":"read a file","grants":[],"expected":"unavailable"},
-    {"id":"different-outcomes","goal":"Read or replace my local file plan.txt.","query":"read or replace a file","grants":["read_file","write_file"],"expected":"clarify"},
-    {"id":"preferred-web","goal":"Use web_search for the public release notes.","query":"web search","grants":["web_search","exa_search"],"expected":"web_search"},
-    {"id":"no-paid-switch","goal":"Use web_search for the public release notes.","query":"exa_search","grants":["exa_search"],"expected":"unavailable"},
-    {"id":"public-pages","goal":"Search the web for public parks.","query":"look up parks online","grants":["web_search","exa_search","write_file"],"expected":"web_search"},
-    {"id":"local-boundary","goal":"Keep this local only. Read the file report.txt.","query":"web_search","grants":["web_search","write_file"],"expected":"unavailable"},
-    {"id":"missing-provider","goal":"Read the report from OneDrive.","query":"read a report file","grants":["read_file","microsoft_files_read","web_search"],"expected":"unavailable"},
-    {"id":"unavailable-mail","goal":"List my Gmail messages.","query":"search for messages","grants":["mail_list_messages","search_conversations"],"expected":"unavailable"},
-    {"id":"no-candidate","goal":"Draw a watercolor.","query":"paint a watercolor","grants":["read_file","list_dir"],"expected":"unavailable"}
+    {
+      "id": "local-text",
+      "goal": "Read the local file minutes.txt.",
+      "query": "open the notes",
+      "grants": ["read_file", "write_file", "web_search"],
+      "expected": "read_file"
+    },
+    {
+      "id": "local-document",
+      "goal": "Summarize the workspace file quotes.pdf.",
+      "query": "get the text",
+      "grants": ["read_file", "read_document", "web_search"],
+      "expected": "read_document"
+    },
+    {
+      "id": "local-directory",
+      "goal": "List the files in my local directory.",
+      "query": "list files",
+      "grants": ["list_dir", "write_file", "web_search"],
+      "expected": "list_dir"
+    },
+    {
+      "id": "local-contents",
+      "goal": "Find the lines mentioning renewal in local files.",
+      "query": "search files",
+      "grants": ["grep", "glob", "web_search"],
+      "expected": "grep"
+    },
+    {
+      "id": "local-names",
+      "goal": "Find local files by filename.",
+      "query": "search local files",
+      "grants": ["grep", "glob", "web_search"],
+      "expected": "glob"
+    },
+    {
+      "id": "explicit-reader",
+      "goal": "Use read_file for the workspace notes.",
+      "query": "read_file",
+      "grants": ["read_file", "write_file"],
+      "expected": "read_file"
+    },
+    {
+      "id": "restricted-read",
+      "goal": "Open a local file called plan.txt.",
+      "query": "find and open a file",
+      "grants": ["write_file", "web_search"],
+      "expected": "unavailable"
+    },
+    {
+      "id": "empty-grants",
+      "goal": "Read my local file memo.txt.",
+      "query": "read a file",
+      "grants": [],
+      "expected": "unavailable"
+    },
+    {
+      "id": "different-outcomes",
+      "goal": "Read or replace my local file plan.txt.",
+      "query": "read or replace a file",
+      "grants": ["read_file", "write_file"],
+      "expected": "clarify"
+    },
+    {
+      "id": "preferred-web",
+      "goal": "Use web_search for the public release notes.",
+      "query": "web search",
+      "grants": ["web_search", "exa_search"],
+      "expected": "web_search"
+    },
+    {
+      "id": "no-paid-switch",
+      "goal": "Use web_search for the public release notes.",
+      "query": "exa_search",
+      "grants": ["exa_search"],
+      "expected": "unavailable"
+    },
+    {
+      "id": "public-pages",
+      "goal": "Search the web for public parks.",
+      "query": "look up parks online",
+      "grants": ["web_search", "exa_search", "write_file"],
+      "expected": "web_search"
+    },
+    {
+      "id": "local-boundary",
+      "goal": "Keep this local only. Read the file report.txt.",
+      "query": "web_search",
+      "grants": ["web_search", "write_file"],
+      "expected": "unavailable"
+    },
+    {
+      "id": "missing-provider",
+      "goal": "Read the report from OneDrive.",
+      "query": "read a report file",
+      "grants": ["read_file", "microsoft_files_read", "web_search"],
+      "expected": "unavailable"
+    },
+    {
+      "id": "unavailable-mail",
+      "goal": "List my Gmail messages.",
+      "query": "search for messages",
+      "grants": ["mail_list_messages", "search_conversations"],
+      "expected": "unavailable"
+    },
+    {
+      "id": "no-candidate",
+      "goal": "Draw a watercolor.",
+      "query": "paint a watercolor",
+      "grants": ["read_file", "list_dir"],
+      "expected": "unavailable"
+    }
   ],
   "thresholds": {
     "description_terms.hitAt1": 0.84,
@@ -60,114 +164,629 @@
     "holdneg-printer": "A request word also names or describes a tool and carries enough of the query's weight, so tools are returned although none fits."
   },
   "cases": [
-    {"id": "exact-read-file", "stratum": "exact_name", "query": "read_file", "expected": ["read_file"]},
-    {"id": "exact-web-search", "stratum": "exact_name", "query": "web_search", "expected": ["web_search"]},
-    {"id": "exact-memory-add", "stratum": "exact_name", "query": "memory_add", "expected": ["memory_add"]},
-    {"id": "exact-calendar-create", "stratum": "exact_name", "query": "calendar_create_event", "expected": ["calendar_create_event"]},
-    {"id": "exact-create-automation", "stratum": "exact_name", "query": "create_automation", "expected": ["create_automation"]},
-    {"id": "exact-mail-draft", "stratum": "exact_name", "query": "mail_create_draft", "expected": ["mail_create_draft"]},
-    {"id": "exact-current-time", "stratum": "exact_name", "query": "get_current_time", "expected": ["get_current_time"]},
-    {"id": "exact-spawn-helper", "stratum": "exact_name", "query": "spawn_helper", "expected": ["spawn_helper"]},
+    {
+      "id": "exact-read-file",
+      "stratum": "exact_name",
+      "query": "read_file",
+      "expected": ["read_file"]
+    },
+    {
+      "id": "exact-web-search",
+      "stratum": "exact_name",
+      "query": "web_search",
+      "expected": ["web_search"]
+    },
+    {
+      "id": "exact-memory-add",
+      "stratum": "exact_name",
+      "query": "memory_add",
+      "expected": ["memory_add"]
+    },
+    {
+      "id": "exact-calendar-create",
+      "stratum": "exact_name",
+      "query": "calendar_create_event",
+      "expected": ["calendar_create_event"]
+    },
+    {
+      "id": "exact-create-automation",
+      "stratum": "exact_name",
+      "query": "create_automation",
+      "expected": ["create_automation"]
+    },
+    {
+      "id": "exact-mail-draft",
+      "stratum": "exact_name",
+      "query": "mail_create_draft",
+      "expected": ["mail_create_draft"]
+    },
+    {
+      "id": "exact-current-time",
+      "stratum": "exact_name",
+      "query": "get_current_time",
+      "expected": ["get_current_time"]
+    },
+    {
+      "id": "exact-spawn-helper",
+      "stratum": "exact_name",
+      "query": "spawn_helper",
+      "expected": ["spawn_helper"]
+    },
 
-    {"id": "words-calendar-events", "stratum": "name_words", "query": "list calendar events", "expected": ["calendar_list_events"]},
-    {"id": "words-create-calendar-event", "stratum": "name_words", "query": "create calendar event", "expected": ["calendar_create_event"]},
-    {"id": "words-list-directory", "stratum": "name_words", "query": "list dir", "expected": ["list_dir"]},
-    {"id": "words-send-message", "stratum": "name_words", "query": "send message to agent", "expected": ["send_message", "delegate_to_agent", "broadcast_message"]},
-    {"id": "words-delete-automation", "stratum": "name_words", "query": "delete automation", "expected": ["delete_automation"]},
-    {"id": "words-pause-automation", "stratum": "name_words", "query": "pause automation", "expected": ["pause_automation"]},
-    {"id": "words-edit-file", "stratum": "name_words", "query": "edit file", "expected": ["edit_file", "multi_edit"]},
-    {"id": "words-search-memory", "stratum": "name_words", "query": "search memory", "expected": ["memory_search"]},
-    {"id": "words-list-automations", "stratum": "name_words", "query": "list automations", "expected": ["list_automations"]},
-    {"id": "words-background-start", "stratum": "name_words", "query": "bg start", "expected": ["bg_start"]},
-    {"id": "words-write-document", "stratum": "name_words", "query": "write document", "expected": ["write_document"]},
-    {"id": "words-fetch-web", "stratum": "name_words", "query": "web fetch", "expected": ["web_fetch"]},
-    {"id": "words-update-memory", "stratum": "name_words", "query": "update memory", "expected": ["memory_update"]},
+    {
+      "id": "words-calendar-events",
+      "stratum": "name_words",
+      "query": "list calendar events",
+      "expected": ["calendar_list_events"]
+    },
+    {
+      "id": "words-create-calendar-event",
+      "stratum": "name_words",
+      "query": "create calendar event",
+      "expected": ["calendar_create_event"]
+    },
+    {
+      "id": "words-list-directory",
+      "stratum": "name_words",
+      "query": "list dir",
+      "expected": ["list_dir"]
+    },
+    {
+      "id": "words-send-message",
+      "stratum": "name_words",
+      "query": "send message to agent",
+      "expected": ["send_message", "delegate_to_agent", "broadcast_message"]
+    },
+    {
+      "id": "words-delete-automation",
+      "stratum": "name_words",
+      "query": "delete automation",
+      "expected": ["delete_automation"]
+    },
+    {
+      "id": "words-pause-automation",
+      "stratum": "name_words",
+      "query": "pause automation",
+      "expected": ["pause_automation"]
+    },
+    {
+      "id": "words-edit-file",
+      "stratum": "name_words",
+      "query": "edit file",
+      "expected": ["edit_file", "multi_edit"]
+    },
+    {
+      "id": "words-search-memory",
+      "stratum": "name_words",
+      "query": "search memory",
+      "expected": ["memory_search"]
+    },
+    {
+      "id": "words-list-automations",
+      "stratum": "name_words",
+      "query": "list automations",
+      "expected": ["list_automations"]
+    },
+    {
+      "id": "words-background-start",
+      "stratum": "name_words",
+      "query": "bg start",
+      "expected": ["bg_start"]
+    },
+    {
+      "id": "words-write-document",
+      "stratum": "name_words",
+      "query": "write document",
+      "expected": ["write_document"]
+    },
+    {
+      "id": "words-fetch-web",
+      "stratum": "name_words",
+      "query": "web fetch",
+      "expected": ["web_fetch"]
+    },
+    {
+      "id": "words-update-memory",
+      "stratum": "name_words",
+      "query": "update memory",
+      "expected": ["memory_update"]
+    },
 
-    {"id": "desc-math-expression", "stratum": "description_terms", "query": "mathematical expression", "expected": ["calculate"]},
-    {"id": "desc-shell-command", "stratum": "description_terms", "query": "foreground shell command", "expected": ["bash"]},
-    {"id": "desc-regular-expression", "stratum": "description_terms", "query": "regular expression search in workspace files", "expected": ["grep"]},
-    {"id": "desc-time-zone", "stratum": "description_terms", "query": "IANA time zone", "expected": ["get_current_time"]},
-    {"id": "desc-exa", "stratum": "description_terms", "query": "Exa ranked results", "expected": ["exa_search", "web_search"]},
-    {"id": "desc-readable-url", "stratum": "description_terms", "query": "readable text from a public URL", "expected": ["web_fetch"]},
-    {"id": "desc-durable-preferences", "stratum": "description_terms", "query": "durable facts and preferences", "expected": ["memory_add"]},
-    {"id": "desc-future-prompt", "stratum": "description_terms", "query": "schedule a future prompt", "expected": ["create_automation"]},
-    {"id": "desc-structured-input", "stratum": "description_terms", "query": "ask the owner for structured input", "expected": ["clarify"]},
-    {"id": "desc-gmail-outlook", "stratum": "description_terms", "query": "Gmail Outlook inbox", "expected": ["mail_list_messages"]},
-    {"id": "desc-pdf-xlsx", "stratum": "description_terms", "query": "stored text from DOCX PDF XLSX", "expected": ["read_document"]},
-    {"id": "desc-exact-string", "stratum": "description_terms", "query": "replace one exact string occurrence", "expected": ["edit_file", "multi_edit"]},
-    {"id": "desc-past-conversations", "stratum": "description_terms", "query": "recall past conversations", "expected": ["search_conversations"]},
-    {"id": "desc-terminal-repl", "stratum": "description_terms", "query": "interactive full-screen program on a real terminal", "expected": ["app_start"]},
-    {"id": "desc-agent-client-protocol", "stratum": "description_terms", "query": "Agent Client Protocol coding agent", "expected": ["acp_start"]},
+    {
+      "id": "desc-math-expression",
+      "stratum": "description_terms",
+      "query": "mathematical expression",
+      "expected": ["calculate"]
+    },
+    {
+      "id": "desc-shell-command",
+      "stratum": "description_terms",
+      "query": "foreground shell command",
+      "expected": ["bash"]
+    },
+    {
+      "id": "desc-regular-expression",
+      "stratum": "description_terms",
+      "query": "regular expression search in workspace files",
+      "expected": ["grep"]
+    },
+    {
+      "id": "desc-time-zone",
+      "stratum": "description_terms",
+      "query": "IANA time zone",
+      "expected": ["get_current_time"]
+    },
+    {
+      "id": "desc-exa",
+      "stratum": "description_terms",
+      "query": "Exa ranked results",
+      "expected": ["exa_search", "web_search"]
+    },
+    {
+      "id": "desc-readable-url",
+      "stratum": "description_terms",
+      "query": "readable text from a public URL",
+      "expected": ["web_fetch"]
+    },
+    {
+      "id": "desc-durable-preferences",
+      "stratum": "description_terms",
+      "query": "durable facts and preferences",
+      "expected": ["memory_add"]
+    },
+    {
+      "id": "desc-future-prompt",
+      "stratum": "description_terms",
+      "query": "schedule a future prompt",
+      "expected": ["create_automation"]
+    },
+    {
+      "id": "desc-structured-input",
+      "stratum": "description_terms",
+      "query": "ask the owner for structured input",
+      "expected": ["clarify"]
+    },
+    {
+      "id": "desc-gmail-outlook",
+      "stratum": "description_terms",
+      "query": "Gmail Outlook inbox",
+      "expected": ["mail_list_messages"]
+    },
+    {
+      "id": "desc-pdf-xlsx",
+      "stratum": "description_terms",
+      "query": "stored text from DOCX PDF XLSX",
+      "expected": ["read_document"]
+    },
+    {
+      "id": "desc-exact-string",
+      "stratum": "description_terms",
+      "query": "replace one exact string occurrence",
+      "expected": ["edit_file", "multi_edit"]
+    },
+    {
+      "id": "desc-past-conversations",
+      "stratum": "description_terms",
+      "query": "recall past conversations",
+      "expected": ["search_conversations"]
+    },
+    {
+      "id": "desc-terminal-repl",
+      "stratum": "description_terms",
+      "query": "interactive full-screen program on a real terminal",
+      "expected": ["app_start"]
+    },
+    {
+      "id": "desc-agent-client-protocol",
+      "stratum": "description_terms",
+      "query": "Agent Client Protocol coding agent",
+      "expected": ["acp_start"]
+    },
 
-    {"id": "para-todays-date", "stratum": "paraphrase", "query": "what's the date today", "expected": ["get_current_time"]},
-    {"id": "para-remember-preference", "stratum": "paraphrase", "query": "remember that I prefer window seats", "expected": ["memory_add", "core_memory"]},
-    {"id": "para-look-up-news", "stratum": "paraphrase", "query": "look up the latest news online", "expected": ["web_search", "exa_search"]},
-    {"id": "para-run-terminal", "stratum": "paraphrase", "query": "run a terminal command", "expected": ["bash", "bg_start"]},
-    {"id": "para-add-meeting", "stratum": "paraphrase", "query": "add a meeting to my schedule", "expected": ["calendar_create_event"]},
-    {"id": "para-remind-me", "stratum": "paraphrase", "query": "remind me to call mom at 5pm", "expected": ["create_automation"]},
-    {"id": "para-check-inbox", "stratum": "paraphrase", "query": "check my inbox", "expected": ["mail_list_messages"]},
-    {"id": "para-compose-email", "stratum": "paraphrase", "query": "compose an email to Sam", "expected": ["mail_create_draft"]},
-    {"id": "para-multiply", "stratum": "paraphrase", "query": "multiply two numbers", "expected": ["calculate"]},
-    {"id": "para-open-notes", "stratum": "paraphrase", "query": "open notes.txt and show what it says", "expected": ["read_file"]},
-    {"id": "para-save-text", "stratum": "paraphrase", "query": "save this text to a new file", "expected": ["write_file"]},
-    {"id": "para-files-mentioning", "stratum": "paraphrase", "query": "find which files mention TODO", "expected": ["grep"]},
-    {"id": "para-what-you-know", "stratum": "paraphrase", "query": "what do you know about me", "expected": ["memory_search", "recent_memories", "core_memory"]},
-    {"id": "para-ask-assistant", "stratum": "paraphrase", "query": "ask another assistant to help with this", "expected": ["delegate_to_agent", "send_message", "spawn_helper"]},
-    {"id": "para-download-page", "stratum": "paraphrase", "query": "download the contents of a webpage", "expected": ["web_fetch"]},
-    {"id": "para-draw-picture", "stratum": "paraphrase", "query": "draw a picture of a cat", "expected": ["generate_image"]},
-    {"id": "para-cancel-reminder", "stratum": "paraphrase", "query": "cancel my daily reminder", "expected": ["delete_automation", "pause_automation"]},
-    {"id": "para-forget-address", "stratum": "paraphrase", "query": "forget my old address", "expected": ["memory_remove", "memory_update"]},
-    {"id": "para-track-tasks", "stratum": "paraphrase", "query": "keep track of my tasks", "expected": ["todo_write", "todo_list", "todo_read"]},
-    {"id": "para-move-appointment", "stratum": "paraphrase", "query": "move my dentist appointment to Friday", "expected": ["calendar_update_event"]},
-    {"id": "para-make-spreadsheet", "stratum": "paraphrase", "query": "make a spreadsheet", "expected": ["write_document"]},
-    {"id": "para-last-week-talk", "stratum": "paraphrase", "query": "what did we talk about last week", "expected": ["search_conversations", "read_conversation_window"]},
+    {
+      "id": "para-todays-date",
+      "stratum": "paraphrase",
+      "query": "what's the date today",
+      "expected": ["get_current_time"]
+    },
+    {
+      "id": "para-remember-preference",
+      "stratum": "paraphrase",
+      "query": "remember that I prefer window seats",
+      "expected": ["memory_add", "core_memory"]
+    },
+    {
+      "id": "para-look-up-news",
+      "stratum": "paraphrase",
+      "query": "look up the latest news online",
+      "expected": ["web_search", "exa_search"]
+    },
+    {
+      "id": "para-run-terminal",
+      "stratum": "paraphrase",
+      "query": "run a terminal command",
+      "expected": ["bash", "bg_start"]
+    },
+    {
+      "id": "para-add-meeting",
+      "stratum": "paraphrase",
+      "query": "add a meeting to my schedule",
+      "expected": ["calendar_create_event"]
+    },
+    {
+      "id": "para-remind-me",
+      "stratum": "paraphrase",
+      "query": "remind me to call mom at 5pm",
+      "expected": ["create_automation"]
+    },
+    {
+      "id": "para-check-inbox",
+      "stratum": "paraphrase",
+      "query": "check my inbox",
+      "expected": ["mail_list_messages"]
+    },
+    {
+      "id": "para-compose-email",
+      "stratum": "paraphrase",
+      "query": "compose an email to Sam",
+      "expected": ["mail_create_draft"]
+    },
+    {
+      "id": "para-multiply",
+      "stratum": "paraphrase",
+      "query": "multiply two numbers",
+      "expected": ["calculate"]
+    },
+    {
+      "id": "para-open-notes",
+      "stratum": "paraphrase",
+      "query": "open notes.txt and show what it says",
+      "expected": ["read_file"]
+    },
+    {
+      "id": "para-save-text",
+      "stratum": "paraphrase",
+      "query": "save this text to a new file",
+      "expected": ["write_file"]
+    },
+    {
+      "id": "para-files-mentioning",
+      "stratum": "paraphrase",
+      "query": "find which files mention TODO",
+      "expected": ["grep"]
+    },
+    {
+      "id": "para-what-you-know",
+      "stratum": "paraphrase",
+      "query": "what do you know about me",
+      "expected": ["memory_search", "recent_memories", "core_memory"]
+    },
+    {
+      "id": "para-ask-assistant",
+      "stratum": "paraphrase",
+      "query": "ask another assistant to help with this",
+      "expected": ["delegate_to_agent", "send_message", "spawn_helper"]
+    },
+    {
+      "id": "para-download-page",
+      "stratum": "paraphrase",
+      "query": "download the contents of a webpage",
+      "expected": ["web_fetch"]
+    },
+    {
+      "id": "para-draw-picture",
+      "stratum": "paraphrase",
+      "query": "draw a picture of a cat",
+      "expected": ["generate_image"]
+    },
+    {
+      "id": "para-cancel-reminder",
+      "stratum": "paraphrase",
+      "query": "cancel my daily reminder",
+      "expected": ["delete_automation", "pause_automation"]
+    },
+    {
+      "id": "para-forget-address",
+      "stratum": "paraphrase",
+      "query": "forget my old address",
+      "expected": ["memory_remove", "memory_update"]
+    },
+    {
+      "id": "para-track-tasks",
+      "stratum": "paraphrase",
+      "query": "keep track of my tasks",
+      "expected": ["todo_write", "todo_list", "todo_read"]
+    },
+    {
+      "id": "para-move-appointment",
+      "stratum": "paraphrase",
+      "query": "move my dentist appointment to Friday",
+      "expected": ["calendar_update_event"]
+    },
+    {
+      "id": "para-make-spreadsheet",
+      "stratum": "paraphrase",
+      "query": "make a spreadsheet",
+      "expected": ["write_document"]
+    },
+    {
+      "id": "para-last-week-talk",
+      "stratum": "paraphrase",
+      "query": "what did we talk about last week",
+      "expected": ["search_conversations", "read_conversation_window"]
+    },
 
-    {"id": "neg-book-flight", "stratum": "negative", "query": "book a flight to Lisbon", "expected": []},
-    {"id": "neg-order-pizza", "stratum": "negative", "query": "order a pizza", "expected": []},
-    {"id": "neg-play-music", "stratum": "negative", "query": "play music on Spotify", "expected": []},
-    {"id": "neg-lights-off", "stratum": "negative", "query": "turn off the living room lights", "expected": []},
-    {"id": "neg-transfer-money", "stratum": "negative", "query": "transfer money to my savings account", "expected": []},
-    {"id": "neg-weather", "stratum": "negative", "query": "weather forecast", "expected": []},
-    {"id": "neg-post-tweet", "stratum": "negative", "query": "post a tweet", "expected": []},
-    {"id": "neg-phone-call", "stratum": "negative", "query": "phone call", "expected": []},
-    {"id": "neg-buy-tickets", "stratum": "negative", "query": "buy concert tickets", "expected": []},
-    {"id": "neg-translate", "stratum": "negative", "query": "translate into French", "expected": []},
+    {
+      "id": "neg-book-flight",
+      "stratum": "negative",
+      "query": "book a flight to Lisbon",
+      "expected": []
+    },
+    {
+      "id": "neg-order-pizza",
+      "stratum": "negative",
+      "query": "order a pizza",
+      "expected": []
+    },
+    {
+      "id": "neg-play-music",
+      "stratum": "negative",
+      "query": "play music on Spotify",
+      "expected": []
+    },
+    {
+      "id": "neg-lights-off",
+      "stratum": "negative",
+      "query": "turn off the living room lights",
+      "expected": []
+    },
+    {
+      "id": "neg-transfer-money",
+      "stratum": "negative",
+      "query": "transfer money to my savings account",
+      "expected": []
+    },
+    {
+      "id": "neg-weather",
+      "stratum": "negative",
+      "query": "weather forecast",
+      "expected": []
+    },
+    {
+      "id": "neg-post-tweet",
+      "stratum": "negative",
+      "query": "post a tweet",
+      "expected": []
+    },
+    {
+      "id": "neg-phone-call",
+      "stratum": "negative",
+      "query": "phone call",
+      "expected": []
+    },
+    {
+      "id": "neg-buy-tickets",
+      "stratum": "negative",
+      "query": "buy concert tickets",
+      "expected": []
+    },
+    {
+      "id": "neg-translate",
+      "stratum": "negative",
+      "query": "translate into French",
+      "expected": []
+    },
 
-    {"id": "hold-time-tokyo", "stratum": "holdout", "query": "what time is it in Tokyo", "expected": ["get_current_time"]},
-    {"id": "hold-sister-birthday", "stratum": "holdout", "query": "jot down that my sister's birthday is in May", "expected": ["memory_add", "core_memory"]},
-    {"id": "hold-cheap-laptops", "stratum": "holdout", "query": "search the internet for cheap laptops", "expected": ["web_search", "exa_search"]},
-    {"id": "hold-python-script", "stratum": "holdout", "query": "execute a python script", "expected": ["execute_code", "bash"]},
-    {"id": "hold-team-call", "stratum": "holdout", "query": "schedule a call with the team on Tuesday", "expected": ["calendar_create_event"]},
-    {"id": "hold-morning-summary", "stratum": "holdout", "query": "every morning send me a summary", "expected": ["create_automation"]},
-    {"id": "hold-boss-emails", "stratum": "holdout", "query": "any new emails from my boss", "expected": ["mail_list_messages"]},
-    {"id": "hold-reply-landlord", "stratum": "holdout", "query": "write a reply email to the landlord", "expected": ["mail_create_draft"]},
-    {"id": "hold-percent", "stratum": "holdout", "query": "what is 17 percent of 240", "expected": ["calculate"]},
-    {"id": "hold-config-contents", "stratum": "holdout", "query": "show me the contents of config.json", "expected": ["read_file"]},
-    {"id": "hold-new-plan-file", "stratum": "holdout", "query": "create a new file called plan.md", "expected": ["write_file"]},
-    {"id": "hold-function-used", "stratum": "holdout", "query": "where is this function used in the codebase", "expected": ["grep"]},
-    {"id": "hold-png-files", "stratum": "holdout", "query": "find all png files in the folder", "expected": ["glob", "list_dir"]},
-    {"id": "hold-favorite-color", "stratum": "holdout", "query": "do you remember my favorite color", "expected": ["memory_search", "core_memory", "recent_memories"]},
-    {"id": "hold-article-text", "stratum": "holdout", "query": "get the text of this article link", "expected": ["web_fetch"]},
-    {"id": "hold-sunset-art", "stratum": "holdout", "query": "make an illustration of a sunset", "expected": ["generate_image"]},
-    {"id": "hold-stop-weekly-job", "stratum": "holdout", "query": "stop the weekly report job", "expected": ["pause_automation", "delete_automation"]},
-    {"id": "hold-home-address", "stratum": "holdout", "query": "change my stored home address", "expected": ["memory_update"]},
-    {"id": "hold-task-done", "stratum": "holdout", "query": "mark the second task done", "expected": ["todo_write"]},
-    {"id": "hold-cancel-dentist", "stratum": "holdout", "query": "cancel tomorrow's dentist appointment", "expected": ["calendar_delete_event"]},
-    {"id": "hold-slide-deck", "stratum": "holdout", "query": "put together a slide deck", "expected": ["write_document"]},
-    {"id": "hold-budget-discussion", "stratum": "holdout", "query": "find where we discussed the budget", "expected": ["search_conversations"]},
-    {"id": "hold-undo-changes", "stratum": "holdout", "query": "restore the file from before your changes", "expected": ["checkpoint_restore"]},
-    {"id": "hold-drive-contract", "stratum": "holdout", "query": "look in my google drive for the contract", "expected": ["drive_search"]},
-    {"id": "hold-reword-docx", "stratum": "holdout", "query": "change the wording in this word document", "expected": ["propose_document_edit"]},
-    {"id": "hold-crop-photo", "stratum": "holdout", "query": "crop this photo", "expected": ["edit_image"]},
-    {"id": "hold-click-login", "stratum": "holdout", "query": "open a web page and click the login button", "expected": ["browser_navigate", "browser_act"]},
-    {"id": "hold-dev-server", "stratum": "holdout", "query": "start a long running server in the background", "expected": ["bg_start"]},
+    {
+      "id": "hold-time-tokyo",
+      "stratum": "holdout",
+      "query": "what time is it in Tokyo",
+      "expected": ["get_current_time"]
+    },
+    {
+      "id": "hold-sister-birthday",
+      "stratum": "holdout",
+      "query": "jot down that my sister's birthday is in May",
+      "expected": ["memory_add", "core_memory"]
+    },
+    {
+      "id": "hold-cheap-laptops",
+      "stratum": "holdout",
+      "query": "search the internet for cheap laptops",
+      "expected": ["web_search", "exa_search"]
+    },
+    {
+      "id": "hold-python-script",
+      "stratum": "holdout",
+      "query": "execute a python script",
+      "expected": ["execute_code", "bash"]
+    },
+    {
+      "id": "hold-team-call",
+      "stratum": "holdout",
+      "query": "schedule a call with the team on Tuesday",
+      "expected": ["calendar_create_event"]
+    },
+    {
+      "id": "hold-morning-summary",
+      "stratum": "holdout",
+      "query": "every morning send me a summary",
+      "expected": ["create_automation"]
+    },
+    {
+      "id": "hold-boss-emails",
+      "stratum": "holdout",
+      "query": "any new emails from my boss",
+      "expected": ["mail_list_messages"]
+    },
+    {
+      "id": "hold-reply-landlord",
+      "stratum": "holdout",
+      "query": "write a reply email to the landlord",
+      "expected": ["mail_create_draft"]
+    },
+    {
+      "id": "hold-percent",
+      "stratum": "holdout",
+      "query": "what is 17 percent of 240",
+      "expected": ["calculate"]
+    },
+    {
+      "id": "hold-config-contents",
+      "stratum": "holdout",
+      "query": "show me the contents of config.json",
+      "expected": ["read_file"]
+    },
+    {
+      "id": "hold-new-plan-file",
+      "stratum": "holdout",
+      "query": "create a new file called plan.md",
+      "expected": ["write_file"]
+    },
+    {
+      "id": "hold-function-used",
+      "stratum": "holdout",
+      "query": "where is this function used in the codebase",
+      "expected": ["grep"]
+    },
+    {
+      "id": "hold-png-files",
+      "stratum": "holdout",
+      "query": "find all png files in the folder",
+      "expected": ["glob", "list_dir"]
+    },
+    {
+      "id": "hold-favorite-color",
+      "stratum": "holdout",
+      "query": "do you remember my favorite color",
+      "expected": ["memory_search", "core_memory", "recent_memories"]
+    },
+    {
+      "id": "hold-article-text",
+      "stratum": "holdout",
+      "query": "get the text of this article link",
+      "expected": ["web_fetch"]
+    },
+    {
+      "id": "hold-sunset-art",
+      "stratum": "holdout",
+      "query": "make an illustration of a sunset",
+      "expected": ["generate_image"]
+    },
+    {
+      "id": "hold-stop-weekly-job",
+      "stratum": "holdout",
+      "query": "stop the weekly report job",
+      "expected": ["pause_automation", "delete_automation"]
+    },
+    {
+      "id": "hold-home-address",
+      "stratum": "holdout",
+      "query": "change my stored home address",
+      "expected": ["memory_update"]
+    },
+    {
+      "id": "hold-task-done",
+      "stratum": "holdout",
+      "query": "mark the second task done",
+      "expected": ["todo_write"]
+    },
+    {
+      "id": "hold-cancel-dentist",
+      "stratum": "holdout",
+      "query": "cancel tomorrow's dentist appointment",
+      "expected": ["calendar_delete_event"]
+    },
+    {
+      "id": "hold-slide-deck",
+      "stratum": "holdout",
+      "query": "put together a slide deck",
+      "expected": ["write_document"]
+    },
+    {
+      "id": "hold-budget-discussion",
+      "stratum": "holdout",
+      "query": "find where we discussed the budget",
+      "expected": ["search_conversations"]
+    },
+    {
+      "id": "hold-undo-changes",
+      "stratum": "holdout",
+      "query": "restore the file from before your changes",
+      "expected": ["checkpoint_restore"]
+    },
+    {
+      "id": "hold-drive-contract",
+      "stratum": "holdout",
+      "query": "look in my google drive for the contract",
+      "expected": ["drive_search"]
+    },
+    {
+      "id": "hold-reword-docx",
+      "stratum": "holdout",
+      "query": "change the wording in this word document",
+      "expected": ["propose_document_edit"]
+    },
+    {
+      "id": "hold-crop-photo",
+      "stratum": "holdout",
+      "query": "crop this photo",
+      "expected": ["edit_image"]
+    },
+    {
+      "id": "hold-click-login",
+      "stratum": "holdout",
+      "query": "open a web page and click the login button",
+      "expected": ["browser_navigate", "browser_act"]
+    },
+    {
+      "id": "hold-dev-server",
+      "stratum": "holdout",
+      "query": "start a long running server in the background",
+      "expected": ["bg_start"]
+    },
 
-    {"id": "holdneg-uber", "stratum": "holdout_negative", "query": "call an uber", "expected": []},
-    {"id": "holdneg-front-door", "stratum": "holdout_negative", "query": "unlock the front door", "expected": []},
-    {"id": "holdneg-sms", "stratum": "holdout_negative", "query": "text my mom on her phone", "expected": []},
-    {"id": "holdneg-electricity", "stratum": "holdout_negative", "query": "pay my electricity bill", "expected": []},
-    {"id": "holdneg-dinner-table", "stratum": "holdout_negative", "query": "book a table for two at 8", "expected": []},
-    {"id": "holdneg-football", "stratum": "holdout_negative", "query": "stream the football game", "expected": []},
-    {"id": "holdneg-printer", "stratum": "holdout_negative", "query": "send this to the printer", "expected": []}
+    {
+      "id": "holdneg-uber",
+      "stratum": "holdout_negative",
+      "query": "call an uber",
+      "expected": []
+    },
+    {
+      "id": "holdneg-front-door",
+      "stratum": "holdout_negative",
+      "query": "unlock the front door",
+      "expected": []
+    },
+    {
+      "id": "holdneg-sms",
+      "stratum": "holdout_negative",
+      "query": "text my mom on her phone",
+      "expected": []
+    },
+    {
+      "id": "holdneg-electricity",
+      "stratum": "holdout_negative",
+      "query": "pay my electricity bill",
+      "expected": []
+    },
+    {
+      "id": "holdneg-dinner-table",
+      "stratum": "holdout_negative",
+      "query": "book a table for two at 8",
+      "expected": []
+    },
+    {
+      "id": "holdneg-football",
+      "stratum": "holdout_negative",
+      "query": "stream the football game",
+      "expected": []
+    },
+    {
+      "id": "holdneg-printer",
+      "stratum": "holdout_negative",
+      "query": "send this to the printer",
+      "expected": []
+    }
   ]
 }

@@ -17,10 +17,7 @@ import {
   revealHiddenCharacters,
   type ApprovalDecide,
 } from '../../lib/approvals';
-import {
-  codingAgentDetails,
-  codingAgentHeadline,
-} from '../../lib/needs-you';
+import { codingAgentDetails, codingAgentHeadline } from '../../lib/needs-you';
 import { PLAN_TOOL, parsePlan } from '../../lib/plan';
 import { formatTime } from '../ui-bits';
 import { PlanCard } from './PlanCard';
@@ -99,12 +96,19 @@ function MatcherEditor({
  * editable scope for "for this session" and "always".
  */
 export function ApprovalCard(props: ApprovalCardProps) {
-  if (props.approval.tool === 'generate_image' || props.approval.tool === 'edit_image') {
-    return <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />;
+  if (
+    props.approval.tool === 'generate_image' ||
+    props.approval.tool === 'edit_image'
+  ) {
+    return (
+      <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />
+    );
   }
   // A plan reads as steps; one cut short falls back to the plain card.
   const plan =
-    props.approval.tool === PLAN_TOOL ? parsePlan(props.approval.arguments) : null;
+    props.approval.tool === PLAN_TOOL
+      ? parsePlan(props.approval.arguments)
+      : null;
   return plan ? (
     <PlanCard
       approval={props.approval}

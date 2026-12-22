@@ -56,10 +56,23 @@ afterEach(() => {
 });
 
 it('downloads a saved file through the authenticated workspace endpoint', async () => {
-  const download = vi.spyOn(daemon, 'downloadWorkspaceFile').mockImplementation(() => new Promise(() => {}));
-  render(<ChatExportScope.Provider value={downloadScope}><MarkdownMessage>{'[Download document](/api/workspace/file/download?path=reports%2Freport.docx)'}</MarkdownMessage></ChatExportScope.Provider>);
+  const download = vi
+    .spyOn(daemon, 'downloadWorkspaceFile')
+    .mockImplementation(() => new Promise(() => {}));
+  render(
+    <ChatExportScope.Provider value={downloadScope}>
+      <MarkdownMessage>
+        {
+          '[Download document](/api/workspace/file/download?path=reports%2Freport.docx)'
+        }
+      </MarkdownMessage>
+    </ChatExportScope.Provider>,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Download document' }));
-  expect(download).toHaveBeenCalledWith('reports/report.docx', expect.any(AbortSignal));
+  expect(download).toHaveBeenCalledWith(
+    'reports/report.docx',
+    expect.any(AbortSignal),
+  );
 });
 
 async function animatedPreview() {
@@ -308,10 +321,17 @@ it('honours the console motion setting even when it changes with a preview open'
   const { animate, frame } = await animatedPreview();
   const saved = localStorage.getItem('anima.appearance');
   try {
-    localStorage.setItem('anima.appearance', JSON.stringify({ reduceMotion: true }));
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({ reduceMotion: true }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Enter fullscreen' }));
-    expect(screen.getByRole('dialog', { name: 'Artifact preview' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Close artifact preview' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Artifact preview' }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Close artifact preview' }),
+    );
     expect(animate).not.toHaveBeenCalled();
     expect(frame).not.toBeInTheDocument();
   } finally {
@@ -523,7 +543,12 @@ it('keeps the file mounted through its exit, then releases it completely', () =>
   const download = vi
     .spyOn(daemon, 'downloadWorkspaceFile')
     .mockImplementation(() => new Promise(() => {}));
-  render(<>{layout()}<button>Another action</button></>);
+  render(
+    <>
+      {layout()}
+      <button>Another action</button>
+    </>,
+  );
   const opener = screen.getByRole('button', { name: `Open ${path}` });
   fireEvent.click(opener);
   const panel = screen.getByRole('complementary');

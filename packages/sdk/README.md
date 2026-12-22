@@ -78,8 +78,16 @@ Use the owner client with an existing direct web or API chat. The same local che
 const view = await client.chatCapabilities.get(agentId, sessionId);
 if (view.readiness && !view.preparing) {
   const checked = new Date(view.readiness.checkedAtMs);
-  const sources = view.readiness.tools.find((tool) => tool.name === 'connected_search');
-  console.log(checked, view.basis, sources?.available, sources?.reason, sources?.repair);
+  const sources = view.readiness.tools.find(
+    (tool) => tool.name === 'connected_search',
+  );
+  console.log(
+    checked,
+    view.basis,
+    sources?.available,
+    sources?.reason,
+    sources?.repair,
+  );
 }
 ```
 

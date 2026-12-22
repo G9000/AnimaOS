@@ -134,7 +134,12 @@ export interface Run {
   status: RunStatus;
   /** Effective waiting order; absent on older daemons and null outside the queue. */
   queueOrder?: number | null;
-  input: { text: string; attachmentIds: string[]; skill: string | null; readOnly?: boolean };
+  input: {
+    text: string;
+    attachmentIds: string[];
+    skill: string | null;
+    readOnly?: boolean;
+  };
   createdAtMs: number;
   startedAtMs: number | null;
   finishedAtMs: number | null;

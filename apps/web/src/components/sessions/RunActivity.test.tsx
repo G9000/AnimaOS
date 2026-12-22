@@ -54,7 +54,6 @@ it.each(['queued', 'running'] as const)(
   },
 );
 
-
 // These suites check the detailed view; Show work off has its own tests.
 beforeEach(() => saveAppearancePreferences({ showWork: true }));
 afterEach(() => saveAppearancePreferences({ showWork: false }));
@@ -258,7 +257,9 @@ describe('RunActivity', () => {
         actions={{ onSteerQueued }}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Steer' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Steer' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows the compaction phase and a check-in’s run without its prompt', () => {
@@ -604,7 +605,9 @@ describe('RunOutcomeCard', () => {
     });
     expect(within(recordedActions).getAllByText('Wrote file')).toHaveLength(2);
     // Raw previews wait behind Details; each row reads as one line.
-    expect(within(recordedActions).getAllByText('Wrote file')[0]).not.toBeVisible();
+    expect(
+      within(recordedActions).getAllByText('Wrote file')[0],
+    ).not.toBeVisible();
     expect(within(recordedActions).getAllByText('Write file')).toHaveLength(3);
     expect(
       within(recordedActions).getAllByText('path: <script>notes.txt</script>'),
@@ -697,7 +700,9 @@ describe('RunOutcomeCard', () => {
         />
       </>,
     );
-    expect(screen.getAllByText(/^This reply ran out of time\./)).toHaveLength(2);
+    expect(screen.getAllByText(/^This reply ran out of time\./)).toHaveLength(
+      2,
+    );
     expect(screen.queryByText(/Shared execution deadline/)).toBeNull();
   });
 

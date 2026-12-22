@@ -112,7 +112,7 @@ function createAgencyDir(agencyYaml = DEFAULT_AGENCY_YAML): string {
 
 function readHistory(dir: string) {
   return JSON.parse(
-    readFileSync(join(dir, LAUNCH_HISTORY_FILENAME), 'utf-8')
+    readFileSync(join(dir, LAUNCH_HISTORY_FILENAME), 'utf-8'),
   ) as Array<{
     task: string;
     result: string;
@@ -136,29 +136,68 @@ describe('launch command daemon plain-text mode', () => {
   });
 
   it('launches per-agent model providers without leaking the global API key across providers', async () => {
-    writeFileSync(join(agencyDir, 'anima.yaml'), JSON.stringify({
-      name: 'Mixed team', provider: 'openai', model: 'default-model',
-      agents: [
-        { name: 'Manager', bio: 'Lead', system: 'Coordinate', provider: 'anthropic', model: 'lead-model' },
-        { name: 'Legacy', bio: 'Work', system: 'Work' },
-        { name: 'Override', bio: 'Work', system: 'Work', provider: 'google', model: 'worker-model' },
-      ],
-    }));
+    writeFileSync(
+      join(agencyDir, 'anima.yaml'),
+      JSON.stringify({
+        name: 'Mixed team',
+        provider: 'openai',
+        model: 'default-model',
+        agents: [
+          {
+            name: 'Manager',
+            bio: 'Lead',
+            system: 'Coordinate',
+            provider: 'anthropic',
+            model: 'lead-model',
+          },
+          { name: 'Legacy', bio: 'Work', system: 'Work' },
+          {
+            name: 'Override',
+            bio: 'Work',
+            system: 'Work',
+            provider: 'google',
+            model: 'worker-model',
+          },
+        ],
+      }),
+    );
     vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-env');
     vi.stubEnv('GOOGLE_API_KEY', 'google-env');
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    const client = { swarms: mockSwarms({
-      create: vi.fn().mockResolvedValue({ id: 'mixed' }),
-      run: vi.fn().mockResolvedValue({ result: { status: 'success', durationMs: 1 } }),
-    }) };
-    await executeLaunchCommand('Work', { dir: agencyDir, tui: false, apiKey: 'openai-flag' }, { client });
-    expect(client.swarms.create).toHaveBeenCalledWith(expect.objectContaining({
-      manager: expect.objectContaining({ provider: 'anthropic', model: 'lead-model', settings: expect.objectContaining({ apiKey: 'anthropic-env' }) }),
-      workers: [
-        expect.objectContaining({ provider: 'openai', model: 'default-model', settings: expect.objectContaining({ apiKey: 'openai-flag' }) }),
-        expect.objectContaining({ provider: 'google', model: 'worker-model', settings: expect.objectContaining({ apiKey: 'google-env' }) }),
-      ],
-    }));
+    const client = {
+      swarms: mockSwarms({
+        create: vi.fn().mockResolvedValue({ id: 'mixed' }),
+        run: vi
+          .fn()
+          .mockResolvedValue({ result: { status: 'success', durationMs: 1 } }),
+      }),
+    };
+    await executeLaunchCommand(
+      'Work',
+      { dir: agencyDir, tui: false, apiKey: 'openai-flag' },
+      { client },
+    );
+    expect(client.swarms.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        manager: expect.objectContaining({
+          provider: 'anthropic',
+          model: 'lead-model',
+          settings: expect.objectContaining({ apiKey: 'anthropic-env' }),
+        }),
+        workers: [
+          expect.objectContaining({
+            provider: 'openai',
+            model: 'default-model',
+            settings: expect.objectContaining({ apiKey: 'openai-flag' }),
+          }),
+          expect.objectContaining({
+            provider: 'google',
+            model: 'worker-model',
+            settings: expect.objectContaining({ apiKey: 'google-env' }),
+          }),
+        ],
+      }),
+    );
   });
 
   it('creates and runs a daemon swarm for single-shot plain-text launch', async () => {
@@ -184,7 +223,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     expect(client.swarms.create).toHaveBeenCalledWith(
@@ -209,7 +248,7 @@ describe('launch command daemon plain-text mode', () => {
             system: 'Complete the assigned work',
           }),
         ]),
-      })
+      }),
     );
     expect(client.swarms.run).toHaveBeenCalledWith('swarm-1', {
       text: 'Ship the patch',
@@ -249,15 +288,15 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     expect(errorSpy).toHaveBeenCalledWith(
       'Warning:',
-      'daemon unavailable. Launch tasks will fail until the daemon is reachable.'
+      'daemon unavailable. Launch tasks will fail until the daemon is reachable.',
     );
     expect(logSpy).toHaveBeenCalledWith(
-      'Daemon reachable again. Launch tasks can run.'
+      'Daemon reachable again. Launch tasks can run.',
     );
   });
 
@@ -279,7 +318,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -301,7 +340,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     expect(client.swarms.create).toHaveBeenCalledWith(
@@ -313,16 +352,16 @@ describe('launch command daemon plain-text mode', () => {
             expect.objectContaining({ name: 'memory_add' }),
           ]),
         }),
-      })
+      }),
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const managerTools = createdSwarm?.manager?.tools ?? [];
     const memorySearch = managerTools.find(
-      (tool: { name: string }) => tool.name === 'memory_search'
+      (tool: { name: string }) => tool.name === 'memory_search',
     );
     const memoryAdd = managerTools.find(
-      (tool: { name: string }) => tool.name === 'memory_add'
+      (tool: { name: string }) => tool.name === 'memory_add',
     );
 
     expect(memorySearch?.parameters).toEqual({
@@ -361,7 +400,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -383,12 +422,12 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const webFetch = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'web_fetch'
+      (tool: { name: string }) => tool.name === 'web_fetch',
     );
 
     expect(webFetch).toEqual(
@@ -402,7 +441,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['url'],
         },
-      })
+      }),
     );
   });
 
@@ -424,7 +463,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -446,15 +485,15 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const calculate = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'calculate'
+      (tool: { name: string }) => tool.name === 'calculate',
     );
     const currentTime = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'get_current_time'
+      (tool: { name: string }) => tool.name === 'get_current_time',
     );
 
     expect(calculate).toEqual(
@@ -467,7 +506,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['expression'],
         },
-      })
+      }),
     );
 
     expect(currentTime).toEqual(
@@ -477,7 +516,7 @@ describe('launch command daemon plain-text mode', () => {
           type: 'object',
           properties: {},
         },
-      })
+      }),
     );
   });
 
@@ -499,7 +538,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -521,15 +560,15 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const readFile = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'read_file'
+      (tool: { name: string }) => tool.name === 'read_file',
     );
     const listDir = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'list_dir'
+      (tool: { name: string }) => tool.name === 'list_dir',
     );
 
     expect(readFile).toEqual(
@@ -544,7 +583,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['file_path'],
         },
-      })
+      }),
     );
 
     expect(listDir).toEqual(
@@ -557,7 +596,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['path'],
         },
-      })
+      }),
     );
   });
 
@@ -579,7 +618,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -601,15 +640,15 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const glob = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'glob'
+      (tool: { name: string }) => tool.name === 'glob',
     );
     const grep = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'grep'
+      (tool: { name: string }) => tool.name === 'grep',
     );
 
     expect(glob).toEqual(
@@ -623,7 +662,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['pattern'],
         },
-      })
+      }),
     );
 
     expect(grep).toEqual(
@@ -638,7 +677,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['pattern'],
         },
-      })
+      }),
     );
   });
 
@@ -661,7 +700,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -683,18 +722,18 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const writeFile = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'write_file'
+      (tool: { name: string }) => tool.name === 'write_file',
     );
     const editFile = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'edit_file'
+      (tool: { name: string }) => tool.name === 'edit_file',
     );
     const multiEdit = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'multi_edit'
+      (tool: { name: string }) => tool.name === 'multi_edit',
     );
 
     expect(writeFile).toEqual(
@@ -708,7 +747,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['file_path', 'content'],
         },
-      })
+      }),
     );
 
     expect(editFile).toEqual(
@@ -723,7 +762,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['file_path', 'old_string', 'new_string'],
         },
-      })
+      }),
     );
 
     expect(multiEdit).toEqual(
@@ -747,7 +786,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['file_path', 'edits'],
         },
-      })
+      }),
     );
   });
 
@@ -772,7 +811,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -794,24 +833,24 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const bash = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'bash'
+      (tool: { name: string }) => tool.name === 'bash',
     );
     const bgStart = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'bg_start'
+      (tool: { name: string }) => tool.name === 'bg_start',
     );
     const bgOutput = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'bg_output'
+      (tool: { name: string }) => tool.name === 'bg_output',
     );
     const bgStop = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'bg_stop'
+      (tool: { name: string }) => tool.name === 'bg_stop',
     );
     const bgList = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'bg_list'
+      (tool: { name: string }) => tool.name === 'bg_list',
     );
 
     expect(bash).toEqual(
@@ -826,7 +865,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['command'],
         },
-      })
+      }),
     );
 
     expect(bgStart).toEqual(
@@ -840,7 +879,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['command'],
         },
-      })
+      }),
     );
 
     expect(bgOutput).toEqual(
@@ -854,7 +893,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['id'],
         },
-      })
+      }),
     );
 
     expect(bgStop).toEqual(
@@ -867,7 +906,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['id'],
         },
-      })
+      }),
     );
 
     expect(bgList).toEqual(
@@ -877,7 +916,7 @@ describe('launch command daemon plain-text mode', () => {
           type: 'object',
           properties: {},
         },
-      })
+      }),
     );
   });
 
@@ -899,7 +938,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -921,15 +960,15 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     const createdSwarm = client.swarms.create.mock.calls[0]?.[0];
     const todoWrite = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'todo_write'
+      (tool: { name: string }) => tool.name === 'todo_write',
     );
     const todoRead = createdSwarm?.manager?.tools?.find(
-      (tool: { name: string }) => tool.name === 'todo_read'
+      (tool: { name: string }) => tool.name === 'todo_read',
     );
 
     expect(todoWrite).toEqual(
@@ -956,7 +995,7 @@ describe('launch command daemon plain-text mode', () => {
           },
           required: ['todos'],
         },
-      })
+      }),
     );
 
     expect(todoRead).toEqual(
@@ -966,7 +1005,7 @@ describe('launch command daemon plain-text mode', () => {
           type: 'object',
           properties: {},
         },
-      })
+      }),
     );
   });
 
@@ -985,7 +1024,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -1009,14 +1048,14 @@ describe('launch command daemon plain-text mode', () => {
         strategy: 'supervisor',
         maxParallelDelegations: 2,
       },
-      { client }
+      { client },
     );
 
     expect(client.swarms.create).toHaveBeenCalledWith(
       expect.objectContaining({
         strategy: 'supervisor',
         maxParallelDelegations: 2,
-      })
+      }),
     );
   });
 
@@ -1037,7 +1076,7 @@ describe('launch command daemon plain-text mode', () => {
         '  - name: worker-a',
         '    bio: Execute tasks',
         '    system: Complete the assigned work',
-      ].join('\n')
+      ].join('\n'),
     );
 
     const client = {
@@ -1061,7 +1100,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: false,
       },
-      { client }
+      { client },
     );
 
     expect(client.swarms.create).toHaveBeenCalledWith(
@@ -1072,11 +1111,11 @@ describe('launch command daemon plain-text mode', () => {
             expect.objectContaining({ name: 'recent_memories' }),
           ]),
         }),
-      })
+      }),
     );
     expect(errorSpy).toHaveBeenCalledWith(
       'Warning:',
-      'Ignoring unregistered tool slug(s) for agent "manager": strategic_roadmap. Launch binds only daemon-registered tools; other anima.yaml tool entries remain declarative.'
+      'Ignoring unregistered tool slug(s) for agent "manager": strategic_roadmap. Launch binds only daemon-registered tools; other anima.yaml tool entries remain declarative.',
     );
     expect(process.exitCode).toBeUndefined();
   });
@@ -1114,7 +1153,7 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(client.swarms.create).toHaveBeenCalledOnce();
@@ -1162,19 +1201,19 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).toHaveBeenCalledWith(
       'Warning:',
-      'daemon unavailable. Launch tasks will fail until the daemon is reachable.'
+      'daemon unavailable. Launch tasks will fail until the daemon is reachable.',
     );
     expect(errorSpy.mock.calls).not.toContainEqual([
       'Error:',
       expect.any(String),
     ]);
     expect(logSpy).toHaveBeenCalledWith(
-      'Daemon reachable again. Launch tasks can run.'
+      'Daemon reachable again. Launch tasks can run.',
     );
   });
 
@@ -1206,18 +1245,18 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).toHaveBeenCalledWith(
       'Warning:',
-      'daemon unavailable. Launch tasks will fail until the daemon is reachable.'
+      'daemon unavailable. Launch tasks will fail until the daemon is reachable.',
     );
     expect(logSpy).toHaveBeenCalledWith(
-      'Type "exit" to quit. Type "/health" to recheck daemon connectivity.\n'
+      'Type "exit" to quit. Type "/health" to recheck daemon connectivity.\n',
     );
     expect(logSpy).toHaveBeenCalledWith(
-      'Daemon reachable again. Launch tasks can run.'
+      'Daemon reachable again. Launch tasks can run.',
     );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(client.swarms.run).not.toHaveBeenCalled();
@@ -1248,12 +1287,12 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith(
-      'Commands: /help show available commands · /health recheck daemon connectivity · exit quit'
+      'Commands: /help show available commands · /health recheck daemon connectivity · exit quit',
     );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(client.swarms.run).not.toHaveBeenCalled();
@@ -1284,15 +1323,15 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith(
-      'Type "exit" to quit. Type "/health" to recheck daemon connectivity.\n'
+      'Type "exit" to quit. Type "/health" to recheck daemon connectivity.\n',
     );
     expect(logSpy).toHaveBeenCalledWith(
-      'Daemon reachable. Launch tasks can run.'
+      'Daemon reachable. Launch tasks can run.',
     );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(client.swarms.run).not.toHaveBeenCalled();
@@ -1322,12 +1361,12 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith(
-      'Commands: /help show available commands · exit quit'
+      'Commands: /help show available commands · exit quit',
     );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(client.swarms.run).not.toHaveBeenCalled();
@@ -1357,13 +1396,13 @@ describe('launch command daemon plain-text mode', () => {
       {
         client,
         createReadline: () => readline as any,
-      }
+      },
     );
 
     expect(errorSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith('Type "exit" to quit.\n');
     expect(logSpy).toHaveBeenCalledWith(
-      'Daemon health checks unavailable in this session.'
+      'Daemon health checks unavailable in this session.',
     );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(client.swarms.run).not.toHaveBeenCalled();
@@ -1393,7 +1432,7 @@ describe('launch command daemon plain-text mode', () => {
         tui: false,
         apiKey: 'secret',
       },
-      { client }
+      { client },
     );
 
     expect(client.swarms.create).toHaveBeenCalledWith(
@@ -1406,7 +1445,7 @@ describe('launch command daemon plain-text mode', () => {
             settings: { apiKey: 'secret' },
           }),
         ]),
-      })
+      }),
     );
     expect(client.swarms.run).toHaveBeenCalledWith('swarm-override', {
       text: 'Refuse override',
@@ -1445,7 +1484,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -1453,10 +1492,10 @@ describe('launch command daemon plain-text mode', () => {
     };
 
     await expect(element.props.onTask('First task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' })
+      expect.objectContaining({ status: 'success' }),
     );
     await expect(element.props.onTask('Second task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' })
+      expect.objectContaining({ status: 'success' }),
     );
 
     expect(client.swarms.create).toHaveBeenCalledOnce();
@@ -1496,8 +1535,8 @@ describe('launch command daemon plain-text mode', () => {
           },
         ],
         null,
-        2
-      ) + '\n'
+        2,
+      ) + '\n',
     );
 
     const client = {
@@ -1513,7 +1552,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement();
@@ -1545,8 +1584,8 @@ describe('launch command daemon plain-text mode', () => {
           },
         ],
         null,
-        2
-      ) + '\n'
+        2,
+      ) + '\n',
     );
 
     const client = {
@@ -1562,7 +1601,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -1601,8 +1640,8 @@ describe('launch command daemon plain-text mode', () => {
           },
         ],
         null,
-        2
-      ) + '\n'
+        2,
+      ) + '\n',
     );
 
     const client = {
@@ -1618,7 +1657,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -1631,7 +1670,7 @@ describe('launch command daemon plain-text mode', () => {
             result: string;
             isError: boolean;
             label?: string;
-          }>
+          }>,
         ) => void;
       };
     };
@@ -1671,8 +1710,8 @@ describe('launch command daemon plain-text mode', () => {
           },
         ],
         null,
-        2
-      ) + '\n'
+        2,
+      ) + '\n',
     );
 
     const client = {
@@ -1703,7 +1742,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -1718,7 +1757,7 @@ describe('launch command daemon plain-text mode', () => {
     expect(readHistory(agencyDir)).toEqual([]);
 
     await expect(element.props.onTask('Fresh task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' })
+      expect.objectContaining({ status: 'success' }),
     );
 
     expect(readHistory(agencyDir)).toEqual([
@@ -1745,8 +1784,8 @@ describe('launch command daemon plain-text mode', () => {
           },
         ],
         null,
-        2
-      ) + '\n'
+        2,
+      ) + '\n',
     );
 
     const client = {
@@ -1777,7 +1816,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -1800,10 +1839,10 @@ describe('launch command daemon plain-text mode', () => {
     element.props.onClearHistory();
 
     await expect(element.props.onTask('First task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' })
+      expect.objectContaining({ status: 'success' }),
     );
     await expect(element.props.onTask('Second task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' })
+      expect.objectContaining({ status: 'success' }),
     );
 
     expect(client.swarms.create).toHaveBeenCalledOnce();
@@ -1857,7 +1896,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     expect(client.swarms.create).toHaveBeenCalledOnce();
@@ -1877,7 +1916,7 @@ describe('launch command daemon plain-text mode', () => {
         startRun: expect.any(Function),
         stopRun: expect.any(Function),
         streamEvents: expect.any(Function),
-      })
+      }),
     );
   });
 
@@ -1912,7 +1951,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const sessionApi = harness.getElement()?.props.sessionApi as
@@ -1921,28 +1960,31 @@ describe('launch command daemon plain-text mode', () => {
           listSessions: (
             agentId: string,
             cursor?: string,
-            signal?: AbortSignal
+            signal?: AbortSignal,
           ) => Promise<unknown>;
           createSession: (agentId: string, title?: string) => Promise<unknown>;
           getMessages: (
             agentId: string,
             sessionId: string,
             before?: string,
-            signal?: AbortSignal
+            signal?: AbortSignal,
           ) => Promise<unknown>;
           listRuns: (
             agentId: string,
             sessionId: string,
-            signal?: AbortSignal
+            signal?: AbortSignal,
           ) => Promise<unknown>;
           startRun: (
             agentId: string,
             sessionId: string,
             input: { text: string },
-            idempotencyKey: string
+            idempotencyKey: string,
           ) => Promise<unknown>;
           stopRun: (agentId: string, runId: string) => Promise<unknown>;
-          streamEvents: (agentId: string, signal: AbortSignal) => AsyncIterable<unknown>;
+          streamEvents: (
+            agentId: string,
+            signal: AbortSignal,
+          ) => AsyncIterable<unknown>;
         }
       | undefined;
 
@@ -1973,18 +2015,18 @@ describe('launch command daemon plain-text mode', () => {
     expect(client.sessions.messages).toHaveBeenCalledWith(
       'agent-1',
       'session-1',
-      { before: 'message-1', signal }
+      { before: 'message-1', signal },
     );
     expect(client.runs.listForSession).toHaveBeenCalledWith(
       'agent-1',
       'session-1',
-      { signal }
+      { signal },
     );
     expect(client.runs.start).toHaveBeenCalledWith(
       'agent-1',
       'session-1',
       input,
-      { idempotencyKey: 'idempotency-1', signal: undefined }
+      { idempotencyKey: 'idempotency-1', signal: undefined },
     );
     expect(client.runs.stop).toHaveBeenCalledWith('agent-1', 'run-1');
     expect(client.events.stream).toHaveBeenCalledWith('agent-1', { signal });
@@ -1993,21 +2035,57 @@ describe('launch command daemon plain-text mode', () => {
   it('wires approval and clarification review through the existing daemon clients', async () => {
     const harness = createDaemonTuiHarness();
     const signal = new AbortController().signal;
-    const approvals = { list: vi.fn().mockResolvedValue({ approvals: [], nextCursor: null }), decide: vi.fn().mockResolvedValue({}) };
-    const interactions = { list: vi.fn().mockResolvedValue([]), answer: vi.fn().mockResolvedValue({}) };
-    await executeLaunchCommand(undefined, { dir: agencyDir, tui: true }, {
-      client: withTuiSessionClients({ swarms: mockSwarms(), approvals, interactions }), ...harness.deps,
-    });
-    const sessionApi = harness.getElement()?.props.sessionApi as import('@animaos/tui').TuiSessionApi;
+    const approvals = {
+      list: vi.fn().mockResolvedValue({ approvals: [], nextCursor: null }),
+      decide: vi.fn().mockResolvedValue({}),
+    };
+    const interactions = {
+      list: vi.fn().mockResolvedValue([]),
+      answer: vi.fn().mockResolvedValue({}),
+    };
+    await executeLaunchCommand(
+      undefined,
+      { dir: agencyDir, tui: true },
+      {
+        client: withTuiSessionClients({
+          swarms: mockSwarms(),
+          approvals,
+          interactions,
+        }),
+        ...harness.deps,
+      },
+    );
+    const sessionApi = harness.getElement()?.props
+      .sessionApi as import('@animaos/tui').TuiSessionApi;
     expect(sessionApi.review).toBeDefined();
     await sessionApi.review!.listPendingApprovals(signal);
     await sessionApi.review!.listClarifications('agent-a', 'session-a', signal);
-    await sessionApi.review!.decideApproval('approval-a', { decision: 'deny', revision: 3, note: 'No' });
-    await sessionApi.review!.answerClarification('agent-a', 'session-a', 'question-a', { revision: 2, answers: [] });
+    await sessionApi.review!.decideApproval('approval-a', {
+      decision: 'deny',
+      revision: 3,
+      note: 'No',
+    });
+    await sessionApi.review!.answerClarification(
+      'agent-a',
+      'session-a',
+      'question-a',
+      { revision: 2, answers: [] },
+    );
     expect(approvals.list).toHaveBeenCalledWith({ status: 'pending', signal });
-    expect(approvals.decide).toHaveBeenCalledWith('approval-a', { decision: 'deny', revision: 3, note: 'No' });
-    expect(interactions.list).toHaveBeenCalledWith('agent-a', 'session-a', { signal });
-    expect(interactions.answer).toHaveBeenCalledWith('agent-a', 'session-a', 'question-a', { revision: 2, answers: [] });
+    expect(approvals.decide).toHaveBeenCalledWith('approval-a', {
+      decision: 'deny',
+      revision: 3,
+      note: 'No',
+    });
+    expect(interactions.list).toHaveBeenCalledWith('agent-a', 'session-a', {
+      signal,
+    });
+    expect(interactions.answer).toHaveBeenCalledWith(
+      'agent-a',
+      'session-a',
+      'question-a',
+      { revision: 2, answers: [] },
+    );
   });
 
   it('reports missing TUI session clients as a recoverable launch error', async () => {
@@ -2020,13 +2098,13 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: { swarms: mockSwarms() }, ...harness.deps }
+      { client: { swarms: mockSwarms() }, ...harness.deps },
     );
 
     expect(process.exitCode).toBe(1);
     expect(error).toHaveBeenCalledWith(
       'Error:',
-      'TUI launch requires these daemon clients: agents, sessions, runs, events.'
+      'TUI launch requires these daemon clients: agents, sessions, runs, events.',
     );
     expect(harness.render).not.toHaveBeenCalled();
   });
@@ -2045,7 +2123,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -2112,7 +2190,7 @@ describe('launch command daemon plain-text mode', () => {
         dir: agencyDir,
         tui: true,
       },
-      { client: withTuiSessionClients(client), ...harness.deps }
+      { client: withTuiSessionClients(client), ...harness.deps },
     );
 
     const element = harness.getElement() as unknown as {
@@ -2124,7 +2202,7 @@ describe('launch command daemon plain-text mode', () => {
 
     expect(element.props.preflightWarning).toContain('daemon unavailable');
     expect(element.props.preflightWarning).toContain(
-      'Launch tasks will fail until the daemon is reachable.'
+      'Launch tasks will fail until the daemon is reachable.',
     );
     expect(typeof element.props.pollDaemonWarning).toBe('function');
   });
@@ -2157,7 +2235,7 @@ describe('launch command daemon plain-text mode', () => {
           durationMs: 12,
           result: 'Found prior note',
         },
-      }
+      },
     );
 
     expect(emit).toHaveBeenCalledWith(
@@ -2166,7 +2244,7 @@ describe('launch command daemon plain-text mode', () => {
         toolName: 'memory_search',
         result: 'Found prior note',
       }),
-      'launch:manager'
+      'launch:manager',
     );
   });
 });

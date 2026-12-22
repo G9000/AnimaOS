@@ -61,19 +61,27 @@ const RUST = {
 
 const target = process.argv[2] ?? 'all';
 if (!['all', 'graders', ...Object.keys(RUST)].includes(target)) {
-  console.error(`usage: run-tier1.mjs [all|graders|${Object.keys(RUST).join('|')}]`);
+  console.error(
+    `usage: run-tier1.mjs [all|graders|${Object.keys(RUST).join('|')}]`,
+  );
   process.exit(2);
 }
 
 function run(command, args, env = {}) {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: { ...process.env, ...env },
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
 function graders() {
   const dir = join(ROOT, 'tools/tool-eval/test');
-  const files = readdirSync(dir).filter((name) => name.endsWith('.test.mjs')).map((name) => join(dir, name));
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith('.test.mjs'))
+    .map((name) => join(dir, name));
   return run('node', ['--test', ...files]);
 }
 
@@ -86,17 +94,32 @@ const MIN_TESTS = {
   discovery: 5,
   harness: 5 + RUST.harness.length - 1 - Object.keys(HARNESS_MINIMUMS).length,
 };
-const REPORTS = { catalog: ['catalog'], discovery: ['discovery', 'everyday-discovery', 'routing'], harness: [] };
+const REPORTS = {
+  catalog: ['catalog'],
+  discovery: ['discovery', 'everyday-discovery', 'routing'],
+  harness: [],
+};
 
 function rust(names) {
-  const reportDir = resolve(ROOT, process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval');
-  const reports = names.flatMap((name) => REPORTS[name]).map((name) => join(reportDir, `${name}.json`));
+  const reportDir = resolve(
+    ROOT,
+    process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval',
+  );
+  const reports = names
+    .flatMap((name) => REPORTS[name])
+    .map((name) => join(reportDir, `${name}.json`));
   for (const file of reports) rmSync(file, { force: true });
   // `--exact` is not used: module filters select every test in that module.
   const filters = names.flatMap((name) => RUST[name]);
   const result = spawnSync(
     'bun',
-    ['tools/workspace-dev/scripts/run-rust-daemon-tests.ts', '--lib', '--', ...filters, '--nocapture'],
+    [
+      'tools/workspace-dev/scripts/run-rust-daemon-tests.ts',
+      '--lib',
+      '--',
+      ...filters,
+      '--nocapture',
+    ],
     {
       cwd: ROOT,
       stdio: ['inherit', 'pipe', 'inherit'],
@@ -108,13 +131,20 @@ function rust(names) {
   const output = result.stdout.toString();
   process.stdout.write(output);
   if (result.status !== 0) return result.status ?? 1;
-  const ran = [...output.matchAll(/test result: \w+\. (\d+) passed/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  const ran = [...output.matchAll(/test result: \w+\. (\d+) passed/g)].reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
   let needed = names.reduce((sum, name) => sum + MIN_TESTS[name], 0);
   const missing = reports.filter((file) => !existsSync(file));
   if (names.includes('harness')) {
-    const passed = output.split(/\r?\n/).filter((line) => line.endsWith(' ... ok'));
+    const passed = output
+      .split(/\r?\n/)
+      .filter((line) => line.endsWith(' ... ok'));
     for (const [prefix, minimum] of Object.entries(HARNESS_MINIMUMS)) {
-      const count = passed.filter((line) => line.includes(`test ${prefix}`)).length;
+      const count = passed.filter((line) =>
+        line.includes(`test ${prefix}`),
+      ).length;
       if (count < minimum) missing.push(`${prefix} (${count}/${minimum})`);
       needed += count;
     }

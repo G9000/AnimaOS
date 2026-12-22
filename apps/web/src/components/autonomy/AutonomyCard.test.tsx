@@ -10,7 +10,12 @@ const FREE: AgentAutonomy = {
   smartCheck: false,
   smartPolicy: '',
   denyPatterns: ['rm -rf build/*'],
-  policy: { write: 'allow', exec: 'allow', network: 'allow', delegate: 'allow' },
+  policy: {
+    write: 'allow',
+    exec: 'allow',
+    network: 'allow',
+    delegate: 'allow',
+  },
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -46,12 +51,18 @@ describe('AutonomyCard', () => {
     const save = mockDaemon();
     const onModeChanged = vi.fn();
     render(<AutonomyCard agentId="agent-1" onModeChanged={onModeChanged} />);
-    const free = await screen.findByRole('radio', { name: /^Only for risky things/ });
+    const free = await screen.findByRole('radio', {
+      name: /^Only for risky things/,
+    });
     expect(free).toBeChecked();
     expect(screen.getByText('Recommended')).toBeVisible();
-    await user.click(screen.getByRole('radio', { name: /^Before every change/ }));
+    await user.click(
+      screen.getByRole('radio', { name: /^Before every change/ }),
+    );
     await waitFor(() =>
-      expect(screen.getByRole('radio', { name: /^Before every change/ })).toBeChecked(),
+      expect(
+        screen.getByRole('radio', { name: /^Before every change/ }),
+      ).toBeChecked(),
     );
     expect(save).toHaveBeenCalledWith('agent-1', { mode: 'strict' });
     expect(onModeChanged).toHaveBeenCalledOnce();
@@ -62,13 +73,21 @@ describe('AutonomyCard', () => {
       .mockResolvedValueOnce(FREE)
       .mockResolvedValue({ ...FREE, mode: 'custom' });
     const { rerender } = render(<AutonomyCard agentId="agent-1" />);
-    expect(await screen.findByRole('radio', { name: /^Only for risky things/ })).toBeChecked();
+    expect(
+      await screen.findByRole('radio', { name: /^Only for risky things/ }),
+    ).toBeChecked();
     const custom = () => screen.getByText('Custom').parentElement!;
     expect(custom()).not.toHaveAttribute('aria-current');
     rerender(<AutonomyCard agentId="agent-1" revision={1} />);
-    await waitFor(() => expect(custom()).toHaveAttribute('aria-current', 'true'));
-    expect(screen.getByRole('radio', { name: /^Only for risky things/ })).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: /^Before every change/ })).not.toBeChecked();
+    await waitFor(() =>
+      expect(custom()).toHaveAttribute('aria-current', 'true'),
+    );
+    expect(
+      screen.getByRole('radio', { name: /^Only for risky things/ }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Before every change/ }),
+    ).not.toBeChecked();
   });
 
   it('turns the smart check on', async () => {

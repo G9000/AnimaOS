@@ -57,7 +57,10 @@ import { AppearancePage } from './AppearancePage';
 import { AgentFilesPanel } from './AgentFilesPanel';
 import { SettingsSection } from './settings/SettingsKit';
 import { NotificationsPage } from './NotificationsPage';
-import { accentHex, useDocumentAppearance } from '../lib/appearance-preferences';
+import {
+  accentHex,
+  useDocumentAppearance,
+} from '../lib/appearance-preferences';
 
 /** Pages this release renders; the other hash pages open the conversation
  *  until their milestones build them. */
@@ -188,11 +191,7 @@ function SessionDrawer({
       aria-modal="true"
       aria-label="History"
     >
-      <div
-        ref={panel}
-        tabIndex={-1}
-        className="session-drawer-panel"
-      >
+      <div ref={panel} tabIndex={-1} className="session-drawer-panel">
         <div className="session-drawer-head">
           <h2 className="session-drawer-title">History</h2>
           <button
@@ -609,7 +608,11 @@ export function WorkspaceShell({
                   onManageAgents={() =>
                     navigate({ kind: 'page', page: 'agents' })
                   }
-                  title={page === null && !projectShown ? sideThread?.title : undefined}
+                  title={
+                    page === null && !projectShown
+                      ? sideThread?.title
+                      : undefined
+                  }
                   subtitle={
                     sideThread
                       ? sideThread.kind === 'telegram'
@@ -664,22 +667,24 @@ export function WorkspaceShell({
                     <ChevronIcon size={16} className="rotate-90" />
                     <span>Back to chat</span>
                   </button>
-                ) : sidebar !== null && (
-                  <button
-                    type="button"
-                    className="studio-tool-button console-history"
-                    aria-label="History"
-                    aria-haspopup="dialog"
-                    title="Other conversations"
-                    disabled={locked}
-                    onClick={(event) => {
-                      historyOpener.current = event.currentTarget;
-                      setDrawerOpen(true);
-                    }}
-                  >
-                    <HistoryIcon size={16} />
-                    <span>History</span>
-                  </button>
+                ) : (
+                  sidebar !== null && (
+                    <button
+                      type="button"
+                      className="studio-tool-button console-history"
+                      aria-label="History"
+                      aria-haspopup="dialog"
+                      title="Other conversations"
+                      disabled={locked}
+                      onClick={(event) => {
+                        historyOpener.current = event.currentTarget;
+                        setDrawerOpen(true);
+                      }}
+                    >
+                      <HistoryIcon size={16} />
+                      <span>History</span>
+                    </button>
+                  )
                 )}
                 {projectPage !== null && !projectShown && (
                   <button
@@ -705,7 +710,9 @@ export function WorkspaceShell({
                 >
                   <SearchIcon size={16} />
                   <span className="studio-command-trigger-label">Search</span>
-                  {page === null && <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>}
+                  {page === null && (
+                    <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>
+                  )}
                 </button>
                 {page === null && (
                   <button
@@ -769,7 +776,9 @@ export function WorkspaceShell({
                         )}
                         <h2
                           className={
-                            desktopNavigation || page === 'agents' || page === 'new-agent'
+                            desktopNavigation ||
+                            page === 'agents' ||
+                            page === 'new-agent'
                               ? 'settings-page-title'
                               : 'sr-only'
                           }
@@ -899,7 +908,9 @@ export function WorkspaceShell({
                           <button
                             type="button"
                             className="ui-button"
-                            onClick={() => navigate({ kind: 'page', page: 'capabilities' })}
+                            onClick={() =>
+                              navigate({ kind: 'page', page: 'capabilities' })
+                            }
                           >
                             Manage external tools (MCP)
                           </button>

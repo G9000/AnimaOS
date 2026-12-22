@@ -1,6 +1,11 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentSummary, Run, SessionMessage, WorkspaceBootstrapRequest } from '@animaos/sdk';
+import type {
+  AgentSummary,
+  Run,
+  SessionMessage,
+  WorkspaceBootstrapRequest,
+} from '@animaos/sdk';
 import { expect, test, type Page } from '@playwright/test';
 import { scenarios, type Scenario } from './cases';
 import { withInstallation, digest } from './install';
@@ -15,7 +20,8 @@ async function setup(page: Page, app: App, model: string) {
   await page.goto(app.launch).catch(() => {
     throw new Error('Owner console could not open');
   });
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
   await button('Set it up').click();
   await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
   await page.getByLabel('Custom model').fill(model);
@@ -25,7 +31,9 @@ async function setup(page: Page, app: App, model: string) {
   await button('Continue').click();
   await button("Skip, I'll type").click();
   await expect(page).toHaveURL(/#\/s\//);
-  await expect(page.getByRole('textbox', { name: 'Message Nova' })).toBeVisible();
+  await expect(
+    page.getByRole('textbox', { name: 'Message Nova' }),
+  ).toBeVisible();
 }
 
 async function snapshot(root: string, prefix = '', files: Files = {}) {
@@ -67,7 +75,9 @@ function checkReceipts(run: Run, turn: Turn, task: Scenario) {
   // A stale reference is rejected before handler dispatch, without a write receipt.
   const witnessed = new Set(receipts.map((r) => r.name));
   for (const name of run.toolsStarted) {
-    expect(witnessed.has(name) || (task.change && name === 'write_file')).toBeTruthy();
+    expect(
+      witnessed.has(name) || (task.change && name === 'write_file'),
+    ).toBeTruthy();
   }
   expect(
     Array.from(turn.calls.entries())
@@ -86,7 +96,8 @@ async function perform(
   evidence: Record<string, unknown>,
 ) {
   for (const [name, text] of Object.entries(task.sources)) {
-    if (!(name in workspace)) await writeFile(join(app.workspace, name), text, { flag: 'wx' });
+    if (!(name in workspace))
+      await writeFile(join(app.workspace, name), text, { flag: 'wx' });
     workspace[name] = digest(text);
   }
   await checkFiles(app.workspace, workspace);
@@ -117,7 +128,9 @@ async function perform(
   });
   await page.getByRole('textbox', { name: 'Message Nova' }).fill(task.prompt);
   const submitted = page.waitForResponse(
-    (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith('/runs'),
+    (res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname.endsWith('/runs'),
     { timeout: 10_000 },
   );
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -128,7 +141,8 @@ async function perform(
   expect(accepted.model).toBe(provider.model);
   expect(accepted.provider).toBe(provider.id);
   const agent = '/api/agents/' + encodeURIComponent(accepted.agentId);
-  const current = async () => (await app.read<{ run: Run }>(agent + '/runs/' + accepted.id)).run;
+  const current = async () =>
+    (await app.read<{ run: Run }>(agent + '/runs/' + accepted.id)).run;
   let paused = false;
   try {
     await expect
@@ -136,7 +150,10 @@ async function perform(
         async () => {
           const run = await current();
           evidence.status = run.status;
-          evidence.receipts = run.actionReceipts?.map((r) => [r.name, r.status]);
+          evidence.receipts = run.actionReceipts?.map((r) => [
+            r.name,
+            r.status,
+          ]);
           if (provider.state.failures.length) return 'error';
           if (turn.paused && !paused) {
             paused = true;
@@ -151,22 +168,32 @@ async function perform(
               turn.release();
             } else if (task.stop) {
               inputs.push('Stop');
-              await page.getByRole('button', { name: 'Stop', exact: true }).click();
+              await page
+                .getByRole('button', { name: 'Stop', exact: true })
+                .click();
             }
           }
           if (run.status === 'awaiting_approval') {
-            const card = page.getByLabel('Approval needed: write_file', { exact: true });
-            await card.getByRole('button', { name: 'Allow once', exact: true }).click();
+            const card = page.getByLabel('Approval needed: write_file', {
+              exact: true,
+            });
+            await card
+              .getByRole('button', { name: 'Allow once', exact: true })
+              .click();
             inputs.push('Allow once for file write');
           }
           return ['queued', 'running', 'awaiting_approval'].includes(run.status)
             ? 'pending'
             : 'settled';
         },
-        { timeout: provider.id === 'anthropic' ? 120_000 : 30_000, intervals: [80, 150, 250] },
+        {
+          timeout: provider.id === 'anthropic' ? 120_000 : 30_000,
+          intervals: [80, 150, 250],
+        },
       )
       .not.toBe('pending');
-    if (provider.state.failures.length) evidence.blockedAt = provider.state.failures[0];
+    if (provider.state.failures.length)
+      evidence.blockedAt = provider.state.failures[0];
     if (task.stop) {
       expect((await current()).status).toBe('cancelled');
       turn.release();
@@ -181,7 +208,8 @@ async function perform(
       statuses: run.actionReceipts?.map((r) => {
         const path = turn.calls.get(r.toolCallId)?.args.file_path;
         const file =
-          typeof path === 'string' && [...turn.readable, ...turn.writable].includes(path)
+          typeof path === 'string' &&
+          [...turn.readable, ...turn.writable].includes(path)
             ? path
             : undefined;
         return {
@@ -189,7 +217,8 @@ async function perform(
           file,
           status: r.status,
           durationMs: r.durationMs,
-          failure: r.status === 'failed' ? failureText(r.resultPreview) : undefined,
+          failure:
+            r.status === 'failed' ? failureText(r.resultPreview) : undefined,
         };
       }),
       replyStored: Boolean(run.replyMessageId),
@@ -198,7 +227,10 @@ async function perform(
     });
     const names = await readdir(app.workspace);
     evidence.unexpectedFiles = names.filter(
-      (file) => !(file in workspace) && !(file + '/' in workspace) && !(file in task.outputs),
+      (file) =>
+        !(file in workspace) &&
+        !(file + '/' in workspace) &&
+        !(file in task.outputs),
     ).length;
     evidence.fileChecks = Object.fromEntries(
       await Promise.all(
@@ -214,7 +246,8 @@ async function perform(
     );
     const assistant = history.messages.filter((m) => m.role === 'assistant');
     const messages = assistant.filter(
-      (m) => !Array.isArray(m.metadata.toolCalls) || !m.metadata.toolCalls.length,
+      (m) =>
+        !Array.isArray(m.metadata.toolCalls) || !m.metadata.toolCalls.length,
     );
     evidence.progressMessages = assistant.filter(
       (m) => !messages.includes(m) && m.text !== '',
@@ -232,7 +265,8 @@ async function perform(
       evidence.unexpectedWrites = written;
       expect(written).toEqual([]);
     }
-    evidence.exactReply = task.reply === null ? null : messages.at(-1)?.text === task.reply;
+    evidence.exactReply =
+      task.reply === null ? null : messages.at(-1)?.text === task.reply;
     expect(provider.state.failures).toEqual([]);
     expect(paused).toBe(turn.pauseBeforeWrite);
     expect(run.status).toBe(task.stop ? 'cancelled' : 'completed');
@@ -255,21 +289,31 @@ async function perform(
     await checkFiles(app.workspace, workspace);
     if (provider.id === 'openai' && !task.unselected)
       expect(checked).toBeGreaterThanOrEqual(Object.keys(task.outputs).length);
-    Object.assign(evidence, { outputs: task.outputs, reply: task.reply, passed: true });
+    Object.assign(evidence, {
+      outputs: task.outputs,
+      reply: task.reply,
+      passed: true,
+    });
   } finally {
     const elapsedMs = Date.now() - started;
     Object.assign(evidence, {
       elapsedMs,
       usageReview:
         provider.id === 'anthropic'
-          ? reviewUsage(task.id, turn.inputTokens + turn.outputTokens, elapsedMs)
+          ? reviewUsage(
+              task.id,
+              turn.inputTokens + turn.outputTokens,
+              elapsedMs,
+            )
           : null,
       modelRequests: turn.requests,
       requestBytes: provider.id === 'openai' ? turn.requestBytes : undefined,
       firstToolSet: turn.firstToolSet,
       lastPhase: turn.phase,
       estimatedUsd: turn.costMicros / 1e6,
-      usage: turn.inputTokens ? { input: turn.inputTokens, output: turn.outputTokens } : null,
+      usage: turn.inputTokens
+        ? { input: turn.inputTokens, output: turn.outputTokens }
+        : null,
     });
     turn.release();
   }
@@ -277,7 +321,8 @@ async function perform(
 
 const live = process.env.ANIMA_PILOT_BILL === 'haiku-0.31';
 const compareDiscovery = process.env.ANIMA_PILOT_DISCOVERY === 'compare';
-if (compareDiscovery && live) throw new Error('The discovery comparison is offline only');
+if (compareDiscovery && live)
+  throw new Error('The discovery comparison is offline only');
 const groups = scenarios();
 const selected = live && process.env.ANIMA_PILOT_CASE;
 if (selected && !groups[0].some((task) => task.id === selected))
@@ -293,105 +338,141 @@ for (const [index, group] of suites.entries()) {
     : live
       ? 'metered '
       : 'controlled ';
-  test(label + group.map((task) => task.id).join(' and '), async ({ page, browser }, info) => {
-    if (live) test.setTimeout(330_000);
-    const provider = live
-      ? await startLiveProvider(process.env.ANIMA_PILOT_LEDGER ?? '')
-      : await startProvider();
-    const records: Record<string, unknown>[] = [];
-    let taskTools: string[] | undefined;
-    const report = {
-      diagnostic: compareDiscovery ? { discovery, taskToolsSha256: '' } : undefined,
-      passed: false,
-      release: 'hold',
-      provider: provider.model,
-      browser: 'msedge ' + browser.version(),
-      build: {},
-      owner: ['Set it up', 'Custom model', 'Nova', 'Default access', "Skip, I'll type"],
-      submissions: 0,
-      blockedRequests: 0,
-      failures: provider.state.failures,
-      tasks: records,
-    };
-    try {
-      await withInstallation(provider, async (app) => {
-        report.build = app.build;
-        await page.route('**/*', (route) => {
-          const request = route.request();
-          const { origin, pathname } = new URL(request.url());
-          if (origin !== app.origin) {
-            report.blockedRequests++;
-            return route.abort();
-          }
-          if (
-            compareDiscovery &&
-            request.method() === 'POST' &&
-            pathname === '/api/workspace/bootstrap'
-          ) {
-            // Only the separate offline comparison changes setup. Task grants stay identical.
-            const body = request.postDataJSON() as WorkspaceBootstrapRequest;
-            expect(taskTools).toBeUndefined();
-            expect(body.agent.model).toBe(provider.model);
-            taskTools = [...(body.agent.tools ?? [])].sort();
-            expect(taskTools.length).toBeGreaterThan(0);
-            if (discovery) {
-              body.agent.tools = [...(body.agent.tools ?? []), 'search_tools', 'describe_tool'];
-              return route.continue({ postData: JSON.stringify(body) });
+  test(
+    label + group.map((task) => task.id).join(' and '),
+    async ({ page, browser }, info) => {
+      if (live) test.setTimeout(330_000);
+      const provider = live
+        ? await startLiveProvider(process.env.ANIMA_PILOT_LEDGER ?? '')
+        : await startProvider();
+      const records: Record<string, unknown>[] = [];
+      let taskTools: string[] | undefined;
+      const report = {
+        diagnostic: compareDiscovery
+          ? { discovery, taskToolsSha256: '' }
+          : undefined,
+        passed: false,
+        release: 'hold',
+        provider: provider.model,
+        browser: 'msedge ' + browser.version(),
+        build: {},
+        owner: [
+          'Set it up',
+          'Custom model',
+          'Nova',
+          'Default access',
+          "Skip, I'll type",
+        ],
+        submissions: 0,
+        blockedRequests: 0,
+        failures: provider.state.failures,
+        tasks: records,
+      };
+      try {
+        await withInstallation(provider, async (app) => {
+          report.build = app.build;
+          await page.route('**/*', (route) => {
+            const request = route.request();
+            const { origin, pathname } = new URL(request.url());
+            if (origin !== app.origin) {
+              report.blockedRequests++;
+              return route.abort();
             }
+            if (
+              compareDiscovery &&
+              request.method() === 'POST' &&
+              pathname === '/api/workspace/bootstrap'
+            ) {
+              // Only the separate offline comparison changes setup. Task grants stay identical.
+              const body = request.postDataJSON() as WorkspaceBootstrapRequest;
+              expect(taskTools).toBeUndefined();
+              expect(body.agent.model).toBe(provider.model);
+              taskTools = [...(body.agent.tools ?? [])].sort();
+              expect(taskTools.length).toBeGreaterThan(0);
+              if (discovery) {
+                body.agent.tools = [
+                  ...(body.agent.tools ?? []),
+                  'search_tools',
+                  'describe_tool',
+                ];
+                return route.continue({ postData: JSON.stringify(body) });
+              }
+            }
+            if (request.method() === 'POST' && pathname.endsWith('/runs'))
+              report.submissions++;
+            return route.continue();
+          });
+          try {
+            await setup(page, app, provider.model);
+            if (report.diagnostic) {
+              const { agents } = await app.read<{ agents: AgentSummary[] }>(
+                '/api/agents?view=summary',
+              );
+              const owner = agents.find((a) => a.state.config.name === 'Nova');
+              const names =
+                owner?.state.config.tools?.map((tool) => tool.name) ?? [];
+              for (const name of ['search_tools', 'describe_tool'])
+                expect(names.includes(name)).toBe(discovery);
+              const saved = names
+                .filter(
+                  (name) => name !== 'search_tools' && name !== 'describe_tool',
+                )
+                .sort();
+              expect(saved).toEqual(taskTools);
+              report.diagnostic.taskToolsSha256 = digest(JSON.stringify(saved));
+            }
+            const workspace = await snapshot(app.workspace);
+            const replies: string[] = [];
+            for (const task of group) {
+              const record = {};
+              records.push(record);
+              await perform(
+                page,
+                app,
+                provider,
+                task,
+                workspace,
+                replies,
+                record,
+              );
+              if (compareDiscovery)
+                expect(record).toMatchObject({ firstToolSet: { discovery } });
+              expect(report.submissions).toBe(records.length);
+            }
+            await page.reload();
+            await expect(
+              page.getByRole('textbox', { name: 'Message Nova' }),
+            ).toBeVisible();
+            for (const text of replies)
+              await expect(page.getByText(text, { exact: true })).toHaveCount(
+                1,
+              );
+            await checkFiles(app.workspace, workspace);
+            expect(report.submissions).toBe(group.length);
+            expect(report.blockedRequests).toBe(0);
+          } finally {
+            await page.close();
           }
-          if (request.method() === 'POST' && pathname.endsWith('/runs')) report.submissions++;
-          return route.continue();
         });
-        try {
-          await setup(page, app, provider.model);
-          if (report.diagnostic) {
-            const { agents } = await app.read<{ agents: AgentSummary[] }>(
-              '/api/agents?view=summary',
-            );
-            const owner = agents.find((a) => a.state.config.name === 'Nova');
-            const names = owner?.state.config.tools?.map((tool) => tool.name) ?? [];
-            for (const name of ['search_tools', 'describe_tool'])
-              expect(names.includes(name)).toBe(discovery);
-            const saved = names
-              .filter((name) => name !== 'search_tools' && name !== 'describe_tool')
-              .sort();
-            expect(saved).toEqual(taskTools);
-            report.diagnostic.taskToolsSha256 = digest(JSON.stringify(saved));
-          }
-          const workspace = await snapshot(app.workspace);
-          const replies: string[] = [];
-          for (const task of group) {
-            const record = {};
-            records.push(record);
-            await perform(page, app, provider, task, workspace, replies, record);
-            if (compareDiscovery) expect(record).toMatchObject({ firstToolSet: { discovery } });
-            expect(report.submissions).toBe(records.length);
-          }
-          await page.reload();
-          await expect(page.getByRole('textbox', { name: 'Message Nova' })).toBeVisible();
-          for (const text of replies)
-            await expect(page.getByText(text, { exact: true })).toHaveCount(1);
-          await checkFiles(app.workspace, workspace);
-          expect(report.submissions).toBe(group.length);
-          expect(report.blockedRequests).toBe(0);
-        } finally {
-          await page.close();
-        }
-      });
-      expect(
-        records.flatMap((record) => {
-          const review = record.usageReview as ReturnType<typeof reviewUsage>;
-          return review?.flags ?? [];
-        }),
-      ).toEqual([]);
-      report.passed = true;
-    } finally {
-      await provider.stop();
-      if (report.failures.length) report.passed = false;
-      await writeFile(info.outputPath('evidence.json'), JSON.stringify(report, null, 2) + '\n', {
-        flag: 'wx',
-      });
-      expect(report.failures).toEqual([]);
-    }
-  });
+        expect(
+          records.flatMap((record) => {
+            const review = record.usageReview as ReturnType<typeof reviewUsage>;
+            return review?.flags ?? [];
+          }),
+        ).toEqual([]);
+        report.passed = true;
+      } finally {
+        await provider.stop();
+        if (report.failures.length) report.passed = false;
+        await writeFile(
+          info.outputPath('evidence.json'),
+          JSON.stringify(report, null, 2) + '\n',
+          {
+            flag: 'wx',
+          },
+        );
+        expect(report.failures).toEqual([]);
+      }
+    },
+  );
 }

@@ -14,7 +14,8 @@ This page covers the workflow that starts on disk: scaffold an agent workspace (
 
 <CardGrid>
   <Card title="Create">
-    Scaffold a single-agent workspace with `animaos create agent`, or list several agents in `anima.yaml` by hand.
+    Scaffold a single-agent workspace with `animaos create agent`, or list
+    several agents in `anima.yaml` by hand.
   </Card>
   <Card title="Refine">
     Edit `anima.yaml`, agent profiles and optional seed memories before running.
@@ -77,14 +78,14 @@ agents:
     model: gpt-4o
 ```
 
-| Top-level key | Required | Default | Description |
-|---------------|----------|---------|-------------|
-| `name` | yes | | Workspace name |
-| `agents` | yes | | The agents, all equals; at least one, each with `name` and `system` |
-| `description` | no | empty | Free text |
-| `model` | no | `gpt-4o` | Default model for every agent |
-| `provider` | no | `openai` | Default provider (see [Providers](/cli/providers/)) |
-| `mission`, `values` | no | | Shown in the generated README |
+| Top-level key       | Required | Default  | Description                                                         |
+| ------------------- | -------- | -------- | ------------------------------------------------------------------- |
+| `name`              | yes      |          | Workspace name                                                      |
+| `agents`            | yes      |          | The agents, all equals; at least one, each with `name` and `system` |
+| `description`       | no       | empty    | Free text                                                           |
+| `model`             | no       | `gpt-4o` | Default model for every agent                                       |
+| `provider`          | no       | `openai` | Default provider (see [Providers](/cli/providers/))                 |
+| `mission`, `values` | no       |          | Shown in the generated README                                       |
 
 Each agent accepts `name`, `bio`, `system`, `lore`, `adjectives`, `topics`, `knowledge`, `style`, `model` (overrides the workspace model), `provider` (overrides the workspace provider) and `tools`. A missing `name` becomes `unnamed`; names matter because seed memories are matched to agents by name.
 
@@ -121,7 +122,8 @@ How launch forms the temporary agency:
 - The team is formed on the first task and reused for the session. After an error, or after you save an agent in the TUI, the next task forms a fresh one. Saving in the TUI writes the agent back to `anima.yaml`; the team itself is never saved.
 
 <Aside type="tip">
-  Use `launch` when you want several agents on one task, saved history or the TUI. Use [`run`](/cli/daemon/) for a one-off result without a workspace.
+  Use `launch` when you want several agents on one task, saved history or the
+  TUI. Use [`run`](/cli/daemon/) for a one-off result without a workspace.
 </Aside>
 
 ## Seed Memories
@@ -130,17 +132,22 @@ If an agent has `agents/<slug>/memory/seed.json`, `launch` posts those memories 
 
 ```json
 [
-  { "type": "fact", "content": "The audience is senior engineers.", "importance": 0.9, "tags": ["audience"] },
+  {
+    "type": "fact",
+    "content": "The audience is senior engineers.",
+    "importance": 0.9,
+    "tags": ["audience"]
+  },
   { "type": "observation", "content": "Past articles ran about 800 words." }
 ]
 ```
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `type` | yes | `fact`, `observation`, `task_result` or `reflection` |
-| `content` | yes | Non-empty text |
-| `importance` | no | Number from 0 to 1 (default `0.5`) |
-| `tags` | no | Array of strings |
+| Field        | Required | Description                                          |
+| ------------ | -------- | ---------------------------------------------------- |
+| `type`       | yes      | `fact`, `observation`, `task_result` or `reflection` |
+| `content`    | yes      | Non-empty text                                       |
+| `importance` | no       | Number from 0 to 1 (default `0.5`)                   |
+| `tags`       | no       | Array of strings                                     |
 
 Invalid files stop the launch with an error naming the agent and entry. Posting failures, or an agent name that is not in the swarm, are reported as warnings and never block the launch. On success the CLI prints `Seeded N memories from agents/<slug>/memory/seed.json`.
 

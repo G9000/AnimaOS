@@ -256,13 +256,31 @@ describe('daemon agent requests', () => {
 
 describe('daemon workspace requests', () => {
   it('requests the project-knowledge picker purpose without changing the workspace picker', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ rootPath: 'D:\\Research' }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        Response.json({ rootPath: 'D:\\Research' }),
+      );
     vi.stubGlobal('fetch', fetchMock);
-    expect(await daemon.pickWorkspaceFolder()).toEqual({ rootPath: 'D:\\Research' });
-    expect(await daemon.pickKnowledgeFolder()).toEqual({ rootPath: 'D:\\Research' });
-    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+    expect(await daemon.pickWorkspaceFolder()).toEqual({
+      rootPath: 'D:\\Research',
+    });
+    expect(await daemon.pickKnowledgeFolder()).toEqual({
+      rootPath: 'D:\\Research',
+    });
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        url,
+        init?.method,
+        init?.body,
+      ]),
+    ).toEqual([
       ['/api/workspace/pick-folder', 'POST', undefined],
-      ['/api/workspace/pick-folder?purpose=project_knowledge', 'POST', undefined],
+      [
+        '/api/workspace/pick-folder?purpose=project_knowledge',
+        'POST',
+        undefined,
+      ],
     ]);
   });
   const workspaceState = {
@@ -558,7 +576,10 @@ describe('daemon workspace requests', () => {
     expect(result.found).toBe(true);
     if (!result.found) throw new Error('Expected an existing workspace');
     expect(result.companyName).toBe('Acme');
-    expect(result.agents.map((agent) => agent.name)).toEqual(['Anima', 'Scout']);
+    expect(result.agents.map((agent) => agent.name)).toEqual([
+      'Anima',
+      'Scout',
+    ]);
     expect(result.providerAvailable).toBe(true);
   });
 
@@ -593,12 +614,19 @@ describe('daemon workspace requests', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(
         new Response(
-          JSON.stringify({ found: true, companyName: 'Acme', agents: [], providerAvailable: true }),
+          JSON.stringify({
+            found: true,
+            companyName: 'Acme',
+            agents: [],
+            providerAvailable: true,
+          }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
       ),
     );
-    await expect(daemon.inspectWorkspace('/srv/company')).rejects.toThrow(/incomplete/);
+    await expect(daemon.inspectWorkspace('/srv/company')).rejects.toThrow(
+      /incomplete/,
+    );
   });
 
   it('resumeWorkspace posts rootPath and returns the envelope', async () => {
@@ -1119,7 +1147,9 @@ describe('interactive sessions', () => {
   it('stops sessions and cancels a turn at agent-scoped paths', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockImplementation(async () => Response.json({ stopped: true, treeGone: true, cancelled: true }));
+      .mockImplementation(async () =>
+        Response.json({ stopped: true, treeGone: true, cancelled: true }),
+      );
     vi.stubGlobal('fetch', fetchMock);
     await daemon.stopAppSession('agent /?', 'app-3');
     await daemon.cancelAcpTurn('agent /?', 'acp-1');

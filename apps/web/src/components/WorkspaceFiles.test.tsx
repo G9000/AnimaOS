@@ -23,19 +23,29 @@ const files = [
 it('offers a previously saved file as a download without inspecting or fetching its contents', async () => {
   const path = 'reports/copy.docx';
   vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
-    files: [{ path, name: 'copy.docx', sizeBytes: 256, modifiedAtMs: null }], truncated: false,
+    files: [{ path, name: 'copy.docx', sizeBytes: 256, modifiedAtMs: null }],
+    truncated: false,
   });
   const read = vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValue({
-    path, content: 'This previously saved file is available to download.',
-    truncated: false, previewKind: 'download', sha256: 'a'.repeat(64),
+    path,
+    content: 'This previously saved file is available to download.',
+    truncated: false,
+    previewKind: 'download',
+    sha256: 'a'.repeat(64),
   });
-  const download = vi.spyOn(daemon, 'downloadWorkspaceFile').mockImplementation(() => new Promise(() => {}));
+  const download = vi
+    .spyOn(daemon, 'downloadWorkspaceFile')
+    .mockImplementation(() => new Promise(() => {}));
   render(<WorkspaceFiles online />);
-  fireEvent.click(await screen.findByRole('button', { name: /reports\/copy\.docx/ }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /reports\/copy\.docx/ }),
+  );
   expect(await screen.findByText(/previously saved file/)).toBeVisible();
   expect(read).toHaveBeenCalledTimes(1);
   expect(download).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Download current file' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Download current file' }),
+  );
   expect(download).toHaveBeenCalledWith(path, expect.any(AbortSignal));
 });
 

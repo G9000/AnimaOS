@@ -228,10 +228,7 @@ export function ToolBlock({
         />
       ))}
       {!showWork && active && (
-        <div
-          className="tool-block-label tool-block-simple"
-          aria-label={status}
-        >
+        <div className="tool-block-label tool-block-simple" aria-label={status}>
           <span className="tool-block-live" aria-hidden>
             <HaloOrb
               accent={orbStyle.color}

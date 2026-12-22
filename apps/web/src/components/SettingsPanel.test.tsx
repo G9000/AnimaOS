@@ -66,7 +66,9 @@ it('renders the active personality editor instead of editing an inactive legacy 
   expect(
     screen.getByRole('region', { name: 'Active personality editor' }),
   ).toHaveAttribute('data-agent-id', 'agent-main');
-  expect(screen.getByRole('region', { name: 'Agent workspace context' })).toHaveAttribute('data-agent-id', 'agent-main');
+  expect(
+    screen.getByRole('region', { name: 'Agent workspace context' }),
+  ).toHaveAttribute('data-agent-id', 'agent-main');
   expect(screen.queryByLabelText('System prompt')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('radio', { name: 'Direct & practical' }),
@@ -75,7 +77,9 @@ it('renders the active personality editor instead of editing an inactive legacy 
 
 it('offers an idle task comparison entry in the existing agent profile', () => {
   renderPanel(agent(), { sections: ['profile'] });
-  expect(screen.getByRole('button', { name: 'Compare on saved tasks' })).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    screen.getByRole('button', { name: 'Compare on saved tasks' }),
+  ).toHaveAttribute('aria-expanded', 'false');
 });
 
 const providers: DaemonProvider[] = [
@@ -149,7 +153,9 @@ it('keeps tool chains unavailable without the existing shell grant', async () =>
       interpreterEnvironment: 'ANIMAOS_RS_TOOL_RPC_PYTHON_PATH',
     },
   });
-  renderPanel(agent({ toolNames: ['read_file'] }), { sections: ['access', 'builtins'] });
+  renderPanel(agent({ toolNames: ['read_file'] }), {
+    sections: ['access', 'builtins'],
+  });
   expect(
     screen.getByLabelText('Allow programmatic tool chains'),
   ).toBeDisabled();
@@ -165,11 +171,22 @@ it('enables workspace file operations while preserving unrelated grants', async 
     sections: ['builtins'],
     saveSettings,
   });
-  fireEvent.click(await screen.findByRole('switch', { name: 'Workspace files' }));
+  fireEvent.click(
+    await screen.findByRole('switch', { name: 'Workspace files' }),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({
-    tools: expect.arrayContaining(['read_file', 'custom_permission', 'write_file', 'edit_file']),
-  })));
+  await waitFor(() =>
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.arrayContaining([
+          'read_file',
+          'custom_permission',
+          'write_file',
+          'edit_file',
+        ]),
+      }),
+    ),
+  );
 });
 
 function agent(overrides: Partial<AgentDetail> = {}): AgentDetail {
@@ -456,7 +473,9 @@ describe('workflow chat permissions', () => {
   });
 
   it('disables workflow permissions for helpers', () => {
-    renderPanel(agent({ workspaceRole: 'helper' }), { sections: ['access', 'builtins'] });
+    renderPanel(agent({ workspaceRole: 'helper' }), {
+      sections: ['access', 'builtins'],
+    });
     expect(workflowToggle()).toBeDisabled();
   });
 
@@ -549,7 +568,9 @@ describe('m83 independent owner web permissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => {
       const names = saveSettings.mock.calls[0][0].tools ?? [];
-      expect(names).toEqual(expect.arrayContaining(['web_search', 'search_tools', 'describe_tool']));
+      expect(names).toEqual(
+        expect.arrayContaining(['web_search', 'search_tools', 'describe_tool']),
+      );
     });
   });
 
@@ -953,44 +974,61 @@ describe('SettingsPanel access', () => {
     });
   });
 
-  describe.each([true, false])('recall profile changes, main agent: %s', (isMainAgent) => {
-    it.each([
-      { stored: true, draft: true },
-      { stored: true, draft: false },
-      { stored: false, draft: false },
-      { stored: false, draft: true },
-    ])('preserves recall reading from stored $stored to draft $draft', async ({ stored, draft }) => {
-      const user = userEvent.setup();
-      const saveSettings = vi.fn(async () => true);
-      renderPanel(agent({
-        toolNames: toolNamesForProfile('observe').filter(
-          (tool) => tool !== 'read_conversation_window' || stored,
-        ),
-      }), {
-        saveSettings,
-        isMainAgent,
-        sections: isMainAgent ? ['access', 'builtins'] : ['profile', 'builtins'],
-      });
-      await user.click(screen.getByText('Specific permissions'));
-      const allowHistoryRead = screen.getByRole('checkbox', {
-        name: 'Allow reading conversation context',
-      });
-      expect(allowHistoryRead).toHaveProperty('checked', stored);
-      if (stored !== draft) await user.click(allowHistoryRead);
+  describe.each([true, false])(
+    'recall profile changes, main agent: %s',
+    (isMainAgent) => {
+      it.each([
+        { stored: true, draft: true },
+        { stored: true, draft: false },
+        { stored: false, draft: false },
+        { stored: false, draft: true },
+      ])(
+        'preserves recall reading from stored $stored to draft $draft',
+        async ({ stored, draft }) => {
+          const user = userEvent.setup();
+          const saveSettings = vi.fn(async () => true);
+          renderPanel(
+            agent({
+              toolNames: toolNamesForProfile('observe').filter(
+                (tool) => tool !== 'read_conversation_window' || stored,
+              ),
+            }),
+            {
+              saveSettings,
+              isMainAgent,
+              sections: isMainAgent
+                ? ['access', 'builtins']
+                : ['profile', 'builtins'],
+            },
+          );
+          await user.click(screen.getByText('Specific permissions'));
+          const allowHistoryRead = screen.getByRole('checkbox', {
+            name: 'Allow reading conversation context',
+          });
+          expect(allowHistoryRead).toHaveProperty('checked', stored);
+          if (stored !== draft) await user.click(allowHistoryRead);
 
-      for (const profileLabel of [/^Edit files/, /^Run commands/, /^Look only/]) {
-        await user.click(screen.getByRole('radio', { name: profileLabel }));
-        expect(allowHistoryRead).toHaveProperty('checked', draft);
-      }
-      await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
-      expect(saveSettings).toHaveBeenCalledWith({
-        tools: toolNamesForProfile('collaborate').filter(
-          (tool) => tool !== 'read_conversation_window' || draft,
-        ),
-      });
-    });
-  });
+          for (const profileLabel of [
+            /^Edit files/,
+            /^Run commands/,
+            /^Look only/,
+          ]) {
+            await user.click(screen.getByRole('radio', { name: profileLabel }));
+            expect(allowHistoryRead).toHaveProperty('checked', draft);
+          }
+          await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
+          await user.click(
+            screen.getByRole('button', { name: 'Save changes' }),
+          );
+          expect(saveSettings).toHaveBeenCalledWith({
+            tools: toolNamesForProfile('collaborate').filter(
+              (tool) => tool !== 'read_conversation_window' || draft,
+            ),
+          });
+        },
+      );
+    },
+  );
 
   it('recall reading remains disabled for generated helpers through profile changes', async () => {
     const user = userEvent.setup();
@@ -1166,7 +1204,10 @@ describe('SettingsPanel access', () => {
     await user.click(consolidateFacts);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(saveSettings).toHaveBeenCalledWith({
-      tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'memory_consolidate'],
+      tools: [
+        ...withoutRecall(toolNamesForProfile('collaborate')),
+        'memory_consolidate',
+      ],
     });
   });
 
@@ -1268,7 +1309,10 @@ describe('SettingsPanel access', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(saveSettings).toHaveBeenCalledWith({
-      tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'memory_remove'],
+      tools: [
+        ...withoutRecall(toolNamesForProfile('collaborate')),
+        'memory_remove',
+      ],
     });
     expect(toolNamesForProfile('collaborate')).not.toContain('memory_remove');
   });
@@ -1367,7 +1411,10 @@ describe('SettingsPanel access', () => {
 
       const copy = {
         observe: ['Look only', 'Reads files and todos. Changes nothing.'],
-        collaborate: ['Edit files', 'Reads and edits files. Never runs commands.'],
+        collaborate: [
+          'Edit files',
+          'Reads and edits files. Never runs commands.',
+        ],
         operate: [
           'Run commands',
           'Edits files, runs commands, uses apps and searches the web.',

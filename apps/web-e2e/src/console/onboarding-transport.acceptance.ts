@@ -30,7 +30,8 @@ async function close(server: Server) {
   });
 }
 
-const loadTestHome = () => import('../../../../packages/sdk/tests/private-test-home.js');
+const loadTestHome = () =>
+  import('../../../../packages/sdk/tests/private-test-home.js');
 
 test.beforeAll(async () => {
   test.setTimeout(360_000);
@@ -50,7 +51,11 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       ),
   );
   const { createPrivateTestHome } = await loadTestHome();
-  const { profile, workspace, cleanup: cleanupHome } = await createPrivateTestHome('ani34-');
+  const {
+    profile,
+    workspace,
+    cleanup: cleanupHome,
+  } = await createPrivateTestHome('ani34-');
   const ownerToken = randomBytes(32).toString('hex');
   const providerKey = randomBytes(24).toString('hex');
   const keychainNamespace = `ani34-${randomBytes(8).toString('hex')}`;
@@ -318,11 +323,13 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     expect(connectorRequests).toBe(0);
     expect(externalRequests).toBe(0);
     for (const [path, field] of [
-      ['/api/agents', 'agents'], ['/api/memories/recent', 'memories'],
+      ['/api/agents', 'agents'],
+      ['/api/memories/recent', 'memories'],
     ] as const) {
       const response = await fetch(new URL(path, daemonOrigin), {
         headers: { Authorization: `Bearer ${ownerToken}` },
-        redirect: 'error', signal: AbortSignal.timeout(1000),
+        redirect: 'error',
+        signal: AbortSignal.timeout(1000),
       });
       expect(response.ok).toBe(true);
       expect((await response.json())[field]).toEqual([]);
@@ -391,10 +398,15 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
     // Windows process.kill('SIGTERM') can terminate the daemon before its history flush.
-    const shutdown = await fetch(new URL('/api/system/shutdown', daemonOrigin), {
-      method: 'POST', headers: { Authorization: `Bearer ${ownerToken}` },
-      redirect: 'error', signal: AbortSignal.timeout(3000),
-    });
+    const shutdown = await fetch(
+      new URL('/api/system/shutdown', daemonOrigin),
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+      },
+    );
     expect(shutdown.status).toBe(202);
     daemonOrigin = undefined;
     await expect.poll(() => child?.exitCode, { timeout: 15_000 }).toBe(0);

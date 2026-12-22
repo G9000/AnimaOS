@@ -86,8 +86,7 @@ function groupToolNames(
     const label =
       BUILT_IN_TOOL_GROUPS.find((group) =>
         (group.tools as readonly string[]).includes(name),
-      )?.label ??
-      (name.startsWith('mcp_') ? 'Connected tools' : 'Other');
+      )?.label ?? (name.startsWith('mcp_') ? 'Connected tools' : 'Other');
     groups.set(label, [...(groups.get(label) ?? []), name]);
   }
   const order = [
@@ -172,8 +171,15 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Workspace files',
     help: 'Read and update workspace files and tasks.',
     tools: [
-      'read_file', 'list_dir', 'glob', 'grep', 'write_file', 'edit_file',
-      'multi_edit', 'todo_read', 'todo_write',
+      'read_file',
+      'list_dir',
+      'glob',
+      'grep',
+      'write_file',
+      'edit_file',
+      'multi_edit',
+      'todo_read',
+      'todo_write',
     ],
   },
   {
@@ -181,10 +187,24 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Apps & terminals',
     help: 'Run commands, background work, apps and external agents.',
     tools: [
-      'bash', 'bg_start', 'bg_output', 'bg_stop', 'bg_list', 'bg_wait',
-      'app_start', 'app_send', 'app_read', 'app_stop', 'app_list',
-      'acp_start', 'acp_prompt', 'acp_read', 'acp_cancel', 'acp_stop',
-      'acp_list', 'execute_code',
+      'bash',
+      'bg_start',
+      'bg_output',
+      'bg_stop',
+      'bg_list',
+      'bg_wait',
+      'app_start',
+      'app_send',
+      'app_read',
+      'app_stop',
+      'app_list',
+      'acp_start',
+      'acp_prompt',
+      'acp_read',
+      'acp_cancel',
+      'acp_stop',
+      'acp_list',
+      'execute_code',
     ],
   },
   {
@@ -192,8 +212,12 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Research',
     help: 'Search the web, your conversations and saved skills.',
     tools: [
-      'web_search', 'web_fetch', 'search_conversations',
-      'read_conversation_window', 'load_skill', 'skill_history',
+      'web_search',
+      'web_fetch',
+      'search_conversations',
+      'read_conversation_window',
+      'load_skill',
+      'skill_history',
     ],
   },
   {
@@ -207,8 +231,12 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Memory',
     help: 'Find, save, update and manage remembered facts.',
     tools: [
-      'memory_search', 'memory_add', 'recent_memories', 'memory_update',
-      'memory_remove', 'memory_consolidate',
+      'memory_search',
+      'memory_add',
+      'recent_memories',
+      'memory_update',
+      'memory_remove',
+      'memory_consolidate',
     ],
   },
   {
@@ -216,8 +244,13 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Team coordination',
     help: 'Plan work and coordinate background helpers.',
     tools: [
-      'propose_plan', 'spawn_helper_async', 'spawn_helpers',
-      'wait_helper_runs', 'list_helper_runs', 'steer_helper', 'stop_helper',
+      'propose_plan',
+      'spawn_helper_async',
+      'spawn_helpers',
+      'wait_helper_runs',
+      'list_helper_runs',
+      'steer_helper',
+      'stop_helper',
     ],
   },
   {
@@ -225,9 +258,14 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Connected work',
     help: 'Use automations and saved workflows.',
     tools: [
-      'list_automations', 'check_automation_status', 'create_automation',
-      'pause_automation', 'complete_reminder', 'snooze_reminder',
-      ...WORKFLOW_TOOL_ACCESS.tools, ...WORKFLOW_TEMPLATE_TOOL_ACCESS.tools,
+      'list_automations',
+      'check_automation_status',
+      'create_automation',
+      'pause_automation',
+      'complete_reminder',
+      'snooze_reminder',
+      ...WORKFLOW_TOOL_ACCESS.tools,
+      ...WORKFLOW_TEMPLATE_TOOL_ACCESS.tools,
     ],
   },
   {
@@ -235,8 +273,13 @@ const BUILT_IN_TOOL_GROUPS = [
     label: 'Utilities',
     help: 'Use time, calculations, clarifications and saved results.',
     tools: [
-      'get_current_time', 'calculate', 'clarify', 'read_tool_result',
-      'propose_skill', 'remove_skill', 'undo_skill',
+      'get_current_time',
+      'calculate',
+      'clarify',
+      'read_tool_result',
+      'propose_skill',
+      'remove_skill',
+      'undo_skill',
     ],
   },
 ] as const;
@@ -539,10 +582,7 @@ export function SettingsPanel({
       patch.bio = bio.trim();
     if (!isMainAgent && showInMainChat !== (agent.showInMainChat ?? true))
       patch.showInMainChat = showInMainChat;
-    if (
-      isMainAgent &&
-      ownerName.trim() !== ownerNameFromSystem(agent.system)
-    ) {
+    if (isMainAgent && ownerName.trim() !== ownerNameFromSystem(agent.system)) {
       patch.system = systemWithOwnerName(agent.system, ownerName.trim());
     }
     if (provider !== agent.provider) patch.provider = provider;
@@ -817,10 +857,7 @@ export function SettingsPanel({
     },
   ];
 
-  const setBuiltInToolGroup = (
-    id: BuiltInToolGroupId,
-    enabled: boolean,
-  ) => {
+  const setBuiltInToolGroup = (id: BuiltInToolGroupId, enabled: boolean) => {
     setToolGroupSelections((current) => ({ ...current, [id]: enabled }));
     switch (id) {
       case 'apps-terminals':
@@ -832,7 +869,9 @@ export function SettingsPanel({
         setAllowConversationRead(enabled);
         break;
       case 'browser':
-        setBrowserGrants(enabled ? BROWSER_TOOL_ACCESS.map(({ name }) => name) : []);
+        setBrowserGrants(
+          enabled ? BROWSER_TOOL_ACCESS.map(({ name }) => name) : [],
+        );
         break;
       case 'memory':
         setAllowMemoryRemove(enabled);
@@ -898,8 +937,8 @@ export function SettingsPanel({
       className={`settings-form${shows('profile') ? ' settings-profile' : ''}${shows('model') ? ' settings-model-page' : ''}`}
       aria-busy={controlsDisabled}
     >
-      {shows('profile') && (
-        personalityEditing ? (
+      {shows('profile') &&
+        (personalityEditing ? (
           <div className="settings-profile-editor-view">
             <PersonalityEditor
               key={agent.id + '-soul'}
@@ -910,541 +949,556 @@ export function SettingsPanel({
             />
           </div>
         ) : (
-        <>
-          <section
-            className="settings-group"
-            aria-labelledby="settings-identity"
-          >
-            <h3 id="settings-identity" className="settings-group-title">
-              Identity
-            </h3>
-            <div className="settings-list">
-              <AgentProfileDetails
-                key={agent.id}
-                agent={agent}
-                disabled={controlsDisabled}
-                editing={ownerNameEditing}
-              >
-                <div className="profile-identity-row">
-                  {ownerNameEditing ? (
-                    <div className="profile-identity-edit-fields">
-                      <div>
-                        <label className={labelCls} htmlFor="settings-name">
-                          Name
-                        </label>
-                        <input
-                          id="settings-name"
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                          disabled={controlsDisabled}
-                          className="field"
-                        />
-                      </div>
-                      {isMainAgent ? (
-                        <div>
-                          <label
-                            className={labelCls}
-                            htmlFor="settings-owner-name"
-                          >
-                            Calls you
-                          </label>
-                          <input
-                            id="settings-owner-name"
-                            value={ownerName}
-                            maxLength={80}
-                            autoComplete="given-name"
-                            onChange={(event) =>
-                              setOwnerName(event.target.value)
-                            }
-                            disabled={controlsDisabled}
-                            className="field"
-                          />
-                        </div>
-                      ) : (
-                        <div>
-                          <label
-                            className={labelCls}
-                            htmlFor="settings-agent-purpose"
-                          >
-                            Purpose
-                          </label>
-                          <textarea
-                            id="settings-agent-purpose"
-                            className="field"
-                            rows={2}
-                            maxLength={500}
-                            value={bio}
-                            placeholder="What this agent is for"
-                            onChange={(event) => setBio(event.target.value)}
-                            disabled={controlsDisabled}
-                          />
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        className="profile-orb-style-action"
-                        onClick={() => setOrbStyleOpen(true)}
-                        disabled={controlsDisabled}
-                      >
-                        Orb style
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="profile-identity-summary">
-                      <strong>{name || agent.name}</strong>
-                      <small>
-                        {isMainAgent
-                          ? ownerName
-                            ? 'Calls you ' + ownerName
-                            : "Doesn't know your name yet"
-                          : bio || 'Helper agent'}
-                      </small>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    className="settings-item-action"
-                    aria-expanded={ownerNameEditing}
-                    disabled={controlsDisabled}
-                    onClick={() =>
-                      setOwnerNameEditing((editing) => !editing)
-                    }
-                  >
-                    {ownerNameEditing
-                      ? 'Done'
-                      : isMainAgent
-                        ? 'Change'
-                        : 'Rename'}
-                  </button>
-                </div>
-              </AgentProfileDetails>
-              <PersonalityEditor
-                key={agent.id + '-personality'}
-                agentId={agent.id}
-                disabled={controlsDisabled}
-                compactProfile
-              />
-            </div>
-          </section>
-          {!shows('model') && (
+          <>
             <section
               className="settings-group"
-              aria-labelledby="profile-model-title"
+              aria-labelledby="settings-identity"
             >
-              <h3 id="profile-model-title" className="settings-group-title">
-                {isMainAgent ? 'Model and voice' : 'Model and access'}
+              <h3 id="settings-identity" className="settings-group-title">
+                Identity
               </h3>
               <div className="settings-list">
-                <div className="settings-item">
-                  <span
-                    className="settings-item-icon profile-model-icon"
-                    aria-hidden="true"
-                  >
-                    <PenIcon name="cpu-fill" size={16} />
-                  </span>
-                  <div className="settings-item-text">
-                    <strong>
-                      {helperMatchesMainModel
-                        ? `Same as ${mainAgent.name}`
-                        : agent.model || 'No model chosen'}
-                    </strong>
-                    <small>
-                      {!isMainAgent && (
-                        <>
-                          {agent.model || 'No model chosen'}
-                          {' · '}
-                        </>
-                      )}
-                      {helperMatchesMainModel
-                        ? `matches ${mainAgent.name}'s current model`
-                        : agent.provider === 'chatgpt'
-                          ? 'ChatGPT plan'
-                          : (providers?.find(
-                              (item) => item.id === agent.provider,
-                            )?.label ?? agent.provider)}
-                    </small>
+                <AgentProfileDetails
+                  key={agent.id}
+                  agent={agent}
+                  disabled={controlsDisabled}
+                  editing={ownerNameEditing}
+                >
+                  <div className="profile-identity-row">
+                    {ownerNameEditing ? (
+                      <div className="profile-identity-edit-fields">
+                        <div>
+                          <label className={labelCls} htmlFor="settings-name">
+                            Name
+                          </label>
+                          <input
+                            id="settings-name"
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                            disabled={controlsDisabled}
+                            className="field"
+                          />
+                        </div>
+                        {isMainAgent ? (
+                          <div>
+                            <label
+                              className={labelCls}
+                              htmlFor="settings-owner-name"
+                            >
+                              Calls you
+                            </label>
+                            <input
+                              id="settings-owner-name"
+                              value={ownerName}
+                              maxLength={80}
+                              autoComplete="given-name"
+                              onChange={(event) =>
+                                setOwnerName(event.target.value)
+                              }
+                              disabled={controlsDisabled}
+                              className="field"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label
+                              className={labelCls}
+                              htmlFor="settings-agent-purpose"
+                            >
+                              Purpose
+                            </label>
+                            <textarea
+                              id="settings-agent-purpose"
+                              className="field"
+                              rows={2}
+                              maxLength={500}
+                              value={bio}
+                              placeholder="What this agent is for"
+                              onChange={(event) => setBio(event.target.value)}
+                              disabled={controlsDisabled}
+                            />
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="profile-orb-style-action"
+                          onClick={() => setOrbStyleOpen(true)}
+                          disabled={controlsDisabled}
+                        >
+                          Orb style
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="profile-identity-summary">
+                        <strong>{name || agent.name}</strong>
+                        <small>
+                          {isMainAgent
+                            ? ownerName
+                              ? 'Calls you ' + ownerName
+                              : "Doesn't know your name yet"
+                            : bio || 'Helper agent'}
+                        </small>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="settings-item-action"
+                      aria-expanded={ownerNameEditing}
+                      disabled={controlsDisabled}
+                      onClick={() => setOwnerNameEditing((editing) => !editing)}
+                    >
+                      {ownerNameEditing
+                        ? 'Done'
+                        : isMainAgent
+                          ? 'Change'
+                          : 'Rename'}
+                    </button>
                   </div>
-                  <a
-                    className="settings-item-action profile-model-action"
-                    href="#/model"
-                    aria-disabled={controlsDisabled || dirty || undefined}
-                    title={
-                      dirty
-                        ? 'Save changes before switching models.'
-                        : undefined
-                    }
-                    onClick={(event) => {
-                      if (controlsDisabled || dirty) event.preventDefault();
-                    }}
-                  >
-                    <span className="profile-row-open">Change</span>
-                  </a>
-                </div>
-                <ProfileVoice
-                  agentName={agent.name}
-                  inheritedFrom={!isMainAgent ? mainAgent.name : undefined}
+                </AgentProfileDetails>
+                <PersonalityEditor
+                  key={agent.id + '-personality'}
+                  agentId={agent.id}
+                  disabled={controlsDisabled}
+                  compactProfile
                 />
               </div>
             </section>
-          )}
-          {!isMainAgent && (
-            <>
+            {!shows('model') && (
               <section
-                className="settings-group settings-helper-capabilities"
-                aria-labelledby="settings-helper-capabilities-title"
+                className="settings-group"
+                aria-labelledby="profile-model-title"
               >
-                <h3
-                  id="settings-helper-capabilities-title"
-                  className="settings-group-title"
-                >
-                  What it can do
+                <h3 id="profile-model-title" className="settings-group-title">
+                  {isMainAgent ? 'Model and voice' : 'Model and access'}
                 </h3>
-                <p className="settings-group-help">
-                  Choose the helper’s default access. Its permission rules still
-                  apply.
-                </p>
-                <fieldset
-                  disabled={controlsDisabled}
-                  className="settings-fieldset"
-                >
-                  <div className="settings-access-options">
-                    {ACCESS_ORDER.map((profileName) => {
-                      const profile = ACCESS_PROFILE_COPY[profileName];
-                      const inputId = `settings-helper-access-${profileName}`;
-                      return (
-                        <div
-                          key={profileName}
-                          className={`settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
-                        >
-                          <input
-                            id={inputId}
-                            type="radio"
-                            name="settings-helper-access"
-                            value={profileName}
-                            checked={accessSelection === profileName}
-                            onChange={() => {
-                              setAccessSelection(profileName);
-                              setAccessChanged(true);
-                              setAllowMemoryRemove(false);
-                              setAllowMemoryConsolidate(false);
-                              setAllowWebSearch(profileName === 'operate');
-                              setAllowWebFetch(false);
-                              setAllowToolChains(false);
-                              setBrowserGrants([]);
-                            }}
-                          />
-                          <label htmlFor={inputId}>
-                            <span className="settings-access-name">
-                              {profile.label}
-                            </span>
-                            <span className="settings-access-summary">
-                              {profile.summary}
-                            </span>
-                            {profile.kicker && (
-                              <span className="settings-access-kicker">
-                                {profile.kicker}
-                              </span>
-                            )}
-                          </label>
-                        </div>
-                      );
-                    })}
+                <div className="settings-list">
+                  <div className="settings-item">
+                    <span
+                      className="settings-item-icon profile-model-icon"
+                      aria-hidden="true"
+                    >
+                      <PenIcon name="cpu-fill" size={16} />
+                    </span>
+                    <div className="settings-item-text">
+                      <strong>
+                        {helperMatchesMainModel
+                          ? `Same as ${mainAgent.name}`
+                          : agent.model || 'No model chosen'}
+                      </strong>
+                      <small>
+                        {!isMainAgent && (
+                          <>
+                            {agent.model || 'No model chosen'}
+                            {' · '}
+                          </>
+                        )}
+                        {helperMatchesMainModel
+                          ? `matches ${mainAgent.name}'s current model`
+                          : agent.provider === 'chatgpt'
+                            ? 'ChatGPT plan'
+                            : (providers?.find(
+                                (item) => item.id === agent.provider,
+                              )?.label ?? agent.provider)}
+                      </small>
+                    </div>
+                    <a
+                      className="settings-item-action profile-model-action"
+                      href="#/model"
+                      aria-disabled={controlsDisabled || dirty || undefined}
+                      title={
+                        dirty
+                          ? 'Save changes before switching models.'
+                          : undefined
+                      }
+                      onClick={(event) => {
+                        if (controlsDisabled || dirty) event.preventDefault();
+                      }}
+                    >
+                      <span className="profile-row-open">Change</span>
+                    </a>
                   </div>
-                </fieldset>
-              </section>
-              <label className="settings-item settings-helper-main-chat">
-                <span className="settings-item-text">
-                  <strong>Shows up in the main chat</strong>
-                  <small>
-                    Posts results to your main chat as well as its own
-                  </small>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label="Shows up in the main chat"
-                  checked={showInMainChat}
-                  disabled={controlsDisabled}
-                  onChange={(event) => setShowInMainChat(event.target.checked)}
-                />
-              </label>
-            </>
-          )}
-          <section className="settings-group" aria-labelledby="settings-context-title">
-            <h3 id="settings-context-title" className="settings-group-title">
-              Context and testing
-            </h3>
-            <div className="settings-list">
-              <WorkspaceContextPanel agentId={agent.id} disabled={controlsDisabled} />
-              <button
-                type="button"
-                className="settings-item profile-soul-open"
-                onClick={() => setPersonalityEditing(true)}
-              >
-                <span className="settings-item-icon" aria-hidden="true">
-                  <PenIcon name="file-text-fill" size={16} />
-                </span>
-                <span className="settings-item-text">
-                  <strong>SOUL.md</strong>
-                  <small>
-                    The personality file {agent.name} reads before every reply
-                  </small>
-                </span>
-                <span className="settings-item-action profile-row-open">
-                  Edit
-                </span>
-              </button>
-              <TaskRegressionPanel
-                agentId={agent.id}
-                disabled={controlsDisabled}
-                hasUnsavedChanges={dirty}
-              />
-            </div>
-          </section>
-          <section
-            className="settings-group"
-            aria-labelledby="settings-advanced-title"
-          >
-            <h3 id="settings-advanced-title" className="settings-group-title">
-              Danger zone
-            </h3>
-            <div className="settings-list">
-              {dangerActions.map((action) => (
-                <section
-                  key={action.id}
-                  className="settings-item settings-danger"
-                  aria-labelledby={`settings-${action.id}`}
-                >
-                  <span
-                    className="settings-item-icon profile-reset-icon"
-                    aria-hidden="true"
-                  >
-                    <PenIcon name={action.icon} size={16} />
-                  </span>
-                  <div className="settings-item-text">
-                    <h3 id={`settings-${action.id}`}>{action.title}</h3>
-                    <p>{action.help}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDanger(action.id)}
-                    aria-describedby={
-                      resetError ? 'settings-reset-error' : undefined
-                    }
-                    disabled={resetting || saving}
-                  >
-                    {resetting &&
-                    (lastDanger ?? dangerActions[0].id) === action.id
-                      ? 'Working…'
-                      : action.open}
-                  </button>
-                </section>
-              ))}
-              {confirming && (
-                <div
-                  className="settings-danger-confirm"
-                  role="alertdialog"
-                  aria-labelledby="settings-danger-confirm-title"
-                  aria-describedby="settings-danger-confirm-copy"
-                >
-                  <div>
-                    <strong id="settings-danger-confirm-title">
-                      {confirming.confirmTitle}
-                    </strong>
-                    <p id="settings-danger-confirm-copy">
-                      {confirming.confirmCopy}
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => setConfirmDanger(null)} disabled={resetting}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resetting || saving}
-                    onClick={() => {
-                      setConfirmDanger(null);
-                      setLastDanger(confirming.id);
-                      confirming.run();
-                    }}
-                  >
-                    {confirming.confirm}
-                  </button>
+                  <ProfileVoice
+                    agentName={agent.name}
+                    inheritedFrom={!isMainAgent ? mainAgent.name : undefined}
+                  />
                 </div>
-              )}
-            </div>
-          </section>
-        </>
-        )
-      )}
+              </section>
+            )}
+            {!isMainAgent && (
+              <>
+                <section
+                  className="settings-group settings-helper-capabilities"
+                  aria-labelledby="settings-helper-capabilities-title"
+                >
+                  <h3
+                    id="settings-helper-capabilities-title"
+                    className="settings-group-title"
+                  >
+                    What it can do
+                  </h3>
+                  <p className="settings-group-help">
+                    Choose the helper’s default access. Its permission rules
+                    still apply.
+                  </p>
+                  <fieldset
+                    disabled={controlsDisabled}
+                    className="settings-fieldset"
+                  >
+                    <div className="settings-access-options">
+                      {ACCESS_ORDER.map((profileName) => {
+                        const profile = ACCESS_PROFILE_COPY[profileName];
+                        const inputId = `settings-helper-access-${profileName}`;
+                        return (
+                          <div
+                            key={profileName}
+                            className={`settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
+                          >
+                            <input
+                              id={inputId}
+                              type="radio"
+                              name="settings-helper-access"
+                              value={profileName}
+                              checked={accessSelection === profileName}
+                              onChange={() => {
+                                setAccessSelection(profileName);
+                                setAccessChanged(true);
+                                setAllowMemoryRemove(false);
+                                setAllowMemoryConsolidate(false);
+                                setAllowWebSearch(profileName === 'operate');
+                                setAllowWebFetch(false);
+                                setAllowToolChains(false);
+                                setBrowserGrants([]);
+                              }}
+                            />
+                            <label htmlFor={inputId}>
+                              <span className="settings-access-name">
+                                {profile.label}
+                              </span>
+                              <span className="settings-access-summary">
+                                {profile.summary}
+                              </span>
+                              {profile.kicker && (
+                                <span className="settings-access-kicker">
+                                  {profile.kicker}
+                                </span>
+                              )}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                </section>
+                <label className="settings-item settings-helper-main-chat">
+                  <span className="settings-item-text">
+                    <strong>Shows up in the main chat</strong>
+                    <small>
+                      Posts results to your main chat as well as its own
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label="Shows up in the main chat"
+                    checked={showInMainChat}
+                    disabled={controlsDisabled}
+                    onChange={(event) =>
+                      setShowInMainChat(event.target.checked)
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <section
+              className="settings-group"
+              aria-labelledby="settings-context-title"
+            >
+              <h3 id="settings-context-title" className="settings-group-title">
+                Context and testing
+              </h3>
+              <div className="settings-list">
+                <WorkspaceContextPanel
+                  agentId={agent.id}
+                  disabled={controlsDisabled}
+                />
+                <button
+                  type="button"
+                  className="settings-item profile-soul-open"
+                  onClick={() => setPersonalityEditing(true)}
+                >
+                  <span className="settings-item-icon" aria-hidden="true">
+                    <PenIcon name="file-text-fill" size={16} />
+                  </span>
+                  <span className="settings-item-text">
+                    <strong>SOUL.md</strong>
+                    <small>
+                      The personality file {agent.name} reads before every reply
+                    </small>
+                  </span>
+                  <span className="settings-item-action profile-row-open">
+                    Edit
+                  </span>
+                </button>
+                <TaskRegressionPanel
+                  agentId={agent.id}
+                  disabled={controlsDisabled}
+                  hasUnsavedChanges={dirty}
+                />
+              </div>
+            </section>
+            <section
+              className="settings-group"
+              aria-labelledby="settings-advanced-title"
+            >
+              <h3 id="settings-advanced-title" className="settings-group-title">
+                Danger zone
+              </h3>
+              <div className="settings-list">
+                {dangerActions.map((action) => (
+                  <section
+                    key={action.id}
+                    className="settings-item settings-danger"
+                    aria-labelledby={`settings-${action.id}`}
+                  >
+                    <span
+                      className="settings-item-icon profile-reset-icon"
+                      aria-hidden="true"
+                    >
+                      <PenIcon name={action.icon} size={16} />
+                    </span>
+                    <div className="settings-item-text">
+                      <h3 id={`settings-${action.id}`}>{action.title}</h3>
+                      <p>{action.help}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDanger(action.id)}
+                      aria-describedby={
+                        resetError ? 'settings-reset-error' : undefined
+                      }
+                      disabled={resetting || saving}
+                    >
+                      {resetting &&
+                      (lastDanger ?? dangerActions[0].id) === action.id
+                        ? 'Working…'
+                        : action.open}
+                    </button>
+                  </section>
+                ))}
+                {confirming && (
+                  <div
+                    className="settings-danger-confirm"
+                    role="alertdialog"
+                    aria-labelledby="settings-danger-confirm-title"
+                    aria-describedby="settings-danger-confirm-copy"
+                  >
+                    <div>
+                      <strong id="settings-danger-confirm-title">
+                        {confirming.confirmTitle}
+                      </strong>
+                      <p id="settings-danger-confirm-copy">
+                        {confirming.confirmCopy}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDanger(null)}
+                      disabled={resetting}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resetting || saving}
+                      onClick={() => {
+                        setConfirmDanger(null);
+                        setLastDanger(confirming.id);
+                        confirming.run();
+                      }}
+                    >
+                      {confirming.confirm}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+          </>
+        ))}
 
       {shows('model') && (
         // Two columns on wide screens: what it thinks with on the left,
         // helpers and keys on the right.
         <div className="settings-model-columns">
-        <div className="settings-model-column">
-        <SettingsSection
-          id="settings-model"
-          title="Main model"
-          description="Used for every reply unless a task asks for something stronger."
-        >
-          <div className="sk-card settings-model-block">
-            <div className="settings-model-summary" data-testid="main-model">
-              <span className="settings-model-mark" aria-hidden="true">
-                <PenIcon name="cpu-fill" size={16} />
-              </span>
-              <div className="settings-model-text">
-                <strong>
-                  {(model === '__custom__' ? customModel : model).trim() ||
-                    agent.model ||
-                    'No model chosen'}
-                </strong>
-                <span>
-                  {provider === 'chatgpt'
-                    ? 'ChatGPT plan'
-                    : (providers?.find((p) => p.id === provider)?.label ??
-                      provider)}
-                  {providers
-                    ? providers.find((p) => p.id === provider)?.configured
-                      ? ' · ready'
-                      : ' · not connected'
-                    : ''}
-                </span>
-              </div>
-            </div>
-            <details className="settings-model-more">
-              <summary>Change</summary>
-              <div className="settings-model-change">
-                <label className={labelCls} htmlFor="settings-provider">
-                  Provider
-                </label>
-                <select
-                  id="settings-provider"
-                  aria-label="Provider"
-                  value={provider}
-                  disabled={controlsDisabled}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setProvider(next);
-                    const options = MODEL_SUGGESTIONS[next] ?? [];
-                    setModel(
-                      next === 'chatgpt' ? '' : (options[0] ?? '__custom__'),
-                    );
-                  }}
-                  className="field"
+          <div className="settings-model-column">
+            <SettingsSection
+              id="settings-model"
+              title="Main model"
+              description="Used for every reply unless a task asks for something stronger."
+            >
+              <div className="sk-card settings-model-block">
+                <div
+                  className="settings-model-summary"
+                  data-testid="main-model"
                 >
-                  {/* Keep the current provider selectable even if the daemon
-              catalog is still loading or lacks it. */}
-                  {(providers ?? [])
-                    .map((p) => p.id)
-                    .concat(
-                      providers?.some((p) => p.id === agent.provider) ||
-                        !agent.provider
-                        ? []
-                        : [agent.provider],
-                    )
-                    .filter((id, i, all) => all.indexOf(id) === i)
-                    .map((id) => (
-                      <option key={id} value={id}>
-                        {id === 'chatgpt'
-                          ? 'ChatGPT plan'
-                          : (providers?.find((p) => p.id === id)?.label ?? id)}
-                      </option>
-                    ))}
-                </select>
-                {providers && provider !== 'chatgpt' && (
-                  <p className="settings-field-note">
-                    {providers.find((p) => p.id === provider)?.configured
-                      ? 'Key configured on the server.'
-                      : 'No key configured for this provider on the server.'}
-                  </p>
-                )}
-              </div>
-              {provider === 'chatgpt' ? (
-                <ChatGptModelSelect
-                  id="settings-chatgpt-model"
-                  scopeKey={JSON.stringify([agent.id, modelScope.revision])}
-                  connectionPending={modelScope.pending}
-                  model={model}
-                  customModel={customModel}
-                  onModelChange={setModel}
-                  onCustomModelChange={setCustomModel}
-                  disabled={controlsDisabled}
-                />
-              ) : (
-                <>
-                  <div>
-                    <label className={labelCls} htmlFor="settings-model-id">
-                      Model
+                  <span className="settings-model-mark" aria-hidden="true">
+                    <PenIcon name="cpu-fill" size={16} />
+                  </span>
+                  <div className="settings-model-text">
+                    <strong>
+                      {(model === '__custom__' ? customModel : model).trim() ||
+                        agent.model ||
+                        'No model chosen'}
+                    </strong>
+                    <span>
+                      {provider === 'chatgpt'
+                        ? 'ChatGPT plan'
+                        : (providers?.find((p) => p.id === provider)?.label ??
+                          provider)}
+                      {providers
+                        ? providers.find((p) => p.id === provider)?.configured
+                          ? ' · ready'
+                          : ' · not connected'
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+                <details className="settings-model-more">
+                  <summary>Change</summary>
+                  <div className="settings-model-change">
+                    <label className={labelCls} htmlFor="settings-provider">
+                      Provider
                     </label>
                     <select
-                      id="settings-model-id"
-                      aria-label="Model"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
+                      id="settings-provider"
+                      aria-label="Provider"
+                      value={provider}
                       disabled={controlsDisabled}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setProvider(next);
+                        const options = MODEL_SUGGESTIONS[next] ?? [];
+                        setModel(
+                          next === 'chatgpt'
+                            ? ''
+                            : (options[0] ?? '__custom__'),
+                        );
+                      }}
                       className="field"
                     >
-                      {(MODEL_SUGGESTIONS[provider] ?? []).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__custom__">custom…</option>
+                      {/* Keep the current provider selectable even if the daemon
+              catalog is still loading or lacks it. */}
+                      {(providers ?? [])
+                        .map((p) => p.id)
+                        .concat(
+                          providers?.some((p) => p.id === agent.provider) ||
+                            !agent.provider
+                            ? []
+                            : [agent.provider],
+                        )
+                        .filter((id, i, all) => all.indexOf(id) === i)
+                        .map((id) => (
+                          <option key={id} value={id}>
+                            {id === 'chatgpt'
+                              ? 'ChatGPT plan'
+                              : (providers?.find((p) => p.id === id)?.label ??
+                                id)}
+                          </option>
+                        ))}
                     </select>
+                    {providers && provider !== 'chatgpt' && (
+                      <p className="settings-field-note">
+                        {providers.find((p) => p.id === provider)?.configured
+                          ? 'Key configured on the server.'
+                          : 'No key configured for this provider on the server.'}
+                      </p>
+                    )}
                   </div>
-                  {model === '__custom__' && (
-                    <input
-                      aria-label="Custom model"
-                      value={customModel}
-                      onChange={(e) => setCustomModel(e.target.value)}
+                  {provider === 'chatgpt' ? (
+                    <ChatGptModelSelect
+                      id="settings-chatgpt-model"
+                      scopeKey={JSON.stringify([agent.id, modelScope.revision])}
+                      connectionPending={modelScope.pending}
+                      model={model}
+                      customModel={customModel}
+                      onModelChange={setModel}
+                      onCustomModelChange={setCustomModel}
                       disabled={controlsDisabled}
-                      placeholder="model id, e.g. llama3.1"
-                      className="field animate-fade-in"
+                    />
+                  ) : (
+                    <>
+                      <div>
+                        <label className={labelCls} htmlFor="settings-model-id">
+                          Model
+                        </label>
+                        <select
+                          id="settings-model-id"
+                          aria-label="Model"
+                          value={model}
+                          onChange={(e) => setModel(e.target.value)}
+                          disabled={controlsDisabled}
+                          className="field"
+                        >
+                          {(MODEL_SUGGESTIONS[provider] ?? []).map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                          <option value="__custom__">custom…</option>
+                        </select>
+                      </div>
+                      {model === '__custom__' && (
+                        <input
+                          aria-label="Custom model"
+                          value={customModel}
+                          onChange={(e) => setCustomModel(e.target.value)}
+                          disabled={controlsDisabled}
+                          placeholder="model id, e.g. llama3.1"
+                          className="field animate-fade-in"
+                        />
+                      )}
+                    </>
+                  )}
+                  {provider === 'chatgpt' && (
+                    <ChatGptConnection
+                      key={agent.id}
+                      onConnectionChange={refreshProviders}
+                      onModelScopeChange={(pending) =>
+                        setModelScope((current) => ({
+                          revision: current.revision + 1,
+                          pending,
+                        }))
+                      }
                     />
                   )}
-                </>
-              )}
-              {provider === 'chatgpt' && (
-                <ChatGptConnection
-                  key={agent.id}
-                  onConnectionChange={refreshProviders}
-                  onModelScopeChange={(pending) =>
-                    setModelScope((current) => ({
-                      revision: current.revision + 1,
-                      pending,
-                    }))
-                  }
-                />
-              )}
-            </details>
+                </details>
+              </div>
+            </SettingsSection>
+            <FallbackModels
+              key={'fallbacks:' + agent.id}
+              primary={{ provider: agent.provider, model: agent.model }}
+              fallbacks={agent.fallbacks ?? []}
+              providers={providers}
+              agentName={agent.name}
+              disabled={controlsDisabled}
+              save={(fallbacks) => saveSettings({ fallbacks })}
+            />
+            <SideModel providers={providers} disabled={controlsDisabled} />
           </div>
-        </SettingsSection>
-          <FallbackModels
-            key={'fallbacks:' + agent.id}
-            primary={{ provider: agent.provider, model: agent.model }}
-            fallbacks={agent.fallbacks ?? []}
-            providers={providers}
-            agentName={agent.name}
-            disabled={controlsDisabled}
-            save={(fallbacks) => saveSettings({ fallbacks })}
-          />
-          <SideModel providers={providers} disabled={controlsDisabled} />
-        </div>
-        <div className="settings-model-column">
-          <DelegationSettings
-            key={'delegation:' + agent.id}
-            primary={{ provider: agent.provider, model: agent.model }}
-            policy={agent.delegation}
-            providers={providers}
-            disabled={controlsDisabled}
-            save={(delegation) => saveSettings({ settings: { delegation } })}
-          />
-          <ProviderKeys
-            providers={providers}
-            onChanged={refreshProviders}
-            disabled={controlsDisabled}
-          />
-        </div>
+          <div className="settings-model-column">
+            <DelegationSettings
+              key={'delegation:' + agent.id}
+              primary={{ provider: agent.provider, model: agent.model }}
+              policy={agent.delegation}
+              providers={providers}
+              disabled={controlsDisabled}
+              save={(delegation) => saveSettings({ settings: { delegation } })}
+            />
+            <ProviderKeys
+              providers={providers}
+              onChanged={refreshProviders}
+              disabled={controlsDisabled}
+            />
+          </div>
         </div>
       )}
 
@@ -1493,7 +1547,10 @@ export function SettingsPanel({
                         ) : (
                           <div className="access-tool-groups">
                             {groupToolNames(agent.toolNames).map((group) => (
-                              <div key={group.label} className="access-tool-group">
+                              <div
+                                key={group.label}
+                                className="access-tool-group"
+                              >
                                 <span className="access-tool-group-label">
                                   {group.label}
                                 </span>

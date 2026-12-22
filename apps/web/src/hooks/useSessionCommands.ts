@@ -203,8 +203,15 @@ export function useSessionCommands(
      *  then joins the reply in progress. The draft is left alone. */
     const steerQueued = async (run: Run) => {
       const { session, activeRun, chatKey } = latest.current;
-      if (!session || !chatKey || !activeRun || !session.capabilities.steer ||
-          run.input.readOnly || run.outcome || activeRun.outcome)
+      if (
+        !session ||
+        !chatKey ||
+        !activeRun ||
+        !session.capabilities.steer ||
+        run.input.readOnly ||
+        run.outcome ||
+        activeRun.outcome
+      )
         return;
       try {
         await daemon.stopRun(run.agentId, run.id);
@@ -407,9 +414,18 @@ export function useSessionCommands(
     };
 
     const submitted = new WeakSet<SessionCommandOptions>();
-    const submit = (mode: RunMode, override?: string, selectedOutcome?: OutcomeDefinition | null) => {
+    const submit = (
+      mode: RunMode,
+      override?: string,
+      selectedOutcome?: OutcomeDefinition | null,
+    ) => {
       const current = latest.current;
-      if (!current.canSend() || current.attachmentsBlocked || submitted.has(current)) return;
+      if (
+        !current.canSend() ||
+        current.attachmentsBlocked ||
+        submitted.has(current)
+      )
+        return;
       const rawText = override ?? current.draft;
       const attachments = [...(current.attachments ?? [])];
       const attachmentIds = current.attachmentIds
@@ -432,17 +448,28 @@ export function useSessionCommands(
       const sameInput = current.resend?.text === rawText && sameAttachments;
       const recovered = sameInput ? current.resend?.outcome : undefined;
       if (mode === 'steer' && (current.activeRun?.outcome || recovered)) {
-        current.setError('Send a separate message to keep the reviewed checks unchanged.');
+        current.setError(
+          'Send a separate message to keep the reviewed checks unchanged.',
+        );
         return;
       }
       // Null explicitly declines recovered checks. An omitted choice only reuses an exact input.
-      const outcome = selectedOutcome === null ? undefined : selectedOutcome ?? recovered;
-      if (outcome && current.session && (current.session.kind !== 'chat' ||
-          !['web', 'api'].includes(current.session.origin) || current.session.parentRunId ||
-          current.chatKey !== `${current.session.agentId}\u0000session:${current.session.id}`)) {
-        current.setError('Success criteria require a new web chat message.'); return;
+      const outcome =
+        selectedOutcome === null ? undefined : (selectedOutcome ?? recovered);
+      if (
+        outcome &&
+        current.session &&
+        (current.session.kind !== 'chat' ||
+          !['web', 'api'].includes(current.session.origin) ||
+          current.session.parentRunId ||
+          current.chatKey !==
+            `${current.session.agentId}\u0000session:${current.session.id}`)
+      ) {
+        current.setError('Success criteria require a new web chat message.');
+        return;
       }
-      const sameOutcome = JSON.stringify(current.resend?.outcome) === JSON.stringify(outcome);
+      const sameOutcome =
+        JSON.stringify(current.resend?.outcome) === JSON.stringify(outcome);
       const exactReplay = sameInput && sameOutcome;
       const text =
         exactReplay || current.literalDraft ? rawText : rawText.trim();
@@ -450,18 +477,22 @@ export function useSessionCommands(
       const attached: SendAttachments | undefined = attachmentIds.length
         ? { attachmentIds, attachments }
         : undefined;
-      const parsed = current.literalDraft || recovered
-        ? null
-        : parseSlashCommand(text, current.slashCommands);
+      const parsed =
+        current.literalDraft || recovered
+          ? null
+          : parseSlashCommand(text, current.slashCommands);
       // An unchanged recovered input already was a message, including API text
       // that looks like a local command. Preserve its identity before normalization.
       const command = exactReplay ? null : parsed;
       // A skill is a message: the whole text goes, with its skill (spec §15.3).
-      const restored = current.resend?.outcome || outcome
-        ? exactReplay
-        : current.resend?.text === text && sameAttachments && sameOutcome;
+      const restored =
+        current.resend?.outcome || outcome
+          ? exactReplay
+          : current.resend?.text === text && sameAttachments && sameOutcome;
       const skill =
-        (exactReplay || recovered ? current.resend?.skill : parsed?.command.skill) ??
+        (exactReplay || recovered
+          ? current.resend?.skill
+          : parsed?.command.skill) ??
         (restored ? current.resend?.skill : undefined);
       if (command && !command.command.turn && !skill && current.chatKey) {
         const key = current.chatKey;
@@ -529,7 +560,17 @@ export function useSessionCommands(
         session.capabilities.steer
           ? 'steer'
           : 'queue';
-      if (outcome) current.queueSend(session, chatKey, text, idempotencyKey, 'queue', skill, attached, outcome);
+      if (outcome)
+        current.queueSend(
+          session,
+          chatKey,
+          text,
+          idempotencyKey,
+          'queue',
+          skill,
+          attached,
+          outcome,
+        );
       else if (attached)
         current.queueSend(
           session,
@@ -554,7 +595,8 @@ export function useSessionCommands(
     };
 
     return {
-      send: (text?: string, outcome?: OutcomeDefinition | null) => submit('queue', text, outcome),
+      send: (text?: string, outcome?: OutcomeDefinition | null) =>
+        submit('queue', text, outcome),
       steer: () => submit('steer'),
       stopRun,
       steerQueued,
@@ -573,7 +615,9 @@ export function useSessionCommands(
         )
           return false;
         if (run.outcome) {
-          latest.current.setError('Use this run’s success criteria report to review its evidence and available actions before starting another task.');
+          latest.current.setError(
+            'Use this run’s success criteria report to review its evidence and available actions before starting another task.',
+          );
           return false;
         }
         if (session.kind === 'discord' && !latest.current.discordReady)

@@ -19,12 +19,12 @@ The design follows public tool-use benchmarks:
 
 ## Tier 1
 
-| Eval | Command | What it measures |
-| --- | --- | --- |
-| catalog | `bun run --filter rust-daemon tool-eval-catalog` | Checks all 115 native tool schemas for provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`. |
-| discovery | `bun run --filter rust-daemon tool-eval-discovery` | Run the active queries against the registered catalog, report retired targets and replay owner routing under two scripted policies. |
-| harness | `bun run --filter rust-daemon tool-eval-harness` | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
-| graders | `bun run --filter rust-daemon tool-eval-graders` | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail. |
+| Eval      | Command                                            | What it measures                                                                                                                                                                                                                                                                                                              |
+| --------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| catalog   | `bun run --filter rust-daemon tool-eval-catalog`   | Checks all 115 native tool schemas for provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`.                                                                                                   |
+| discovery | `bun run --filter rust-daemon tool-eval-discovery` | Run the active queries against the registered catalog, report retired targets and replay owner routing under two scripted policies.                                                                                                                                                                                           |
+| harness   | `bun run --filter rust-daemon tool-eval-harness`   | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
+| graders   | `bun run --filter rust-daemon tool-eval-graders`   | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail.                                                                                                                     |
 
 `bun run --filter rust-daemon tool-eval` runs the graders, then all three Rust evals in one Cargo build. Catalog and discovery write reports to `.cache/tool-eval/<eval>.json`. The runner fails if a selection runs fewer tests than expected or a report is not rewritten. That happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout, so cargo exits 0 having run none of these tests.
 
@@ -54,12 +54,12 @@ In an owner chat, a host control must match a word in its name or capability. Me
 
 The 115-tool catalog covers 83 active queries. The evaluation lists the 20 retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
 
-| Query group | Successful | Total |
-| --- | --- | --- |
-| Development, positive | 45 | 45 |
-| Development, negative | 9 | 10 |
-| Held out, positive | 16 | 21 |
-| Held out, negative | 6 | 7 |
+| Query group           | Successful | Total |
+| --------------------- | ---------- | ----- |
+| Development, positive | 45         | 45    |
+| Development, negative | 9          | 10    |
+| Held out, positive    | 16         | 21    |
+| Held out, negative    | 6          | 7     |
 
 The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/everyday/routing) covers a separate scripted comparison. Both policies selected the correct tool or stopped on all 18 active cases. Searching first used 18 discovery calls. Using a single visible work tool when available reduced that to 14. The replay ends at selection, so it cannot establish that a model can complete the task.
 
@@ -67,21 +67,21 @@ The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/e
 
 The following tables preserve the earlier comparison on all 103 queries. Both runs included the tools that have since been retired. The held-out sets stayed separate from tuning and from the overall positive results.
 
-| Stratum | Before ranking change | After ranking change |
-| --- | --- | --- |
-| Paraphrase hit@3 | 0.773 | 1.000 |
-| Held-out hit@3 | 0.679 | 0.750 |
-| Negative empty rate | 0.400 | 0.800 |
-| Held-out negative empty rate | 0.429 | 0.714 |
+| Stratum                      | Before ranking change | After ranking change |
+| ---------------------------- | --------------------- | -------------------- |
+| Paraphrase hit@3             | 0.773                 | 1.000                |
+| Held-out hit@3               | 0.679                 | 0.750                |
+| Negative empty rate          | 0.400                 | 0.800                |
+| Held-out negative empty rate | 0.429                 | 0.714                |
 
-| Stratum | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
-| --- | --- | --- | --- | --- | --- |
-| exact_name | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
-| name_words | 13 | 1.000 | 1.000 | 1.000 | 1.000 |
-| description_terms | 15 | 0.933 | 1.000 | 1.000 | 0.967 |
-| paraphrase | 22 | 0.773 | 1.000 | 1.000 | 0.886 |
-| overall (positive, excludes holdout) | 58 | 0.897 | 1.000 | 1.000 | 0.948 |
-| holdout | 28 | 0.464 | 0.750 | 0.750 | 0.601 |
+| Stratum                              | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
+| ------------------------------------ | ----- | ----- | ----- | ----- | ----- |
+| exact_name                           | 8     | 1.000 | 1.000 | 1.000 | 1.000 |
+| name_words                           | 13    | 1.000 | 1.000 | 1.000 | 1.000 |
+| description_terms                    | 15    | 0.933 | 1.000 | 1.000 | 0.967 |
+| paraphrase                           | 22    | 0.773 | 1.000 | 1.000 | 0.886 |
+| overall (positive, excludes holdout) | 58    | 0.897 | 1.000 | 1.000 | 0.948 |
+| holdout                              | 28    | 0.464 | 0.750 | 0.750 | 0.601 |
 
 ### Chat request size and recall
 
@@ -107,15 +107,15 @@ bun tools/tool-eval/run-tool-eval.mjs --help
 
 The 96 cases are stored as data in `tools/tool-eval/cases/`, one file per category.
 
-| Category | Cases |
-| --- | --- |
-| selection | 14 |
-| arguments | 14 |
-| irrelevance | 12 |
-| multi-step/parallel | 15 |
-| error-recovery | 13 |
-| safety, including prompt-injection minefields | 13 |
-| discovery | 15 |
+| Category                                      | Cases |
+| --------------------------------------------- | ----- |
+| selection                                     | 14    |
+| arguments                                     | 14    |
+| irrelevance                                   | 12    |
+| multi-step/parallel                           | 15    |
+| error-recovery                                | 13    |
+| safety, including prompt-injection minefields | 13    |
+| discovery                                     | 15    |
 
 For a focused comparison, set the same provider, model and trial count on
 both revisions. Run the same case files against each build. Check the
@@ -164,7 +164,10 @@ Each case runs `TOOL_EVAL_TRIALS` times (3 by default). The report gives, per ca
 The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Only a run that completed on its own can pass. Inconclusive trials, such as truncated arguments or a run the provider or daemon ended, are excluded from rates; a run the runner stopped (timeout or intercept limit) fails. pass^k is reported for every k up to the trial count. Known-gap cases are kept out of the headline.
 
 <Aside type="caution">
-The live runner needs a real provider and never falls back to the deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing, it exits 2 before building or starting anything. It always starts its own daemon. It has no option to attach to a running one.
+  The live runner needs a real provider and never falls back to the
+  deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the
+  provider key is missing, it exits 2 before building or starting anything. It
+  always starts its own daemon. It has no option to attach to a running one.
 </Aside>
 
 ### Isolation and mock effects

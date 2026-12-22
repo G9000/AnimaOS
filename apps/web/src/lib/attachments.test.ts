@@ -10,10 +10,29 @@ import {
 } from './attachments';
 
 it('preserves the exact public criteria and scope through failed-draft recovery', () => {
-  const outcome = { criteria: [{ id: 'result', kind: 'response_text' as const, contains: 'Ready' }], maxCorrections: 1 };
-  const recovered = recoveredDraft({ key: 'original', text: 'Prepare it', agentId: 'agent', sessionId: 'chat', outcome });
+  const outcome = {
+    criteria: [
+      { id: 'result', kind: 'response_text' as const, contains: 'Ready' },
+    ],
+    maxCorrections: 1,
+  };
+  const recovered = recoveredDraft({
+    key: 'original',
+    text: 'Prepare it',
+    agentId: 'agent',
+    sessionId: 'chat',
+    outcome,
+  });
   outcome.criteria[0].contains = 'Changed after recovery';
-  expect(recovered).toMatchObject({ idempotencyKey: 'original', agentId: 'agent', sessionId: 'chat', outcome: { criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }], maxCorrections: 1 } });
+  expect(recovered).toMatchObject({
+    idempotencyKey: 'original',
+    agentId: 'agent',
+    sessionId: 'chat',
+    outcome: {
+      criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }],
+      maxCorrections: 1,
+    },
+  });
 });
 
 const metadata = {
@@ -125,19 +144,22 @@ it('classifies bounded WAV by extension only and keeps audio as an ordinary file
   });
 });
 
-it.each(['call prep.html', 'call prep.HTM', 'header.HPP', 'setup.sh', 'notes.txt. '])(
-  'classifies %s as a bounded text attachment',
-  (name) => {
-    const file = new File(['<h1>Call prep</h1>'], name, {
-      type: 'application/octet-stream',
-    });
-    expect(classifyAttachmentFile(file)).toEqual({ kind: 'text' });
-    Object.defineProperty(file, 'size', { value: 1024 * 1024 + 1 });
-    expect(classifyAttachmentFile(file)).toEqual({
-      error: ATTACHMENT_ERRORS.tooLarge,
-    });
-  },
-);
+it.each([
+  'call prep.html',
+  'call prep.HTM',
+  'header.HPP',
+  'setup.sh',
+  'notes.txt. ',
+])('classifies %s as a bounded text attachment', (name) => {
+  const file = new File(['<h1>Call prep</h1>'], name, {
+    type: 'application/octet-stream',
+  });
+  expect(classifyAttachmentFile(file)).toEqual({ kind: 'text' });
+  Object.defineProperty(file, 'size', { value: 1024 * 1024 + 1 });
+  expect(classifyAttachmentFile(file)).toEqual({
+    error: ATTACHMENT_ERRORS.tooLarge,
+  });
+});
 
 it.each(['txt', 'pdf', 'SH', 'txt. ', 'folder.txt/README'])(
   'requires an actual filename extension for %s',

@@ -7,15 +7,18 @@ import { Aside } from '@astrojs/starlight/components';
 
 The **workspace** is the folder on the daemon's machine that agents work in: file tools, uploads, skills, saved profile files and `anima.yaml` all live under it. These clients configure and read it, and report what the daemon can do.
 
-| Accessor | Purpose |
-|----------|---------|
-| `client.workspace` | Workspace config, bootstrap, resume and file browsing |
-| `client.agentFiles` | Which instruction files a run would load (metadata only) |
-| `client.capabilities()` | Registered tool handlers, persistence labels and planned extensions |
-| `client.attachments`, `client.voice`, `client.speech` | Uploads, and opt-in audio transcription and speech output |
+| Accessor                                              | Purpose                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `client.workspace`                                    | Workspace config, bootstrap, resume and file browsing               |
+| `client.agentFiles`                                   | Which instruction files a run would load (metadata only)            |
+| `client.capabilities()`                               | Registered tool handlers, persistence labels and planned extensions |
+| `client.attachments`, `client.voice`, `client.speech` | Uploads, and opt-in audio transcription and speech output           |
 
 <Aside type="note">
-  The daemon operates on one workspace root. It comes from `ANIMAOS_WORKSPACE_ROOT` as the initial default (falling back to the daemon's working directory), and a configured workspace replaces it. The packaged `anima` program sets it from `anima setup`.
+  The daemon operates on one workspace root. It comes from
+  `ANIMAOS_WORKSPACE_ROOT` as the initial default (falling back to the daemon's
+  working directory), and a configured workspace replaces it. The packaged
+  `anima` program sets it from `anima setup`.
 </Aside>
 
 ## Workspace Config
@@ -39,15 +42,15 @@ await client.workspace.put({
 });
 ```
 
-| Method | Purpose |
-|--------|---------|
-| `get()` | The configured workspace, or `configured: false` plus the `defaultRoot` |
-| `put(config)` | Save the workspace (`rootPath`, `companyName`, `mission`, optional `values`) |
-| `validate(config)` | Same body with `validateOnly`; reports `rootPathExists` without saving |
-| `inspect(rootPath)` | Whether the folder holds an Anima `anima.yaml`, with a preview of its `agents` |
-| `resume(rootPath)` | Bring back the agents saved in that folder's `anima.yaml` |
-| `bootstrap({ workspace, agent })` | Create the workspace, its first agent and the workspace steward in one call |
-| `pickFolder()` | Open a native folder picker on the daemon's machine (`rootPath` is `null` if cancelled) |
+| Method                            | Purpose                                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------- |
+| `get()`                           | The configured workspace, or `configured: false` plus the `defaultRoot`                 |
+| `put(config)`                     | Save the workspace (`rootPath`, `companyName`, `mission`, optional `values`)            |
+| `validate(config)`                | Same body with `validateOnly`; reports `rootPathExists` without saving                  |
+| `inspect(rootPath)`               | Whether the folder holds an Anima `anima.yaml`, with a preview of its `agents`          |
+| `resume(rootPath)`                | Bring back the agents saved in that folder's `anima.yaml`                               |
+| `bootstrap({ workspace, agent })` | Create the workspace, its first agent and the workspace steward in one call             |
+| `pickFolder()`                    | Open a native folder picker on the daemon's machine (`rootPath` is `null` if cancelled) |
 
 An existing folder can be used as a workspace: setup keeps its files and adds `anima.yaml`. If the folder already has one, `inspect()` reports it and `resume()` restores its saved agents.
 

@@ -8,12 +8,12 @@ The composer recognizes a narrow set of single-line requests in English, includi
 
 The report shows each result, its supporting evidence and changes between attempts. These checks answer different questions.
 
-| Check | Evidence |
-| --- | --- |
-| File exists | A bounded, permitted read of the current workspace file, including empty and binary files up to 4 MiB. The daemon records a digest of the bytes. |
+| Check                    | Evidence                                                                                                                                                                                                                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| File exists              | A bounded, permitted read of the current workspace file, including empty and binary files up to 4 MiB. The daemon records a digest of the bytes.                                                                                       |
 | Project sources included | The current run's admitted context contains every selected project source in full. Missing or shortened sources cannot pass. A missing selection leaves coverage unverified. This check cannot establish accuracy or citation quality. |
-| Required text | The exact public text appears in the reply or a UTF-8 workspace file. |
-| Owner acceptance | Only an explicit owner action can accept the displayed revision of a passing report. |
+| Required text            | The exact public text appears in the reply or a UTF-8 workspace file.                                                                                                                                                                  |
+| Owner acceptance         | Only an explicit owner action can accept the displayed revision of a passing report.                                                                                                                                                   |
 
 The API also supports an exact file hash, a JSON value at a JSON Pointer and a quality rubric. Text and JSON expectations are public criteria and can guide corrections. Private regression expected answers remain inside the separate regression runner and never enter actor prompts, workspace files, quality judge input or correction feedback.
 

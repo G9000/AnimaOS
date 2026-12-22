@@ -13,7 +13,11 @@ import {
   type TaskResult,
 } from '@animaos/sdk';
 import type { IEventBus, TuiSessionApi } from '@animaos/tui';
-import { formAgency, loadWorkspace, workspaceExists } from '../agency/loader.js';
+import {
+  formAgency,
+  loadWorkspace,
+  workspaceExists,
+} from '../agency/loader.js';
 import {
   loadSeedMemories,
   resolveAgentIds,
@@ -62,7 +66,7 @@ interface DaemonTuiRuntime {
   };
   createElement: (
     component: unknown,
-    props: Record<string, unknown>
+    props: Record<string, unknown>,
   ) => unknown;
   App: unknown;
 }
@@ -71,7 +75,10 @@ type LaunchDaemonClient = Pick<CliDaemonClient, 'swarms'> &
   Partial<Pick<CliDaemonClient, 'health'>> & {
     agents?: Pick<CliDaemonClient['agents'], 'get' | 'listSummaries'>;
     memories?: Pick<CliDaemonClient['memories'], 'create'>;
-    sessions?: Pick<CliDaemonClient['sessions'], 'list' | 'create' | 'messages'>;
+    sessions?: Pick<
+      CliDaemonClient['sessions'],
+      'list' | 'create' | 'messages'
+    >;
     runs?: Pick<CliDaemonClient['runs'], 'listForSession' | 'start' | 'stop'>;
     events?: Pick<CliDaemonClient['events'], 'stream'>;
     approvals?: Pick<CliDaemonClient['approvals'], 'list' | 'decide'>;
@@ -133,7 +140,7 @@ function plainTextLaunchHelp(hasHealth: boolean): string {
 
 function daemonObjectToolParameters(
   properties: Record<string, unknown>,
-  required: string[] = []
+  required: string[] = [],
 ): Record<string, unknown> {
   return {
     type: 'object',
@@ -153,7 +160,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           query: { type: 'string' },
           limit: { type: 'number' },
         },
-        ['query']
+        ['query'],
       ),
     },
   ],
@@ -168,7 +175,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           type: { type: 'string' },
           importance: { type: 'number' },
         },
-        ['content']
+        ['content'],
       ),
     },
   ],
@@ -193,7 +200,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           url: { type: 'string' },
           max_length: { type: 'number' },
         },
-        ['url']
+        ['url'],
       ),
     },
   ],
@@ -214,7 +221,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
         {
           expression: { type: 'string' },
         },
-        ['expression']
+        ['expression'],
       ),
     },
   ],
@@ -229,7 +236,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           offset: { type: 'number' },
           limit: { type: 'number' },
         },
-        ['file_path']
+        ['file_path'],
       ),
     },
   ],
@@ -242,7 +249,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
         {
           path: { type: 'string' },
         },
-        ['path']
+        ['path'],
       ),
     },
   ],
@@ -256,7 +263,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           pattern: { type: 'string' },
           path: { type: 'string' },
         },
-        ['pattern']
+        ['pattern'],
       ),
     },
   ],
@@ -271,7 +278,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           path: { type: 'string' },
           include: { type: 'string' },
         },
-        ['pattern']
+        ['pattern'],
       ),
     },
   ],
@@ -286,7 +293,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           file_path: { type: 'string' },
           content: { type: 'string' },
         },
-        ['file_path', 'content']
+        ['file_path', 'content'],
       ),
     },
   ],
@@ -301,7 +308,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           old_string: { type: 'string' },
           new_string: { type: 'string' },
         },
-        ['file_path', 'old_string', 'new_string']
+        ['file_path', 'old_string', 'new_string'],
       ),
     },
   ],
@@ -326,7 +333,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
             },
           },
         },
-        ['file_path', 'edits']
+        ['file_path', 'edits'],
       ),
     },
   ],
@@ -354,7 +361,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
             },
           },
         },
-        ['todos']
+        ['todos'],
       ),
     },
   ],
@@ -378,7 +385,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           timeout: { type: 'number' },
           cwd: { type: 'string' },
         },
-        ['command']
+        ['command'],
       ),
     },
   ],
@@ -392,7 +399,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           command: { type: 'string' },
           cwd: { type: 'string' },
         },
-        ['command']
+        ['command'],
       ),
     },
   ],
@@ -406,7 +413,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
           id: { type: 'string' },
           all: { type: 'boolean' },
         },
-        ['id']
+        ['id'],
       ),
     },
   ],
@@ -420,7 +427,7 @@ const DAEMON_TOOL_DESCRIPTOR_MAP = new Map<string, DaemonToolDescriptor>([
         {
           id: { type: 'string' },
         },
-        ['id']
+        ['id'],
       ),
     },
   ],
@@ -440,7 +447,7 @@ function daemonToolName(toolName: string): string {
 
 function formatUnsupportedDaemonToolWarning(
   agentName: string,
-  unsupportedToolNames: string[]
+  unsupportedToolNames: string[],
 ): string {
   return (
     `Ignoring unregistered tool slug(s) for agent "${agentName}": ` +
@@ -491,7 +498,7 @@ function createDaemonSwarmSession(
   client: LaunchDaemonClient,
   agency: AgencyConfig,
   opts: Pick<LaunchOptions, 'apiKey'>,
-  onAfterCreate?: (swarm: DaemonSwarmSnapshot) => Promise<void>
+  onAfterCreate?: (swarm: DaemonSwarmSnapshot) => Promise<void>,
 ): {
   getSwarm: () => Promise<DaemonSwarmSnapshot>;
   invalidate: () => void;
@@ -530,28 +537,28 @@ function createDaemonSwarmSession(
 async function applySeedMemories(
   client: LaunchDaemonClient,
   swarm: DaemonSwarmSnapshot,
-  seeds: AgentSeedMemories[]
+  seeds: AgentSeedMemories[],
 ): Promise<{ created: number; errors: string[] } | undefined> {
   if (seeds.length === 0) return undefined;
   if (!client.agents || !client.memories) return undefined;
 
   const agentIds = swarm.agentIds ?? [];
   const idsByName = await resolveAgentIds(agentIds, (id) =>
-    client.agents!.get(id)
+    client.agents!.get(id),
   );
 
   return seedDaemonMemories(seeds, idsByName, (body) =>
-    client.memories!.create(body)
+    client.memories!.create(body),
   );
 }
 
 function reportSeedResult(
-  result: { created: number; errors: string[] } | undefined
+  result: { created: number; errors: string[] } | undefined,
 ): void {
   if (!result) return;
   if (result.created > 0) {
     console.log(
-      `Seeded ${result.created} memories from agents/<slug>/memory/seed.json`
+      `Seeded ${result.created} memories from agents/<slug>/memory/seed.json`,
     );
   }
   for (const err of result.errors) {
@@ -566,7 +573,7 @@ function reportDaemonToolWarnings(warnings: string[]): void {
 }
 
 async function getDaemonPreflightWarning(
-  client: Partial<Pick<CliDaemonClient, 'health'>>
+  client: Partial<Pick<CliDaemonClient, 'health'>>,
 ): Promise<string | undefined> {
   if (!client.health) {
     return undefined;
@@ -581,7 +588,7 @@ async function getDaemonPreflightWarning(
 }
 
 function createDaemonWarningPoller(
-  client: Partial<Pick<CliDaemonClient, 'health'>>
+  client: Partial<Pick<CliDaemonClient, 'health'>>,
 ): (() => Promise<string | undefined>) | undefined {
   if (!client.health) {
     return undefined;
@@ -617,7 +624,7 @@ function agentDefToDaemonConfig(
   agent: AgentDefinition,
   defaultModel: string,
   provider: string,
-  settings?: AgentConfig['settings']
+  settings?: AgentConfig['settings'],
 ): { config: DaemonAgentConfig; warnings: string[] } {
   const { descriptors, unsupportedToolNames } = daemonToolsForAgent(agent);
 
@@ -648,23 +655,27 @@ function agentDefToDaemonConfig(
 function saveWorkspace(dir: string, agency: AgencyConfig) {
   writeFileSync(
     join(dir, 'anima.yaml'),
-    dump(agency.workspace, { lineWidth: 120, noRefs: true })
+    dump(agency.workspace, { lineWidth: 120, noRefs: true }),
   );
 }
 
 function buildDaemonSwarmConfig(
   agency: AgencyConfig,
-  opts: Pick<LaunchOptions, 'apiKey'>
+  opts: Pick<LaunchOptions, 'apiKey'>,
 ): { swarmConfig: DaemonSwarmConfig; warnings: string[] } {
   const configureAgent = (agent: AgentDefinition) => {
     const provider = agent.provider?.trim() || agency.provider;
     // A single flag key belongs to the agency provider. Other providers use
     // their own environment settings or credentials stored by the daemon.
-    const apiKey = provider.trim().toLowerCase() === agency.provider.trim().toLowerCase()
-      ? opts.apiKey
-      : undefined;
+    const apiKey =
+      provider.trim().toLowerCase() === agency.provider.trim().toLowerCase()
+        ? opts.apiKey
+        : undefined;
     return agentDefToDaemonConfig(
-      agent, agency.model, provider, resolveDaemonModelSettings(provider, apiKey)
+      agent,
+      agency.model,
+      provider,
+      resolveDaemonModelSettings(provider, apiKey),
     );
   };
   const manager = configureAgent(agency.lead);
@@ -736,7 +747,7 @@ function requireTuiSessionClient(client: LaunchDaemonClient): TuiSessionClient {
       !events && 'events',
     ].filter((name): name is string => Boolean(name));
     throw new Error(
-      `TUI launch requires these daemon clients: ${missing.join(', ')}.`
+      `TUI launch requires these daemon clients: ${missing.join(', ')}.`,
     );
   }
 
@@ -792,12 +803,9 @@ function createTuiSessionApi(client: TuiSessionClient): TuiSessionApi {
 }
 
 async function loadDaemonTuiRuntime(): Promise<DaemonTuiRuntime> {
-  const [{ render }, { default: React }, { App, EventBus }] =
-    await Promise.all([
-      import('ink'),
-      import('react'),
-      import('@animaos/tui'),
-    ]);
+  const [{ render }, { default: React }, { App, EventBus }] = await Promise.all(
+    [import('ink'), import('react'), import('@animaos/tui')],
+  );
 
   return {
     eventBus: new EventBus() as IEventBus,
@@ -811,7 +819,7 @@ async function executeDaemonLaunchCommand(
   task: string | undefined,
   opts: LaunchOptions,
   agency: AgencyConfig,
-  deps: LaunchDeps
+  deps: LaunchDeps,
 ): Promise<void> {
   try {
     const client = deps.client ?? createCliDaemonClient();
@@ -823,7 +831,7 @@ async function executeDaemonLaunchCommand(
       async (swarm) => {
         const result = await applySeedMemories(client, swarm, seeds);
         reportSeedResult(result);
-      }
+      },
     );
     let daemonWarning = await getDaemonPreflightWarning(client);
 
@@ -837,7 +845,7 @@ async function executeDaemonLaunchCommand(
         });
 
       console.log(
-        `${agency.name} — temporary agency led by ${agency.lead.name} — ${agency.strategy} strategy — ${agency.model}`
+        `${agency.name} — temporary agency led by ${agency.lead.name} — ${agency.strategy} strategy — ${agency.model}`,
       );
       if (daemonWarning) {
         printPlainTextDaemonWarning(daemonWarning);
@@ -845,7 +853,7 @@ async function executeDaemonLaunchCommand(
       console.log(
         client.health
           ? 'Type "exit" to quit. Type "/health" to recheck daemon connectivity.\n'
-          : 'Type "exit" to quit.\n'
+          : 'Type "exit" to quit.\n',
       );
 
       await new Promise<void>((resolve) => {
@@ -867,7 +875,7 @@ async function executeDaemonLaunchCommand(
                 const transition = describeDaemonWarningTransition(
                   daemonWarning,
                   nextWarning,
-                  'manual'
+                  'manual',
                 );
                 if (transition.message) {
                   if (nextWarning) {
@@ -909,7 +917,7 @@ async function executeDaemonLaunchCommand(
               }
               appendLaunchHistory(
                 opts.dir,
-                historyEntry(trimmed, execution.result)
+                historyEntry(trimmed, execution.result),
               );
               printLaunchResult(execution.result);
             } catch (error) {
@@ -937,7 +945,7 @@ async function executeDaemonLaunchCommand(
     }
     const swarm = await swarmSession.getSwarm();
     console.log(
-      `Forming a temporary agency in "${agency.name}", led by ${agency.lead.name} for this task (strategy "${agency.strategy}", model ${agency.model})...\n`
+      `Forming a temporary agency in "${agency.name}", led by ${agency.lead.name} for this task (strategy "${agency.strategy}", model ${agency.model})...\n`,
     );
     const execution = await client.swarms
       .run(swarm.id, { text: task })
@@ -959,7 +967,7 @@ async function executeDaemonLaunchCommand(
 
 function toProfile(
   a: AgentDefinition,
-  role: AgentProfile['role']
+  role: AgentProfile['role'],
 ): AgentProfile {
   return {
     name: a.name,
@@ -978,7 +986,7 @@ async function executeDaemonTuiLaunchCommand(
   task: string | undefined,
   opts: LaunchOptions,
   agency: AgencyConfig,
-  deps: LaunchDeps
+  deps: LaunchDeps,
 ): Promise<void> {
   try {
     const client = deps.client ?? createCliDaemonClient();
@@ -991,7 +999,7 @@ async function executeDaemonTuiLaunchCommand(
       async (swarm) => {
         const result = await applySeedMemories(client, swarm, seeds);
         reportSeedResult(result);
-      }
+      },
     );
     const tuiRuntime = deps.createDaemonTuiRuntime
       ? await deps.createDaemonTuiRuntime()
@@ -1011,7 +1019,7 @@ async function executeDaemonTuiLaunchCommand(
       // Lead and members are the workspace file's own agent records.
       const { role: _role, ...fields } = profile;
       const agent = agency.workspace.agents.find(
-        (candidate) => candidate.name === profile.name
+        (candidate) => candidate.name === profile.name,
       );
       if (agent) Object.assign(agent, fields);
       saveWorkspace(opts.dir, agency);
@@ -1072,7 +1080,7 @@ async function executeDaemonTuiLaunchCommand(
         writeFile(
           join(opts.dir, 'anima-result.md'),
           `# Task\n\n${input}\n\n# Result\n\n${text}\n`,
-          () => {}
+          () => {},
         );
         return displayResult;
       } catch (error) {
@@ -1148,11 +1156,11 @@ async function executeDaemonTuiLaunchCommand(
 export async function executeLaunchCommand(
   task: string | undefined,
   opts: LaunchOptions,
-  deps: LaunchDeps = {}
+  deps: LaunchDeps = {},
 ): Promise<void> {
   if (!workspaceExists(opts.dir)) {
     console.error(
-      `Error: No anima.yaml found in "${opts.dir}". Run "animaos create" first.`
+      `Error: No anima.yaml found in "${opts.dir}". Run "animaos create" first.`,
     );
     process.exitCode = 1;
     return;
@@ -1181,18 +1189,36 @@ export async function executeLaunchCommand(
 
 export const launchCommand = new Command('launch')
   .description(
-    'Form a temporary agency from the agents in anima.yaml for one task; it dissolves when the launch ends'
+    'Form a temporary agency from the agents in anima.yaml for one task; it dissolves when the launch ends',
   )
   .argument(
     '[task]',
-    'The task to execute (omit to open interactive TUI session)'
+    'The task to execute (omit to open interactive TUI session)',
   )
   .option('-d, --dir <dir>', 'Directory containing anima.yaml', '.')
   .option('--api-key <key>', 'API key override')
   .option('--no-tui', 'Disable TUI, use plain text output')
-  .option('--lead <name>', 'Agent that coordinates this launch only (default: the first agent)')
-  .option('-s, --strategy <strategy>', 'How the team works: supervisor, dynamic or round-robin', 'supervisor')
-  .option('--max-parallel <n>', 'Supervisor only: members the lead may run at once', (value: string) => Number.parseInt(value, 10))
-  .action((task: string | undefined, opts: LaunchOptions & { maxParallel?: number }) =>
-    executeLaunchCommand(task, { ...opts, maxParallelDelegations: opts.maxParallel })
+  .option(
+    '--lead <name>',
+    'Agent that coordinates this launch only (default: the first agent)',
+  )
+  .option(
+    '-s, --strategy <strategy>',
+    'How the team works: supervisor, dynamic or round-robin',
+    'supervisor',
+  )
+  .option(
+    '--max-parallel <n>',
+    'Supervisor only: members the lead may run at once',
+    (value: string) => Number.parseInt(value, 10),
+  )
+  .action(
+    (
+      task: string | undefined,
+      opts: LaunchOptions & { maxParallel?: number },
+    ) =>
+      executeLaunchCommand(task, {
+        ...opts,
+        maxParallelDelegations: opts.maxParallel,
+      }),
   );

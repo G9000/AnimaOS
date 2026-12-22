@@ -854,13 +854,19 @@ textarea.onboarding__input {
 /* The way forward holds one place on every step: the form fills the dock,
  * the middle takes up the slack. */
 @media (min-width: 901px) {
-  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+  .onboarding:not(.onboarding--embedded):not(
+      [data-step='welcome'],
+      [data-step='existing']
+    )
     .onboarding__panel {
     flex: 1 1 auto;
   }
   /* A rule above it makes that place a bar of its own, so a short step reads
    * as a finished page rather than a form with its buttons adrift. */
-  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+  .onboarding:not(.onboarding--embedded):not(
+      [data-step='welcome'],
+      [data-step='existing']
+    )
     .onboarding__footer {
     margin-top: 8px;
     padding-top: 16px;
@@ -871,15 +877,24 @@ textarea.onboarding__input {
 /* On a narrow screen the page scrolls, so the way forward rides the bottom
  * edge instead: a short step still fills the screen. */
 @media (max-width: 900px) {
-  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+  .onboarding:not(.onboarding--embedded):not(
+      [data-step='welcome'],
+      [data-step='existing']
+    )
     .onboarding__panel {
     flex: 1 0 auto;
   }
-  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+  .onboarding:not(.onboarding--embedded):not(
+      [data-step='welcome'],
+      [data-step='existing']
+    )
     .onboarding__dock {
     padding-bottom: 0;
   }
-  .onboarding:not(.onboarding--embedded):not([data-step='welcome'], [data-step='existing'])
+  .onboarding:not(.onboarding--embedded):not(
+      [data-step='welcome'],
+      [data-step='existing']
+    )
     .onboarding__footer {
     position: sticky;
     bottom: 0;
@@ -1655,9 +1670,7 @@ textarea.onboarding__input {
 
 /* A tall narrow screen has room under the welcome for the orb at full size. */
 @media (max-width: 900px) and (min-height: 800px) {
-  .onboarding__scene[data-step='welcome']
-    .ob-stage
-    .ob-stage__orb {
+  .onboarding__scene[data-step='welcome'] .ob-stage .ob-stage__orb {
     --ob-orb: min(76cqw, 340px, 100cqh - 506px);
     top: auto;
     right: auto;

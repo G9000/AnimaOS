@@ -198,7 +198,8 @@ async function openSpecificPermissions(
   user: ReturnType<typeof userEvent.setup>,
 ) {
   const advanced = screen.getByRole('button', { name: /^Advanced/ });
-  if (advanced.getAttribute('aria-expanded') === 'false') await user.click(advanced);
+  if (advanced.getAttribute('aria-expanded') === 'false')
+    await user.click(advanced);
   await user.click(screen.getByRole('button', { name: 'Tools' }));
   await user.click(await screen.findByText('Specific permissions'));
 }
@@ -413,7 +414,9 @@ it('sends ordinary messages from an existing chat without browser selection or s
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(daemon.startRun).toHaveBeenCalledTimes(1));
   expect(daemon.startRun).toHaveBeenCalledWith(
-    'agent-main', 'room-7', expect.objectContaining({ text: 'Read the table' }),
+    'agent-main',
+    'room-7',
+    expect.objectContaining({ text: 'Read the table' }),
     expect.any(String),
   );
   await user.type(input, 'Just a chat');
@@ -428,28 +431,48 @@ it('does not read or attach a configured dedicated account from the simplified c
   const user = userEvent.setup();
   const base = mockBrowserPolicy();
   const website = {
-    ...base, authenticated: true, interactive: true,
-    origin: 'https://example.com', allowedOrigins: ['https://example.com'],
+    ...base,
+    authenticated: true,
+    interactive: true,
+    origin: 'https://example.com',
+    allowedOrigins: ['https://example.com'],
   };
   vi.mocked(daemon.browserScopes.policies).mockResolvedValue([website]);
   const setup = vi.spyOn(daemon.browserScopes, 'setup').mockResolvedValue({
-    available: true, reason: null, setupCommand: 'bun run browser:setup',
+    available: true,
+    reason: null,
+    setupCommand: 'bun run browser:setup',
   });
-  const profiles = vi.spyOn(daemon.browserScopes, 'profiles').mockResolvedValue([{
-    id: 'account-ready', agentId: 'agent-main', policyId: website.id,
-    origin: website.origin, revision: 2, digest: 'd'.repeat(64), ready: true,
-    revoked: false, loginActive: false,
-  }]);
+  const profiles = vi
+    .spyOn(daemon.browserScopes, 'profiles')
+    .mockResolvedValue([
+      {
+        id: 'account-ready',
+        agentId: 'agent-main',
+        policyId: website.id,
+        origin: website.origin,
+        revision: 2,
+        digest: 'd'.repeat(64),
+        ready: true,
+        revoked: false,
+        loginActive: false,
+      },
+    ]);
   const { input } = await openLiveSession({ kind: 'chat' });
   vi.mocked(daemon.startRun).mockImplementation(
-    async (agentId, sessionId, sent) => acceptedRun(agentId, sessionId, sent.text),
+    async (agentId, sessionId, sent) =>
+      acceptedRun(agentId, sessionId, sent.text),
   );
   expectNoComposerBrowserControls();
-  expect(screen.queryByLabelText('Account for next message')).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText('Account for next message'),
+  ).not.toBeInTheDocument();
   await user.type(input, 'An ordinary request');
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(daemon.startRun).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(daemon.startRun).mock.calls[0][2]).not.toHaveProperty('browserSelection');
+  expect(vi.mocked(daemon.startRun).mock.calls[0][2]).not.toHaveProperty(
+    'browserSelection',
+  );
   expect(setup).not.toHaveBeenCalled();
   expect(profiles).not.toHaveBeenCalled();
 });
@@ -470,34 +493,59 @@ it('sends an ordinary message from the resolved main session without creating an
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(daemon.startRun).toHaveBeenCalledTimes(1));
   expect(daemon.startRun).toHaveBeenCalledWith(
-    'alpha', expect.any(String),
-    expect.objectContaining({ text: 'First ordinary request' }), expect.any(String),
+    'alpha',
+    expect.any(String),
+    expect.objectContaining({ text: 'First ordinary request' }),
+    expect.any(String),
   );
-  expect(vi.mocked(daemon.startRun).mock.calls[0][2]).not.toHaveProperty('browserSelection');
+  expect(vi.mocked(daemon.startRun).mock.calls[0][2]).not.toHaveProperty(
+    'browserSelection',
+  );
   expect(daemon.ensureMainSession).toHaveBeenCalledExactlyOnceWith('alpha');
   expect(daemon.createSession).not.toHaveBeenCalled();
 });
 
 it('does not read, stop or expose browser scopes for active and queued chat runs', async () => {
   mockBrowserPolicy();
-  const stopScope = vi.spyOn(daemon.browserScopes, 'stop').mockRejectedValue(
-    new Error('Browser scope controls are not part of the simplified composer'),
-  );
+  const stopScope = vi
+    .spyOn(daemon.browserScopes, 'stop')
+    .mockRejectedValue(
+      new Error(
+        'Browser scope controls are not part of the simplified composer',
+      ),
+    );
   const active = runFixture('browser-active', {
-    sessionId: 'room-7', status: 'running', createdAtMs: 100, startedAtMs: 100,
+    sessionId: 'room-7',
+    status: 'running',
+    createdAtMs: 100,
+    startedAtMs: 100,
     input: { text: 'Comparison in progress', attachmentIds: [], skill: null },
   });
   const queued = runFixture('plain-follow-up', {
-    sessionId: 'room-7', status: 'queued', createdAtMs: 200,
-    input: { text: 'Queued ordinary follow-up', attachmentIds: [], skill: null },
+    sessionId: 'room-7',
+    status: 'queued',
+    createdAtMs: 200,
+    input: {
+      text: 'Queued ordinary follow-up',
+      attachmentIds: [],
+      skill: null,
+    },
   });
   const { stream } = await openLiveSession({ kind: 'chat', activeRuns: 1 });
-  act(() => stream.push(snapshotEvent([snapshotRun(active), snapshotRun(queued)])));
+  act(() =>
+    stream.push(snapshotEvent([snapshotRun(active), snapshotRun(queued)])),
+  );
   await screen.findByText('Queued ordinary follow-up');
   expectNoComposerBrowserControls();
-  expect(screen.queryByRole('region', { name: 'Browser task controls' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Stop browser' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Download browser-output.csv' })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('region', { name: 'Browser task controls' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Stop browser' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Download browser-output.csv' }),
+  ).not.toBeInTheDocument();
   expect(stopScope).not.toHaveBeenCalled();
 });
 
@@ -509,10 +557,14 @@ it('keeps an opened historical chat and its ordinary draft when main resolution 
     agents: [snapshot('alpha', 'Alpha', 1)],
   });
   mockProviders();
-  routes.sessions.push(sessionFixture('existing-chat', {
-    agentId: 'alpha', title: 'Existing exports', origin: 'api',
-    lastActivityAtMs: Date.now(),
-  }));
+  routes.sessions.push(
+    sessionFixture('existing-chat', {
+      agentId: 'alpha',
+      title: 'Existing exports',
+      origin: 'api',
+      lastActivityAtMs: Date.now(),
+    }),
+  );
   const creating = deferred<void>();
   const ensureMain = vi.mocked(daemon.ensureMainSession);
   const resolveMain = ensureMain.getMockImplementation()!;
@@ -520,28 +572,36 @@ it('keeps an opened historical chat and its ordinary draft when main resolution 
     await creating.promise;
     return resolveMain(agentId);
   });
-  const startRun = vi.mocked(daemon.startRun).mockImplementation(
-    async (agentId, sessionId, input) => acceptedRun(agentId, sessionId, input.text),
-  );
+  const startRun = vi
+    .mocked(daemon.startRun)
+    .mockImplementation(async (agentId, sessionId, input) =>
+      acceptedRun(agentId, sessionId, input.text),
+    );
   render(<ViewHarness />);
   expect(await screen.findByPlaceholderText('Message Alpha…')).toBeDisabled();
   await waitFor(() => expect(ensureMain).toHaveBeenCalledTimes(1));
   expect(startRun).not.toHaveBeenCalled();
   await openSessions(user);
-  await user.click(await screen.findByRole('button', { name: 'Existing exports' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Existing exports' }),
+  );
   await waitFor(() => expect(window.location.hash).toBe('#/s/existing-chat'));
   const input = screen.getByPlaceholderText('Message Alpha…');
   await waitFor(() => expect(input).toBeEnabled());
   await user.type(input, 'Existing chat request');
   await act(async () => creating.resolve());
   expect(window.location.hash).toBe('#/s/existing-chat');
-  expect(screen.getByPlaceholderText('Message Alpha…')).toHaveValue('Existing chat request');
+  expect(screen.getByPlaceholderText('Message Alpha…')).toHaveValue(
+    'Existing chat request',
+  );
   expect(startRun).not.toHaveBeenCalled();
   expectNoComposerBrowserControls();
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
   expect(startRun).toHaveBeenCalledWith(
-    'alpha', 'existing-chat', expect.objectContaining({ text: 'Existing chat request' }),
+    'alpha',
+    'existing-chat',
+    expect.objectContaining({ text: 'Existing chat request' }),
     expect.any(String),
   );
   expect(startRun.mock.calls[0][2]).not.toHaveProperty('browserSelection');
@@ -558,27 +618,41 @@ it('waits for explicit retry before sending an ordinary message after main resol
   mockProviders();
   const ensureMain = vi.mocked(daemon.ensureMainSession);
   const resolveMain = ensureMain.getMockImplementation()!;
-  ensureMain.mockRejectedValueOnce(new Error('Temporary main resolution failure'))
+  ensureMain
+    .mockRejectedValueOnce(new Error('Temporary main resolution failure'))
     .mockImplementation(resolveMain);
-  const startRun = vi.mocked(daemon.startRun).mockImplementation(
-    async (agentId, sessionId, input) => acceptedRun(agentId, sessionId, input.text),
-  );
+  const startRun = vi
+    .mocked(daemon.startRun)
+    .mockImplementation(async (agentId, sessionId, input) =>
+      acceptedRun(agentId, sessionId, input.text),
+    );
   render(<ViewHarness />);
   const input = await screen.findByPlaceholderText('Message Alpha…');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Temporary main resolution failure');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Temporary main resolution failure',
+  );
   expect(input).toBeDisabled();
   expect(startRun).not.toHaveBeenCalled();
   expectNoComposerBrowserControls();
   await user.click(screen.getByRole('button', { name: 'Retry main chat' }));
-  await waitFor(() => expect(screen.getByPlaceholderText('Message Alpha…')).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByPlaceholderText('Message Alpha…')).toBeEnabled(),
+  );
   expect(startRun).not.toHaveBeenCalled();
-  await user.type(screen.getByPlaceholderText('Message Alpha…'), 'Recover this first message');
+  await user.type(
+    screen.getByPlaceholderText('Message Alpha…'),
+    'Recover this first message',
+  );
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
   expect(ensureMain).toHaveBeenCalledTimes(2);
   expect(daemon.createSession).not.toHaveBeenCalled();
   const [agentId, sessionId, sentInput] = startRun.mock.calls[0];
-  expect([agentId, sessionId, sentInput.text]).toEqual(['alpha', 'chat:new-1', 'Recover this first message']);
+  expect([agentId, sessionId, sentInput.text]).toEqual([
+    'alpha',
+    'chat:new-1',
+    'Recover this first message',
+  ]);
   expect(sentInput).not.toHaveProperty('browserSelection');
   expectNoComposerBrowserControls();
 });
@@ -766,7 +840,9 @@ it('lists peer requests as read-only helper sessions apart from the owner chat',
   ).not.toBeInTheDocument();
   await openSessions(user);
   await user.click(
-    await screen.findByRole('button', { name: 'Messages from Beta, Beta → Alpha' }),
+    await screen.findByRole('button', {
+      name: 'Messages from Beta, Beta → Alpha',
+    }),
   );
   expect(await screen.findByText('Private teammate request')).toBeVisible();
   // The peer's request is credited to the peer that sent it.
@@ -814,10 +890,18 @@ beforeEach(() => {
     revision: '1',
   });
   vi.spyOn(daemon, 'listConnectors').mockResolvedValue({ connectors: [] });
-  vi.spyOn(chatCapabilitiesApi, 'get').mockImplementation(async (agentId, sessionId) => ({
-    agentId, sessionId, basis: 'next_owner_turn', runId: null,
-    preparing: false, tools: [], connections: [], notice: '',
-  }));
+  vi.spyOn(chatCapabilitiesApi, 'get').mockImplementation(
+    async (agentId, sessionId) => ({
+      agentId,
+      sessionId,
+      basis: 'next_owner_turn',
+      runId: null,
+      preparing: false,
+      tools: [],
+      connections: [],
+      notice: '',
+    }),
+  );
   vi.spyOn(mcpOwnerApi, 'list').mockResolvedValue([]);
   vi.spyOn(mcpOwnerApi, 'toolNames').mockResolvedValue([]);
   vi.spyOn(communityBundlesOwnerApi, 'list').mockResolvedValue([]);
@@ -1477,20 +1561,34 @@ describe('ViewHarness workspace controller', () => {
   it('recovers first-run setup with independent retries and keeps the chosen name and model', async () => {
     const user = userEvent.setup();
     const runPoll = capturePollTimer();
-    const health = vi.spyOn(daemon, 'health').mockRejectedValue(new Error('Offline'));
-    const agents = vi.spyOn(daemon, 'listAgents').mockRejectedValue(new Error('Offline'));
-    const workspace = vi.spyOn(daemon, 'getWorkspace').mockRejectedValue(new Error('Workspace unavailable'));
-    const catalog = vi.spyOn(daemon, 'listProviders').mockRejectedValue(new Error('Provider unavailable'));
+    const health = vi
+      .spyOn(daemon, 'health')
+      .mockRejectedValue(new Error('Offline'));
+    const agents = vi
+      .spyOn(daemon, 'listAgents')
+      .mockRejectedValue(new Error('Offline'));
+    const workspace = vi
+      .spyOn(daemon, 'getWorkspace')
+      .mockRejectedValue(new Error('Workspace unavailable'));
+    const catalog = vi
+      .spyOn(daemon, 'listProviders')
+      .mockRejectedValue(new Error('Provider unavailable'));
     const nova = snapshot('agent-nova', 'Nova', 1);
-    const create = vi.spyOn(daemon, 'createAgent').mockResolvedValue({ agent: nova });
+    const create = vi
+      .spyOn(daemon, 'createAgent')
+      .mockResolvedValue({ agent: nova });
 
     render(<ViewHarness />);
-    const retryConnection = await screen.findByRole('button', { name: 'Retry connection' });
+    const retryConnection = await screen.findByRole('button', {
+      name: 'Retry connection',
+    });
     health.mockResolvedValue({ status: 'ok' });
     agents.mockResolvedValue({ agents: [] });
     await user.click(retryConnection);
 
-    const retryWorkspace = await screen.findByRole('button', { name: 'Retry workspace' });
+    const retryWorkspace = await screen.findByRole('button', {
+      name: 'Retry workspace',
+    });
     expect(health).toHaveBeenCalledTimes(2);
     expect(catalog).toHaveBeenCalledTimes(1);
     workspace.mockResolvedValue({
@@ -1507,7 +1605,9 @@ describe('ViewHarness workspace controller', () => {
     await user.click(retryWorkspace);
     await user.click(screen.getByRole('button', { name: 'Set it up' }));
 
-    const retryProviders = await screen.findByRole('button', { name: 'Retry providers' });
+    const retryProviders = await screen.findByRole('button', {
+      name: 'Retry providers',
+    });
     expect(health).toHaveBeenCalledTimes(2);
     const workspaceChecks = workspace.mock.calls.length;
     catalog.mockResolvedValue({ providers });
@@ -1532,12 +1632,17 @@ describe('ViewHarness workspace controller', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: "Skip, I'll type" }));
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'Nova',
-      model: 'gpt-custom',
-    }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Nova',
+        model: 'gpt-custom',
+      }),
+    );
     await openChat();
-    await user.type(await screen.findByRole('textbox', { name: 'Message Nova' }), 'Hello');
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Message Nova' }),
+      'Hello',
+    );
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(daemon.startRun).toHaveBeenCalledWith(
       'agent-nova',
@@ -1776,9 +1881,9 @@ describe('ViewHarness workspace controller', () => {
     });
     // A saved name closes the name fields and shows the new identity.
     expect(
-      await within(
-        screen.getByRole('region', { name: 'Identity' }),
-      ).findByText('Nova Prime'),
+      await within(screen.getByRole('region', { name: 'Identity' })).findByText(
+        'Nova Prime',
+      ),
     ).toBeVisible();
 
     // SOUL.md opens its own editor: one markdown document.
@@ -1901,9 +2006,9 @@ describe('ViewHarness workspace controller', () => {
 
     // The adopted name closes the name fields and shows the new identity.
     expect(
-      await within(
-        screen.getByRole('region', { name: 'Identity' }),
-      ).findByText('Nova Prime'),
+      await within(screen.getByRole('region', { name: 'Identity' })).findByText(
+        'Nova Prime',
+      ),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Permissions' })).toBeEnabled();
@@ -2515,10 +2620,7 @@ it('returns a message the daemon refused to the recovery panel without retrying'
   );
   render(<ViewHarness />);
   await openChat();
-  await user.type(
-    await readyComposer('Message Nova…'),
-    'One more thing',
-  );
+  await user.type(await readyComposer('Message Nova…'), 'One more thing');
   await user.click(screen.getByRole('button', { name: 'Send' }));
 
   expect(startRun).toHaveBeenCalledTimes(1);
@@ -2687,38 +2789,72 @@ it('gives a restored message that was edited a new key', async () => {
   expect(editedKey).not.toBe(firstKey);
 });
 
-it.each(['original', 'edited', 'declined'])('binds %s recovered checks to the reviewed message and key', async (action) => {
-  const user = userEvent.setup();
-  vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
-  vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [snapshot('agent-main', 'Nova', 1)] });
-  mockProviders();
-  routes.sessions.push(sessionFixture('room-7', { title: 'Reports', origin: 'api', lastActivityAtMs: Date.now() }));
-  const outcome = { criteria: [{ kind: 'file_exists', id: 'file', path: 'report.txt' }], maxCorrections: 0 };
-  const text = 'Write report.txt';
-  sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'checked-message', text,
-    conversation: 'agent-main\u0000session:room-7', agentId: 'agent-main', sessionId: 'room-7', createdAtMs: 1, outcome }]));
-  window.history.replaceState(null, '', '/#/s/room-7');
-  render(<ViewHarness />);
-  await waitFor(() => expect(screen.getByPlaceholderText('Message Nova…')).toBeEnabled());
-  const input = screen.getByPlaceholderText('Message Nova…');
-  const restore = await screen.findByRole('button', { name: 'Restore message' });
-  fireEvent.change(input, { target: { value: 'My draft' } });
-  await user.click(restore);
-  expect(input).toHaveValue('My draft');
-  fireEvent.change(input, { target: { value: '' } });
-  await user.click(restore);
-  expect(input).toHaveValue(text);
-  expect(screen.getByRole('region', { name: 'Recovered success criteria' })).toHaveTextContent('report.txt');
-  if (action === 'edited') fireEvent.change(input, { target: { value: 'Write another.txt' } });
-  if (action === 'declined') await user.click(screen.getByRole('button', { name: 'Remove checks' }));
-  expect(daemon.startRun).not.toHaveBeenCalled();
-  fireEvent.keyDown(input, { key: 'Enter' });
-  await waitFor(() => expect(daemon.startRun).toHaveBeenCalledOnce());
-  const [, , body, key] = vi.mocked(daemon.startRun).mock.calls[0];
-  expect(body.text).toBe(action === 'edited' ? 'Write another.txt' : text);
-  expect(body.outcome).toEqual(action === 'original' ? outcome : undefined);
-  expect(key === 'checked-message').toBe(action === 'original');
-});
+it.each(['original', 'edited', 'declined'])(
+  'binds %s recovered checks to the reviewed message and key',
+  async (action) => {
+    const user = userEvent.setup();
+    vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
+    vi.spyOn(daemon, 'listAgents').mockResolvedValue({
+      agents: [snapshot('agent-main', 'Nova', 1)],
+    });
+    mockProviders();
+    routes.sessions.push(
+      sessionFixture('room-7', {
+        title: 'Reports',
+        origin: 'api',
+        lastActivityAtMs: Date.now(),
+      }),
+    );
+    const outcome = {
+      criteria: [{ kind: 'file_exists', id: 'file', path: 'report.txt' }],
+      maxCorrections: 0,
+    };
+    const text = 'Write report.txt';
+    sessionStorage.setItem(
+      'animaos.pendingSends',
+      JSON.stringify([
+        {
+          key: 'checked-message',
+          text,
+          conversation: 'agent-main\u0000session:room-7',
+          agentId: 'agent-main',
+          sessionId: 'room-7',
+          createdAtMs: 1,
+          outcome,
+        },
+      ]),
+    );
+    window.history.replaceState(null, '', '/#/s/room-7');
+    render(<ViewHarness />);
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('Message Nova…')).toBeEnabled(),
+    );
+    const input = screen.getByPlaceholderText('Message Nova…');
+    const restore = await screen.findByRole('button', {
+      name: 'Restore message',
+    });
+    fireEvent.change(input, { target: { value: 'My draft' } });
+    await user.click(restore);
+    expect(input).toHaveValue('My draft');
+    fireEvent.change(input, { target: { value: '' } });
+    await user.click(restore);
+    expect(input).toHaveValue(text);
+    expect(
+      screen.getByRole('region', { name: 'Recovered success criteria' }),
+    ).toHaveTextContent('report.txt');
+    if (action === 'edited')
+      fireEvent.change(input, { target: { value: 'Write another.txt' } });
+    if (action === 'declined')
+      await user.click(screen.getByRole('button', { name: 'Remove checks' }));
+    expect(daemon.startRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(daemon.startRun).toHaveBeenCalledOnce());
+    const [, , body, key] = vi.mocked(daemon.startRun).mock.calls[0];
+    expect(body.text).toBe(action === 'edited' ? 'Write another.txt' : text);
+    expect(body.outcome).toEqual(action === 'original' ? outcome : undefined);
+    expect(key === 'checked-message').toBe(action === 'original');
+  },
+);
 
 it('replies to a check-in through the runs route', async () => {
   const user = userEvent.setup();
@@ -3050,8 +3186,7 @@ it('offers a message still retrying when the page reloads before it is answered 
 
   render(<ViewHarness />);
   // Restore waits until the chat has loaded, instead of dropping the click.
-  const restore = () =>
-    screen.getByRole('button', { name: 'Restore message' });
+  const restore = () => screen.getByRole('button', { name: 'Restore message' });
   await waitFor(() => expect(restore()).toBeEnabled());
   await user.click(restore());
   expect(screen.getByPlaceholderText('Message Alpha…')).toHaveValue(
@@ -3790,39 +3925,76 @@ it('checks the open side chat only in Tools and focuses its matching server with
   const discover = vi.spyOn(mcpOwnerApi, 'discover');
   const grant = vi.spyOn(mcpOwnerApi, 'setGrant');
   const get = vi.mocked(chatCapabilitiesApi.get).mockResolvedValue({
-    agentId: 'agent-main', sessionId: 'room-7', basis: 'next_owner_turn',
-    runId: null, preparing: false, tools: [], notice: '',
+    agentId: 'agent-main',
+    sessionId: 'room-7',
+    basis: 'next_owner_turn',
+    runId: null,
+    preparing: false,
+    tools: [],
+    notice: '',
     connections: [{ id: server.id, label: server.label, state: server.state }],
     readiness: {
       checkedAtMs: 1700000000000,
-      tools: [{
-        name: server.reviewedTools[0].alias, origin: 'mcp', connectionId: server.id,
-        installed: true, configured: true, verified: false, stale: false,
-        permitted: false, available: false, approval: null,
-        check: 'Checked local grants.', reason: 'Grant required.', repair: 'mcp',
-      }, {
-        name: 'write_file', origin: 'native',
-        installed: true, configured: true, verified: false, stale: false,
-        permitted: false, available: false, approval: null,
-        check: 'Checked local grants.', reason: 'Grant required.', repair: 'permissions',
-      }],
+      tools: [
+        {
+          name: server.reviewedTools[0].alias,
+          origin: 'mcp',
+          connectionId: server.id,
+          installed: true,
+          configured: true,
+          verified: false,
+          stale: false,
+          permitted: false,
+          available: false,
+          approval: null,
+          check: 'Checked local grants.',
+          reason: 'Grant required.',
+          repair: 'mcp',
+        },
+        {
+          name: 'write_file',
+          origin: 'native',
+          installed: true,
+          configured: true,
+          verified: false,
+          stale: false,
+          permitted: false,
+          available: false,
+          approval: null,
+          check: 'Checked local grants.',
+          reason: 'Grant required.',
+          repair: 'permissions',
+        },
+      ],
     },
   });
   await openLiveSession();
   expect(get).not.toHaveBeenCalled();
   await goToPage(user, 'Tools');
-  const chatTools = await screen.findByRole('region', { name: 'Tools for this chat' });
+  const chatTools = await screen.findByRole('region', {
+    name: 'Tools for this chat',
+  });
   expect(chatTools).toHaveTextContent('Weekend plans');
-  const review = await within(chatTools).findByRole('button', { name: /review mcp/i });
+  const review = await within(chatTools).findByRole('button', {
+    name: /review mcp/i,
+  });
   expect(get).toHaveBeenCalledTimes(1);
-  expect(get).toHaveBeenCalledWith('agent-main', 'room-7', { signal: expect.any(AbortSignal) });
-  expect(screen.getByText('Registered tools and runtime details')).toBeVisible();
+  expect(get).toHaveBeenCalledWith('agent-main', 'room-7', {
+    signal: expect.any(AbortSignal),
+  });
+  expect(
+    screen.getByText('Registered tools and runtime details'),
+  ).toBeVisible();
   const files = screen.getByRole('switch', { name: 'Workspace files' });
   const before = files.getAttribute('aria-checked');
-  await user.click(within(chatTools).getByRole('button', { name: /review tool access/i }));
+  await user.click(
+    within(chatTools).getByRole('button', { name: /review tool access/i }),
+  );
   expect(files).toHaveFocus();
   expect(files).toHaveAttribute('aria-checked', before);
-  const card = await screen.findByRole('article', { name: 'External server Synthetic external tools' });
+  const card = await screen.findByRole('article', {
+    name: 'External server Synthetic external tools',
+  });
   await user.click(review);
   expect(card).toHaveFocus();
   expect(connect).not.toHaveBeenCalled();
@@ -4097,9 +4269,7 @@ it('M43 reconciles deleted aliases while preserving actual native and unrelated 
     expect(daemon.getAgent).toHaveBeenCalledWith('agent-main'),
   );
   await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Save server' }),
-    ).toBeDisabled(),
+    expect(screen.getByRole('button', { name: 'Save server' })).toBeDisabled(),
   ); // empty form stays disabled after settlement
   await waitFor(() =>
     expect(
@@ -5011,17 +5181,40 @@ it('keeps agent conversations out of the chat header and opens their exchange fr
   routes.sessions.push(
     sessionFixture('chat:regular', { mainChat: true }),
     sessionFixture('room:incoming', {
-      kind: 'helper', origin: 'delegation', title: 'Ask about Julio',
-      parentAgentId: 'anima', parentRunId: 'run:anima', capabilities: readOnly,
+      kind: 'helper',
+      origin: 'delegation',
+      title: 'Ask about Julio',
+      parentAgentId: 'anima',
+      parentRunId: 'run:anima',
+      capabilities: readOnly,
     }),
   );
-  vi.mocked(daemon.sessionMessages).mockImplementation(async (_agentId, sessionId) => ({
-    messages: sessionId === 'room:incoming' ? [
-      { id: 'request', role: 'user', text: 'Task requested by agent Anima (anima). Return the result and any blockers. Do not pass it on.\n\nWhat do you know about Julio?', attachments: [], metadata: {}, createdAtMs: 2 },
-      { id: 'reply', role: 'assistant', text: 'I know Julio prefers a warm and direct tone.', attachments: [], metadata: {}, createdAtMs: 3 },
-    ] : [],
-    nextBefore: null,
-  }));
+  vi.mocked(daemon.sessionMessages).mockImplementation(
+    async (_agentId, sessionId) => ({
+      messages:
+        sessionId === 'room:incoming'
+          ? [
+              {
+                id: 'request',
+                role: 'user',
+                text: 'Task requested by agent Anima (anima). Return the result and any blockers. Do not pass it on.\n\nWhat do you know about Julio?',
+                attachments: [],
+                metadata: {},
+                createdAtMs: 2,
+              },
+              {
+                id: 'reply',
+                role: 'assistant',
+                text: 'I know Julio prefers a warm and direct tone.',
+                attachments: [],
+                metadata: {},
+                createdAtMs: 3,
+              },
+            ]
+          : [],
+      nextBefore: null,
+    }),
+  );
   window.history.replaceState(null, '', '/#/s/chat%3Aregular');
   render(<ViewHarness />);
   const user = userEvent.setup();
@@ -5029,14 +5222,28 @@ it('keeps agent conversations out of the chat header and opens their exchange fr
   expect(screen.queryByText('Agent conversations')).not.toBeInTheDocument();
   await openSessions(user);
   const history = screen.getByRole('dialog', { name: 'History' });
-  await user.click(within(history).getByRole('button', { name: 'Agent conversations' }));
+  await user.click(
+    within(history).getByRole('button', { name: 'Agent conversations' }),
+  );
   expect(within(history).getByText('Anima → Mom')).toBeVisible();
-  await user.click(within(history).getByRole('button', { name: /Ask about Julio, Anima → Mom/ }));
-  expect(await screen.findByText('I know Julio prefers a warm and direct tone.')).toBeVisible();
+  await user.click(
+    within(history).getByRole('button', {
+      name: /Ask about Julio, Anima → Mom/,
+    }),
+  );
+  expect(
+    await screen.findByText('I know Julio prefers a warm and direct tone.'),
+  ).toBeVisible();
   expect(screen.getByText('From Anima')).toBeVisible();
   expect(screen.getByText('What do you know about Julio?')).toBeVisible();
-  expect(daemon.sessionMessages).toHaveBeenCalledWith('agent-main', 'room:incoming', expect.anything());
-  expect(screen.queryByRole('textbox', { name: 'Message Mom' })).not.toBeInTheDocument();
+  expect(daemon.sessionMessages).toHaveBeenCalledWith(
+    'agent-main',
+    'room:incoming',
+    expect.anything(),
+  );
+  expect(
+    screen.queryByRole('textbox', { name: 'Message Mom' }),
+  ).not.toBeInTheDocument();
 });
 
 it('opens a helper session by its agent and credits its task to the companion', async () => {
@@ -5096,9 +5303,7 @@ it('opens a helper session by its agent and credits its task to the companion', 
   ).toBeVisible();
   expect(within(conversation).getByText('From Nova')).toBeVisible();
   expect(within(conversation).getByText('Compare vendors')).toBeVisible();
-  expect(
-    screen.queryByText(/Task requested by agent/),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/Task requested by agent/)).not.toBeInTheDocument();
   expect(screen.getByRole('note')).toHaveTextContent(
     'Helper sessions are read-only.',
   );

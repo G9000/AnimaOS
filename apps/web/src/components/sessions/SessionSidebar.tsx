@@ -49,7 +49,12 @@ export interface SessionSidebarProps {
 
 type RowActions = Pick<
   SessionSidebarProps,
-  'onOpen' | 'onRename' | 'onArchive' | 'onExport' | 'onDelete' | 'onMoveToProject'
+  | 'onOpen'
+  | 'onRename'
+  | 'onArchive'
+  | 'onExport'
+  | 'onDelete'
+  | 'onMoveToProject'
 >;
 
 function rowLabel(session: Session, participants: string | null): string {
@@ -75,8 +80,7 @@ function SessionRow({
   actions: RowActions;
   agentNames?: ReadonlyMap<string, string>;
 }) {
-  const name = (id: string) =>
-    revealInvisible(agentNames?.get(id) ?? id).text;
+  const name = (id: string) => revealInvisible(agentNames?.get(id) ?? id).text;
   const participants =
     session.kind === 'helper' && session.parentAgentId && agentNames
       ? `${name(session.parentAgentId)} → ${name(session.agentId)}`
@@ -246,10 +250,23 @@ function SessionRow({
             </>
           ) : (
             <>
-              {actions.onMoveToProject && session.kind === 'chat' && !session.mainChat && !session.parentRunId
-                && ['web', 'api', 'import'].includes(session.origin) && session.activeRuns === 0 && (
-                <button type="button" role="menuitem" onClick={() => { closeMenuToTrigger(); actions.onMoveToProject?.(session); }}>Move to project</button>
-              )}
+              {actions.onMoveToProject &&
+                session.kind === 'chat' &&
+                !session.mainChat &&
+                !session.parentRunId &&
+                ['web', 'api', 'import'].includes(session.origin) &&
+                session.activeRuns === 0 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMenuToTrigger();
+                      actions.onMoveToProject?.(session);
+                    }}
+                  >
+                    Move to project
+                  </button>
+                )}
               {session.capabilities.rename && (
                 <button
                   type="button"
@@ -340,7 +357,10 @@ export function SessionSidebar({
   ...actions
 }: SessionSidebarProps) {
   const agentNames = useMemo(
-    () => agents ? new Map(agents.map((agent) => [agent.id, agent.name])) : undefined,
+    () =>
+      agents
+        ? new Map(agents.map((agent) => [agent.id, agent.name]))
+        : undefined,
     [agents],
   );
   // An automation's check-in thread is not a place to go: its words are in
@@ -470,7 +490,9 @@ export function SessionSidebar({
               aria-pressed={activeKind === item}
               onClick={() => setKind(item)}
             >
-              {item === 'helper' ? 'Agent conversations' : SESSION_KIND_FILTER_LABELS[item]}
+              {item === 'helper'
+                ? 'Agent conversations'
+                : SESSION_KIND_FILTER_LABELS[item]}
             </button>
           ))}
         </div>

@@ -109,7 +109,13 @@ export function recoveredDraft(
   return {
     requestId: send.key,
     text: send.text,
-    ...(send.outcome ? { outcome: JSON.parse(JSON.stringify(send.outcome)), agentId: send.agentId, sessionId: send.sessionId } : {}),
+    ...(send.outcome
+      ? {
+          outcome: JSON.parse(JSON.stringify(send.outcome)),
+          agentId: send.agentId,
+          sessionId: send.sessionId,
+        }
+      : {}),
     ...(send.skill ? { skill: send.skill } : {}),
     ...(keepKey ? { idempotencyKey: send.key } : {}),
     ...(send.attachmentIds?.length
@@ -128,7 +134,11 @@ export function classifyAttachmentFile(
   | { error: string; kind?: never } {
   if (!file.size) return { error: ATTACHMENT_ERRORS.empty };
   // Match the daemon's basename and trailing-dot/space normalization.
-  const leaf = file.name.split(/[\\/]/).at(-1)?.replace(/[ .]+$/, '') ?? '';
+  const leaf =
+    file.name
+      .split(/[\\/]/)
+      .at(-1)
+      ?.replace(/[ .]+$/, '') ?? '';
   const dot = leaf.lastIndexOf('.');
   const extension = dot < 0 ? '' : leaf.slice(dot + 1).toLowerCase();
   const kind = IMAGE_EXTENSIONS.has(extension)

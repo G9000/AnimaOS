@@ -126,14 +126,14 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `DELETE` | `/api/providers/chatgpt/login`                                                               |
 | `DELETE` | `/api/skills/{slug}`                                                                         |
 | `DELETE` | `/api/system/drain`                                                                          |
-| `DELETE` | `/api/voice/local/preview/{operation_id}` |
+| `DELETE` | `/api/voice/local/preview/{operation_id}`                                                    |
 | `GET`    | `/api/agents`                                                                                |
 | `GET`    | `/api/agents/{agent_id}`                                                                     |
 | `GET`    | `/api/agents/{agent_id}/agent-files`                                                         |
 | `GET`    | `/api/agents/{agent_id}/approval-policy`                                                     |
 | `GET`    | `/api/agents/{agent_id}/approval-rules`                                                      |
 | `GET`    | `/api/agents/{agent_id}/attachments/{attachment_id}`                                         |
-| `GET` | `/api/agents/{agent_id}/attachments/{attachment_id}/pages/{page}` |
+| `GET`    | `/api/agents/{agent_id}/attachments/{attachment_id}/pages/{page}`                            |
 | `GET`    | `/api/agents/{agent_id}/autonomy`                                                            |
 | `GET`    | `/api/agents/{agent_id}/avatar`                                                              |
 | `GET`    | `/api/agents/{agent_id}/browser-policies`                                                    |
@@ -155,7 +155,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/agents/{agent_id}/core-memory`                                                         |
 | `GET`    | `/api/agents/{agent_id}/events`                                                              |
 | `GET`    | `/api/agents/{agent_id}/jobs`                                                                |
-| `GET`    | `/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}` |
+| `GET`    | `/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}`                  |
 | `GET`    | `/api/agents/{agent_id}/learning-policy`                                                     |
 | `GET`    | `/api/agents/{agent_id}/memory-maintenance/policy`                                           |
 | `GET`    | `/api/agents/{agent_id}/browser-profiles`                                                    |
@@ -166,8 +166,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/agents/{agent_id}/mcp-connections/{connection_id}`                                     |
 | `GET`    | `/api/agents/{agent_id}/mcp-connections/{connection_id}/oauth/status`                        |
 | `GET`    | `/api/agents/{agent_id}/memories/recent`                                                     |
-| `GET`    | `/api/agents/{agent_id}/memory-publications`                                                |
-| `GET`    | `/api/agents/{agent_id}/memory-publications/{publication_id}`                               |
+| `GET`    | `/api/agents/{agent_id}/memory-publications`                                                 |
+| `GET`    | `/api/agents/{agent_id}/memory-publications/{publication_id}`                                |
 | `GET`    | `/api/agents/{agent_id}/message-search`                                                      |
 | `GET`    | `/api/agents/{agent_id}/runs/{run_id}`                                                       |
 | `GET`    | `/api/agents/{agent_id}/runs/{run_id}/browser-scope`                                         |
@@ -187,7 +187,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/agents/{agent_id}/tasks`                                                               |
 | `GET`    | `/api/agents/{agent_id}/workflows`                                                           |
 | `GET`    | `/api/agents/{agent_id}/workflows/{workflow_id}`                                             |
-| `GET`    | `/api/agents/{agent_id}/workflows/{workflow_id}/steps/{step_id}/attempts/{job_id}`             |
+| `GET`    | `/api/agents/{agent_id}/workflows/{workflow_id}/steps/{step_id}/attempts/{job_id}`           |
 | `GET`    | `/api/approvals`                                                                             |
 | `GET`    | `/api/capabilities`                                                                          |
 | `GET`    | `/api/connectors/gcalendar/callback`                                                         |
@@ -292,24 +292,24 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/learning-reviews/{review_id}/cancel`                                 |
 | `POST`   | `/api/agents/{agent_id}/memory-maintenance/sources`                                          |
 | `POST`   | `/api/agents/{agent_id}/browser-profiles`                                                    |
-| `GET`    | `/api/agents/{agent_id}/connected-search/sources`                                           |
-| `PUT`    | `/api/agents/{agent_id}/connected-search/sources/{connector_id}`                            |
-| `POST`   | `/api/agents/{agent_id}/connected-search/refresh`                                           |
-| `POST`   | `/api/agents/{agent_id}/connected-search/query`                                             |
-| `GET`    | `/api/agents/{agent_id}/connected-search/items/{citation_id}`                               |
-| `GET`    | `/api/agents/{agent_id}/account-workflow-rules`                                             |
-| `POST`   | `/api/agents/{agent_id}/account-workflow-rules`                                             |
-| `PATCH`  | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}`                                   |
-| `DELETE` | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}`                                   |
-| `GET`    | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}/events`                            |
+| `GET`    | `/api/agents/{agent_id}/connected-search/sources`                                            |
+| `PUT`    | `/api/agents/{agent_id}/connected-search/sources/{connector_id}`                             |
+| `POST`   | `/api/agents/{agent_id}/connected-search/refresh`                                            |
+| `POST`   | `/api/agents/{agent_id}/connected-search/query`                                              |
+| `GET`    | `/api/agents/{agent_id}/connected-search/items/{citation_id}`                                |
+| `GET`    | `/api/agents/{agent_id}/account-workflow-rules`                                              |
+| `POST`   | `/api/agents/{agent_id}/account-workflow-rules`                                              |
+| `PATCH`  | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}`                                    |
+| `DELETE` | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}`                                    |
+| `GET`    | `/api/agents/{agent_id}/account-workflow-rules/{rule_id}/events`                             |
 | `POST`   | `/api/agents/{agent_id}/browser-destinations`                                                |
 | `POST`   | `/api/agents/{agent_id}/browser-destinations/{destination_id}/revoke`                        |
 | `POST`   | `/api/agents/{agent_id}/browser-profiles/{profile_id}/sign-in/start`                         |
 | `POST`   | `/api/agents/{agent_id}/browser-profiles/{profile_id}/sign-in/finish`                        |
 | `POST`   | `/api/agents/{agent_id}/browser-profiles/{profile_id}/revoke`                                |
 | `POST`   | `/api/agents/{agent_id}/memory-maintenance/review`                                           |
-| `POST`   | `/api/agents/{agent_id}/memory-publications`                                                |
-| `POST`   | `/api/agents/{agent_id}/memory-publications/{publication_id}/control`                       |
+| `POST`   | `/api/agents/{agent_id}/memory-publications`                                                 |
+| `POST`   | `/api/agents/{agent_id}/memory-publications/{publication_id}/control`                        |
 | `POST`   | `/api/agents/{agent_id}/memory-maintenance/operations/{operation_id}/undo`                   |
 | `POST`   | `/api/agents/{agent_id}/learning-reviews/{review_id}/proposals/{proposal_id}/skill-draft`    |
 | `POST`   | `/api/agents/{agent_id}/learning-reviews/{review_id}/proposals/{proposal_id}/undo`           |
@@ -341,7 +341,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/compact`                                       |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/runs`                                          |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/side-question`                                 |
-| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}`               |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}`                |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/speech`                                  |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/transcriptions`                          |
 | `POST`   | `/api/agents/{agent_id}/workflows`                                                           |
@@ -372,8 +372,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/system/drain`                                                                          |
 | `POST`   | `/api/system/session`                                                                        |
 | `POST`   | `/api/system/shutdown`                                                                       |
-| `POST`   | `/api/voice/local/preview/{operation_id}` |
-| `POST`   | `/api/voice/local/preview/{operation_id}/check` |
+| `POST`   | `/api/voice/local/preview/{operation_id}`                                                    |
+| `POST`   | `/api/voice/local/preview/{operation_id}/check`                                              |
 | `POST`   | `/api/workspace/bootstrap`                                                                   |
 | `POST`   | `/api/workspace/pick-folder`                                                                 |
 | `POST`   | `/api/workspace/resume`                                                                      |
@@ -625,7 +625,7 @@ separate existing operation.
 | `ANIMA_PUBLIC_BASE_URL`                               | No                         | Public HTTPS origin for Google Calendar/Gmail/Outlook OAuth callbacks, e.g. `https://companion.example.com`. Must be a canonical origin without credentials, a path, query, or fragment; loopback HTTP is permitted for local testing. Invalid configuration fails startup. Defaults to `http://127.0.0.1:8080` when absent. Register the exact callback URLs shown in connector settings with the provider.                                                                                                                                                                                                                                                                                                   |
 | `ANIMA_ALLOWED_UI_ORIGINS`                            | No                         | Comma-separated additional exact browser origins allowed to perform local-owner connector and schedule mutations. The built-in local development origins are `http://localhost:4200`, `http://127.0.0.1:4200`, `http://localhost:4201`, and `http://127.0.0.1:4201`, except when `ANIMA_SUPERVISOR_URL` is set (an installed copy): then only the configured origins count. Wildcards and suffix matching are not supported.                                                                                                                                                                                                                                                                                   |
 | `ANIMA_SUPERVISOR_URL`, `ANIMA_SUPERVISOR_TOKEN`      | No                         | Set by the `anima` supervisor: the base URL of its control API and the bearer token for it. `ANIMA_SUPERVISOR_TOKEN_FILE`, a path to a file holding the token, wins over `ANIMA_SUPERVISOR_TOKEN`; the supervisor uses it so the token is not in the process environment, which other processes of the same user can read. The URL and a token must both be set to enable the `/api/system` relay; unset, `GET /api/system` reports `supervised: false`. Read once at startup; the token is never returned or logged.                                                                                                                                                                                          |
-| `ANIMA_LOCAL_ADMIN_TOKEN`                             | No                         | Owner bearer token for native clients; it also signs console sessions for every private API route. `ANIMA_LOCAL_ADMIN_TOKEN_FILE`, a path to a file holding the token, wins over it (an unreadable file means no token). Without a configured token, private API reads and mutations are disabled; an allowed Origin alone never authenticates an owner. The daemon snapshots this value at startup, compares it in constant time, and never returns or logs it.                                                                                                                                                                                                                                                                                                                           |
+| `ANIMA_LOCAL_ADMIN_TOKEN`                             | No                         | Owner bearer token for native clients; it also signs console sessions for every private API route. `ANIMA_LOCAL_ADMIN_TOKEN_FILE`, a path to a file holding the token, wins over it (an unreadable file means no token). Without a configured token, private API reads and mutations are disabled; an allowed Origin alone never authenticates an owner. The daemon snapshots this value at startup, compares it in constant time, and never returns or logs it.                                                                                                                                                                                                                                               |
 | `ANIMAOS_RS_MAX_REQUEST_BYTES`                        | No                         | Request body size limit in bytes (default `65536` / 64 KB).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `ANIMAOS_RS_REQUEST_TIMEOUT_SECS`                     | No                         | Timeout in seconds for standard API routes (default `30`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `ANIMAOS_RS_RUN_REQUEST_TIMEOUT_SECS`                 | No                         | Response timeout for agent, swarm, and connector runs (default `600`). An admitted run continues in the daemon if the HTTP response times out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -834,7 +834,6 @@ Runs and steers accept `attachmentIds` alongside text and skill; attachment-only
 
 Browser dictation and read-aloud use browser speech APIs when available, and cancel when their chat becomes inactive. Browser support and microphone permission vary; browsers may use an external speech service. These controls remain separate from the opt-in daemon transcription and speech actions described above. Local mocked tests do not establish live provider image acceptance, speech quality or microphone behavior.
 
-
 ### Live runs
 
 Every live-run route requires local-owner authorization and answers `Cache-Control: no-store`, errors included.
@@ -978,9 +977,9 @@ Both routes require local-owner authorization and answer `Cache-Control: no-stor
 
 Both routes require local-owner authorization and answer `Cache-Control: no-store` (errors included). The look is how the owner's web console appears: `theme` (`dark`, `light`, `system`), `accent` (`pink`, `lavender`, `amber`, `sage`, `coral`, `paper`, or `custom` for the owner's own `customAccent`, a `#rrggbb` colour kept while a preset is chosen), `textSize` (`small`, `default`, `large`), `density` (`comfortable`, `compact`), and the switches `reduceMotion`, `advancedInput` and `showWork`. It is saved in the control plane. The companion's `change_look` tool changes the same record from a direct owner web/API chat (`view: simple | advanced` sets `showWork` and `advancedInput` together; `accent` also takes any `#rrggbb`, which becomes the custom accent; no arguments reads it), and its result carries `{ look, previous, changed }` so the console can offer Undo.
 
-| Method | Path                 | Description                                                                                                                                                  |
-| ------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`  | `/api/settings/look` | The saved look, or `null` until a console or chat first saves one.                                                                                           |
+| Method | Path                 | Description                                                                                                                                                      |
+| ------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/settings/look` | The saved look, or `null` until a console or chat first saves one.                                                                                               |
 | `PUT`  | `/api/settings/look` | Body: the look, answered with the saved value. A missing choice takes its default. `400` for a choice the console does not offer; `503` when it cannot be saved. |
 
 ### Provider API keys
@@ -1021,8 +1020,8 @@ A supervisor that is down or too slow answers `502` `{ "error": "The Anima super
 
 An allowed Origin alone doesn't let a browser read or mutate private `/api/*` routes: any local process, an agent's shell included, can send that header. Only the owner can open a session. The tray's Open Console and `anima` open the console at `/?anima-login=<code>`, where the code is a one-time launch code signed with the admin token and valid for 15 seconds. The console removes the code from the address and trades it here.
 
-| Method | Path                  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Method | Path                  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/api/system/session` | Body `{ code }`, from an allowed Origin. `200` `{ token }` plus an `HttpOnly`, `SameSite=Strict` cookie `anima_console_<port>` on `Path=/api`. `403` for a missing or foreign Origin, a forwarded request, no admin token, or an invalid code; `403` `{ code: "launch_code_expired" }` for an expired one. `409` `{ code: "launch_code_spent" }` when the code was already used: someone else may have opened a session, and the console warns the owner. |
 
 All private API requests from the console carry both halves: the cookie, and the token as `x-anima-console-session`. A session lasts 12 hours and survives server restarts; a new admin token ends every session. An approved Origin without a valid session gets `403` `{ error, code: "console_session_required" }`. Each half covers a different leak. Cookies are scoped to a host, not a port, so a page served on another loopback port receives the cookie, but it can't read the console origin's storage. The token sits in the browser profile on disk. The cookie has no `Max-Age`, so it is a browser-session cookie that browsers don't usually write to disk, though a browser that restores sessions may keep it. Reading browser profile and cookie stores needs owner approval in the agent command floor.
@@ -1786,7 +1785,6 @@ not replay effects or mark unfinished tasks complete.
 ### Turn recovery and durable secondary usage
 
 See [Turn recovery and trace evaluation](../../docs/companion/turn-recovery.md) for host-bound ordinary chat progress, conservative startup adoption, reviewed continuation, durable usage custody and the crash/trace acceptance boundaries. Snapshot format 28 retains shared execution accounting and preserves an exact pre-upgrade backup.
-
 
 ### Isolated durable conversation startup
 

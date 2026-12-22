@@ -30,7 +30,10 @@ import { ChatReadiness } from './components/ChatReadiness';
 import { SessionSidebar } from './components/sessions/SessionSidebar';
 import { ProjectHome } from './components/projects/ProjectHome';
 import { ProjectsSidebar } from './components/projects/ProjectsSidebar';
-import { MoveChatDialog, canMoveProjectChat } from './components/projects/MoveChatDialog';
+import {
+  MoveChatDialog,
+  canMoveProjectChat,
+} from './components/projects/MoveChatDialog';
 import { SessionView } from './components/sessions/SessionView';
 import { TelegramSettings } from './components/TelegramSettings';
 import { DiscordSettings } from './components/DiscordSettings';
@@ -328,7 +331,8 @@ export function ViewHarness() {
   routeRef.current = route;
   // A page hides the conversation but keeps it: the last chat or session stays loaded.
   const lastConversationRef = useRef<HashRoute>({ kind: 'home' });
-  if (route.kind === 'home' || route.kind === 'session') lastConversationRef.current = route;
+  if (route.kind === 'home' || route.kind === 'session')
+    lastConversationRef.current = route;
   const conversationRoute = lastConversationRef.current;
 
   const [sessionQuery, setSessionQuery] = useState('');
@@ -419,7 +423,9 @@ export function ViewHarness() {
   const [sessionReadError, setSessionReadError] = useState<string | null>(null);
   // Bumped when the stream says the open session changed (S3b-G).
   const [sessionRereads, setSessionRereads] = useState(0);
-  const [movingProjectChat, setMovingProjectChat] = useState<Session | null>(null);
+  const [movingProjectChat, setMovingProjectChat] = useState<Session | null>(
+    null,
+  );
   const closeProjectMove = useCallback(() => setMovingProjectChat(null), []);
   useEffect(() => {
     if (listedSession) setKnownSession(listedSession);
@@ -742,7 +748,8 @@ export function ViewHarness() {
   >({});
   const [resetError, setResetError] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [newAgentWorkspaceEditing, setNewAgentWorkspaceEditing] = useState(false);
+  const [newAgentWorkspaceEditing, setNewAgentWorkspaceEditing] =
+    useState(false);
   const [mcpBusy, setMcpBusy] = useState(false);
   const mcpBusyRef = useRef(false);
   const mcpPermissionsUnknownRef = useRef(false);
@@ -792,7 +799,10 @@ export function ViewHarness() {
     setKnownSession(session);
     upsertMainSession(session);
     const resolved: HashRoute = { kind: 'session', sessionId: session.id };
-    if (availablePage(routeRef.current) !== null || routeRef.current.kind === 'project')
+    if (
+      availablePage(routeRef.current) !== null ||
+      routeRef.current.kind === 'project'
+    )
       lastConversationRef.current = resolved;
     else navigate(resolved, { replace: true });
   }, [
@@ -993,7 +1003,8 @@ export function ViewHarness() {
     });
   };
 
-  const conversationHidden = availablePage(route) !== null || route.kind === 'project';
+  const conversationHidden =
+    availablePage(route) !== null || route.kind === 'project';
   useConversationLifecycle({
     agentId,
     activeSession,
@@ -1309,7 +1320,11 @@ export function ViewHarness() {
         sending: false,
         failedDrafts: [
           ...current.failedDrafts,
-          { requestId: crypto.randomUUID(), text, ...(outcome ? { outcome, agentId: targetId } : {}) },
+          {
+            requestId: crypto.randomUUID(),
+            text,
+            ...(outcome ? { outcome, agentId: targetId } : {}),
+          },
         ],
         error: errorMessage(caught),
       }));
@@ -1342,7 +1357,10 @@ export function ViewHarness() {
     // that hides the chat stays open with the session behind it, and a page
     // that shows the chat moves to the session so a reload finds it.
     if (lastConversationRef.current.kind === 'home') {
-      if (availablePage(routeRef.current) !== null || routeRef.current.kind === 'project')
+      if (
+        availablePage(routeRef.current) !== null ||
+        routeRef.current.kind === 'project'
+      )
         lastConversationRef.current = created;
       else navigate(created, { replace: true });
     }
@@ -1408,7 +1426,10 @@ export function ViewHarness() {
       // Judge by the route now: a page or another session may have opened meanwhile.
       const open = lastConversationRef.current;
       if (open.kind === 'session' && open.sessionId === session.id) {
-        if (routeRef.current.kind === 'page' || routeRef.current.kind === 'project')
+        if (
+          routeRef.current.kind === 'page' ||
+          routeRef.current.kind === 'project'
+        )
           lastConversationRef.current = { kind: 'home' };
         else navigate({ kind: 'home' }, { replace: true });
       }
@@ -1485,7 +1506,8 @@ export function ViewHarness() {
     activeRun,
     updateChat,
     startChat: (text, skill, attachmentInput, outcome) => {
-      if (agent) void startChat(agent.id, text, skill, attachmentInput, outcome);
+      if (agent)
+        void startChat(agent.id, text, skill, attachmentInput, outcome);
     },
     queueSend,
     slashCommands,
@@ -1528,8 +1550,11 @@ export function ViewHarness() {
     automationId: string;
     runId?: string | null;
   }) => {
-    const automation = automations.automations.find((item) => item.id === target.automationId);
-    const destinationId = automation?.goalCheck?.sessionId ?? mainChat.session?.id;
+    const automation = automations.automations.find(
+      (item) => item.id === target.automationId,
+    );
+    const destinationId =
+      automation?.goalCheck?.sessionId ?? mainChat.session?.id;
     if (!destinationId) {
       navigate({ kind: 'home' });
       return;
@@ -1539,7 +1564,10 @@ export function ViewHarness() {
       conversationRoute.sessionId === destinationId
         ? history.messages
         : [];
-    openSessionAt(destinationId, findAutomationMessage(loaded, target) ?? undefined);
+    openSessionAt(
+      destinationId,
+      findAutomationMessage(loaded, target) ?? undefined,
+    );
   };
   const openToast = (toast: AutomationToast) => {
     automationToasts.dismiss(toast.id);
@@ -1549,10 +1577,13 @@ export function ViewHarness() {
       openSessionAt(meta.destinationSessionId, meta.destinationMessageId);
     else newChat();
   };
-  const editAutomation = useCallback((automation: Automation) => {
-    setAutomationFocus(automation.id);
-    navigate({ kind: 'page', page: 'automations' });
-  }, [navigate]);
+  const editAutomation = useCallback(
+    (automation: Automation) => {
+      setAutomationFocus(automation.id);
+      navigate({ kind: 'page', page: 'automations' });
+    },
+    [navigate],
+  );
   const transcriptActions = useTranscriptActions({
     session: activeSession,
     // A Telegram session's messages need its connector.
@@ -1662,29 +1693,29 @@ export function ViewHarness() {
 
   const sidebar = (
     <>
-    <ProjectsSidebar agentId={agent.id} navigate={navigate} />
-    <SessionSidebar
-      agents={agents}
-      // The main chat is where you are; History lists everything else.
-      sessions={sessions.sessions.filter(
-        (session) => session.mainChat !== true && shouldShowSession(session),
-      )}
-      activeKey={activeSession ? sessionKey(activeSession) : null}
-      query={sessionQuery}
-      onQueryChange={setSessionQuery}
-      showArchived={showArchived}
-      onShowArchivedChange={setShowArchived}
-      error={sessionActionError ?? (daemonTooOld ? null : sessions.error)}
-      hasMore={sessions.hasMore}
-      loadingMore={sessions.loadingMore}
-      onLoadMore={() => void sessions.loadMore()}
-      onOpen={openSession}
-      onRename={renameSession}
-      onArchive={archiveSession}
-      onExport={exportSession}
-      onDelete={deleteSession}
-      onMoveToProject={setMovingProjectChat}
-    />
+      <ProjectsSidebar agentId={agent.id} navigate={navigate} />
+      <SessionSidebar
+        agents={agents}
+        // The main chat is where you are; History lists everything else.
+        sessions={sessions.sessions.filter(
+          (session) => session.mainChat !== true && shouldShowSession(session),
+        )}
+        activeKey={activeSession ? sessionKey(activeSession) : null}
+        query={sessionQuery}
+        onQueryChange={setSessionQuery}
+        showArchived={showArchived}
+        onShowArchivedChange={setShowArchived}
+        error={sessionActionError ?? (daemonTooOld ? null : sessions.error)}
+        hasMore={sessions.hasMore}
+        loadingMore={sessions.loadingMore}
+        onLoadMore={() => void sessions.loadMore()}
+        onOpen={openSession}
+        onRename={renameSession}
+        onArchive={archiveSession}
+        onExport={exportSession}
+        onDelete={deleteSession}
+        onMoveToProject={setMovingProjectChat}
+      />
     </>
   );
 
@@ -1719,7 +1750,11 @@ export function ViewHarness() {
           ),
       }}
       session={viewedSession}
-      onMoveToProject={viewedSession && canMoveProjectChat(viewedSession) ? () => setMovingProjectChat(viewedSession) : undefined}
+      onMoveToProject={
+        viewedSession && canMoveProjectChat(viewedSession)
+          ? () => setMovingProjectChat(viewedSession)
+          : undefined
+      }
       onOpenProject={(projectId) => navigate({ kind: 'project', projectId })}
       secondOpinions={
         reviewsChat(viewedSession)
@@ -1848,7 +1883,7 @@ export function ViewHarness() {
                   })()
                 : {}),
               onMore: () => navigate({ kind: 'page', page: 'model' }),
-              moreLabel: 'All models in Settings'
+              moreLabel: 'All models in Settings',
             }
           : undefined,
         setDraft,
@@ -1857,9 +1892,12 @@ export function ViewHarness() {
         disabled: resetting || sessionLoading || waitingForMain || daemonTooOld,
         offline: connection === 'offline',
         onSend: commands.send,
-        outcome: chat.resend?.text === draft &&
-          JSON.stringify(chat.resend.attachmentIds ?? []) === JSON.stringify(savedAttachmentIds)
-          ? chat.resend.outcome : undefined,
+        outcome:
+          chat.resend?.text === draft &&
+          JSON.stringify(chat.resend.attachmentIds ?? []) ===
+            JSON.stringify(savedAttachmentIds)
+            ? chat.resend.outcome
+            : undefined,
         error: workspaceError,
         onDismissError: () => setWorkspaceError(null),
         commands: chat.literalDraft ? undefined : slashCommands,
@@ -1888,17 +1926,33 @@ export function ViewHarness() {
                   if (!activeChatKey) return;
                   const recovered = failedDrafts[0];
                   if (chat.resend?.outcome) {
-                    setWorkspaceError('Send or clear the reviewed draft before restoring another message.');
+                    setWorkspaceError(
+                      'Send or clear the reviewed draft before restoring another message.',
+                    );
                     return;
                   }
                   if (recovered?.outcome) {
-                    if (draft || attachments.items.length || chat.resend || browserChoice?.key === activeChatKey) {
-                      setWorkspaceError('Clear the current draft and selections before restoring a message with checks.');
+                    if (
+                      draft ||
+                      attachments.items.length ||
+                      chat.resend ||
+                      browserChoice?.key === activeChatKey
+                    ) {
+                      setWorkspaceError(
+                        'Clear the current draft and selections before restoring a message with checks.',
+                      );
                       return;
                     }
-                    if (recovered.agentId !== agentId || (recovered.sessionId !== undefined &&
-                        (activeSession?.kind !== 'chat' || recovered.sessionId !== activeSession.id || recovered.agentId !== activeSession.agentId))) {
-                      setWorkspaceError('Restore the message and its checks in the original chat.');
+                    if (
+                      recovered.agentId !== agentId ||
+                      (recovered.sessionId !== undefined &&
+                        (activeSession?.kind !== 'chat' ||
+                          recovered.sessionId !== activeSession.id ||
+                          recovered.agentId !== activeSession.agentId))
+                    ) {
+                      setWorkspaceError(
+                        'Restore the message and its checks in the original chat.',
+                      );
                       return;
                     }
                   }
@@ -1927,7 +1981,9 @@ export function ViewHarness() {
                               idempotencyKey:
                                 first.idempotencyKey ?? crypto.randomUUID(),
                               ...(first.skill ? { skill: first.skill } : {}),
-                              ...(first.outcome ? { outcome: first.outcome } : {}),
+                              ...(first.outcome
+                                ? { outcome: first.outcome }
+                                : {}),
                               ...(first.attachmentIds
                                 ? { attachmentIds: first.attachmentIds }
                                 : {}),
@@ -2045,9 +2101,19 @@ export function ViewHarness() {
     <>
       <div data-testid="workspace-background" className="contents">
         <WorkspaceShell
-          projectPage={route.kind === 'project'
-            ? <ProjectHome agentId={agent.id} agents={agents} projectId={route.projectId} onSelectAgent={selectAgent} navigate={navigate} />
-            : <span hidden />}
+          projectPage={
+            route.kind === 'project' ? (
+              <ProjectHome
+                agentId={agent.id}
+                agents={agents}
+                projectId={route.projectId}
+                onSelectAgent={selectAgent}
+                navigate={navigate}
+              />
+            ) : (
+              <span hidden />
+            )
+          }
           mainAgent={mainAgent ?? agent}
           settingsAgent={agent}
           agents={agents}
@@ -2120,7 +2186,11 @@ export function ViewHarness() {
           chatTools={
             <ChatReadiness
               agent={agent}
-              session={conversationRoute.kind === 'home' ? mainChat.session : viewedSession}
+              session={
+                conversationRoute.kind === 'home'
+                  ? mainChat.session
+                  : viewedSession
+              }
               online={connection === 'online' && live.status !== 'reconnecting'}
               epoch={live.state.epoch}
               runId={activeRun?.id}
@@ -2235,7 +2305,9 @@ export function ViewHarness() {
                         (item) => item.status === 'ready',
                       )
                     ? 'Connected'
-                    : discordStatusLabel(discordIntegrations.connectors[0].status)
+                    : discordStatusLabel(
+                        discordIntegrations.connectors[0].status,
+                      )
               }
               telegram={
                 <TelegramSettings
@@ -2400,10 +2472,17 @@ export function ViewHarness() {
         onDone={automations.complete}
         onSnooze={automations.snooze}
       />
-      {movingProjectChat && <MoveChatDialog key={`${movingProjectChat.agentId}:${movingProjectChat.id}`}
-        session={movingProjectChat} onClose={closeProjectMove} onMoved={() => {
-          sessions.refresh(); setSessionRereads((value) => value + 1);
-        }} />}
+      {movingProjectChat && (
+        <MoveChatDialog
+          key={`${movingProjectChat.agentId}:${movingProjectChat.id}`}
+          session={movingProjectChat}
+          onClose={closeProjectMove}
+          onMoved={() => {
+            sessions.refresh();
+            setSessionRereads((value) => value + 1);
+          }}
+        />
+      )}
       {sharing && (
         <ShareConversationDialog
           agentId={sharing.agentId}

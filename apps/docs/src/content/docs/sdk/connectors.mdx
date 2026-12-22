@@ -7,14 +7,14 @@ import { Aside } from '@astrojs/starlight/components';
 
 Connectors link an agent to outside services. The web console's **Connectors** page manages them for an agent, and the Rust daemon owns OAuth tokens, bot credentials, polling and approvals. The daemon embeds the Telegram and Discord runtimes: restored connectors restart with the daemon, and no separate gateway process is needed.
 
-| Connector | In the SDK |
-|-----------|------------|
-| Gmail and Outlook | `client.connectors` mail methods (status, connect, inbox, local drafts, owner approval) |
-| Google Calendar | `client.connectors` calendar methods (status, connection and read-only history) |
-| Google Drive | `driveStatus`, `connectDrive`, `disconnectDrive` (selected files only) |
-| Discord | `client.connectors` Discord methods (selected private channel) |
-| Telegram | No helper; use the console, or the daemon routes through `client.requestJson` (below) |
-| OAuth apps (Google, Microsoft) | `oauthAppStatus`, `configureOauthApp`, `removeOauthApp` |
+| Connector                      | In the SDK                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| Gmail and Outlook              | `client.connectors` mail methods (status, connect, inbox, local drafts, owner approval) |
+| Google Calendar                | `client.connectors` calendar methods (status, connection and read-only history)         |
+| Google Drive                   | `driveStatus`, `connectDrive`, `disconnectDrive` (selected files only)                  |
+| Discord                        | `client.connectors` Discord methods (selected private channel)                          |
+| Telegram                       | No helper; use the console, or the daemon routes through `client.requestJson` (below)   |
+| OAuth apps (Google, Microsoft) | `oauthAppStatus`, `configureOauthApp`, `removeOauthApp`                                 |
 
 Connector routes are owner routes. From a script, send `Authorization: Bearer <ANIMA_LOCAL_ADMIN_TOKEN>` (see [Authentication](/sdk/client/#authentication)).
 
@@ -57,7 +57,9 @@ if (source?.available) {
 }
 
 const result = await client.connectedSearch.query(agentId, {
-  query: 'invoice', kinds: ['mail'], limit: 10,
+  query: 'invoice',
+  kinds: ['mail'],
+  limit: 10,
 });
 for (const hit of result.hits) {
   console.log(hit.title, hit.citationPath, hit.indexedAtMs);
@@ -76,10 +78,10 @@ The SDK exposes `client.accountWorkflows.list/create/update/delete/events`. Crea
 
 Environment variables remain available for backward-compatible daemon deployments. A configuration loaded from the environment is managed outside the web console: its fields are disabled there, and it cannot be replaced or removed through the UI. Restart the daemon after changing environment variables.
 
-| Provider | Environment variables |
-| --- | --- |
-| Google (shared by Gmail, Google Calendar and Drive) | `ANIMA_GOOGLE_CLIENT_ID`, `ANIMA_GOOGLE_CLIENT_SECRET` |
-| Microsoft (Outlook) | `ANIMA_MICROSOFT_CLIENT_ID`, `ANIMA_MICROSOFT_CLIENT_SECRET`; optional `ANIMA_MICROSOFT_TENANT` (defaults to `common`) |
+| Provider                                            | Environment variables                                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Google (shared by Gmail, Google Calendar and Drive) | `ANIMA_GOOGLE_CLIENT_ID`, `ANIMA_GOOGLE_CLIENT_SECRET`                                                                 |
+| Microsoft (Outlook)                                 | `ANIMA_MICROSOFT_CLIENT_ID`, `ANIMA_MICROSOFT_CLIENT_SECRET`; optional `ANIMA_MICROSOFT_TENANT` (defaults to `common`) |
 
 For restart recovery, configure `ANIMAOS_RS_CONTROL_PLANE_FILE` to a durable local JSON path (or use the daemon's Postgres persistence). This stores connector metadata and drafts alongside agent state. Without a persistent control plane, the default development session is ephemeral even though OAuth tokens remain in the operating system vault.
 
@@ -96,11 +98,19 @@ const status = await client.connectors.mailStatus(agentId, 'gmail');
 
 if (status.connector?.status === 'active') {
   const messages = await client.connectors.mailMessages(
-    agentId, 'gmail', status.connector.id,
+    agentId,
+    'gmail',
+    status.connector.id,
   );
   const draft = await client.connectors.createMailDraft(
-    agentId, 'gmail', status.connector.id,
-    { to: ['recipient@example.com'], subject: 'Meeting notes', body: 'Draft for review.' },
+    agentId,
+    'gmail',
+    status.connector.id,
+    {
+      to: ['recipient@example.com'],
+      subject: 'Meeting notes',
+      body: 'Draft for review.',
+    },
   );
   // Present the saved draft for owner review. Do not automatically approve it.
 }
@@ -157,5 +167,6 @@ const list = await client.requestJson(`/api/agents/${agentId}/connectors`);
 Related routes: `PUT .../connectors/{connectorId}/credential`, `POST .../connectors/{connectorId}/pairings/{chatId}/approve`, `POST .../connectors/{connectorId}/restart` and `DELETE .../connectors/{connectorId}`. A bot token can be connected to only one daemon at a time; a second copy shows `This bot is already connected somewhere else.` The daemon's `/docs` page documents every request and response.
 
 <Aside type="caution">
-  Treat bot tokens and OAuth secrets as credentials: keep them out of logs, analytics and agent-visible messages.
+  Treat bot tokens and OAuth secrets as credentials: keep them out of logs,
+  analytics and agent-visible messages.
 </Aside>

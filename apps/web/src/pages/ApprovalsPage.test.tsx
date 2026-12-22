@@ -14,7 +14,6 @@ import { approvalFixture } from '../test/live';
 import { sessionFixture } from '../test/sessions';
 import { ApprovalsPage } from './ApprovalsPage';
 
-
 const gitRule: ApprovalRule = {
   id: 'rule_1',
   agentId: 'agent-main',
@@ -279,7 +278,12 @@ describe('ApprovalsPage', () => {
       mode: 'free',
       smartCheck: false,
       denyPatterns: [],
-      policy: { write: 'allow', exec: 'allow', network: 'allow', delegate: 'allow' },
+      policy: {
+        write: 'allow',
+        exec: 'allow',
+        network: 'allow',
+        delegate: 'allow',
+      },
     });
     renderPage();
     // Autonomy has its own page, reached from More under the rules.

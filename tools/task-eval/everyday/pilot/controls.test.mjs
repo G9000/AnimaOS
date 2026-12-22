@@ -4,7 +4,9 @@ import test from 'node:test';
 import { compare } from './controls.mjs';
 
 const read = (path) =>
-  JSON.parse(readFileSync(new URL('../' + path + '.json', import.meta.url), 'utf8'));
+  JSON.parse(
+    readFileSync(new URL('../' + path + '.json', import.meta.url), 'utf8'),
+  );
 
 function fixture() {
   const tasks = read('baseline/tasks');
@@ -13,7 +15,13 @@ function fixture() {
   routes.sourceBaseline = routes.sourceCommit;
   const revision = tasks.environment.sourceCommit;
   const run = () => compare(tasks, search, routes, revision);
-  return { tasks, search, routes, run, row: tasks.models[0].candidate.tasks['deadline-changed'] };
+  return {
+    tasks,
+    search,
+    routes,
+    run,
+    row: tasks.models[0].candidate.tasks['deadline-changed'],
+  };
 }
 
 test('an unchanged replay covers both models and both sides', () => {

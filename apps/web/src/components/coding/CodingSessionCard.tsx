@@ -116,7 +116,9 @@ function AppSessionCard({
         </span>
         <strong className="coding-session-name">{name}</strong>
         <span className="coding-session-meta">
-          {[session.command, shortPath(session.cwd)].filter(Boolean).join(' · ')}
+          {[session.command, shortPath(session.cwd)]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
         <StatusBadge tone={running ? 'live' : 'done'} label={label} />
         {agentId && running && (
@@ -190,11 +192,11 @@ function AcpSessionCard({
   const [local, setLocal] = useState<'stopped' | 'idle' | null>(null);
   const action = useSessionAction();
   const status = local ?? session.status;
-  const name =
-    session.agentName ?? appDisplayName(session.command);
+  const name = session.agentName ?? appDisplayName(session.command);
   const ended = status === 'exited' || status === 'stopped';
   const turnLive = status === 'running' || status === 'waiting_for_you';
-  const label = status === 'waiting_for_you' ? 'WAITING FOR YOU' : status.toUpperCase();
+  const label =
+    status === 'waiting_for_you' ? 'WAITING FOR YOU' : status.toUpperCase();
   const waiting = local ? null : session.waitingOn;
   return (
     <section

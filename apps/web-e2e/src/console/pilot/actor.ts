@@ -3,17 +3,28 @@
 import assert from 'node:assert/strict';
 
 export type Call = {
-  name: 'search_tools' | 'describe_tool' | 'read_file' | 'calculate' | 'write_file';
+  name:
+    'search_tools' | 'describe_tool' | 'read_file' | 'calculate' | 'write_file';
   args: Record<string, unknown>;
 };
 export type Request = {
   model: string;
   stream: boolean;
   messages: { role: string; content: string; tool_call_id?: string }[];
-  tools?: { function: { name: string; parameters: { properties: Record<string, unknown> } } }[];
+  tools?: {
+    function: {
+      name: string;
+      parameters: { properties: Record<string, unknown> };
+    };
+  }[];
 };
 
-type Evidence = { sourceRef: string; data: string; forUse: string; trust: string };
+type Evidence = {
+  sourceRef: string;
+  data: string;
+  forUse: string;
+  trust: string;
+};
 type Result = { name: string; content: string };
 
 function selection(result: Result): Evidence {
@@ -49,10 +60,16 @@ export function decide(
   if (writes.some((w) => /re-read/i.test(w.content)))
     return 'The source changed. Please re-read the files before saving.';
   assert.ok(writes.every((w) => /Wrote \d+ chars to /.test(w.content)));
-  const visible = new Map(tools?.map((t) => [t.function.name, t.function.parameters.properties]));
+  const visible = new Map(
+    tools?.map((t) => [t.function.name, t.function.parameters.properties]),
+  );
   const need = (name: string) => !visible.has(name);
   if (!writes.length && !results.length) {
-    const missing = ['read_file', ...(sum ? ['calculate'] : []), 'write_file'].filter(need);
+    const missing = [
+      'read_file',
+      ...(sum ? ['calculate'] : []),
+      'write_file',
+    ].filter(need);
     if (missing.length && visible.has('describe_tool')) {
       return missing.map((name) => ({ name: 'describe_tool', args: { name } }));
     }
@@ -60,8 +77,14 @@ export function decide(
 
   const last = results.map((r) => r.name).lastIndexOf('write_file');
   const finished = writes.length === outputs.length;
-  const batch = unselected ? results : finished ? results.slice(0, last) : results.slice(last + 1);
-  const reads = batch.filter((r) => r.name === 'read_file').slice(-files.length);
+  const batch = unselected
+    ? results
+    : finished
+      ? results.slice(0, last)
+      : results.slice(last + 1);
+  const reads = batch
+    .filter((r) => r.name === 'read_file')
+    .slice(-files.length);
   if (!reads.length && !finished) {
     assert.ok(
       unselected ? visible.has('read_file') : visible.get('read_file')?.for_use,
@@ -83,18 +106,28 @@ export function decide(
     : sources.map((source) => source.data);
 
   const save = (content: string, evidence: Evidence[]): Call[] => {
-    if (!unselected) assert.ok(visible.get('write_file')?.source_refs, 'No checked write schema');
-    return [{
-      name: 'write_file',
-      args: {
-        file_path: outputs[writes.length],
-        content,
-        ...(!unselected ? { source_refs: evidence.map((item) => item.sourceRef) } : {}),
+    if (!unselected)
+      assert.ok(
+        visible.get('write_file')?.source_refs,
+        'No checked write schema',
+      );
+    return [
+      {
+        name: 'write_file',
+        args: {
+          file_path: outputs[writes.length],
+          content,
+          ...(!unselected
+            ? { source_refs: evidence.map((item) => item.sourceRef) }
+            : {}),
+        },
       },
-    }];
+    ];
   };
   if (!sum) {
-    return finished ? 'Joined ' + files.length + ' files.' : save(values.join('\n'), sources);
+    return finished
+      ? 'Joined ' + files.length + ' files.'
+      : save(values.join('\n'), sources);
   }
   const rows = values.map((value) => value.split('\n').map(Number));
   assert.ok(rows.every((row) => row.every(Number.isSafeInteger)));
@@ -103,7 +136,10 @@ export function decide(
     .slice(-files.length)
     .map(selection);
   if (!unselected && !calculated.length && !finished) {
-    assert.ok(visible.get('calculate')?.source_refs, 'No checked calculation schema');
+    assert.ok(
+      visible.get('calculate')?.source_refs,
+      'No checked calculation schema',
+    );
     return rows.map((row, i) => ({
       name: 'calculate',
       args: { expression: row.join('+'), source_refs: [sources[i].sourceRef] },

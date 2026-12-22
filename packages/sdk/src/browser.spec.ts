@@ -256,7 +256,10 @@ describe('ordinary-run browser owner client', () => {
     expect(JSON.parse(requests[1].init?.body as string)).toEqual({
       text: 'choose "one" \\ literal\n',
       attachmentIds: ['att-input'],
-      browserSelection: { policyId: 'exports', selectedInputIds: ['att-input'] },
+      browserSelection: {
+        policyId: 'exports',
+        selectedInputIds: ['att-input'],
+      },
     });
     expect(requests[1].init?.headers).toMatchObject({
       'idempotency-key': 'same-message',

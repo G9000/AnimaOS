@@ -363,11 +363,11 @@ Every daemon instance creates one shared `MemoryManager`.
 
 That memory store is used by:
 
-| Consumer                    | Why it needs memory                                        |
-| --------------------------- | ---------------------------------------------------------- |
-| Memory HTTP routes          | Create, search, and recent-memory APIs.                    |
-| `RecentMemoriesProvider`    | Injects recent memory context into runtime execution.      |
-| Agent run handler           | Persists final `task_result` memory on successful runs.    |
+| Consumer                 | Why it needs memory                                     |
+| ------------------------ | ------------------------------------------------------- |
+| Memory HTTP routes       | Create, search, and recent-memory APIs.                 |
+| `RecentMemoriesProvider` | Injects recent memory context into runtime execution.   |
+| Agent run handler        | Persists final `task_result` memory on successful runs. |
 
 This means HTTP memory APIs and runtime memory behavior are operating on the same in-process store.
 

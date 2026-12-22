@@ -35,12 +35,11 @@ export type NeedsYouItem =
       suggestion: string;
     };
 
-const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> =
-  {
-    credentialRequired: 'The bot token needs replacing.',
-    error: 'The bot stopped working. Restart it from Connections.',
-    degraded: 'Messages are getting through slowly or not at all.',
-  };
+const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> = {
+  credentialRequired: 'The bot token needs replacing.',
+  error: 'The bot stopped working. Restart it from Connections.',
+  degraded: 'Messages are getting through slowly or not at all.',
+};
 
 /** The queue, newest first: approvals, pairing requests, broken chat apps
  *  and skills waiting for a decision. */
@@ -178,7 +177,8 @@ export function codingAgentDetails(
     const paths = args.locations
       .filter((path): path is string => typeof path === 'string')
       .map((path) => home(revealHiddenCharacters(path)));
-    if (paths.length > 0) rows.push({ label: 'Files', value: paths.join(', ') });
+    if (paths.length > 0)
+      rows.push({ label: 'Files', value: paths.join(', ') });
   }
   const session = text('sessionId');
   if (session) rows.push({ label: 'Session', value: session });

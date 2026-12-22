@@ -25,14 +25,14 @@ Offline or invalid context restores the saved local personality in the same chat
 
 ## Operational Endpoints
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/health`, `/api/health` | Liveness: `200 {"status":"ok"}` |
-| `GET` | `/ready`, `/api/ready` | Readiness: `200` when ready, else `503`; see below |
-| `GET` | `/metrics` | Prometheus text. Unauthenticated; counts only (see [Operations](/hosts/rust-daemon/ops/)) |
-| `GET` | `/openapi.json` | OpenAPI document for the live routes |
-| `GET` | `/docs`, `/docs/` | Scalar API reference |
-| `GET` | `/api/status` | Owner-only snapshot: version, uptime, readiness, storage health, providers, connectors, automations, approvals, runs, limits |
+| Method | Path                     | Description                                                                                                                  |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`, `/api/health` | Liveness: `200 {"status":"ok"}`                                                                                              |
+| `GET`  | `/ready`, `/api/ready`   | Readiness: `200` when ready, else `503`; see below                                                                           |
+| `GET`  | `/metrics`               | Prometheus text. Unauthenticated; counts only (see [Operations](/hosts/rust-daemon/ops/))                                    |
+| `GET`  | `/openapi.json`          | OpenAPI document for the live routes                                                                                         |
+| `GET`  | `/docs`, `/docs/`        | Scalar API reference                                                                                                         |
+| `GET`  | `/api/status`            | Owner-only snapshot: version, uptime, readiness, storage health, providers, connectors, automations, approvals, runs, limits |
 
 Readiness response (`ReadinessResponse`):
 
@@ -50,29 +50,29 @@ Readiness response (`ReadinessResponse`):
 
 ## Route Families
 
-| Prefix | What it covers | Auth |
-|--------|----------------|------|
-| `/api/agents`, `/api/agents/{id}` | Create, list, get, patch agents; profile and agency generation | open (API-key gated); `DELETE` is owner-only |
-| `/api/agents/{id}/avatar`, `/agent-files` | Avatar, agent-file preview | owner for `agent-files` |
-| `/api/agents/{id}/sessions...` | Sessions, messages, export, compaction, attachments, voice and speech | owner |
-| `/api/agents/{id}/sessions/{sid}/runs`, `/runs/{rid}`, `/runs/{rid}/stop`, `/events` | Live runs, steer, stop, SSE | owner |
-| `/api/agents/{id}/run`, `/messages` | Legacy blocking run; peer messages | open (API-key gated) |
-| `/api/approvals`, `/api/agents/{id}/approval-policy`, `approval-rules`, `autonomy` | Approvals, policy, rules, autonomy mode | owner |
-| `/api/agents/{id}/schedules...`, `/api/schedules/preview` | Automations | owner |
-| `/api/agents/{id}/jobs...`, `/api/goals...` | Jobs and goals | owner |
-| `/api/agents/{id}/core-memory...`, `/api/memories...`, `/api/search` | Memory | mixed |
-| `/api/agents/{id}/learning-*`, `/api/skills...`, `/api/skill-drafts`, `/api/skill-ledger` | Learning reviews, skills, drafts | owner |
-| `/api/agents/{id}/connectors...`, `/api/connectors/...` | Telegram, Discord, Drive, Calendar, mail, OAuth apps | owner (callbacks exempt) |
-| `/api/agents/{id}/mcp-connections...` | MCP connections | owner |
-| `/api/agents/{id}/community-bundles...` | Community bundles | owner |
-| `/api/agents/{id}/browser-*`, `/runs/{rid}/browser-scope` | Browser policies and scopes | owner |
-| `/api/agents/{id}/app-sessions/...`, `/acp-sessions/...` | Stop a session or cancel an ACP turn | owner |
-| `/api/swarms...` | Swarms | open (API-key gated) |
-| `/api/workspace...` | Workspace configuration (`GET` / `PUT /api/workspace`: open); file listing, file reads, downloads and the folder picker (owner) | mixed |
-| `/api/providers...`, `/api/provider-keys...`, `/api/settings/side-model`, `/api/capabilities` | Providers, key pools, side-task model | mixed |
-| `/api/usage...` | Usage summary, records, CSV export, pricing overrides | owner |
-| `/api/logs`, `/api/logs/stream` | Redacted log tail | owner |
-| `/api/system...` | Drain, shutdown, supervisor relay, console session | admin token or console session |
+| Prefix                                                                                        | What it covers                                                                                                                  | Auth                                         |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `/api/agents`, `/api/agents/{id}`                                                             | Create, list, get, patch agents; profile and agency generation                                                                  | open (API-key gated); `DELETE` is owner-only |
+| `/api/agents/{id}/avatar`, `/agent-files`                                                     | Avatar, agent-file preview                                                                                                      | owner for `agent-files`                      |
+| `/api/agents/{id}/sessions...`                                                                | Sessions, messages, export, compaction, attachments, voice and speech                                                           | owner                                        |
+| `/api/agents/{id}/sessions/{sid}/runs`, `/runs/{rid}`, `/runs/{rid}/stop`, `/events`          | Live runs, steer, stop, SSE                                                                                                     | owner                                        |
+| `/api/agents/{id}/run`, `/messages`                                                           | Legacy blocking run; peer messages                                                                                              | open (API-key gated)                         |
+| `/api/approvals`, `/api/agents/{id}/approval-policy`, `approval-rules`, `autonomy`            | Approvals, policy, rules, autonomy mode                                                                                         | owner                                        |
+| `/api/agents/{id}/schedules...`, `/api/schedules/preview`                                     | Automations                                                                                                                     | owner                                        |
+| `/api/agents/{id}/jobs...`, `/api/goals...`                                                   | Jobs and goals                                                                                                                  | owner                                        |
+| `/api/agents/{id}/core-memory...`, `/api/memories...`, `/api/search`                          | Memory                                                                                                                          | mixed                                        |
+| `/api/agents/{id}/learning-*`, `/api/skills...`, `/api/skill-drafts`, `/api/skill-ledger`     | Learning reviews, skills, drafts                                                                                                | owner                                        |
+| `/api/agents/{id}/connectors...`, `/api/connectors/...`                                       | Telegram, Discord, Drive, Calendar, mail, OAuth apps                                                                            | owner (callbacks exempt)                     |
+| `/api/agents/{id}/mcp-connections...`                                                         | MCP connections                                                                                                                 | owner                                        |
+| `/api/agents/{id}/community-bundles...`                                                       | Community bundles                                                                                                               | owner                                        |
+| `/api/agents/{id}/browser-*`, `/runs/{rid}/browser-scope`                                     | Browser policies and scopes                                                                                                     | owner                                        |
+| `/api/agents/{id}/app-sessions/...`, `/acp-sessions/...`                                      | Stop a session or cancel an ACP turn                                                                                            | owner                                        |
+| `/api/swarms...`                                                                              | Swarms                                                                                                                          | open (API-key gated)                         |
+| `/api/workspace...`                                                                           | Workspace configuration (`GET` / `PUT /api/workspace`: open); file listing, file reads, downloads and the folder picker (owner) | mixed                                        |
+| `/api/providers...`, `/api/provider-keys...`, `/api/settings/side-model`, `/api/capabilities` | Providers, key pools, side-task model                                                                                           | mixed                                        |
+| `/api/usage...`                                                                               | Usage summary, records, CSV export, pricing overrides                                                                           | owner                                        |
+| `/api/logs`, `/api/logs/stream`                                                               | Redacted log tail                                                                                                               | owner                                        |
+| `/api/system...`                                                                              | Drain, shutdown, supervisor relay, console session                                                                              | admin token or console session               |
 
 "Open" means the owner checks do not apply; the optional API key still does. This is the original API surface: agent create, list, get and patch, `/run`, `/messages`, swarms, `GET` / `PUT /api/workspace` and the first-generation `/api/memories` routes. The owner edit routes (`PATCH` / `DELETE` memories, facts and entities, export, core memory) are owner-only. Treat the README section for a route family as the authority; handlers either call the owner check or they do not, and handler tests pin which.
 
@@ -98,12 +98,26 @@ POST /api/agents
 {
   "agent": {
     "state": {
-      "id": "agent-1-...", "name": "researcher", "status": "idle",
-      "config": { "name": "researcher", "model": "gpt-4o", "provider": "openai", "...": "..." },
+      "id": "agent-1-...",
+      "name": "researcher",
+      "status": "idle",
+      "config": {
+        "name": "researcher",
+        "model": "gpt-4o",
+        "provider": "openai",
+        "...": "..."
+      },
       "createdAtMs": 1760000000000,
-      "tokenUsage": { "promptTokens": 0, "completionTokens": 0, "totalTokens": 0 }
+      "tokenUsage": {
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "totalTokens": 0
+      }
     },
-    "messageCount": 0, "messages": [], "eventCount": 0, "lastTask": null
+    "messageCount": 0,
+    "messages": [],
+    "eventCount": 0,
+    "lastTask": null
   }
 }
 ```
@@ -168,20 +182,20 @@ POST /api/memories
 
 Required: `agentId`, `agentName`, `type`, `content`, `importance` (0 to 1). Optional: `scope` (`shared`, `private`, `room`), `roomId`, `worldId`, `sessionId`, `tags`.
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/memories/search?q=`, `/api/search` | Keyword (BM25) search. Returns `{ results }` with a `score` |
-| `GET` | `/api/memories/recent` | Recent memories |
-| `GET` | `/api/memories/recall?q=` | Hybrid recall: `{ results: [{ memory, score, lexicalScore, vectorScore, relationshipScore, temporalScore, recencyScore, importanceScore }] }`. Extra params: `entityId`, `recallAgentId`, `limit`, `lexicalLimit`, `recentLimit`, `relationshipLimit`, `temporalLimit` |
-| `POST` | `/api/memories/evaluations`, `/api/memories/evaluated` | Evaluate a candidate; evaluate and store |
-| `GET` | `/api/memories/{id}/trace` | Evidence trace |
-| `POST` | `/api/memories/retention` | Apply a retention policy (core entries are protected) |
-| `GET` | `/api/memories/readiness` | Embedding status, external-provider status and the baseline eval report |
-| `POST` / `GET` | `/api/memories/entities`, `/api/memories/relationships` | Create or update, and list |
-| `PATCH` / `DELETE` | `/api/memories/{id}`, `/facts/{id}`, `/entities/{id}?kind=` | Owner edits |
-| `GET` | `/api/memories/facts` | Temporal facts |
-| `GET` | `/api/memories/export?format=json\|md&agentId=` | Owner download |
-| `GET` / `POST` / `PATCH` / `DELETE` | `/api/agents/{id}/core-memory...` | Core memory blocks |
+| Method                              | Path                                                        | Description                                                                                                                                                                                                                                                            |
+| ----------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`                               | `/api/memories/search?q=`, `/api/search`                    | Keyword (BM25) search. Returns `{ results }` with a `score`                                                                                                                                                                                                            |
+| `GET`                               | `/api/memories/recent`                                      | Recent memories                                                                                                                                                                                                                                                        |
+| `GET`                               | `/api/memories/recall?q=`                                   | Hybrid recall: `{ results: [{ memory, score, lexicalScore, vectorScore, relationshipScore, temporalScore, recencyScore, importanceScore }] }`. Extra params: `entityId`, `recallAgentId`, `limit`, `lexicalLimit`, `recentLimit`, `relationshipLimit`, `temporalLimit` |
+| `POST`                              | `/api/memories/evaluations`, `/api/memories/evaluated`      | Evaluate a candidate; evaluate and store                                                                                                                                                                                                                               |
+| `GET`                               | `/api/memories/{id}/trace`                                  | Evidence trace                                                                                                                                                                                                                                                         |
+| `POST`                              | `/api/memories/retention`                                   | Apply a retention policy (core entries are protected)                                                                                                                                                                                                                  |
+| `GET`                               | `/api/memories/readiness`                                   | Embedding status, external-provider status and the baseline eval report                                                                                                                                                                                                |
+| `POST` / `GET`                      | `/api/memories/entities`, `/api/memories/relationships`     | Create or update, and list                                                                                                                                                                                                                                             |
+| `PATCH` / `DELETE`                  | `/api/memories/{id}`, `/facts/{id}`, `/entities/{id}?kind=` | Owner edits                                                                                                                                                                                                                                                            |
+| `GET`                               | `/api/memories/facts`                                       | Temporal facts                                                                                                                                                                                                                                                         |
+| `GET`                               | `/api/memories/export?format=json\|md&agentId=`             | Owner download                                                                                                                                                                                                                                                         |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/agents/{id}/core-memory...`                           | Core memory blocks                                                                                                                                                                                                                                                     |
 
 See [Memory in the Daemon](/architecture/rust-core/anima-memory/daemon-memory/) for behavior.
 

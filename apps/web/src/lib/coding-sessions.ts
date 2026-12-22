@@ -19,11 +19,7 @@ export interface AppSessionView {
 }
 
 export type AcpSessionStatus =
-  | 'running'
-  | 'idle'
-  | 'waiting_for_you'
-  | 'exited'
-  | 'stopped';
+  'running' | 'idle' | 'waiting_for_you' | 'exited' | 'stopped';
 
 export type AcpStepStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
@@ -73,7 +69,11 @@ const STEP_STATUSES: readonly string[] = [
   'completed',
   'failed',
 ];
-const PLAN_STATUSES: readonly string[] = ['pending', 'in_progress', 'completed'];
+const PLAN_STATUSES: readonly string[] = [
+  'pending',
+  'in_progress',
+  'completed',
+];
 const DECISIONS: readonly string[] = ['allowed', 'denied', 'cancelled'];
 
 type Json = Record<string, unknown>;
@@ -222,7 +222,10 @@ export function mergeAcpSnapshots(
   const steps = new Map(earlier.steps.map((step) => [step.id, step]));
   for (const step of later.steps) {
     const known = steps.get(step.id);
-    steps.set(step.id, { ...step, decision: step.decision ?? known?.decision ?? null });
+    steps.set(step.id, {
+      ...step,
+      decision: step.decision ?? known?.decision ?? null,
+    });
   }
   return {
     ...later,

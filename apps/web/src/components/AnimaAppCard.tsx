@@ -169,7 +169,11 @@ export function AnimaAppCard({
         ? client.action(action, options)
         : client.action(action));
       if (unmounted.current) return;
-      if (ENDS_SERVER.has(action) || action === 'restart' || action === 'update') {
+      if (
+        ENDS_SERVER.has(action) ||
+        action === 'restart' ||
+        action === 'update'
+      ) {
         away.current = action;
       }
       apply(next);
@@ -184,7 +188,10 @@ export function AnimaAppCard({
         // The server went away before it could answer.
         away.current = action;
         setStopped(true);
-      } else if (action === 'update' && cause instanceof DaemonConnectionError) {
+      } else if (
+        action === 'update' &&
+        cause instanceof DaemonConnectionError
+      ) {
         // The update may already be underway. Reconnect before offering another action.
         away.current = action;
         setReconnecting(true);

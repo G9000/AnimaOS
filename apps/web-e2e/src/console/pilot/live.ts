@@ -19,11 +19,19 @@ export function reviewUsage(id: string, tokens: number, elapsedMs: number) {
     __dirname,
     '../../../../../tools/task-eval/everyday/baseline/live-paired-updated.json',
   );
-  const { reports, protocol, regressionLimits: limits } = JSON.parse(readFileSync(path, 'utf8'));
+  const {
+    reports,
+    protocol,
+    regressionLimits: limits,
+  } = JSON.parse(readFileSync(path, 'utf8'));
   const report = reports.find(
     (r: { providerResponseModel: string }) => r.providerResponseModel === HAIKU,
   );
-  assert.ok(report?.usageComplete && report.ledgerReconciled && protocol.toolPolicy === 'files');
+  assert.ok(
+    report?.usageComplete &&
+      report.ledgerReconciled &&
+      protocol.toolPolicy === 'files',
+  );
   const prior = report.trials.find((r: { task: string }) => r.task === id);
   if (!prior) {
     const flags = ['missingBaseline'];
@@ -36,7 +44,8 @@ export function reviewUsage(id: string, tokens: number, elapsedMs: number) {
   const priorMs = count(prior.elapsedMs);
   const flags: string[] = [];
   if (count(tokens) === 0) flags.push('missingUsage');
-  if (tokens > priorTokens * (1 + limits.maxTotalTokenIncreaseFraction)) flags.push('tokens');
+  if (tokens > priorTokens * (1 + limits.maxTotalTokenIncreaseFraction))
+    flags.push('tokens');
   if (
     count(elapsedMs) > priorMs * (1 + limits.maxElapsedIncreaseFraction) &&
     elapsedMs - priorMs > limits.elapsedNoiseFloorMsPerTrial
@@ -52,7 +61,10 @@ export function reserve(
 ) {
   assert.ok(Number.isSafeInteger(maxTokens) && maxTokens > 0);
   const input = measured
-    ? Math.min(200_000, Math.max(count(measured.bytes), 2 * count(measured.tokens)) + 8192)
+    ? Math.min(
+        200_000,
+        Math.max(count(measured.bytes), 2 * count(measured.tokens)) + 8192,
+      )
     : 200_000;
   const maximum = input + maxTokens * 5;
   assert.ok(maximum <= remaining, 'Insufficient headroom for another request');
@@ -71,17 +83,28 @@ export function decode(stream: string) {
     .map((line) => JSON.parse(line.slice(5)));
   const start = events.filter((e) => e.type === 'message_start');
   const end = events.filter((e) => e.type === 'message_delta');
-  assert.ok(start.length === 1 && end.length === 1 && events.at(-1)?.type === 'message_stop');
+  assert.ok(
+    start.length === 1 &&
+      end.length === 1 &&
+      events.at(-1)?.type === 'message_stop',
+  );
   const { model, usage } = start[0].message;
   assert.equal(model, HAIKU);
-  assert.ok(!usage.cache_creation_input_tokens && !usage.cache_read_input_tokens);
+  assert.ok(
+    !usage.cache_creation_input_tokens && !usage.cache_read_input_tokens,
+  );
   const input = count(usage.input_tokens);
   const output = count(end[0].usage.output_tokens);
   const calls = events
-    .filter((e) => e.type === 'content_block_start' && e.content_block.type === 'tool_use')
+    .filter(
+      (e) =>
+        e.type === 'content_block_start' && e.content_block.type === 'tool_use',
+    )
     .map(({ index, content_block: block }) => {
       const json = events
-        .filter((e) => e.index === index && e.delta?.type === 'input_json_delta')
+        .filter(
+          (e) => e.index === index && e.delta?.type === 'input_json_delta',
+        )
         .map((e) => e.delta.partial_json)
         .join('');
       return {
@@ -93,11 +116,20 @@ export function decode(stream: string) {
   return { model, input, output, micros: input + 5 * output, calls };
 }
 
-export function checkCalls(turn: Turn, calls: ReturnType<typeof decode>['calls']) {
+export function checkCalls(
+  turn: Turn,
+  calls: ReturnType<typeof decode>['calls'],
+) {
   for (const { id, name, args } of calls) {
     assert.ok(typeof id === 'string' && id && !turn.calls.has(id));
     assert.ok(
-      ['search_tools', 'describe_tool', 'read_file', 'write_file', 'calculate'].includes(name),
+      [
+        'search_tools',
+        'describe_tool',
+        'read_file',
+        'write_file',
+        'calculate',
+      ].includes(name),
     );
     if (name === 'read_file') assert.ok(turn.readable.includes(args.file_path));
     if (name === 'write_file') {
@@ -127,8 +159,13 @@ export function balance(previous: string) {
     const start = rows[i],
       finish = rows[i + 1];
     assert.ok(start.attempt === i / 2 + 1 && start.attempt === finish.attempt);
-    assert.ok(finish.model === HAIKU && count(start.reservedMicros) <= remaining);
-    assert.equal(count(finish.micros), count(finish.input) + 5 * count(finish.output));
+    assert.ok(
+      finish.model === HAIKU && count(start.reservedMicros) <= remaining,
+    );
+    assert.equal(
+      count(finish.micros),
+      count(finish.input) + 5 * count(finish.output),
+    );
     assert.ok(finish.micros <= start.reservedMicros);
     remaining -= finish.micros;
     assert.equal(finish.remaining, remaining);
@@ -158,8 +195,13 @@ export async function startLiveProvider(ledger: string) {
     }) + '\n',
     { flag: 'wx', mode: 0o600 },
   );
-  const record = (row: object) => appendFileSync(ledger, JSON.stringify(row) + '\n');
-  const state = { turn: undefined as Turn | undefined, failures: [] as string[], titles: 0 };
+  const record = (row: object) =>
+    appendFileSync(ledger, JSON.stringify(row) + '\n');
+  const state = {
+    turn: undefined as Turn | undefined,
+    failures: [] as string[],
+    titles: 0,
+  };
   const key = randomBytes(32).toString('hex');
   let sequence = 0;
   let pending = Promise.resolve();
@@ -170,7 +212,10 @@ export async function startLiveProvider(ledger: string) {
       let stage = 'preflight';
       try {
         assert.ok(
-          !state.failures.length && turn && req.method === 'POST' && req.url === '/v1/messages',
+          !state.failures.length &&
+            turn &&
+            req.method === 'POST' &&
+            req.url === '/v1/messages',
         );
         assert.ok(req.headers['x-api-key'] === key);
         let raw = '';
@@ -180,7 +225,10 @@ export async function startLiveProvider(ledger: string) {
           assert.ok(raw.length <= 256_000);
         }
         const body = JSON.parse(raw);
-        assert.ok(!/[a-z]:\\+Users\\+/i.test(raw), 'Unexpected local owner path');
+        assert.ok(
+          !/[a-z]:\\+Users\\+/i.test(raw),
+          'Unexpected local owner path',
+        );
         assert.ok(body.model === HAIKU && body.stream === true);
         assert.ok(
           Object.keys(body).every((k) =>
@@ -197,14 +245,23 @@ export async function startLiveProvider(ledger: string) {
         );
         assert.ok((body.tools ?? []).every((t: { type?: string }) => !t.type));
         assert.ok(
-          !raw.includes('"cache_control":') && !raw.includes(key) && !raw.includes(credential),
+          !raw.includes('"cache_control":') &&
+            !raw.includes(key) &&
+            !raw.includes(credential),
         );
         const title = body.system.startsWith('You name conversations.');
-        const review = body.system.startsWith('Review this server-selected evidence');
-        assert.ok(review || raw.includes(JSON.stringify(turn.prompt).slice(1, -1)));
+        const review = body.system.startsWith(
+          'Review this server-selected evidence',
+        );
+        assert.ok(
+          review || raw.includes(JSON.stringify(turn.prompt).slice(1, -1)),
+        );
         if (title) state.titles++;
         else if (!review) turn.requests++;
-        const post = (path: 'messages' | 'messages/count_tokens', data: string) =>
+        const post = (
+          path: 'messages' | 'messages/count_tokens',
+          data: string,
+        ) =>
           fetch('https://api.anthropic.com/v1/' + path, {
             method: 'POST',
             body: data,
@@ -252,7 +309,10 @@ export async function startLiveProvider(ledger: string) {
         const upstream = await post('messages', raw);
         stage = 'HTTP ' + upstream.status;
         assert.ok(
-          upstream.ok && upstream.headers.get('content-type')?.startsWith('text/event-stream'),
+          upstream.ok &&
+            upstream.headers
+              .get('content-type')
+              ?.startsWith('text/event-stream'),
         );
         stage = 'usage';
         const stream = await upstream.text();

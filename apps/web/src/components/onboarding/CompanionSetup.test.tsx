@@ -15,10 +15,7 @@ import {
   personalitySection,
   updatePersonalitySection,
 } from '../../lib/personality-document';
-import {
-  daemon,
-  type DaemonProvider,
-} from '../../lib/daemon-api';
+import { daemon, type DaemonProvider } from '../../lib/daemon-api';
 import { CompanionSetup } from './CompanionSetup';
 
 const providers: DaemonProvider[] = [
@@ -389,7 +386,9 @@ describe('CompanionSetup', () => {
     const user = userEvent.setup();
     await start(user);
     await user.click(button('Continue'));
-    expect(screen.queryByRole('button', { name: 'Coder' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Coder' }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
     await user.click(button('Continue'));
     await user.click(button('Continue'));
@@ -905,8 +904,14 @@ describe('CompanionSetup', () => {
     expect(agent.system).toContain("The owner's name is Sam.");
     expect(agent.system).toContain('Take the lead');
     expect(agent.style).toBeFalsy();
-    expect(personalitySection(agent.system, 'communication')).toContain('Take the lead');
-    const quieter = updatePersonalitySection(agent.system, 'communication', 'Be quiet.');
+    expect(personalitySection(agent.system, 'communication')).toContain(
+      'Take the lead',
+    );
+    const quieter = updatePersonalitySection(
+      agent.system,
+      'communication',
+      'Be quiet.',
+    );
     expect(quieter).not.toContain('Take the lead');
     expect(quieter).toContain("The owner's name is Sam.");
     expect(quieter).toContain('## Default conversation behavior');

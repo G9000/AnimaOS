@@ -27,7 +27,9 @@ function approval(overrides: Partial<Approval> = {}): Approval {
   };
 }
 
-function telegram(overrides: Partial<TelegramConnector> = {}): TelegramConnector {
+function telegram(
+  overrides: Partial<TelegramConnector> = {},
+): TelegramConnector {
   return {
     id: 'tg-1',
     agentId: 'agent-1',
@@ -89,11 +91,20 @@ describe('needsYouItems', () => {
       telegram: [
         telegram({
           pendingPairing: {
-            chat: { id: '101', type: 'private', title: null, username: 'julio' },
+            chat: {
+              id: '101',
+              type: 'private',
+              title: null,
+              username: 'julio',
+            },
             requestedAtMs: 200,
           },
         } as Partial<TelegramConnector>),
-        telegram({ id: 'tg-2', status: 'credentialRequired', updatedAtMs: 150 }),
+        telegram({
+          id: 'tg-2',
+          status: 'credentialRequired',
+          updatedAtMs: 150,
+        }),
       ],
       reviews: [review()],
     });
@@ -134,7 +145,10 @@ describe('approvalHeadline', () => {
       class: 'write',
       arguments: JSON.stringify({
         title: 'Lisbon trip',
-        steps: [{ action: 'Compare flights' }, { action: 'Book', asks_first: true }],
+        steps: [
+          { action: 'Compare flights' },
+          { action: 'Book', asks_first: true },
+        ],
       }),
     });
     expect(approvalHeadline(plan)).toEqual({
@@ -146,7 +160,12 @@ describe('approvalHeadline', () => {
   it.each([
     ['acp_edit', 'write', { file_path: 'src/upload.ts' }, 'src/upload.ts'],
     ['acp_execute', 'exec', { command: 'npm test' }, 'npm test'],
-    ['acp_fetch', 'network', { url: 'https://example.com' }, 'https://example.com'],
+    [
+      'acp_fetch',
+      'network',
+      { url: 'https://example.com' },
+      'https://example.com',
+    ],
     ['acp_other', 'exec', {}, 'src/a.ts, src/b.ts'],
   ] as const)(
     'names the external agent and what it wants to do for %s',
@@ -188,7 +207,11 @@ describe('parsePlan', () => {
       parsePlan(
         JSON.stringify({
           title: ' Trip ',
-          steps: ['Compare flights', { action: 'Book it', asks_first: true }, ''],
+          steps: [
+            'Compare flights',
+            { action: 'Book it', asks_first: true },
+            '',
+          ],
           estimate: 'about 6 min',
         }),
       ),
@@ -211,7 +234,12 @@ describe('parsePlan', () => {
 describe('doneActions', () => {
   const run = (receipts: Run['actionReceipts']): Run =>
     ({ id: 'run-1', sessionId: 'chat:main', actionReceipts: receipts }) as Run;
-  const receipt = (name: string, args: object, status = 'succeeded', at = 10) => ({
+  const receipt = (
+    name: string,
+    args: object,
+    status = 'succeeded',
+    at = 10,
+  ) => ({
     toolCallId: `${name}-${at}`,
     name,
     status: status as 'succeeded',

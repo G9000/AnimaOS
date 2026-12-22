@@ -17,7 +17,10 @@ import {
 } from '@animaos/sdk';
 
 import { useSaveToMemory } from '../../hooks/useSaveToMemory';
-import { setPresenceSpeaking, setPresenceWaitingForAnswer } from '../../lib/presence';
+import {
+  setPresenceSpeaking,
+  setPresenceWaitingForAnswer,
+} from '../../lib/presence';
 import { useSessionDetails } from '../../hooks/useSessionUsage';
 import { describeTrigger } from '../../lib/automations';
 import type { LiveRun } from '../../lib/session-events';
@@ -385,21 +388,49 @@ export function SessionView({
     saveAgentId === agent.id ? agent.name : GENERIC_SAVE_AGENT_NAME;
   const sessionId = session?.id ?? null;
   const viewRef = useRef<HTMLElement | null>(null);
-  const [imageSelectionError, setImageSelectionError] = useState<string | null>(null);
+  const [imageSelectionError, setImageSelectionError] = useState<string | null>(
+    null,
+  );
   const [imageDraftFocus, setImageDraftFocus] = useState(0);
-  useResetOnChange([session?.agentId, sessionId, session?.clearGeneration, composer.disabled, composer.offline], () => {
-    setImageSelectionError(null);
-    setImageDraftFocus(0);
-  });
+  useResetOnChange(
+    [
+      session?.agentId,
+      sessionId,
+      session?.clearGeneration,
+      composer.disabled,
+      composer.offline,
+    ],
+    () => {
+      setImageSelectionError(null);
+      setImageDraftFocus(0);
+    },
+  );
   const chooseSavedImage = (attachment: UploadedAttachment): boolean => {
-    if (!session?.capabilities.send || composer.disabled || composer.offline || composer.sending || !composer.attachments?.onUseSaved) return false;
-    const otherImage = composer.attachments.items.some((item) => (item.kind === 'image' || item.attachment?.kind === 'image' || item.savedAttachmentId) && (item.attachment?.id ?? item.savedAttachmentId) !== attachment.id);
+    if (
+      !session?.capabilities.send ||
+      composer.disabled ||
+      composer.offline ||
+      composer.sending ||
+      !composer.attachments?.onUseSaved
+    )
+      return false;
+    const otherImage = composer.attachments.items.some(
+      (item) =>
+        (item.kind === 'image' ||
+          item.attachment?.kind === 'image' ||
+          item.savedAttachmentId) &&
+        (item.attachment?.id ?? item.savedAttachmentId) !== attachment.id,
+    );
     if (otherImage) {
-      setImageSelectionError('Remove the other selected image before choosing this version to edit.');
+      setImageSelectionError(
+        'Remove the other selected image before choosing this version to edit.',
+      );
       return false;
     }
     if (!composer.attachments.onUseSaved(attachment)) {
-      setImageSelectionError('This saved image could not be added. Remove an attachment and try again.');
+      setImageSelectionError(
+        'This saved image could not be added. Remove an attachment and try again.',
+      );
       return false;
     }
     setImageSelectionError(null);
@@ -408,22 +439,59 @@ export function SessionView({
   };
   useEffect(() => {
     if (!imageDraftFocus) return;
-    const frame = requestAnimationFrame(() => viewRef.current?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')?.focus());
+    const frame = requestAnimationFrame(() =>
+      viewRef.current
+        ?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')
+        ?.focus(),
+    );
     return () => cancelAnimationFrame(frame);
   }, [imageDraftFocus]);
-  const imageRefresh = useMemo(() => ({ messages, runs, contextRefreshKey }), [messages, runs, contextRefreshKey]);
+  const imageRefresh = useMemo(
+    () => ({ messages, runs, contextRefreshKey }),
+    [messages, runs, contextRefreshKey],
+  );
   const knownImageWork = useMemo(() => {
-    const imageTool = (name: unknown) => name === 'generate_image' || name === 'edit_image';
-    if (runs.some(({ run, tools }) => run.agentId === session?.agentId && run.sessionId === sessionId &&
-      (run.toolsStarted.some(imageTool) || run.actionReceipts?.some((receipt) => imageTool(receipt.name)) || tools.some((tool) => imageTool(tool.name))))) return true;
-    const imageCalls = new Set(messages.flatMap((message) => {
-      const calls = message.role === 'Assistant' ? message.content.metadata?.toolCalls : null;
-      return Array.isArray(calls) ? calls.flatMap((call: unknown) => {
-        if (!call || typeof call !== 'object' || !('name' in call) || !('id' in call)) return [];
-        return imageTool(call.name) && typeof call.id === 'string' ? [call.id] : [];
-      }) : [];
-    }));
-    return messages.some((message) => message.role === 'Tool' && typeof message.content.metadata?.toolCallId === 'string' && imageCalls.has(message.content.metadata.toolCallId));
+    const imageTool = (name: unknown) =>
+      name === 'generate_image' || name === 'edit_image';
+    if (
+      runs.some(
+        ({ run, tools }) =>
+          run.agentId === session?.agentId &&
+          run.sessionId === sessionId &&
+          (run.toolsStarted.some(imageTool) ||
+            run.actionReceipts?.some((receipt) => imageTool(receipt.name)) ||
+            tools.some((tool) => imageTool(tool.name))),
+      )
+    )
+      return true;
+    const imageCalls = new Set(
+      messages.flatMap((message) => {
+        const calls =
+          message.role === 'Assistant'
+            ? message.content.metadata?.toolCalls
+            : null;
+        return Array.isArray(calls)
+          ? calls.flatMap((call: unknown) => {
+              if (
+                !call ||
+                typeof call !== 'object' ||
+                !('name' in call) ||
+                !('id' in call)
+              )
+                return [];
+              return imageTool(call.name) && typeof call.id === 'string'
+                ? [call.id]
+                : [];
+            })
+          : [];
+      }),
+    );
+    return messages.some(
+      (message) =>
+        message.role === 'Tool' &&
+        typeof message.content.metadata?.toolCallId === 'string' &&
+        imageCalls.has(message.content.metadata.toolCallId),
+    );
   }, [messages, runs, session?.agentId, sessionId]);
   const exportScope = useMemo(
     () =>
@@ -444,21 +512,40 @@ export function SessionView({
   });
   const [{ advancedInput }] = useAppearancePreferences();
   const checks = useOutcomeChecks({
-    scope: JSON.stringify([session?.agentId ?? agent.id, sessionId, session?.clearGeneration,
-      session?.projectId, session?.projectBindingRevision, composer.savedAttachmentCount,
-      composer.attachments?.items.map((item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId)]),
+    scope: JSON.stringify([
+      session?.agentId ?? agent.id,
+      sessionId,
+      session?.clearGeneration,
+      session?.projectId,
+      session?.projectBindingRevision,
+      composer.savedAttachmentCount,
+      composer.attachments?.items.map(
+        (item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId,
+      ),
+    ]),
     text: composer.draft,
     advanced: advancedInput,
-    eligible: !browserTask?.selection &&
-      (!session || (session.kind === 'chat' && ['web', 'api'].includes(session.origin) && !session.parentRunId && session.capabilities.send)) &&
-      Boolean(composer.outcome || composer.literalDraft || !/^\s*\//.test(composer.draft)),
+    eligible:
+      !browserTask?.selection &&
+      (!session ||
+        (session.kind === 'chat' &&
+          ['web', 'api'].includes(session.origin) &&
+          !session.parentRunId &&
+          session.capabilities.send)) &&
+      Boolean(
+        composer.outcome ||
+        composer.literalDraft ||
+        !/^\s*\//.test(composer.draft),
+      ),
     disabled: composer.disabled || composer.offline || composer.sending,
     project: Boolean(session?.projectId),
     recovered: composer.outcome,
   });
-  const waitingRunKey = JSON.stringify(interactions.clarifications
-    .filter((request) => request.status === 'pending')
-    .map((request) => request.runId));
+  const waitingRunKey = JSON.stringify(
+    interactions.clarifications
+      .filter((request) => request.status === 'pending')
+      .map((request) => request.runId),
+  );
   useEffect(() => {
     setPresenceWaitingForAnswer(JSON.parse(waitingRunKey));
     return () => setPresenceWaitingForAnswer([]);
@@ -466,7 +553,8 @@ export function SessionView({
   const sendWithSideQuestion = (override?: string) => {
     const text = override ?? composer.draft;
     if (
-      !composer.literalDraft && !composer.outcome &&
+      !composer.literalDraft &&
+      !composer.outcome &&
       session?.kind === 'chat' &&
       /^\s*\/btw(?:\s|$)/.test(text)
     ) {
@@ -602,7 +690,10 @@ export function SessionView({
               )?.run.id ?? null
           }
           disabled={
-            composer.disabled || composer.sending || Boolean(composer.runActive) || checks.enabled
+            composer.disabled ||
+            composer.sending ||
+            Boolean(composer.runActive) ||
+            checks.enabled
           }
           offline={composer.offline}
           attachments={browserTask.attachments}
@@ -616,18 +707,18 @@ export function SessionView({
           <details className="composer-speech-options">
             <summary>Spoken replies</summary>
             <NativeSpeech
-            agentId={session.agentId}
-            sessionId={session.id}
-            conversationKey={voiceKey}
-            messages={messages}
-            disabled={
-              missing ||
-              composer.disabled ||
-              composer.offline ||
-              composer.sending ||
-              Boolean(composer.runActive) ||
-              composer.voiceDisabled === true
-            }
+              agentId={session.agentId}
+              sessionId={session.id}
+              conversationKey={voiceKey}
+              messages={messages}
+              disabled={
+                missing ||
+                composer.disabled ||
+                composer.offline ||
+                composer.sending ||
+                Boolean(composer.runActive) ||
+                composer.voiceDisabled === true
+              }
             />
           </details>
         )}
@@ -661,7 +752,10 @@ export function SessionView({
         <>
           {inlineResults}
           {session?.kind === 'chat' && (
-            <div className="conversation-questions" aria-label="Conversation questions">
+            <div
+              className="conversation-questions"
+              aria-label="Conversation questions"
+            >
               {interactions.clarifications.map((request) => (
                 <ClarificationCard
                   key={request.id}
@@ -708,16 +802,21 @@ export function SessionView({
     />
   );
   const projectId = session?.projectId;
-  const projectActions = session && (onMoveToProject || (projectId && onOpenProject)) ? (
-    <>
-      {projectId && onOpenProject && (
-        <button type="button" onClick={() => onOpenProject(projectId)}>Open project</button>
-      )}
-      {onMoveToProject && (
-        <button type="button" onClick={onMoveToProject}>Move to project</button>
-      )}
-    </>
-  ) : null;
+  const projectActions =
+    session && (onMoveToProject || (projectId && onOpenProject)) ? (
+      <>
+        {projectId && onOpenProject && (
+          <button type="button" onClick={() => onOpenProject(projectId)}>
+            Open project
+          </button>
+        )}
+        {onMoveToProject && (
+          <button type="button" onClick={onMoveToProject}>
+            Move to project
+          </button>
+        )}
+      </>
+    ) : null;
   const view = (
     <section
       ref={viewRef}
@@ -752,7 +851,11 @@ export function SessionView({
         <PendingGoalChecks
           session={session}
           automations={actions.automationCards.automations}
-          onCancel={actions.automationCards.online ? actions.onUndoAutomation : undefined}
+          onCancel={
+            actions.automationCards.online
+              ? actions.onUndoAutomation
+              : undefined
+          }
         />
       )}
       {session && controls && (
@@ -793,11 +896,24 @@ export function SessionView({
         ) : null}
       </div>
       {renderMessages()}
-      {(!session || session.kind === 'chat') && !loadingHistory && items.length === 0 && (
-        <PreviousLocalResult />
+      {(!session || session.kind === 'chat') &&
+        !loadingHistory &&
+        items.length === 0 && <PreviousLocalResult />}
+      {session?.kind === 'chat' && (
+        <ImageGallery
+          agentId={session.agentId}
+          sessionId={session.id}
+          clearGeneration={session.clearGeneration ?? 0}
+          refreshKey={imageRefresh}
+          knownImageWork={knownImageWork}
+          enabled={!composer.offline && !missing}
+        />
       )}
-      {session?.kind === 'chat' && <ImageGallery agentId={session.agentId} sessionId={session.id} clearGeneration={session.clearGeneration ?? 0} refreshKey={imageRefresh} knownImageWork={knownImageWork} enabled={!composer.offline && !missing} />}
-      {imageSelectionError && <p role="alert" className="px-4 text-sm text-danger">{imageSelectionError}</p>}
+      {imageSelectionError && (
+        <p role="alert" className="px-4 text-sm text-danger">
+          {imageSelectionError}
+        </p>
+      )}
       {session?.kind === 'chat' && skillDrafts && (
         <SessionSkillDrafts
           sessionId={session.id}
@@ -833,7 +949,9 @@ export function SessionView({
           agentName={agent.name}
           showStarters={
             (!session || session.kind === 'chat') &&
-            !loadingHistory && !thinking && items.length === 0
+            !loadingHistory &&
+            !thinking &&
+            items.length === 0
           }
           label={footer.label}
           draft={composer.draft}
@@ -864,7 +982,9 @@ export function SessionView({
           }
           runActive={composer.runActive}
           onStop={composer.onStop}
-          onSteer={checks.enabled || composer.outcome ? undefined : composer.onSteer}
+          onSteer={
+            checks.enabled || composer.outcome ? undefined : composer.onSteer
+          }
           conversationKey={voiceKey}
           voiceDisabled={composer.voiceDisabled}
           nativeVoice={
@@ -887,7 +1007,9 @@ export function SessionView({
           tools={
             <>
               {checks.controls}
-              {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
+              {session?.kind === 'chat' &&
+                !composer.outcome &&
+                !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (
                   <button
                     type="button"
@@ -929,20 +1051,32 @@ export function SessionView({
   );
   return (
     <ChatExportScope.Provider value={exportScope}>
-      <ProjectKnowledgeChatScope agentId={session?.agentId ?? agent.id} projectId={session?.projectId ?? null} sessionId={sessionId ?? ''}
-        clearGeneration={session?.clearGeneration ?? 0} bindingRevision={session?.projectBindingRevision ?? 0}>
-      {session?.kind === 'chat' ? (
-        <WorkspaceArtifactLayout
-          agentId={session.agentId}
-          sessionId={session.id}
-          clearGeneration={session.clearGeneration ?? 0}
-          onUseSavedImage={session.capabilities.send && !composer.disabled && !composer.offline && composer.attachments?.onUseSaved ? chooseSavedImage : undefined}
-        >
-          {view}
-        </WorkspaceArtifactLayout>
-      ) : (
-        view
-      )}
+      <ProjectKnowledgeChatScope
+        agentId={session?.agentId ?? agent.id}
+        projectId={session?.projectId ?? null}
+        sessionId={sessionId ?? ''}
+        clearGeneration={session?.clearGeneration ?? 0}
+        bindingRevision={session?.projectBindingRevision ?? 0}
+      >
+        {session?.kind === 'chat' ? (
+          <WorkspaceArtifactLayout
+            agentId={session.agentId}
+            sessionId={session.id}
+            clearGeneration={session.clearGeneration ?? 0}
+            onUseSavedImage={
+              session.capabilities.send &&
+              !composer.disabled &&
+              !composer.offline &&
+              composer.attachments?.onUseSaved
+                ? chooseSavedImage
+                : undefined
+            }
+          >
+            {view}
+          </WorkspaceArtifactLayout>
+        ) : (
+          view
+        )}
       </ProjectKnowledgeChatScope>
     </ChatExportScope.Provider>
   );

@@ -86,17 +86,46 @@ afterEach(() => {
 });
 
 describe('useSessionCommands', () => {
-  const checked = { criteria: [{ id: 'saved', kind: 'file_exists' as const, path: 'first.md' }], maxCorrections: 0 };
-  const retry = { text: 'Create first.md', idempotencyKey: 'original', outcome: checked };
+  const checked = {
+    criteria: [{ id: 'saved', kind: 'file_exists' as const, path: 'first.md' }],
+    maxCorrections: 0,
+  };
+  const retry = {
+    text: 'Create first.md',
+    idempotencyKey: 'original',
+    outcome: checked,
+  };
   const checkedRun = runFixture('checked', {
-    sessionId: 'room-7', status: 'queued', source: 'web', startedAtMs: null,
-    outcome: { definition: checked, revision: 1, rootRunId: 'checked', taskSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64),
-      modelSha256: 'c'.repeat(64), workspaceSha256: 'd'.repeat(64), iterations: [], consumedCorrections: 0, status: 'pending', repairPaths: [] },
+    sessionId: 'room-7',
+    status: 'queued',
+    source: 'web',
+    startedAtMs: null,
+    outcome: {
+      definition: checked,
+      revision: 1,
+      rootRunId: 'checked',
+      taskSha256: 'a'.repeat(64),
+      sourceSha256: 'b'.repeat(64),
+      modelSha256: 'c'.repeat(64),
+      workspaceSha256: 'd'.repeat(64),
+      iterations: [],
+      consumedCorrections: 0,
+      status: 'pending',
+      repairPaths: [],
+    },
   });
 
   it('uses a fresh key and drops inherited checks for edited text or attachments', () => {
-    for (const changes of [{ draft: 'Create second.md' }, { draft: ' Create first.md ' }, { attachmentIds: ['different'] }]) {
-      const { result, options } = setup({ draft: retry.text, resend: retry, ...changes });
+    for (const changes of [
+      { draft: 'Create second.md' },
+      { draft: ' Create first.md ' },
+      { attachmentIds: ['different'] },
+    ]) {
+      const { result, options } = setup({
+        draft: retry.text,
+        resend: retry,
+        ...changes,
+      });
       act(() => result.current.send());
       const args = vi.mocked(options.queueSend).mock.calls[0];
       expect(args[3]).not.toBe(retry.idempotencyKey);
@@ -121,14 +150,29 @@ describe('useSessionCommands', () => {
   it('never stops, patches or steers a reviewed message into another run', async () => {
     const stop = vi.spyOn(daemon, 'stopRun');
     const patch = vi.spyOn(daemon, 'updateQueuedRun');
-    const active = runFixture('active', { status: 'running', sessionId: 'room-7' });
-    const { result, options, rerender } = setup({ activeRun: active, draft: retry.text, resend: retry });
+    const active = runFixture('active', {
+      status: 'running',
+      sessionId: 'room-7',
+    });
+    const { result, options, rerender } = setup({
+      activeRun: active,
+      draft: retry.text,
+      resend: retry,
+    });
     await act(async () => {
       result.current.steer();
       await result.current.steerQueued(checkedRun);
-      expect(await result.current.updateQueuedRun(checkedRun, { text: 'Other task' })).toBe(false);
+      expect(
+        await result.current.updateQueuedRun(checkedRun, {
+          text: 'Other task',
+        }),
+      ).toBe(false);
     });
-    rerender({ ...options, resend: null, activeRun: { ...active, outcome: checkedRun.outcome } });
+    rerender({
+      ...options,
+      resend: null,
+      activeRun: { ...active, outcome: checkedRun.outcome },
+    });
     await act(async () => {
       result.current.steer();
       await result.current.steerQueued({ ...checkedRun, outcome: undefined });
@@ -139,31 +183,103 @@ describe('useSessionCommands', () => {
   });
 
   it('preserves a recovered outcome and its original key while preventing generic retry from resetting run limits', () => {
-    const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }] };
-    const { result, options } = setup({ draft: 'Write the report', resend: { text: 'Write the report', idempotencyKey: 'original', outcome } });
+    const outcome = {
+      criteria: [
+        { kind: 'response_text' as const, id: 'result', contains: 'Ready' },
+      ],
+    };
+    const { result, options } = setup({
+      draft: 'Write the report',
+      resend: { text: 'Write the report', idempotencyKey: 'original', outcome },
+    });
     act(() => result.current.send());
-    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', 'original', 'queue', undefined, undefined, outcome);
-    const run = runFixture('checked', { sessionId: 'room-7', outcome: { definition: outcome, revision: 1, rootRunId: 'checked', taskSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64), modelSha256: 'c'.repeat(64), workspaceSha256: 'd'.repeat(64), iterations: [], consumedCorrections: 2, status: 'exhausted', repairPaths: [] } });
+    expect(options.queueSend).toHaveBeenCalledWith(
+      options.session,
+      CHAT_KEY,
+      'Write the report',
+      'original',
+      'queue',
+      undefined,
+      undefined,
+      outcome,
+    );
+    const run = runFixture('checked', {
+      sessionId: 'room-7',
+      outcome: {
+        definition: outcome,
+        revision: 1,
+        rootRunId: 'checked',
+        taskSha256: 'a'.repeat(64),
+        sourceSha256: 'b'.repeat(64),
+        modelSha256: 'c'.repeat(64),
+        workspaceSha256: 'd'.repeat(64),
+        iterations: [],
+        consumedCorrections: 2,
+        status: 'exhausted',
+        repairPaths: [],
+      },
+    });
     act(() => expect(result.current.sendAgain(run)).toBe(false));
     expect(options.queueSend).toHaveBeenCalledTimes(1);
-    expect(options.setError).toHaveBeenCalledWith('Use this run’s success criteria report to review its evidence and available actions before starting another task.');
+    expect(options.setError).toHaveBeenCalledWith(
+      'Use this run’s success criteria report to review its evidence and available actions before starting another task.',
+    );
   });
   it('queues explicit criteria with a fresh message and never reuses a recovered key for different criteria', () => {
-    const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }], maxCorrections: 2, acceptance: 'report_only' as const };
-    const { result, options } = setup({ draft: 'Write the report', resend: { text: 'Write the report', idempotencyKey: 'old' } });
+    const outcome = {
+      criteria: [
+        { kind: 'response_text' as const, id: 'result', contains: 'Ready' },
+      ],
+      maxCorrections: 2,
+      acceptance: 'report_only' as const,
+    };
+    const { result, options } = setup({
+      draft: 'Write the report',
+      resend: { text: 'Write the report', idempotencyKey: 'old' },
+    });
     act(() => result.current.send(undefined, outcome));
-    expect(options.queueSend).toHaveBeenCalledWith(options.session, CHAT_KEY, 'Write the report', expect.any(String), 'queue', undefined, undefined, outcome);
+    expect(options.queueSend).toHaveBeenCalledWith(
+      options.session,
+      CHAT_KEY,
+      'Write the report',
+      expect.any(String),
+      'queue',
+      undefined,
+      undefined,
+      outcome,
+    );
     expect(vi.mocked(options.queueSend).mock.calls[0][3]).not.toBe('old');
   });
   it('carries explicit criteria into a new chat without changing ordinary chat call arguments', () => {
-    const outcome = { criteria: [{ kind: 'response_text' as const, id: 'result', contains: 'Ready' }] };
-    const { result, options } = setup({ draft: 'Write the report', routeSessionId: null, session: null });
+    const outcome = {
+      criteria: [
+        { kind: 'response_text' as const, id: 'result', contains: 'Ready' },
+      ],
+    };
+    const { result, options } = setup({
+      draft: 'Write the report',
+      routeSessionId: null,
+      session: null,
+    });
     act(() => result.current.send(undefined, outcome));
-    expect(options.startChat).toHaveBeenCalledWith('Write the report', undefined, undefined, outcome);
+    expect(options.startChat).toHaveBeenCalledWith(
+      'Write the report',
+      undefined,
+      undefined,
+      outcome,
+    );
   });
   it('does not resend a historical request with a read-only input', () => {
     const { result, options } = setup();
-    const run = runFixture('archived', { sessionId: 'room-7', input: { text: 'Saved request', attachmentIds: [], skill: null, readOnly: true } });
+    const run = runFixture('archived', {
+      sessionId: 'room-7',
+      input: {
+        text: 'Saved request',
+        attachmentIds: [],
+        skill: null,
+        readOnly: true,
+      },
+    });
     act(() => expect(result.current.sendAgain(run)).toBe(false));
     expect(options.queueSend).not.toHaveBeenCalled();
   });
@@ -776,12 +892,18 @@ describe('useSessionCommands', () => {
       .spyOn(daemon, 'stopRun')
       .mockResolvedValueOnce(runFixture('run_q', { status: 'cancelled' }))
       .mockRejectedValueOnce(new Error('already started'));
-    const active = runFixture('run_7', { sessionId: 'room-7', status: 'running' });
+    const active = runFixture('run_7', {
+      sessionId: 'room-7',
+      status: 'running',
+    });
     const queued = runFixture('run_q', {
       sessionId: 'room-7',
       input: { text: 'Also Sunday', attachmentIds: [], skill: null },
     });
-    const { result, options } = setup({ activeRun: active, draft: 'half typed' });
+    const { result, options } = setup({
+      activeRun: active,
+      draft: 'half typed',
+    });
 
     await act(async () => result.current.steerQueued(queued));
     expect(stop).toHaveBeenCalledWith('agent-main', 'run_q');
