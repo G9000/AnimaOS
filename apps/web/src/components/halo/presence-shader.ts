@@ -59,6 +59,7 @@ void main() {
   float rings = 0.5 + 0.5 * sin(r * 46.0 - u_time * 1.4);
   float field = body * (0.55 + 0.6 * texture) + rings * body * 0.12 * u_energy;
   field = clamp(field, 0.0, 1.0);
+  float opacity = 1.0;
   if (u_reveal > 0.001) {
     vec2 ts = u_image_size;
     float an = u_resolution.x / u_resolution.y;
@@ -78,6 +79,9 @@ void main() {
     float local = clamp((u_reveal * 1.7 - 0.35 - grain) * 3.0, 0.0, 1.0);
     float stray = step(0.985, hash(cell + floor(u_time * 2.0))) * step(0.02, imgField) * (1.0 - local) * u_reveal;
     field = max(mix(field, imgField, local), stray);
+    // Feather the portrait with discrete ink levels, one per pixel cell.
+    float edge = clamp((0.5 - length(frag / u_resolution - 0.5)) / 0.21, 0.0, 1.0);
+    opacity = floor(edge * 8.0 + hash(cell)) / 8.0;
   }
   float th = bayer2(0.125 * cell) * 0.015625 + bayer2(0.25 * cell) * 0.0625 + bayer2(0.5 * cell) * 0.25 + bayer2(cell);
   th = fract(th);
@@ -86,7 +90,7 @@ void main() {
   float tone = fbm(w * 1.6 + vec2(7.3, 2.1) - t * 0.5);
   vec3 edge = mix(u_accent, u_accent2, step(1.0 - u_mix * 0.6, tone + 0.15) * step(0.001, u_mix));
   vec3 col = mix(edge, u_core, inner);
-  float a = outer;
+  float a = outer * opacity;
   gl_FragColor = vec4(col * a, a);
 }
 `;

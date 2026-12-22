@@ -13,6 +13,7 @@ import {
   toolNamesForProfile,
   type AccessProfile,
 } from '../lib/agent-access';
+import { ownerNameFromSystem, systemWithOwnerName } from '../lib/owner-name';
 import type { AgentDetail } from '../lib/types';
 import {
   MODEL_SUGGESTIONS,
@@ -21,7 +22,7 @@ import {
   type DaemonProvider,
 } from '../lib/daemon-api';
 import { AlertIcon } from './icons';
-import { PenIcon } from './PenIcon';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { ProfileVoice } from './ProfileVoice';
 import { ChatGptConnection } from './ChatGptConnection';
 import { ChatGptModelSelect } from './ChatGptModelSelect';
@@ -55,25 +56,26 @@ const ACCESS_ORDER: readonly AccessProfile[] = [
 
 const ACCESS_PROFILE_COPY: Record<
   AccessProfile,
-  { label: string; summary: string; kicker?: string }
+  { icon: PhosphorIconName; label: string; summary: string; kicker?: string }
 > = {
   observe: {
+    icon: 'eye',
     label: 'Look only',
     summary: 'Reads files and todos. Changes nothing.',
   },
   collaborate: {
+    icon: 'pencil',
     label: 'Edit files',
     summary: 'Reads and edits files. Never runs commands.',
     kicker: 'Recommended',
   },
   operate: {
+    icon: 'terminal',
     label: 'Run commands',
     summary: 'Edits files, runs commands, uses apps and searches the web.',
     kicker: 'Rules still apply',
   },
 };
-
-const OWNER_NAME_LINE = /^The owner's name is (.+)\.$/m;
 
 /** A custom tool list, grouped by what the tools are for (the built-in
  *  groups), with connected and unknown tools after. Order within a group is
@@ -100,31 +102,6 @@ function groupToolNames(
     .map(([label, tools]) => ({ label, tools }));
 }
 
-function ownerNameFromSystem(system: string | null | undefined): string {
-  return system?.match(OWNER_NAME_LINE)?.[1]?.trim() ?? '';
-}
-
-function systemWithOwnerName(
-  system: string | null | undefined,
-  ownerName: string,
-): string {
-  const existing = system ?? '';
-  const nextLine = `The owner's name is ${ownerName}.`;
-  if (ownerName) {
-    if (OWNER_NAME_LINE.test(existing)) {
-      return existing.replace(OWNER_NAME_LINE, nextLine);
-    }
-    return `${nextLine}\n\n${existing || 'You are a helpful task agent.'}`;
-  }
-
-  const withoutOwnerName = existing
-    .replace(/^The owner's name is .+\.(?:\r?\n){0,2}/m, '')
-    .trim();
-  return withoutOwnerName === 'You are a helpful task agent.'
-    ? ''
-    : withoutOwnerName;
-}
-
 function AbilityToggle({
   id,
   label,
@@ -141,34 +118,30 @@ function AbilityToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="sk-row settings-ability">
-      <div className="sk-row-main">
-        <div className="sk-row-text">
-          <label className="sk-row-title" htmlFor={`settings-${id}`}>
-            {label}
-          </label>
-          <span className="sk-row-desc" id={`settings-${id}-help`}>
-            {help}
-          </span>
-        </div>
-        <div className="sk-row-control">
-          <input
-            id={`settings-${id}`}
-            type="checkbox"
-            aria-describedby={`settings-${id}-help`}
-            checked={checked}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.checked)}
-          />
-        </div>
-      </div>
-    </div>
+    <SettingsRow
+      as="label"
+      className="settings-ability"
+      title={<span id={`settings-${id}-label`}>{label}</span>}
+      description={<span id={`settings-${id}-help`}>{help}</span>}
+      control={
+        <input
+          id={`settings-${id}`}
+          type="checkbox"
+          aria-labelledby={`settings-${id}-label`}
+          aria-describedby={`settings-${id}-help`}
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      }
+    />
   );
 }
 
 const BUILT_IN_TOOL_GROUPS = [
   {
     id: 'files-documents',
+    icon: 'folder',
     label: 'Files & documents',
     help: 'Read and update workspace files, tasks and supported documents.',
     tools: [
@@ -179,12 +152,14 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'document-editing',
+    icon: 'pencil',
     label: 'Edit existing documents',
     help: 'Inspect and propose changes to supported documents; applying each change requires your review.',
     tools: ['inspect_office_document', 'propose_document_edit', 'apply_document_edit'],
   },
   {
     id: 'apps-terminals',
+    icon: 'terminal',
     label: 'Apps & terminals',
     help: 'Run commands, background work, apps and coding agents.',
     tools: [
@@ -196,6 +171,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'research',
+    icon: 'search',
     label: 'Research',
     help: 'Search the web, your conversations and saved skills.',
     tools: [
@@ -205,12 +181,14 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'browser',
+    icon: 'globe',
     label: 'Browser',
     help: 'Navigate, inspect pages, interact and transfer files.',
     tools: BROWSER_TOOL_ACCESS.map(({ name }) => name),
   },
   {
     id: 'memory',
+    icon: 'memory',
     label: 'Memory',
     help: 'Find, save, update and manage remembered facts.',
     tools: [
@@ -220,6 +198,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'team-coordination',
+    icon: 'agents',
     label: 'Team coordination',
     help: 'Plan work and coordinate background helpers.',
     tools: [
@@ -229,6 +208,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'connected-work',
+    icon: 'workflow',
     label: 'Connected work',
     help: 'Use automations and saved workflows.',
     tools: [
@@ -239,6 +219,7 @@ const BUILT_IN_TOOL_GROUPS = [
   },
   {
     id: 'utilities',
+    icon: 'tool',
     label: 'Utilities',
     help: 'Use time, calculations, clarifications and saved results.',
     tools: [
@@ -688,7 +669,7 @@ export function SettingsPanel({
   // helper can only be deleted.
   const dangerActions: readonly {
     id: DangerAction;
-    icon: 'arrow-counter-clockwise-fill' | 'x-circle-fill';
+    icon: 'again' | 'trash';
     title: string;
     help: string;
     open: string;
@@ -701,7 +682,7 @@ export function SettingsPanel({
       ? [
           {
             id: 'reset' as const,
-            icon: 'arrow-counter-clockwise-fill' as const,
+            icon: 'again' as const,
             title: `Reset ${agent.name}`,
             help: 'Clears personality and memory. Files stay.',
             open: 'Reset…',
@@ -719,7 +700,7 @@ export function SettingsPanel({
       : [
           {
             id: 'delete' as const,
-            icon: 'x-circle-fill' as const,
+            icon: 'trash' as const,
             title: `Delete ${agent.name}`,
             help: `Removes ${agent.name}, its chats and memories. Other agents stay.`,
             open: 'Delete…',
@@ -926,6 +907,51 @@ export function SettingsPanel({
     };
   });
 
+  function renderAccessOptions(group: 'settings-access' | 'settings-helper-access') {
+    return ACCESS_ORDER.map((profileName) => {
+      const profile = ACCESS_PROFILE_COPY[profileName];
+      const inputId = `${group}-${profileName}`;
+      return (
+        <label
+          key={profileName}
+          htmlFor={inputId}
+          className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
+        >
+          <div className="sk-row-main">
+            <span className="sk-row-text">
+              <PhosphorIcon name={profile.icon} size={16} />
+              <span className="sk-row-title">{profile.label}</span>
+              <span className="sk-row-desc">{profile.summary}</span>
+            </span>
+            {profile.kicker && (
+              <span className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}>
+                {profile.kicker}
+              </span>
+            )}
+            <input
+              id={inputId}
+              type="radio"
+              name={group}
+              value={profileName}
+              checked={accessSelection === profileName}
+              onChange={() => {
+                setAccessSelection(profileName);
+                setAccessChanged(true);
+                setAllowMemoryRemove(false);
+                setAllowMemoryConsolidate(false);
+                setAllowDocumentRead(false);
+                setAllowWebSearch(profileName === 'operate');
+                setAllowWebFetch(false);
+                setAllowToolChains(false);
+                setBrowserGrants([]);
+              }}
+            />
+          </div>
+        </label>
+      );
+    });
+  }
+
   return (
     <div
       className={`settings-form${shows('profile') ? ' settings-profile' : ''}${shows('model') ? ' settings-model-page' : ''}`}
@@ -1073,7 +1099,7 @@ export function SettingsPanel({
                     className="settings-item-icon profile-model-icon"
                     aria-hidden="true"
                   >
-                    <PenIcon name="cpu-fill" size={16} />
+                    <PhosphorIcon name="chip" size={16} />
                   </span>
                   <div className="settings-item-text">
                     <strong>
@@ -1140,53 +1166,15 @@ export function SettingsPanel({
                   disabled={controlsDisabled}
                   className="settings-fieldset"
                 >
-                  <div className="settings-access-options">
-                    {ACCESS_ORDER.map((profileName) => {
-                      const profile = ACCESS_PROFILE_COPY[profileName];
-                      const inputId = `settings-helper-access-${profileName}`;
-                      return (
-                        <div
-                          key={profileName}
-                          className={`settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
-                        >
-                          <input
-                            id={inputId}
-                            type="radio"
-                            name="settings-helper-access"
-                            value={profileName}
-                            checked={accessSelection === profileName}
-                            onChange={() => {
-                              setAccessSelection(profileName);
-                              setAccessChanged(true);
-                              setAllowMemoryRemove(false);
-                              setAllowMemoryConsolidate(false);
-                              setAllowDocumentRead(false);
-                              setAllowWebSearch(profileName === 'operate');
-                              setAllowWebFetch(false);
-                              setAllowToolChains(false);
-                              setBrowserGrants([]);
-                            }}
-                          />
-                          <label htmlFor={inputId}>
-                            <span className="settings-access-name">
-                              {profile.label}
-                            </span>
-                            <span className="settings-access-summary">
-                              {profile.summary}
-                            </span>
-                            {profile.kicker && (
-                              <span className="settings-access-kicker">
-                                {profile.kicker}
-                              </span>
-                            )}
-                          </label>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <SettingsCard className="settings-access-options">
+                    {renderAccessOptions('settings-helper-access')}
+                  </SettingsCard>
                 </fieldset>
               </section>
               <label className="settings-item settings-helper-main-chat">
+                <span className="settings-item-icon" aria-hidden="true">
+                  <PhosphorIcon name="chat" />
+                </span>
                 <span className="settings-item-text">
                   <strong>Shows up in the main chat</strong>
                   <small>
@@ -1216,7 +1204,7 @@ export function SettingsPanel({
                 onClick={() => setPersonalityEditing(true)}
               >
                 <span className="settings-item-icon" aria-hidden="true">
-                  <PenIcon name="file-text-fill" size={16} />
+                  <PhosphorIcon name="doc" size={16} />
                 </span>
                 <span className="settings-item-text">
                   <strong>SOUL.md</strong>
@@ -1253,7 +1241,7 @@ export function SettingsPanel({
                     className="settings-item-icon profile-reset-icon"
                     aria-hidden="true"
                   >
-                    <PenIcon name={action.icon} size={16} />
+                    <PhosphorIcon name={action.icon} size={16} />
                   </span>
                   <div className="settings-item-text">
                     <h3 id={`settings-${action.id}`}>{action.title}</h3>
@@ -1324,7 +1312,7 @@ export function SettingsPanel({
           <div className="sk-card settings-model-block">
             <div className="settings-model-summary" data-testid="main-model">
               <span className="settings-model-mark" aria-hidden="true">
-                <PenIcon name="cpu-fill" size={16} />
+                <PhosphorIcon name="chip" size={16} />
               </span>
               <div className="settings-model-text">
                 <strong>
@@ -1511,6 +1499,7 @@ export function SettingsPanel({
                   {derivedAccess === 'custom' && (
                     <SettingsRow
                       className="settings-custom-access"
+                      icon="sliders"
                       title="Custom access"
                       description={
                         <>
@@ -1551,53 +1540,7 @@ export function SettingsPanel({
                       </details>
                     </SettingsRow>
                   )}
-                  {ACCESS_ORDER.map((profileName) => {
-                    const profile = ACCESS_PROFILE_COPY[profileName];
-                    const inputId = `settings-access-${profileName}`;
-                    return (
-                      <label
-                        key={profileName}
-                        htmlFor={inputId}
-                        className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
-                      >
-                        <div className="sk-row-main">
-                          <input
-                            id={inputId}
-                            type="radio"
-                            name="settings-access"
-                            value={profileName}
-                            checked={accessSelection === profileName}
-                            onChange={() => {
-                              setAccessSelection(profileName);
-                              setAccessChanged(true);
-                              setAllowMemoryRemove(false);
-                              setAllowMemoryConsolidate(false);
-                              setAllowDocumentRead(false);
-                              setAllowWebSearch(profileName === 'operate');
-                              setAllowWebFetch(false);
-                              setAllowToolChains(false);
-                              setBrowserGrants([]);
-                            }}
-                          />
-                          <span className="sk-row-text">
-                            <span className="sk-row-title settings-access-name">
-                              {profile.label}
-                            </span>
-                            <span className="sk-row-desc settings-access-summary">
-                              {profile.summary}
-                            </span>
-                          </span>
-                          {profile.kicker && (
-                            <span
-                              className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}
-                            >
-                              {profile.kicker}
-                            </span>
-                          )}
-                        </div>
-                      </label>
-                    );
-                  })}
+                  {renderAccessOptions('settings-access')}
                 </SettingsCard>
               </>
             )}
@@ -1617,6 +1560,7 @@ export function SettingsPanel({
                     as="label"
                     key={group.id}
                     className="settings-tool-group"
+                    icon={group.icon}
                     title={group.label}
                     description={group.help}
                     control={
@@ -1667,6 +1611,7 @@ export function SettingsPanel({
                 </SettingsCard>
                 <SettingsCard>
                   <SettingsRow
+                    icon="globe"
                     title="Browser tools"
                     description="Each chat task also needs an installed browser policy. Existing action approval rules still apply."
                   >
@@ -1746,10 +1691,11 @@ export function SettingsPanel({
           // Nothing to save: the model page leaves the button out.
           data-idle={(!saving && !savedFlash && !dirty) || undefined}
         >
+          {savedFlash && !saving && <PhosphorIcon name="check" />}
           {saving
             ? 'Saving…'
             : savedFlash
-              ? 'Saved ✓'
+              ? 'Saved'
               : dirty
                 ? 'Save changes'
                 : 'No changes'}

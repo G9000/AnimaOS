@@ -1,7 +1,7 @@
 /* Single-companion surface. Keep the shared palette, simplify the console. */
 .companion-shell .studio-sidebar {
   width: 244px;
-  background: #17171b;
+  background: var(--ph-panel);
 }
 .companion-shell .studio-brand {
   min-height: 68px;
@@ -28,7 +28,7 @@
 }
 .companion-shell .studio-nav-item {
   color: var(--color-ink-2);
-  border-radius: 9px;
+  border-radius: var(--control-radius);
   font-size: 13px;
 }
 .companion-shell .studio-nav-item:hover {

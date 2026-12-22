@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { getConfig, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
 
@@ -89,6 +90,32 @@ describe('ExportMenu', () => {
     expect(downloads[0]).toMatch(
       /^animaos-memory-all-\d{4}-\d{2}-\d{2}\.json /,
     );
+  });
+
+  it('requires approval for an agent to export memories', async () => {
+    const { downloads } = stubDownload();
+    const exportMemories = vi
+      .spyOn(daemon, 'exportMemories')
+      .mockResolvedValue(new Blob(['{}']));
+    let approve = false;
+    const agent = createAgent({ allow: (step) => !step.confirm || approve });
+    render(<ExportMenu agentId="agent-1" />);
+    const download = () =>
+      getConfig().asyncWrapper(() =>
+        agent.act({
+          steps: [
+            { ref: 'Export', action: 'press', args: ['JSON, all agents'] },
+          ],
+        }),
+      );
+
+    expect((await download()).ok).toBe(false);
+    expect(exportMemories).not.toHaveBeenCalled();
+    expect(downloads).toHaveLength(0);
+    approve = true;
+    expect((await download()).ok).toBe(true);
+    expect(exportMemories).toHaveBeenCalledWith({ format: 'json' });
+    expect(downloads).toHaveLength(1);
   });
 
   it('shows a refused export as an alert and downloads nothing', async () => {

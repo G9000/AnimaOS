@@ -7,6 +7,7 @@ import type {
   TaskRegressionToolPolicy,
 } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import { TaskRegressionCard } from './TaskRegressionCard';
 
@@ -119,6 +120,7 @@ function TaskRegressionEntry({
           setExpanded((value) => !value);
         }}
       >
+        <PhosphorIcon name="chart" />
         <span className="settings-item-text">
           <strong>Compare on saved tasks</strong>
           <small>

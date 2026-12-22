@@ -336,11 +336,21 @@ describe('RunActivity', () => {
       />,
     );
 
-    expect(screen.getByText('Waiting for your approval…')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Waiting for your approval…',
+    );
+    expect(screen.getByText('Waiting for approval')).toBeVisible();
+    expect(screen.queryByText('Working')).not.toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Approval needed: bash' });
+    expect(within(card).getByText('git status')).toBeVisible();
+    expect(within(card).queryByRole('button', { name: 'Always allow' })).toBeNull();
+    const more = within(card).getByRole('button', { name: 'More options' });
+    await user.click(more);
+    const options = screen.getByRole('dialog', { name: 'Approval options' });
     expect(
-      within(card).getByRole('button', { name: 'Always allow' }),
+      within(options).getByRole('button', { name: 'Always allow' }),
     ).toBeVisible();
+    await user.click(within(options).getByRole('button', { name: 'Close' }));
     await user.click(within(card).getByRole('button', { name: 'Allow once' }));
     expect(onDecideApproval).toHaveBeenCalledWith(approval, {
       decision: 'allow_once',
@@ -348,6 +358,29 @@ describe('RunActivity', () => {
     expect(
       await within(card).findByText('Allowed once. Continuing…'),
     ).toBeVisible();
+  });
+
+  it('marks only the tool waiting on an approval as paused', async () => {
+    const user = userEvent.setup();
+    const pending: ToolStep = {
+      ...step,
+      name: 'bash',
+      status: 'running',
+      result: null,
+      durationMs: null,
+    };
+    render(
+      <ToolBlock
+        steps={[pending, { ...pending, toolCallId: 'call_2' }]}
+        active
+        pendingApprovals={[approvalFixture('apr_1')]}
+      />,
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Bash.*waiting for approval/ }),
+    );
+    expect(screen.getByText('Waiting for approval.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Bash.*running/ })).toBeVisible();
   });
 
   it('offers no rule for an approval that belongs to another agent', () => {
@@ -1205,12 +1238,12 @@ describe('ToolBlock with Show work off', () => {
     ).toBeVisible();
   });
 
-  it('keeps approvals outside the hidden work', () => {
+  it('pauses the work indicator until the pending approval is resolved', () => {
     const run = runFixture('run_1', {
-      status: 'awaiting_approval',
+      status: 'running',
       startedAtMs: Date.now(),
     });
-    render(
+    const { rerender } = render(
       <RunActivity
         agentName="Nova"
         renderMessage={renderMessage}
@@ -1221,7 +1254,20 @@ describe('ToolBlock with Show work off', () => {
     expect(
       screen.getByRole('region', { name: 'Approval needed: bash' }),
     ).toBeVisible();
+    expect(screen.queryByText('Thinking…')).not.toBeInTheDocument();
     expect(screen.queryByRole('listitem')).toBeNull();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Can I run this command?');
+
+    rerender(
+      <RunActivity
+        agentName="Nova"
+        renderMessage={renderMessage}
+        live={emptyLiveRun(run)}
+      />,
+    );
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.getByText('Thinking…')).toBeVisible();
   });
 
   it('shows a queued message as just the message', () => {

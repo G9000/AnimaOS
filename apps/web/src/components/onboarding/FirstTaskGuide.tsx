@@ -7,7 +7,7 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 import { daemon } from '../../lib/daemon-api';
 import { revealInvisible } from '../../lib/skills';
 import { Composer } from '../ChatScreen';
-import { ArrowRightIcon, CalendarClockIcon, CheckIcon, ListChecksIcon, ShieldCheckIcon } from '../icons';
+import { PhosphorIcon } from '../PhosphorIcon';
 import {
   formats, keepResult, previousResult, readSelection, selectionError, taskPrompts, validResult,
 } from './first-task';
@@ -17,7 +17,7 @@ const tasks = {
   quotes: {
     title: 'Compare two quotes',
     description: 'See which supplier costs less after tax and delivery.',
-    icon: ListChecksIcon,
+    icon: 'list',
     sample: 'Compare offers from Quartz Print and Cedar Press for 80 programs.',
     own: 'Choose two quotes for the same order. Include quantity, currency, unit price, tax and delivery.',
     hint: 'For a specific order, add “for 80 programs” to the request.',
@@ -25,24 +25,25 @@ const tasks = {
   meeting: {
     title: 'Prepare a meeting brief',
     description: 'Find decisions, who will do what, and questions to resolve.',
-    icon: CalendarClockIcon,
+    icon: 'calendar',
     sample: 'Turn fictional launch notes into a brief with decisions and next steps.',
     own: 'Choose one to three notes files. Label decisions, actions and open questions so Anima can identify them.',
     hint: 'For a title, add a topic such as “for Monday’s launch” to the request.',
   },
-};
+} as const;
 
-export function FirstTaskLauncher({ location }: { location: 'welcome' | 'model' | 'chat' }) {
+export function FirstTaskLauncher({ location }: { location: 'model' | 'chat' }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="first-task-entry" data-location={location}>
-      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        Try a task <ArrowRightIcon size={15} />
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        Try a task <PhosphorIcon name="right" />
       </button>
-      {location !== 'chat' && (
-        <span>{location === 'welcome' ? 'Compare quotes or prepare a brief. No setup needed.' :
-          'You can try an example without a model.'}</span>
-      )}
+      {location === 'model' && <span>You can try an example without a model.</span>}
       {open && createPortal(
         <FirstTaskGuide onClose={() => setOpen(false)} fromChat={location === 'chat'} />,
         document.body,
@@ -176,11 +177,11 @@ function FirstTaskGuide({ onClose, fromChat }: { onClose: () => void; fromChat: 
   }
 
   return (
-    <dialog ref={dialog} className="first-task-dialog" aria-label="Local task guide"
+    <dialog ref={dialog} className={fromChat ? 'first-task-dialog' : 'first-task-dialog ph-dark'} aria-label="Local task guide"
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <section aria-label="First task" className="first-task">
         <header>
-          <span className="first-task-label"><ShieldCheckIcon size={16} />
+          <span className="first-task-label"><PhosphorIcon name="secure" />
             {task ? (example ? 'Local example' : 'Your files') : 'First task'}
           </span>
           <h2>{taskInfo?.title ?? 'What would you like to try?'}</h2>
@@ -194,9 +195,9 @@ function FirstTaskGuide({ onClose, fromChat }: { onClose: () => void; fromChat: 
               return (
                 <button key={name} type="button" aria-label={item.title}
                   className="first-task-option" onClick={() => choose(name)}>
-                  <item.icon size={22} />
+                  <PhosphorIcon name={item.icon} />
                   <span><strong>{item.title}</strong><small>{item.description}</small></span>
-                  <ArrowRightIcon size={16} />
+                  <PhosphorIcon name="right" />
                 </button>
               );
             })}
@@ -260,7 +261,7 @@ function FirstTaskGuide({ onClose, fromChat }: { onClose: () => void; fromChat: 
 
         {task && (
           <div className="first-task-privacy">
-            <CheckIcon size={15} />
+            <PhosphorIcon name="check" />
             <span>{example ? 'Fictional data only.' : 'Only selected files go to this Anima instance.'}
               {' '}No model or account is used. This tab keeps your result and evidence until cleared or replaced.</span>
           </div>

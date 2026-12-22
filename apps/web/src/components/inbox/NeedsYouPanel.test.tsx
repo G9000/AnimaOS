@@ -107,8 +107,12 @@ describe('NeedsYouPanel', () => {
         ],
       },
     });
-    await user.click(screen.getByRole('tab', { name: /Done today/ }));
-    expect(props.onShowDone).toHaveBeenCalled();
+    screen.getByRole('tab', { name: /Needs you/ }).focus();
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: /Done today/ })).toHaveFocus();
+    expect(props.onShowDone).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    expect(props.onShowDone).toHaveBeenCalledOnce();
     const done = screen.getByRole('list', { name: 'Done today' });
     expect(within(done).getByText('Changed a file')).toBeVisible();
     expect(within(done).getByText('anima.toml')).toBeVisible();

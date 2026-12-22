@@ -1,27 +1,13 @@
-/* The everyday shell: shared, theme-aware surfaces for conversation and settings.
- * Keep the existing layout and component state; this sheet owns presentation. */
 .friendly-shell {
-  --friendly-canvas: #0d0d0f;
-  --friendly-sunken: #131316;
-  --friendly-surface: #17171a;
-  --friendly-card: #1d1d21;
-  --friendly-raised: #26262b;
-  --friendly-border: #2a2a30;
-  --friendly-ink: #ededf0;
-  --friendly-muted: #9a9aa5;
-  --friendly-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
-}
-
-:root[data-appearance-theme='light'] .friendly-shell {
-  --friendly-canvas: #f3f3f5;
-  --friendly-sunken: #f3f3f5;
-  --friendly-surface: #ffffff;
-  --friendly-card: #fafafb;
-  --friendly-raised: #ececf0;
-  --friendly-border: #e2e2e7;
-  --friendly-ink: #17171a;
-  --friendly-muted: #5d5d68;
-  --friendly-shadow: 0 8px 28px rgb(23 23 26 / 0.08);
+  --friendly-canvas: var(--ph-canvas);
+  --friendly-sunken: var(--ph-field);
+  --friendly-surface: var(--ph-canvas);
+  --friendly-card: var(--ph-panel);
+  --friendly-raised: var(--ph-raised);
+  --friendly-border: var(--ph-line);
+  --friendly-ink: var(--ph-ink);
+  --friendly-muted: var(--ph-muted);
+  --friendly-shadow: var(--elevation-popover);
 }
 
 :root .scenic-shell.friendly-shell .studio-main {
@@ -43,6 +29,7 @@
 }
 
 .friendly-shell .scenic-topbar .agent-switch-trigger {
+  min-height: var(--ph-touch);
   max-width: min(100%, 340px);
   gap: 9px;
   border-radius: var(--control-radius);
@@ -59,8 +46,7 @@
   border-color: var(--friendly-canvas);
 }
 
-.friendly-shell .agent-switch .agent-switch-ring .agent-avatar,
-.friendly-shell .chat-greeting .agent-avatar {
+.friendly-shell .agent-switch .agent-switch-ring .agent-avatar {
   background: transparent;
   border-radius: 50%;
   box-shadow: none;
@@ -70,6 +56,17 @@
 .friendly-shell .scenic-topbar .agent-switch-others,
 .friendly-shell .scenic-topbar .studio-topbar-actions {
   flex: none;
+}
+
+.scenic-wordmark .ph-wordmark {
+  width: 72px;
+  max-width: 100%;
+}
+
+@media (max-width: 960px) {
+  :root .scenic-shell.friendly-shell .scenic-topbar .studio-topbar-actions > .studio-tool-button.console-memory {
+    display: none;
+  }
 }
 
 .friendly-shell .agent-switch-name > svg {
@@ -101,8 +98,8 @@
 
 .friendly-shell .scenic-topbar .agent-stack {
   justify-content: center;
-  min-width: 34px;
-  min-height: 34px;
+  min-width: var(--ph-touch);
+  min-height: var(--ph-touch);
   border-radius: var(--control-radius);
   color: var(--friendly-muted);
 }
@@ -140,14 +137,15 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 34px;
+  min-width: var(--ph-touch);
+  min-height: var(--ph-touch);
   height: auto;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: 1px solid transparent;
   border-radius: var(--control-radius);
   background: transparent;
-  color: var(--friendly-muted);
-  font: 500 13px/18px var(--font-sans);
+  color: var(--ph-sub);
+  font: 500 var(--ph-control-text)/1.4 var(--ph-sans);
   white-space: nowrap;
   box-shadow: none;
   backdrop-filter: none;
@@ -176,97 +174,249 @@
   letter-spacing: normal;
 }
 
-/* Keep the empty conversation aligned with the writing surface. */
+:root
+  .scenic-shell.friendly-shell
+  .scenic-topbar[data-chat]
+  :is(.needs-you-button.has-items, .scenic-waiting) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--chat-signal);
+}
+
+.friendly-shell .scenic-topbar[data-chat] .studio-command-trigger kbd {
+  border: 0;
+  padding: 0;
+}
+
+/* The transcript and composer share their measure and their left edge. */
 .friendly-shell {
   --chat-gutter: 24px;
-  --chat-width: 760px;
+  --chat-width: 720px;
+  --chat-gap: 26px;
+  --chat-signal: var(--ph-focus);
 }
 
-.friendly-shell .studio-conversation-body:has(.chat-greeting) {
-  flex: 0 1 auto;
-  margin-top: auto;
+:root[data-appearance-density='compact'] .friendly-shell {
+  --chat-gap: 16px;
 }
 
-.friendly-shell .studio-conversation-body:has(.chat-greeting) ~ .studio-composer {
-  margin-bottom: auto;
+.friendly-shell
+  .studio-conversation-body:has(.chat-empty-heading):has(
+    ~ .studio-composer
+  ):not(:has(.studio-message-tail > :not(.conversation-questions:empty))) {
+  flex: 0 1 var(--empty-chat-space, clamp(0px, 32dvh - 54px, 260px));
 }
 
-.friendly-shell .chat-greeting {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: min(var(--chat-width), 100% - 2 * var(--chat-gutter));
-  margin: 0 auto;
-  padding-block: 8px;
-}
-
-.friendly-shell .chat-greeting h2 {
-  margin: 0;
-  color: var(--friendly-ink);
-  font: 600 clamp(24px, 2.3vw, 30px)/1.2 var(--font-sans);
-  letter-spacing: -0.025em;
-}
-
-.friendly-shell .studio-message-tail:not(:has(> :not(.conversation-questions:empty))) {
+.friendly-shell
+  .studio-message-tail:not(:has(> :not(.conversation-questions:empty))) {
   padding-bottom: 0;
 }
 
-.friendly-shell .chat-starters {
+.friendly-shell .chat-welcome {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  margin-top: 12px;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: clamp(14px, 3dvh, 32px);
 }
 
-.friendly-shell .chat-starters .studio-suggestion {
+.friendly-shell .chat-greeting {
+  display: -webkit-box;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--friendly-ink);
+  font: var(--ph-heading);
+  font-size: clamp(1.5rem, 5cqi, 2.0625rem);
+  letter-spacing: -0.04em;
+}
+
+@container (max-width: 480px) {
+  .friendly-shell .chat-welcome {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-height: 480px) {
+  .friendly-shell .chat-greeting {
+    display: none;
+  }
+  .friendly-shell .chat-welcome {
+    margin-bottom: 0;
+  }
+}
+
+.friendly-shell .chat-start {
+  margin-top: clamp(16px, 4dvh, 36px);
+  max-height: clamp(76px, 100dvh - 290px, 216px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.friendly-shell .chat-start-heading,
+.friendly-shell .chat-start button {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: var(--control-height);
-  padding: 6px 10px;
+  gap: 12px;
+  color: var(--friendly-muted);
+  font: 440 0.875rem/1.5 var(--font-sans);
+}
+
+.friendly-shell .chat-start-heading {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.friendly-shell .chat-start button {
+  justify-content: flex-start;
+  min-height: 44px;
+  height: auto;
+  padding: 4px 0;
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
-  color: var(--friendly-muted);
-  font: 400 13px/1.5 var(--font-sans);
   cursor: pointer;
+  text-align: start;
+  white-space: normal;
 }
 
-.friendly-shell .chat-starters .studio-suggestion:hover {
-  background: var(--friendly-surface);
+.friendly-shell .chat-start button:focus-visible {
+  outline: none;
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.friendly-shell .chat-start :is(.chat-recents, .chat-starters) button {
+  width: 100%;
+  min-height: 50px;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  color: var(--friendly-ink);
+  font-size: 0.9375rem;
+  font-weight: 465;
+}
+
+.friendly-shell .chat-start .truncate {
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.friendly-shell .chat-start time {
+  flex: none;
+  color: var(--ph-muted);
+  font: var(--ph-caption);
+  white-space: nowrap;
+}
+
+.friendly-shell .chat-start button:hover {
+  background: var(--ph-field);
   color: var(--friendly-ink);
 }
 
+.friendly-shell .chat-starters .starter-arrow {
+  margin-inline-start: auto;
+  opacity: 0;
+}
+
+.friendly-shell .chat-starters button:is(:hover, :focus-visible) .starter-arrow {
+  opacity: 1;
+}
 
 :root .scenic-shell.friendly-shell .studio-composer {
-  padding: 12px var(--chat-gutter) 24px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px var(--chat-gutter) clamp(20px, 4dvh, 38px);
   background: transparent;
   container-type: inline-size;
 }
 
 .friendly-shell .studio-composer > .composer-inner {
+  display: flex;
+  flex-direction: column;
   max-width: var(--chat-width);
 }
 
-/* The writing line gets the full width even with a model and dictation.
- * The two menus open towards the inside of this column in split view too. */
+/* Let lists scroll before the writing line loses space. */
+.friendly-shell
+  .composer-inner
+  > :not(.chat-start, .slash-menu, .composer-outcome) {
+  flex-shrink: 0;
+}
+
+.friendly-shell .composer-inner > :is(.chat-start, .slash-menu) {
+  min-height: 0;
+}
+
+.friendly-shell .composer-outcome summary {
+  width: fit-content;
+  padding-block: 5px;
+  color: var(--friendly-muted);
+}
+
+.friendly-shell .composer-outcome fieldset {
+  min-width: 0;
+  max-height: 30dvh;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.friendly-shell .studio-composer-box.composer-bar {
+  padding-block: var(--ph-space-2);
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.friendly-shell .composer-bar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--ph-line-strong);
+}
+
+.friendly-shell .composer-bar:focus-within::after {
+  height: 2px;
+  background: var(--ph-focus);
+}
+
+@media (forced-colors: active) {
+  .friendly-shell .composer-bar:focus-within::after {
+    border-bottom: 2px solid Highlight;
+  }
+  .friendly-shell .chat-start button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .friendly-shell .composer-bar .composer-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px;
+}
+
+.friendly-shell .composer-row .composer-add {
+  grid-area: 1 / 1;
 }
 
 .friendly-shell .composer-row .composer-controls {
-  grid-column: 2;
+  grid-area: 1 / 3;
   min-width: 0;
   justify-content: flex-end;
+  gap: 2px;
 }
 
 .friendly-shell .composer-row .composer-mode {
   min-width: 0;
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 
 .friendly-shell .composer-row .composer-chip {
@@ -274,194 +424,101 @@
   margin: 0;
 }
 
-.friendly-shell .composer-row .composer-chip:not([data-plan]) > svg:first-child {
-  color: var(--friendly-muted);
-}
-
 .friendly-shell .composer-row .composer-menu {
-  max-width: calc(100cqi - 32px);
-  max-height: min(340px, 100dvh - var(--safe-area-top) - var(--safe-area-bottom) - var(--scenic-topbar-h) - 88px);
+  max-width: calc(100cqi - 16px);
 }
 
-/* On the welcome screen the menu opens from the middle of the window. */
-.friendly-shell .studio-conversation-body:has(.chat-greeting) ~ .studio-composer .composer-menu {
-  max-height: min(340px, (100dvh - var(--safe-area-top) - var(--safe-area-bottom) - var(--scenic-topbar-h)) / 2 - 12px);
+.friendly-shell .composer-row .composer-menu[data-below] {
+  bottom: auto;
+  top: calc(100% + 8px);
 }
 
 .friendly-shell .composer-row .composer-mode .composer-menu {
   max-width: calc(100cqi - 72px);
 }
 
-/* Keep the input at the same height when a starter becomes a draft. */
-.friendly-shell .studio-composer[data-starting] .composer-inner:not(:has(.chat-starters)) {
-  padding-bottom: 44px;
+.friendly-shell .studio-composer-box .composer-row textarea {
+  grid-area: 1 / 2;
+  justify-self: stretch;
+  width: auto;
+  box-sizing: content-box;
+  /* Keep hit area outside the scrollport so the last line never clips. */
+  border-block: 10px solid transparent;
+  padding: 0 2px;
+  min-height: 24px;
+  max-height: min(168px, 28dvh);
+  max-height: min(168px, round(down, 28dvh - 20px, 24px));
+  background: transparent;
+  color: var(--friendly-ink);
+  font-size: max(16px, 1rem);
+  line-height: 24px;
+  letter-spacing: -0.012em;
+}
+
+.friendly-shell
+  .studio-composer[data-starting]
+  .composer-row
+  textarea:placeholder-shown {
+  font-size: max(16px, 1.0625rem);
+  letter-spacing: -0.015em;
+}
+
+/* Keep the writing line clear of the model switcher on narrow screens. */
+@container (max-width: 620px) {
+  .friendly-shell .composer-row:has(.composer-mode) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .friendly-shell .composer-row:has(.composer-mode) textarea {
+    grid-area: 1 / 1 / 2 / -1;
+    padding-inline: 0;
+  }
+  .friendly-shell .composer-row:has(.composer-mode) .composer-add {
+    grid-area: 2 / 1;
+  }
+  .friendly-shell .composer-row:has(.composer-mode) .composer-controls {
+    grid-area: 2 / 2;
+  }
+  .friendly-shell .composer-row .composer-mode .composer-menu {
+    inset-inline-end: auto;
+    inset-inline-start: 0;
+  }
 }
 
 @container (max-width: 440px) {
-  .friendly-shell .chat-starters {
-    display: grid;
-    gap: 0;
-  }
-  .friendly-shell .chat-starters .studio-suggestion {
-    min-height: 40px;
-    gap: 12px;
-    text-align: left;
-  }
-  .friendly-shell .studio-composer[data-starting] .composer-inner:not(:has(.chat-starters)) {
-    padding-bottom: 132px;
-  }
-  .friendly-shell .composer-chip-model,
+  .friendly-shell .composer-chip i + .composer-chip-model,
   .friendly-shell .composer-chip i {
     display: none;
   }
 }
 
 @media (max-height: 540px) {
-  .friendly-shell .chat-greeting .agent-avatar {
-    max-width: 40px;
-    max-height: 40px;
+  .friendly-shell {
+    --empty-chat-space: 0px;
   }
-
-  .friendly-shell .studio-composer[data-starting] .composer-inner:not(:has(.chat-starters)) {
-    padding-bottom: 0;
+  .friendly-shell .chat-start {
+    margin-top: 10px;
+  }
+  .friendly-shell .composer-outcome[open] ~ .chat-start,
+  .friendly-shell .slash-menu-keys {
+    display: none;
+  }
+  /* Scroll all the checks together so the writing line keeps its space. */
+  .friendly-shell .composer-outcome {
+    max-height: 36dvh;
+    overflow-y: auto;
+  }
+  .friendly-shell .composer-outcome[open] {
+    min-height: var(--ph-touch);
+  }
+  .friendly-shell .composer-outcome fieldset {
+    max-height: none;
+    overflow: visible;
   }
 }
 
-@media (max-height: 360px) {
-  .friendly-shell .chat-starters {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    margin-top: 4px;
-  }
-  .friendly-shell .chat-starters .studio-suggestion {
-    flex: none;
-  }
-}
-
-:root .scenic-shell.friendly-shell .studio-composer-box.composer-bar,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .studio-composer-box.composer-bar {
-  padding: 8px;
-  border: 1px solid var(--control-line-hover);
-  border-radius: var(--window-radius);
-  background: var(--friendly-surface);
-  box-shadow: var(--friendly-shadow);
-  backdrop-filter: none;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .studio-composer-box.composer-bar:focus-within,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .studio-composer-box.composer-bar:focus-within {
-  border-color: var(--friendly-muted);
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--friendly-muted) 12%, transparent);
-}
-
-:root .scenic-shell.friendly-shell .composer-bar textarea,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .composer-bar
-  textarea {
-  grid-column: 1 / -1;
-  justify-self: stretch;
-  width: auto;
-  box-sizing: content-box;
-  /* A transparent border keeps the hit area outside the text's scrollport.
-   * Vertical padding lets partial lines show through as the draft grows. */
-  border-block: 8px solid transparent;
-  padding: 0 9px;
-  min-height: 24px;
-  max-height: min(168px, 28dvh);
-  max-height: min(168px, round(down, 28dvh - 16px, 24px));
-  color: var(--friendly-ink);
-  font-size: 1rem;
-  line-height: 24px;
-}
-
-:root .scenic-shell.friendly-shell .composer-bar textarea::placeholder {
-  color: var(--friendly-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .composer-bar
-  :is(.composer-icon, .composer-attach) {
-  color: var(--friendly-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .composer-bar
-  :is(.composer-icon, .composer-attach):hover {
-  color: var(--friendly-ink);
-  background: var(--friendly-raised);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .composer-bar
-  .composer-icon[aria-pressed='true'] {
-  color: var(--color-accent);
-  background: color-mix(
-    in srgb,
-    var(--color-accent) 14%,
-    var(--friendly-surface)
-  );
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .composer-bar
-  :is(.composer-icon, .composer-attach, .composer-send),
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .composer-bar
-  .composer-controls
-  :is(.composer-icon, .composer-send),
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .composer-bar
-  .composer-attach {
-  width: 38px;
-  height: 38px;
-  margin: 0;
-  border-radius: var(--control-radius);
-}
-
-:root .scenic-shell.friendly-shell .composer-bar .composer-send,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .composer-bar
-  .composer-send {
-  background: var(--friendly-ink);
-  color: var(--friendly-canvas);
-}
-
-:root .scenic-shell.friendly-shell .composer-bar .composer-send:disabled,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .composer-bar
-  .composer-send:disabled {
-  background: var(--friendly-raised);
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .studio-messages,
-:root .scenic-shell.friendly-shell [data-main-chat='true'] .studio-messages {
-  gap: 24px;
-  padding-block: 24px;
+.friendly-shell.scenic-shell .studio-messages {
+  gap: var(--chat-gap);
+  padding-block: clamp(22px, 4dvh, 42px) 24px;
 }
 
 .friendly-shell.scenic-shell :is(.studio-messages, .studio-message-tail) {
@@ -469,85 +526,221 @@
   padding-inline: var(--chat-gutter);
 }
 
-.friendly-shell .chat-turn.is-user {
-  margin-top: 0;
+.friendly-shell .studio-message-scroller {
+  container-type: inline-size;
+}
+
+.friendly-shell .chat-turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  row-gap: 4px;
+}
+
+.friendly-shell .chat-turn > * {
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+.friendly-shell .chat-turn > :is(.chat-user-head, .chat-agent-head) {
+  grid-area: 1 / 1;
+  margin: 0;
 }
 
 .friendly-shell .chat-turn .chat-actions {
+  grid-area: 1 / 2;
+  align-self: center;
+  justify-content: flex-end;
+  padding: 0;
   gap: 4px 14px;
-  margin-top: 4px;
-}
-
-.friendly-shell .chat-actions button {
-  min-height: 24px;
-}
-
-.friendly-shell .chat-turn .chat-agent-head {
-  margin-bottom: 5px;
-}
-
-@media (hover: none) {
-  .friendly-shell .chat-actions button {
-    min-height: 36px;
-  }
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .chat-turn
-  :is(.scenic-agent-text, .scenic-user-bubble),
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .chat-turn
-  [data-testid='markdown-message'] {
-  color: var(--friendly-ink);
-  font-size: 1rem;
-  line-height: 1.75;
-}
-
-:root .scenic-shell.friendly-shell .chat-turn .scenic-user-bubble,
-:root
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .chat-turn
-  .scenic-user-bubble {
-  padding: 10px 16px;
-  border-radius: var(--panel-radius);
-  background: var(--friendly-raised);
-  color: var(--friendly-ink);
-}
-
-:root .scenic-shell.friendly-shell .chat-agent-name {
-  position: static;
-  min-width: 0;
-  max-width: 65%;
-  width: auto;
-  height: auto;
-  clip: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--friendly-ink);
-  font-size: 13px;
-}
-
-:root .scenic-shell.friendly-shell .chat-time,
-:root .scenic-shell.friendly-shell .chat-turn.is-user .chat-time {
-  color: var(--friendly-muted);
   font-size: 12px;
 }
 
-:root .scenic-shell.friendly-shell .chat-actions button {
+.chat-actions-toggle {
+  display: none;
+}
+
+.friendly-shell .chat-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.friendly-shell :is(.chat-actions button, .chat-actions-toggle):not(:hover, :focus-visible, [aria-pressed='true'], [aria-expanded='true']) .ph-icon {
+  filter: grayscale(1) var(--ph-inactive-filter);
+  opacity: 0.8;
+}
+
+.friendly-shell .chat-actions :is(button, [role='status']) {
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 510px) {
+  .friendly-shell .chat-turn .chat-actions-toggle {
+    display: flex;
+    grid-area: 1 / 2;
+    align-self: center;
+    align-items: center;
+    justify-content: center;
+    width: var(--ph-touch);
+    height: var(--ph-touch);
+    margin-block: -10px;
+    color: var(--friendly-muted);
+    background: transparent;
+    border: 0;
+    border-radius: var(--control-radius);
+    cursor: pointer;
+  }
+  .friendly-shell .chat-actions-toggle:is(:hover, [aria-expanded='true']) {
+    color: var(--friendly-ink);
+    background: var(--control-fill);
+  }
+  .friendly-shell .chat-actions-toggle[aria-expanded='false'] + .chat-actions {
+    display: none;
+  }
+  .friendly-shell .chat-turn .chat-actions {
+    grid-area: auto / 1 / auto / -1;
+    justify-content: flex-start;
+  }
+  .friendly-shell .chat-actions > * {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (max-width: 767px) {
+  .friendly-shell .chat-actions button {
+    min-height: var(--ph-touch);
+  }
+}
+
+.friendly-shell .chat-body,
+.friendly-shell .chat-body .chat-md {
+  color: var(--friendly-ink);
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.62;
+  text-shadow: none;
+}
+
+.friendly-shell .chat-user-name,
+.friendly-shell .chat-agent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.friendly-shell .chat-user-name {
   color: var(--friendly-muted);
 }
 
-:root .scenic-shell.friendly-shell .chat-actions button:hover {
+.friendly-shell .chat-agent-name {
   color: var(--friendly-ink);
+}
+
+.friendly-shell .chat-agent-name svg {
+  display: inline-block;
+  margin-inline-end: 6px;
+  vertical-align: -4px;
+  color: var(--ph-link);
+}
+
+.friendly-shell .chat-time,
+.friendly-shell .chat-source {
+  color: var(--friendly-muted);
+  font: 400 12px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.friendly-shell .chat-actions button {
+  color: var(--friendly-muted);
+}
+
+.friendly-shell .chat-actions button:hover:not(:disabled),
+.friendly-shell .chat-actions button[aria-pressed='true'] {
+  color: var(--friendly-ink);
+}
+
+.friendly-shell .run-activity > .chat-turn.is-user + .tool-block {
+  margin-top: calc(var(--chat-gap) - 8px);
+}
+
+.friendly-shell .run-activity > .tool-block > .chat-agent-head {
+  margin: 0;
+}
+
+.friendly-shell .run-activity .run-phase {
+  font-size: 1rem;
+  color: var(--friendly-ink);
+}
+
+.friendly-shell .studio-messages .plan-card {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--friendly-ink);
+  backdrop-filter: none;
+}
+
+.friendly-shell
+  .studio-messages
+  .plan-card
+  :is(
+    .plan-card-head,
+    .plan-card-change,
+    .plan-card-estimate,
+    .plan-card-steps li,
+    .plan-card-actions
+  ) {
+  padding-inline: 0;
+  border: 0;
+}
+
+.friendly-shell .studio-messages .plan-card .plan-card-head {
+  font-size: 1rem;
+  padding-block: 4px;
+}
+
+.friendly-shell .studio-messages .plan-card .plan-card-steps li {
+  min-height: 0;
+  padding-block: 6px;
+  font-size: 0.9375rem;
+}
+
+.friendly-shell .studio-messages .plan-card-actions {
+  margin-inline: -8px;
+  gap: 2px;
+  padding-block: 0;
+}
+
+.friendly-shell .studio-messages .plan-card-actions button {
+  min-height: 38px;
+  height: auto;
+  padding-inline: 8px;
+  border: 0;
+  color: var(--friendly-muted);
+  background: none;
+}
+
+.friendly-shell .studio-messages .plan-card-actions .plan-card-primary {
+  color: var(--chat-signal);
+  font-weight: 600;
+}
+
+.friendly-shell
+  .studio-messages
+  .plan-card-actions
+  button:hover:not(:disabled) {
+  background: var(--control-fill-hover);
 }
 
 :root
   .scenic-shell.friendly-shell
-  :is(.agent-menu, .agent-switch-menu, .composer-menu, .header-summary-panel) {
+  :is(.agent-menu, .agent-switch-menu, .header-summary-panel) {
   padding: 5px;
   border: 1px solid var(--control-line);
   border-radius: var(--panel-radius);
@@ -559,14 +752,14 @@
 
 :root
   .scenic-shell.friendly-shell
-  :is(.agent-menu-item, .agent-switch-item, .composer-menu-item) {
+  :is(.agent-menu-item, .agent-switch-item) {
   border-radius: var(--control-radius);
   color: var(--friendly-ink);
 }
 
 :root
   .scenic-shell.friendly-shell
-  :is(.agent-menu-item, .agent-switch-item, .composer-menu-item):hover {
+  :is(.agent-menu-item, .agent-switch-item):hover {
   background: var(--friendly-raised);
 }
 
@@ -575,23 +768,10 @@
   :is(
     .agent-switch-heading,
     .agent-switch-item-status,
-    .composer-menu-label,
-    .composer-menu-item small,
-    .composer-thinking > span,
-    .composer-thinking button,
     .agent-menu-item > svg,
-    .agent-switch-item > svg,
-    .composer-menu-item > svg
+    .agent-switch-item > svg
   ) {
   color: var(--friendly-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .composer-thinking
-  button[aria-checked='true'] {
-  background: var(--friendly-raised);
-  color: var(--friendly-ink);
 }
 
 :root .scenic-shell.friendly-shell .agent-coin.is-more {
@@ -602,22 +782,17 @@
 
 /* Settings pages share a single window, navigation column and page gutter. */
 :root .scenic-shell.friendly-shell .settings-window {
-  --color-ink: var(--friendly-ink);
-  --color-ink-2: var(--friendly-muted);
-  --color-ink-3: var(--friendly-muted);
-  --settings-gutter: clamp(20px, 3vw, 36px);
-  --settings-radius: var(--window-radius);
+  --settings-gutter: var(--ph-gutter);
   --settings-control-radius: var(--control-radius);
   --settings-card-radius: var(--panel-radius);
-  --settings-card: var(--friendly-card);
-  inset: 16px 0 24px;
-  width: min(1180px, calc(100% - 48px));
-  height: auto;
-  margin: 0 auto;
-  border: 1px solid var(--control-line);
-  border-radius: var(--settings-radius);
-  background: var(--friendly-surface);
-  box-shadow: var(--elevation-window);
+  --settings-card: var(--ph-canvas);
+  inset: 0;
+  width: min(100%, 1280px);
+  margin-inline: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--ph-canvas);
+  box-shadow: none;
   /* Only the page and navigation lists scroll. Focusing a deep field must
    * never move the section picker behind the top bar. */
   overflow: clip;
@@ -625,27 +800,27 @@
 
 /* Sidebar: title, agent, search stay put; only the list scrolls. */
 :root .scenic-shell.friendly-shell .settings-window-nav.studio-sidebar {
-  width: clamp(192px, 20vw, 236px);
-  gap: 10px;
-  padding: 20px 12px 12px;
+  width: clamp(210px, 21vw, 252px);
+  gap: 12px;
+  padding: 24px 16px 12px;
   overflow: hidden;
-  background: var(--friendly-sunken);
+  background: var(--ph-canvas);
   border-color: var(--hairline);
 }
 
 :root .scenic-shell.friendly-shell .settings-window-title {
   margin: 0 0 6px;
   padding: 0 8px;
-  font: 600 14px/1.4 var(--font-sans);
-  letter-spacing: -0.005em;
+  font: 570 1.125rem/1.4 var(--ph-sans);
+  letter-spacing: -0.025em;
   color: var(--friendly-ink);
 }
 
 :root .scenic-shell.friendly-shell .settings-window-nav .studio-navigation {
   flex: 1;
   min-height: 0;
-  margin: 2px -12px 0;
-  padding: 0 12px 8px;
+  margin: 2px -16px 0;
+  padding: 0 16px 8px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
@@ -661,9 +836,9 @@
 :root .scenic-shell.friendly-shell .settings-window-nav .studio-nav-group {
   margin: 0;
   padding: 14px 10px 6px;
-  font: 500 11px/1.4 var(--font-sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: var(--ph-caption);
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--friendly-muted);
 }
 
@@ -693,9 +868,9 @@
   border-radius: 0;
   background: transparent;
   color: var(--friendly-muted);
-  font: 500 11px/1.4 var(--font-sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: var(--ph-caption);
+  letter-spacing: 0;
+  text-transform: none;
   text-align: left;
   cursor: pointer;
 }
@@ -730,18 +905,16 @@
 }
 
 :root .scenic-shell.friendly-shell .settings-search {
-  height: 34px;
-  border-color: var(--control-line);
-  border-radius: var(--settings-control-radius);
-  background: var(--friendly-surface);
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
+  height: var(--control-height);
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: var(--ph-field);
+  transition: background-color var(--ph-quick), box-shadow var(--ph-quick);
 }
 
 :root .scenic-shell.friendly-shell .settings-search:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
 :root .scenic-shell.friendly-shell .settings-search input {
@@ -758,12 +931,11 @@
   .scenic-shell.friendly-shell
   .settings-window-nav
   .studio-nav-item.is-row {
-  position: relative;
-  min-height: 32px;
+  min-height: var(--control-height);
   padding: 6px 10px;
-  border-radius: var(--settings-control-radius);
-  color: var(--friendly-muted);
-  font-size: 13.5px;
+  border-radius: var(--ph-radius);
+  color: var(--ph-sub);
+  font-size: var(--ph-control-text);
   transition:
     background-color 140ms ease,
     color 140ms ease;
@@ -772,9 +944,9 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window-nav
-  .studio-nav-item.is-row
+  .studio-nav-item.is-row:not([aria-current])
   > svg {
-  color: currentColor;
+  filter: grayscale(1) var(--ph-inactive-filter);
   opacity: 0.8;
 }
 
@@ -790,44 +962,44 @@
   .scenic-shell.friendly-shell
   .settings-window-nav
   .studio-nav-item.is-row[aria-current='page'] {
-  background: var(--friendly-raised);
-  color: var(--friendly-ink);
-  font-weight: 500;
-}
-
-/* A small accent dot marks the current page, even in a filtered list. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window-nav
-  .studio-nav-item.is-row[aria-current='page']::after {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-left: auto;
-  border-radius: 50%;
-  background: var(--color-accent);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window-nav
-  .studio-nav-item.is-row[aria-current='page']
-  > svg {
-  color: currentColor;
-  opacity: 1;
+  background: var(--ph-field-active);
+  color: var(--ph-focus);
+  font-weight: 540;
 }
 
 :root .scenic-shell.friendly-shell .settings-window-nav .nav-badge {
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
 }
 
 /* Keep the title, scope and exit visible while the page scrolls. */
 :root .scenic-shell.friendly-shell .settings-window-head {
   align-items: flex-start;
   gap: 12px;
-  padding: 20px var(--settings-gutter) 16px;
+  padding: 24px var(--settings-gutter) 20px;
   border-bottom: 1px solid var(--hairline);
+}
+
+.settings-artwork {
+  flex: none;
+  align-self: center;
+  object-fit: contain;
+  image-rendering: pixelated;
+  width: 80px;
+  height: 80px;
+}
+
+@media (max-width: 767px) {
+  .settings-artwork {
+    width: 48px;
+    height: 48px;
+    align-self: flex-start;
+  }
+}
+
+@media (max-width: 374px), (max-height: 560px) {
+  .settings-artwork {
+    display: none;
+  }
 }
 
 :root .scenic-shell.friendly-shell .settings-window-head .settings-heading {
@@ -842,9 +1014,9 @@
 
 :root .scenic-shell.friendly-shell .settings-window-head .studio-tool-button {
   flex: none;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--ph-touch);
+  height: var(--ph-touch);
+  min-height: var(--ph-touch);
   margin: 0;
   justify-content: center;
   border-radius: var(--settings-control-radius);
@@ -885,6 +1057,12 @@
   max-width: 100%;
 }
 
+@media (min-width: 761px) and (min-height: 540px) {
+  :root .scenic-shell.friendly-shell .settings-window-head .settings-scope {
+    order: -1;
+  }
+}
+
 :root .scenic-shell.friendly-shell .settings-scope strong {
   overflow: hidden;
   white-space: nowrap;
@@ -893,8 +1071,10 @@
 
 :root .scenic-shell.friendly-shell .settings-page-title {
   margin: 0;
-  font: 600 22px/1.3 var(--font-sans);
-  letter-spacing: -0.02em;
+  flex-basis: 100%;
+  font: var(--ph-heading);
+  font-size: 2.0625rem;
+  letter-spacing: -0.04em;
   color: var(--friendly-ink);
 }
 
@@ -902,7 +1082,7 @@
   flex-basis: 100%;
   max-width: 72ch;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ph-control-text);
 }
 
 :root .scenic-shell.friendly-shell .settings-window-page {
@@ -949,7 +1129,7 @@
     .work-page,
     .settings-health-page
   ) {
-  max-width: 880px;
+  max-width: var(--ph-page-width);
 }
 
 /* Section headings: one size and weight on every page. */
@@ -974,7 +1154,6 @@
   .scenic-shell.friendly-shell
   .settings-window
   :is(
-    .settings-profile-description,
     .sk-section-desc,
     .sk-row-desc,
     .settings-group-help,
@@ -1007,39 +1186,39 @@
 /* One control shape everywhere inside settings. */
 :root .scenic-shell.friendly-shell .settings-window .field,
 :root .scenic-shell.friendly-shell .settings-window select.field {
-  border-color: var(--control-line);
-  border-radius: var(--settings-control-radius);
-  background-color: var(--control-fill);
-  color: var(--friendly-ink);
+  border-color: transparent;
+  border-radius: var(--ph-radius);
+  background-color: var(--ph-field);
+  color: var(--ph-ink);
 }
 
 :root .scenic-shell.friendly-shell .settings-window .field:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
+  border-color: transparent;
+  background-color: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
-/* Every select on a settings page is the same control, with one chevron. */
 :root .scenic-shell.friendly-shell .settings-window-page select {
   height: var(--control-height);
-  padding: 0 30px 0 12px;
-  border: 1px solid var(--control-line);
+  padding: 0 32px 0 12px;
+  border: 0;
   border-radius: var(--control-radius);
   background: var(--control-fill) var(--control-chevron) no-repeat right 10px
     center;
   color: var(--control-ink);
-  font-size: 13px;
+  font-size: var(--ph-control-text);
   appearance: none;
   cursor: pointer;
 }
 
 :root .scenic-shell.friendly-shell .settings-window-page select:hover {
-  border-color: var(--control-line-hover);
+  background-color: var(--ph-field-hover);
 }
 
 :root .scenic-shell.friendly-shell .settings-window-page select:focus-visible {
-  border-color: var(--color-accent);
+  background-color: var(--ph-field-active);
   outline: none;
-  box-shadow: 0 0 0 3px rgb(var(--color-accent-rgb) / 0.2);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 
 /* Buttons and fields a page drew for itself take the shared control size. */
@@ -1267,15 +1446,6 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  .settings-agent-picker-trigger {
-  min-height: 36px;
-  border-color: var(--control-line);
-  background: var(--friendly-surface);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
   :is(
     .profile-identity-edit-fields label,
     .settings-item-action,
@@ -1328,7 +1498,7 @@
 :root .scenic-shell.friendly-shell .settings-window .workspace-context-state {
   padding: 1px 8px;
   border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   font: 500 11.5px/1.5 var(--font-sans);
   letter-spacing: 0;
   text-transform: none;
@@ -1370,11 +1540,11 @@
   label
   span {
   display: grid;
-  min-width: 76px;
-  height: 28px;
-  padding: 0 12px;
+  min-width: min(70px, 20vw);
+  min-height: var(--control-height);
+  padding: 0 clamp(6px, 2vw, 12px);
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   color: var(--friendly-muted);
   font-size: 13px;
   font-weight: 500;
@@ -1427,7 +1597,20 @@
   min-width: 0;
 }
 
+.settings-mobile-navigation label {
+  display: grid;
+  grid-template-columns: var(--ph-touch) minmax(0, 1fr);
+  align-items: center;
+}
+
+.settings-mobile-navigation .ph-icon {
+  grid-area: 1 / 1;
+  z-index: 1;
+  justify-self: center;
+}
+
 :root .scenic-shell.friendly-shell .settings-mobile-navigation select {
+  grid-area: 1 / 1 / 2 / -1;
   width: 100%;
   min-height: 44px;
   padding: 10px 36px 10px 12px;
@@ -1439,19 +1622,8 @@
   appearance: none;
 }
 
-:root[data-appearance-density='compact']
-  .scenic-shell.friendly-shell
-  [data-main-chat='true']
-  .studio-messages {
-  gap: 16px;
-}
-
-:root[data-appearance-density='compact']
-  .scenic-shell.friendly-shell
-  .settings-window-nav
-  .studio-nav-item.is-row {
-  min-height: 28px;
-  height: 28px;
+:root .scenic-shell.friendly-shell .settings-mobile-navigation .ph-icon + select {
+  padding-inline-start: var(--ph-touch);
 }
 
 @media (max-width: 767px) {
@@ -1465,7 +1637,7 @@
   }
 
   :root .scenic-shell.friendly-shell .studio-topbar.scenic-topbar {
-    padding: 8px 12px;
+    padding: 6px 12px;
     gap: 4px 8px;
     flex-wrap: wrap;
   }
@@ -1495,8 +1667,8 @@
   :root .scenic-shell.friendly-shell .scenic-topbar .studio-topbar-actions
     > :is(.studio-tool-button, .studio-command-trigger),
   :root .scenic-shell.friendly-shell .scenic-topbar .needs-you-button {
-    min-width: 38px;
-    min-height: 40px;
+    min-width: var(--ph-touch);
+    min-height: var(--ph-touch);
     padding: 6px;
     gap: 3px;
   }
@@ -1539,11 +1711,6 @@
   :root .scenic-shell.friendly-shell .settings-window-head {
     padding: 12px var(--settings-gutter);
     gap: 8px;
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window-head .studio-tool-button {
-    width: 44px;
-    height: 44px;
   }
 
   :root .scenic-shell.friendly-shell .settings-page-title {
@@ -1656,8 +1823,8 @@
   }
 
   .studio-command-backdrop .studio-command-search .studio-tool-button {
-    width: 36px;
-    height: 36px;
+    width: var(--ph-touch);
+    height: var(--ph-touch);
     padding: 0;
     border: 0;
     background: transparent;
@@ -1668,7 +1835,12 @@
   }
 }
 
-/* The key hint beside settings search is a keycap, not loose text. */
+@media (max-width: 1099px) {
+  :root .scenic-shell.friendly-shell .settings-search kbd {
+    display: none;
+  }
+}
+
 :root .scenic-shell.friendly-shell .settings-search kbd {
   padding: 1px 5px;
   border: 1px solid var(--control-line);
@@ -1706,48 +1878,6 @@
   :root .scenic-shell.friendly-shell .settings-window .settings-profile-description {
     display: none;
   }
-}
-
-/* Memory: the same buttons and field as every other page, and an empty
- * state that sits in a card. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-page
-  :is(.studio-tool-button:not([aria-pressed]), .memory-search input) {
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill);
-  color: var(--control-ink);
-  font-size: 13px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-page
-  .memory-search
-  input {
-  height: var(--control-height);
-  padding: 0 12px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .memory-page
-  .studio-tool-button:not([aria-pressed]):hover:not(:disabled) {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .memory-page .memory-empty {
-  margin: 0;
-  padding: 28px 16px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--panel-radius);
-  background: var(--friendly-card);
-  text-align: center;
 }
 
 /* Profile: every row is divided, Retry is an ordinary button, and the
@@ -1790,6 +1920,37 @@
   max-width: min(320px, 100%);
 }
 
+.settings-profile .profile-voice-preview {
+  min-width: 96px;
+  justify-content: center;
+}
+
+.settings-profile :is(.profile-voice-select, .voice-option select) {
+  text-overflow: ellipsis;
+}
+
+.settings-profile .settings-list:has(> .profile-playback) {
+  container: playback / inline-size;
+}
+
+@container playback (max-width: 520px) {
+  .settings-profile .profile-playback:has(select) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-profile .settings-item-text:has(> .profile-voice-select) {
+    display: contents;
+  }
+
+  :root .scenic-shell.friendly-shell .settings-profile .profile-voice-select {
+    grid-area: 2 / 1 / 3 / -1;
+    width: 100%;
+    max-width: none;
+  }
+}
+
 /* Microphone controls use the same label and help rhythm as playback. */
 .settings-profile .voice-preferences-body {
   display: flex;
@@ -1811,6 +1972,14 @@
   color: var(--color-ink);
 }
 
+.settings-profile .voice-preferences-body > label > :is(span, strong) {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
 .settings-profile .voice-preferences-body > label:not(:first-child),
 .settings-profile .voice-preferences-body > .voice-sample {
   margin-top: 10px;
@@ -1819,10 +1988,15 @@
 }
 
 .settings-profile .voice-preferences-body > small {
+  padding-inline-start: 28px;
   max-width: 68ch;
   font-size: 13px;
   line-height: 1.5;
   color: var(--color-ink-3);
+}
+
+.settings-profile .voice-terms + small {
+  padding-inline-start: 0;
 }
 
 :root .scenic-shell.friendly-shell .settings-window-page .voice-option select {
@@ -1849,6 +2023,10 @@
 }
 
 @container voice-input (max-width: 400px) {
+  .settings-profile .voice-preferences-body > small {
+    padding-inline-start: 0;
+  }
+
   .settings-profile .voice-preferences-body .voice-option:has(select) {
     flex-direction: column;
     align-items: stretch;
@@ -1901,13 +2079,13 @@
 
 :root .conn-btn--primary,
 :root .conn-btn--primary:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-accent-fg);
+  border-color: var(--ph-action-edge);
+  background: var(--ph-action);
+  color: var(--ph-on-action);
 }
 
 :root .conn-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--ph-action-hover);
 }
 
 :root .conn-btn--primary:disabled {

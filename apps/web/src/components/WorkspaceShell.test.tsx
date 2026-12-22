@@ -330,6 +330,8 @@ describe('WorkspaceShell', () => {
       screen.getByRole('button', { name: 'Chat with Nova' }),
     ).toBeVisible();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New agent', exact: true }));
+    expect(screen.getByText('New agent setup')).toBeVisible();
   });
 
   it('shows real agent descriptions and uses shader fallbacks in the dropdown', async () => {
@@ -574,7 +576,7 @@ describe('WorkspaceShell', () => {
   it('opens Appearance as an app-wide page with the theme choice', () => {
     render(<Shell initialRoute={{ kind: 'page', page: 'appearance' }} />);
     expect(screen.getByText('All agents')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Theme' })).toBeVisible();
+    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Appearance' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -1071,7 +1073,7 @@ describe('WorkspaceShell', () => {
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     await userEvent.selectOptions(picker, 'appearance');
-    expect(screen.getByRole('group', { name: 'Theme' })).toBeVisible();
+    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
     expect(picker).toHaveValue('appearance');
   });
 

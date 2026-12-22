@@ -116,7 +116,7 @@ export function OutcomeControls({ value, onChange, onDismiss, mode = 'manual', p
     </>}
   </fieldset>;
 
-  if (mode === 'manual') return <details className="mb-2 rounded-xl border border-line bg-panel px-3 py-2 text-xs text-ink-2">
+  if (mode === 'manual') return <details className="composer-outcome mb-2 text-xs text-ink-2">
     <summary className="cursor-pointer">Success criteria{enabled ? ' · enabled for next message' : ''}</summary>
     {fields}
   </details>;

@@ -12,6 +12,7 @@ import {
   type DaemonSchedule,
   type TelegramConnector,
 } from '../lib/daemon-api';
+import { PhosphorIcon } from './PhosphorIcon';
 import { primaryBtnCls } from './ui-bits';
 import {
   SettingsCard,
@@ -334,6 +335,7 @@ export function AgentTasksView({
             if (isCurrent(context) && !pendingRef.current) void load(true);
           }}
         >
+          <PhosphorIcon name="again" />
           Refresh tasks
         </button>
       </header>
@@ -417,6 +419,7 @@ export function AgentTasksView({
                   className="ui-button"
                   disabled={!editable || !content.trim()}
                 >
+                  <PhosphorIcon name="plus" />
                   Add task
                 </button>
               </div>
@@ -636,6 +639,7 @@ export function AgentProactiveView({
           className="ui-button is-quiet"
           onClick={() => setReload((value) => value + 1)}
         >
+          <PhosphorIcon name="again" />
           Refresh schedules
         </button>
       </header>

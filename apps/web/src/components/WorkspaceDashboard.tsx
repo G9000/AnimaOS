@@ -171,7 +171,7 @@ export function WorkspaceDashboard({
   return (
     <section
       aria-labelledby="dashboard-heading"
-      className="h-full overflow-y-auto bg-[radial-gradient(ellipse_at_top_left,rgb(var(--color-accent-rgb)/0.05),transparent_65%)] p-5 pb-28 sm:p-8 md:pb-8"
+      className="h-full overflow-y-auto p-5 pb-28 sm:p-8 md:pb-8"
     >
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">

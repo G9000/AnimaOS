@@ -8,10 +8,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { pixelOrb } from './PixelArt';
 import { CopyMessage } from './CopyMessage';
-import { AgentAvatar } from './AgentAvatar';
+import { ConversationStarters, type RecentChats } from './ConversationStarters';
 import { SaveToMemory } from './memory/SaveToMemory';
 import {
   SecondOpinionAction,
@@ -21,14 +23,8 @@ import type { SecondOpinions } from '../hooks/useSecondOpinions';
 import type { SaveOutcome, SavedState } from '../hooks/useSaveToMemory';
 import type { ActionReceipt, SessionSummary } from '@animaos/sdk';
 import type { AgentDetail, ChatMessage } from '../lib/types';
-import {
-  AlertIcon,
-  CalendarClockIcon,
-  ClockIcon,
-  ListChecksIcon,
-  SendIcon,
-  StopIcon,
-} from './icons';
+import { AlertIcon, SendIcon, StopIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 import { MarkdownMessage } from './MarkdownMessage';
 import { ErrorBanner, formatTime } from './ui-bits';
 import {
@@ -95,7 +91,7 @@ function EventPill({ message }: { message: ChatMessage }) {
   return (
     <div className="animate-fade-in flex justify-center">
       <span
-        className="max-w-md truncate rounded-full border border-line bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-ink-3"
+        className="max-w-md truncate rounded-xs border border-line bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-ink-3"
         title={text}
       >
         {message.role.toLowerCase()} · {text}
@@ -135,9 +131,46 @@ function messageSource(message: ChatMessage): string | null {
   return typeof source === 'string' ? (SOURCE_LABELS[source] ?? null) : null;
 }
 
+function MessageActions({ children }: { children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  function dismiss(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !expanded || !toggle.current?.offsetWidth) return;
+    event.stopPropagation();
+    setExpanded(false);
+    toggle.current.focus();
+  }
+  return (
+    <>
+      <button
+        type="button"
+        ref={toggle}
+        className="chat-actions-toggle"
+        aria-label="Message actions"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setExpanded(!expanded)}
+        onKeyDown={dismiss}
+      >
+        <PhosphorIcon name="more" />
+      </button>
+      <div
+        id={id}
+        className="chat-actions studio-message-meta"
+        role="group"
+        aria-label="Actions for this message"
+        onKeyDown={dismiss}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 /** Memoized on its message: a committed message renders once, however
  *  often the transcript around it changes (a streamed reply's deltas). */
-const Bubble = memo(function Bubble({
+const ChatTurn = memo(function ChatTurn({
   message,
   onSave,
   savedLookup,
@@ -168,31 +201,26 @@ const Bubble = memo(function Bubble({
   const automationPost = automationPostName(message);
   const review =
     !isUser && secondOpinions ? secondOpinions.reviewFor(message.id) : null;
-  // A reply is a turn under the companion's name; the owner's words sit in
-  // a slim bubble on the right. Actions stay out of the way until wanted.
   return (
     <div
       className={`chat-turn min-w-0 max-w-full animate-msg-in ${isUser ? 'is-user' : 'is-agent'}`}
     >
-      {!isUser && (
-        <div className="chat-agent-head">
-          {agentName && <span className="chat-agent-name">{agentName}</span>}
-          <span className="chat-time">{time}</span>
-          {flag && <span className="message-flag">{flag}</span>}
-          {automationPost && (
-            <span className="chat-source">
-              Automation · {revealInvisible(automationPost).text}
-            </span>
-          )}
-        </div>
-      )}
-      <div
-        className={`chat-body min-w-0 max-w-full break-words ${
-          isUser
-            ? 'scenic-user-bubble border border-line-strong bg-panel-2/90 text-ink'
-            : 'scenic-agent-text text-ink'
-        }`}
-      >
+      <div className={isUser ? 'chat-user-head' : 'chat-agent-head'}>
+        {isUser ? (
+          <span className="chat-user-name">You</span>
+        ) : agentName && (
+          <span className="chat-agent-name">{pixelOrb}{agentName}</span>
+        )}
+        <span className="chat-time">{time}</span>
+        {flag && <span className="message-flag">{flag}</span>}
+        {source && <span className="chat-source">via {source}</span>}
+        {automationPost && (
+          <span className="chat-source">
+            Automation · {revealInvisible(automationPost).text}
+          </span>
+        )}
+      </div>
+      <div className="chat-body min-w-0 max-w-full break-words text-ink">
         <MarkdownMessage>
           {revealInvisible(message.content.text).text}
         </MarkdownMessage>
@@ -203,10 +231,7 @@ const Bubble = memo(function Bubble({
           />
         )}
       </div>
-      <div className="chat-actions studio-message-meta">
-        {source && <span className="chat-source">via {source}</span>}
-        {isUser && <span className="chat-time">{time}</span>}
-        {isUser && flag && <span className="message-flag">{flag}</span>}
+      <MessageActions>
         <CopyMessage text={message.content.text} />
         {!isUser && readAloud && (
           <ReadAloud
@@ -232,7 +257,7 @@ const Bubble = memo(function Bubble({
             onRequest={secondOpinions.request}
           />
         )}
-      </div>
+      </MessageActions>
       {review && (
         <SecondOpinionNote review={review} onCancel={secondOpinions!.cancel} />
       )}
@@ -240,65 +265,10 @@ const Bubble = memo(function Bubble({
   );
 });
 
-const SUGGESTIONS = [
-  {
-    icon: <ListChecksIcon size={15} />,
-    text: 'What can you do for me?',
-    label: 'What can you do?',
-  },
-  {
-    icon: <CalendarClockIcon size={15} />,
-    text: 'Help me plan my day',
-    label: 'Plan my day',
-  },
-  {
-    icon: <ClockIcon size={15} />,
-    text: 'Check in on me every hour',
-    label: 'Set a check-in',
-  },
-];
-
-function greetingForNow(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning.';
-  if (hour < 18) return 'Good afternoon.';
-  return 'Good evening.';
-}
-
-function EmptyState({ agent }: { agent: AgentDetail }) {
-  return (
-    <div className="chat-greeting">
-      <AgentAvatar id={agent.id} name={agent.name} size={62} />
-      <h2 aria-label={`Say something to ${agent.name}`}>
-        {greetingForNow()}
-      </h2>
-    </div>
-  );
-}
-
-function ConversationStarters({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <div className="chat-starters" role="group" aria-label="Conversation starters">
-      {SUGGESTIONS.map((s) => (
-        <button
-          type="button"
-          key={s.text}
-          aria-label={`${s.label}. ${s.text}`}
-          onClick={() => onPick(s.text)}
-          className="studio-suggestion"
-        >
-          {s.icon}
-          {s.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function ThinkingIndicator({ name }: { name: string }) {
   return (
     <div className="chat-thinking animate-fade-in">
-      <span className="chat-thinking-orb agent-orb" aria-hidden />
+      <span className="chat-thinking-orb" aria-hidden>{pixelOrb}</span>
       <div className="flex items-center gap-1.5" aria-hidden>
         {[0, 1, 2].map((i) => (
           <span
@@ -308,7 +278,7 @@ function ThinkingIndicator({ name }: { name: string }) {
           />
         ))}
       </div>
-      <span className="chat-thinking-label text-shimmer">
+      <span className="chat-thinking-label">
         {name} is thinking
       </span>
     </div>
@@ -490,8 +460,8 @@ const TranscriptEntry = memo(function TranscriptEntry({
   readAloud?: ReadAloudController;
   knownAttachments: KnownRunAttachments;
 }) {
-  const renderBubble = (message: ChatMessage) => (
-    <Bubble
+  const renderTurn = (message: ChatMessage) => (
+    <ChatTurn
       message={message}
       agentId={agentId}
       agentName={agentName}
@@ -507,7 +477,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
         return (
           <div className="chat-turn is-agent min-w-0 max-w-full">
             <div className="chat-agent-head">
-              <span className="chat-agent-name">{agentName}</span>
+              <span className="chat-agent-name">{pixelOrb}{agentName}</span>
               <span className="chat-time">{formatTime(item.message.created_at_ms)}</span>
             </div>
             <div className="chat-body min-w-0 max-w-full break-words text-ink">
@@ -522,7 +492,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
       }
       return (
         <>
-          <Bubble
+          <ChatTurn
             message={item.message}
             onSave={actions?.onSaveToMemory}
             savedLookup={actions?.savedToMemory}
@@ -553,7 +523,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
       return (
         <details className="revised-draft">
           <summary>Earlier draft (revised)</summary>
-          <Bubble
+          <ChatTurn
             message={item.message}
             agentId={agentId}
             agentName={agentName}
@@ -582,7 +552,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
           live={item.live}
           agentName={agentName}
           actions={actions}
-          renderMessage={renderBubble}
+          renderMessage={renderTurn}
           knownAttachments={knownAttachments}
         />
       );
@@ -612,7 +582,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
         <PendingMessage
           pending={item.pending}
           onCancel={actions?.onCancelPending}
-          renderMessage={renderBubble}
+          renderMessage={renderTurn}
         />
       );
     case 'trimmed':
@@ -1005,7 +975,11 @@ export const MessageList = memo(function MessageList({
               <span className="sr-only">Loading conversation…</span>
             </div>
           ) : transcript.length === 0 && !sending ? (
-            (emptyState ?? <EmptyState agent={agent} />)
+            (emptyState ?? (
+              <h2 className="chat-empty-heading sr-only">
+                Say something to {agent.name}
+              </h2>
+            ))
           ) : (
             <TaskReviewProvider
               agentId={agent.id}
@@ -1119,6 +1093,7 @@ let composerFocusHandoff = false;
 export function Composer({
   agentName,
   showStarters = false,
+  recentChats,
   label,
   draft,
   setDraft,
@@ -1147,6 +1122,7 @@ export function Composer({
   agentName: string;
   /** Suggestions belong to the editable input, only in an empty chat. */
   showStarters?: boolean;
+  recentChats?: RecentChats;
   /** The textarea's name and placeholder; defaults to "Message <agent>". */
   label?: string;
   draft: string;
@@ -1373,11 +1349,13 @@ export function Composer({
           </p>
         )}
         {transcriptionOpen && nativeVoice && attachments && (
-          <section aria-label="Transcribe audio" className="mb-2">
+          <section aria-label="Transcribe audio" className="composer-transcription">
             <MicrophoneCapture conversationKey={historyKey} disabled={!canPick || voiceDisabled} onAdd={attachments.onAdd} />
             <NativeTranscription scope={nativeVoice} conversationKey={historyKey} items={attachments.items}
               disabled={!canPick || voiceDisabled} onUse={voice.append} />
-            <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>Close transcription</button>
+            <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>
+              <PhosphorIcon name="close" /> Close transcription
+            </button>
           </section>
         )}
         {tools}
@@ -1392,7 +1370,7 @@ export function Composer({
           </button>
         )}
         <AttachmentDropZone disabled={!canPick} onAdd={attachments?.onAdd}>
-          <div className="studio-composer-box composer-bar glass-strong flex flex-col p-1.5 transition-[background-color,border-color,box-shadow] duration-200">
+          <div className="studio-composer-box composer-bar">
             <div ref={setVoiceStatus} className="composer-voice-status" />
             <div className="composer-row">
               <textarea
@@ -1530,7 +1508,7 @@ export function Composer({
                     aria-label="Stop"
                     className="composer-send composer-stop flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95"
                   >
-                    <StopIcon size={14} />
+                    <StopIcon size={20} />
                   </button>
                 ) : (
                   <button
@@ -1540,7 +1518,7 @@ export function Composer({
                     aria-label="Send"
                     className="composer-send flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100"
                   >
-                    <SendIcon size={14} />
+                    <SendIcon size={20} />
                   </button>
                 )}
               </div>
@@ -1549,6 +1527,8 @@ export function Composer({
         </AttachmentDropZone>
         {showStarterArea && !shownDraft && (
           <ConversationStarters
+            key={historyKey}
+            recentChats={recentChats}
             onPick={(text) => {
               changeDraft(text);
               taRef.current?.focus();

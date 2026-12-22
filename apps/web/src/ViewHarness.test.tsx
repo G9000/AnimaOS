@@ -1505,7 +1505,7 @@ describe('ViewHarness workspace controller', () => {
       defaultRoot: '/default',
     });
     await user.click(retryWorkspace);
-    await user.click(screen.getByRole('button', { name: 'Set it up' }));
+    await user.click(screen.getByRole('button', { name: 'Set up Anima' }));
 
     const retryProviders = await screen.findByRole('button', { name: 'Retry providers' });
     expect(health).toHaveBeenCalledTimes(2);

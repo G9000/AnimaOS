@@ -1725,6 +1725,18 @@ export function ViewHarness() {
   const sessionView = (
     <SessionView
       agent={sessionAgent ?? agent}
+      recentChats={
+        viewedSession?.mainChat &&
+        viewedSession.agentId === agent.id &&
+        !sessionQuery.trim() &&
+        !showArchived
+          ? {
+              agentId: agent.id,
+              sessions: sessions.sessions,
+              onOpen: openSession,
+            }
+          : undefined
+      }
       browserTask={{
         selection:
           browserChoice?.key === activeChatKey ? browserChoice.selection : null,

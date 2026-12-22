@@ -2,6 +2,7 @@ import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useEffect, useState } from 'react';
 import type { Automation } from '@animaos/sdk';
 
+import { PhosphorIcon } from '../components/PhosphorIcon';
 import {
   AutomationEditor,
   type AutomationDraft,
@@ -219,6 +220,7 @@ export function AutomationsPage({
                   disabled={!online || automation.running}
                   onClick={() => void view.runNow(automation)}
                 >
+                  <PhosphorIcon name="play" />
                   Run now
                 </button>
                 <button
@@ -229,6 +231,7 @@ export function AutomationsPage({
                     void view.setEnabled(automation, !automation.enabled)
                   }
                 >
+                  <PhosphorIcon name={automation.enabled ? 'pause' : 'play'} />
                   {automation.enabled ? 'Pause' : 'Resume'}
                 </button>
                 <button
@@ -237,6 +240,7 @@ export function AutomationsPage({
                   disabled={!online}
                   onClick={() => setEditing({ automation })}
                 >
+                  <PhosphorIcon name="pencil" />
                   Edit
                 </button>
               </>
@@ -246,6 +250,7 @@ export function AutomationsPage({
               className="studio-tool-button"
               onClick={() => setHistoryId(automation.id)}
             >
+              <PhosphorIcon name="history" />
               History
             </button>
             {interrupted && (
@@ -254,6 +259,7 @@ export function AutomationsPage({
                 className="studio-tool-button"
                 onClick={() => setHistoryId(automation.id)}
               >
+                <PhosphorIcon name="eye" />
                 Review interrupted run
               </button>
             )}
@@ -263,6 +269,7 @@ export function AutomationsPage({
                 className="studio-tool-button"
                 onClick={() => onShowInChat({ automationId: automation.id })}
               >
+                <PhosphorIcon name="chat" />
                 Show in chat
               </button>
             )}
@@ -296,6 +303,7 @@ export function AutomationsPage({
                 disabled={!online}
                 onClick={() => setConfirming(automation.id)}
               >
+                <PhosphorIcon name="trash" />
                 Delete
               </button>
             )}
@@ -354,6 +362,7 @@ export function AutomationsPage({
             disabled={!online}
             onClick={() => setEditing({ automation: null })}
           >
+            <PhosphorIcon name="plus" />
             New automation
           </button>
           <button
@@ -362,6 +371,7 @@ export function AutomationsPage({
             disabled={!online || hasHeartbeat}
             onClick={() => void view.createHeartbeat(localTimeZone())}
           >
+            <PhosphorIcon name="pulse" />
             Add heartbeat
           </button>
           </div>

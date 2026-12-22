@@ -6,6 +6,7 @@ import {
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { useResetOnChange } from '../hooks/useResetOnChange';
+import { PhosphorIcon } from './PhosphorIcon';
 import {
   SettingsCard,
   SettingsEmpty,
@@ -114,6 +115,7 @@ export function AgentFilesPanel({
       action={
         visible.status === 'ready' && (
           <button type="button" className="ui-button" onClick={refresh}>
+            <PhosphorIcon name="again" />
             Refresh
           </button>
         )
@@ -137,6 +139,7 @@ export function AgentFilesPanel({
         <div role="alert" className="agent-files-error">
           <p>Could not load the rules preview.</p>
           <button type="button" className="ui-button" onClick={refresh}>
+            <PhosphorIcon name="again" />
             Retry preview
           </button>
         </div>
@@ -164,6 +167,7 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
     <>
       <SettingsCard>
         <SettingsRow
+          icon="user"
           title="Personality"
           control={
             <span className="sk-meta">
@@ -172,6 +176,7 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
           }
         />
         <SettingsRow
+          icon="book"
           title="Project rules"
           control={
             <span className="sk-meta">
@@ -182,6 +187,7 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
           }
         />
         <SettingsRow
+          icon="hash"
           title="Added to every reply"
           control={
             <span className="sk-meta">
@@ -201,6 +207,7 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
               as="li"
               key={`${entry.relativePath}-${index}`}
               className="agent-file"
+              icon="doc"
               title={<code className="agent-file-path">{entry.relativePath}</code>}
               description={
                 used(entry)

@@ -111,6 +111,21 @@
   min-width: 0;
 }
 
+.sk-row-text:has(> .ph-icon) {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+
+.sk-row-text > .ph-icon {
+  margin-block-start: 2px;
+}
+
+.sk-row-text > .ph-icon ~ .sk-row-desc {
+  grid-column: 2;
+}
+
 .sk-row-title {
   font-size: 13px;
   font-weight: 400;
@@ -177,13 +192,19 @@
 
   .sk-choice .sk-row-main {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     gap: 4px 10px;
   }
 
+  .sk-choice .sk-row-main > input[type='radio'] {
+    grid-area: 1 / 2;
+    margin-block-start: 2px;
+  }
+
   .sk-choice .sk-badge {
-    grid-column: 2;
+    grid-column: 1;
+    margin-inline-start: 28px;
     justify-self: start;
   }
 
@@ -195,61 +216,78 @@
   .sk-row-control {
     flex-wrap: wrap;
   }
+
+  .settings-tool-group .sk-row-control {
+    flex-direction: column-reverse;
+    gap: 0;
+  }
 }
 
-/* Switches represent immediate changes. Use ordinary checkboxes for options. */
-:root .scenic-shell .settings-window input[role='switch'] {
+.scenic-shell :is(input[role='switch'], [data-slot='switch']) {
   position: relative;
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  width: 34px;
-  height: 20px;
+  width: var(--ph-touch);
+  height: var(--ph-touch);
   margin: 0;
   padding: 0;
   appearance: none;
-  border: 1px solid var(--control-line-hover);
-  border-radius: var(--chip-radius);
-  background: var(--control-fill);
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
   cursor: pointer;
-  transition: background-color 140ms ease;
 }
 
-:root .scenic-shell .settings-window input[role='switch']::after {
+.scenic-shell :is(input[role='switch'], [data-slot='switch'])::before {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--color-ink-2);
+  inset: 10px 0;
   content: '';
-  transition: transform 140ms ease;
+  background: var(--ph-field);
+  border: 1px solid var(--ph-muted);
+  border-radius: var(--ph-radius);
+  transition: background-color var(--ph-quick), border-color var(--ph-quick);
 }
 
-:root .scenic-shell .settings-window input[role='switch']:checked {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+.scenic-shell :is(input[role='switch']:checked, [data-slot='switch'][data-checked])::before {
+  background: var(--ph-action);
+  border-color: var(--ph-action-edge);
 }
 
-:root .scenic-shell .settings-window input[role='switch']:checked::after {
-  background: var(--color-accent-fg);
-  transform: translateX(14px);
+.scenic-shell input[role='switch']::after,
+.scenic-shell [data-slot='switch-thumb'] {
+  content: '';
+  position: absolute;
+  inset-inline-start: 4px;
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 2px;
+  background: var(--ph-ink);
+  transition: inset-inline-start var(--ph-move);
 }
 
-:root .scenic-shell .settings-window input[role='switch'][data-mixed]::after {
-  transform: translateX(7px);
+.scenic-shell input[role='switch']:checked::after,
+.scenic-shell [data-slot='switch-thumb'][data-checked] {
+  inset-inline-start: 24px;
+  background: var(--ph-on-action);
 }
 
-:root .scenic-shell .settings-window input[role='switch']:disabled {
+.scenic-shell input[role='switch'][data-mixed]::after {
+  inset-inline-start: 14px;
+}
+
+.scenic-shell :is(input[role='switch'], [data-slot='switch']):disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
 
-:root .scenic-shell .settings-window input[role='switch']:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+.scenic-shell :is(input[role='switch'], [data-slot='switch']):focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 1px;
 }
 
-/* A row you pick (a radio): the whole row is the target. */
 .sk-choice {
   cursor: pointer;
 }
@@ -282,7 +320,7 @@
   flex: none;
   padding: 2px 7px;
   border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   font-size: 11px;
   color: var(--color-ink-3);
   white-space: nowrap;
@@ -290,7 +328,7 @@
 
 .sk-badge.is-accent {
   border-color: rgb(var(--color-accent-rgb) / 0.45);
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 
 .sk-note {
@@ -301,7 +339,7 @@
 }
 
 .sk-link {
-  color: var(--color-accent);
+  color: var(--ph-link);
   text-decoration: none;
 }
 
@@ -322,6 +360,7 @@
 
 .sk-disclosure > summary {
   display: inline-flex;
+  min-height: var(--control-height);
   align-items: center;
   gap: 6px;
   width: fit-content;
@@ -373,53 +412,14 @@
 .sk-checks > label {
   display: inline-flex;
   align-items: center;
+  min-height: var(--control-height);
   gap: 8px;
 }
 
-/* A segmented choice in a row (Allow · Ask · Block). */
-.sk-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: rgb(0 0 0 / 0.12);
-}
-
-.sk-segmented > button {
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  font-size: 13px;
-  color: var(--color-ink-3);
+:is(.settings-ability, .sk-checks > label):has(input:enabled) {
   cursor: pointer;
 }
 
-.sk-segmented > button:hover:not(:disabled) {
-  color: var(--color-ink);
-}
-
-.sk-segmented > button[aria-pressed='true'] {
-  background: var(--control-fill-hover, rgb(var(--ink-rgb) / 0.1));
-  color: var(--color-ink);
-  box-shadow: inset 0 0 0 1px var(--control-line);
-}
-
-.sk-segmented > button[aria-pressed='true'][data-tone='allow'] {
-  color: var(--color-mint, #7fcb8a);
-}
-
-.sk-segmented > button[aria-pressed='true'][data-tone='deny'] {
-  color: var(--color-danger, #ff6b5b);
-}
-
-:root[data-appearance-theme='light'] .sk-segmented {
-  background: rgb(23 23 26 / 0.04);
-}
-
-/* A row that opens another page: the whole row is a button with → on the
- * right. */
 .sk-nav {
   flex-direction: row;
   align-items: center;
@@ -490,137 +490,12 @@
 
 .learning-review-error {
   padding: 10px 12px;
-  border: 1px solid rgb(255 107 91 / 0.3);
+  border: 1px solid color-mix(in srgb, var(--ph-error) 30%, transparent);
   border-radius: var(--panel-radius);
   font-size: 13px;
   color: var(--color-danger);
 }
 
-/* ── Memory ── */
-.settings-window .memory-item {
-  align-items: start;
-  padding: 12px 0;
-}
-
-.settings-window .memory-item > .memory-item-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.settings-window .memory-content {
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.memory-content.is-clamped {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-.memory-more {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 13px;
-  color: var(--color-accent);
-  cursor: pointer;
-}
-
-.memory-more:hover {
-  text-decoration: underline;
-}
-
-.settings-window .memory-item .memory-label {
-  padding: 1px 7px;
-  border: 1px solid var(--control-line);
-  border-radius: 999px;
-  font-size: 11px;
-  color: var(--color-ink-2, var(--color-ink));
-}
-
-.settings-window .memory-item .memory-meta {
-  align-items: center;
-}
-
-.settings-window .memory-item > .memory-actions {
-  gap: 4px;
-}
-
-.settings-window .memory-item .memory-actions .ui-button {
-  height: 28px;
-  padding: 0 9px;
-  font-size: 13px;
-}
-
-/* Type filters read as one segmented control. */
-.settings-window .memory-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.settings-window .memory-toolbar[role='group'] {
-  gap: 2px;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: var(--segmented-track);
-}
-
-.settings-window .memory-toolbar[role='group'] > button {
-  height: 28px;
-  min-height: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--control-muted);
-}
-
-.settings-window .memory-toolbar[role='group'] > button[aria-pressed='true'] {
-  background: var(--segmented-thumb);
-  box-shadow: var(--segmented-thumb-shadow);
-  color: var(--control-ink);
-}
-
-.settings-window .memory-toolbar > select {
-  height: var(--control-height);
-  margin-left: auto;
-}
-
-.settings-window .memory-search {
-  display: flex;
-  gap: 8px;
-}
-
-.settings-window .memory-search input {
-  flex: 1;
-  height: var(--control-height);
-}
-
-:root[data-appearance-theme='light']
-  .sk-segmented
-  > button[aria-pressed='true'][data-tone='allow'] {
-  color: #2f7d3c;
-}
-
-:root[data-appearance-theme='light']
-  .sk-segmented
-  > button[aria-pressed='true'][data-tone='deny'] {
-  color: #b8382b;
-}
-
-/* ── Usage: figures in serif; a name (busiest chat) as plain text ── */
 .settings-window .usage-card-value.is-text {
   display: -webkit-box;
   overflow: hidden;
@@ -639,12 +514,6 @@
   letter-spacing: 0;
   text-transform: none;
   color: var(--color-ink-3);
-}
-
-/* ── Logs: one line per entry; the logger name shortens, full on hover ── */
-.settings-window .system-log-row {
-  grid-template-columns: 92px 48px minmax(120px, 180px) minmax(0, 1fr);
-  align-items: baseline;
 }
 
 .settings-window .system-log-target-cell {
@@ -681,7 +550,7 @@
 }
 
 .settings-window .work-toolbar .field {
-  height: 32px;
+  min-height: var(--control-height);
 }
 
 .settings-window .work-toolbar > button {
@@ -702,7 +571,7 @@
 }
 
 .work-manage .ui-button {
-  height: 28px;
+  min-height: var(--control-height);
   gap: 6px;
   padding: 0 8px;
   font-size: 13px;
@@ -818,13 +687,13 @@
 }
 
 .sk-badge.is-ok {
-  border-color: rgb(127 203 138 / 0.4);
-  color: var(--color-mint, #7fcb8a);
+  border-color: color-mix(in srgb, var(--ph-success) 40%, transparent);
+  color: var(--ph-success);
 }
 
 .sk-badge.is-danger {
-  border-color: rgb(255 107 91 / 0.45);
-  color: var(--color-danger, #ff6b5b);
+  border-color: color-mix(in srgb, var(--ph-error) 45%, transparent);
+  color: var(--ph-error);
 }
 
 /* ── Project rules (Diagnostics) ── */
@@ -838,7 +707,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border: 1px solid rgb(255 107 91 / 0.3);
+  border: 1px solid color-mix(in srgb, var(--ph-error) 30%, transparent);
   border-radius: var(--panel-radius);
   font-size: 13px;
 }
@@ -884,17 +753,6 @@
 .workspace-identity-card {
   width: 100%;
   padding: 12px 0;
-}
-
-.settings-window .memory-list {
-  border: 0;
-  border-top: 1px solid var(--sk-hairline);
-  border-bottom: 1px solid var(--sk-hairline);
-  border-radius: 0;
-}
-
-.settings-window .memory-item + .memory-item {
-  border-top-color: var(--sk-hairline);
 }
 
 /* ── Settings page header: a quiet scope line, a sans title, one line of
@@ -968,10 +826,6 @@
   min-height: 56px;
   padding: 12px 16px;
   background: none;
-}
-
-.settings-window .settings-form .settings-list .settings-item-icon {
-  display: none;
 }
 
 .settings-window .settings-form .settings-item-text strong,
@@ -1166,12 +1020,8 @@
   padding: 4px;
   border: 1px solid var(--control-line);
   border-radius: var(--panel-radius);
-  background: #171615;
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
-}
-
-:root[data-appearance-theme='light'] .soul-versions-menu {
-  background: var(--color-panel);
+  background: var(--ph-panel);
+  box-shadow: var(--elevation-popover);
 }
 
 .soul-versions-menu > button {
@@ -1262,7 +1112,7 @@
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-mint, #7fcb8a);
+  color: var(--ph-success);
   white-space: nowrap;
 }
 
@@ -1328,63 +1178,6 @@
   font-weight: 400;
 }
 
-/* ── Appearance · Display: each choice is a row, picker on the right ── */
-.settings-window .sk-card > .settings-fieldset.appearance-display-group,
-.settings-window .sk-card > .appearance-motion-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 56px;
-  margin: 0;
-  padding: 12px 2px;
-}
-
-
-.settings-window
-  .sk-card
-  > :is(.settings-fieldset.appearance-display-group, .appearance-motion-row)
-  + :is(.settings-fieldset.appearance-display-group, .appearance-motion-row) {
-  border-top: 1px solid var(--sk-hairline);
-}
-
-.appearance-display-text {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.appearance-display-text strong,
-.settings-window .appearance-choice-copy strong {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--color-ink);
-}
-
-.appearance-display-text small,
-.settings-window .appearance-choice-copy small {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-ink-3);
-}
-
-@container appearance (max-width: 540px) {
-  .settings-window .sk-card > .settings-fieldset.appearance-display-group {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .appearance-segmented-options label {
-    flex: 1;
-    min-width: 0;
-    min-height: 36px;
-    padding-inline: 4px;
-  }
-}
-
 /* ── Permissions: one width, tight rhythm, nothing pressed to an edge ── */
 .settings-window .approvals-page {
   gap: 28px;
@@ -1405,17 +1198,13 @@
   padding: 12px 16px;
 }
 
-/* One kind of action per row: name and scope, the decision on the right,
- * its own rules and a small Add rule link underneath. */
+.settings-custom-access > .sk-disclosure {
+  margin-inline-start: 28px;
+}
+
 .settings-window .approvals-class {
   gap: 4px;
   padding: 12px 16px;
-}
-
-.settings-window .approvals-class .sk-segmented > button {
-  height: 24px;
-  padding: 0 9px;
-  font-size: 12px;
 }
 
 .settings-window .approvals-add-rule-details {
@@ -1477,22 +1266,24 @@
  * something specific); the form opens under the row. */
 .approvals-add-exception {
   display: grid;
-  width: 26px;
-  height: 26px;
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
   place-items: center;
   padding: 0;
-  border: 1px solid var(--control-line);
+  border: 0;
   border-radius: var(--control-radius);
   background: transparent;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
   color: var(--color-ink-3);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .approvals-add-exception:hover,
 .approvals-add-exception[aria-expanded='true'] {
-  border-color: var(--control-line-hover, var(--control-line));
+  background: rgb(var(--ink-rgb) / 0.08);
   color: var(--color-ink);
 }
 
@@ -1504,9 +1295,8 @@
   align-self: flex-start;
 }
 
-/* ── Segmented choice, quieter: a soft track, the chosen option a filled
- * pill. No borders inside borders. ── */
 .sk-segmented {
+  display: inline-flex;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--hairline);
@@ -1516,15 +1306,22 @@
 
 .sk-segmented > button,
 .settings-window .approvals-class .sk-segmented > button {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 6px;
-  font-size: 13px;
+  min-height: var(--control-height);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  font-size: var(--ph-control-text);
+  cursor: pointer;
   font-weight: 500;
   color: var(--color-ink-3);
   transition:
     background-color 120ms ease,
     color 120ms ease;
+}
+
+.sk-segmented > button:hover:not(:disabled) {
+  color: var(--ph-ink);
 }
 
 .sk-segmented > button[aria-pressed='true'] {
@@ -1534,37 +1331,11 @@
 }
 
 .sk-segmented > button[aria-pressed='true'][data-tone='allow'] {
-  color: #9fd8a8;
+  color: var(--ph-success);
 }
 
 .sk-segmented > button[aria-pressed='true'][data-tone='deny'] {
-  color: #ff8a7a;
-}
-
-/* The exception + is a quiet icon, clearer when its row is hovered. */
-.approvals-add-exception {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--control-radius);
-  font-size: 15px;
-  color: var(--color-ink-3);
-  opacity: 0.55;
-  transition:
-    opacity 120ms ease,
-    background-color 120ms ease;
-}
-
-.approvals-class:hover .approvals-add-exception,
-.approvals-add-exception:focus-visible,
-.approvals-add-exception[aria-expanded='true'] {
-  opacity: 1;
-}
-
-.approvals-add-exception:hover,
-.approvals-add-exception[aria-expanded='true'] {
-  background: rgb(var(--ink-rgb) / 0.08);
-  color: var(--color-ink);
+  color: var(--ph-error);
 }
 
 /* ── Rows that open another page: an inset hover, a small chevron ── */
@@ -1579,22 +1350,12 @@
   background: var(--control-fill);
 }
 
-.sk-card > .sk-nav > span[aria-hidden='true'] {
-  font-size: 0;
+.sk-card > .sk-nav > .ph-icon {
+  filter: grayscale(1) var(--ph-inactive-filter);
 }
 
-.sk-card > .sk-nav > span[aria-hidden='true']::after {
-  content: '›';
-  font-size: 18px;
-  line-height: 1;
-  color: var(--color-ink-3);
-  transition: transform 120ms ease;
-  display: inline-block;
-}
-
-.sk-card > .sk-nav:hover > span[aria-hidden='true']::after {
-  color: var(--color-ink);
-  transform: translateX(2px);
+.sk-card > .sk-nav:is(:hover, :focus-visible) > .ph-icon {
+  filter: var(--ph-art-filter);
 }
 
 
@@ -1693,7 +1454,7 @@
 }
 
 .sk-choice input[type='radio']:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--ph-focus);
   outline-offset: 2px;
 }
 
@@ -1732,10 +1493,6 @@
 }
 
 .autonomy-custom {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding-left: 32px;
   opacity: 0.55;
 }
 
@@ -1780,14 +1537,14 @@
 
 .autonomy-add > .field {
   flex: 1;
-  height: 32px;
+  min-height: var(--control-height);
   font-family: var(--font-mono);
   font-size: 13px;
 }
 
 .autonomy-asks {
   font-size: 13px;
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 
 /* Keys for coding apps: the env name sits under the key's label; the note
@@ -1816,9 +1573,8 @@ button.back-button {
   align-items: center;
   gap: 4px;
   width: auto;
-  height: 28px;
-  min-height: 0;
-  margin: 0 0 4px;
+  min-height: var(--control-height);
+  margin: 0 0 8px;
   padding: 0 10px 0 6px;
   border: 1px solid var(--control-line);
   border-radius: var(--control-radius);
@@ -1950,7 +1706,7 @@ button.back-button:disabled {
 }
 
 .sk-composer-foot > .ui-button {
-  min-height: 28px;
+  min-height: var(--control-height);
   padding: 0 10px;
 }
 
@@ -2076,22 +1832,4 @@ button.back-button:disabled {
   .agent-task-controls {
     grid-column: 2;
   }
-}
-
-/* Memory: the facts under "About you" get their own heading, with the
- * replaced-facts toggle beside it. */
-.memory-facts-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.memory-facts-head h4 {
-  margin: 0;
-}
-
-.memory-form .sk-composer {
-  margin-top: 8px;
 }

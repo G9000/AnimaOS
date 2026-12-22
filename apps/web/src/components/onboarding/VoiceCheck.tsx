@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { MicIcon, PauseIcon, PlayIcon } from '../icons';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { useLatest } from '../../hooks/useLatest';
 
 type MicState =
@@ -117,7 +117,7 @@ export function VoiceCheck({
                 aria-label={`${active ? 'Stop' : 'Play'} ${voice.name}`}
                 onClick={() => preview(voice)}
               >
-                {active ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                <PhosphorIcon name={active ? 'stop' : 'play'} />
               </button>
               <label className="onboarding__option-text">
                 <input
@@ -132,6 +132,7 @@ export function VoiceCheck({
                 </span>
                 <span className="onboarding__option-desc">{voice.lang}</span>
               </label>
+              <PhosphorIcon name="check" className="onboarding__mark" />
               {active && (
                 <span
                   className="ob-wave ob-wave--small"
@@ -232,7 +233,7 @@ export function MicCheck() {
     <div className="ob-mic">
       <div className="ob-mic__row">
         <span className="ob-mic__device">
-          <MicIcon size={14} aria-hidden="true" />
+          <PhosphorIcon name="mic" />
           <span>{device || 'Microphone'}</span>
         </span>
         <button

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 
 /**
  * The building blocks every settings page shares, so they read alike: a
@@ -63,6 +64,7 @@ export function SettingsCard({
  *  content (details, an editor) goes under it, full width. */
 export function SettingsRow({
   title,
+  icon,
   description,
   control,
   children,
@@ -70,6 +72,7 @@ export function SettingsRow({
   as: Tag = 'div',
 }: {
   title: ReactNode;
+  icon?: PhosphorIconName;
   description?: ReactNode;
   control?: ReactNode;
   children?: ReactNode;
@@ -80,6 +83,7 @@ export function SettingsRow({
     <Tag className={`sk-row ${className}`.trim()}>
       <div className="sk-row-main">
         <div className="sk-row-text">
+          {icon && <PhosphorIcon name={icon} size={16} />}
           <span className="sk-row-title">{title}</span>
           {description && <span className="sk-row-desc">{description}</span>}
         </div>

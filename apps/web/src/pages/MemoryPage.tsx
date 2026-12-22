@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
+import { SectionTabs } from '../components/SectionTabs';
 import type { CoreMemory, MemoryType } from '@animaos/sdk';
 
+import { PhosphorIcon } from '../components/PhosphorIcon';
 import { EntityList, entityKey } from '../components/memory/EntityList';
 import { ExportMenu } from '../components/memory/ExportMenu';
 import { FactList } from '../components/memory/FactList';
@@ -36,11 +40,12 @@ export interface MemoryPageProps {
   epoch: number;
 }
 
+const TYPE_OPTIONS = ['all', ...MEMORY_TYPES] as const;
 const TABS = [
-  { id: 'memories', label: 'Memories' },
-  { id: 'about', label: 'About you' },
-  { id: 'notes', label: 'Agent notes' },
-  { id: 'people', label: 'People & things' },
+  { id: 'memories', label: 'Memories', icon: 'memory' },
+  { id: 'about', label: 'About you', icon: 'user' },
+  { id: 'notes', label: 'Agent notes', icon: 'doc' },
+  { id: 'people', label: 'People & things', icon: 'agents' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -80,6 +85,7 @@ export function MemoryPage({ agentId, online, epoch }: MemoryPageProps) {
   const [coreEntries, setCoreEntries] = useState({ user: 0, notes: 0 });
   const [coreReload, setCoreReload] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   useResetOnChange([agentId, epoch], () =>
     setCoreEntries({ user: 0, notes: 0 }),
   );
@@ -154,245 +160,201 @@ export function MemoryPage({ agentId, online, epoch }: MemoryPageProps) {
   const shown = sortMemories(filterByType(ordinary, typeFilter), sort);
   const groups = groupFacts(view.facts);
 
+  const panel = !view.loaded ? (
+    <p className="memory-empty" role="status">
+      {LOADING_TEXT}
+    </p>
+  ) : tab === 'memories' ? (
+    <>
+      <div className="memory-toolbar">
+        <form className="memory-search" role="search" onSubmit={submitSearch}>
+          <Button type="submit" aria-label="Search" title="Search">
+            <PhosphorIcon name="search" />
+          </Button>
+          <Input
+            ref={searchRef}
+            type="search"
+            aria-label="Search memories"
+            placeholder="Search memories"
+            value={searchText}
+            onValueChange={setSearchText}
+          />
+          {(searching || searchText !== '') && (
+            <Button
+              type="button"
+              aria-label="Clear"
+              title="Clear search"
+              onClick={() => {
+                setSearchText('');
+                if (searching) view.search('');
+                searchRef.current?.focus();
+              }}
+            >
+              <PhosphorIcon name="close" />
+            </Button>
+          )}
+        </form>
+        <select
+          className="memory-type-select"
+          aria-label="Filter memories by type"
+          value={typeFilter}
+          onChange={(event) =>
+            setTypeFilter(event.target.value as typeof typeFilter)
+          }
+        >
+          {TYPE_OPTIONS.map((type) => (
+            <option key={type} value={type}>
+              {type === 'all' ? 'All types' : MEMORY_TYPE_LABELS[type]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort memories"
+          value={sort}
+          onChange={(event) => setPickedSort(event.target.value as MemorySort)}
+        >
+          {(searching
+            ? (['relevance', 'newest', 'oldest', 'importance'] as const)
+            : (['newest', 'oldest', 'importance'] as const)
+          ).map((option) => (
+            <option key={option} value={option}>
+              {MEMORY_SORT_LABELS[option]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {ordinary.length === 0 ? (
+        <p className="memory-empty">
+          {searching ? MEMORY_SEARCH_EMPTY : MEMORY_EMPTY}
+        </p>
+      ) : shown.length === 0 ? (
+        <p className="memory-empty">{NO_TYPE_MATCH}</p>
+      ) : (
+        <MemoryList
+          memories={shown}
+          facts={view.facts}
+          onEdit={view.edit}
+          onDelete={view.remove}
+          onTrace={view.trace}
+          onDone={focusHeading}
+        />
+      )}
+    </>
+  ) : tab === 'about' ? (
+    <>
+      <CoreMemoryPanel
+        agentId={agentId}
+        epoch={epoch}
+        reload={coreReload}
+        blocks={['user']}
+        onChange={countCore}
+      />
+      <div className="memory-facts-head">
+        <h4>Other things it knows</h4>
+        <label className="memory-meta">
+          <input
+            type="checkbox"
+            checked={view.includeReplaced}
+            onChange={(event) => view.setIncludeReplaced(event.target.checked)}
+          />{' '}
+          Show replaced facts
+        </label>
+      </div>
+      {view.facts.length === 0 ? (
+        <p className="memory-empty">
+          {coreEntries.user > 0 ? FACTS_EMPTY_BESIDE_CORE : FACTS_EMPTY}
+        </p>
+      ) : (
+        <>
+          {groups.preferences.length > 0 && (
+            <section className="memory-group" aria-label="Preferences">
+              <h4>Preferences</h4>
+              <FactList
+                facts={groups.preferences}
+                onReplace={view.replaceFact}
+                onForget={view.removeFact}
+                onDone={focusHeading}
+              />
+            </section>
+          )}
+          {groups.about.length > 0 && (
+            <section
+              className="memory-group"
+              aria-label="Things you’ve told me"
+            >
+              <h4>Things you’ve told me</h4>
+              <FactList
+                facts={groups.about}
+                onReplace={view.replaceFact}
+                onForget={view.removeFact}
+                onDone={focusHeading}
+              />
+            </section>
+          )}
+        </>
+      )}
+    </>
+  ) : tab === 'notes' ? (
+    <CoreMemoryPanel
+      agentId={agentId}
+      epoch={epoch}
+      reload={coreReload}
+      blocks={['notes']}
+      onChange={countCore}
+    />
+  ) : view.entities.length === 0 && view.relationships.length === 0 ? (
+    <p className="memory-empty">{ENTITIES_EMPTY}</p>
+  ) : (
+    <EntityList
+      entities={view.entities}
+      relationships={view.relationships}
+      onRemove={view.removeEntity}
+      onRemoving={(entity) => setRemovingEntity(entityKey(entity))}
+      error={entityError}
+      onDone={focusHeading}
+    />
+  );
+
+  const counts = {
+    memories: memoriesCount,
+    about: view.facts.length + coreEntries.user,
+    notes: coreEntries.notes,
+    people: view.entities.length,
+  };
   return (
     <div className="memory-page">
-      <div className="memory-header">
-        <h2 className="sr-only">What your companion remembers</h2>
-        {!headerError && (
-          <button
-            type="button"
-            className="studio-tool-button"
-            onClick={refresh}
-          >
-            Refresh
-          </button>
-        )}
-        <ExportMenu agentId={agentId} />
-      </div>
-      {headerError && (
-        <div className="memory-header">
-          <p className="memory-error" role="alert">
-            {headerError}
-          </p>
-          <button
-            type="button"
-            className="studio-tool-button"
-            onClick={refresh}
-          >
-            Refresh
-          </button>
-        </div>
-      )}
-      <div className="memory-tabs" role="tablist" aria-label="Memory">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={`memory-tab-${item.id}`}
-            className="memory-tab"
-            aria-selected={tab === item.id}
-            aria-controls="memory-panel"
-            onClick={() => selectTab(item.id)}
-          >
-            {item.label}
-            {view.loaded && (
-              <span className="memory-tab-count" aria-hidden>
-                {item.id === 'memories'
-                  ? memoriesCount
-                  : item.id === 'about'
-                    ? view.facts.length + coreEntries.user
-                    : item.id === 'notes'
-                      ? coreEntries.notes
-                      : view.entities.length}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div
-        id="memory-panel"
-        role="tabpanel"
-        aria-labelledby={`memory-tab-${tab}`}
-        className="memory-section"
+      <h2 className="sr-only">What your companion remembers</h2>
+      <SectionTabs
+        label="Memory"
+        items={TABS.map(({ id, label, icon }) => ({
+          id,
+          label: (
+            <>
+              <PhosphorIcon name={icon} size={16} />
+              {label}
+              {view.loaded && <span className="memory-tab-count" aria-hidden>{counts[id]}</span>}
+            </>
+          ),
+        }))}
+        value={tab}
+        onChange={selectTab}
+        activation="automatic"
+        actions={
+          <div className="memory-header">
+            <Button className="memory-action" onClick={refresh} title="Refresh">
+              <PhosphorIcon name="again" />
+              <span>Refresh</span>
+            </Button>
+            <ExportMenu agentId={agentId} />
+          </div>
+        }
       >
-        {!view.loaded ? (
-          <p className="memory-empty" role="status">
-            {LOADING_TEXT}
-          </p>
-        ) : tab === 'memories' ? (
-          <>
-            <h3 ref={headingRef} tabIndex={-1}>
-              Memories
-            </h3>
-            <form
-              className="memory-search"
-              role="search"
-              onSubmit={submitSearch}
-            >
-              <input
-                type="search"
-                aria-label="Search memories"
-                placeholder="Search memories"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-              />
-              <button type="submit" className="studio-tool-button">
-                Search
-              </button>
-              {searching && (
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  onClick={() => {
-                    setSearchText('');
-                    view.search('');
-                  }}
-                >
-                  Clear
-                </button>
-              )}
-            </form>
-            <div className="memory-toolbar">
-              <div className="memory-toolbar" role="group" aria-label="Type">
-                {(['all', ...MEMORY_TYPES] as const).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    className="studio-tool-button"
-                    aria-pressed={typeFilter === type}
-                    onClick={() => setTypeFilter(type)}
-                  >
-                    {type === 'all' ? 'All' : MEMORY_TYPE_LABELS[type]}
-                  </button>
-                ))}
-              </div>
-              <select
-                aria-label="Sort memories"
-                value={sort}
-                onChange={(event) =>
-                  setPickedSort(event.target.value as MemorySort)
-                }
-              >
-                {(searching
-                  ? (['relevance', 'newest', 'oldest', 'importance'] as const)
-                  : (['newest', 'oldest', 'importance'] as const)
-                ).map((option) => (
-                  <option key={option} value={option}>
-                    {MEMORY_SORT_LABELS[option]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {ordinary.length === 0 ? (
-              <p className="memory-empty">
-                {searching ? MEMORY_SEARCH_EMPTY : MEMORY_EMPTY}
-              </p>
-            ) : shown.length === 0 ? (
-              <p className="memory-empty">{NO_TYPE_MATCH}</p>
-            ) : (
-              <MemoryList
-                memories={shown}
-                facts={view.facts}
-                onEdit={view.edit}
-                onDelete={view.remove}
-                onTrace={view.trace}
-                onDone={focusHeading}
-              />
-            )}
-          </>
-        ) : tab === 'about' ? (
-          <>
-            <h3 ref={headingRef} tabIndex={-1}>
-              About you
-            </h3>
-            <CoreMemoryPanel
-              agentId={agentId}
-              epoch={epoch}
-              reload={coreReload}
-              blocks={['user']}
-              onChange={countCore}
-            />
-            <div className="memory-facts-head">
-              <h4>Other things it knows</h4>
-              <label className="memory-meta">
-                <input
-                  type="checkbox"
-                  checked={view.includeReplaced}
-                  onChange={(event) =>
-                    view.setIncludeReplaced(event.target.checked)
-                  }
-                />{' '}
-                Show replaced facts
-              </label>
-            </div>
-            {view.facts.length === 0 ? (
-              <p className="memory-empty">
-                {coreEntries.user > 0 ? FACTS_EMPTY_BESIDE_CORE : FACTS_EMPTY}
-              </p>
-            ) : (
-              <>
-                {groups.preferences.length > 0 && (
-                  <section className="memory-group" aria-label="Preferences">
-                    <h4>Preferences</h4>
-                    <FactList
-                      facts={groups.preferences}
-                      onReplace={view.replaceFact}
-                      onForget={view.removeFact}
-                      onDone={focusHeading}
-                    />
-                  </section>
-                )}
-                {groups.about.length > 0 && (
-                  <section
-                    className="memory-group"
-                    aria-label="Things you’ve told me"
-                  >
-                    <h4>Things you’ve told me</h4>
-                    <FactList
-                      facts={groups.about}
-                      onReplace={view.replaceFact}
-                      onForget={view.removeFact}
-                      onDone={focusHeading}
-                    />
-                  </section>
-                )}
-              </>
-            )}
-          </>
-        ) : tab === 'notes' ? (
-          <>
-            <h3 ref={headingRef} tabIndex={-1}>
-              Agent notes
-            </h3>
-            <CoreMemoryPanel
-              agentId={agentId}
-              epoch={epoch}
-              reload={coreReload}
-              blocks={['notes']}
-              onChange={countCore}
-            />
-          </>
-        ) : (
-          <>
-            <h3 ref={headingRef} tabIndex={-1}>
-              People &amp; things
-            </h3>
-            {view.entities.length === 0 && view.relationships.length === 0 ? (
-              <p className="memory-empty">{ENTITIES_EMPTY}</p>
-            ) : (
-              <EntityList
-                entities={view.entities}
-                relationships={view.relationships}
-                onRemove={view.removeEntity}
-                onRemoving={(entity) => setRemovingEntity(entityKey(entity))}
-                error={entityError}
-                onDone={focusHeading}
-              />
-            )}
-          </>
-        )}
-      </div>
+        {headerError && <p className="memory-error" role="alert">{headerError}</p>}
+        <h3 className="sr-only" ref={headingRef} tabIndex={-1}>
+          {TABS.find(({ id }) => id === tab)?.label}
+        </h3>
+        {panel}
+      </SectionTabs>
     </div>
   );
 }

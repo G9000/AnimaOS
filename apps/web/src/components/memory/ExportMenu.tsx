@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import type { MemoryExportFormat } from '@animaos/sdk';
 
+import { PhosphorIcon } from '../PhosphorIcon';
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { daemon } from '../../lib/daemon-api';
 import { DaemonHttpError } from '@animaos/sdk';
@@ -33,24 +35,11 @@ export function exportFilename(
 /** Export menu: JSON or Markdown, for this agent or all agents. The file is
  *  fetched through the SDK as a blob and saved from the browser. */
 export function ExportMenu({ agentId }: { agentId: string }) {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    return () => document.removeEventListener('mousedown', away);
-  }, [open]);
 
   const choose = async (format: MemoryExportFormat, all: boolean) => {
-    setOpen(false);
-    trigger.current?.focus();
+    if (busy) return;
     setBusy(true);
     setError(null);
     let url: string | undefined;
@@ -81,42 +70,30 @@ export function ExportMenu({ agentId }: { agentId: string }) {
   };
 
   return (
-    <div
-      className="memory-export"
-      ref={root}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation();
-          setOpen(false);
-          trigger.current?.focus();
-        }
-      }}
-    >
-      <button
-        type="button"
-        ref={trigger}
-        className="studio-tool-button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {busy ? 'Exporting…' : 'Export'}
-      </button>
-      {open && (
-        <div className="memory-export-menu" role="menu" aria-label="Export">
+    <div className="memory-export">
+      <Menu pendingAnnouncement="Exporting memories">
+        <MenuTrigger className="memory-action" disabled={busy} title="Export">
+          <PhosphorIcon name="download" />
+          <span>{busy ? 'Exporting…' : 'Export'}</span>
+        </MenuTrigger>
+        <MenuContent
+          className="memory-export-menu"
+          align="end"
+          sideOffset={4}
+          collisionPadding={12}
+        >
           {CHOICES.map((choice) => (
-            <button
+            <MenuItem
               key={choice.label}
-              type="button"
-              role="menuitem"
-              onClick={() => void choose(choice.format, choice.all)}
+              value={choice.label}
+              data-agent-confirm={`Download memories as ${choice.label}`}
+              onSelect={() => choose(choice.format, choice.all)}
             >
               {choice.label}
-            </button>
+            </MenuItem>
           ))}
-        </div>
-      )}
+        </MenuContent>
+      </Menu>
       {error && (
         <p className="memory-error" role="alert">
           {error}

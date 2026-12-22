@@ -1,6 +1,7 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useLatest } from '../../hooks/useLatest';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { McpOAuthAccount } from './McpOAuthAccount';
 import './mcp.css';
 import { useConnectorLifetime } from '../../hooks/useConnectorLifetime';
@@ -319,6 +320,7 @@ export function McpConnectionsPanel({
             disabled={!online || busy || loading || permissionsBusy}
             onClick={() => void refresh(undefined, true)}
           >
+            <PhosphorIcon name="again" />
             Refresh status
           </button>
           {!showAddForm && (
@@ -327,6 +329,7 @@ export function McpConnectionsPanel({
               disabled={blocked}
               onClick={() => setAdding(true)}
             >
+              <PhosphorIcon name="plus" />
               Add a server
             </button>
           )}

@@ -6,6 +6,7 @@ import type {
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { MarkdownMessage } from './MarkdownMessage';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { OfficeContentPreview } from './documents/OfficeContentPreview';
 
 const message = (error: unknown) =>
@@ -14,6 +15,14 @@ function sizeLabel(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileIcon(name: string): PhosphorIconName {
+  if (/\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(name)) return 'image';
+  if (/\.(wav|mp3|m4a|flac|ogg)$/i.test(name)) return 'speaker';
+  if (/\.(csv|tsv|xlsx?)$/i.test(name)) return 'chart';
+  if (/\.(json|ya?ml|toml|html|css|[jt]sx?|py|rs|sh)$/i.test(name)) return 'code';
+  return 'doc';
 }
 
 export function WorkspaceFiles({ online }: { online: boolean }) {
@@ -162,6 +171,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
           disabled={!online || loading}
           onClick={() => setRefresh((value) => value + 1)}
         >
+          <PhosphorIcon name="again" />
           Refresh files
         </button>
       </div>
@@ -176,11 +186,12 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
         <>
           <label className="files-search">
             <span className="sr-only">Search files</span>
+            <PhosphorIcon name="search" />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by name or path"
+              placeholder="Name or path"
             />
           </label>
           {loading && (
@@ -217,6 +228,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
                     onClick={() => void read(file.path)}
                     className="files-row"
                   >
+                    <PhosphorIcon name={fileIcon(file.name)} />
                     <span className="files-row-name">{file.name}</span>
                     <span className="files-row-path">{file.path}</span>
                     <span className="files-row-meta">
@@ -253,6 +265,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
                     disabled={!online || downloading}
                     onClick={() => void download()}
                   >
+                    <PhosphorIcon name="download" />
                     {downloading ? 'Downloading…' : 'Download current file'}
                   </button>
                   {downloadError && (
@@ -266,6 +279,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
                         disabled={!online || downloading}
                         onClick={() => void download()}
                       >
+                        <PhosphorIcon name="again" />
                         Retry download
                       </button>
                     </div>
@@ -287,6 +301,7 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
                     className="text-sm text-accent"
                     onClick={() => selected && void read(selected)}
                   >
+                    <PhosphorIcon name="again" />
                     Retry preview
                   </button>
                 </div>

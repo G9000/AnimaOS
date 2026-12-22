@@ -38,22 +38,44 @@ export function accentHex({
   return accent === 'custom' ? customAccent : APPEARANCE_ACCENT_HEX[accent];
 }
 
-/** The colour variables a custom accent sets: the accent, a lighter action
- *  colour, readable text on it, and its RGB channels. */
-export function customAccentVariables(hex: string): Record<string, string> {
+function relativeLuminance(channels: number[]) {
+  const [r, g, b] = channels.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// Keep the owner's hue for focus and links, lifting or darkening only as
+// needed for 4.5:1 against raised fields in the active theme.
+function accentInk(channels: number[], light: boolean): string {
+  const surface = relativeLuminance(light ? [231, 228, 231] : [34, 34, 38]);
+  const toward = light ? 0 : 255;
+  for (let step = 0; step < 20; step++) {
+    const mix = channels.map((c) => Math.round(c + ((toward - c) * step) / 20));
+    const ink = relativeLuminance(mix);
+    const contrast = light ? (surface + 0.05) / (ink + 0.05) : (ink + 0.05) / (surface + 0.05);
+    if (contrast >= 4.5) return '#' + mix.map((c) => c.toString(16).padStart(2, '0')).join('');
+  }
+  return light ? '#000000' : '#ffffff';
+}
+
+export function customAccentVariables(
+  hex: string,
+  theme: Exclude<AppearanceTheme, 'system'> = 'dark',
+): Record<string, string> {
   const channels = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-  const [r, g, b] = channels;
-  const lighter = channels
-    .map((value) => Math.round(value + (255 - value) * 0.25))
-    .map((value) => value.toString(16).padStart(2, '0'))
-    .join('');
-  // Perceived brightness: light accents carry dark text.
-  const light = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
+  const luminance = relativeLuminance(channels);
+  const whiteLabel = 1.05 / (luminance + 0.05) >= 4.5;
+  const darkInk = luminance >= 0.215 ? '#171614' : '#000000';
   return {
     '--color-accent': hex,
-    '--color-action': `#${lighter}`,
-    '--color-accent-fg': light ? '#171614' : '#ffffff',
-    '--color-accent-rgb': `${r} ${g} ${b}`,
+    '--ph-action': hex,
+    '--ph-on-action': whiteLabel ? '#ffffff' : darkInk,
+    '--ph-action-icon': whiteLabel ? 'brightness(0) invert(1)' : 'brightness(0)',
+    '--ph-focus': accentInk(channels, theme === 'light'),
+    '--accent-hover-toward': whiteLabel ? 'black' : 'white',
+    '--color-accent-rgb': channels.join(' '),
     '--appearance-orb-accent': hex,
   };
 }
@@ -217,7 +239,7 @@ export function useDocumentAppearance(): AppearancePreferences {
       // The presets live in CSS; the owner's own colour is set here.
       const custom =
         appearance.accent === 'custom'
-          ? customAccentVariables(appearance.customAccent)
+          ? customAccentVariables(appearance.customAccent, effectiveTheme)
           : null;
       for (const name of CUSTOM_ACCENT_VARIABLES) {
         if (custom) root.style.setProperty(name, custom[name]);

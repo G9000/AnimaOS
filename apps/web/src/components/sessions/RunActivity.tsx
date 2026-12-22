@@ -12,6 +12,7 @@ import {
   type TranscriptActions,
 } from '../../lib/transcript';
 import type { ChatMessage } from '../../lib/types';
+import { pixelOrb } from '../PixelArt';
 import { ApprovalCard } from './ApprovalCard';
 import { AutomationNoticeCard } from './AutomationNoticeCard';
 import { HelperCard } from './HelperCard';
@@ -21,6 +22,7 @@ import { ChatExportDownload, chatExportResult } from './ChatExportDownload';
 import { LookChangeNotice } from './LookChangeNotice';
 import { CodingSessionCard } from '../coding/CodingSessionCard';
 import { ChevronIcon } from '../icons';
+import { formatTime } from '../ui-bits';
 import { HaloOrb } from '../halo/HaloOrb';
 import { orbPixel, useAgentOrbStyle } from '../../lib/orb-style-preferences';
 import { useAppearancePreferences } from '../../lib/appearance-preferences';
@@ -134,13 +136,14 @@ export interface TurnHead {
   time?: string;
 }
 
-/** Tool requests as cards (spec §15.2): open while the run works, then
+/** Tool requests (spec §15.2): open while the run works, then
  *  collapsed to one "Worked for Ns · N steps" row. With Show work off, the
  *  steps stay hidden: one plain line while it works, then nothing but what
  *  the owner can act on (a plan, a session, an automation, a download). */
 export function ToolBlock({
   steps,
   active,
+  pendingApprovals,
   elapsedMs,
   actions,
   onStop,
@@ -148,6 +151,8 @@ export function ToolBlock({
 }: {
   steps: readonly ToolStep[];
   active: boolean;
+  /** The run may be waiting before its first approval request arrives. */
+  pendingApprovals?: LiveRun['approvals'];
   elapsedMs?: number;
   actions?: TranscriptActions;
   /** Stops the run these steps belong to (a plan card's Stop). */
@@ -161,7 +166,9 @@ export function ToolBlock({
   const total =
     elapsedMs ?? steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0);
   const stepCount = `${count} ${count === 1 ? 'step' : 'steps'}`;
-  const title = active ? 'Working' : `Worked for ${formatElapsed(total)}`;
+  const awaitingApproval = pendingApprovals !== undefined;
+  const activity = awaitingApproval ? 'Waiting for approval' : 'Working';
+  const title = active ? activity : `Worked for ${formatElapsed(total)}`;
   const meta = active
     ? count === 0
       ? formatElapsed(total)
@@ -215,7 +222,7 @@ export function ToolBlock({
     >
       {head && (
         <div className="chat-agent-head">
-          <span className="chat-agent-name">{head.name}</span>
+          <span className="chat-agent-name">{pixelOrb}{head.name}</span>
           {head.time && <span className="chat-time">{head.time}</span>}
         </div>
       )}
@@ -227,7 +234,7 @@ export function ToolBlock({
           onStop={active ? onStop : undefined}
         />
       ))}
-      {!showWork && active && (
+      {!showWork && active && !awaitingApproval && (
         <div
           className="tool-block-label tool-block-simple"
           aria-label={status}
@@ -249,14 +256,15 @@ export function ToolBlock({
         <div className="tool-block-card" data-open={expanded || undefined}>
           {active ? (
             <div className="tool-block-label" aria-label={label}>
-              {/* The agent's own orb, small and busy, while it works. */}
-              <span className="tool-block-live" aria-hidden>
-                <HaloOrb
-                  accent={orbStyle.color}
-                  energy={0.85}
-                  pixel={orbPixel(orbStyle.grain)}
-                />
-              </span>
+              {!awaitingApproval && (
+                <span className="tool-block-live" aria-hidden>
+                  <HaloOrb
+                    accent={orbStyle.color}
+                    energy={0.85}
+                    pixel={orbPixel(orbStyle.grain)}
+                  />
+                </span>
+              )}
               <span className="tool-block-title">{title}</span>
               <span className="tool-block-meta">{meta}</span>
             </div>
@@ -288,6 +296,11 @@ export function ToolBlock({
                       step={step}
                       agentId={agentId}
                       pinned={pinned.has(index)}
+                      awaitingApproval={pendingApprovals?.some(
+                        (request) =>
+                          request.toolCallId === step.toolCallId &&
+                          request.tool === step.name,
+                      )}
                     />
                   )}
                 </li>
@@ -342,6 +355,9 @@ export function RunActivity({
     (id) => !attachments.some((item) => item.id === id),
   );
   const active = isActiveRun(run);
+  const awaitingApproval =
+    active && (run.status === 'awaiting_approval' || live.approvals.length > 0);
+  const singleRequest = live.approvals.length === 1 ? live.approvals[0] : null;
   const [{ showWork }] = useAppearancePreferences();
   const elapsed = useElapsed(
     run.startedAtMs,
@@ -433,9 +449,10 @@ export function RunActivity({
         <ToolBlock
           steps={steps}
           active={active}
+          pendingApprovals={awaitingApproval ? live.approvals : undefined}
           elapsedMs={active ? elapsed : undefined}
           actions={actions}
-          head={{ name: agentName }}
+          head={{ name: agentName, time: formatTime(at) }}
           onStop={
             active && actions?.onStopRun
               ? () => actions.onStopRun?.(run)
@@ -443,24 +460,29 @@ export function RunActivity({
           }
         />
       )}
+      {/* The status region stays mounted and only its text changes, so a
+       *  screen reader announces the phase when it starts (S3b-E). */}
+      <div role="status">
+        {awaitingApproval && (
+          <p className={showWork ? 'sr-only' : 'run-phase'}>
+            {!showWork && singleRequest?.tool === 'bash' && singleRequest.class === 'exec'
+              ? 'Can I run this command?'
+              : 'Waiting for your approval…'}
+          </p>
+        )}
+        {!awaitingApproval && live.phase === 'compacting' && (
+          <p className="run-phase">Compacting earlier messages…</p>
+        )}
+      </div>
       {live.approvals.map((approval) => (
         <ApprovalCard
           key={approval.id}
+          inline
           approval={approval}
           onDecide={actions?.onDecideApproval}
           canPersist={approval.agentId === actions?.companionAgentId}
         />
       ))}
-      {/* The status region stays mounted and only its text changes, so a
-       *  screen reader announces the phase when it starts (S3b-E). */}
-      <div role="status">
-        {run.status === 'awaiting_approval' && (
-          <p className="run-phase">Waiting for your approval…</p>
-        )}
-        {live.phase === 'compacting' && (
-          <p className="run-phase">Compacting earlier messages…</p>
-        )}
-      </div>
       {live.steps
         .filter((step) => step.text)
         .map((step) => (

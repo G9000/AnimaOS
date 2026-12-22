@@ -1,5 +1,7 @@
 import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
+import { SettingsArtwork } from './PixelArt';
+import { PhosphorIcon } from './PhosphorIcon';
 import { isMacPlatform } from '../lib/platform';
 import {
   useEffect,
@@ -252,16 +254,19 @@ export function agentStatusText({
   presence,
   workingHelpers,
   waitingForAnswer = false,
+  compact = false,
 }: {
   online: boolean;
   presence: PresenceMode;
   workingHelpers: number;
   waitingForAnswer?: boolean;
+  compact?: boolean;
 }): string {
   if (!online) return 'Offline';
-  if (waitingForAnswer) return 'Waiting for your answer';
+  if (waitingForAnswer) return compact ? 'Needs reply' : 'Waiting for your answer';
   if (presence === 'speaking') return 'Speaking';
-  if (presence === 'attention') return 'Waiting for your OK';
+  if (presence === 'attention') return compact ? 'Needs OK' : 'Waiting for your OK';
+  if (compact && (presence === 'thinking' || workingHelpers)) return 'Working';
   const helpers =
     workingHelpers > 0
       ? `${workingHelpers} ${workingHelpers === 1 ? 'helper' : 'helpers'} working`
@@ -451,12 +456,12 @@ export function WorkspaceShell({
     currentSession.mainChat !== true
       ? currentSession
       : null;
-  const statusText = agentStatusText({
+  const statusSignals = {
     online: connection === 'online',
     presence,
     workingHelpers,
     waitingForAnswer: Boolean(presenceSignals.waitingRunIds?.length),
-  });
+  };
 
   useResetOnChange([route], () => {
     if (route.kind === 'session' || route.kind === 'home')
@@ -592,7 +597,7 @@ export function WorkspaceShell({
 
   const pageLabel =
     page === 'agents'
-      ? 'Manage agents'
+      ? 'Agents'
       : page === 'new-agent'
         ? 'New agent'
         : page
@@ -610,7 +615,10 @@ export function WorkspaceShell({
       >
         <div className="studio-frame relative flex min-h-0 flex-1">
           <main className="studio-main workspace-mobile-safe relative min-h-0 min-w-0 flex-1">
-            <header className="studio-topbar scenic-topbar">
+            <header
+              className="studio-topbar scenic-topbar"
+              data-chat={(page === null && !projectShown) || undefined}
+            >
               <div className="scenic-identity">
                 {sideThread && !projectShown && page === null && (
                   <button
@@ -628,7 +636,8 @@ export function WorkspaceShell({
                   agent={mainAgent}
                   agents={agents}
                   online={connection === 'online'}
-                  status={statusText}
+                  status={agentStatusText(statusSignals)}
+                  compactStatus={desktopNavigation ? undefined : agentStatusText({ ...statusSignals, compact: true })}
                   busy={presence !== 'calm'}
                   locked={locked}
                   onSelect={onSelectAgent}
@@ -737,6 +746,18 @@ export function WorkspaceShell({
                   <span className="studio-command-trigger-label">Search</span>
                   {page === null && <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>}
                 </button>
+                {!page && !projectShown && (
+                  <button
+                    type="button"
+                    className="studio-tool-button console-memory"
+                    aria-label="Open memory"
+                    title="Memory"
+                    disabled={locked}
+                    onClick={() => navigate({ kind: 'page', page: 'memory' })}
+                  >
+                    <PhosphorIcon name="memory" />
+                  </button>
+                )}
                 {page === null && (
                   <button
                     type="button"
@@ -746,7 +767,7 @@ export function WorkspaceShell({
                     disabled={locked}
                     onClick={() => navigate({ kind: 'page', page: 'profile' })}
                   >
-                    <GearIcon size={17} />
+                    <GearIcon size={16} />
                   </button>
                 )}
               </nav>
@@ -831,6 +852,11 @@ export function WorkspaceShell({
                             )}
                           </span>
                         )}
+                        {page === 'agents' && (
+                          <p className="settings-profile-description">
+                            Check each agent’s model, access and recent activity.
+                          </p>
+                        )}
                         {page && SETTINGS_PAGE_META[page] && (
                           <p className="settings-profile-description">
                             {SETTINGS_PAGE_META[page]?.description(
@@ -841,6 +867,7 @@ export function WorkspaceShell({
                           </p>
                         )}
                       </div>
+                      <SettingsArtwork page={page} />
                       {locked && (
                         <span id="settings-window-locked" className="sr-only">
                           Settings stay on this page until the change finishes.
@@ -867,6 +894,12 @@ export function WorkspaceShell({
                         <AgentsView
                           agents={agents}
                           activeAgentId={mainAgent.id}
+                          locked={locked}
+                          onCreateAgent={
+                            newAgent
+                              ? () => navigate({ kind: 'page', page: 'new-agent' })
+                              : undefined
+                          }
                           onSelectAgent={(id) => {
                             onSelectAgent?.(id);
                             openConversation();
@@ -931,6 +964,7 @@ export function WorkspaceShell({
                             className="ui-button"
                             onClick={() => navigate({ kind: 'page', page: 'capabilities' })}
                           >
+                            <PhosphorIcon name="tool" />
                             Manage external tools (MCP)
                           </button>
                           {connectorContent}

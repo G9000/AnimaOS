@@ -204,7 +204,14 @@ test('memory editor retains importance and tags controls after changing text', a
     'The isolated runner selects only the real acceptance case',
   );
   page.setDefaultTimeout(5_000);
-  const fixture = await installConsoleFixture(page);
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  await page.route(`**/api/agents/${AGENT}/core-memory`, (route) => {
+    expect(route.request().method()).toBe('GET');
+    const empty = { used: 0, limit: 1024, entries: [] };
+    return route.fulfill({ json: { user: empty, notes: empty } });
+  });
   const memory = {
     id: 'm61-offline-editor',
     agentId: AGENT,
@@ -263,6 +270,7 @@ test('memory editor retains importance and tags controls after changing text', a
   });
   await page.goto(ORIGIN);
   await fixture.waitForStream();
+  await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
   await Promise.all([
     editSavedMemory(page, memory.content, updatedContent, 0.65, [
@@ -294,7 +302,9 @@ test('memory HTTP guard stops redirects inside the browser', async ({
     'The isolated runner selects only the real acceptance case',
   );
   page.setDefaultTimeout(5_000);
-  const fixture = await installConsoleFixture(page);
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
   await installMemoryRedirectGuard(page, ORIGIN);
   let requests = 0;
   await page.route('**/api/memories/recent', async (route) => {

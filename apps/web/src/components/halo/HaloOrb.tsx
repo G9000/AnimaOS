@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { pixelOrb } from '../PixelArt';
 import { PRESENCE_FRAGMENT, PRESENCE_VERTEX } from './presence-shader';
 import { useLatest } from '../../hooks/useLatest';
 import { accentHex, useAppearancePreferences } from '../../lib/appearance-preferences';
@@ -27,7 +28,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
 /**
  * anima's presence: the pixel orb from design/shaders/presence.glsl, drawn
  * with WebGL. Energy and colour change with what anima is doing. Without
- * WebGL it falls back to a soft gradient; with reduced motion it holds still.
+ * WebGL it uses a static pixel mark. Reduced motion holds the frame still.
  */
 export interface HaloPortrait {
   /** Image the orb dissolves into. */
@@ -44,7 +45,7 @@ export interface HaloPortrait {
 
 export function HaloOrb({
   accent: agentAccent,
-  core = '#F4F3EF',
+  core,
   accent2 = '#8C93FF',
   mix = 0,
   zoom = 1,
@@ -204,6 +205,7 @@ export function HaloOrb({
     };
 
     const systemMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const systemLight = window.matchMedia?.('(prefers-color-scheme: light)');
     let frame = 0;
     let smoothed = uniforms.current.energy;
     const start = performance.now();
@@ -228,7 +230,8 @@ export function HaloOrb({
       gl!.uniform2f(loc.resolution, width, height);
       gl!.uniform1f(loc.time, still ? 4 : (now - start) / 1000);
       gl!.uniform3f(loc.accent, ...rgb(u.accent));
-      gl!.uniform3f(loc.core, ...rgb(u.core));
+      const light = document.documentElement.dataset.appearanceTheme === 'light';
+      gl!.uniform3f(loc.core, ...rgb(u.core ?? (light ? '#201e23' : '#f4f3ef')));
       gl!.uniform1f(loc.pixel, u.pixel * ratio);
       gl!.uniform1f(loc.energy, still ? u.energy : smoothed);
       gl!.uniform3f(loc.accent2, ...rgb(u.accent2));
@@ -258,6 +261,7 @@ export function HaloOrb({
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(redraw) : null;
     observer?.observe(canvas);
     systemMotion?.addEventListener?.('change', redraw);
+    systemLight?.addEventListener?.('change', redraw);
     document.addEventListener('visibilitychange', redraw);
     canvas.addEventListener('halo-redraw', redraw);
     redraw();
@@ -265,6 +269,7 @@ export function HaloOrb({
       cancelAnimationFrame(frame);
       observer?.disconnect();
       systemMotion?.removeEventListener?.('change', redraw);
+      systemLight?.removeEventListener?.('change', redraw);
       document.removeEventListener('visibilitychange', redraw);
       canvas.removeEventListener('halo-redraw', redraw);
       gl!.deleteProgram(program);
@@ -279,7 +284,7 @@ export function HaloOrb({
   useEffect(() => {
     canvasRef.current?.dispatchEvent(new Event('halo-redraw'));
   }, [
-    reduceMotion, accent, accent2, core, energy, pixel, mix, zoom, cx, cy,
+    appearance.theme, reduceMotion, accent, accent2, core, energy, pixel, mix, zoom, cx, cy,
     portraitSrc, portrait?.reveal, portrait?.zoom, portrait?.cx, portrait?.cy,
     portrait?.contrast, portrait?.mask,
   ]);
@@ -292,7 +297,7 @@ export function HaloOrb({
       style={{ ['--halo-accent' as string]: accent, ...style }}
       aria-hidden
     >
-      {!fallback && <canvas ref={canvasRef} />}
+      {fallback ? pixelOrb : <canvas ref={canvasRef} />}
     </div>
   );
 }

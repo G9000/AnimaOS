@@ -1,12 +1,18 @@
-import { useId, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import type { Navigate } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
 import type { AvailablePage } from './WorkspaceShell';
 import { isMacPlatform } from '../lib/platform';
 import { SettingsAgentPicker } from './SettingsAgentPicker';
-import { PenIcon } from './PenIcon';
-import { BellIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 
 interface Destination {
   page: AvailablePage;
@@ -28,22 +34,22 @@ const DESTINATION_GROUPS: DestinationGroup[] = [
       {
         page: 'profile',
         label: 'Profile',
-        icon: <PenIcon name="user-circle-fill" size={14} />,
+        icon: <PhosphorIcon name="user" />,
       },
       {
         page: 'appearance',
         label: 'Appearance',
-        icon: <PenIcon name="palette-fill" size={14} />,
+        icon: <PhosphorIcon name="palette" />,
       },
       {
         page: 'notifications',
         label: 'Notifications',
-        icon: <BellIcon size={14} fill="currentColor" />,
+        icon: <PhosphorIcon name="bell" />,
       },
       {
         page: 'memory',
         label: 'Memory',
-        icon: <PenIcon name="notebook-fill" size={14} />,
+        icon: <PhosphorIcon name="memory" />,
       },
     ],
   },
@@ -53,27 +59,27 @@ const DESTINATION_GROUPS: DestinationGroup[] = [
       {
         page: 'approvals',
         label: 'Permissions',
-        icon: <PenIcon name="shield-check-fill" size={14} />,
+        icon: <PhosphorIcon name="secure" />,
       },
       {
         page: 'connectors',
         label: 'Connections',
-        icon: <PenIcon name="plugs-connected-fill" size={14} />,
+        icon: <PhosphorIcon name="plug" />,
       },
       {
         page: 'automations',
         label: 'Automations',
-        icon: <PenIcon name="repeat-fill" size={14} />,
+        icon: <PhosphorIcon name="calendar" />,
       },
       {
         page: 'work',
         label: 'Work',
-        icon: <PenIcon name="list-checks-fill" size={14} />,
+        icon: <PhosphorIcon name="list" />,
       },
       {
         page: 'files',
         label: 'Files',
-        icon: <PenIcon name="folder-fill" size={14} />,
+        icon: <PhosphorIcon name="folder" />,
       },
     ],
   },
@@ -84,37 +90,37 @@ const DESTINATION_GROUPS: DestinationGroup[] = [
       {
         page: 'model',
         label: 'Model',
-        icon: <PenIcon name="cpu-fill" size={14} />,
+        icon: <PhosphorIcon name="chip" />,
       },
       {
         page: 'skills',
         label: 'Skills',
-        icon: <PenIcon name="lightbulb-fill" size={14} />,
+        icon: <PhosphorIcon name="idea" />,
       },
       {
         page: 'capabilities',
         label: 'Tools',
-        icon: <PenIcon name="wrench-fill" size={14} />,
+        icon: <PhosphorIcon name="tool" />,
       },
       {
         page: 'runtime',
         label: 'Runtime',
-        icon: <PenIcon name="hard-drives-fill" size={14} />,
+        icon: <PhosphorIcon name="drive" />,
       },
       {
         page: 'usage',
         label: 'Usage',
-        icon: <PenIcon name="chart-bar-fill" size={14} />,
+        icon: <PhosphorIcon name="chart" />,
       },
       {
         page: 'health',
         label: 'Diagnostics',
-        icon: <PenIcon name="heartbeat-fill" size={14} />,
+        icon: <PhosphorIcon name="pulse" />,
       },
       {
         page: 'logs',
         label: 'Logs',
-        icon: <PenIcon name="scroll-fill" size={14} />,
+        icon: <PhosphorIcon name="logs" />,
       },
     ],
   },
@@ -248,6 +254,12 @@ export function DestinationNavigation({
   useResetOnChange([page], () => {
     if (isAdvancedPage(page)) setAdvancedOpen(true);
   });
+  const activeItem = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (sidebar && !search && (!isAdvancedPage(page) || advancedOpen)) {
+      activeItem.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [advancedOpen, page, search, sidebar]);
   const groups = DESTINATION_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
@@ -263,6 +275,7 @@ export function DestinationNavigation({
         ? pendingSkills
         : 0;
   if (!sidebar) {
+    const selected = SETTINGS_DESTINATIONS.find((item) => item.page === page);
     return (
       <nav
         aria-label="Workspace navigation"
@@ -271,12 +284,9 @@ export function DestinationNavigation({
       >
         <label>
           <span className="sr-only">Settings section</span>
+          {selected?.icon}
           <select
-            value={
-              SETTINGS_DESTINATIONS.some((item) => item.page === page)
-                ? page!
-                : ''
-            }
+            value={selected?.page ?? ''}
             disabled={locked}
             onChange={(event) => {
               const item = SETTINGS_DESTINATIONS.find(
@@ -310,6 +320,7 @@ export function DestinationNavigation({
     return (
       <button
         key={item.page}
+        ref={page === item.page ? activeItem : undefined}
         type="button"
         disabled={locked}
         onClick={() => navigate({ kind: 'page', page: item.page })}
@@ -368,7 +379,7 @@ export function DestinationNavigation({
                   {pendingSkills}
                 </span>
               )}
-              <PenIcon name="caret-down" size={12} />
+              <PhosphorIcon name="down" />
             </button>
           ) : (
             <p className="studio-nav-group">{group.label}</p>
@@ -423,7 +434,7 @@ export function SettingsSidebar({
         locked={locked}
       />
       <label className="settings-search">
-        <PenIcon name="magnifying-glass-fill" size={12} />
+        <PhosphorIcon name="search" />
         <input
           ref={searchRef}
           type="search"

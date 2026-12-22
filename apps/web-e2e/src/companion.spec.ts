@@ -33,7 +33,7 @@ test('first run creates one companion without a team wizard', async ({
   const fixture = await installConsoleFixture(page, createState(true), { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 610 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Set it up' }).click();
+  await page.getByRole('button', { name: 'Set up Anima' }).click();
   const next = page.getByRole('button', { name: 'Continue', exact: true });
   await next.click();
   const name = page.getByRole('textbox', { name: 'Agent name' });

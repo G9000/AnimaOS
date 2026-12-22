@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LogLevel, LogLine as LogLineData } from '@animaos/sdk';
 import { AnimaAppCard } from '../components/AnimaAppCard';
+import { PhosphorIcon } from '../components/PhosphorIcon';
 import { LogLine } from '../components/system/LogLine';
 import { StatusCard } from '../components/system/StatusCard';
 import { useStatus } from '../hooks/useStatus';
@@ -88,6 +89,7 @@ export function HealthPage({ online, epoch }: HealthPageProps) {
           className="studio-tool-button"
           onClick={view.refresh}
         >
+          <PhosphorIcon name="again" />
           Refresh
         </button>
       </div>
@@ -114,6 +116,7 @@ export function HealthPage({ online, epoch }: HealthPageProps) {
           className="studio-tool-button"
           onClick={() => void copyDoctorCommand()}
         >
+          <PhosphorIcon name="terminal" />
           Copy doctor command
         </button>
         <button
@@ -122,9 +125,11 @@ export function HealthPage({ online, epoch }: HealthPageProps) {
           disabled={!view.status}
           onClick={() => void copyReport()}
         >
+          <PhosphorIcon name="copy" />
           Copy report
         </button>
         <a className="studio-tool-button" href="#/logs">
+          <PhosphorIcon name="logs" />
           Open Logs
         </a>
         {reportNotice && (

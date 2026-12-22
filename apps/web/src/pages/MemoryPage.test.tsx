@@ -1,12 +1,14 @@
 import {
   act,
   fireEvent,
+  getConfig,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
 
@@ -123,12 +125,8 @@ describe('MemoryPage: M78 context freshness', () => {
   }
 
   function expectNoEditableRows() {
-    expect(
-      screen.queryByRole('button', { name: 'Edit', exact: true }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: 'Delete', exact: true }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(screen.queryByRole('form', { name: 'Edit memory' })).toBeNull();
   }
 
@@ -138,12 +136,8 @@ describe('MemoryPage: M78 context freshness', () => {
     ]);
     const page = renderPage();
     expect(await screen.findByText('Old editable memory')).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Edit', exact: true }),
-    ).toBeEnabled();
-    expect(
-      screen.getByRole('button', { name: 'Delete', exact: true }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
     expectReadBatches(1);
     const releaseFresh = deferNextBatch([
       memoryFixture('after-reconnect', { content: 'Fresh reconnect memory' }),
@@ -168,9 +162,7 @@ describe('MemoryPage: M78 context freshness', () => {
       expect(await screen.findByText('Fresh reconnect memory')).toBeVisible();
       expect(screen.queryByText('Old editable memory')).toBeNull();
       expect(screen.queryByText('Loading memory…')).toBeNull();
-      expect(
-        screen.getByRole('button', { name: 'Edit', exact: true }),
-      ).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
       expectReadBatches(2);
       expect(daemon.updateMemory).not.toHaveBeenCalled();
       expect(daemon.deleteMemory).not.toHaveBeenCalled();
@@ -185,9 +177,7 @@ describe('MemoryPage: M78 context freshness', () => {
     ]);
     const page = render(<MemoryPage agentId="agent-old" online epoch={1} />);
     expect(await screen.findByText('Previous agent memory')).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Edit', exact: true }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
     const releaseOld = deferNextBatch([
       memoryFixture('late-old-memory', {
         content: 'Late previous agent memory',
@@ -197,9 +187,7 @@ describe('MemoryPage: M78 context freshness', () => {
       memoryFixture('new-agent-memory', { content: 'Current agent memory' }),
     ]);
     try {
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Refresh', exact: true }),
-      );
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       expectReadBatches(2);
       expect(daemon.recentMemories).toHaveBeenLastCalledWith('agent-old', 200);
       page.rerender(<MemoryPage agentId="agent-new" online epoch={1} />);
@@ -215,12 +203,8 @@ describe('MemoryPage: M78 context freshness', () => {
       expect(screen.getByText('Current agent memory')).toBeVisible();
       expect(screen.queryByText('Previous agent memory')).toBeNull();
       expect(screen.queryByText('Late previous agent memory')).toBeNull();
-      expect(
-        screen.getAllByRole('button', { name: 'Edit', exact: true }),
-      ).toHaveLength(1);
-      expect(
-        screen.getAllByRole('button', { name: 'Delete', exact: true }),
-      ).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
       expectReadBatches(3);
       expect(daemon.updateMemory).not.toHaveBeenCalled();
       expect(daemon.deleteMemory).not.toHaveBeenCalled();
@@ -234,6 +218,84 @@ describe('MemoryPage: M78 context freshness', () => {
 });
 
 describe('MemoryPage: memories', () => {
+  it('links each tab to its own panel, with one tab stop and arrow navigation', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(MEMORY_EMPTY);
+    const list = screen.getByRole('tablist', { name: 'Memory' });
+    const tabs = within(list).getAllByRole('tab');
+    const panels = tabs.map((tab) => tab.getAttribute('aria-controls'));
+    expect(new Set(panels).size).toBe(4);
+    for (const [index, id] of panels.entries()) {
+      expect(document.getElementById(id!)).toHaveAttribute(
+        'aria-labelledby',
+        tabs[index].id,
+      );
+    }
+    tabs[0].focus();
+    for (const [key, index] of [
+      ['ArrowRight', 1],
+      ['End', 3],
+      ['ArrowLeft', 2],
+      ['Home', 0],
+    ] as const) {
+      await user.keyboard(`{${key}}`);
+      expect(tabs[index]).toHaveFocus();
+      expect(tabs[index]).toHaveAttribute('aria-selected', 'true');
+      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[index]]);
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', panels[index]);
+    }
+    await user.tab();
+    expect(list).not.toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('exposes named Memory controls and accepts a search and a tab change', async () => {
+    const agent = createAgent();
+    renderPage();
+    await screen.findByText(MEMORY_EMPTY);
+    const controls = agent
+      .snapshot()
+      .filter(
+        (entry) =>
+          !entry.offPage &&
+          entry.component !== 'more' &&
+          entry.component !== 'closed',
+      );
+    const labels = controls.map((entry) => entry.label);
+    for (const label of labels) expect(label).toBeTruthy();
+    for (const name of [
+      'Memory',
+      'Search memories',
+      'Search',
+      'Refresh',
+      'Export',
+    ]) {
+      expect(labels).toContain(name);
+    }
+    const about = controls
+      .find((entry) => entry.label === 'Memory')
+      ?.items?.find((item) => item.label === 'About you');
+    expect(about).toBeDefined();
+    const search = controls.find((entry) => entry.label === 'Search');
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [
+          { ref: 'Refresh', action: 'press' },
+          { ref: 'Search memories', action: 'setValue', args: ['tea'] },
+          { ref: search!.ref, action: 'press' },
+          { ref: 'Memory', action: 'setValue', args: [about!.value] },
+        ],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(daemon.searchMemories).toHaveBeenCalledWith(
+      'tea',
+      'agent-main',
+      200,
+    );
+    expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
+  });
+
   it('counts what each tab holds without changing its name', async () => {
     vi.mocked(daemon.recentMemories).mockResolvedValue([
       memoryFixture('m1', { content: 'Likes tea' }),
@@ -344,12 +406,11 @@ describe('MemoryPage: memories', () => {
     );
     expect(order()).toEqual(['Bravo', 'Charlie', 'Alpha']);
 
-    const types = screen.getByRole('group', { name: 'Type' });
-    await user.click(within(types).getByRole('button', { name: 'Fact' }));
-    expect(within(types).getByRole('button', { name: 'Fact' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const type = screen.getByRole('combobox', {
+      name: 'Filter memories by type',
+    });
+    await user.selectOptions(type, 'fact');
+    expect(type).toHaveValue('fact');
     expect(order()).toEqual(['Charlie', 'Alpha']);
   });
 
@@ -367,6 +428,11 @@ describe('MemoryPage: memories', () => {
     await screen.findByText('Recent one');
 
     const box = screen.getByRole('searchbox', { name: 'Search memories' });
+    await user.type(box, 'unsubmitted draft');
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue('');
+    expect(daemon.searchMemories).not.toHaveBeenCalled();
     await user.type(box, ' tea {Enter}');
     expect(await screen.findByText('Likes tea')).toBeVisible();
     expect(daemon.searchMemories).toHaveBeenCalledWith(
@@ -389,6 +455,7 @@ describe('MemoryPage: memories', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(await screen.findByText('Recent one')).toBeVisible();
+    expect(box).toHaveFocus();
     expect(
       screen.queryByRole('option', { name: 'Most relevant' }),
     ).not.toBeInTheDocument();
@@ -1207,6 +1274,21 @@ describe('MemoryPage: People & things', () => {
 });
 
 describe('MemoryPage: page', () => {
+  it('uses the keyboard to navigate Export and restores focus on Escape', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(MEMORY_EMPTY);
+    const trigger = screen.getByRole('button', { name: 'Export' });
+    trigger.focus();
+    await user.keyboard('{Enter}{End}');
+    expect(
+      screen.getByRole('menuitem', { name: 'Markdown, all agents' }),
+    ).toHaveAttribute('data-highlighted');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('offers an Export menu for this agent or all agents', async () => {
     const user = userEvent.setup();
     renderPage();

@@ -23,19 +23,19 @@
   height: 3px;
   border: 0;
   appearance: none;
-  background: rgb(255 255 255 / 0.1);
+  background: rgb(var(--ink-rgb) / 0.1);
 }
 
 .session-context-note progress::-webkit-progress-bar {
-  background: rgb(255 255 255 / 0.1);
+  background: rgb(var(--ink-rgb) / 0.1);
 }
 
 .session-context-note progress::-webkit-progress-value {
-  background: #f2b44b;
+  background: var(--ph-warning);
 }
 
 .session-context-note progress::-moz-progress-bar {
-  background: #f2b44b;
+  background: var(--ph-warning);
 }
 
 .session-kept-summary {
@@ -46,9 +46,9 @@
   margin: 0;
   padding: 16px;
   border: 1px solid rgb(var(--ink-rgb) / 0.12);
-  border-radius: 8px;
-  background: #191918f2;
-  color: #ededf0;
+  border-radius: var(--panel-radius);
+  background: var(--ph-panel);
+  color: var(--ph-ink);
 }
 
 .session-kept-summary-head {
@@ -56,13 +56,13 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
-  color: #ededf0;
+  color: var(--ph-ink);
   font-size: 13px;
 }
 
 .session-kept-summary-head > svg {
   flex: none;
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 
 .session-kept-summary-head > span:nth-child(2) {
@@ -78,13 +78,13 @@
   gap: 5px;
   border: 0;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--ph-link);
   font-size: 13px;
 }
 
 .session-kept-summary-toggle:focus-visible,
 .session-kept-summary-foot button:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--ph-focus);
   outline-offset: 3px;
 }
 
@@ -104,7 +104,7 @@
 }
 
 .session-kept-summary-body li::marker {
-  color: #7fcb8a;
+  color: var(--ph-success);
 }
 
 .session-kept-summary-foot {
@@ -120,7 +120,7 @@
 .session-kept-summary-foot button {
   border: 0;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--ph-link);
   font-size: 13px;
   text-align: left;
 }

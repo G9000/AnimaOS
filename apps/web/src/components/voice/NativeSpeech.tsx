@@ -8,6 +8,7 @@ import {
 import { speechTextIsValid } from '@animaos/sdk';
 import type { ChatMessage } from '../../lib/types';
 import { daemon } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 export interface NativeSpeechProps {
   agentId: string;
@@ -434,7 +435,7 @@ export function NativeSpeech({
 
   return (
     <section
-      className="mt-2 border-t border-line px-4 py-2 text-xs text-ink-2"
+        className="studio-native-speech mt-2 border-t border-line px-4 py-2 text-xs text-ink-2"
       aria-label="Native speech"
     >
       <label htmlFor={selectId}>Assistant reply for speech</label>{' '}
@@ -472,7 +473,7 @@ export function NativeSpeech({
         disabled={disabled || !selected || Boolean(snapshot)}
         onClick={generate}
       >
-        Generate speech with OpenAI API
+        <PhosphorIcon name="speaker" /> Generate speech with OpenAI API
       </button>
       {activeOwner &&
         (activeOwner.phase === 'checking' ||
@@ -482,7 +483,7 @@ export function NativeSpeech({
             className="studio-tool-button ml-2"
             onClick={discard}
           >
-            Stop generating speech
+            <PhosphorIcon name="stop" /> Stop generating speech
           </button>
         )}
       {activeOwner?.hasBlob && (
@@ -498,7 +499,7 @@ export function NativeSpeech({
             }
             onClick={play}
           >
-            Play speech
+            <PhosphorIcon name="play" /> Play speech
           </button>
           {activeOwner.hasPlayer && (
             <button
@@ -506,7 +507,7 @@ export function NativeSpeech({
               className="studio-tool-button ml-2"
               onClick={stopPlayback}
             >
-              Stop speech
+              <PhosphorIcon name="stop" /> Stop speech
             </button>
           )}
           <button
@@ -514,7 +515,7 @@ export function NativeSpeech({
             className="studio-tool-button ml-2"
             onClick={discard}
           >
-            Discard speech
+            <PhosphorIcon name="trash" /> Discard speech
           </button>
         </>
       )}

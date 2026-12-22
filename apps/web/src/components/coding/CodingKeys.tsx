@@ -89,6 +89,7 @@ export function CodingKeys({ agentId }: { agentId: string }) {
             <SettingsRow
               as="li"
               key={key.name}
+              icon="key"
               title={key.label}
               description={<code className="coding-key-name">{key.name}</code>}
               control={
@@ -100,6 +101,7 @@ export function CodingKeys({ agentId }: { agentId: string }) {
                     checked={key.enabled}
                     disabled={!key.saved || saving}
                     label={`Hand ${key.label} to coding apps`}
+                    agentConfirmation={`Change whether coding apps can use the ${key.label}.`}
                     onChange={(on) => void toggle(key.name, on)}
                   />
                 </>

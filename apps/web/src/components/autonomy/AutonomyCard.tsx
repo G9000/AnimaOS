@@ -9,6 +9,7 @@ import {
   type AgentAutonomy,
   type AutonomyPatch,
 } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { Switch } from '../ui-bits';
 import {
   SettingsCard,
@@ -184,6 +185,14 @@ export function AutonomyCard({
                 className={`sk-row sk-choice${autonomy.mode === mode.value ? ' is-selected' : ''}`}
               >
                 <div className="sk-row-main">
+                  <span className="sk-row-text">
+                    <PhosphorIcon name={mode.value === 'free' ? 'secure' : 'lock'} />
+                    <span className="sk-row-title">{mode.label}</span>
+                    <span className="sk-row-desc">{mode.summary}</span>
+                  </span>
+                  {mode.value === 'free' && (
+                    <span className="sk-badge is-accent">Recommended</span>
+                  )}
                   <input
                     type="radio"
                     name={`autonomy-${agentId}`}
@@ -192,21 +201,15 @@ export function AutonomyCard({
                     disabled={saving}
                     onChange={() => void save({ mode: mode.value })}
                   />
-                  <span className="sk-row-text">
-                    <span className="sk-row-title">{mode.label}</span>
-                    <span className="sk-row-desc">{mode.summary}</span>
-                  </span>
-                  {mode.value === 'free' && (
-                    <span className="sk-badge is-accent">Recommended</span>
-                  )}
                 </div>
               </label>
             ))}
             <div
-              className="sk-row autonomy-custom"
+              className="sk-row sk-row-text autonomy-custom"
               data-selected={autonomy.mode === 'custom' || undefined}
               aria-current={autonomy.mode === 'custom' || undefined}
             >
+              <PhosphorIcon name="sliders" />
               <span className="sk-row-title">Custom</span>
               <span className="sk-row-desc">
                 Appears when you've set your own rules. Pick one of the above to
@@ -226,12 +229,14 @@ export function AutonomyCard({
           >
             <SettingsCard>
               <SettingsRow
+                icon="spark"
                 title="Use the smart check"
                 control={
                   <Switch
                     checked={autonomy.smartCheck}
                     disabled={saving}
                     label="Smart check"
+                    agentConfirmation="Change the agent’s smart check setting."
                     onChange={(on) => void save({ smartCheck: on })}
                   />
                 }
@@ -306,6 +311,7 @@ export function AutonomyCard({
                   }}
                 />
                 <button type="submit" className="ui-button" disabled={saving}>
+                  <PhosphorIcon name="plus" />
                   Add
                 </button>
               </form>

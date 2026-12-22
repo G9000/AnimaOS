@@ -9,6 +9,7 @@ import {
   type ForeignSource,
 } from '../../lib/daemon-api';
 import { ShieldIcon, XIcon } from '../icons';
+import { SectionTabs } from '../SectionTabs';
 import './import-conversation.css';
 
 const SOURCES: { id: ForeignSource; label: string }[] = [
@@ -156,92 +157,80 @@ export function ImportConversationDialog({
             <XIcon size={14} />
           </button>
         </div>
-        <div className="import-dialog-tabs" role="tablist">
-          {SOURCES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={item.id === source}
-              className="import-dialog-tab"
-              onClick={() => setSource(item.id)}
+        <SectionTabs label="Import source" items={SOURCES} value={source} onChange={setSource}>
+          <div className="import-dialog-body">
+            <div
+              className="import-dialog-list"
+              role="listbox"
+              aria-label={`${label} conversations`}
             >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="import-dialog-body">
-          <div
-            className="import-dialog-list"
-            role="listbox"
-            aria-label={`${label} conversations`}
-          >
-            {sessions === null && !error && (
-              <p className="import-dialog-empty">Looking for conversations…</p>
-            )}
-            {sessions !== null && sessions.length === 0 && (
-              <p className="import-dialog-empty">
-                No {label} conversations on this computer.
-              </p>
-            )}
-            {sessions?.map((session) => (
-              <button
-                key={session.handle}
-                type="button"
-                role="option"
-                aria-selected={session.handle === selected}
-                className="import-dialog-item"
-                onClick={() => setSelected(session.handle)}
-              >
-                <span className="import-dialog-item-title">
-                  {session.title}
-                </span>
-                <span className="import-dialog-item-meta">
-                  <span className="import-dialog-cwd">
-                    {shortCwd(session.cwd)}
+              {sessions === null && !error && (
+                <p className="import-dialog-empty">Looking for conversations…</p>
+              )}
+              {sessions !== null && sessions.length === 0 && (
+                <p className="import-dialog-empty">
+                  No {label} conversations on this computer.
+                </p>
+              )}
+              {sessions?.map((session) => (
+                <button
+                  key={session.handle}
+                  type="button"
+                  role="option"
+                  aria-selected={session.handle === selected}
+                  className="import-dialog-item"
+                  onClick={() => setSelected(session.handle)}
+                >
+                  <span className="import-dialog-item-title">
+                    {session.title}
                   </span>
-                  <span>
-                    {formatDay(session.modifiedAt)} ·{' '}
-                    {formatSize(session.sizeBytes)}
-                  </span>
-                </span>
-              </button>
-            ))}
-            {nextCursor && (
-              <button
-                type="button"
-                className="import-dialog-more"
-                onClick={loadMore}
-              >
-                Show older
-              </button>
-            )}
-          </div>
-          <div className="import-dialog-preview" aria-live="polite">
-            {preview ? (
-              <>
-                <div className="import-dialog-preview-head">
-                  <strong>{preview.title}</strong>
-                  <span>{preview.messageCount} messages</span>
-                </div>
-                {preview.messages.map((message, index) => (
-                  <div
-                    key={index}
-                    className="import-dialog-message"
-                    data-role={message.role}
-                  >
-                    <span className="import-dialog-who">
-                      {message.role === 'user' ? 'you' : label}
+                  <span className="import-dialog-item-meta">
+                    <span className="import-dialog-cwd">
+                      {shortCwd(session.cwd)}
                     </span>
-                    <p>{message.text}</p>
+                    <span>
+                      {formatDay(session.modifiedAt)} ·{' '}
+                      {formatSize(session.sizeBytes)}
+                    </span>
+                  </span>
+                </button>
+              ))}
+              {nextCursor && (
+                <button
+                  type="button"
+                  className="import-dialog-more"
+                  onClick={loadMore}
+                >
+                  Show older
+                </button>
+              )}
+            </div>
+            <div className="import-dialog-preview" aria-live="polite">
+              {preview ? (
+                <>
+                  <div className="import-dialog-preview-head">
+                    <strong>{preview.title}</strong>
+                    <span>{preview.messageCount} messages</span>
                   </div>
-                ))}
-              </>
-            ) : (
-              selected && <p className="import-dialog-empty">Reading…</p>
-            )}
+                  {preview.messages.map((message, index) => (
+                    <div
+                      key={index}
+                      className="import-dialog-message"
+                      data-role={message.role}
+                    >
+                      <span className="import-dialog-who">
+                        {message.role === 'user' ? 'you' : label}
+                      </span>
+                      <p>{message.text}</p>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                selected && <p className="import-dialog-empty">Reading…</p>
+              )}
+            </div>
           </div>
-        </div>
+        </SectionTabs>
         <div className="import-dialog-foot">
           <ShieldIcon size={13} aria-hidden />
           <span className="import-dialog-note">
@@ -250,14 +239,14 @@ export function ImportConversationDialog({
           </span>
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             onClick={onClose}
           >
             Cancel
           </button>
           <button
             type="button"
-            className="import-dialog-primary"
+            className="ui-button is-primary"
             disabled={!selected || importing}
             onClick={doImport}
           >

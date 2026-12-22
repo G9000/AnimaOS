@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
+import { getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +49,29 @@ describe('CodingKeys', () => {
     expect(save).toHaveBeenCalledWith('agent-1', ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
     await waitFor(() => expect(toggle('OpenAI API key')).toBeEnabled());
     expect(toggle('OpenAI API key')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('asks before a UI agent can change which saved keys coding apps receive', async () => {
+    vi.spyOn(daemon, 'codingKeys').mockResolvedValue({ keys });
+    const save = vi.spyOn(daemon, 'setCodingKeys').mockImplementation(async (_agentId, names) => ({
+      keys: keys.map((key) => ({ ...key, enabled: names.includes(key.name) })),
+    }));
+    let approved = false;
+    const agent = createAgent({ allow: (step) => !step.confirm || approved });
+    render(<CodingKeys agentId="agent-1" />);
+    await screen.findByRole('switch', { name: /OpenAI API key/ });
+    const enable = () => getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [{ ref: 'Hand OpenAI API key to coding apps', action: 'setChecked', args: [true] }],
+      }),
+    );
+    const refused = await enable();
+    expect(refused.ok, refused.error?.message).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    approved = true;
+    const accepted = await enable();
+    expect(accepted.ok, accepted.error?.message).toBe(true);
+    expect(save).toHaveBeenCalledWith('agent-1', ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
   });
 
   it('puts a key back and says why when the daemon refuses', async () => {

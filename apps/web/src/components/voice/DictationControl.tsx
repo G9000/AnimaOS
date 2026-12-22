@@ -13,7 +13,7 @@ import {
   useVoiceSettings,
   type VoiceSettings,
 } from '../../lib/voice-settings';
-import { MicIcon } from '../icons';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { VoiceMeter } from './VoiceMeter';
 
 export interface DictationControlProps {
@@ -109,7 +109,7 @@ function DictationInput(props: InputProps) {
           retry();
         }}
       >
-        {compact ? <MicIcon size={16} /> : label}
+        {compact ? <PhosphorIcon name={checking ? 'clock' : 'again'} /> : label}
       </button>
       {help && props.statusTarget
         ? createPortal(help, props.statusTarget)
@@ -265,7 +265,7 @@ function MicrophoneButton({
         title={help + '. Open voice settings'}
         aria-label={help + '. Open voice settings'}
       >
-        {compact ? <MicIcon size={16} /> : help}
+        {compact ? <PhosphorIcon name="mic" /> : help}
       </a>
     );
   }
@@ -280,6 +280,14 @@ function MicrophoneButton({
             ? 'Hold to talk'
             : 'Dictate message';
   const holding = mode === 'hold';
+  const icon =
+    state === 'starting'
+      ? 'close'
+      : state === 'stopping'
+        ? 'clock'
+        : active
+          ? 'stop'
+          : 'mic';
   const status =
     state === 'starting'
       ? 'Waiting for microphone access…'
@@ -416,7 +424,7 @@ function MicrophoneButton({
           (pushToTalk ? ' is-hold' : '')
         }
       >
-        {compact ? <MicIcon size={16} /> : label}
+        {compact ? <PhosphorIcon name={icon} /> : label}
       </button>
       {panel && statusTarget ? createPortal(panel, statusTarget) : panel}
     </div>

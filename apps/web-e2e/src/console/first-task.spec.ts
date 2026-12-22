@@ -79,9 +79,10 @@ test('a new owner can skip, compare locally on a narrow screen and reopen checke
     } });
   });
   await page.goto(origin);
+  await button('Set up Anima').click();
   await button('Try a task').click();
   await button('Skip guide').click();
-  await expect(button('Set it up')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose a model' })).toBeVisible();
   await button('Try a task').click();
   await button('Compare two quotes').click();
   await expect(guide).toContainText('Local example');
@@ -101,6 +102,7 @@ test('a new owner can skip, compare locally on a narrow screen and reopen checke
   await button('Back to setup').click();
   await expect(button('Try a task')).toBeVisible();
   await page.reload();
+  await button('Set up Anima').click();
   await button('Try a task').click();
   await expect(guide).toContainText('Local example');
   await expect(button('Open result').or(result).first()).toBeVisible();
@@ -123,7 +125,7 @@ test('when model setup fails the owner can use selected notes, then retry setup'
     } });
   });
   await page.goto(origin);
-  await button('Set it up').click();
+  await button('Set up Anima').click();
   await expect(button('Retry providers')).toBeVisible();
   await button('Try a task').click();
   await button('Prepare a meeting brief').click();
@@ -170,6 +172,7 @@ test('Stop prevents a late response from replacing a fresh result', async ({ pag
     }
   });
   await page.goto(origin);
+  await button('Set up Anima').click();
   await button('Try a task').click();
   await button('Prepare a meeting brief').click();
   await button('Send').click();

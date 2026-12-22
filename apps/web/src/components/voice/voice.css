@@ -43,7 +43,7 @@
 }
 
 .voice-capture-bar a {
-  color: var(--color-action);
+  color: var(--ph-link);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -54,18 +54,44 @@
 }
 
 .voice-level {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 2px;
-  height: 24px;
-  color: var(--color-action);
+  width: min(100%, 320px);
+  height: 56px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.voice-capture-bar .voice-level {
+  flex: 1 1 100px;
+  max-width: 320px;
+  margin-inline: auto;
 }
 
 .voice-level > span {
-  flex: none;
-  width: 2px;
-  border-radius: 2px;
-  background: currentColor;
+  width: 100%;
+  max-height: 100%;
+  transition: height 100ms linear;
+}
+
+.voice-level svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 1.2;
+  stroke-dasharray: 1.2 2.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-level > span {
+    max-height: 2px;
+    transition: none;
+  }
+}
+
+:root[data-appearance-reduce-motion='true'] .voice-level > span {
+  max-height: 2px;
+  transition: none;
 }
 
 .studio-dictation-button.is-hold {
@@ -100,7 +126,105 @@
   font: 11px var(--font-mono);
 }
 
-.voice-sample .settings-item-text :is(p, label) {
+.voice-sample {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.voice-sample-overview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.voice-sample-wave {
+  display: grid;
+  place-items: center;
+  width: min(32%, 220px);
+  aspect-ratio: 3 / 1;
+  min-height: 56px;
+}
+
+.voice-sample-wave img {
+  width: 100%;
+  filter: var(--ph-art-filter);
+}
+
+.composer-transcription {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 8px;
+  container: transcription / inline-size;
+  font-size: 13px;
+}
+
+.composer-transcription > *,
+:is(.composer-transcription, .studio-native-speech) :is(select, .studio-tool-button) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.voice-record-actions,
+.voice-sample-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-record-actions {
+  min-width: 0;
+}
+
+@container transcription (max-width: 480px) {
+  .voice-record-actions {
+    width: 100%;
+  }
+
+  .voice-record-actions > span {
+    flex-basis: 100%;
+  }
+
+  .voice-record-actions .studio-tool-button {
+    flex: 1 1 120px;
+    min-height: var(--ph-touch);
+    padding: 6px;
+  }
+}
+
+.voice-sample-actions .settings-item-action {
+  justify-content: center;
+}
+
+.voice-record-actions .studio-tool-button[aria-disabled='true'],
+.voice-sample-actions .settings-item-action[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@container voice-input (max-width: 510px) {
+  .voice-sample-overview {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .voice-sample-wave {
+    align-self: center;
+    width: min(100%, 200px);
+  }
+
+  .voice-sample-actions .settings-item-action {
+    flex-grow: 1;
+    min-height: var(--ph-touch);
+  }
+}
+
+.voice-sample :is(p, label) {
   margin: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -108,7 +232,7 @@
   font-size: 13px;
 }
 
-.voice-sample .settings-item-text [role='alert'] {
+.settings-window .settings-form .voice-sample [role='alert'] {
   color: var(--color-danger);
 }
 
@@ -121,8 +245,12 @@
     column-gap: 8px;
     padding-inline: 4px;
   }
-  .voice-capture-bar kbd,
-  .voice-capture-bar .voice-level > span:nth-child(-n + 12) {
+  .voice-capture-bar .voice-level {
+    order: -1;
+    flex-basis: 100%;
+    height: 42px;
+  }
+  .voice-capture-bar kbd {
     display: none;
   }
 }

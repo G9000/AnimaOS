@@ -29,16 +29,22 @@ Use a true-black canvas, flat colors, a lettering-only wordmark and compact 3 px
 
 [Set up Anima](index.html#screens/workspace) and [Open workspace](index.html#screens/open) are the two starting paths. A returning workspace can [resume its conversation](index.html#screens/history) without repeating model setup. The order of setup steps and the default permission are illustrative. The original studies document earlier options and may differ from the current examples.
 
+## Console integration
+
+The [React console](../../apps/web/DESIGN.md) imports [tokens.css](tokens.css) directly. [The console theme](../../apps/web/src/phosphor.css) maps the palette to ui-sdk and the existing controls, including light mode and custom accents. The `.ph-dark` scope keeps standalone setup and highlighted code legible in either theme. The [icon component](../../apps/web/src/components/PhosphorIcon.tsx) uses the original SVG files and the compact drawings where available.
+
+Welcome uses the original framed eye artwork. **Try a task** is available from empty chat and model setup. Keep the current app behaviour and recovery paths when applying an illustrative screen.
+
 ## How coverage is counted
 
-The [CSV](downloads/ui-coverage.csv) contains 514 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
+The [CSV](downloads/ui-coverage.csv) contains 516 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
 
 | Inputs                                                             | Links |
 | ------------------------------------------------------------------ | ----: |
 | Console destinations, including 16 settings sections               |    23 |
-| Web and shared UI source files                                     |   196 |
+| Web and shared UI source files                                     |   197 |
 | UI studies for proposed components                                 |     5 |
-| Stylesheets                                                        |    30 |
+| Stylesheets                                                        |    31 |
 | Top-level design-board frames, including dividers and studies      |   121 |
 | Nested board states, including 29 chat parts and 23 setup variants |    52 |
 | Additional states of shared components                             |    49 |

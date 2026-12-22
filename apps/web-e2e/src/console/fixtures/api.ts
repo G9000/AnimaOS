@@ -876,6 +876,8 @@ export async function installConsoleFixture(
       return json(route, { connectors: [] });
     if (get && path === `/api/agents/${AGENT}/schedules`)
       return json(route, { schedules: [] });
+    if (get && path === `/api/agents/${AGENT}/goal-activity`)
+      return json(route, { goals: [] });
     if (path === `/api/agents/${AGENT}/sessions`) {
       if (get)
         return json(route, { sessions: state.sessions, nextCursor: null });
@@ -888,12 +890,14 @@ export async function installConsoleFixture(
       }
     }
     const scoped = path.match(
-      /^\/api\/agents\/companion\/sessions\/([^/]+)(?:\/(messages|runs|attachments))?$/,
+      /^\/api\/agents\/companion\/sessions\/([^/]+)(?:\/(messages|runs|attachments|goals))?$/,
     );
     if (scoped) {
       const id = scoped[1],
         record = state.sessions.find((s) => s.id === id);
       if (!record) throw new Error(`Unknown session ${id}`);
+      if (get && scoped[2] === 'goals')
+        return json(route, { clearGeneration: record.clearGeneration ?? 0, goals: [] });
       if (get && scoped[2] === 'messages')
         return json(route, {
           messages: state.messages[id] ?? [],

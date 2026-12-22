@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PhosphorIcon } from './PhosphorIcon';
 
 export function CopyMessage({ text }: { text: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'error'>('idle');
@@ -20,7 +21,8 @@ export function CopyMessage({ text }: { text: string }) {
           timer.current = setTimeout(() => setState('idle'), 2500);
         }}
       >
-        {state === 'copied' ? '✓ Copied' : 'Copy'}
+        <PhosphorIcon name={state === 'copied' ? 'check' : 'copy'} />
+        {state === 'copied' ? 'Copied' : 'Copy'}
       </button>
       {state === 'error' && (
         <span role="status">

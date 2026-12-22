@@ -164,6 +164,7 @@ export function ProviderKeys({
                 as="li"
                 key={pool.id}
                 className="key-provider"
+                icon="key"
                 title={label(pool.id)}
                 description={poolSummary(pool)}
                 control={
@@ -233,6 +234,7 @@ export function ProviderKeys({
         {addable.length > 0 && (
           <SettingsRow
             className="key-add-panel"
+            icon="key"
             title={connected.length > 0 ? 'Add a key' : 'Add your first key'}
             description="Pick a provider and paste its key."
           >

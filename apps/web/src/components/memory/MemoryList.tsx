@@ -8,6 +8,7 @@ import type {
 import { MAX_MEMORY_EDIT_CHARS } from '@animaos/sdk';
 
 import { formatWhen } from '../../lib/approvals';
+import { PhosphorIcon } from '../PhosphorIcon';
 import {
   DELETE_MEMORY_PROMPT,
   MEMORY_TYPE_LABELS,
@@ -28,6 +29,12 @@ import { RevealedText } from './RevealedText';
 
 const TRAIL_FAILED = 'Couldn’t load the trail.';
 const TRAIL_EMPTY = 'Nothing else cites this memory.';
+const MEMORY_ICONS = {
+  fact: 'memory',
+  observation: 'eye',
+  task_result: 'check',
+  reflection: 'idea',
+} as const;
 
 export interface MemoryListProps {
   memories: readonly MemoryEntry[];
@@ -128,6 +135,9 @@ function MemoryRow({
         />
       ) : (
         <div className="memory-item-body">
+          <span className="memory-item-icon" aria-hidden>
+            <PhosphorIcon name={MEMORY_ICONS[displayedMemory.type]} />
+          </span>
           <p
             className={`memory-content${long && !expanded ? ' is-clamped' : ''}`}
           >

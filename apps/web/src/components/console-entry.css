@@ -11,7 +11,7 @@
 .console-entry > div {
   flex: none;
   padding: clamp(24px, 6vh, 60px) clamp(16px, 4vw, 24px);
-  font: 400 14px/1.55 var(--font-sans);
+  font: var(--ph-body);
 }
 
 .console-access {
@@ -22,21 +22,20 @@
 }
 
 .console-entry header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  display: grid;
+  justify-items: start;
+  gap: var(--ph-space-6);
 }
 
-.console-entry .entry-orb {
-  flex: none;
-  width: 48px;
-  height: 48px;
+.console-entry .ph-wordmark {
+  width: 108px;
 }
 
 .console-entry h1 {
   margin: 0;
-  font: 600 clamp(21px, 2.3vw, 26px)/1.25 var(--font-sans);
-  letter-spacing: -0.025em;
+  font: var(--ph-heading);
+  font-size: clamp(1.625rem, 4vw, 2.0625rem);
+  letter-spacing: -0.04em;
 }
 
 .console-entry p {
@@ -61,8 +60,8 @@
 
 .console-entry input.field,
 .console-entry .ui-button {
-  min-height: 40px;
-  font-size: 14px;
+  min-height: var(--ph-control);
+  font-size: 0.9375rem;
 }
 
 @media (max-width: 560px) {

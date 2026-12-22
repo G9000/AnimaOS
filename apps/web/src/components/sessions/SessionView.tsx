@@ -30,7 +30,10 @@ import type { SlashCommand } from '../../lib/slash-commands';
 import { sessionUsageLine } from '../../lib/usage';
 import type { AgentDetail, ChatMessage } from '../../lib/types';
 import { Composer, MessageList } from '../ChatScreen';
+import { ownerNameFromSystem } from '../../lib/owner-name';
+import { ChatGreeting } from '../ConversationStarters';
 import { FirstTaskLauncher } from '../onboarding/FirstTaskGuide';
+import type { RecentChats } from '../ConversationStarters';
 import type { ComposerModeState, ComposerModelState } from '../ComposerMode';
 import {
   buildHistory,
@@ -112,6 +115,7 @@ export interface SessionComposerState {
 
 export interface SessionViewProps {
   agent: AgentDetail;
+  recentChats?: RecentChats;
   /** null for a new chat that has no session yet. */
   session: Session | null;
   messages: ChatMessage[];
@@ -347,6 +351,7 @@ const GENERIC_SAVE_AGENT_NAME = 'Helper agent';
 /** One session (or a new chat): its transcript and composer (spec §15.2). */
 export function SessionView({
   agent,
+  recentChats,
   session,
   messages,
   knownAttachments,
@@ -868,6 +873,7 @@ export function SessionView({
       {footer.kind === 'composer' ? (
         <Composer
           agentName={agent.name}
+          recentChats={recentChats}
           showStarters={
             (!session || session.kind === 'chat') &&
             !loadingHistory && !thinking && items.length === 0
@@ -925,7 +931,14 @@ export function SessionView({
             <>
               {(!session || session.kind === 'chat') && !loadingHistory && !thinking &&
                 !composer.draft && !composer.disabled && !composer.attachments?.items.length &&
-                items.length === 0 && <FirstTaskLauncher location="chat" />}
+                items.length === 0 && (
+                  <div className="chat-welcome">
+                    <ChatGreeting
+                      name={agent.workspaceRole === 'helper' ? undefined : ownerNameFromSystem(agent.system)}
+                    />
+                    <FirstTaskLauncher location="chat" />
+                  </div>
+                )}
               {checks.controls}
               {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (

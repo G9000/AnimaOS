@@ -206,7 +206,7 @@ export function WorkspaceCapabilities({ online }: { online: boolean }) {
                 placeholder="Find a tool…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="tools-search"
+                className="field tools-search"
               />
             </div>
             <section

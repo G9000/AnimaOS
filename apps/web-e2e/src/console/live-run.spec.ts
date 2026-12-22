@@ -40,12 +40,19 @@ test('accepted run streams UTF-16 deltas, tools and one persisted reply', async 
   // The same live run can be inspected if Show work is enabled in another tab.
   await page.evaluate(() => {
     const key = 'anima.appearance';
-    const newValue = JSON.stringify({ showWork: true });
+    const newValue = JSON.stringify({ showWork: true, theme: 'light' });
     localStorage.setItem(key, newValue);
     window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
   });
   await expect(step).toHaveAccessibleName(/Read file.*running/);
   await expect(step.getByTitle('read_file')).toBeVisible();
+  const work = page.locator('.tool-block-card');
+  await expect(work).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(work).toHaveCSS('border-top-width', '0px');
+  await expect(work.getByText('Working', { exact: true })).toHaveCSS(
+    'color',
+    'rgb(33, 31, 34)',
+  );
   await fixture.emit({
     type: 'tool.finished',
     ...about(run),

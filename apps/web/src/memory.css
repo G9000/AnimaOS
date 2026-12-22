@@ -1,208 +1,457 @@
-/* The Memory page (spec §15.4). Everything the companion wrote is text. */
+/* Settings · Memory */
 .memory-page {
+  container: memory / inline-size;
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 16px;
-  overflow-y: auto;
-  padding: 24px;
+  color: var(--ph-ink);
 }
+
+.memory-tab-count {
+  color: var(--ph-muted);
+  font: var(--ph-code);
+}
+
 .memory-header,
-.memory-toolbar,
 .memory-actions,
+.memory-facts-head,
 .memory-meta,
 .memory-tags,
-.memory-tabs,
 .memory-confirm,
 .memory-edit-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 6px 10px;
+}
+
+.memory-header {
+  flex: none;
+  gap: 4px;
+}
+
+.memory-page .section-tabs-head:has(.memory-export .memory-error) {
+  flex-wrap: wrap;
+}
+
+.memory-header:has(.memory-error) {
+  max-width: 100%;
+  justify-content: flex-end;
+}
+
+.memory-export:has(.memory-error) {
+  display: contents;
+}
+
+.memory-export .memory-error {
+  flex-basis: 100%;
+  text-align: end;
+}
+
+.memory-action,
+.memory-search button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
+  min-width: var(--ph-touch);
+  height: var(--ph-touch);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: none;
+  color: var(--ph-sub);
+  font-size: var(--ph-control-text);
+  font-weight: 510;
 }
-.memory-header h2,
-.memory-section h3 {
-  color: var(--color-ink);
-  font-size: 15px;
-  font-weight: 600;
+
+.memory-action:is(:hover, [data-open]),
+.memory-search button:hover {
+  background: var(--ph-raised);
+  color: var(--ph-ink);
 }
-.memory-section h4 {
-  color: var(--color-ink-2);
-  font-size: 13px;
-  font-weight: 600;
+
+.memory-action:disabled {
+  color: var(--ph-muted);
+  cursor: progress;
 }
-.memory-section h3:focus,
-.memory-section h4:focus {
-  outline: none;
+
+.memory-export-menu {
+  min-width: min(14rem, 90vw);
+  max-height: var(--available-height);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  color: var(--ph-ink);
+  box-shadow: var(--elevation-popover);
 }
-.memory-tabs {
-  border-bottom: 1px solid var(--color-line);
-  padding-bottom: 8px;
+
+.memory-export-menu [data-slot='menu-item'] {
+  min-height: var(--ph-touch);
+  height: auto;
+  padding: 8px 12px;
+  border-radius: var(--ph-radius);
+  font-size: var(--ph-control-text);
+  cursor: pointer;
 }
-.memory-tab {
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 6px 12px;
-  color: var(--color-ink-2);
-  font-size: 13px;
+
+.memory-export-menu [data-highlighted] {
+  background: var(--ph-raised);
+  box-shadow: inset 2px 0 var(--ph-focus);
 }
-.memory-tab[aria-selected='true'] {
-  border-color: var(--color-line);
-  background: var(--color-abyss);
-  color: var(--color-ink);
-}
-.memory-section,
+
+.memory-page .section-tab-panel:not([hidden]),
 .memory-group,
 .memory-list,
 .memory-item-body,
 .memory-form,
 .memory-trail {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 10px;
 }
-.memory-list {
-  gap: 8px;
+
+.memory-page .section-tab-panel:not([hidden]) {
+  padding: 0;
+  gap: 16px;
 }
-.memory-item {
+
+.memory-page .section-tab-panel :is(h3, h4):focus {
+  outline: none;
+}
+
+.memory-toolbar {
+  --control-height: var(--ph-control);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+}
+
+.memory-toolbar select {
+  min-width: 0;
+  height: var(--control-height);
+  text-overflow: ellipsis;
+}
+
+.memory-search {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  padding: 10px 12px;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--control-height);
+  border-radius: var(--ph-radius);
+  background: var(--ph-field);
+  transition: background-color var(--ph-quick);
 }
+
+.memory-search:hover {
+  background: var(--ph-field-hover);
+}
+
+.memory-search:focus-within {
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.memory-search input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  height: var(--ph-touch);
+  padding: 0 8px 0 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ph-ink);
+  font-size: 1rem;
+}
+
+.memory-search input::placeholder {
+  color: var(--ph-placeholder);
+}
+
+.memory-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.memory-facts-head {
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.memory-facts-head label {
+  min-height: var(--ph-touch);
+  cursor: pointer;
+}
+
+.memory-list {
+  gap: 0;
+  border-block: 1px solid var(--ph-line);
+}
+
+.memory-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: var(--ph-row);
+  padding-block: 12px;
+  gap: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.memory-item + .memory-item {
+  border-top: 1px solid var(--ph-line);
+}
+
+.memory-item > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.memory-item:has(> .memory-actions) > .memory-item-body {
+  grid-column: 1;
+}
+
+.memory-item > .memory-actions {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.memory-item-body {
+  position: relative;
+  gap: 4px;
+}
+
+.memory-item-body:has(.memory-item-icon) {
+  padding-inline-start: 34px;
+}
+
+.memory-item-icon {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
 .memory-content {
-  color: var(--color-ink);
-  font-size: 14px;
+  color: var(--ph-ink);
+  font-size: 0.9375rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.memory-content.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.memory-more {
+  align-self: flex-start;
+  min-height: var(--control-height);
+  color: var(--ph-link);
+  font-size: var(--ph-control-text);
+}
+
+.memory-more:hover {
+  text-decoration: underline;
+}
+
+.memory-actions {
+  gap: 2px;
+}
+
+.memory-actions button {
+  min-width: var(--ph-touch);
+  padding-inline: 9px;
+}
+
+.memory-actions .memory-note {
+  max-width: 24ch;
+}
+
 .memory-meta,
 .memory-empty,
 .memory-confirm-text,
 .memory-hint,
 .memory-hidden-note,
-.memory-note {
-  color: var(--color-ink-3);
-  font-size: 13px;
+.memory-note,
+.memory-label,
+.memory-error,
+.memory-replaced {
+  color: var(--ph-muted);
+  font-size: var(--ph-caption-size);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
+
+.memory-empty {
+  padding-block: 24px;
+  text-align: center;
+  font-size: var(--ph-control-text);
+}
+
+.memory-label {
+  color: var(--ph-sub);
+  font-weight: 550;
+}
+
+.memory-tags {
+  min-width: 0;
+  gap: 4px;
+}
+
+.memory-chip {
+  padding: 1px 6px;
+  border-radius: var(--ph-radius);
+  background: var(--ph-field);
+  color: var(--ph-sub);
+  font: var(--ph-code);
+}
+
+.memory-hidden-note,
+.memory-replaced {
+  color: var(--ph-warning);
+}
+
 .memory-hidden-note {
   display: block;
-  color: var(--color-amber);
 }
-.memory-label {
-  color: var(--color-ink-2);
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: capitalize;
-}
-.memory-chip {
-  border: 1px solid var(--color-line);
-  border-radius: 999px;
-  padding: 1px 8px;
-  color: var(--color-ink-2);
-  font-size: 12px;
-}
-.memory-replaced {
-  color: var(--color-amber);
-  font-size: 13px;
-}
+
 .memory-error {
-  color: var(--color-danger);
-  font-size: 13px;
+  color: var(--ph-error);
 }
+
 .memory-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  color: var(--color-ink-2);
-  font-size: 13px;
+  gap: 6px;
+  color: var(--ph-sub);
+  font-size: var(--ph-control-text);
 }
-.memory-field input[type='text'],
-.memory-field textarea,
-.memory-search input,
-.memory-toolbar select {
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  padding: 6px 8px;
-  background: var(--color-abyss);
-  color: var(--color-ink);
-  font-size: 13px;
+
+.memory-field :is(input[type='text'], textarea) {
+  min-height: var(--ph-control);
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: var(--ph-field);
+  color: var(--ph-ink);
+  font-size: 1rem;
 }
+
 .memory-field textarea {
-  min-height: 5rem;
+  min-height: 6rem;
+  resize: vertical;
 }
-.memory-search {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+
+.memory-field :is(input[type='text'], textarea):focus {
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
-.memory-search input {
-  min-width: 14rem;
-  flex: 1;
+
+.memory-edit-row input[type='range'] {
+  min-height: var(--ph-touch);
+  accent-color: var(--ph-action);
 }
+
 .memory-trail {
-  border-left: 2px solid var(--color-line);
-  padding-left: 10px;
-  color: var(--color-ink-2);
-  font-size: 13px;
+  padding: 12px;
+  border-inline-start: 2px solid var(--ph-line-strong);
+  background: var(--ph-field);
+  color: var(--ph-sub);
+  font-size: var(--ph-control-text);
 }
+
 .memory-trail ul {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 4px;
 }
-@media (max-width: 640px) {
-  .memory-page {
-    padding: 16px;
-  }
-  .memory-search input {
-    min-width: 0;
-    width: 100%;
-  }
-}
-.memory-core-title {
-  color: var(--color-ink);
-  font-size: 13px;
-  font-weight: 600;
-}
+
 .memory-usage {
   height: 6px;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-line);
+  border-radius: var(--ph-radius);
+  background: var(--ph-line);
 }
+
 .memory-usage-fill {
   height: 100%;
-  border-radius: 999px;
-  background: var(--color-accent);
+  background: var(--ph-action);
 }
-.memory-export {
-  position: relative;
+
+@container memory (min-width: 591px) and (max-width: 720px) {
+  .memory-action span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
-.memory-export-menu {
-  position: absolute;
-  right: 0;
-  z-index: 5;
-  display: flex;
-  min-width: 14rem;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 4px;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  background: var(--color-panel);
-  padding: 6px;
+
+@container memory (max-width: 590px) {
+  .memory-page .section-tabs-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    border: 0;
+  }
+
+  .memory-page .section-tabs-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr);
+    gap: 0 16px;
+    border-bottom: 1px solid var(--ph-line);
+  }
+
+  .memory-page .section-tab {
+    gap: 7px;
+  }
+
+  .memory-tab-count {
+    margin-inline-start: auto;
+  }
+
+  .memory-header {
+    justify-content: flex-end;
+  }
+
+  .memory-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .memory-search {
+    grid-column: 1 / -1;
+  }
+
+  .memory-item {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .memory-item > .memory-actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
-.memory-export-menu button {
-  border-radius: 8px;
-  padding: 6px 10px;
-  color: var(--color-ink);
-  font-size: 13px;
-  text-align: left;
-}
-.memory-export-menu button:hover,
-.memory-export-menu button:focus-visible {
-  background: var(--color-panel-2);
+
+@container memory (max-width: 350px) {
+  .memory-page .section-tab {
+    font-size: var(--ph-caption-size);
+  }
+
+  .memory-tab-count {
+    display: none;
+  }
 }

@@ -322,7 +322,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await startDaemon();
     const started = performance.now();
     await page.goto(consoleLaunchUrl(consoleOrigin, ownerToken));
-    const setup = page.getByRole('button', { name: 'Set it up' });
+    const setup = page.getByRole('button', { name: 'Set up Anima' });
     await expect(setup).toBeEnabled();
     const guide = page.getByRole('region', { name: 'First task', exact: true });
     const button = (name: string) => guide.getByRole('button', { name, exact: true });
@@ -345,6 +345,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       response.request().method() === 'POST' &&
       new URL(response.url()).pathname === '/api/first-task',
     );
+    await activate(setup);
     await activate(page.getByRole('button', { name: 'Try a task', exact: true }));
     await activate(button('Compare two quotes'));
     await expect(guide).toContainText('Local example');
@@ -402,6 +403,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(result.getByRole('heading', { name: 'Open questions' })).toBeVisible();
     await expect(result).toContainText('Who will unlock the hall?');
     await activate(button('Back to setup'));
+    await activate(page.getByRole('button', { name: 'Back', exact: true }));
     await expect(setup).toBeVisible();
     expect(guideSubmissions).toBe(2);
     expect(runSubmissions).toBe(0);

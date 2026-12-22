@@ -6,7 +6,7 @@
   z-index: 60;
   display: grid;
   place-items: start center;
-  padding: 72px 16px 16px;
+  padding: clamp(12px, 8dvh, 72px) clamp(8px, 3vw, 16px) 12px;
 }
 
 .import-dialog-dim {
@@ -20,12 +20,15 @@
   display: flex;
   flex-direction: column;
   width: min(840px, 100%);
-  max-height: calc(100vh - 96px);
-  background: #0e1215;
-  border: 1px solid rgb(var(--ink-rgb) / 0.12);
-  border-radius: var(--panel-radius);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
-  color: #fff;
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--ph-panel);
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  box-shadow: var(--elevation-window);
+  color: var(--ph-ink);
 }
 
 .import-dialog-head {
@@ -33,7 +36,7 @@
   align-items: center;
   gap: 12px;
   padding: 18px 20px;
-  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.08);
+  border-bottom: 1px solid var(--ph-line);
 }
 
 .import-dialog-titles {
@@ -44,8 +47,9 @@
 }
 
 .import-dialog-titles strong {
-  font-size: 17px;
-  font-weight: 500;
+  font-size: 1.25rem;
+  font-weight: 570;
+  letter-spacing: -0.025em;
 }
 
 .import-dialog-titles span,
@@ -54,47 +58,53 @@
   color: var(--color-ink-3);
 }
 
-.import-dialog-tabs {
+.import-dialog-empty {
+  margin: 0;
+  padding-block: 12px;
+}
+
+.import-dialog .section-tabs {
+  padding: 0 20px;
+}
+
+.import-dialog .section-tabs-list {
+  gap: 20px;
+}
+
+.import-dialog .section-tab-panel:not([hidden]) {
   display: flex;
-  gap: 6px;
-  padding: 12px 20px 0;
-}
-
-.import-dialog-tab {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.08);
-  border-radius: var(--control-radius);
-  background: none;
-  font-size: 13px;
-  color: var(--color-ink-3);
-  cursor: pointer;
-}
-
-.import-dialog-tab[aria-selected='true'] {
-  border-color: rgb(var(--ink-rgb) / 0.2);
-  background: rgb(255 255 255 / 0.08);
-  font-weight: 500;
-  color: #fff;
 }
 
 .import-dialog-body {
   display: flex;
   gap: 16px;
+  width: 100%;
   min-height: 0;
-  padding: 20px;
+  padding-bottom: 16px;
   overflow: hidden;
 }
 
 .import-dialog-list {
   display: flex;
-  flex: 0 0 360px;
+  flex: 0 1 44%;
+  min-width: 0;
   flex-direction: column;
   max-height: 460px;
   overflow-y: auto;
-  border: 1px solid rgb(var(--ink-rgb) / 0.08);
+  border: 1px solid var(--ph-line);
   border-radius: var(--panel-radius);
-  background: rgb(255 255 255 / 0.02);
+  background: var(--ph-field);
+}
+
+.import-dialog-list:has(> .import-dialog-empty),
+.import-dialog-list:empty {
+  flex-basis: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.import-dialog-preview:empty {
+  display: none;
 }
 
 .import-dialog-item {
@@ -103,7 +113,7 @@
   gap: 3px;
   padding: 10px 14px;
   border: 0;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
+  border-top: 1px solid var(--ph-line);
   background: none;
   text-align: left;
   color: inherit;
@@ -115,7 +125,8 @@
 }
 
 .import-dialog-item[aria-selected='true'] {
-  background: rgb(var(--color-accent-rgb, 79 168 232) / 0.08);
+  background: var(--ph-field-active);
+  box-shadow: inset 2px 0 var(--ph-focus);
 }
 
 .import-dialog-item-title {
@@ -142,7 +153,7 @@
 .import-dialog-more {
   padding: 10px 14px;
   border: 0;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
+  border-top: 1px solid var(--ph-line);
   background: none;
   font-size: 13px;
   color: var(--color-ink-3);
@@ -167,6 +178,7 @@
 
 .import-dialog-preview-head strong {
   flex: 1;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 500;
 }
@@ -185,7 +197,7 @@
 }
 
 .import-dialog-message[data-role='user'] {
-  background: rgb(255 255 255 / 0.04);
+  background: var(--ph-raised);
 }
 
 .import-dialog-message p {
@@ -208,30 +220,14 @@
   align-items: center;
   gap: 8px;
   padding: 14px 20px;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.08);
+  border-top: 1px solid var(--ph-line);
   color: var(--color-ink-3);
 }
 
 .import-dialog-note {
   flex: 1;
+  overflow-wrap: anywhere;
   font-size: 13px;
-}
-
-.import-dialog-primary {
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--panel-radius);
-  background: #fff;
-  font-size: 13px;
-  font-weight: 500;
-  color: #0e1215;
-  cursor: pointer;
-}
-
-.import-dialog-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .session-drawer-import {
@@ -241,14 +237,42 @@
   width: 100%;
   padding: 12px 16px;
   border: 0;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.07);
+  border-top: 1px solid var(--ph-line);
   background: none;
   font-size: 13px;
   color: var(--color-ink);
   cursor: pointer;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 480px) {
+  .import-dialog .section-tabs {
+    flex: none;
+    padding: 0 16px;
+  }
+
+  .import-dialog-foot {
+    align-items: stretch;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+
+  .import-dialog-foot > .ph-icon {
+    align-self: center;
+  }
+
+  .import-dialog-note {
+    flex: 1 1 calc(100% - 32px);
+  }
+
+  .import-dialog-foot .ui-button {
+    flex: 1;
+    min-width: 0;
+    padding-block: 8px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .import-dialog-body {
     flex-direction: column;
   }

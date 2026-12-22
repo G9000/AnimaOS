@@ -11,6 +11,7 @@ import {
 
 import { AutonomyCard } from '../components/autonomy/AutonomyCard';
 import { CodingKeys } from '../components/coding/CodingKeys';
+import { PhosphorIcon, type PhosphorIconName } from '../components/PhosphorIcon';
 import { ApprovalCard } from '../components/sessions/ApprovalCard';
 import {
   SettingsCard,
@@ -42,11 +43,11 @@ const ACTION_LABELS: Record<ApprovalPolicyAction, string> = {
   deny: 'Deny',
 };
 
-const POLICY_ROW_ACTIONS: Record<PolicyClass, string> = {
-  write: 'Write files',
-  exec: 'Run commands',
-  network: 'Read web pages',
-  delegate: 'Ask other agents',
+const POLICY_ROW_ACTIONS: Record<PolicyClass, { label: string; icon: PhosphorIconName }> = {
+  write: { label: 'Write files', icon: 'pencil' },
+  exec: { label: 'Run commands', icon: 'terminal' },
+  network: { label: 'Read web pages', icon: 'globe' },
+  delegate: { label: 'Ask other agents', icon: 'agents' },
 };
 
 /** Recent decisions show this many at a time. */
@@ -97,7 +98,8 @@ function ClassRules({
     <div className="sk-row approvals-class" data-policy-class={klass}>
       <div className="sk-row-main">
         <div className="sk-row-text">
-          <span className="sk-row-title">{POLICY_ROW_ACTIONS[klass]}</span>
+          <PhosphorIcon name={POLICY_ROW_ACTIONS[klass].icon} size={16} />
+          <span className="sk-row-title">{POLICY_ROW_ACTIONS[klass].label}</span>
           {rules.length > 0 && (
             <span className="sk-row-desc">
               {rules.length} {rules.length === 1 ? 'exception' : 'exceptions'}{' '}
@@ -115,7 +117,7 @@ function ClassRules({
               aria-expanded={adding}
               onClick={() => setAdding((open) => !open)}
             >
-              {adding ? '−' : '+'}
+              <PhosphorIcon name={adding ? 'close' : 'plus'} />
             </button>
           )}
           <div
@@ -360,12 +362,13 @@ export function ApprovalsPage({
                 onClick={() => setSection('autonomy')}
               >
                 <span className="sk-row-text">
+                  <PhosphorIcon name="bell" />
                   <span className="sk-row-title">When it checks with you</span>
                   <span className="sk-row-desc">
                     Before every change, only for risky things, or rarely.
                   </span>
                 </span>
-                <span aria-hidden="true">→</span>
+                <PhosphorIcon name="right" />
               </button>
               <button
                 type="button"
@@ -373,12 +376,13 @@ export function ApprovalsPage({
                 onClick={() => setSection('coding')}
               >
                 <span className="sk-row-text">
+                  <PhosphorIcon name="key" size={16} />
                   <span className="sk-row-title">Coding app keys</span>
                   <span className="sk-row-desc">
                     Keys the coding apps it runs can use.
                   </span>
                 </span>
-                <span aria-hidden="true">→</span>
+                <PhosphorIcon name="right" />
               </button>
             </SettingsCard>
           </SettingsSection>

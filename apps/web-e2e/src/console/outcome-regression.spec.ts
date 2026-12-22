@@ -172,7 +172,7 @@ for (const [name, viewport] of [
     // Exercise the real settings route and checkbox rather than injecting the
     // preference through localStorage or calling the component's implementation.
     await page.evaluate(() => { location.hash = '#/appearance'; });
-    await page.getByRole('checkbox', { name: /Advanced input/ }).check();
+    await page.getByRole('switch', { name: /Advanced input/ }).click();
     await page.getByRole('button', { name: 'Open companion chat' }).click();
     await page.locator('summary').filter({ hasText: /^Success criteria$/ }).click();
     await page.getByRole('checkbox', { name: 'Check this result' }).check();

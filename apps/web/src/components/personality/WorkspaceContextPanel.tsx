@@ -5,6 +5,7 @@ import type {
   WorkspaceContextView,
 } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { GardenPublicationsPanel } from './GardenPublicationsPanel';
 
 type Props = {
@@ -156,7 +157,10 @@ function WorkspaceContextSettings({
       aria-busy={busy || (!view && !error)}
     >
       <div className="settings-item-text">
-        <h3 id={titleId}>M.O.T.H.E.R</h3>
+        <h3 id={titleId}>
+          <PhosphorIcon name="link" />
+          M.O.T.H.E.R
+        </h3>
         {!view && !error && <p role="status">Loading workspace connection…</p>}
         {error && (
           <p role="alert" className="personality-error">

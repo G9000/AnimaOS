@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import {
   createMicrophoneCapture,
   isMicrophoneCaptureSupported,
@@ -14,9 +15,7 @@ import {
 } from '../../lib/audio-capture';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
-import { MicIcon } from '../icons';
-
-
+import { PhosphorIcon } from '../PhosphorIcon';
 
 function formatDuration(durationMs: number): string {
   const seconds = Math.floor(durationMs / 1000);
@@ -100,6 +99,9 @@ export function MicrophoneCapture({
     }
     controllerRef.current?.start();
   };
+  const stop = () => {
+    if (canAct()) controllerRef.current?.stop();
+  };
   const add = () => {
     if (!canAct() || state.status !== 'ready') return;
     const controller = controllerRef.current;
@@ -114,10 +116,11 @@ export function MicrophoneCapture({
     setState({ status: 'idle' });
   };
 
-  const elapsed =
-    state.status === 'recording'
-      ? formatDuration(Math.max(0, clock - state.startedAt))
-      : null;
+  const waiting = state.status === 'requesting' || state.status === 'stopping';
+  const recording = state.status === 'recording';
+  const elapsed = recording
+    ? formatDuration(Math.max(0, clock - state.startedAt))
+    : null;
 
   return (
     <section
@@ -128,56 +131,44 @@ export function MicrophoneCapture({
       <p className="studio-audio-note">
         Recordings stay on this device until you choose Add recording.
       </p>
-      {(state.status === 'idle' || state.status === 'error') && (
-        <button
-          type="button"
-          className="studio-tool-button"
-          onClick={record}
-          disabled={disabled}
-        >
-          <MicIcon size={14} /> Record audio
-        </button>
-      )}
-      {(state.status === 'requesting' || state.status === 'stopping') && (
-        <div className="flex gap-2">
-          <span role="status">
-            {state.status === 'requesting'
-              ? 'Requesting microphone…'
-              : 'Finishing recording…'}
-          </span>
-          <button
-            type="button"
+      {state.status !== 'ready' && (
+        <div className="voice-record-actions">
+          {waiting && (
+            <span role="status">
+              {state.status === 'requesting'
+                ? 'Requesting microphone…'
+                : 'Finishing recording…'}
+            </span>
+          )}
+          {recording && <span role="status">Recording · {elapsed}</span>}
+          <Button
             className="studio-tool-button"
-            onClick={discard}
-            disabled={disabled}
+            disabled={disabled || waiting}
+            focusableWhenDisabled={waiting && !disabled}
+            data-agent-confirm={
+              !recording && !waiting
+                ? 'Starts recording audio from the microphone.'
+                : undefined
+            }
+            onClick={recording ? stop : record}
           >
-            Cancel recording
-          </button>
-        </div>
-      )}
-      {state.status === 'recording' && (
-        <div className="flex items-center gap-2">
-          <span role="status">Recording · {elapsed}</span>
-          <button
-            type="button"
-            className="studio-tool-button"
-            onClick={() => canAct() && controllerRef.current?.stop()}
-            disabled={disabled}
-          >
-            Stop recording
-          </button>
-          <button
-            type="button"
-            className="studio-tool-button"
-            onClick={discard}
-            disabled={disabled}
-          >
-            Cancel recording
-          </button>
+            <PhosphorIcon name={recording ? 'stop' : 'mic'} />
+            {recording ? 'Stop recording' : 'Record audio'}
+          </Button>
+          {(waiting || recording) && (
+            <button
+              type="button"
+              className="studio-tool-button"
+              onClick={discard}
+              disabled={disabled}
+            >
+              <PhosphorIcon name="close" /> Cancel recording
+            </button>
+          )}
         </div>
       )}
       {state.status === 'ready' && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="voice-record-actions">
           <span>
             {state.fileName} · {formatDuration(state.durationMs)} ·{' '}
             {state.sizeBytes} bytes
@@ -191,7 +182,7 @@ export function MicrophoneCapture({
             onClick={add}
             disabled={disabled}
           >
-            Add recording
+            <PhosphorIcon name="plus" /> Add recording
           </button>
           <button
             type="button"
@@ -199,7 +190,7 @@ export function MicrophoneCapture({
             onClick={discard}
             disabled={disabled}
           >
-            Discard recording
+            <PhosphorIcon name="trash" /> Discard recording
           </button>
         </div>
       )}

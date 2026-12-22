@@ -7,6 +7,7 @@ import {
   type DaemonProvider,
   type ModelChoice,
 } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import {
   SettingsCard,
@@ -149,6 +150,7 @@ export function FallbackModels({
             disabled={disabled || busy}
             onClick={add}
           >
+            <PhosphorIcon name="plus" />
             Add fallback
           </button>
         )
@@ -211,7 +213,7 @@ export function FallbackModels({
                     disabled={disabled || busy || index === 0}
                     onClick={() => move(index, -1)}
                   >
-                    ↑
+                    <PhosphorIcon name="down" className="rotate-180" />
                   </button>
                   <button
                     type="button"
@@ -220,7 +222,7 @@ export function FallbackModels({
                     disabled={disabled || busy || index === rows.length - 1}
                     onClick={() => move(index, 1)}
                   >
-                    ↓
+                    <PhosphorIcon name="down" />
                   </button>
                   <button
                     type="button"

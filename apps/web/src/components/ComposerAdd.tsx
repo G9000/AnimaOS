@@ -1,8 +1,13 @@
 import { useRef } from 'react';
-import { useMenuButton } from '../hooks/useMenuButton';
-import { MicIcon, PaperclipIcon, PlusIcon, TerminalIcon } from './icons';
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuItemIcon,
+  MenuTrigger,
+} from '@ui-sdk/react/menu';
+import { PhosphorIcon } from './PhosphorIcon';
 
-/** Show only the actions available in this conversation. */
 export function ComposerAdd({
   attachments,
   commands,
@@ -12,81 +17,79 @@ export function ComposerAdd({
   onTranscription?: () => void;
   commands?: { disabled: boolean; onStart(): void };
 }) {
-  const { open, close, triggerProps, menuProps } = useMenuButton();
   const input = useRef<HTMLInputElement>(null);
 
   if (!attachments && !commands && !onTranscription) return null;
 
   return (
     <div className="composer-add">
-      <button
-        {...triggerProps}
-        type="button"
-        className="composer-icon composer-attach"
-        aria-label="Add"
-        title="Add"
+      <Menu
+        modal={false}
+        onAction={(value) => {
+          if (value === 'attach') input.current?.click();
+          if (value === 'transcribe') onTranscription?.();
+          if (value === 'commands') commands?.onStart();
+        }}
       >
-        <PlusIcon size={16} />
-      </button>
-      {open && (
-        <div {...menuProps} className="composer-menu">
+        <MenuTrigger
+          className="composer-icon composer-attach"
+          aria-label="Add"
+          title="Add"
+        >
+          <PhosphorIcon name="plus" />
+        </MenuTrigger>
+        <MenuContent
+          className="composer-menu"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+        >
           {attachments && (
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
+              value="attach"
+              aria-description="Images, PDFs and documents"
+              title="Images, PDFs and documents"
               disabled={attachments.disabled}
               className="composer-menu-item"
-              onClick={() => {
-                close();
-                input.current?.click();
-              }}
             >
-              <PaperclipIcon size={14} />
-              <span>
-                <strong>Attach files</strong>
-                <small>Images, PDFs and documents</small>
-              </span>
-            </button>
+              <MenuItemIcon>
+                <PhosphorIcon name="attach" />
+              </MenuItemIcon>
+              <strong>Attach files</strong>
+            </MenuItem>
           )}
           {onTranscription && (
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
+              value="transcribe"
               className="composer-menu-item"
               disabled={attachments?.disabled}
-              onClick={() => {
-                close();
-                onTranscription();
-              }}
             >
-              <MicIcon size={14} />
+              <MenuItemIcon>
+                <PhosphorIcon name="mic" />
+              </MenuItemIcon>
               <strong>Transcribe audio</strong>
-            </button>
+            </MenuItem>
           )}
           {commands && (
-            <button
-              type="button"
-              role="menuitem"
+            <MenuItem
+              value="commands"
+              label="Commands"
+              aria-description={commands.disabled ? undefined : 'Or type / in the message'}
+              title={commands.disabled ? undefined : 'Or type / in the message'}
               disabled={commands.disabled}
               className="composer-menu-item"
-              onClick={() => {
-                close();
-                commands.onStart();
-              }}
             >
-              <TerminalIcon size={14} />
+              <MenuItemIcon>
+                <PhosphorIcon name="terminal" />
+              </MenuItemIcon>
               <span>
                 <strong>Commands</strong>
-                <small>
-                  {commands.disabled
-                    ? 'Start from an empty message'
-                    : 'Or type / in the message'}
-                </small>
+                {commands.disabled && <small>Start from an empty message</small>}
               </span>
-            </button>
+            </MenuItem>
           )}
-        </div>
-      )}
+        </MenuContent>
+      </Menu>
       {attachments && (
         <input
           ref={input}

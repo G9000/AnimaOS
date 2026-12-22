@@ -1,4 +1,4 @@
-import { GlobeIcon, HardDriveIcon, TerminalIcon } from '../components/icons';
+import { PhosphorIcon, type PhosphorIconName } from '../components/PhosphorIcon';
 import type { DaemonWorkspaceState } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 import { formatTokens } from '../components/ui-bits';
@@ -7,7 +7,7 @@ interface RuntimeOption {
   id: string;
   title: string;
   detail: string;
-  icon: typeof HardDriveIcon;
+  icon: PhosphorIconName;
   current?: boolean;
 }
 
@@ -19,14 +19,14 @@ const HOME_OPTIONS: readonly RuntimeOption[] = [
     title: 'This computer',
     detail:
       'Your workspace, memory and skills live here. Telegram and Discord can reply while this computer is awake.',
-    icon: HardDriveIcon,
+    icon: 'computer',
     current: true,
   },
   {
     id: 'server',
     title: 'A server you own',
     detail: 'Keep chats and check-ins running while this computer sleeps.',
-    icon: GlobeIcon,
+    icon: 'drive',
   },
 ];
 
@@ -36,20 +36,20 @@ const COMMAND_OPTIONS: readonly RuntimeOption[] = [
     title: 'In the workspace folder',
     detail:
       'Commands and file edits use the access you set in Permissions.',
-    icon: TerminalIcon,
+    icon: 'folder',
     current: true,
   },
   {
     id: 'sandbox',
     title: 'In an isolated sandbox',
     detail: 'Run commands in a disposable container.',
-    icon: HardDriveIcon,
+    icon: 'secure',
   },
   {
     id: 'remote',
     title: 'On another machine over SSH',
     detail: 'Run commands on a build box or server you choose.',
-    icon: GlobeIcon,
+    icon: 'globe',
   },
 ];
 
@@ -73,14 +73,13 @@ function OptionList({
   return (
     <ul className="runtime-options" aria-label={label}>
       {options.map((option) => {
-        const Icon = option.icon;
         return (
           <li
             key={option.id}
             className={`runtime-option${option.current ? ' is-current' : ''}`}
             aria-current={option.current ? 'true' : undefined}
           >
-            <Icon size={16} />
+            <PhosphorIcon name={option.icon} size={16} />
             <div className="runtime-option-text">
               <strong>{option.title}</strong>
               <p>{option.detail}</p>
@@ -146,7 +145,9 @@ export function RuntimePage({
       </section>
 
       <section className="runtime-section" aria-labelledby="runtime-cli">
-        <h2 id="runtime-cli">Command line</h2>
+        <h2 id="runtime-cli">
+          <PhosphorIcon name="terminal" /> Command line
+        </h2>
         <ul className="runtime-cli">
           {COMMANDS.map(({ command, note }) => (
             <li key={command}>
@@ -162,7 +163,9 @@ export function RuntimePage({
           className="runtime-section"
           aria-labelledby="runtime-workspace"
         >
-          <h2 id="runtime-workspace">Workspace</h2>
+          <h2 id="runtime-workspace">
+            <PhosphorIcon name="folder" size={16} /> Workspace
+          </h2>
           <dl className="runtime-facts">
             <Fact label="Company" value={configured.companyName} />
             <Fact label="Mission" value={configured.mission} />
@@ -172,7 +175,9 @@ export function RuntimePage({
       )}
 
       <section className="runtime-section" aria-labelledby="runtime-status">
-        <h2 id="runtime-status">Status</h2>
+        <h2 id="runtime-status">
+          <PhosphorIcon name="pulse" /> Status
+        </h2>
         <dl className="runtime-facts">
           <Fact label="Server" value={online ? 'Connected' : 'Offline'} />
           <Fact

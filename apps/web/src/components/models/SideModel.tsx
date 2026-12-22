@@ -7,6 +7,7 @@ import {
   type DaemonProvider,
   type ModelChoice,
 } from '../../lib/daemon-api';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { primaryBtnCls } from '../ui-bits';
 import {
   SettingsCard,
@@ -94,7 +95,7 @@ export function SideModel({
       description="Titles, summaries, the smart check and task reviews. Leave empty to use each agent's own model."
     >
       <SettingsCard>
-        <SettingsRow title="Model for small background tasks">
+        <SettingsRow icon="spark" title="Model for small background tasks">
           <div className="side-model-row">
             <select
               aria-label="Side-task provider"
@@ -134,7 +135,8 @@ export function SideModel({
               disabled={unchanged || !valid || busy || disabled}
               onClick={() => void submit()}
             >
-              {busy ? 'Saving…' : flash ? 'Saved ✓' : 'Save'}
+              {flash && !busy && <PhosphorIcon name="check" />}
+              {busy ? 'Saving…' : flash ? 'Saved' : 'Save'}
             </button>
           </div>
           {error ? (

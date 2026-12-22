@@ -1,4 +1,5 @@
 import type { ReadAloudController } from '../../hooks/useReadAloud';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 export interface ReadAloudProps {
   messageId: string;
@@ -22,6 +23,7 @@ export function ReadAloud({
       onClick={() => controller.read(messageId, text)}
       className="studio-read-aloud"
     >
+      <PhosphorIcon name={speaking ? 'stop' : 'speaker'} />
       {speaking ? 'Stop reading' : 'Read aloud'}
     </button>
   );

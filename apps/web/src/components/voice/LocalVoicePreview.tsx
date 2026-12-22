@@ -1,4 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import voiceArt from '../../../../../design/phosphor/artwork/voice.png';
+import { PhosphorIcon } from '../PhosphorIcon';
 import {
   LOCAL_RESPONSE_TIMEOUT_MS,
   localVoiceFailure,
@@ -155,39 +158,77 @@ export function LocalVoicePreview({ onMicrophoneReady }: { onMicrophoneReady?():
     capture.start();
   }
 
+  function checkOrCancel() {
+    if (pending) {
+      release();
+      setPending(null);
+    } else if (!active.current) {
+      void request(begin());
+    }
+  }
+
+  const recording = pending === 'recording';
+  const inputStatus =
+    pending === 'requesting' ? 'Requesting microphone access.'
+    : recording ? `Recording with ${microphone}.`
+    : pending === 'finishing' ? 'Finishing the sample.'
+    : microphone ? `Sample input: ${microphone}.`
+    : null;
+  const modelStatus =
+    pending === 'checking' ? 'Checking local Whisper.'
+    : pending === 'transcribing' ? 'Transcribing the sample locally.'
+    : model === 'ready' ? 'Local Whisper is ready.'
+    : model === 'unchecked' ? 'Local Whisper has not been checked.'
+    : null;
+
   return (
-    <section className="settings-item profile-setting-row voice-sample" aria-label="Local voice preview">
-      <div className="settings-item-text">
-        <strong>Local voice preview</strong>
-        <small>Speak for up to six seconds. Whisper processes the sample on the daemon.</small>
-        <p role="status">
-          {pending === 'requesting' ? 'Requesting microphone access.' : pending === 'recording' ? `Recording with ${microphone}.` : pending === 'finishing' ? 'Finishing the sample.' : microphone ? `Sample input: ${microphone}.` : null}
-        </p>
-        {pending === 'recording' && <VoiceMeter levels={meter.levels} />}
-        {micError && <p role="alert">{micError}</p>}
-        <p role="status">
-          {pending === 'checking' ? 'Checking local Whisper.' : pending === 'transcribing' ? 'Transcribing the sample locally.' : model === 'ready' ? 'Local Whisper is ready.' : model === 'unchecked' ? 'Local Whisper has not been checked.' : null}
-        </p>
-        {modelError && <p role="alert">{modelError}</p>}
-        {transcript !== null && (
-          <label>
-            Sample transcript
-            <textarea rows={3} value={transcript} onChange={(event) => setTranscript(event.target.value)} />
-          </label>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {pending === 'recording' && (
-            <button type="button" className="settings-item-action" onClick={() => active.current?.capture?.stop()}>Stop sample</button>
-          )}
-          {pending ? (
-            <button type="button" className="settings-item-action" onClick={() => { release(); setPending(null); }}>Cancel preview</button>
+    <section className="voice-sample" aria-label="Local voice preview">
+      <div className="voice-sample-overview">
+        <div className="settings-item-text">
+          <strong>Local voice preview</strong>
+          <small>Speak for up to six seconds. Your AnimaOS computer transcribes the sample.</small>
+          <p role="status">{inputStatus}</p>
+          {micError && <p role="alert">{micError}</p>}
+          <p role="status">{modelStatus}</p>
+          {modelError && <p role="alert">{modelError}</p>}
+        </div>
+        <div className="voice-sample-wave" aria-hidden="true">
+          {recording ? (
+            <VoiceMeter levels={meter.levels} />
           ) : (
-            <>
-              <button type="button" className="settings-item-action" onClick={() => { if (!active.current) void request(begin()); }}>Check local model</button>
-              <button type="button" className="settings-item-action" onClick={record}>Record sample</button>
-            </>
+            <img src={voiceArt} alt="" draggable={false} />
           )}
         </div>
+      </div>
+      {transcript !== null && (
+        <label>
+          Sample transcript
+          <textarea
+            rows={3}
+            value={transcript}
+            onChange={(event) => setTranscript(event.target.value)}
+          />
+        </label>
+      )}
+      <div className="voice-sample-actions">
+        <Button className="settings-item-action" onClick={checkOrCancel}>
+          <PhosphorIcon name={pending ? 'close' : 'pulse'} />
+          {pending ? 'Cancel preview' : 'Check local model'}
+        </Button>
+        <Button
+          className="settings-item-action"
+          disabled={pending !== null && !recording}
+          focusableWhenDisabled
+          data-agent-confirm={
+            !pending
+              ? 'Records up to six seconds from the microphone and sends the sample to local Whisper.'
+              : undefined
+          }
+          onClick={recording ? () => active.current?.capture?.stop() : record}
+        >
+          <PhosphorIcon name={recording ? 'stop' : 'mic'} />
+          {recording ? 'Stop sample' : 'Record sample'}
+        </Button>
       </div>
     </section>
   );

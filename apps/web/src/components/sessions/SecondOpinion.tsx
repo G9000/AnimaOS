@@ -1,4 +1,5 @@
 import type { ChatReview } from '@animaos/sdk';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 const STATUS: Record<ChatReview['status'], string> = {
   running: 'Reviewing…',
@@ -30,6 +31,7 @@ export function SecondOpinionAction({
       disabled={busy}
       onClick={() => onRequest(messageId)}
     >
+      <PhosphorIcon name={review ? 'again' : 'agents'} />
       {review ? 'Ask again' : 'Second opinion'}
     </button>
   );

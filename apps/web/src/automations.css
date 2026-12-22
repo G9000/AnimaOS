@@ -35,7 +35,7 @@
 .automation-editor,
 .automation-history {
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   padding: 10px 12px;
 }
 .automation-row:not([data-enabled]) {
@@ -49,7 +49,7 @@
 }
 .automation-badge {
   border: 1px solid var(--color-line);
-  border-radius: 999px;
+  border-radius: var(--chip-radius);
   padding: 0 8px;
   color: var(--color-ink-2);
   font-size: 12px;
@@ -67,7 +67,7 @@
 .automation-prompt {
   max-height: 8rem;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--panel-radius);
   padding: 8px;
   background: var(--color-abyss);
   color: var(--color-ink-2);
@@ -87,7 +87,7 @@
 .automation-field textarea,
 .automation-field select {
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   padding: 6px 8px;
   background: var(--color-abyss);
   color: var(--color-ink);
@@ -98,7 +98,7 @@
   flex-direction: column;
   gap: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--panel-radius);
   padding: 8px;
 }
 .automation-fieldset legend,
@@ -140,7 +140,7 @@
   gap: 8px;
   margin-top: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   padding: 8px 10px;
 }
 .automation-notice-title {
@@ -160,7 +160,7 @@
 .automation-toast {
   border: 1px solid rgb(var(--ink-rgb) / 0.1);
   border-radius: var(--panel-radius);
-  background: rgb(15 19 22 / 0.9);
+  background: var(--ph-panel);
   color: var(--color-ink);
 }
 .automation-card {
@@ -188,7 +188,7 @@
   color: var(--color-ink-2);
 }
 .automation-card[data-state='due'] .automation-card-icon {
-  color: var(--color-accent);
+  color: var(--ph-link);
 }
 .automation-card-titles {
   min-width: 0;
@@ -224,7 +224,7 @@
   border: 1px solid rgb(var(--color-accent-rgb) / 0.55);
   border-radius: var(--panel-radius);
   background: rgb(var(--color-accent-rgb) / 0.12);
-  color: var(--color-accent);
+  color: var(--ph-link);
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.12em;
@@ -260,7 +260,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
+  min-height: var(--control-height);
   padding: 0 9px;
   border-radius: var(--control-radius);
   font-size: 13px;
@@ -364,7 +364,6 @@
   position: relative;
   overflow: hidden;
   box-shadow: 0 18px 48px rgb(0 0 0 / 0.55);
-  backdrop-filter: blur(24px);
 }
 .automation-toast[data-kind='reminder'] {
   display: flex;
@@ -409,7 +408,7 @@
   bottom: 0;
   left: 0;
   height: 2px;
-  background: rgb(255 255 255 / 0.4);
+  background: rgb(var(--ink-rgb) / 0.4);
   transform-origin: left;
   animation: automation-toast-progress 8s linear forwards;
 }

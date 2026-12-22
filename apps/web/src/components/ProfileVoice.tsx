@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import {
   readPreferredVoice,
   savePreferredVoice,
 } from '../lib/voice-preference';
 import { saveVoiceSettings, useVoiceSettings } from '../lib/voice-settings';
-import { PenIcon } from './PenIcon';
-import { StopIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 import { VoiceInputSettings } from './voice/VoiceInputSettings';
 
 function synthesisOrNull(): SpeechSynthesis | null {
@@ -46,6 +46,7 @@ export function ProfileVoice({
   }, []);
 
   const synthesis = synthesisOrNull();
+  const canChoose = !inheritedFrom && synthesis && voices.length > 0;
   const voice = voices.find((item) => item.voiceURI === chosen) ?? null;
   const defaultVoice = voices.find((item) => item.default) ?? null;
   const voiceSummary = voice
@@ -75,20 +76,25 @@ export function ProfileVoice({
 
   return (
     <>
-      <div className="settings-item profile-setting-row">
+      <div className="settings-item profile-setting-row profile-playback">
         <span className="settings-item-icon" aria-hidden="true">
-          <PenIcon name="speaker-high-fill" size={16} />
+          <PhosphorIcon name="speaker" />
         </span>
         <div className="settings-item-text">
-          <label htmlFor="settings-voice">Voice</label>
+          {canChoose ? (
+            <label htmlFor="settings-voice">Voice</label>
+          ) : (
+            <strong>Voice</strong>
+          )}
           {inheritedFrom ? (
-          <small>
-            Same as {inheritedFrom} · {voiceSummary}
-          </small>
-          ) : synthesis && voices.length > 0 ? (
+            <small>
+              Same as {inheritedFrom} · {voiceSummary}
+            </small>
+          ) : canChoose ? (
             <select
               id="settings-voice"
               className="profile-voice-select"
+              title={voiceSummary}
               value={voice ? chosen : ''}
               onChange={(event) => {
                 setChosen(event.target.value);
@@ -115,26 +121,21 @@ export function ProfileVoice({
           )}
         </div>
         {!inheritedFrom && (
-          <button
+          <Button
             type="button"
             className="settings-item-action profile-voice-preview"
             disabled={!synthesis}
             onClick={preview}
           >
-            {playing ? (
-              <StopIcon size={12} />
-            ) : (
-              <PenIcon name="play-fill" size={12} />
-            )}
+            <PhosphorIcon name={playing ? 'stop' : 'play'} />
             {playing ? 'Stop' : 'Preview'}
-          </button>
+          </Button>
         )}
       </div>
-      {!inheritedFrom && <VoiceInputSettings settings={voiceSettings} />}
       {!inheritedFrom && (
         <label className="settings-item settings-preference-row profile-setting-row">
           <span className="settings-item-icon" aria-hidden="true">
-            <PenIcon name="speaker-simple-high-fill" size={16} />
+            <PhosphorIcon name="chat" />
           </span>
           <span className="settings-item-text">
             <strong>Read replies aloud</strong>
@@ -153,6 +154,7 @@ export function ProfileVoice({
           />
         </label>
       )}
+      {!inheritedFrom && <VoiceInputSettings settings={voiceSettings} />}
     </>
   );
 }

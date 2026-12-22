@@ -3,14 +3,16 @@
   align-items: center;
   gap: .5rem .85rem;
   flex-wrap: wrap;
-  margin-block: 1rem;
+  margin: 0;
   color: var(--color-ink-2);
   font-size: .875rem;
   text-align: start;
 }
 
 .first-task-entry > span { flex: 1 1 12rem; }
-.first-task-entry[data-location="chat"] { margin: 0 0 .65rem; }
+.first-task-entry[data-location="chat"] {
+  flex: none;
+}
 
 .first-task-entry > button,
 .first-task button:not(.composer-send) {
@@ -18,11 +20,11 @@
   align-items: center;
   justify-content: center;
   gap: .5rem;
-  min-height: 2.5rem;
+  min-height: var(--ph-touch);
   padding: .55rem .85rem;
-  border: 1px solid var(--color-line-strong);
+  border: 0;
   border-radius: var(--control-radius);
-  background: var(--color-panel);
+  background: var(--ph-field);
   color: var(--color-ink);
   font-size: .875rem;
   font-weight: 550;
@@ -31,13 +33,24 @@
 
 .first-task-entry > button:hover,
 .first-task button:not(.composer-send):enabled:hover {
-  border-color: var(--color-action);
-  background: var(--color-panel-2);
+  background: var(--ph-field-hover);
+}
+
+.first-task-entry > button {
+  padding-inline: .5rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-ink-2);
+}
+
+.first-task-entry > button:hover {
+  background: var(--control-fill-hover);
+  color: var(--color-ink);
 }
 
 .first-task-entry > button:focus-visible,
 .first-task :is(button, input):focus-visible {
-  outline: 2px solid var(--color-action);
+  outline: 2px solid var(--ph-focus);
   outline-offset: 3px;
 }
 
@@ -51,14 +64,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0;
-  background: var(--color-panel);
+  background: var(--ph-canvas);
   color: var(--color-ink);
   border: 1px solid var(--color-line-strong);
   border-radius: var(--window-radius);
-  box-shadow: 0 1.5rem 5rem #0004;
 }
 
-.first-task-dialog::backdrop { background: #07081299; }
+.first-task-dialog::backdrop { background: rgb(0 0 0 / 68%); }
 
 .first-task {
   display: flex;
@@ -83,14 +95,18 @@
   font-size: .8125rem;
 }
 
-.first-task-label { color: var(--color-action); font-weight: 600; }
+.first-task-label { color: var(--ph-link); font-weight: 600; }
 .first-task-privacy { align-items: flex-start; }
 .first-task-privacy svg { margin-top: .18rem; color: var(--color-mint); }
 .first-task h2, .first-task h3, .first-task strong { font-weight: 600; }
-.first-task header h2 { margin: .35rem 0; font-size: 1.4rem; line-height: 1.25; }
-.first-task-options, .first-task-inputs { display: grid; gap: .75rem; }
+.first-task header h2 { margin: .35rem 0; font-size: 1.5rem; line-height: 1.25; letter-spacing: -.035em; }
+.first-task-inputs { display: grid; gap: .75rem; }
+.first-task-options { display: grid; border-top: 1px solid var(--ph-line); }
 .first-task .first-task-option:not(.composer-send) {
-  padding: 1rem;
+  padding: 1rem .25rem;
+  border-radius: 0;
+  border-bottom: 1px solid var(--ph-line);
+  background: transparent;
   gap: .9rem;
   text-align: start;
   font-size: 1rem;
@@ -98,7 +114,7 @@
 }
 
 .first-task-option > span { flex: 1; }
-.first-task-option > svg:first-child { color: var(--color-action); }
+.first-task-option > svg:first-child { color: var(--ph-link); }
 .first-task-option small { display: block; margin-top: .1rem; }
 .first-task-inputs { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .first-task-inputs input { width: 100%; }
@@ -115,11 +131,14 @@
 .first-task-request .composer-bar {
   padding: .5rem;
   border-radius: var(--control-radius);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-abyss);
+  border: 0;
+  background: var(--ph-field);
 }
 
-.first-task-request .composer-bar:focus-within { border-color: var(--color-action); }
+.first-task-request .composer-bar:focus-within {
+  background: var(--ph-field-active);
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
 .first-task-request .composer-row { display: flex; align-items: center; gap: .5rem; }
 .first-task-request .composer-row textarea {
   flex: 1;
@@ -156,11 +175,18 @@
 }
 
 .first-task-ready > div { flex: 1 1 14rem; }
-.first-task .first-task-primary:not(.composer-send),
-.first-task .first-task-primary:not(.composer-send):enabled:hover {
+.first-task .first-task-primary:not(.composer-send) {
   background: var(--color-action);
   color: var(--color-accent-fg);
   border-color: transparent;
+}
+
+.first-task .first-task-primary:not(.composer-send):enabled:hover {
+  background: var(--ph-action-hover);
+}
+
+.first-task .first-task-primary .ph-icon {
+  filter: var(--ph-action-icon);
 }
 
 .first-task-result :is(h2, h3) { margin: 1rem 0 .3rem; font-size: 1.05rem; }

@@ -15,7 +15,7 @@ import {
 } from '../../lib/personality-document';
 import './personality.css';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { PenIcon } from '../PenIcon';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { BackButton } from '../ui-bits';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -205,7 +205,7 @@ export function PersonalityEditor({
           aria-busy={loading || saving}
         >
           <span className="settings-item-icon" aria-hidden="true">
-            <PenIcon name="smiley-fill" size={16} />
+            <PhosphorIcon name="smile" size={16} />
           </span>
           <div className="settings-item-text">
             <strong id="personality-profile-title">Personality</strong>

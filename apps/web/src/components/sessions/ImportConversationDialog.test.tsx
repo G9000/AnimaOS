@@ -110,7 +110,13 @@ describe('ImportConversationDialog', () => {
     );
     const user = userEvent.setup();
     await screen.findByRole('option', { name: /Fix flaky upload test/ });
-    await user.click(screen.getByRole('tab', { name: 'Codex' }));
+    const claudeTab = screen.getByRole('tab', { name: 'Claude Code' });
+    claudeTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Codex' })).toHaveFocus();
+    expect(claudeTab).toHaveAttribute('aria-selected', 'true');
+    expect(list).not.toHaveBeenCalledWith('codex');
+    await user.keyboard('{Enter}');
     expect(await screen.findByText('No Codex conversations on this computer.')).toBeVisible();
     expect(list).toHaveBeenLastCalledWith('codex');
   });
