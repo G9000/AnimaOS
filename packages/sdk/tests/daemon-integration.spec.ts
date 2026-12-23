@@ -593,6 +593,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(later.status, later.error?.message).toBe('completed');
         const calls = modelStub!.requests.length;
         const corrected = await api.skills.correctRun(turn, use, later.id);
+        expect(corrected.diagnosis.kind).toBe('changed_base');
         expect(corrected.reviews).toEqual([
           expect.objectContaining({
             sourceRunId: later.id,
@@ -616,6 +617,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           later.id,
         );
         expect(replay.reviews).toEqual(corrected.reviews);
+        expect(replay.diagnosis.kind).toBe('conflicting_feedback');
         expect(replay.observations[0]).toMatchObject({
           corrected: true,
           ownerAttested: true,

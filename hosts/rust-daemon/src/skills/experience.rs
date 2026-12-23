@@ -140,6 +140,7 @@ impl SkillService {
         };
         let action = if feedback.corrected {
             feedback::Feedback::Correct(feedback::Correction {
+                reason: None,
                 session_id: feedback.session_id,
                 source_run_id: feedback.source_run_id,
                 skill: Some(skill),
@@ -165,8 +166,9 @@ impl SkillService {
             let packages = feedback::Packages::read(root, vec![slug.clone()]).await?;
             let mut entries = Vec::new();
             let mut checked = std::collections::HashSet::new();
+            let mut misselected = std::collections::BTreeMap::new();
             for e in &record.experiences {
-                let Some(run) = feedback::lookup(&service, &e.run_id).await? else {
+                let Some(run) = feedback::lookup(&service.state, &e.run_id).await? else {
                     continue;
                 };
                 let guard = service.state.read().await;
@@ -176,6 +178,9 @@ impl SkillService {
                 if feedback::output_met(&run) {
                     checked.insert(e.run_id.clone());
                 }
+                if feedback::wrong_skill(&guard, &packages.workspace, &run, &slug, &e.version) {
+                    *misselected.entry(e.version.as_str()).or_default() += 1;
+                }
                 let mut entry = e.clone();
                 entry.stale = packages.stale(&record, e);
                 entry.feedback_scope = None;
@@ -183,7 +188,7 @@ impl SkillService {
                 entries.push(entry);
             }
             let guard = service.state.read().await;
-            Ok(report(&guard, &record, &entries, &checked))
+            Ok(report(&guard, &record, &entries, &checked, &misselected))
         })
         .await
     }
@@ -194,6 +199,7 @@ fn report(
     record: &SkillRecord,
     entries: &[SkillExperience],
     checked: &std::collections::HashSet<String>,
+    misselected: &std::collections::BTreeMap<&str, usize>,
 ) -> serde_json::Value {
     let slug = record.slug.as_str();
     let normalize = |text: &str| {
@@ -243,6 +249,7 @@ fn report(
                 "completed":uses.iter().filter(|e| e.status==SkillUseStatus::Completed).count(),
                 "failed":uses.iter().filter(|e| e.status==SkillUseStatus::Failed).count(),
                 "corrected":uses.iter().filter(|e| e.corrected).count(),
+                "wrongSkill":misselected.get(hash).copied().unwrap_or_default(),
                 "ownerAttested":uses.iter().filter(|e| e.owner_attested).count(),
                 "verified":uses.iter().filter(|e| checked.contains(&e.run_id)).count(),
                 "stale":uses.iter().any(|e| e.stale),

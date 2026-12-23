@@ -68,24 +68,66 @@ export interface ObservedSkill {
   version: string;
 }
 
+/** An owner can rule out a repair. A reason cannot certify one. */
+export type SkillFeedbackReason =
+  | 'wrong_skill'
+  | 'missing_prerequisite'
+  | 'transient_outage'
+  | 'denied'
+  | 'unknown_outcome';
+
+/** A recommendation only. Reading feedback never retries a tool or changes a skill. */
+export interface SkillDiagnosis {
+  kind:
+    | SkillFeedbackReason
+    | 'conflicting_feedback'
+    | 'changed_base'
+    | 'ambiguous'
+    | 'insufficient_evidence'
+    | 'procedural_error'
+    | 'repeatable_method';
+  action:
+    | 'discovery_feedback'
+    | 'explain_setup'
+    | 'retry_safe_read'
+    | 'report_outage'
+    | 'respect_denial'
+    | 'reconcile_first'
+    | 'review'
+    | 'propose_patch'
+    | 'propose_skill';
+  reason: string;
+  proof?: {
+    target: ObservedSkill | null;
+    correctionId?: string;
+    anchors: string[];
+    /** Null when the owner attested to this use without an output report. */
+    reportSha256: string | null;
+  };
+}
+
 export interface SkillRunFeedback extends SkillRunRef {
+  diagnosis: SkillDiagnosis;
   /** Host checks apply to the run's output, never to a particular skill. */
   outputCheck: {
     reportSha256: string;
     verdict: 'met' | 'not_met' | 'inconclusive';
   } | null;
-  observations: Array<ObservedSkill & {
-    status: 'completed' | 'failed' | 'cancelled';
-    loadedAtMs: number;
-    corrected: boolean;
-    ownerAttested: boolean;
-    stale: boolean;
-  }>;
+  observations: Array<
+    ObservedSkill & {
+      status: 'completed' | 'failed' | 'cancelled';
+      loadedAtMs: number;
+      corrected: boolean;
+      ownerAttested: boolean;
+      stale: boolean;
+    }
+  >;
   reviews: Array<{
     id: string;
     runId: string;
     sourceRunId: string;
     skill: ObservedSkill | null;
+    reason?: SkillFeedbackReason;
     requestedAtMs: number;
     stale: boolean;
     requiresComparison: boolean;
@@ -215,7 +257,9 @@ export class SkillsClient {
   constructor(private readonly client: DaemonClient) {}
 
   runFeedback(agentId: string, runId: string): Promise<SkillRunFeedback> {
-    return this.client.requestJson<SkillRunFeedback>(feedbackPath(agentId, runId));
+    return this.client.requestJson<SkillRunFeedback>(
+      feedbackPath(agentId, runId),
+    );
   }
 
   /** Use null for unknown attribution. A later correction may reference its own turn in the same chat. */
@@ -223,22 +267,36 @@ export class SkillsClient {
     turn: SkillRunRef,
     skill: ObservedSkill | null,
     sourceRunId?: string,
+    reason?: SkillFeedbackReason,
   ): Promise<SkillRunFeedback> {
-    return this.client.requestJson<SkillRunFeedback>(feedbackPath(turn.agentId, turn.runId), {
-      method: 'POST',
-      body: {
-        sessionId: turn.sessionId,
-        skill: skill && { slug: skill.slug, version: skill.version },
-        sourceRunId,
+    return this.client.requestJson<SkillRunFeedback>(
+      feedbackPath(turn.agentId, turn.runId),
+      {
+        method: 'POST',
+        body: {
+          sessionId: turn.sessionId,
+          skill: skill && { slug: skill.slug, version: skill.version },
+          sourceRunId,
+          reason,
+        },
       },
-    });
+    );
   }
 
   async attestUse(turn: SkillRunRef, skill: ObservedSkill): Promise<Skill> {
     const { agentId, sessionId, runId } = turn;
     const response = await this.client.requestJson<{ skill: Skill }>(
       `${skillPath(skill.slug)}/feedback`,
-      { method: 'POST', body: { agentId, sessionId, runId, version: skill.version, ownerAttested: true } },
+      {
+        method: 'POST',
+        body: {
+          agentId,
+          sessionId,
+          runId,
+          version: skill.version,
+          ownerAttested: true,
+        },
+      },
     );
     return response.skill;
   }
@@ -268,7 +326,8 @@ export class SkillsClient {
       description: input.description,
       body: input.body,
     };
-    if (input.expectedHash !== undefined) body.expectedHash = input.expectedHash;
+    if (input.expectedHash !== undefined)
+      body.expectedHash = input.expectedHash;
     if (input.enabled !== undefined) body.enabled = input.enabled;
     if (input.files !== undefined) body.files = input.files;
     const response = await this.client.requestJson<{ skill: Skill }>(
@@ -357,7 +416,10 @@ export class SkillsClient {
     const suffix = options.onlyIfMissing ? '?onlyIfMissing=true' : '';
     const response = await this.client.requestJson<{
       suite: SkillEvaluationSuiteRecord;
-    }>(`${skillPath(slug)}/evaluation-suite${suffix}`, { method: 'PUT', body: suite });
+    }>(`${skillPath(slug)}/evaluation-suite${suffix}`, {
+      method: 'PUT',
+      body: suite,
+    });
     return response.suite;
   }
 

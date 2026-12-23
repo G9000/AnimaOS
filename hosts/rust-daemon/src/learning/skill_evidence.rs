@@ -27,6 +27,29 @@ pub(crate) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -
             || super::owner_only_connector_chat(state, run))
 }
 
+pub(super) fn verification_command(command: &str) -> bool {
+    [
+        "cargo test",
+        "cargo check",
+        "cargo fmt",
+        "cargo clippy",
+        "bun x nx",
+        "bun test",
+        "npm test",
+        "git diff",
+        "git status",
+    ]
+    .iter()
+    .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")))
+}
+
+pub(super) fn numeric_expression(expression: &str) -> bool {
+    expression.bytes().any(|b| b.is_ascii_digit())
+        && expression
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-*/().%^\t".contains(c))
+}
+
 pub(super) fn procedure_evidence(receipt: &ActionReceipt) -> Option<Value> {
     if receipt.arguments_truncated {
         return None;
@@ -48,36 +71,24 @@ pub(super) fn procedure_evidence(receipt: &ActionReceipt) -> Option<Value> {
             } else {
                 "path"
             };
-            let value = safe_path(&args[key])?;
+            let arg = if key == "path" {
+                args.get("file_path").unwrap_or(&args[key])
+            } else {
+                &args[key]
+            };
+            let value = safe_path(arg)?;
             json!({key:value})
         }
         "calculate" => {
             let expression = args["expression"].as_str()?;
-            if expression.len() > 256
-                || !expression
-                    .chars()
-                    .all(|c| c.is_ascii_digit() || " +-*/().%^\t".contains(c))
-            {
+            if expression.len() > 256 || !numeric_expression(expression) {
                 return None;
             }
             json!({"expression":expression})
         }
         "bash" => {
             let command = args["command"].as_str()?;
-            let verification = [
-                "cargo test",
-                "cargo check",
-                "cargo fmt",
-                "cargo clippy",
-                "bun x nx",
-                "bun test",
-                "npm test",
-                "git diff",
-                "git status",
-            ]
-            .iter()
-            .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")));
-            if !verification
+            if !verification_command(command)
                 || command.len() > 400
                 || !command
                     .chars()
@@ -97,22 +108,61 @@ pub(super) fn procedure_evidence(receipt: &ActionReceipt) -> Option<Value> {
     )
 }
 
-pub(super) async fn context(
-    state: &SharedDaemonState,
-    run: &RunRecord,
-) -> (bool, bool, Vec<Value>) {
-    let (allowed, root, mut ranked) = {
+pub(super) struct ReviewContext {
+    pub signal: bool,
+    pub skills: Vec<Value>,
+    pub diagnosis: super::diagnosis::SkillDiagnosis,
+    pub review_only: bool,
+}
+
+pub(super) async fn context(state: &SharedDaemonState, run: &RunRecord) -> ReviewContext {
+    use super::diagnosis::DiagnosisKind;
+    let (owner, root) = {
         let guard = state.read().await;
-        let allowed = owner_source(&guard, run);
-        let correction = correction_signal(&run.effective_input().text);
-        let words: Vec<_> = run
-            .effective_input()
-            .text
-            .split(|c: char| !c.is_alphanumeric())
-            .map(str::to_lowercase)
-            .filter(|s| s.len() >= 4)
-            .collect();
-        let mut ranked: Vec<_> = guard
+        (
+            owner_source(&guard, run),
+            guard.workspace.as_ref().map(|w| w.root_path.clone()),
+        )
+    };
+    let correction = correction_signal(&run.effective_input().text);
+    let loaded = run.effective_input().skill.is_some()
+        || run
+            .action_receipts
+            .iter()
+            .any(|r| r.name == "load_skill" && r.status == ActionStatus::Succeeded);
+    let mut result = ReviewContext {
+        signal: owner && (correction || loaded),
+        skills: Vec::new(),
+        diagnosis: DiagnosisKind::InsufficientEvidence.explain(),
+        review_only: correction
+            || loaded
+            || super::diagnosis::temporary(&run.effective_input().text)
+            || (run.outcome.is_some() && !crate::skills::feedback::output_met(run))
+            || run
+                .action_receipts
+                .iter()
+                .any(|r| r.status != ActionStatus::Succeeded),
+    };
+    let Some(root) = root.filter(|_| owner) else {
+        return result;
+    };
+    let Ok(feedback) = crate::skills::feedback::for_review(state, root.clone(), run).await else {
+        result.review_only = true;
+        return result;
+    };
+    let mut diagnosis = feedback.diagnosis;
+    result.signal |= !feedback.observations.is_empty();
+    result.review_only |= result.signal || diagnosis.kind != DiagnosisKind::InsufficientEvidence;
+    let words: Vec<_> = run
+        .effective_input()
+        .text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| s.len() >= 4)
+        .map(str::to_lowercase)
+        .collect();
+    let mut ranked = {
+        let guard = state.read().await;
+        guard
             .skills
             .records()
             .into_iter()
@@ -123,62 +173,38 @@ pub(super) async fn context(
                 {
                     return None;
                 }
-                let used = record.experiences.iter().any(|e| {
-                    e.version == record.approved_hash
-                        && e.agent_id == run.agent_id
-                        && (e.run_id == run.id || (correction && e.session_id == run.session_id))
-                });
+                let observed: Vec<_> = feedback
+                    .observations
+                    .iter()
+                    .filter(|o| o.skill.slug == record.slug)
+                    .collect();
                 let description = format!("{} {} {}", record.slug, record.name, record.description)
                     .to_lowercase();
-                let was_used = record.experiences.iter().any(|e| {
-                    e.agent_id == run.agent_id
-                        && (e.run_id == run.id || (correction && e.session_id == run.session_id))
-                });
                 let score = words
                     .iter()
                     .filter(|word| description.contains(word.as_str()))
-                    .count()
-                    + if was_used { 1000 } else { 0 };
-                (score > 0).then(|| (score, record.clone(), used))
+                    .count();
+                (score > 0 || !observed.is_empty()).then(|| (score, record.clone(), observed))
             })
-            .collect();
-        ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.slug.cmp(&b.1.slug)));
-        (
-            allowed,
-            guard.workspace.as_ref().map(|w| w.root_path.clone()),
-            ranked,
-        )
+            .collect::<Vec<_>>()
     };
-    let skill_signal = allowed
-        && (correction_signal(&run.effective_input().text)
-            || ranked.iter().any(|(_, _, used)| *used)
-            || run
-                .action_receipts
-                .iter()
-                .any(|r| r.name == "load_skill" && r.status == ActionStatus::Succeeded)
-            || (run
-                .action_receipts
-                .iter()
-                .any(|r| r.status == ActionStatus::Failed)
-                && run
-                    .action_receipts
-                    .iter()
-                    .any(|r| r.status == ActionStatus::Succeeded)));
-    let Some(root) = root else {
-        return (allowed, skill_signal, Vec::new());
-    };
-    if !allowed {
-        return (false, false, Vec::new());
+    // A related package is discovery context. Only a scoped load can be repaired.
+    if diagnosis.kind == DiagnosisKind::RepeatableMethod && !ranked.is_empty() {
+        diagnosis = DiagnosisKind::Ambiguous.explain();
     }
-    ranked.truncate(2);
-    let mut selected = Vec::new();
-    for (_, record, used) in ranked {
+    ranked.sort_by(|a, b| {
+        a.2.is_empty()
+            .cmp(&b.2.is_empty())
+            .then(b.0.cmp(&a.0))
+            .then(a.1.slug.cmp(&b.1.slug))
+    });
+    for (_, record, observed) in ranked.into_iter().take(2) {
         let (root, slug) = (root.clone(), record.slug.clone());
-        let package = crate::skills::service::blocking(move || {
+        let Ok(Ok(Some(package))) = crate::skills::service::blocking(move || {
             crate::skills::package::read_package(&root, &slug)
         })
-        .await;
-        let Ok(Ok(Some(package))) = package else {
+        .await
+        else {
             continue;
         };
         if package.hash() != record.approved_hash {
@@ -188,47 +214,24 @@ pub(super) async fn context(
             continue;
         };
         let body = safe_learning_excerpt(&file.body, 1800);
-        let requested_file = run
-            .action_receipts
+        let used = observed
             .iter()
-            .filter(|r| {
-                r.name == "load_skill"
-                    && r.status == ActionStatus::Succeeded
-                    && !r.arguments_truncated
-            })
-            .filter_map(|r| serde_json::from_str::<Value>(&r.arguments_preview).ok())
-            .find_map(|args| {
-                let name = args["name"].as_str()?.trim_start_matches('/');
-                ((name == record.slug || name.eq_ignore_ascii_case(&record.name))
-                    && args["filePath"].is_string())
-                .then(|| args["filePath"].as_str().unwrap().to_owned())
-            });
-        let files: Vec<_> = package
-            .files
-            .iter()
-            .take(8)
-            .map(|f| {
-                let text = (requested_file.as_deref() == Some(f.path.as_str()))
-                    .then(|| safe_learning_excerpt(&f.content, 900));
-                json!({"path":f.path,"bytes":f.content.len(),"text":text})
-            })
-            .collect();
-        let observed_versions: Vec<_> = record
-            .experiences
-            .iter()
-            .filter(|e| {
-                e.agent_id == run.agent_id
-                    && (e.run_id == run.id
-                        || (correction_signal(&run.effective_input().text)
-                            && e.session_id == run.session_id))
-            })
-            .map(|e| e.version.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        selected.push(json!({"observedVersions":observed_versions,"staleUse":!used && !observed_versions.is_empty(),"slug":record.slug,"name":record.name,"description":record.description,"hash":record.approved_hash,"used":used,"body":body,"bodyShortened":body!=file.body,"files":files}));
+            .any(|o| !o.stale && o.skill.version == record.approved_hash);
+        let versions: Vec<_> = observed.iter().map(|o| &o.skill.version).collect();
+        result.skills.push(json!({
+            "observedVersions":versions,"staleUse":!used && !versions.is_empty(),
+            "slug":record.slug,"name":record.name,"description":record.description,
+            "hash":record.approved_hash,"used":used,"body":body,"bodyShortened":body!=file.body
+        }));
     }
-    (allowed, skill_signal, selected)
+    if diagnosis.kind == DiagnosisKind::ProceduralError
+        && !result.skills.iter().any(|s| s["used"] == true)
+    {
+        diagnosis = DiagnosisKind::ChangedBase.explain();
+    }
+    result.signal |= diagnosis.proof.is_some();
+    result.diagnosis = diagnosis;
+    result
 }
 
 #[cfg(test)]

@@ -8,9 +8,7 @@ use serde::Serialize;
 
 use crate::control_plane_store::ControlPlaneStoreConfig;
 use crate::runs::{RunRecord, RunStatus};
-use crate::skills::{
-    package, service::blocking, skill_hash, SkillError, SkillRecord, SkillService, SkillStatus,
-};
+use crate::skills::{package, service::blocking, skill_hash, SkillError, SkillRecord, SkillStatus};
 use crate::state::DaemonState;
 
 pub(super) fn digest(value: impl Serialize) -> String {
@@ -129,11 +127,11 @@ pub(in crate::skills) fn eligible(
 }
 
 pub(in crate::skills) async fn lookup(
-    service: &SkillService,
+    state: &crate::app::SharedDaemonState,
     id: &str,
 ) -> Result<Option<RunRecord>, SkillError> {
     let history = {
-        let guard = service.state.read().await;
+        let guard = state.read().await;
         if let Some(run) = guard.runs.get(id) {
             return Ok(Some(run.clone()));
         }

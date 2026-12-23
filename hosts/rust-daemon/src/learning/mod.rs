@@ -1,5 +1,6 @@
 mod adoption;
 mod conversation;
+pub(crate) mod diagnosis;
 mod evidence;
 mod records;
 mod refinement;

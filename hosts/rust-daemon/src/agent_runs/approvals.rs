@@ -14,7 +14,7 @@ use crate::approvals::{
     APPROVAL_REVISION_STALE,
 };
 use crate::routes::ApiError;
-use crate::runs::RunSource;
+use crate::runs::{RunLink, RunSource, MAX_RUN_TOOLS_STARTED};
 use crate::state::{ApprovalAsk, OwnerDecision, SettleRefusal, Settlement};
 
 /// A decided approval: the same owner decision again is answered with it
@@ -49,6 +49,19 @@ fn smart_check_system(policy: &str) -> String {
 }
 
 impl AgentRunCoordinator {
+    /// Persist only the tool name with the normal run snapshot, never the call arguments.
+    pub(crate) async fn record_tool_denial(&self, run: &RunLink, name: &str) {
+        let mut state = self.state.write().await;
+        if let Some(record) = state.runs.get_mut(&run.run_id).filter(|record| {
+            record.agent_id == run.agent_id
+                && record.session_id == run.session_id
+                && !record.status.is_terminal()
+                && record.denied_tools.len() < MAX_RUN_TOOLS_STARTED
+        }) {
+            record.denied_tools.insert(name.to_owned());
+        }
+    }
+
     /// The verdict without the autonomy floor (see the state's method).
     pub(crate) async fn approval_policy_verdict(
         &self,

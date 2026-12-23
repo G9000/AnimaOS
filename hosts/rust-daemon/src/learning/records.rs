@@ -752,7 +752,7 @@ pub(crate) struct LearningSkillDraftRequest {
     pub(crate) skill: LearningSkillContent,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, PartialEq, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct LearningSkillContent {
     #[serde(default)]

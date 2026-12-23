@@ -274,6 +274,20 @@ impl ApprovalGate {
     /// `REFUSAL_BREAKER` refusals in a row.
     pub(crate) async fn check(&self, agent: &AgentState, call: &ToolCall) -> GateOutcome {
         let (outcome, streak) = self.check_inner(agent, call).await;
+        self.finish_check(call, outcome, streak).await
+    }
+
+    async fn finish_check(
+        &self,
+        call: &ToolCall,
+        outcome: GateOutcome,
+        streak: Streak,
+    ) -> GateOutcome {
+        if matches!(streak, Streak::Counts) {
+            self.coordinator
+                .record_tool_denial(&self.run, &call.name)
+                .await;
+        }
         self.refusals.apply(outcome, streak)
     }
 
@@ -414,7 +428,7 @@ impl ApprovalGate {
         redacted: &ToolCall,
     ) -> (GateOutcome, Option<ApprovalRequest>) {
         let (outcome, streak, record) = self.check_exact_inner(agent, original, redacted).await;
-        (self.refusals.apply(outcome, streak), record)
+        (self.finish_check(original, outcome, streak).await, record)
     }
 
     async fn check_exact_inner(
@@ -442,7 +456,7 @@ impl ApprovalGate {
                 None,
             );
         }
-        let (outcome, streak, record) = self.ask_counted_record(agent, redacted).await;
+        let (outcome, streak, record) = Box::pin(self.ask_counted_record(agent, redacted)).await;
         if matches!(outcome, GateOutcome::Approved)
             && self
                 .coordinator
@@ -461,10 +475,12 @@ impl ApprovalGate {
 
     /// Asks the owner; an owner Deny counts toward the refusal streak.
     async fn ask_counted(&self, agent: &AgentState, call: &ToolCall) -> (GateOutcome, Streak) {
-        let (outcome, streak, _) = self.ask_counted_record(agent, call).await;
+        let (outcome, streak, _) = Box::pin(self.ask_counted_record(agent, call)).await;
         (outcome, streak)
     }
 
+    // Box this wait at both call sites to keep the approval transaction off
+    // the dispatch stack, including on Windows workers with the default stack.
     async fn ask_counted_record(
         &self,
         agent: &AgentState,
