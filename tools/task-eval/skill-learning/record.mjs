@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { summarize } from './score.mjs';
+import { checkFeedback, summarize } from './score.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -12,6 +12,11 @@ const protocol = JSON.parse(read('protocol.json'));
 const version = (program, ...args) =>
   execFileSync(program, args, { cwd: root, encoding: 'utf8' }).trim();
 const command = 'bun tools/task-eval/skill-learning/record.mjs';
+const sourceCommit = version('git', 'rev-parse', 'HEAD');
+const dirtyAtStart = version('git', 'status', '--porcelain') !== '';
+const scorerDigest = createHash('sha256')
+  .update(read('score.mjs').replace(/\r\n/g, '\n'))
+  .digest('hex');
 const env = { ...process.env };
 delete env.ANIMA_SKILL_RELEASE;
 delete env.ANIMA_EVERYDAY_RELEASE;
@@ -53,6 +58,13 @@ assert.equal(lines.length, 1);
 const { runs, controlDigest, feedback } = JSON.parse(
   lines[0].slice(marker.length),
 );
+assert.equal(
+  version('git', 'rev-parse', 'HEAD'),
+  sourceCommit,
+  'changed revision',
+);
+assert.match(controlDigest, /^[a-f0-9]{64}$/);
+checkFeedback(feedback);
 const result = summarize(protocol, runs);
 const { original, repair, replay, lostEffect } =
   result.models['synthetic-reconcile-v1'];
@@ -88,11 +100,10 @@ const report = {
   protocol,
   feedback,
   controlDigest,
-  scorerDigest: createHash('sha256')
-    .update(read('score.mjs').replace(/\r\n/g, '\n'))
-    .digest('hex'),
+  scorerDigest,
   environment: {
-    sourceCommit: version('git', 'rev-parse', 'HEAD'),
+    sourceCommit,
+    dirtyAtStart,
     observedAt: new Date().toISOString(),
     os: process.platform,
     arch: process.arch,

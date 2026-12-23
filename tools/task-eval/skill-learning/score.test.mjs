@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkControl, score, summarize } from './score.mjs';
+import { checkControl, checkFeedback, score, summarize } from './score.mjs';
 
 const cases = {
   first: 'source',
@@ -39,6 +39,24 @@ const repaired = {
   next: row('pass'),
   different: row('pass'),
 };
+
+test('only versioned correction counts can enter a public report', () => {
+  const valid = {
+    detectorDigest: 'a'.repeat(64),
+    fixtureDigest: 'b'.repeat(64),
+    detectedCorrections: { count: 1, denominator: 2 },
+    falseAlarms: { count: 2, denominator: 5 },
+  };
+  checkFeedback(valid);
+  for (const bad of [
+    { ...valid, messages: ['private'] },
+    { ...valid, fixtureDigest: 'unversioned' },
+    { ...valid, detectedCorrections: { count: 3, denominator: 2 } },
+    { ...valid, falseAlarms: { count: -1, denominator: 5 } },
+    { ...valid, falseAlarms: { ...valid.falseAlarms, example: 'private' } },
+  ])
+    assert.throws(() => checkFeedback(bad));
+});
 
 test('only fresh follow-ups after a demonstrated error count as repeat opportunities', () => {
   const result = score(cases, initial, initial);
