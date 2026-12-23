@@ -14,12 +14,15 @@ import {
   type VoiceSettings,
 } from '../../lib/voice-settings';
 import { PhosphorIcon } from '../PhosphorIcon';
+import { pixelOrb } from '../PixelArt';
 import { VoiceMeter } from './VoiceMeter';
 
 export interface DictationControlProps {
   scope?: NativeVoiceScope;
   statusTarget?: HTMLElement | null;
   compact?: boolean;
+  /** The composer's main button: it says Talk instead of showing an icon. */
+  prominent?: boolean;
   disabled?: boolean;
   conversationKey?: string | null;
   onStart?(): void;
@@ -123,6 +126,7 @@ function MicrophoneButton({
   settings,
   local,
   compact = false,
+  prominent = false,
   disabled = false,
   conversationKey,
   statusTarget,
@@ -300,6 +304,16 @@ function MicrophoneButton({
           : local
             ? 'Listening locally'
             : 'Listening';
+  // A button that shows words is named by them.
+  const words = !compact
+    ? null
+    : state === 'listening' && !holding
+      ? 'Done'
+      : prominent && !active
+        ? pushToTalk
+          ? 'Hold to talk'
+          : 'Talk'
+        : null;
   const engine = local ? 'Local Whisper' : 'Browser speech service';
   const panel = offerBrowser ? (
     <div className="voice-capture-bar" role="alert">
@@ -369,8 +383,8 @@ function MicrophoneButton({
         type="button"
         ref={button}
         disabled={disabled || state === 'stopping'}
-        aria-pressed={active}
-        aria-label={compact ? label : undefined}
+        aria-pressed={words === 'Done' ? undefined : active}
+        aria-label={compact && !words ? label : undefined}
         aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
         title={label + ' · ' + engine + ' · Ctrl/⌘ + Shift + D'}
         onClick={pushToTalk && (!active || holding) ? undefined : toggle}
@@ -420,11 +434,18 @@ function MicrophoneButton({
         }
         className={
           'studio-dictation-button' +
-          (compact ? ' composer-icon' : '') +
+          (words === 'Done'
+            ? ' composer-send composer-done'
+            : words
+              ? ' composer-talk'
+              : compact
+                ? ' composer-icon'
+                : '') +
           (pushToTalk ? ' is-hold' : '')
         }
       >
-        {compact ? <PhosphorIcon name={icon} /> : label}
+        {words && words !== 'Done' && pixelOrb}
+        {words ?? (compact ? <PhosphorIcon name={icon} /> : label)}
       </button>
       {panel && statusTarget ? createPortal(panel, statusTarget) : panel}
     </div>

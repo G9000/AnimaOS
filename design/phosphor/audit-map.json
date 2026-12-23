@@ -45,6 +45,7 @@
     "components/ChatScreen.tsx": "screens/conversation",
     "components/CommandMenu.tsx": "screens/commands",
     "components/ComposerAdd.tsx": "screens/add-menu",
+    "components/ComposerFileMenu.tsx": "screens/slash",
     "components/ComposerMode.tsx": "screens/mode",
     "components/ConnectorsView.tsx": "screens/connections",
     "components/ConsoleEntry.tsx": "screens/access-gate",

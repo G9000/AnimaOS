@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useState, type RefObject } from 'react';
+import type { WorkspaceFileEntry } from '@animaos/sdk';
+
+/** What `@` in the composer reads files with. */
+export interface WorkspaceFileSource {
+  list(): Promise<readonly WorkspaceFileEntry[]>;
+  /** Attaches a copy of the file to the message being written. */
+  attach(file: WorkspaceFileEntry): Promise<void>;
+}
+
+const MAX_SHOWN = 8;
+
+/** The `@word` the caret sits at the end of; an address like a@b is not one. */
+export function mentionAt(
+  text: string,
+  caret: number,
+): { start: number; query: string } | null {
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  return match
+    ? { start: caret - match[1].length - 1, query: match[1].toLowerCase() }
+    : null;
+}
+
+export function matchFiles(
+  files: readonly WorkspaceFileEntry[],
+  query: string,
+): WorkspaceFileEntry[] {
+  return files
+    .filter((file) => file.path.toLowerCase().includes(query))
+    .sort(
+      (a, b) =>
+        Number(b.name.toLowerCase().startsWith(query)) -
+          Number(a.name.toLowerCase().startsWith(query)) ||
+        (b.modifiedAtMs ?? 0) - (a.modifiedAtMs ?? 0),
+    )
+    .slice(0, MAX_SHOWN);
+}
+
+/** The `@` menu's state: files are read when the menu first opens for a
+ *  mention, so the list is never older than the word being typed. */
+export function useWorkspaceMentions(
+  field: RefObject<HTMLTextAreaElement | null>,
+  source: WorkspaceFileSource | undefined,
+  draft: string,
+) {
+  const [caret, setCaret] = useState(0);
+  const [files, setFiles] = useState<readonly WorkspaceFileEntry[] | null>(
+    null,
+  );
+  const [listError, setListError] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const mention = source
+    ? mentionAt(draft, Math.min(caret, draft.length))
+    : null;
+  const open = mention !== null;
+  const list = source?.list;
+
+  useEffect(() => {
+    if (!open || !list) return;
+    let current = true;
+    list().then(
+      (found) => {
+        if (!current) return;
+        setFiles(found);
+        setListError(false);
+      },
+      () => {
+        if (current) setListError(true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [open, list]);
+
+  const syncCaret = useCallback(() => {
+    const input = field.current;
+    if (input)
+      setCaret(
+        input.selectionStart === input.selectionEnd ? input.selectionStart : 0,
+      );
+  }, [field]);
+
+  const matches = mention && files ? matchFiles(files, mention.query) : [];
+  const status = listError
+    ? 'Workspace files could not be loaded.'
+    : files === null
+      ? 'Looking for files…'
+      : files.length === 0
+        ? 'No files to add in your workspace yet.'
+        : null;
+  return {
+    mention,
+    matches,
+    /** Set when there is something to say instead of a list. */
+    status,
+    adding,
+    error,
+    dismissError: () => setError(null),
+    syncCaret,
+    setCaret,
+    attach: async (file: WorkspaceFileEntry) => {
+      if (!source) return;
+      setAdding(file.name);
+      setError(null);
+      try {
+        await source.attach(file);
+      } catch {
+        setError(`${file.name} could not be added. Try again.`);
+      }
+      setAdding(null);
+    },
+  };
+}

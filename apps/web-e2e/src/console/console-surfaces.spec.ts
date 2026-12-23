@@ -35,7 +35,7 @@ test('onboarding pairs the Phosphor eye plate with two workspace actions', async
   fixture.assertClean();
 });
 
-test('the empty chat greets its owner and keeps the solid focus line when typing', async ({
+test('the empty chat greets its owner and marks focus with a neutral border when typing', async ({
   page,
 }) => {
   const state = createState();
@@ -65,11 +65,10 @@ test('the empty chat greets its owner and keeps the solid focus line when typing
     expect(bounds!.width).toBeGreaterThanOrEqual(44);
     expect(bounds!.height).toBeGreaterThanOrEqual(44);
   }
-  const line = await page.locator('.composer-bar').evaluate((bar) => {
-    const style = getComputedStyle(bar, '::after');
-    return [style.backgroundImage, style.backgroundColor];
-  });
-  expect(line).toEqual(['none', 'rgb(251, 134, 190)']);
+  await expect(page.locator('.composer-bar')).toHaveCSS(
+    'border-top-color',
+    'rgb(168, 167, 177)',
+  );
   fixture.assertClean();
 });
 
@@ -132,7 +131,7 @@ for (const [theme, customAccent, fill] of [
   ['dark', '#000000', 'rgb(0, 0, 0)'],
   ['light', '#efe044', 'rgb(239, 224, 68)'],
 ] as const) {
-  test(`a low-contrast ${theme} accent keeps the chosen fill and a visible focus line`, async ({
+  test(`a low-contrast ${theme} accent keeps the chosen fill and a visible outline`, async ({
     page,
   }) => {
     await installConsoleFixture(page, createState(), { chatSuite: {} });
@@ -146,11 +145,10 @@ for (const [theme, customAccent, fill] of [
     await page.locator('[data-workspace-composer]').fill('Draft');
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveCSS('background-color', fill);
-    const line = await page.locator('.composer-bar').evaluate((bar) =>
-      getComputedStyle(bar, '::after').backgroundColor,
+    const line = await send.evaluate(
+      (button) => getComputedStyle(button).borderTopColor,
     );
     expect(line).not.toBe(fill);
-    await expect(send).toHaveCSS('border-top-color', line);
     await expect(send).toHaveCSS('height', '44px');
     await expect(send).toBeInViewport({ ratio: 1 });
 

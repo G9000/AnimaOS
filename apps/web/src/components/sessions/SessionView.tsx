@@ -23,13 +23,20 @@ import { useSaveToMemory } from '../../hooks/useSaveToMemory';
 import { setPresenceSpeaking, setPresenceWaitingForAnswer } from '../../lib/presence';
 import { useSessionDetails } from '../../hooks/useSessionUsage';
 import { describeTrigger } from '../../lib/automations';
-import type { LiveRun } from '../../lib/session-events';
+import type { ComposerIntent } from '../../lib/composer-intents';
+import { isActiveRun, type LiveRun } from '../../lib/session-events';
 import { SESSION_KIND_LABELS } from '../../lib/session-groups';
 import { revealInvisible } from '../../lib/skills';
 import type { SlashCommand } from '../../lib/slash-commands';
 import { sessionUsageLine } from '../../lib/usage';
 import type { AgentDetail, ChatMessage } from '../../lib/types';
-import { Composer, MessageList } from '../ChatScreen';
+import { Composer, MessageList, type ComposerUndo } from '../ChatScreen';
+import type { WorkspaceFileSource } from '../../hooks/useWorkspaceMentions';
+import {
+  ComposerApproval,
+  ComposerApprovalId,
+  decidedInComposer,
+} from './ApprovalCard';
 import { ownerNameFromSystem } from '../../lib/owner-name';
 import { ChatGreeting } from '../ConversationStarters';
 import { FirstTaskLauncher } from '../onboarding/FirstTaskGuide';
@@ -111,6 +118,11 @@ export interface SessionComposerState {
   mode?: ComposerModeState;
   /** The model the companion thinks with, and a way to change it. */
   model?: ComposerModelState;
+  /** Workspace files for `@`. */
+  files?: WorkspaceFileSource;
+  /** Does what a plain request asks for at once; resolves to its Undo. */
+  shortcuts?: (intent: ComposerIntent) => Promise<ComposerUndo | null>;
+  onOpenPage?: (page: 'appearance' | 'approvals') => void;
 }
 
 export interface SessionViewProps {
@@ -131,7 +143,7 @@ export interface SessionViewProps {
   announcement?: string;
   hasOlder: boolean;
   loadingOlder: boolean;
-  onLoadOlder: () => void;
+  onLoadOlder?: () => void;
   /** The first page of messages has not arrived yet. */
   loadingHistory?: boolean;
   /** The session was deleted elsewhere. */
@@ -618,6 +630,15 @@ export function SessionView({
     ((session?.activeRuns ?? 0) > 0 &&
       !runs.some((item) => !isTerminalRunStatus(item.run.status)));
   const footer = sessionFooter(session, telegramAvailable, discordAvailable);
+  const ownChat = !session || session.kind === 'chat';
+  // The oldest request waits in the box; any others keep their own buttons.
+  const boxApproval =
+    footer.kind === 'composer'
+      ? runs
+          .filter(({ run }) => isActiveRun(run))
+          .flatMap(({ approvals }) => approvals)
+          .find(decidedInComposer)
+      : undefined;
   // Browser task and spoken replies are extra inputs: they live behind the
   // composer's + button, or stand alone when the session has no composer.
   const sessionTools = (
@@ -818,6 +839,16 @@ export function SessionView({
               : (historyAnchor.error ??
                 'Viewing a saved message in its conversation.')}
           </p>
+          {hasOlder && onLoadOlder && !historyAnchor.loading && (
+            <button
+              type="button"
+              className={ghostBtnCls}
+              disabled={loadingOlder}
+              onClick={onLoadOlder}
+            >
+              {historyAnchor.error ? 'Retry older messages' : 'Load older messages'}
+            </button>
+          )}
           <button
             type="button"
             className={ghostBtnCls}
@@ -919,12 +950,30 @@ export function SessionView({
             session?.kind === 'discord' ? undefined : composer.attachments
           }
           savedAttachmentCount={composer.savedAttachmentCount}
-          mode={
-            (session?.kind === 'chat' || !session) &&
-            // A chat left in Plan keeps its chip, so it never plans unseen.
-            (advancedInput || composer.mode?.plan)
-              ? composer.mode
+          mode={ownChat ? composer.mode : undefined}
+          // Without the chip a planning chat says so above the draft, so it
+          // never plans unseen.
+          modeChip={advancedInput}
+          files={ownChat ? composer.files : undefined}
+          shortcuts={
+            ownChat && !composer.literalDraft && !composer.outcome && !checks.enabled
+              ? composer.shortcuts
               : undefined
+          }
+          onOpenPage={ownChat ? composer.onOpenPage : undefined}
+          approval={
+            boxApproval && {
+              id: boxApproval.id,
+              render: (part) => (
+                <ComposerApproval
+                  key={boxApproval.id}
+                  approval={boxApproval}
+                  onDecide={actions?.onDecideApproval}
+                  canPersist={boxApproval.agentId === actions?.companionAgentId}
+                  {...part}
+                />
+              ),
+            }
           }
           model={advancedInput ? composer.model : undefined}
           tools={
@@ -983,6 +1032,7 @@ export function SessionView({
   );
   return (
     <ChatExportScope.Provider value={exportScope}>
+      <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
       <ProjectKnowledgeChatScope agentId={session?.agentId ?? agent.id} projectId={session?.projectId ?? null} sessionId={sessionId ?? ''}
         clearGeneration={session?.clearGeneration ?? 0} bindingRevision={session?.projectBindingRevision ?? 0}>
       {session?.kind === 'chat' ? (
@@ -999,6 +1049,7 @@ export function SessionView({
         view
       )}
       </ProjectKnowledgeChatScope>
+      </ComposerApprovalId.Provider>
     </ChatExportScope.Provider>
   );
 }

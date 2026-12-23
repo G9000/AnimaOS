@@ -1,5 +1,7 @@
 import type { AttachmentDraft } from '../../lib/attachments';
 import { revealInvisible } from '../../lib/skills';
+import { PhosphorIcon } from '../PhosphorIcon';
+
 export function AttachmentChips({
   items,
   onRemove,
@@ -51,7 +53,7 @@ export function AttachmentChips({
               aria-label={`Remove ${name}`}
               onClick={() => onRemove(item.localId)}
             >
-              ×
+              <PhosphorIcon name="close" />
             </button>
           </li>
         );

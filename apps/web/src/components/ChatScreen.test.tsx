@@ -783,10 +783,10 @@ describe('MessageList', () => {
       />,
     );
     expect(scroller.scrollTop).toBe(100);
-    await user.click(screen.getByRole('button', { name: '↓ Jump to latest' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to latest' }));
     expect(scroller.scrollTop).toBe(1200);
     expect(
-      screen.queryByRole('button', { name: '↓ Jump to latest' }),
+      screen.queryByRole('button', { name: 'Jump to latest' }),
     ).not.toBeInTheDocument();
   });
   it('keeps search and export in the command menu, not in a row above the chat', () => {
@@ -866,7 +866,7 @@ describe('MessageList', () => {
         />,
       );
       expect(scrollIntoView).toHaveBeenCalledTimes(2);
-      fireEvent.click(screen.getByRole('button', { name: '↓ Jump to latest' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to latest' }));
       expect(onJumpToLatest).toHaveBeenCalledOnce();
       view.rerender(
         <MessageList
@@ -1910,7 +1910,7 @@ describe('Composer commands and live replies', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('turns Send into Stop, queues with Enter, and steers with Ctrl+Enter while a reply runs', async () => {
+  it('keeps Stop beside Send, queues with Enter, and steers with Ctrl+Enter while a reply runs', async () => {
     const props = composerProps({
       draft: 'also check flights',
       runActive: true,
@@ -1920,9 +1920,10 @@ describe('Composer commands and live replies', () => {
     render(<Composer {...props} />);
     const input = screen.getByRole('textbox', { name: 'Message Nova' });
 
-    expect(
-      screen.queryByRole('button', { name: 'Send' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(screen.getByText(/^Sends next/)).toHaveTextContent(
+      /^Sends next ?\. (?:Ctrl|⌘)\+Enter adds it now$/,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(props.onStop).toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
@@ -1939,6 +1940,157 @@ describe('Composer commands and live replies', () => {
       screen.queryByRole('button', { name: 'Steer', exact: true }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/queue ·/)).not.toBeInTheDocument();
+  });
+
+  it('shows only Stop while a reply runs and nothing is written', () => {
+    render(<Composer {...composerProps({ runActive: true, onStop: vi.fn() })} />);
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  });
+
+  it('offers the + actions in the / list and runs the chosen one', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onOpenPage = vi.fn();
+    const props = composerProps({
+      mode: { plan: false, canPlan: true, onChange },
+      modeChip: false,
+      onOpenPage,
+    });
+    const view = render(<Composer {...props} draft="/pl" />);
+    const input = screen.getByRole('textbox', { name: 'Message Nova' });
+    expect(
+      screen.getByRole('option', { name: /Plan first/, selected: true }),
+    ).toBeVisible();
+    act(() => input.focus());
+    await user.keyboard('{Enter}');
+    expect(props.setDraft).toHaveBeenCalledWith('');
+    expect(onChange).toHaveBeenCalledWith(true);
+    view.rerender(<Composer {...props} draft="/perm" />);
+    await user.keyboard('{Enter}');
+    expect(onOpenPage).toHaveBeenCalledWith('approvals');
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    view.rerender(
+      <Composer {...props} mode={{ plan: true, canPlan: true, onChange }} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove Plan first' }));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('finds a workspace file with @ and adds a copy without sending', async () => {
+    const user = userEvent.setup();
+    const file = (path: string, modifiedAtMs: number) => ({
+      path, name: path.split('/').at(-1)!, sizeBytes: 1, modifiedAtMs,
+    });
+    const report = file('work/report.md', 1);
+    const files = {
+      list: vi.fn().mockResolvedValue([file('notes.md', 3), report]),
+      attach: vi.fn().mockResolvedValue(undefined),
+    };
+    const onSend = vi.fn();
+    function Draft() {
+      const [draft, setDraft] = useState('');
+      return (
+        <Composer
+          {...composerProps({ files, onSend })}
+          attachments={{ items: [], onAdd: vi.fn(), onRemove: vi.fn() }}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      );
+    }
+    render(<Draft />);
+    const input = screen.getByRole('textbox', { name: 'Message Nova' });
+    await user.type(input, 'mail me@home');
+    expect(files.list).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, 'Check @rep');
+    expect(await screen.findByRole('option', { name: /report\.md/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await user.keyboard('{Enter}');
+    expect(files.attach).toHaveBeenCalledExactlyOnceWith(report);
+    expect(input).toHaveValue('Check ');
+    await user.type(input, '@zzz');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a workspace file could not be added', async () => {
+    const user = userEvent.setup();
+    const files = {
+      list: vi.fn().mockRejectedValue(new Error('offline')),
+      attach: vi.fn(),
+    };
+    function Draft() {
+      const [draft, setDraft] = useState('');
+      return (
+        <Composer
+          {...composerProps({ files })}
+          attachments={{ items: [], onAdd: vi.fn(), onRemove: vi.fn() }}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      );
+    }
+    render(<Draft />);
+    await user.type(screen.getByRole('textbox', { name: 'Message Nova' }), '@');
+    expect(await screen.findByText('Workspace files could not be loaded.')).toBeVisible();
+  });
+
+  describe('previews', () => {
+    function Preview({
+      shortcuts,
+      onSend,
+    }: Pick<Parameters<typeof Composer>[0], 'shortcuts' | 'onSend'>) {
+      const [draft, setDraft] = useState('');
+      return <Composer {...composerProps({ shortcuts, onSend })} draft={draft} setDraft={setDraft} />;
+    }
+
+    it('says what a request will do, does it on Enter and takes it back', async () => {
+      const user = userEvent.setup();
+      const undo = vi.fn().mockResolvedValue(undefined);
+      const shortcuts = vi.fn().mockResolvedValue(undo);
+      const onSend = vi.fn();
+      render(<Preview shortcuts={shortcuts} onSend={onSend} />);
+      const input = screen.getByRole('textbox', { name: 'Message Nova' });
+      await user.type(input, 'use sage');
+      expect(screen.getByText('Changes to sage accent')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible();
+      expect(shortcuts).not.toHaveBeenCalled();
+      await user.keyboard('{Enter}');
+      expect(shortcuts).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: 'look', look: expect.objectContaining({ accent: 'sage' }) }),
+      );
+      expect(await screen.findByText('Sage accent is on.')).toBeVisible();
+      expect(input).toHaveValue('');
+      await user.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText('Undone.')).toBeVisible();
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it('sends the words to the agent after Escape', async () => {
+      const user = userEvent.setup();
+      const shortcuts = vi.fn();
+      const onSend = vi.fn();
+      render(<Preview shortcuts={shortcuts} onSend={onSend} />);
+      await user.type(screen.getByRole('textbox', { name: 'Message Nova' }), 'use sage{Escape}{Enter}');
+      expect(shortcuts).not.toHaveBeenCalled();
+      expect(onSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts the words back and says so when it fails', async () => {
+      const user = userEvent.setup();
+      const shortcuts = vi.fn().mockRejectedValue(new Error('The look could not be saved.'));
+      render(<Preview shortcuts={shortcuts} onSend={vi.fn()} />);
+      const input = screen.getByRole('textbox', { name: 'Message Nova' });
+      await user.type(input, 'use sage{Enter}');
+      expect(await screen.findByText('Not changed. The look could not be saved.')).toBeVisible();
+      expect(input).toHaveValue('use sage');
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    });
   });
 
   it('does not steer or send while composing IME text', () => {
@@ -2128,13 +2280,12 @@ describe('Composer mic and send', () => {
     onDismissError: vi.fn(),
   };
 
-  it('keeps the mic beside Send, so you can type first and talk after', () => {
+  it('leads with Talk while empty and keeps the mic beside Send once you type', () => {
     class Recognition {}
     vi.stubGlobal('SpeechRecognition', Recognition);
     try {
       const { rerender } = render(<Composer {...base} draft="" />);
-      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Dictate message' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Talk' })).toBeVisible();
 
       rerender(<Composer {...base} draft="Plan the launch" />);
       expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
@@ -2187,7 +2338,7 @@ describe('Composer mic and send', () => {
       const input = screen.getByRole('textbox', { name: 'Message Nova' });
       expect(input).toHaveValue(prefix + 'then the');
       expect(input).toHaveAttribute('readonly');
-      expect(screen.getByRole('button', { name: 'Stop dictation' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeVisible();
       expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
       act(() =>

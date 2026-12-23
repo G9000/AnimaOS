@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import {
   MAX_APPROVAL_NOTE_CHARS,
   type Approval,
@@ -28,10 +28,33 @@ import { DocumentEditCard } from '../documents/DocumentEditCard';
 import { ImageApprovalCard } from '../images/ImageApprovalCard';
 import { daemon } from '../../lib/daemon-api';
 import { useModalDialog } from '../../hooks/useModalDialog';
-import { CheckIcon, ChevronIcon, TerminalIcon, XIcon } from '../icons';
+import { toolLabel } from '../../lib/tool-labels';
+import { pixelOrb } from '../PixelArt';
+import {
+  CheckIcon,
+  ChevronIcon,
+  SendIcon,
+  StopIcon,
+  TerminalIcon,
+  XIcon,
+} from '../icons';
 
 const loadDocumentReview = (proposalId: string, agentId: string, sessionId: string, options: { signal: AbortSignal }): Promise<unknown> =>
   daemon.documentEdits.review(proposalId, agentId, sessionId, options);
+
+/** The approval the composer is asking about: its card in the conversation
+ *  shows the request and leaves the decision to the composer. */
+export const ComposerApprovalId = createContext<string | null>(null);
+
+/** Images, document edits and plans are reviewed on their own cards. */
+export function decidedInComposer(approval: Approval): boolean {
+  return (
+    !['generate_image', 'edit_image', 'apply_document_edit'].includes(
+      approval.tool,
+    ) &&
+    !(approval.tool === PLAN_TOOL && parsePlan(approval.arguments))
+  );
+}
 
 const DECISIONS: readonly ApprovalDecision[] = [
   'allow_once',
@@ -145,9 +168,7 @@ function plainCommand(approval: Approval): string | null {
   if (
     approval.tool !== 'bash' ||
     approval.class !== 'exec' ||
-    approval.argumentsTruncated ||
-    approval.reason ||
-    approval.reasonDetail
+    approval.argumentsTruncated
   )
     return null;
   try {
@@ -199,13 +220,32 @@ function ApprovalDialog({
   );
 }
 
+/** The decision itself, in the composer's box: allow, deny, or say what
+ *  should be different. */
+export function ComposerApproval(
+  props: Pick<ApprovalCardProps, 'approval' | 'onDecide' | 'canPersist'> & {
+    /** Offered here only while the message field's own Stop is hidden. */
+    onStop?: () => void;
+    /** Hidden while the owner has a message of their own in the box. */
+    words: boolean;
+  },
+) {
+  const { onStop, words, ...card } = props;
+  return <ToolApprovalCard {...card} inline box={{ onStop, words }} />;
+}
+
 function ToolApprovalCard({
   approval,
   inline = false,
   onDecide,
   context,
   canPersist = false,
-}: ApprovalCardProps) {
+  box,
+}: ApprovalCardProps & { box?: { onStop?: () => void; words: boolean } }) {
+  const inComposer =
+    useContext(ComposerApprovalId) === approval.id && inline && !box;
+  const [change, setChange] = useState('');
+  const [told, setTold] = useState(false);
   const [note, setNote] = useState('');
   const [matcher, setMatcher] = useState<ApprovalMatcher>(
     approval.suggestedMatcher,
@@ -224,11 +264,11 @@ function ToolApprovalCard({
   const scopeBlocked = approval.argumentsTruncated || scopeEmpty;
   const broad = isBroadExecMatcher(approval.class, matcher);
 
-  const decide = async (decision: ApprovalDecision) => {
+  const decide = async (decision: ApprovalDecision, words = note) => {
     if (!onDecide || busy) return;
     setBusy(decision);
     setError(null);
-    const trimmed = note.trim();
+    const trimmed = words.trim();
     const failure = await onDecide(approval, {
       decision,
       ...(trimmed ? { note: trimmed } : {}),
@@ -241,8 +281,11 @@ function ToolApprovalCard({
 
   const coding = codingAgentHeadline(approval);
   const codingRows = codingAgentDetails(approval);
-  const command = inline ? plainCommand(approval) : null;
   const reason = approval.reasonDetail || approval.reason;
+  // The box says why it asks beside the command; a card in the
+  // conversation shows a flagged request in full.
+  const command =
+    inline && (box || !reason) ? plainCommand(approval) : null;
   const request = (
     <>
       <header className="approval-card-header">
@@ -400,6 +443,12 @@ function ToolApprovalCard({
       </div>
     </>
   );
+  // Words sent with a denial reach the agent, which can try again.
+  const tell = async () => {
+    if (!change.trim()) return;
+    setTold(true);
+    await decide('deny', change);
+  };
   const failure = error && (
     <p className="approval-card-error" role="alert">
       {error}
@@ -426,10 +475,117 @@ function ToolApprovalCard({
       {more}
     </div>
   );
+  if (box) {
+    const running = approval.tool === 'bash' && approval.class === 'exec';
+    return (
+      <section
+        className="approval-inline approval-box"
+        aria-label={`Approval needed: ${approval.tool}`}
+      >
+        <header>
+          <span className="approval-box-orb">{pixelOrb}</span>
+          <div>
+            <h2>
+              {running
+                ? 'Run this command?'
+                : `Allow “${revealHiddenCharacters(toolLabel(approval.tool))}”?`}
+            </h2>
+            {command ? (
+              <code>{command}</code>
+            ) : (
+              <p>
+                {coding
+                  ? revealHiddenCharacters(coding)
+                  : CLASS_LABELS[approval.class]}
+              </p>
+            )}
+          </div>
+          {box.onStop && (
+            <button
+              type="button"
+              className="composer-icon"
+              aria-label="Stop"
+              title="Stop this reply"
+              onClick={box.onStop}
+            >
+              <StopIcon size={16} />
+            </button>
+          )}
+        </header>
+        {reason && (
+          <p className="approval-card-lead approval-card-reason">
+            {approval.reason === 'dangerous_command' && approval.reasonDetail
+              ? `This command ${revealHiddenCharacters(approval.reasonDetail)}.`
+              : approval.reason === 'dangerous_command'
+                ? 'This command is hard to undo.'
+                : revealHiddenCharacters(reason)}
+          </p>
+        )}
+        {sent ? (
+          <p className="approval-card-sent" role="status">
+            {told && sent === 'deny' ? 'Not allowed. Passing on your change…' : SENT[sent]}
+          </p>
+        ) : (
+          <>
+            <div className="approval-quick-actions">
+              {action('allow_once')}
+              {action('deny')}
+              {more}
+            </div>
+            {agentNote}
+            {note.trim() && !panel && (
+              <p className="approval-card-note">Note: {note.trim()}</p>
+            )}
+            {box.words && (
+              <form
+                className="approval-box-words"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void tell();
+                }}
+              >
+                <input
+                  data-approval-words
+                  aria-label="Say what to change"
+                  placeholder="Or say what to change"
+                  autoComplete="off"
+                  maxLength={MAX_APPROVAL_NOTE_CHARS}
+                  value={change}
+                  disabled={!onDecide || busy !== null}
+                  onChange={(event) => setChange(event.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="composer-send"
+                  aria-label="Send change"
+                  disabled={!onDecide || busy !== null || !change.trim()}
+                >
+                  <SendIcon size={20} />
+                </button>
+              </form>
+            )}
+            {panel ? (
+              <ApprovalDialog
+                title="Approval options"
+                onClose={() => setPanel(null)}
+              >
+                {request}
+                {expiry}
+                {options}
+                {failure}
+              </ApprovalDialog>
+            ) : (
+              failure
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
   return (
     <section
       className={inline ? 'approval-inline' : 'approval-card'}
-      aria-label={`Approval needed: ${approval.tool}`}
+      aria-label={`Approval ${inComposer ? 'request' : 'needed'}: ${approval.tool}`}
     >
       {command ? (
         <div className="approval-command">
@@ -453,8 +609,8 @@ function ToolApprovalCard({
         </p>
       ) : inline ? (
         <>
-          {quickActions}
-          {!panel && agentNote}
+          {!inComposer && quickActions}
+          {!inComposer && !panel && agentNote}
           {note.trim() && !panel && (
             <p className="approval-card-note">Note: {note.trim()}</p>
           )}
@@ -468,7 +624,9 @@ function ToolApprovalCard({
             >
               {request}
               {expiry}
-              {panel === 'details' ? quickActions : options}
+              {panel === 'options'
+                ? options
+                : !inComposer && quickActions}
               {failure}
             </ApprovalDialog>
           ) : (
