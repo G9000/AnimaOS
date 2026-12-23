@@ -1059,6 +1059,7 @@ export function SessionView({
           files={ownChat ? composer.files : undefined}
           shortcuts={
             ownChat &&
+            !browserTask?.selection &&
             !composer.literalDraft &&
             !composer.outcome &&
             !checks.enabled

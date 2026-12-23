@@ -417,7 +417,8 @@ it('offers browser access on request and applies the selected policy to just one
     .mockImplementation(async (agentId, sessionId, sent) =>
       acceptedRun(agentId, sessionId, sent.text),
     );
-  await user.type(input, 'Check this page');
+  await user.type(input, 'Check my permissions');
+  expect(screen.getByText('Opens Permissions')).toBeVisible();
   expectNoComposerBrowserControls();
   expect(ui.snapshot().some((item) => item.label === 'Add')).toBe(true);
   await act(async () => {
@@ -442,12 +443,14 @@ it('offers browser access on request and applies the selected policy to just one
   expect(start).not.toHaveBeenCalled();
   await user.click(screen.getByText('Browser task'));
   await waitFor(() => expect(screen.queryByText('Browser task')).toBeNull());
+  expect(screen.getByText('Opens Permissions')).toBeVisible();
   const add = screen.getByRole('button', { name: 'Add' });
   act(() => add.focus());
   await user.keyboard('{Enter}u{Enter}');
   expect(await choice()).toHaveValue('');
   await user.selectOptions(await choice(), policy.id);
-  expect(input).toHaveValue('Check this page');
+  expect(input).toHaveValue('Check my permissions');
+  expect(screen.queryByText('Opens Permissions')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
   expect(start.mock.calls[0][2].browserSelection).toEqual({

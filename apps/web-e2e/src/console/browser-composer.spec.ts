@@ -36,4 +36,14 @@ test('browser controls open only on request and fit a narrow chat', async ({
   await summary.press('Enter');
   await expect(summary).toHaveCount(0);
   await expect(add).toBeVisible();
+
+  const draft = page.getByRole('textbox', { name: /^Message / });
+  await draft.fill('/browser');
+  await expect(
+    page.getByRole('option', { name: /Use a browser/ }),
+  ).toBeVisible();
+  await draft.press('Enter');
+  await expect(summary).toBeFocused();
+  await expect(draft).toHaveValue('');
+  await expect.poll(() => reads).toBe(2);
 });
