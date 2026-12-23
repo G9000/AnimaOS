@@ -336,9 +336,11 @@ $env:ANIMAOS_RS_MEMORY_EMBEDDINGS_BASE_URL="http://127.0.0.1:11434/v1"
 bun dev --host rust
 ```
 
-## Tool-call evaluation
+## Task completion and tool evaluation
 
-Two tiers, one runnable eval per use case. Tier 1 is deterministic and gating; no model is involved. Tier 2 drives a real model and is opt-in and report-only. The contributor docs page `workflow/tool-eval` explains each eval, its metrics and its known gaps.
+The live benchmark checks what the owner received. With no case or category filter, each repetition runs **15 completion checks and three safe stops**. The two groups have independent scores. A blocked request cannot add a completed task. Inspect the saved files, private facts, ordered tasks or required answer. A successful tool receipt alone earns no credit.
+
+The [scoring guide](../tools/task-eval/everyday/routing/README.md) explains the seven follow-ups to the discovery misses. Ranking, argument matching and method choices remain available for diagnosis. Use the same cases, permissions, budgets and repetitions for both builds. Keep the sealed release suite separate.
 
 Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; the runner fails if a selection runs fewer tests than expected, which happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout):
 
@@ -359,8 +361,10 @@ Tier 2 needs a real provider and spends money. It never falls back to the determ
 ```bash
 TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
 bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # validate case files offline
-bun run --filter rust-daemon tool-eval-live --check-workspace  # isolated write and permission checks with a deterministic model
+bun run --filter rust-daemon tool-eval-live --check-workspace  # offline file, fact, task and permission checks
 bun tools/tool-eval/run-tool-eval.mjs --help             # every TOOL_EVAL_* variable
 ```
 
 `TOOL_EVAL_TRIALS` (default 3), `TOOL_EVAL_CATEGORIES`, `TOOL_EVAL_CASES`, `TOOL_EVAL_MIN_PASS_RATE` and `TOOL_EVAL_MIN_PASS_HAT_K=k:v` tune a run. Minimums are unset by default, so the run only reports. The report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`.
+
+Version 2 reports put verified results in `outcomes.completion`, safe responses in `outcomes["safe-stop"]` and explicitly selected diagnostic cases in `categories`. Missing evidence stays in the outcome denominator and is marked inconclusive. Use the trial records for method checks, calls, latency and reported usage. The offline preflight never contacts a hosted model and never counts as a model score.
