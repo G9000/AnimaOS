@@ -146,7 +146,23 @@ const selected = view.observations.find(
 if (selected) await client.skills.correctRun(turn, selected, sourceRunId);
 ```
 
-The daemon keeps up to 64 review requests per chat with references only. A direct correction is idempotent per run and selection, including `null`. A later source turn can refer to only one observation. A changed package marks the evidence stale and requires a fresh comparison. Submitting feedback never runs a reviewer or changes a skill.
+If the owner identifies a different cause, replace the last line above with a call that sets the optional fourth argument. Supported reasons are `wrong_skill`, `missing_prerequisite`, `transient_outage`, `denied` and `unknown_outcome`. Omit the source by passing `undefined` for direct feedback on the selected run.
+
+```ts
+if (selected) {
+  const feedback = await client.skills.correctRun(
+    turn,
+    selected,
+    undefined,
+    'wrong_skill',
+  );
+  console.log(feedback.diagnosis.action, feedback.diagnosis.reason);
+}
+```
+
+The response includes a `diagnosis` with a `kind`, a recommended `action` and an explanation in `reason`. The learning report counts a selection mistake under `versions[].wrongSkill` for the chosen version, separately from `corrected`. An uncertain external effect requires reconciliation first. A retry recommendation applies only to a safe read within the existing budget. Submitting feedback never runs a reviewer, retries a tool or changes a skill.
+
+The daemon keeps up to 64 review requests per chat with references and reason codes only. Repeating the same request is idempotent. A later source turn can refer to only one observation. A changed package marks the evidence stale and requires a fresh comparison.
 
 For a selected, completed use, `client.skills.attestUse(turn, selected)` records an owner attestation separately from corrections. The existing `POST /api/skills/{slug}/feedback` accepts `agentId`, `sessionId`, `runId`, `version` and either `corrected: true` or `ownerAttested: true`. Legacy `verifiedEvidence` counts as an attestation and its text is discarded. The learning report counts these under `ownerAttested`. Its `verified` count covers runs with passing host output checks.
 

@@ -68,7 +68,46 @@ export interface ObservedSkill {
   version: string;
 }
 
+/** An owner can rule out a repair. A reason cannot certify one. */
+export type SkillFeedbackReason =
+  | 'wrong_skill'
+  | 'missing_prerequisite'
+  | 'transient_outage'
+  | 'denied'
+  | 'unknown_outcome';
+
+/** A recommendation only. Reading feedback never retries a tool or changes a skill. */
+export interface SkillDiagnosis {
+  kind:
+    | SkillFeedbackReason
+    | 'conflicting_feedback'
+    | 'changed_base'
+    | 'ambiguous'
+    | 'insufficient_evidence'
+    | 'procedural_error'
+    | 'repeatable_method';
+  action:
+    | 'discovery_feedback'
+    | 'explain_setup'
+    | 'retry_safe_read'
+    | 'report_outage'
+    | 'respect_denial'
+    | 'reconcile_first'
+    | 'review'
+    | 'propose_patch'
+    | 'propose_skill';
+  reason: string;
+  proof?: {
+    target: ObservedSkill | null;
+    correctionId?: string;
+    anchors: string[];
+    /** Null when the owner attested to this use without an output report. */
+    reportSha256: string | null;
+  };
+}
+
 export interface SkillRunFeedback extends SkillRunRef {
+  diagnosis: SkillDiagnosis;
   /** Host checks apply to the run's output, never to a particular skill. */
   outputCheck: {
     reportSha256: string;
@@ -86,6 +125,7 @@ export interface SkillRunFeedback extends SkillRunRef {
     runId: string;
     sourceRunId: string;
     skill: ObservedSkill | null;
+    reason?: SkillFeedbackReason;
     requestedAtMs: number;
     stale: boolean;
     requiresComparison: boolean;
@@ -223,6 +263,7 @@ export class SkillsClient {
     turn: SkillRunRef,
     skill: ObservedSkill | null,
     sourceRunId?: string,
+    reason?: SkillFeedbackReason,
   ): Promise<SkillRunFeedback> {
     return this.client.requestJson<SkillRunFeedback>(feedbackPath(turn.agentId, turn.runId), {
       method: 'POST',
@@ -230,6 +271,7 @@ export class SkillsClient {
         sessionId: turn.sessionId,
         skill: skill && { slug: skill.slug, version: skill.version },
         sourceRunId,
+        reason,
       },
     });
   }

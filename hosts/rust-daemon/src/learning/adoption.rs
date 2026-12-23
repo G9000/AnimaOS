@@ -132,6 +132,15 @@ impl LearningService {
                 "Learning source evidence changed; review it again",
             ));
         }
+        let proposal = checked_proposal(&review, proposal_id, &input)?;
+        super::refinement::check_handoff(
+            &review,
+            proposal,
+            &fresh.brief,
+            bytes.as_ref(),
+            &input.skill,
+        )
+        .map_err(|error| ApiError::conflict(error.message()))?;
 
         let mut guard = self.state.write().await;
         recheck_owner(&guard, agent_id, &review, &root)?;

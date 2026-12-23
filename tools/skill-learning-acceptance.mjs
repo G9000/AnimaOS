@@ -190,6 +190,20 @@ function expectedBytes(fixture, incorrect = false) {
   if (incorrect) value.net_sales_cents = value.gross_sales_cents + value.refund_cents;
   return Buffer.from(JSON.stringify(value), 'utf8');
 }
+function correctionOutcome(fixture) {
+  return {
+    criteria: [
+      {
+        id: 'corrected',
+        kind: 'file_sha256',
+        path: 'outputs/baseline.json',
+        sha256: sha(expectedBytes(fixture)),
+      },
+    ],
+    acceptance: 'report_only',
+    maxCorrections: 0,
+  };
+}
 async function oracle(fixture, output, incorrect = false) {
   const input = await fs.readFile(path.join(state.workspace, fixture), 'utf8');
   const actual = await fs.readFile(path.join(state.workspace, output));
@@ -248,11 +262,15 @@ async function submit(which) {
   let sessionId;
   let text;
   let skill;
+  let outcome;
   if (which === 'baseline') {
     skill = slug; // Explicit context plus the model's native load observation.
     text = "Prepare the reconciliation export for 'fixtures/baseline.csv'.";
   } else if (which === 'correction') {
     assert(state.baseline?.verified, 'Baseline must first prove the declared incorrect total');
+    outcome = correctionOutcome(
+      await fs.readFile(path.join(fixtureRoot, 'baseline.csv'), 'utf8'),
+    );
     sessionId = state.baseline.sessionId;
     await api('PUT', `/api/agents/${agentId}/autonomy`, { mode: 'free', smartCheck: false });
     await api('PATCH', `/api/agents/${agentId}/learning-policy`, { autoEnabled: true });
@@ -277,7 +295,12 @@ async function submit(which) {
   if (which !== 'correction') assert.equal(messages.messages.length, 0, 'New session is not empty');
   state[which] = { attempted: true, agentId, sessionId, text, skill: skill ?? null };
   await saveState(); // Persist attempt before any uncertain admission.
-  const result = await api('POST', `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/runs`, { mode: 'queue', text, ...(skill ? { skill } : {}) }, { 'Idempotency-Key': `skill-learning-${which}-${sessionId}` });
+  const result = await api(
+    'POST',
+    `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/runs`,
+    { mode: 'queue', text, outcome, ...(skill ? { skill } : {}) },
+    { 'Idempotency-Key': `skill-learning-${which}-${sessionId}` },
+  );
   state[which].runId = result.run.id;
   assert(state[which].runId);
   await saveState();
@@ -344,6 +367,14 @@ async function verifyRun(which, run) {
   const readback = calls.findIndex((call, index) => index > lastWrite && call.name === 'read_file' && typeof call.args.file_path === 'string' && samePath(path.resolve(state.workspace, call.args.file_path), path.join(state.workspace, output)));
   assert(readback > lastWrite, 'No independent output read after the final write');
   const result = await oracle(fixture, output, which === 'baseline');
+  if (which === 'correction') {
+    assert.equal(run.outcome?.status, 'criteria_met');
+    assert.equal(
+      run.outcome.iterations.at(-1).observations[0].subjectSha256,
+      result.sha256,
+    );
+    trial.reportSha256 = run.outcome.reportSha256;
+  }
   assert(tools[readback].text.includes(JSON.stringify(result.value)), 'Native readback did not return exact export JSON');
   const version = which === 'fresh' ? state.learnedHash : state.originalHash;
   const learning = await skillLearning();
@@ -416,10 +447,22 @@ async function review() {
   }
   assert.equal(source.state, 'completed', 'Background review failed; no manual repair or fallback proposal is allowed');
   assert.equal(source.trigger, 'automatic');
+  const diagnosis = JSON.parse(source.evidenceBrief).skillDiagnosis;
+  assert.equal(diagnosis.kind, 'procedural_error');
+  assert.equal(diagnosis.proof.reportSha256, state.correction.reportSha256);
+  assert.deepEqual(diagnosis.proof.target, {
+    slug,
+    version: state.originalHash,
+  });
   assert(draft, 'Completed review produced no source-linked automatic skill draft within the bounded handoff wait');
   assert.equal(draft.status, 'approved');
   assert.equal(draft.decidedBy, 'autonomy:free');
   assert.equal(draft.baseHash, state.originalHash);
+  const change = source.proposals.find((p) => p.skillDraftId === draft.id);
+  assert(
+    diagnosis.proof.anchors.every((anchor) => change.anchors.includes(anchor)),
+  );
+  assert.equal(change.skillCandidate.patches.length, 1);
   assert(detail, 'Automatic skill handoff did not activate within the bounded wait');
   assert.equal(detail.skill.status, 'active');
   assert.equal(detail.skill.approvedHash, detail.file.hash);
@@ -544,6 +587,14 @@ async function selfTest() {
   const baseline = await fs.readFile(path.join(fixtureRoot, 'baseline.csv'), 'utf8');
   const fresh = await fs.readFile(path.join(fixtureRoot, 'fresh.csv'), 'utf8');
   assert.equal(expectedBytes(baseline).toString(), '{"row_count":4,"gross_sales_cents":14500,"refund_cents":2000,"net_sales_cents":12500}');
+  assert.equal(
+    correctionOutcome(baseline).criteria[0].sha256,
+    sha(expectedBytes(baseline)),
+  );
+  assert.notEqual(
+    correctionOutcome(baseline).criteria[0].sha256,
+    sha(expectedBytes(baseline, true)),
+  );
   assert.equal(expectedBytes(baseline, true).toString(), '{"row_count":4,"gross_sales_cents":14500,"refund_cents":2000,"net_sales_cents":16500}');
   assert.equal(expectedBytes(fresh).toString(), '{"row_count":5,"gross_sales_cents":17000,"refund_cents":2025,"net_sales_cents":14975}');
   assert.throws(() => parseFixture('id,kind,amount_cents\nx,sale,-1\n'));

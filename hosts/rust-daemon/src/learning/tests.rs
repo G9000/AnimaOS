@@ -2,6 +2,8 @@ use super::records::*;
 use super::*;
 use std::collections::HashSet;
 
+mod diagnosis;
+
 fn record(source: &str, at: u64) -> LearningReviewRecord {
     LearningReviewRecord {
         id: format!("review-{source}"),
@@ -440,6 +442,46 @@ fn turn_run(source: crate::runs::RunSource) -> crate::runs::RunRecord {
     );
     run.status = crate::runs::RunStatus::Completed;
     run
+}
+
+#[tokio::test]
+async fn a_successful_calculation_after_a_failed_read_is_not_a_recovered_procedure() {
+    use crate::runs::{ActionDurability, ActionReceipt, ActionStatus, RunSource};
+    let mut run = turn_run(RunSource::Web);
+    for (name, status, args) in [
+        (
+            "read_file",
+            ActionStatus::Failed,
+            r#"{"file_path":"missing.csv"}"#,
+        ),
+        (
+            "calculate",
+            ActionStatus::Succeeded,
+            r#"{"expression":"5+5"}"#,
+        ),
+    ] {
+        run.action_receipts.push(ActionReceipt {
+            tool_call_id: name.into(),
+            name: name.into(),
+            status,
+            started_at_ms: 1,
+            finished_at_ms: Some(2),
+            duration_ms: Some(1),
+            arguments_preview: args.into(),
+            arguments_truncated: false,
+            result_preview: Some("private".into()),
+            result_truncated: false,
+            job_artifact: None,
+            durability: ActionDurability::Persistent,
+        });
+    }
+    let state = std::sync::Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
+    let context = skill_evidence::context(&state, &run).await;
+    assert!(
+        !context.signal,
+        "an unrelated success must not spend a short-task review"
+    );
+    assert!(context.review_only);
 }
 
 fn owner_message(checkin: bool) -> anima_core::Message {

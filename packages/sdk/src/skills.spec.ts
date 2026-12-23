@@ -65,14 +65,30 @@ describe('skills client', () => {
     await skills.runFeedback(turn.agentId, turn.runId);
     await skills.correctRun(turn, observed, 'later');
     await skills.correctRun(turn, null);
+    await skills.correctRun(turn, observed, undefined, 'wrong_skill');
     expect(await skills.attestUse(turn, observed)).toEqual(skill);
     const runPath = '/api/agents/a%2F1/runs/r%2F2/skill-feedback';
     expect(requests.map((r) => r.url)).toEqual([
-      runPath, runPath, runPath, '/api/skills/notes/feedback',
+      runPath,
+      runPath,
+      runPath,
+      runPath,
+      '/api/skills/notes/feedback',
     ]);
-    expect(requests.slice(1).map((r) => JSON.parse(String(r.init?.body)))).toEqual([
-      { sessionId: turn.sessionId, skill: { slug: observed.slug, version: observed.version }, sourceRunId: 'later' },
+    expect(
+      requests.slice(1).map((r) => JSON.parse(String(r.init?.body))),
+    ).toEqual([
+      {
+        sessionId: turn.sessionId,
+        skill: { slug: observed.slug, version: observed.version },
+        sourceRunId: 'later',
+      },
       { sessionId: turn.sessionId, skill: null },
+      {
+        sessionId: turn.sessionId,
+        skill: { slug: observed.slug, version: observed.version },
+        reason: 'wrong_skill',
+      },
       { ...turn, version: observed.version, ownerAttested: true },
     ]);
   });

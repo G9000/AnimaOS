@@ -82,6 +82,16 @@ pub(super) fn valid_candidate(value: &serde_json::Value) -> bool {
     }
 }
 
+mod guard;
+pub(super) use guard::{screen_proposals, still_supported};
+
+fn can_activate(brief: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(brief).is_ok_and(|b| {
+        b["skillDiagnosis"]["kind"] == "procedural_error"
+            && b["skillDiagnosis"]["proof"]["reportSha256"].is_string()
+    })
+}
+
 impl LearningService {
     pub(crate) fn recover_skill_work(&self) {
         if tokio::runtime::Handle::try_current().is_err() {
@@ -112,6 +122,7 @@ impl LearningService {
                                             Some(id) => {
                                                 guard.learning_mode(&r.agent_id)
                                                     == super::LearningMode::Free
+                                                    && can_activate(&r.evidence_brief)
                                                     && guard.skills.draft(id).is_some_and(|d| {
                                                         d.status == DraftStatus::Pending
                                                     })
@@ -170,14 +181,10 @@ impl LearningService {
                 )
                 .await
                 .map_err(|_| SkillError::conflict("Learning source is unavailable"))?;
-                if fresh.digest != review.evidence_digest
-                    || !serde_json::from_str::<serde_json::Value>(&fresh.brief)
-                        .is_ok_and(|b| b["skillLearningAllowed"] == true)
-                {
-                    return Err(SkillError::conflict(
-                        "Current source is no longer eligible for automatic skill learning",
-                    ));
+                if fresh.digest != review.evidence_digest || fresh.session_id != review.session_id {
+                    return Err(SkillError::conflict("Current learning source changed"));
                 }
+                still_supported(&review, proposal, &fresh.brief)?;
                 let draft = if let Some(id) = &proposal.skill_draft_id {
                     self.state
                         .read()
@@ -199,7 +206,7 @@ impl LearningService {
                         .map_err(|e| SkillError::Conflict(e.message().into()))?
                         .0
                 };
-                if draft.status == DraftStatus::Pending {
+                if draft.status == DraftStatus::Pending && can_activate(&review.evidence_brief) {
                     let service = crate::skills::SkillService::new(
                         self.state.clone(),
                         self.transactions.clone(),
@@ -257,83 +264,63 @@ impl LearningService {
                 .collect();
             (root, record, bodies)
         };
-        let brief: serde_json::Value = serde_json::from_str(&review.evidence_brief)
-            .map_err(|_| invalid("Invalid learning evidence"))?;
-        if let Some(hash) = &candidate.expected_hash {
-            let supplied = brief["skills"]
-                .as_array()
-                .and_then(|skills| {
-                    skills
-                        .iter()
-                        .find(|s| s["slug"] == candidate.slug && s["hash"] == *hash)
-                })
-                .ok_or_else(|| {
-                    SkillError::conflict("The target was not read in this review's skill evidence")
-                })?;
-            for patch in &candidate.patches {
-                let shown = match &patch.file_path {
-                    None => supplied["body"].as_str(),
-                    Some(path) => supplied["files"]
-                        .as_array()
-                        .and_then(|files| files.iter().find(|f| f["path"] == *path))
-                        .and_then(|f| f["text"].as_str()),
-                };
-                if !shown.is_some_and(|text| text.contains(&patch.old_text)) {
-                    return Err(SkillError::conflict(
-                        "Patch text was not supplied in this review's read evidence",
-                    ));
-                }
-            }
-        }
         let slug = candidate.slug.clone();
         let package = crate::skills::service::blocking(move || {
             crate::skills::package::read_package(&root, &slug)
         })
         .await?
         .map_err(SkillError::Unavailable)?;
-        if package.as_ref().map(|p| p.hash()) != candidate.expected_hash
-            || existing.as_ref().map(|r| r.approved_hash.clone()) != candidate.expected_hash
-        {
+        if existing.as_ref().map(|r| r.approved_hash.clone()) != candidate.expected_hash {
+            return Err(SkillError::conflict("The skill base changed after review"));
+        }
+        let skill = candidate.content(package.as_ref())?;
+        if skill.expected_hash.is_none() && duplicate_bodies.contains(&normalize(&skill.body)) {
+            return Err(SkillError::conflict(
+                "This procedure already exists. Improve the existing skill.",
+            ));
+        }
+        Ok(LearningSkillDraftRequest {
+            expected_version: proposal.decision_version,
+            evidence_digest: review.evidence_digest.clone(),
+            skill,
+        })
+    }
+}
+
+impl SkillCandidate {
+    fn content(
+        self,
+        package: Option<&crate::skills::package::SkillPackage>,
+    ) -> Result<LearningSkillContent, SkillError> {
+        if package.map(|p| p.hash()) != self.expected_hash {
             return Err(SkillError::conflict("The skill base changed after review"));
         }
         let (name, description, body, files) = if let Some(package) = package {
             let file = parse_skill_file(&package.bytes).map_err(invalid)?;
-            let mut body = file.body;
-            let mut files = package.files;
-            let mut grouped = std::collections::BTreeMap::<Option<String>, Vec<TextPatch>>::new();
-            for patch in candidate.patches {
-                grouped.entry(patch.file_path).or_default().push(TextPatch {
-                    old_text: patch.old_text,
-                    new_text: patch.new_text,
-                });
-            }
-            for (path, patches) in grouped {
-                if let Some(path) = path {
-                    let file = files
-                        .iter_mut()
-                        .find(|f| f.path == path)
-                        .ok_or_else(|| invalid("Supporting patch target was not reviewed"))?;
-                    file.content =
-                        apply_patches(&file.content, &patches).map_err(SkillError::Invalid)?;
-                } else {
-                    body = apply_patches(&body, &patches).map_err(SkillError::Invalid)?;
-                }
-            }
-            (file.name, file.description, body, files)
-        } else {
-            let body = candidate
-                .body
-                .ok_or_else(|| invalid("New skill needs its procedure"))?;
-            if duplicate_bodies.contains(&normalize(&body)) {
-                return Err(SkillError::conflict(
-                    "This procedure already exists; improve the existing skill",
+            let [patch] = self.patches.as_slice() else {
+                return Err(invalid("A repair must quote one unique step"));
+            };
+            if !guard::whole_step(&file.body, &patch.old_text) {
+                return Err(invalid(
+                    "The complete step is missing from the current skill",
                 ));
             }
+            let body = apply_patches(
+                &file.body,
+                &[TextPatch {
+                    old_text: patch.old_text.clone(),
+                    new_text: patch.new_text.clone(),
+                }],
+            )
+            .map_err(SkillError::Invalid)?;
+            (file.name, file.description, body, package.files.clone())
+        } else {
             (
-                candidate.name.unwrap_or_default(),
-                candidate.description.unwrap_or_default(),
-                body,
-                candidate.files.unwrap_or_default(),
+                self.name.unwrap_or_default(),
+                self.description.unwrap_or_default(),
+                self.body
+                    .ok_or_else(|| invalid("New skill needs its procedure"))?,
+                Vec::new(),
             )
         };
         crate::threat_scan::refuse_flagged(&body).map_err(SkillError::Invalid)?;
@@ -345,19 +332,44 @@ impl LearningService {
             &files,
         )
         .map_err(invalid)?;
-        Ok(LearningSkillDraftRequest {
-            expected_version: proposal.decision_version,
-            evidence_digest: review.evidence_digest.clone(),
-            skill: LearningSkillContent {
-                slug: candidate.slug,
-                name,
-                description,
-                body,
-                expected_hash: candidate.expected_hash,
-                files: Some(files),
-            },
+        Ok(LearningSkillContent {
+            slug: self.slug,
+            name,
+            description,
+            body,
+            expected_hash: self.expected_hash,
+            files: Some(files),
         })
     }
+}
+
+pub(super) fn check_handoff(
+    review: &super::LearningReviewRecord,
+    proposal: &super::LearningProposal,
+    fresh: &str,
+    package: Option<&crate::skills::package::SkillPackage>,
+    input: &LearningSkillContent,
+) -> Result<(), SkillError> {
+    if proposal.skill_error.is_some() {
+        return Err(SkillError::conflict("The suggested change requires review"));
+    }
+    if let Some(value) = &proposal.skill_candidate {
+        still_supported(review, proposal, fresh)?;
+        let candidate = serde_json::from_value::<SkillCandidate>(value.clone())
+            .map_err(|_| invalid("Invalid skill candidate"))?;
+        if &candidate.content(package)? != input {
+            return Err(SkillError::conflict(
+                "The draft differs from the diagnosed change",
+            ));
+        }
+    } else if serde_json::from_str::<serde_json::Value>(fresh)
+        .is_ok_and(|b| b["skillReviewOnly"] == true)
+    {
+        return Err(SkillError::conflict(
+            "No diagnosed change supports a skill draft",
+        ));
+    }
+    Ok(())
 }
 
 fn normalize(text: &str) -> String {
