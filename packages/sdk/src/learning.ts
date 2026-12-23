@@ -6,19 +6,11 @@ import type { RunTokenUsage } from './runs.js';
  *  reviewed, and the review may propose core-memory edits. */
 export type LearningReviewTrigger = 'manual' | 'automatic' | 'conversation';
 export type LearningReviewState =
-  | 'queued'
-  | 'running'
-  | 'completed'
-  | 'cancelled'
-  | 'interrupted'
-  | 'failed';
+  'queued' | 'running' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
 /** `failed`: a core-memory rule refused the edit; the reason is
  *  `coreEdit.error`. Never an owner decision. */
 export type LearningProposalDecision =
-  | 'pending'
-  | 'dismissed'
-  | 'acknowledged'
-  | 'failed';
+  'pending' | 'dismissed' | 'acknowledged' | 'failed';
 /** `free`: long tasks are reviewed by themselves and lessons are kept at
  *  once, with Undo. `strict`: every lesson waits for the owner. */
 export type LearningMode = 'free' | 'strict';

@@ -59,14 +59,14 @@ Strict and Custom leave a proposal pending. Free applies only when its separatel
 
 The owner API is rooted at `/api/agents/{agent_id}/memory-maintenance`:
 
-| Operation | Request |
-| --- | --- |
-| Inspect or change opt-in | `GET /policy`; `PATCH /policy` with `enabled` and `expectedRevision` |
-| Approve current source records | `POST /sources` with `memoryIds` (one to eight IDs) |
-| Inspect review and Undo history | `GET /operations` |
-| Request a bounded review | `POST /review` with `{}` or `sourceIds` for a manual legacy preview |
-| Accept or dismiss a proposal | `PATCH /operations/{id}` with `expectedRevision` and `decision: "accept"` or `"dismiss"` |
-| Reverse an applied consolidation | `POST /operations/{id}/undo` with `expectedRevision` |
+| Operation                        | Request                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Inspect or change opt-in         | `GET /policy`; `PATCH /policy` with `enabled` and `expectedRevision`                     |
+| Approve current source records   | `POST /sources` with `memoryIds` (one to eight IDs)                                      |
+| Inspect review and Undo history  | `GET /operations`                                                                        |
+| Request a bounded review         | `POST /review` with `{}` or `sourceIds` for a manual legacy preview                      |
+| Accept or dismiss a proposal     | `PATCH /operations/{id}` with `expectedRevision` and `decision: "accept"` or `"dismiss"` |
+| Reverse an applied consolidation | `POST /operations/{id}/undo` with `expectedRevision`                                     |
 
 Use each returned operation's current revision for the next decision. Disabling the policy dismisses running and pending reviews and prevents late results from applying. It does not discard Undo records. All these routes require local owner authorization and return `Cache-Control: no-store`.
 

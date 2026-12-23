@@ -58,10 +58,18 @@ const draft: SkillDraft = {
 describe('skills client', () => {
   it('selects the observed hash or explicitly leaves attribution unknown without sending evidence text', async () => {
     const { skills, requests } = transport((url) =>
-      Response.json(url.endsWith('/feedback') ? { skill } : { observations: [], reviews: [] }),
+      Response.json(
+        url.endsWith('/feedback')
+          ? { skill }
+          : { observations: [], reviews: [] },
+      ),
     );
     const turn = { agentId: 'a/1', sessionId: 'chat:one', runId: 'r/2' };
-    const observed = { slug: 'notes', version: 'b'.repeat(64), privateText: 'never send' };
+    const observed = {
+      slug: 'notes',
+      version: 'b'.repeat(64),
+      privateText: 'never send',
+    };
     await skills.runFeedback(turn.agentId, turn.runId);
     await skills.correctRun(turn, observed, 'later');
     await skills.correctRun(turn, null);
@@ -105,22 +113,36 @@ describe('skills client', () => {
       sourceUrl: 'https://skills.example.org/research/SKILL.md',
       observedAtMs: 1793502245000,
       packageHash: 'b'.repeat(64),
-      originalSkillText: '\uFEFF---\r\nname: Research\r\ncustom: retained\r\n---\r\nOriginal instructions\r\n',
+      originalSkillText:
+        '\uFEFF---\r\nname: Research\r\ncustom: retained\r\n---\r\nOriginal instructions\r\n',
       coverage: 'referenced_files',
       files: [capturedFile],
     };
     const imported: SkillDraft = { ...draft, source: 'import', urlSource };
     const { skills, requests } = transport((url) => {
-      if (url.startsWith('/api/skill-drafts?')) return Response.json({ drafts: [imported] });
-      if (url.endsWith('/approve')) return Response.json({ skill, draft: { ...imported, status: 'approved' } });
+      if (url.startsWith('/api/skill-drafts?'))
+        return Response.json({ drafts: [imported] });
+      if (url.endsWith('/approve'))
+        return Response.json({
+          skill,
+          draft: { ...imported, status: 'approved' },
+        });
       return Response.json({ draft: { ...imported, status: 'rejected' } });
     });
 
-    expect((await skills.drafts({ status: 'pending' }))[0].urlSource).toEqual(urlSource);
-    const approved = await skills.approveDraft(imported.id, { body: 'Reviewed instructions' });
+    expect((await skills.drafts({ status: 'pending' }))[0].urlSource).toEqual(
+      urlSource,
+    );
+    const approved = await skills.approveDraft(imported.id, {
+      body: 'Reviewed instructions',
+    });
     expect(approved.draft.urlSource).toEqual(urlSource);
-    expect((await skills.rejectDraft(imported.id)).urlSource).toEqual(urlSource);
-    expect(JSON.parse(String(requests[1].init?.body))).toEqual({ body: 'Reviewed instructions' });
+    expect((await skills.rejectDraft(imported.id)).urlSource).toEqual(
+      urlSource,
+    );
+    expect(JSON.parse(String(requests[1].init?.body))).toEqual({
+      body: 'Reviewed instructions',
+    });
     expect(requests[2].init?.body).toBeUndefined();
   });
 
@@ -136,10 +158,13 @@ describe('skills client', () => {
         sourceUrl: `https://github.com/example/notes/tree/${'1'.repeat(40)}/skills/notes`,
         packageHash: 'a'.repeat(64),
         ignoredPaths: ['.gitignore'],
-        originalSkillText: '---\r\nname: Notes\r\n---\r\nOriginal instructions\r\n',
+        originalSkillText:
+          '---\r\nname: Notes\r\n---\r\nOriginal instructions\r\n',
       },
     };
-    const { skills } = transport(() => Response.json({ drafts: [draft, githubDraft] }));
+    const { skills } = transport(() =>
+      Response.json({ drafts: [draft, githubDraft] }),
+    );
     const result = await skills.drafts({ status: 'pending' });
     expect(result).toEqual([draft, githubDraft]);
     expect(result[0].urlSource).toBeUndefined();
@@ -173,27 +198,52 @@ describe('skills client', () => {
       { path: 'requirements.txt', content: 'httpx==0.28.1\n' },
       { path: '.skillignore', content: 'tests/\n' },
       { path: 'assets/image.png', content: 'AAH+/w==', encoding: 'base64' },
-      ...Array.from({ length: 40 }, (_, index) => ({ path: `engine/lib/module-${index}.py`, content: `value = ${index}\n` })),
+      ...Array.from({ length: 40 }, (_, index) => ({
+        path: `engine/lib/module-${index}.py`,
+        content: `value = ${index}\n`,
+      })),
     ];
     const imported = { ...draft, files, source: 'import' as const };
-    const file = { hash: 'b'.repeat(64), name: skill.name, description: skill.description, body: 'Use the engine', problem: null, files };
+    const file = {
+      hash: 'b'.repeat(64),
+      name: skill.name,
+      description: skill.description,
+      body: 'Use the engine',
+      problem: null,
+      files,
+    };
     const { skills, requests } = transport((url, init) => {
-      if (url.startsWith('/api/skill-drafts?')) return Response.json({ drafts: [imported] });
+      if (url.startsWith('/api/skill-drafts?'))
+        return Response.json({ drafts: [imported] });
       if (url.endsWith('/import')) return Response.json({ draft: imported });
       if (!init?.method) return Response.json({ skill, file });
       return Response.json({ skill, draft: imported });
     });
     expect((await skills.get('notes')).file?.files).toEqual(files);
-    expect((await skills.drafts({ status: 'pending' }))[0].files).toEqual(files);
-    await skills.save('notes', { name: 'Notes', description: 'Take notes', body: 'Use the engine', files });
+    expect((await skills.drafts({ status: 'pending' }))[0].files).toEqual(
+      files,
+    );
+    await skills.save('notes', {
+      name: 'Notes',
+      description: 'Take notes',
+      body: 'Use the engine',
+      files,
+    });
     await skills.approveDraft('skd_1', { files });
-    const result = await skills.importFile(new Blob(['---\nname: Notes\ndescription: Take notes\n---\nUse the engine']), { files });
+    const result = await skills.importFile(
+      new Blob([
+        '---\nname: Notes\ndescription: Take notes\n---\nUse the engine',
+      ]),
+      { files },
+    );
     expect(result.files).toEqual(files);
     expect(JSON.parse(String(requests[2].init?.body)).files).toEqual(files);
     expect(JSON.parse(String(requests[3].init?.body)).files).toEqual(files);
     const multipart = requests[4].init?.body;
     expect(multipart).toBeInstanceOf(FormData);
-    expect(JSON.parse(String((multipart as FormData).get('files')))).toEqual(files);
+    expect(JSON.parse(String((multipart as FormData).get('files')))).toEqual(
+      files,
+    );
   });
 
   it('lists, reads, saves, toggles, removes, and approves skills', async () => {

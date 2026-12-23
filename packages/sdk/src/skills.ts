@@ -113,13 +113,15 @@ export interface SkillRunFeedback extends SkillRunRef {
     reportSha256: string;
     verdict: 'met' | 'not_met' | 'inconclusive';
   } | null;
-  observations: Array<ObservedSkill & {
-    status: 'completed' | 'failed' | 'cancelled';
-    loadedAtMs: number;
-    corrected: boolean;
-    ownerAttested: boolean;
-    stale: boolean;
-  }>;
+  observations: Array<
+    ObservedSkill & {
+      status: 'completed' | 'failed' | 'cancelled';
+      loadedAtMs: number;
+      corrected: boolean;
+      ownerAttested: boolean;
+      stale: boolean;
+    }
+  >;
   reviews: Array<{
     id: string;
     runId: string;
@@ -255,7 +257,9 @@ export class SkillsClient {
   constructor(private readonly client: DaemonClient) {}
 
   runFeedback(agentId: string, runId: string): Promise<SkillRunFeedback> {
-    return this.client.requestJson<SkillRunFeedback>(feedbackPath(agentId, runId));
+    return this.client.requestJson<SkillRunFeedback>(
+      feedbackPath(agentId, runId),
+    );
   }
 
   /** Use null for unknown attribution. A later correction may reference its own turn in the same chat. */
@@ -265,22 +269,34 @@ export class SkillsClient {
     sourceRunId?: string,
     reason?: SkillFeedbackReason,
   ): Promise<SkillRunFeedback> {
-    return this.client.requestJson<SkillRunFeedback>(feedbackPath(turn.agentId, turn.runId), {
-      method: 'POST',
-      body: {
-        sessionId: turn.sessionId,
-        skill: skill && { slug: skill.slug, version: skill.version },
-        sourceRunId,
-        reason,
+    return this.client.requestJson<SkillRunFeedback>(
+      feedbackPath(turn.agentId, turn.runId),
+      {
+        method: 'POST',
+        body: {
+          sessionId: turn.sessionId,
+          skill: skill && { slug: skill.slug, version: skill.version },
+          sourceRunId,
+          reason,
+        },
       },
-    });
+    );
   }
 
   async attestUse(turn: SkillRunRef, skill: ObservedSkill): Promise<Skill> {
     const { agentId, sessionId, runId } = turn;
     const response = await this.client.requestJson<{ skill: Skill }>(
       `${skillPath(skill.slug)}/feedback`,
-      { method: 'POST', body: { agentId, sessionId, runId, version: skill.version, ownerAttested: true } },
+      {
+        method: 'POST',
+        body: {
+          agentId,
+          sessionId,
+          runId,
+          version: skill.version,
+          ownerAttested: true,
+        },
+      },
     );
     return response.skill;
   }
@@ -310,7 +326,8 @@ export class SkillsClient {
       description: input.description,
       body: input.body,
     };
-    if (input.expectedHash !== undefined) body.expectedHash = input.expectedHash;
+    if (input.expectedHash !== undefined)
+      body.expectedHash = input.expectedHash;
     if (input.enabled !== undefined) body.enabled = input.enabled;
     if (input.files !== undefined) body.files = input.files;
     const response = await this.client.requestJson<{ skill: Skill }>(
@@ -399,7 +416,10 @@ export class SkillsClient {
     const suffix = options.onlyIfMissing ? '?onlyIfMissing=true' : '';
     const response = await this.client.requestJson<{
       suite: SkillEvaluationSuiteRecord;
-    }>(`${skillPath(slug)}/evaluation-suite${suffix}`, { method: 'PUT', body: suite });
+    }>(`${skillPath(slug)}/evaluation-suite${suffix}`, {
+      method: 'PUT',
+      body: suite,
+    });
     return response.suite;
   }
 

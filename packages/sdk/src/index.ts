@@ -1,12 +1,29 @@
 export { AgentsClient, agent } from './agents.js';
 export { AgentFilesClient } from './agent-files.js';
 export type { AgentPersonality, SaveAgentPersonality } from './agent-files.js';
-export type { WorkspaceContextBinding, MemoryProviderBinding, WorkspaceContextView, SaveWorkspaceContext } from './agent-files.js';
+export type {
+  WorkspaceContextBinding,
+  MemoryProviderBinding,
+  WorkspaceContextView,
+  SaveWorkspaceContext,
+} from './agent-files.js';
 export { AttachmentsClient } from './attachments.js';
 export { ImagesClient } from './images.js';
 export { DocumentInspectionsClient } from './document-inspections.js';
-export type { ArtifactInspectionReport, InspectionSubject, InspectionEnvelope, InspectionPageRef, InspectionRenderedPage, RasterInk } from './document-inspections.js';
-export type { ImageVersion, ImageOperation, ImageObservation, SessionImages } from './images.js';
+export type {
+  ArtifactInspectionReport,
+  InspectionSubject,
+  InspectionEnvelope,
+  InspectionPageRef,
+  InspectionRenderedPage,
+  RasterInk,
+} from './document-inspections.js';
+export type {
+  ImageVersion,
+  ImageOperation,
+  ImageObservation,
+  SessionImages,
+} from './images.js';
 export { DICTATION_LANGUAGES, VoiceClient } from './voice.js';
 export { SpeechClient, speechTextIsValid } from './speech.js';
 export type {
@@ -122,16 +139,39 @@ export { RunsClient, isTerminalRunStatus } from './runs.js';
 export * from './outcomes.js';
 export * from './quote-comparisons.js';
 export { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
-export { ConnectedSearchClient, AccountWorkflowsClient } from './connected-accounts.js';
+export {
+  ConnectedSearchClient,
+  AccountWorkflowsClient,
+} from './connected-accounts.js';
 export { MicrosoftFilesClient } from './microsoft-files.js';
 export { ProjectsClient } from './projects.js';
-export type { ProjectConnectedSourceGrant, ProjectConnectedSourceChoice, ProjectConnectedSourceChoices, ProjectAddConnectedSourceInput } from './project-connected-sources.js';
-export { previewEditMessage, validPreviewEditContext, type PreviewEditContext } from './preview-context.js';
+export type {
+  ProjectConnectedSourceGrant,
+  ProjectConnectedSourceChoice,
+  ProjectConnectedSourceChoices,
+  ProjectAddConnectedSourceInput,
+} from './project-connected-sources.js';
+export {
+  previewEditMessage,
+  validPreviewEditContext,
+  type PreviewEditContext,
+} from './preview-context.js';
 export { DocumentEditsClient } from './document-edits.js';
 export type {
-  OfficeFormat, OfficeCalculationState, OfficeCellValue, OfficeRange, OfficeTargetValue,
-  OfficeTarget, OfficeInventory, OfficeChange, OfficePreservation, DocumentEditDestination,
-  DocumentEditSourceLabel, DocumentEditReview, OfficeInventoryPage, DocumentEditCancellation,
+  OfficeFormat,
+  OfficeCalculationState,
+  OfficeCellValue,
+  OfficeRange,
+  OfficeTargetValue,
+  OfficeTarget,
+  OfficeInventory,
+  OfficeChange,
+  OfficePreservation,
+  DocumentEditDestination,
+  DocumentEditSourceLabel,
+  DocumentEditReview,
+  OfficeInventoryPage,
+  DocumentEditCancellation,
 } from './document-edits.js';
 export type {
   Project,
@@ -168,11 +208,24 @@ export type {
   MicrosoftFileChoices,
 } from './microsoft-files.js';
 export type {
-  ConnectedProvider, ConnectedKind, ConnectedSource, ConnectedSources,
-  ConnectedSearchSettings, ConnectedHistoryCoverage, ConnectedSourceCapabilities,
-  ConnectedSearchHit, ConnectedSearchItem, ConnectedSearchQuery, ConnectedSearchResult,
-  AccountEventKind, AccountEventField, AccountInputBinding, AccountWorkflowFilters,
-  AccountWorkflowInput, AccountWorkflowRule, AccountWorkflowEvent,
+  ConnectedProvider,
+  ConnectedKind,
+  ConnectedSource,
+  ConnectedSources,
+  ConnectedSearchSettings,
+  ConnectedHistoryCoverage,
+  ConnectedSourceCapabilities,
+  ConnectedSearchHit,
+  ConnectedSearchItem,
+  ConnectedSearchQuery,
+  ConnectedSearchResult,
+  AccountEventKind,
+  AccountEventField,
+  AccountInputBinding,
+  AccountWorkflowFilters,
+  AccountWorkflowInput,
+  AccountWorkflowRule,
+  AccountWorkflowEvent,
 } from './connected-accounts.js';
 export { ToolResultsClient } from './tool-results.js';
 export type { ToolResultArtifact, ToolResultPage } from './tool-results.js';
@@ -648,4 +701,10 @@ export * from './conversation-shares.js';
 
 export * from './console-session.js';
 export * from './task-regressions.js';
-export type { MemoryPublication, MemoryPublicationState, MemoryPublicationsView, ShareMemory, ControlMemoryPublication } from './memory-publications.js';
+export type {
+  MemoryPublication,
+  MemoryPublicationState,
+  MemoryPublicationsView,
+  ShareMemory,
+  ControlMemoryPublication,
+} from './memory-publications.js';
