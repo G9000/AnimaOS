@@ -808,6 +808,40 @@ async fn m46_pending_scope_or_grant_revocation_refuses_without_any_ipc() {
 }
 
 #[tokio::test]
+async fn an_observed_node_survives_redaction_and_can_be_used_for_the_next_action() {
+    let f = ExecutorFixture::new(PolicyAction::Ask).await;
+    let first = f
+        .approved(call(
+            "inspect",
+            "browser_navigate",
+            json!({"routeId":"page"}),
+        ))
+        .await;
+    let text = first.data.unwrap().text;
+    let (_, body) = text.split_once("\nUntrusted page evidence: ").unwrap();
+    let observation: Value = serde_json::from_str(body).unwrap();
+    let node = &observation["nodes"][0]["node"];
+    assert_eq!(node, &json!({"id":"node-1"}));
+    let document = f.document().await;
+    let click = ExecutorFixture::action(
+        "follow",
+        "browser_act",
+        &document,
+        json!({"kind":"click","node":node}),
+    );
+    assert_eq!(f.approved(click).await.status, TaskStatus::Success);
+    assert_eq!(f.factory.calls.load(Ordering::SeqCst), 2);
+    let mixed = ExecutorFixture::action(
+        "mixed",
+        "browser_act",
+        &document,
+        json!({"kind":"click","node":{"id":"node-1","token":"node-2"}}),
+    );
+    assert!(super::browser::arguments(&mixed).is_err());
+    f.service.shutdown().await;
+}
+
+#[tokio::test]
 async fn m46_pending_document_witness_is_not_replaced_by_a_new_observation() {
     let f = ExecutorFixture::new(PolicyAction::Ask).await;
     assert_eq!(
@@ -1375,12 +1409,18 @@ fn evidence(
     assert_eq!(result.status, TaskStatus::Success, "{:?}", result.error);
     let text = result.data.unwrap().text;
     let (header, body) = text.split_once("\nUntrusted page evidence: ").unwrap();
+    let mut body: Value = serde_json::from_str(body).unwrap();
+    for item in body["nodes"].as_array_mut().unwrap() {
+        let id = item["node"]["id"].as_str().unwrap();
+        assert!(id.starts_with("node-"));
+        item["node"] = json!({"token":id});
+    }
     (
         serde_json::from_str(header.strip_prefix("Browser provenance: ").unwrap()).unwrap(),
-        serde_json::from_str(body).unwrap(),
+        serde_json::from_value(body).unwrap(),
     )
 }
-fn observed_node(observation: &BrowserObservation, role: &str, label: &str) -> BrowserNodeRef {
+fn observed_node(observation: &BrowserObservation, role: &str, label: &str) -> Value {
     let nodes = observation
         .nodes
         .iter()
@@ -1391,7 +1431,7 @@ fn observed_node(observation: &BrowserObservation, role: &str, label: &str) -> B
         1,
         "exact unambiguous observed role {role} and label {label}"
     );
-    nodes[0].node.clone()
+    json!({"id":nodes[0].node.token})
 }
 async fn real_allow(
     context: &ToolExecutionContext,
@@ -1419,12 +1459,15 @@ async fn real_allow(
     let c = context.clone();
     let a = agent.clone();
     let input = tool_input(&a.id, &run.session_id);
-    let task = tokio::spawn(async move { c.execute_tool(a, input, call).await });
-    let request = pending_approvals(coordinator, 1)
-        .await
-        .into_iter()
-        .find(|r| r.tool_call_id == id)
-        .unwrap();
+    let mut task = tokio::spawn(async move { c.execute_tool(a, input, call).await });
+    let requests = tokio::select! {
+        requests = pending_approvals(coordinator, 1) => requests,
+        result = &mut task => {
+            let result = result.unwrap();
+            panic!("{id} finished before approval ({:?}): {:?}", result.status, result.error);
+        }
+    };
+    let request = requests.into_iter().find(|r| r.tool_call_id == id).unwrap();
     coordinator
         .decide_approval(
             &request.id,

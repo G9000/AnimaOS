@@ -1075,6 +1075,19 @@ fn browser_error(code: BrowserErrorCode) -> BrowserError {
         effect: BrowserEffect::NotDispatched,
     }
 }
+
+// Preserve the worker's original observation and digest. A field named
+// "token" is always removed by the shared tool-output secret filter.
+fn observation_for_model(
+    observation: &anima_service_adapters::browser::BrowserObservation,
+) -> Result<serde_json::Value, BrowserError> {
+    let mut public =
+        serde_json::to_value(observation).map_err(|_| browser_error(BrowserErrorCode::Protocol))?;
+    for (index, node) in observation.nodes.iter().enumerate() {
+        public["nodes"][index]["node"] = serde_json::json!({"id": node.node.token});
+    }
+    Ok(public)
+}
 fn document_view(w: &BrowserDocumentWitness) -> BrowserDocumentView {
     BrowserDocumentView {
         document_id: w.document_id.clone(),
@@ -1480,7 +1493,7 @@ impl BrowserService {
                 let route=scope.routes.iter().find(|r|r.id==reply.observation.route_id).ok_or_else(||browser_error(BrowserErrorCode::Protocol))?;
                 let provenance=serde_json::json!({"scopeId":scope.id,"scopeRevision":scope.revision,"runId":stamp.run_id,"policyId":view.policy_id,"policyDigest":view.policy_digest,"installationId":view.installation_id,"profile":view.profile,"contextId":reply.context_id,"pageId":reply.page_id,"document":reply.document,"currentUrl":reply.observation.current_url.clone().unwrap_or_else(||format!("{}{}",scope.origin,route.path)),"artifacts":accepted});
                 let mut public_observation=reply.observation.clone();for (raw,public) in public_observation.artifacts.iter_mut().zip(&accepted){raw.id=public.id.clone();}
-                Ok(anima_core::Content{text:format!("Browser provenance: {}\nUntrusted page evidence: {}",provenance,serde_json::to_string(&public_observation).map_err(|_|browser_error(BrowserErrorCode::Protocol))?),..Default::default()})
+                Ok(anima_core::Content{text:format!("Browser provenance: {}\nUntrusted page evidence: {}",provenance,observation_for_model(&public_observation)?),..Default::default()})
             }.await;
             post.map_err(|mut error:BrowserError|{error.effect=BrowserEffect::MayHaveOccurred;error})
         }.await;

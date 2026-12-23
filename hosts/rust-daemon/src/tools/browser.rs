@@ -56,7 +56,7 @@ pub(super) fn arguments(
     call: &ToolCall,
 ) -> Result<(BrowserOperation, Option<BrowserDocumentWitness>), &'static str> {
     const INVALID: &str = "Browser arguments are invalid or exceed limits";
-    let args = normalize(super::mcp::arguments(call).map_err(|_| INVALID)?);
+    let mut args = normalize(super::mcp::arguments(call).map_err(|_| INVALID)?);
     match call.name.as_str() {
         "browser_navigate" => {
             let a: Navigate = serde_json::from_value(args).map_err(|_| INVALID)?;
@@ -77,6 +77,19 @@ pub(super) fn arguments(
             ))
         }
         "browser_act" | "browser_transfer" => {
+            // Only the private worker protocol calls a node identifier a token.
+            // Accept old calls, but never accept two competing references.
+            if let Some(node) = args
+                .pointer_mut("/action/node")
+                .and_then(Value::as_object_mut)
+            {
+                if let Some(id) = node.remove("id") {
+                    if !node.is_empty() {
+                        return Err(INVALID);
+                    }
+                    node.insert("token".into(), id);
+                }
+            }
             let a: Action = serde_json::from_value(args).map_err(|_| INVALID)?;
             if !crate::browser::valid_id(&a.document_id)
                 || a.document_generation == 0
@@ -170,7 +183,7 @@ fn with_description(schema: &Value, description: &str) -> Value {
 
 pub(super) fn register(registry: &mut ToolRegistry) {
     let id = json!({"type":"string","minLength":1,"maxLength":64});
-    let node = json!({"type":"object","properties":{"token":id},"required":["token"],"additionalProperties":false});
+    let node = json!({"type":"object","properties":{"id":id},"required":["id"],"additionalProperties":false});
     let action = |kind: &str, extra: Value, required: Vec<&str>| {
         let mut p = extra.as_object().unwrap().clone();
         p.insert("kind".into(), json!({"const":kind}));
