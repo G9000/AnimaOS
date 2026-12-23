@@ -115,13 +115,13 @@ test('records PCM, cancels, retries in memory and inserts at the cursor without 
     .toBe(true);
   await expect(
     page.getByRole('button', { name: 'Send', exact: true }),
-  ).toBeDisabled();
+  ).toBeHidden();
   await expect(page.locator('.composer-voice-status')).toBeInViewport();
   const bar = await page.locator('.voice-capture-bar').boundingBox();
   const field = await input.boundingBox();
-  expect(bar!.y + bar!.height).toBeLessThanOrEqual(field!.y);
+  expect(bar!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1);
 
-  await page.getByRole('button', { name: 'Stop dictation' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const retry = page.getByRole('button', { name: 'Retry transcription' });
   await expect(retry).toBeVisible();
   await page.setViewportSize({ width: 390, height: 820 });

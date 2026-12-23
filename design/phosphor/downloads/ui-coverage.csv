@@ -47,6 +47,7 @@
 "UI sources","apps/web/src/components/ChatScreen.tsx","Chat Screen","index.html#screens/conversation","Example"
 "UI sources","apps/web/src/components/CommandMenu.tsx","Command Menu","index.html#screens/commands","Example"
 "UI sources","apps/web/src/components/ComposerAdd.tsx","Composer Add","index.html#screens/add-menu","Example"
+"UI sources","apps/web/src/components/ComposerFileMenu.tsx","Composer File Menu","index.html#screens/slash","Example"
 "UI sources","apps/web/src/components/ComposerMode.tsx","Composer Mode","index.html#screens/mode","Example"
 "UI sources","apps/web/src/components/ConnectorsView.tsx","Connectors View","index.html#screens/connections","Example"
 "UI sources","apps/web/src/components/ConsoleEntry.tsx","Console Entry","index.html#screens/access-gate","Example"

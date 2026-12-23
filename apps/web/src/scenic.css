@@ -27,8 +27,6 @@
   z-index: 3;
 }
 
-/* Chat scrolls inside the space below the header. A changing header or
- * multi-line status never obscures a message or its keyboard focus. */
 .scenic-shell {
   --scenic-topbar-h: 66px;
 }
@@ -1693,6 +1691,10 @@ button.scenic-thread[aria-expanded='true'] {
   position: absolute;
   top: 80px;
   right: 24px;
+  max-height: calc(100% - 144px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
   z-index: 2;
   display: flex;
   flex-direction: column;

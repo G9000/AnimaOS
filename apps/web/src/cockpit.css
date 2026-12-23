@@ -149,8 +149,28 @@
 .studio-command-results {
   padding: 9px;
   overflow-y: auto;
+  /* Keyboard selection owns the position when recent chats reorder. */
+  overflow-anchor: none;
   min-height: 0;
 }
+
+:is(.studio-command-results, .session-list) {
+  scroll-padding-block: 8px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+:is(.studio-command-results, .session-list):hover {
+  scrollbar-color: var(--ph-line-strong) transparent;
+}
+
+:is(.studio-command-results, .session-list)
+  [data-clipped]:not(:focus-visible, :has(:focus-visible, .session-menu)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .studio-command-option {
   display: flex;
   width: 100%;
@@ -214,6 +234,7 @@
   color: var(--color-ink-2);
 }
 .studio-conversation-body {
+  container: conversation / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -223,6 +244,7 @@
 .studio-message-scroller {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  overflow-anchor: none;
 }
 .studio-message-anchor {
   border-radius: var(--panel-radius);
@@ -259,12 +281,13 @@
   color: var(--color-ink-3);
 }
 .studio-jump-latest {
-  position: absolute;
-  z-index: 5;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 9px 15px;
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ph-touch);
+  padding: 6px 12px;
   border-radius: var(--control-radius);
   border: 1px solid var(--color-line-strong);
   background: var(--color-panel);
@@ -272,6 +295,14 @@
   box-shadow: var(--elevation-popover);
   font-size: 12px;
   cursor: pointer;
+}
+@container conversation (min-width: 1080px) {
+  .studio-jump-latest {
+    position: absolute;
+    z-index: 5;
+    bottom: 12px;
+    left: calc(50% + var(--chat-width) / 2 + var(--chat-gutter));
+  }
 }
 .studio-draft-recovery {
   border: 1px solid var(--color-line-strong);

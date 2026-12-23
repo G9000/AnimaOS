@@ -273,6 +273,35 @@
   background: var(--ph-field-active);
   color: var(--color-ink-3);
 }
+.slash-menu-action {
+  min-height: 44px;
+  align-items: center;
+  padding-inline: 14px;
+}
+.slash-menu > [role='listbox'] > .slash-menu-action + .slash-menu-action {
+  margin-top: 0;
+  padding-top: 6px;
+  border-top: 0;
+}
+.slash-menu-label {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash-menu-action .slash-menu-description {
+  text-align: end;
+}
+.slash-menu-status {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--color-ink-3);
+  font-size: 0.875rem;
+}
 .slash-menu-name {
   flex: none;
   min-width: 96px;
