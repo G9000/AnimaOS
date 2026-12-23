@@ -4,7 +4,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
   copyFile,
-  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -15,8 +14,52 @@ import {
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { ApprovalPolicy } from '@animaos/sdk';
 import { expect } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../../tools/workspace-dev/src/owner-console';
+
+function windowsTool(name: string, args: string[]) {
+  const system = process.env.SystemRoot;
+  assert.ok(system);
+  return spawnSync(join(system, 'System32', name + '.exe'), args, {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 30_000,
+  });
+}
+
+function secureTemporaryRoot(root: string) {
+  const owner = windowsTool('whoami', ['/user', '/fo', 'csv', '/nh']);
+  assert.equal(owner.status, 0, 'Cannot identify the pilot owner');
+  const sid = owner.stdout.match(/,"(S-1-(?:\d+-)+\d+)"\s*$/i)?.[1];
+  assert.ok(sid, 'Cannot identify the pilot owner');
+  // Only change the new, empty directory. TEMP can grant other users write access.
+  const acl = windowsTool('icacls', [
+    root,
+    '/inheritance:r',
+    '/grant:r',
+    '*' + sid + ':(OI)(CI)F',
+    '*S-1-5-18:(OI)(CI)F',
+  ]);
+  assert.equal(acl.status, 0, 'Cannot secure the pilot directory');
+}
+
+function backupProfile(home: string, backup: string) {
+  // The daemon requires protected ACLs on private subdirectories after restore.
+  const copy = windowsTool('robocopy', [
+    home,
+    backup,
+    '/E',
+    '/COPY:DATS',
+    '/DCOPY:DAT',
+    '/XJ',
+    '/R:0',
+    '/W:0',
+    '/NFL',
+    '/NDL',
+  ]);
+  assert.equal(copy.status, 1, 'Expected a new, complete profile backup');
+}
 
 export const digest = (bytes: Buffer | string) =>
   createHash('sha256').update(bytes).digest('hex');
@@ -53,7 +96,11 @@ export type Installation = {
   origin: string;
   launch: string;
   read: <T>(path: string) => Promise<T>;
-  setTools: (agent: string, tools: string[]) => Promise<void>;
+  setTools: (
+    agent: string,
+    tools: string[],
+    policy?: ApprovalPolicy,
+  ) => Promise<void>;
   build: Record<string, unknown>;
 };
 type Check = (app: Installation) => Promise<void>;
@@ -120,12 +167,14 @@ export async function withInstallation(
     spawnSync(exe, args, {
       cwd: root,
       env,
+      stdio: args.length === 0 ? 'ignore' : 'pipe',
       windowsHide: true,
       encoding: 'utf8',
       timeout: 30_000,
     });
   let shutdownUncertain = false;
   try {
+    secureTemporaryRoot(root);
     await mkdir(profile, { recursive: true, mode: 0o700 });
     const [port, control] = await ports();
     const origin = 'http://127.0.0.1:' + port;
@@ -160,7 +209,9 @@ export async function withInstallation(
       assert.ok(nativeInstall === true && bundledUi === true && version);
       shutdownUncertain = true;
       try {
-        assert.equal(invoke().status, 0, 'First launch failed');
+        const launch = invoke();
+        assert.ifError(launch.error);
+        assert.equal(launch.status, 0, 'First launch failed');
         assert.equal(invoke('status').status, 0, 'Supervisor not running');
         const token = (
           await readFile(join(profile, 'admin-token'), 'utf8')
@@ -209,24 +260,31 @@ export async function withInstallation(
           launch: consoleLaunchUrl(origin, token),
           workspace,
           read,
-          async setTools(agent, tools) {
-            const response = await fetch(
-              origin + '/api/agents/' + encodeURIComponent(agent),
-              {
-                method: 'PATCH',
+          async setTools(agent, tools, policy) {
+            const agentUrl =
+              origin + '/api/agents/' + encodeURIComponent(agent);
+            const save = async (
+              suffix: '' | '/approval-policy',
+              method: 'PATCH' | 'PUT',
+              body: unknown,
+            ) => {
+              const response = await fetch(agentUrl + suffix, {
+                method,
                 headers: {
                   authorization: 'Bearer ' + token,
                   'content-type': 'application/json',
                 },
-                body: JSON.stringify({ permissionMode: 'custom', tools }),
+                body: JSON.stringify(body),
                 redirect: 'error',
                 signal: AbortSignal.timeout(5000),
-              },
-            );
-            assert.ok(
-              response.ok,
-              'Comparison grants failed with HTTP ' + response.status,
-            );
+              });
+              assert.ok(
+                response.ok,
+                'Pilot permissions failed with HTTP ' + response.status,
+              );
+            };
+            await save('', 'PATCH', { permissionMode: 'custom', tools });
+            if (policy) await save('/approval-policy', 'PUT', policy);
           },
           build: {
             binary,
@@ -255,12 +313,7 @@ export async function withInstallation(
       await rm(exe, { maxRetries: 6, retryDelay: 250 });
       // Only copy a stopped profile. Keep the upgraded state separate during restore.
       if (stage === previous) {
-        await cp(home, backup, {
-          recursive: true,
-          preserveTimestamps: true,
-          force: false,
-          errorOnExist: true,
-        });
+        backupProfile(home, backup);
       } else {
         await rename(home, join(root, 'upgraded'));
         await rename(backup, home);

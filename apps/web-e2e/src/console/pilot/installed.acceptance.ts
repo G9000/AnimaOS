@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type {
   AgentSummary,
+  ApprovalPolicy,
   Run,
   SessionMessage,
   WorkspaceBootstrapRequest,
@@ -345,6 +346,12 @@ if (upgradeFrom) {
     expect(isAbsolute(dist) && isAbsolute(upgradeFrom)).toBe(true);
     const provider = await startProvider();
     const [first, second] = groups[0];
+    const policy: ApprovalPolicy = {
+      write: 'allow',
+      exec: 'deny',
+      network: 'ask',
+      delegate: 'deny',
+    };
     const surviving = [
       'read_file',
       'write_file',
@@ -372,6 +379,7 @@ if (upgradeFrom) {
       blockedRequests: 0,
       original,
       surviving,
+      policy,
       before: {},
       after: {},
     };
@@ -390,6 +398,10 @@ if (upgradeFrom) {
       expect(state.id).toBe(conversation.agentId);
       expect(state.config.model).toBe(provider.model);
       expect(state.config.tools?.map((t) => t.name).sort()).toEqual(grants);
+      const saved = await app.read<{ policy: ApprovalPolicy }>(
+        '/api/agents/' + encodeURIComponent(state.id) + '/approval-policy',
+      );
+      expect(saved.policy).toEqual(policy);
       await checkFiles(app.workspace, beforeUpgrade);
       const { messages } = await app.read<{ messages: SessionMessage[] }>(
         '/api/agents/' +
@@ -449,7 +461,7 @@ if (upgradeFrom) {
                   replies,
                   report.before,
                 );
-                await app.setTools(conversation.agentId, original);
+                await app.setTools(conversation.agentId, original, policy);
                 beforeUpgrade = { ...files };
                 await checkProfile(app, original);
               } finally {

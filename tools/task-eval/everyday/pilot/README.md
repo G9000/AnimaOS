@@ -2,7 +2,7 @@
 
 [ANI-60](https://linear.app/animaos/issue/ANI-60) asks whether a new owner can get two useful results in ordinary chat. The Windows test copies the native release executable into a private temporary installation. Its no-argument launcher starts the supervisor, embedded UI and daemon. It uses a fresh home, workspace, keychain namespace and Edge context. Autostart, updates and tray integration are off. The test does not register an installation or touch the everyday owner's daemon.
 
-The [21 December results](results.md) and [redacted observations](observations.json) cover an earlier set of inputs. The release remains on hold. Current scenarios use separate [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts) and have no matched paid baseline.
+The [23 December offline pilot](windows-offline.md) compares two native Windows releases on the current [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts). The [21 December results](results.md) and [redacted observations](observations.json) cover earlier inputs. The release remains on hold pending a matched paid baseline and the other release checks.
 
 ## What counts
 
@@ -32,7 +32,7 @@ Pass the new directory printed by the first command as `$replay`. Require all co
 node tools/task-eval/everyday/pilot/controls.mjs $replay $env:TOOL_EVAL_REPORT_DIR $revision
 ```
 
-This checks both sides for both scripted models against the [original per-task limits](../baseline/protocol.json), the ten discovery queries and the two [routing strategies](../routing/README.md). Negative controls intentionally give wrong answers. A successful replay means no new regression. Null intervention counts stay unknown.
+This checks both sides for both scripted models against the [original per-task limits](../baseline/protocol.json), the ten discovery queries and the two [routing strategies](../routing/README.md). The routing check pins the [active case digest and retirement list](../routing/active.json). It compares the six unchanged cases with their original call limits and grades the twelve added cases separately. Negative controls intentionally give wrong answers. A successful replay means no new regression. Null intervention counts stay unknown.
 
 Build and run the installed console from the same revision.
 
@@ -62,7 +62,7 @@ try {
 }
 ```
 
-The previous executable completes `file-totals` and saves eight grants. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the original conversation, the saved files and exactly five surviving grants. It completes `join-files` in that conversation. The runner then stops the candidate, sets aside its data and starts the previous executable on the restored backup. The first result and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
+The previous executable completes `file-totals` and saves eight grants. Its policy allows writes, denies commands and delegation, and asks before network use. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the original conversation, saved files, all four policy decisions and exactly five surviving grants. It completes `join-files` in that conversation. The runner then stops the candidate, sets aside its data and starts the previous executable on the restored backup. The first result, original policy and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
 
 ## Compare tool visibility offline
 
