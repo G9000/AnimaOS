@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "harness-reliability-test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- node --test packages/core-rust/acceptance/harness-reliability/driver.test.mjs",
+    "harness-reliability-test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- node --test packages/core-rust/acceptance/harness-reliability/driver.test.mjs tools/task-eval/skill-learning/score.test.mjs",
     "coding-acceptance-m87-test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- node --test packages/core-rust/acceptance/coding-m87/oracle.test.mjs",
     "coding-acceptance-test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- node --test packages/core-rust/acceptance/coding-m47/oracle.test.mjs",
     "coding-reliability-test": "bun ../../tools/workspace-dev/scripts/run-task.ts --cwd ../.. -- node --test packages/core-rust/acceptance/coding-m86/oracle.test.mjs",
