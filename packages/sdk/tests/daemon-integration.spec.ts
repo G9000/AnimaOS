@@ -316,7 +316,6 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         const chat = await api.sessions.create(state.id);
         const notes = { name: 'Notes', description: 'Review notes', body: 'Check the headings.' };
         const original = await api.skills.save('notes', notes);
-        await writeFile(join(home.workspace, 'notes.txt'), 'private fixture');
         const send = async (text: string, key: string, skill?: string) => {
           const outcome: OutcomeDefinition | undefined = skill ? {
             criteria: [{ id: 'saved', kind: 'file_exists', path: 'notes.txt' }],
@@ -329,10 +328,25 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
             await delay(50);
             current = await api.runs.get(state.id, run.id);
           }
-          expect(current.status, current.error?.message).toBe('completed');
-          return run.id;
+          expect(isTerminalRunStatus(current.status)).toBe(true);
+          return current;
         };
-        const runId = await send('Review the notes.', 'use-notes', 'notes');
+        const missing = await send('Check for notes.', 'missing-notes', 'notes');
+        expect(missing.status).toBe('failed');
+        expect(missing.outcome?.status).toBe('exhausted');
+        const failed = await api.skills.runFeedback(state.id, missing.id);
+        expect(failed.outputCheck).toEqual({
+          verdict: 'not_met', reportSha256: missing.outcome?.reportSha256,
+        });
+        expect(failed.observations[0]).toMatchObject({
+          status: 'failed', corrected: false, ownerAttested: false,
+        });
+        expect(failed.reviews).toEqual([]);
+
+        await writeFile(join(home.workspace, 'notes.txt'), 'private fixture');
+        const reviewed = await send('Review the notes.', 'use-notes', 'notes');
+        expect(reviewed.status, reviewed.error?.message).toBe('completed');
+        const runId = reviewed.id;
         const turn = { agentId: state.id, sessionId: chat.id, runId };
         const loaded = await api.skills.runFeedback(state.id, runId);
         expect(loaded.observations).toHaveLength(1);
@@ -344,17 +358,20 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(loaded.reviews).toEqual([]);
         await api.skills.save('notes', { ...notes, body: 'Check the labels too.', expectedHash: original.approvedHash });
         const later = await send('The labels were missing.', 'later-turn');
+        expect(later.status, later.error?.message).toBe('completed');
         const calls = modelStub!.requests.length;
-        const corrected = await api.skills.correctRun(turn, use, later);
+        const corrected = await api.skills.correctRun(turn, use, later.id);
         expect(corrected.reviews).toEqual([expect.objectContaining({
-          sourceRunId: later, skill: { slug: 'notes', version: original.approvedHash },
+          sourceRunId: later.id, skill: { slug: 'notes', version: original.approvedHash },
           stale: true, requiresComparison: true,
         })]);
         await api.skills.attestUse(turn, use);
         await stopDaemonProcess(child);
         const restarted = await start();
         child = restarted.child;
-        const replay = await restarted.client.skills.correctRun(turn, use, later);
+        const failedAgain = await restarted.client.skills.runFeedback(state.id, missing.id);
+        expect(failedAgain.outputCheck).toEqual(failed.outputCheck);
+        const replay = await restarted.client.skills.correctRun(turn, use, later.id);
         expect(replay.reviews).toEqual(corrected.reviews);
         expect(replay.observations[0]).toMatchObject({ corrected: true, ownerAttested: true, stale: true });
         expect(JSON.stringify(replay)).not.toContain('private fixture');

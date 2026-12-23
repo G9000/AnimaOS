@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anima_core::outcomes::{OutcomeCriterion, OutcomeVerdict};
+use anima_core::outcomes::{OutcomeCriterion, OutcomeStatus, OutcomeVerdict};
 use anima_core::skill_learning::{SkillExperience, SkillUseStatus};
 use serde::Serialize;
 
@@ -178,13 +178,14 @@ impl Packages {
 pub(super) fn output_check(run: &RunRecord) -> Option<super::OutputCheck> {
     let outcome = run.outcome.as_ref()?;
     outcome.validate().ok()?;
+    let iteration = outcome.iterations.last()?;
     if outcome.root_run_id != run.id
         || outcome.task_sha256 != crate::outcomes::task_hash(run)
-        || outcome.terminal_reply_sha256 != run.reply_sha256
+        || iteration.semantic_sha256 != outcome.semantic_sha256()
+        || outcome.terminal_reply_sha256.as_ref() != Some(&iteration.reply_sha256)
     {
         return None;
     }
-    let iteration = outcome.iterations.last()?;
     let mut checks = iteration
         .observations
         .iter()
@@ -204,6 +205,20 @@ pub(super) fn output_check(run: &RunRecord) -> Option<super::OutputCheck> {
         }
         _ => OutcomeVerdict::Met,
     });
+    // Failed checks can withhold the reply. Only a committed reply can earn a passing verdict.
+    if outcome.terminal_reply_sha256 != run.reply_sha256 {
+        let withheld = run.status == RunStatus::Failed
+            && run.stop.is_none()
+            && run.reply_message_id.is_none()
+            && run.reply_sha256.is_none()
+            && matches!(
+                outcome.status,
+                OutcomeStatus::Exhausted | OutcomeStatus::NeedsReview
+            );
+        if !withheld || verdict == OutcomeVerdict::Met {
+            return None;
+        }
+    }
     Some(super::OutputCheck {
         report_sha256: outcome.report_sha256.clone()?,
         verdict,
