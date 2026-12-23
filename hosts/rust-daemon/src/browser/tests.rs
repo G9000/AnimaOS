@@ -39,6 +39,18 @@ impl BrowserPort for RecordingPort {
         })
     }
 }
+impl transport::BrowserTransportFactory for RecordingPort {
+    fn bind(
+        &self,
+        _: transport::PreparedBrowserTask,
+    ) -> Result<transport::BoundBrowserTask, BrowserError> {
+        self.opens.fetch_add(1, Ordering::SeqCst);
+        Err(BrowserError {
+            code: BrowserErrorCode::Unavailable,
+            effect: BrowserEffect::NotDispatched,
+        })
+    }
+}
 pub(crate) fn policies(scope_ms: u32) -> InstalledBrowserPolicies {
     InstalledBrowserPolicies::new(
         BrowserInstallation {
@@ -781,6 +793,71 @@ async fn m63_public_metadata_does_not_grant_browser_tools_or_accept_inputs() {
         .await
         .is_ok());
     granted.zero_dispatch();
+}
+
+#[tokio::test]
+async fn fixed_browser_routes_include_only_the_current_runs_get_identifiers() {
+    let f =
+        Fixture::with_tools_model(120_000, ScriptedModel::new(vec![]), &["browser_navigate"]).await;
+    let mut setup = policies(120_000);
+    let mut policy = setup.policies.remove("controlled-operator-policy").unwrap();
+    policy.template.routes.extend([
+        BrowserRoute {
+            id: "change".into(),
+            method: BrowserMethod::Post,
+            path: "/apply".into(),
+        },
+        BrowserRoute {
+            id: "result".into(),
+            method: BrowserMethod::Get,
+            path: "/internal/123".into(),
+        },
+    ]);
+    let service = BrowserService::new(
+        &f.state,
+        f.coordinator.control_plane_transactions(),
+        InstalledBrowserPolicies::new(setup.installation.unwrap(), vec![policy]).unwrap(),
+        f.port.clone(),
+    );
+    let RunLink {
+        agent_id,
+        session_id,
+        run_id,
+    } = &f.run;
+    let routes = || service.navigation_ids(agent_id, session_id, run_id);
+    assert!(routes().is_none());
+    let view = service
+        .save(agent_id, run_id, Fixture::input(true, None))
+        .await
+        .unwrap();
+    assert_eq!(
+        routes(),
+        Some(serde_json::json!({"getRouteIds":["page","result"],"rootRouteId":"page"}))
+    );
+    assert!(service
+        .navigation_ids("other", session_id, run_id)
+        .is_none());
+    assert!(service.navigation_ids(agent_id, "other", run_id).is_none());
+    assert!(service
+        .navigation_ids(agent_id, session_id, "other")
+        .is_none());
+    service
+        .save(agent_id, run_id, Fixture::input(false, Some(view.version)))
+        .await
+        .unwrap();
+    assert!(routes().is_none());
+    let denied = Fixture::new(120_000).await;
+    denied.save(true, None).await.unwrap();
+    assert!(denied
+        .service
+        .navigation_ids(
+            &denied.run.agent_id,
+            &denied.run.session_id,
+            &denied.run.run_id
+        )
+        .is_none());
+    f.zero_dispatch();
+    denied.zero_dispatch();
 }
 
 #[tokio::test]

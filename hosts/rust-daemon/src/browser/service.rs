@@ -320,6 +320,42 @@ impl BrowserService {
             && p.session == session
             && Self::selection_admission(state, agent, session).is_ok_and(|a| a == p.admission)
     }
+    pub(crate) fn navigation_ids(
+        &self,
+        agent: &str,
+        session: &str,
+        run: &str,
+    ) -> Option<serde_json::Value> {
+        let scopes = self.inner.scopes.lock().unwrap_or_else(|p| p.into_inner());
+        let row = scopes.get(run)?;
+        if row.view.agent_id != agent
+            || row.view.session_id != session
+            || row.view.state != BrowserScopeState::Scoped
+            || !row.view.enabled
+            || row.cancel.is_cancelled()
+            || row.deadline <= Instant::now()
+            || !row
+                .view
+                .tool_names
+                .iter()
+                .any(|name| name == "browser_navigate")
+            || row._scope.interactive.is_some()
+        {
+            return None;
+        }
+        let mut ids = Vec::new();
+        let mut root = None;
+        for route in &row._scope.routes {
+            if route.method == BrowserMethod::Get {
+                ids.push(&route.id);
+                if route.path == "/" {
+                    root = Some(&route.id);
+                }
+            }
+        }
+        (!ids.is_empty()).then(|| serde_json::json!({"getRouteIds": ids, "rootRouteId": root}))
+    }
+
     pub(crate) async fn bind_prepared(
         &self,
         agent: &str,

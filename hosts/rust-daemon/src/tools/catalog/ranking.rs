@@ -171,7 +171,7 @@ fn capability_words(name: &str) -> &'static str {
         "read_file" => "open view text source contents",
         "edit_file" => "patch replace modify source code",
         "clarify" => "ask owner question missing details information clarify",
-        "write_file" => "save create overwrite document script",
+        "write_file" => "save create overwrite script",
         "bash" => "run program script",
         "grep" => "search match pattern regex mention contain lines files",
         "glob" => "filename wildcard path",
@@ -393,6 +393,26 @@ mod tests {
         assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
         assert!(score("order lunch", &entries).is_empty());
         assert_eq!(top("open handbook.txt", &entries), ["read_file"]);
+    }
+
+    #[test]
+    fn an_incidental_document_match_does_not_make_a_writer_a_reader() {
+        let writer = crate::tools::ToolRegistry::new()
+            .descriptor("write_file")
+            .unwrap();
+        let entries = [
+            entry("write_file", &writer.description),
+            entry("read_file", "Read a UTF-8 workspace file."),
+        ];
+        for query in ["read a Word document", "inspect an unfamiliar document"] {
+            assert!(
+                !top(query, &entries).iter().any(|name| name == "write_file"),
+                "{query}"
+            );
+        }
+        for query in ["save a document", "create a text document"] {
+            assert_eq!(top(query, &entries)[0], "write_file", "{query}");
+        }
     }
 
     #[test]

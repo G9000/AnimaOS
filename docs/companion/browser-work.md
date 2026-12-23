@@ -102,6 +102,16 @@ contracts. Test certificates are never installed or accepted by production confi
 
 ## Manual operator configuration
 
+When you select a fixed-route policy for a message, the agent sees the approved
+GET route IDs once `browser_navigate` is available. The list identifies the site
+root when configured. It omits paths and POST routes. The selection ends with
+that message. Browser actions still require the configured permissions.
+
+Fixed routes block redirects. If a form submits and the response redirects, the
+change may already have happened. Stop and verify the receipt before trying
+again. If the policy includes a receipt page, select the browser for a new
+message and ask the agent to read that page without resubmitting the form.
+
 Install the workspace dependencies using its pinned lockfile. Supply an absolute
 Node 22 or 24 executable, the tracked
 `packages/core-rust/browser-worker/worker.mjs`, and an absolute supported Chromium
