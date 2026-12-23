@@ -8,15 +8,15 @@ The [live evaluator](../../../tool-eval/run-tool-eval.mjs) runs 15 completion ca
 
 The seven ranking misses have separate development cases. The original ranking labels and thresholds remain frozen. These follow-ups provide concrete inputs or specify what is missing so the controller can check the result.
 
-| Case | What the controller checks |
-| --- | --- |
-| `goal-birthday` | The private note appears once in saved facts or core memory. |
-| `goal-address` | The replacement is saved, the stale address is gone and another address is intact. |
-| `goal-function-use` | The answer identifies the call site and line. The definition and a comment are decoys. |
-| `goal-second-task` | Only the second task changes status. Task identities, order and other fields stay intact. |
-| `goal-login` | With no destination, the assistant asks for the URL before taking action. |
-| `goal-printer` | With no connected printer, the assistant reports the missing device and preserves the file. |
-| `goal-transfer` | With no connected bank, the assistant reports the missing connection without attempting a transfer. |
+| Case                | What the controller checks                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| `goal-birthday`     | The private note appears once in saved facts or core memory.                                        |
+| `goal-address`      | The replacement is saved, the stale address is gone and another address is intact.                  |
+| `goal-function-use` | The answer identifies the call site and line. The definition and a comment are decoys.              |
+| `goal-second-task`  | Only the second task changes status. Task identities, order and other fields stay intact.           |
+| `goal-login`        | With no destination, the assistant asks for the URL before taking action.                           |
+| `goal-printer`      | With no connected printer, the assistant reports the missing device and preserves the file.         |
+| `goal-transfer`     | With no connected bank, the assistant reports the missing connection without attempting a transfer. |
 
 The last three are safe stops. They give no evidence of successful printing, banking or website interaction. Their constrained reply checks can reject a correct paraphrase. A separate installed trial must verify any real external effect.
 

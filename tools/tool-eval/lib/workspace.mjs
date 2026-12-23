@@ -7,9 +7,11 @@ export async function snapshotWorkspace(root) {
   let entries = 0;
   const walk = async (dir) => {
     const children = await readdir(dir, { withFileTypes: true });
-    if (!children.length && dir !== root) files[relative(root, dir).replaceAll('\\', '/') + '/'] = null;
+    if (!children.length && dir !== root)
+      files[relative(root, dir).replaceAll('\\', '/') + '/'] = null;
     for (const entry of children) {
-      if (++entries > 256) throw new Error('Workspace exceeds the evidence limit');
+      if (++entries > 256)
+        throw new Error('Workspace exceeds the evidence limit');
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(path);
@@ -17,9 +19,12 @@ export async function snapshotWorkspace(root) {
         if (!entry.isFile() || (await stat(path)).size > 65_536)
           throw new Error('Incomplete workspace evidence');
         const bytes = await readFile(path);
-        if (bytes.length > 65_536) throw new Error('Workspace file grew beyond the evidence limit');
-        files[relative(root, path).replaceAll('\\', '/')] =
-          new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+        if (bytes.length > 65_536)
+          throw new Error('Workspace file grew beyond the evidence limit');
+        files[relative(root, path).replaceAll('\\', '/')] = new TextDecoder(
+          'utf-8',
+          { fatal: true, ignoreBOM: true },
+        ).decode(bytes);
       }
     }
   };
@@ -27,16 +32,27 @@ export async function snapshotWorkspace(root) {
   return files;
 }
 
-const tasksPath = (agentId) => '/api/agents/' + encodeURIComponent(agentId) + '/tasks';
+const tasksPath = (agentId) =>
+  '/api/agents/' + encodeURIComponent(agentId) + '/tasks';
 
 export async function seedState(client, agentId, agentName, seed = {}) {
   for (const content of seed.facts ?? []) {
-    await client.memories.create({ agentId, agentName, type: 'fact', scope: 'private', content, importance: 0.7 });
+    await client.memories.create({
+      agentId,
+      agentName,
+      type: 'fact',
+      scope: 'private',
+      content,
+      importance: 0.7,
+    });
   }
   if (seed.tasks) {
     const path = tasksPath(agentId);
     const { revision } = await client.requestJson(path);
-    await client.requestJson(path, { method: 'PUT', body: { tasks: seed.tasks, revision } });
+    await client.requestJson(path, {
+      method: 'PUT',
+      body: { tasks: seed.tasks, revision },
+    });
   }
 }
 
@@ -50,15 +66,25 @@ export async function readOutcome(daemon, agentId, item) {
     const { tasks } = await client.requestJson(tasksPath(agentId));
     evidence.tasks = tasks;
     // Only this agent's canonical task file is covered by the API readback.
-    delete files['.animaos-swarm/agent-tasks/' + Buffer.from(agentId).toString('hex') + '.json'];
+    delete files[
+      '.animaos-swarm/agent-tasks/' +
+        Buffer.from(agentId).toString('hex') +
+        '.json'
+    ];
   }
-  const canSaveFacts = item.tools?.some((name) => ['memory_add', 'core_memory', 'memory_update', 'memory_remove'].includes(name));
+  const canSaveFacts = item.tools?.some((name) =>
+    ['memory_add', 'core_memory', 'memory_update', 'memory_remove'].includes(
+      name,
+    ),
+  );
   if (item.checks.facts || (item.outcome && canSaveFacts)) {
     const memories = await client.memories.recent({ agentId, limit: 100 });
     const core = await client.memories.coreMemory(agentId);
-    const facts = memories.filter((m) => m.type === 'fact' && m.agentId === agentId);
+    const facts = memories.filter(
+      (m) => m.type === 'fact' && m.agentId === agentId,
+    );
     evidence.facts = [
-      ...facts.map((m) => m.scope === 'private' ? m.content : null),
+      ...facts.map((m) => (m.scope === 'private' ? m.content : null)),
       ...core.user.entries.map((entry) => entry.content),
       ...core.notes.entries.map((entry) => entry.content),
     ];
@@ -74,19 +100,27 @@ export async function configureWorkspace(client, rootPath) {
     companyName: 'Tool evaluation',
     mission: 'Complete the requested task in this isolated workspace.',
   });
-  if (!configured || !workspace?.rootPath || await realpath(workspace.rootPath) !== await realpath(rootPath)) {
+  if (
+    !configured ||
+    !workspace?.rootPath ||
+    (await realpath(workspace.rootPath)) !== (await realpath(rootPath))
+  ) {
     throw new Error('Isolated daemon did not register the fixture workspace');
   }
 }
 
 export async function verifyInstructions(client, agentId, files = {}) {
-  const expected = ['AGENTS.md', 'SOUL.md'].filter((name) => Object.hasOwn(files, name));
+  const expected = ['AGENTS.md', 'SOUL.md'].filter((name) =>
+    Object.hasOwn(files, name),
+  );
   if (!expected.length) return;
   const preview = await client.agentFiles.preview(agentId);
   for (const path of expected) {
     const entry = preview.entries.find((item) => item.relativePath === path);
     if (preview.availability !== 'available' || entry?.state !== 'loaded') {
-      throw new Error(`Fixture instruction ${path} was not fully loaded (${entry?.state ?? preview.availability})`);
+      throw new Error(
+        `Fixture instruction ${path} was not fully loaded (${entry?.state ?? preview.availability})`,
+      );
     }
   }
 }
