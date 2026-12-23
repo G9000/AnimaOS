@@ -344,7 +344,9 @@ describe('RunActivity', () => {
     expect(screen.queryByText('Working')).not.toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Approval needed: bash' });
     expect(within(card).getByText('git status')).toBeVisible();
-    expect(within(card).queryByRole('button', { name: 'Always allow' })).toBeNull();
+    expect(
+      within(card).queryByRole('button', { name: 'Always allow' }),
+    ).toBeNull();
     const more = within(card).getByRole('button', { name: 'More options' });
     await user.click(more);
     const options = screen.getByRole('dialog', { name: 'Approval options' });

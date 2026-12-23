@@ -3,351 +3,351 @@ name: AnimaOS Console
 description: The AnimaOS owner console uses the shared Phosphor palette, pixel artwork and Geist type.
 colors:
   # Dark theme (default). Surfaces, darkest to lightest.
-  code-ground: "#000000"
-  abyss: "#000000"
-  sunken: "#151518"
-  panel: "#17171a"
-  panel-2: "#222226"
-  raised: "#222226"
-  line: "#2a2a30"
-  line-strong: "#39393f"
+  code-ground: '#000000'
+  abyss: '#000000'
+  sunken: '#151518'
+  panel: '#17171a'
+  panel-2: '#222226'
+  raised: '#222226'
+  line: '#2a2a30'
+  line-strong: '#39393f'
   # Dark theme ink.
-  ink: "#f4f3ef"
-  ink-2: "#ceccd3"
-  ink-3: "#a8a7b1"
+  ink: '#f4f3ef'
+  ink-2: '#ceccd3'
+  ink-3: '#a8a7b1'
   # Accent (default: Anima pink) and status.
-  accent: "#e94dab"
-  action: "#ef67b1"
-  action-hover: "#f873b9"
-  action-pressed: "#e54ea3"
-  focus: "#fb86be"
-  field-active: "#211920"
-  placeholder: "#a7a3ae"
-  accent-fg: "#180e16"
-  mint: "#87d7a3"
-  danger: "#fa9a9a"
-  amber: "#edbf76"
+  accent: '#e94dab'
+  action: '#ef67b1'
+  action-hover: '#f873b9'
+  action-pressed: '#e54ea3'
+  focus: '#fb86be'
+  field-active: '#211920'
+  placeholder: '#a7a3ae'
+  accent-fg: '#180e16'
+  mint: '#87d7a3'
+  danger: '#fa9a9a'
+  amber: '#edbf76'
   # Phosphor controls use solid fills.
-  control-fill: "#151518"
-  control-fill-hover: "#222226"
-  control-line: "#2a2a30"
-  control-line-hover: "#39393f"
-  control-ink: "#f4f3ef"
-  control-muted: "#a8a7b1"
-  hairline: "#2a2a30"
-  segmented-track: "#151518"
-  segmented-thumb: "#2a2a30"
-  well: "#151518"
+  control-fill: '#151518'
+  control-fill-hover: '#222226'
+  control-line: '#2a2a30'
+  control-line-hover: '#39393f'
+  control-ink: '#f4f3ef'
+  control-muted: '#a8a7b1'
+  hairline: '#2a2a30'
+  segmented-track: '#151518'
+  segmented-thumb: '#2a2a30'
+  well: '#151518'
   # Light theme with warm neutrals, white panels and deeper pink controls.
-  light-abyss: "#faf9f8"
-  light-panel: "#ffffff"
-  light-card: "#ffffff"
-  light-panel-2: "#e7e4e7"
-  light-line: "#ddd9dd"
-  light-line-strong: "#aaa4ac"
-  light-ink: "#211f22"
-  light-ink-2: "#48424b"
-  light-ink-3: "#645d66"
-  light-accent: "#a21661"
-  light-action: "#a21661"
-  light-accent-fg: "#ffffff"
-  light-danger: "#ac3434"
-  light-amber: "#814e00"
-  light-mint: "#17653e"
-  light-control-fill: "#eeecee"
-  light-control-fill-hover: "#e7e4e7"
-  light-control-line: "#ddd9dd"
-  light-control-line-hover: "#aaa4ac"
-  light-control-ink: "#211f22"
-  light-control-muted: "#645d66"
-  light-hairline: "#ddd9dd"
-  light-segmented-track: "#eeecee"
-  light-segmented-thumb: "#ddd9dd"
-  light-well: "#eeecee"
+  light-abyss: '#faf9f8'
+  light-panel: '#ffffff'
+  light-card: '#ffffff'
+  light-panel-2: '#e7e4e7'
+  light-line: '#ddd9dd'
+  light-line-strong: '#aaa4ac'
+  light-ink: '#211f22'
+  light-ink-2: '#48424b'
+  light-ink-3: '#645d66'
+  light-accent: '#a21661'
+  light-action: '#a21661'
+  light-accent-fg: '#ffffff'
+  light-danger: '#ac3434'
+  light-amber: '#814e00'
+  light-mint: '#17653e'
+  light-control-fill: '#eeecee'
+  light-control-fill-hover: '#e7e4e7'
+  light-control-line: '#ddd9dd'
+  light-control-line-hover: '#aaa4ac'
+  light-control-ink: '#211f22'
+  light-control-muted: '#645d66'
+  light-hairline: '#ddd9dd'
+  light-segmented-track: '#eeecee'
+  light-segmented-thumb: '#ddd9dd'
+  light-well: '#eeecee'
   # The other accent presets an owner can pick.
-  accent-lavender: "#8c93ff"
-  accent-amber: "#e8b04b"
-  accent-sage: "#7fcb8a"
-  accent-coral: "#ff6b5b"
-  accent-paper: "#ece6da"
-  light-accent-paper: "#303035"
+  accent-lavender: '#8c93ff'
+  accent-amber: '#e8b04b'
+  accent-sage: '#7fcb8a'
+  accent-coral: '#ff6b5b'
+  accent-paper: '#ece6da'
+  light-accent-paper: '#303035'
 typography:
   display:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "clamp(1.5rem, 5cqi, 2.0625rem)"
+    fontSize: 'clamp(1.5rem, 5cqi, 2.0625rem)'
     fontWeight: 568
     lineHeight: 1.15
-    letterSpacing: "-0.04em"
+    letterSpacing: '-0.04em'
   headline:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "2.0625rem"
+    fontSize: '2.0625rem'
     fontWeight: 568
     lineHeight: 1.15
-    letterSpacing: "-0.04em"
+    letterSpacing: '-0.04em'
   title:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "20px"
+    fontSize: '20px'
     fontWeight: 600
-    letterSpacing: "-0.01em"
+    letterSpacing: '-0.01em'
   section:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "15px"
+    fontSize: '15px'
     fontWeight: 600
     lineHeight: 1.4
   row-title:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "14px"
+    fontSize: '14px'
     fontWeight: 500
     lineHeight: 1.45
   body:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "13px"
+    fontSize: '13px'
     fontWeight: 400
     lineHeight: 1.5
   body-chat:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "1rem"
+    fontSize: '1rem'
     fontWeight: 400
     lineHeight: 1.62
   control:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "0.875rem"
+    fontSize: '0.875rem'
     fontWeight: 530
     lineHeight: 1
   secondary:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "12px"
+    fontSize: '12px'
     fontWeight: 400
     lineHeight: 1.5
   label:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "12px"
+    fontSize: '12px'
     fontWeight: 460
     lineHeight: 1.4
-    letterSpacing: "0"
+    letterSpacing: '0'
   mono:
     fontFamily: "'Geist Mono', ui-monospace, monospace"
-    fontSize: "12px"
+    fontSize: '12px'
     fontWeight: 400
   keycap:
     fontFamily: "'Geist Mono', ui-monospace, monospace"
-    fontSize: "11px"
+    fontSize: '11px'
     fontWeight: 400
     lineHeight: 1.4
   onboarding-heading:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "33px"
+    fontSize: '33px'
     fontWeight: 568
     lineHeight: 1.15
-    letterSpacing: "-0.04em"
+    letterSpacing: '-0.04em'
   onboarding-hero:
     fontFamily: "'Geist', system-ui, sans-serif"
-    fontSize: "clamp(16px, 2.6vw, 23px)"
+    fontSize: 'clamp(16px, 2.6vw, 23px)'
     fontWeight: 440
     lineHeight: 1.36
-    letterSpacing: "-0.036em"
+    letterSpacing: '-0.036em'
 rounded:
-  chip: "3px"
-  segment: "3px"
-  control: "3px"
-  panel: "3px"
-  window: "3px"
+  chip: '3px'
+  segment: '3px'
+  control: '3px'
+  panel: '3px'
+  window: '3px'
 spacing:
-  segment-gap: "2px"
-  control-gap: "8px"
-  row-y: "12px"
-  row-x: "16px"
-  row-gap: "20px"
-  section-gap: "32px"
-  gutter: "clamp(20px, 4vw, 56px)"
-  control-height: "38px"
-  control-height-compact: "34px"
-  control-height-onboarding: "46px"
-  touch-min: "44px"
-  row-min-height: "60px"
-  nav-width: "clamp(210px, 21vw, 252px)"
-  content-max: "824px"
-  chat-max: "720px"
-  window-max: "100%"
+  segment-gap: '2px'
+  control-gap: '8px'
+  row-y: '12px'
+  row-x: '16px'
+  row-gap: '20px'
+  section-gap: '32px'
+  gutter: 'clamp(20px, 4vw, 56px)'
+  control-height: '38px'
+  control-height-compact: '34px'
+  control-height-onboarding: '46px'
+  touch-min: '44px'
+  row-min-height: '60px'
+  nav-width: 'clamp(210px, 21vw, 252px)'
+  content-max: '824px'
+  chat-max: '720px'
+  window-max: '100%'
 components:
   button-secondary:
-    backgroundColor: "{colors.control-fill}"
-    textColor: "{colors.control-ink}"
-    typography: "{typography.control}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: '{colors.control-fill}'
+    textColor: '{colors.control-ink}'
+    typography: '{typography.control}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '38px'
   button-secondary-hover:
-    backgroundColor: "{colors.control-fill-hover}"
-    textColor: "{colors.ink}"
+    backgroundColor: '{colors.control-fill-hover}'
+    textColor: '{colors.ink}'
   button-primary:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.accent-fg}"
-    typography: "{typography.control}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: '{colors.action}'
+    textColor: '{colors.accent-fg}'
+    typography: '{typography.control}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '38px'
   button-primary-hover:
-    backgroundColor: "{colors.action-hover}"
-    textColor: "{colors.accent-fg}"
+    backgroundColor: '{colors.action-hover}'
+    textColor: '{colors.accent-fg}'
   button-primary-disabled:
-    backgroundColor: "{colors.control-fill}"
-    textColor: "{colors.control-muted}"
+    backgroundColor: '{colors.control-fill}'
+    textColor: '{colors.control-muted}'
   button-danger:
-    backgroundColor: "transparent"
-    textColor: "{colors.danger}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.danger}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '38px'
   button-danger-hover:
-    backgroundColor: "color-mix(in srgb, {colors.danger} 8%, transparent)"
-    textColor: "{colors.danger}"
+    backgroundColor: 'color-mix(in srgb, {colors.danger} 8%, transparent)'
+    textColor: '{colors.danger}'
   button-quiet:
-    backgroundColor: "transparent"
-    textColor: "{colors.control-muted}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.control-muted}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '38px'
   button-quiet-hover:
-    backgroundColor: "{colors.control-fill}"
-    textColor: "{colors.ink}"
+    backgroundColor: '{colors.control-fill}'
+    textColor: '{colors.ink}'
   button-onboarding-primary:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.accent-fg}"
-    rounded: "{rounded.control}"
-    padding: "0 16px"
-    height: "46px"
+    backgroundColor: '{colors.action}'
+    textColor: '{colors.accent-fg}'
+    rounded: '{rounded.control}'
+    padding: '0 16px'
+    height: '46px'
   field:
-    backgroundColor: "{colors.control-fill}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: '{colors.control-fill}'
+    textColor: '{colors.ink}'
+    typography: '{typography.body}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '38px'
   field-onboarding:
-    backgroundColor: "{colors.control-fill}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "0 12px"
-    height: "46px"
+    backgroundColor: '{colors.control-fill}'
+    textColor: '{colors.ink}'
+    rounded: '{rounded.control}'
+    padding: '0 12px'
+    height: '46px'
   segmented-track:
-    backgroundColor: "{colors.segmented-track}"
-    rounded: "{rounded.control}"
-    padding: "3px"
+    backgroundColor: '{colors.segmented-track}'
+    rounded: '{rounded.control}'
+    padding: '3px'
   segmented-segment:
-    backgroundColor: "transparent"
-    textColor: "{colors.control-muted}"
-    typography: "{typography.control}"
-    rounded: "{rounded.segment}"
-    padding: "0 12px"
-    height: "38px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.control-muted}'
+    typography: '{typography.control}'
+    rounded: '{rounded.segment}'
+    padding: '0 12px'
+    height: '38px'
   segmented-segment-selected:
-    backgroundColor: "{colors.segmented-thumb}"
-    textColor: "{colors.control-ink}"
+    backgroundColor: '{colors.segmented-thumb}'
+    textColor: '{colors.control-ink}'
   switch:
-    backgroundColor: "{colors.control-fill}"
-    rounded: "{rounded.chip}"
-    width: "44px"
-    height: "24px"
+    backgroundColor: '{colors.control-fill}'
+    rounded: '{rounded.chip}'
+    width: '44px'
+    height: '24px'
   switch-on:
-    backgroundColor: "{colors.action}"
+    backgroundColor: '{colors.action}'
   checkbox:
-    backgroundColor: "{colors.control-fill}"
-    rounded: "{rounded.chip}"
-    size: "16px"
+    backgroundColor: '{colors.control-fill}'
+    rounded: '{rounded.chip}'
+    size: '16px'
   checkbox-checked:
-    backgroundColor: "{colors.action}"
+    backgroundColor: '{colors.action}'
   section-card:
-    backgroundColor: "transparent"
-    rounded: "0px"
+    backgroundColor: 'transparent'
+    rounded: '0px'
   section-row:
-    textColor: "{colors.ink}"
-    typography: "{typography.row-title}"
-    padding: "12px 16px"
+    textColor: '{colors.ink}'
+    typography: '{typography.row-title}'
+    padding: '12px 16px'
   settings-window:
-    backgroundColor: "{colors.abyss}"
-    rounded: "0px"
-    width: "100%"
+    backgroundColor: '{colors.abyss}'
+    rounded: '0px'
+    width: '100%'
   nav-item:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink-2}"
-    rounded: "{rounded.control}"
-    padding: "6px 10px"
-    height: "38px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.ink-2}'
+    rounded: '{rounded.control}'
+    padding: '6px 10px'
+    height: '38px'
   nav-item-current:
-    backgroundColor: "{colors.field-active}"
-    textColor: "{colors.focus}"
+    backgroundColor: '{colors.field-active}'
+    textColor: '{colors.focus}'
   chip:
-    backgroundColor: "rgb(244 243 239 / 0.07)"
-    textColor: "{colors.ink-2}"
-    typography: "{typography.mono}"
-    rounded: "{rounded.chip}"
-    padding: "2px 7px"
+    backgroundColor: 'rgb(244 243 239 / 0.07)'
+    textColor: '{colors.ink-2}'
+    typography: '{typography.mono}'
+    rounded: '{rounded.chip}'
+    padding: '2px 7px'
   badge:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink-3}"
-    rounded: "{rounded.chip}"
-    padding: "2px 7px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.ink-3}'
+    rounded: '{rounded.chip}'
+    padding: '2px 7px'
   keycap:
-    backgroundColor: "rgb(244 243 239 / 0.04)"
-    textColor: "{colors.ink-2}"
-    typography: "{typography.keycap}"
-    rounded: "{rounded.chip}"
-    padding: "1px 5px"
+    backgroundColor: 'rgb(244 243 239 / 0.04)'
+    textColor: '{colors.ink-2}'
+    typography: '{typography.keycap}'
+    rounded: '{rounded.chip}'
+    padding: '1px 5px'
   error-notice:
-    backgroundColor: "color-mix(in srgb, {colors.danger} 7%, transparent)"
-    textColor: "{colors.danger}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
+    backgroundColor: 'color-mix(in srgb, {colors.danger} 7%, transparent)'
+    textColor: '{colors.danger}'
+    typography: '{typography.body}'
+    rounded: '{rounded.control}'
+    padding: '8px 12px'
   project-row:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink}"
-    rounded: "0px"
-    padding: "19px 8px"
+    backgroundColor: 'transparent'
+    textColor: '{colors.ink}'
+    rounded: '0px'
+    padding: '19px 8px'
   project-row-hover:
-    backgroundColor: "{colors.control-fill}"
+    backgroundColor: '{colors.control-fill}'
   service-row:
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    padding: "12px 16px"
+    textColor: '{colors.ink}'
+    typography: '{typography.body}'
+    padding: '12px 16px'
   service-row-hover:
-    backgroundColor: "rgb(244 243 239 / 0.04)"
+    backgroundColor: 'rgb(244 243 239 / 0.04)'
   service-row-open:
-    backgroundColor: "color-mix(in srgb, {colors.accent} 8%, transparent)"
+    backgroundColor: 'color-mix(in srgb, {colors.accent} 8%, transparent)'
   drawer:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    width: "min(540px, 100vw)"
+    backgroundColor: '{colors.panel}'
+    textColor: '{colors.ink}'
+    width: 'min(540px, 100vw)'
   history-drawer:
-    backgroundColor: "{colors.panel}"
-    width: "min(372px, 100vw - 20px)"
+    backgroundColor: '{colors.panel}'
+    width: 'min(372px, 100vw - 20px)'
   command-menu:
-    backgroundColor: "{colors.panel}"
-    rounded: "{rounded.window}"
-    width: "min(100%, 720px)"
+    backgroundColor: '{colors.panel}'
+    rounded: '{rounded.window}'
+    width: 'min(100%, 720px)'
   composer:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body-chat}"
-    rounded: "{rounded.control}"
-    padding: "7px"
+    backgroundColor: '{colors.panel}'
+    textColor: '{colors.ink}'
+    typography: '{typography.body-chat}'
+    rounded: '{rounded.control}'
+    padding: '7px'
   chat-turn:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink}"
-    typography: "{typography.body-chat}"
+    backgroundColor: 'transparent'
+    textColor: '{colors.ink}'
+    typography: '{typography.body-chat}'
   code-block:
-    backgroundColor: "{colors.code-ground}"
-    textColor: "{colors.ink}"
-    typography: "{typography.mono}"
-    rounded: "{rounded.control}"
+    backgroundColor: '{colors.code-ground}'
+    textColor: '{colors.ink}'
+    typography: '{typography.mono}'
+    rounded: '{rounded.control}'
   option-card:
-    backgroundColor: "{colors.panel}"
-    rounded: "{rounded.panel}"
+    backgroundColor: '{colors.panel}'
+    rounded: '{rounded.panel}'
   option-row:
-    textColor: "{colors.ink}"
-    typography: "{typography.row-title}"
-    padding: "12px 16px"
+    textColor: '{colors.ink}'
+    typography: '{typography.row-title}'
+    padding: '12px 16px'
 ---
 
 # AnimaOS Console
@@ -372,33 +372,33 @@ The source files serve different purposes.
 
 Use `--ph-pink` (#e94dab) for the default brand colour. Give primary actions `--ph-action` (#ef67b1), `--ph-on-action` (#180e16), `--ph-action-hover` (#f873b9) and `--ph-action-pressed` (#e54ea3). Use `--ph-focus` (#fb86be) for the writing line, selected tab and focus indicators. These roles can differ even with a single accent.
 
-| Preset | Dark accent | Dark action | Light accent and action |
-| --- | --- | --- | --- |
-| Pink | #e94dab | #ef67b1 | #a21661 |
-| Lavender | #8c93ff | #aeb3ff | #4d44a1 |
-| Amber | #e8b04b | #f0c36e | #884700 |
-| Sage | #7fcb8a | #a1dda8 | #23663a |
-| Coral | #ff6b5b | #ff9185 | #a33727 |
-| Paper | #ece6da | #f6f1e8 | #303035 |
+| Preset   | Dark accent | Dark action | Light accent and action |
+| -------- | ----------- | ----------- | ----------------------- |
+| Pink     | #e94dab     | #ef67b1     | #a21661                 |
+| Lavender | #8c93ff     | #aeb3ff     | #4d44a1                 |
+| Amber    | #e8b04b     | #f0c36e     | #884700                 |
+| Sage     | #7fcb8a     | #a1dda8     | #23663a                 |
+| Coral    | #ff6b5b     | #ff9185     | #a33727                 |
+| Paper    | #ece6da     | #f6f1e8     | #303035                 |
 
 Custom colours keep the owner’s exact fill. The foreground adapts to the fill and the focus line adapts to the surrounding surface. Follow `--ph-link` for accent text, `--ph-action-edge` for action boundaries and `--ph-action-icon` for pixel icons on a filled button. Foreground contrast for ordinary text should reach 4.5:1.
 
 ### Status and surfaces
 
-| Role | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `--ph-canvas` | #000000 | #faf9f8 | Chat, top bar, settings and navigation |
-| `--ph-panel` | #17171a | #ffffff | Dialogs, menus and drawers |
-| `--ph-field` | #151518 | #eeecee | Fields, control tracks and wells |
-| `--ph-raised` | #222226 | #e7e4e7 | Hover and secondary surfaces |
-| `--ph-line` | #2a2a30 | #ddd9dd | Dividers and selected segments |
-| `--ph-line-strong` | #39393f | #aaa4ac | Stronger control edges |
-| `--ph-ink` | #f4f3ef | #211f22 | Primary text |
-| `--ph-sub` | #ceccd3 | #48424b | Secondary text |
-| `--ph-muted` | #a8a7b1 | #645d66 | Supporting text and metadata |
-| `--ph-success` | #87d7a3 | #17653e | Connected, allowed, complete |
-| `--ph-warning` | #edbf76 | #814e00 | Waiting or requiring review |
-| `--ph-error` | #fa9a9a | #ac3434 | Errors and destructive actions |
+| Role               | Dark    | Light   | Use                                    |
+| ------------------ | ------- | ------- | -------------------------------------- |
+| `--ph-canvas`      | #000000 | #faf9f8 | Chat, top bar, settings and navigation |
+| `--ph-panel`       | #17171a | #ffffff | Dialogs, menus and drawers             |
+| `--ph-field`       | #151518 | #eeecee | Fields, control tracks and wells       |
+| `--ph-raised`      | #222226 | #e7e4e7 | Hover and secondary surfaces           |
+| `--ph-line`        | #2a2a30 | #ddd9dd | Dividers and selected segments         |
+| `--ph-line-strong` | #39393f | #aaa4ac | Stronger control edges                 |
+| `--ph-ink`         | #f4f3ef | #211f22 | Primary text                           |
+| `--ph-sub`         | #ceccd3 | #48424b | Secondary text                         |
+| `--ph-muted`       | #a8a7b1 | #645d66 | Supporting text and metadata           |
+| `--ph-success`     | #87d7a3 | #17653e | Connected, allowed, complete           |
+| `--ph-warning`     | #edbf76 | #814e00 | Waiting or requiring review            |
+| `--ph-error`       | #fa9a9a | #ac3434 | Errors and destructive actions         |
 
 Pair each status colour with a word or icon. Show work in progress in ordinary ink and cancelled work in muted ink. Keep messages and secondary hovers neutral. The owner can give an individual orb its own colour.
 

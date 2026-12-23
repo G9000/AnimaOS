@@ -322,7 +322,9 @@ describe('WorkspaceShell', () => {
       screen.getByRole('button', { name: 'Chat with Nova' }),
     ).toBeVisible();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'New agent', exact: true }));
+    await user.click(
+      screen.getByRole('button', { name: 'New agent', exact: true }),
+    );
     expect(screen.getByText('New agent setup')).toBeVisible();
   });
 

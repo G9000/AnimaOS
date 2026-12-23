@@ -129,11 +129,15 @@ function SessionRow({
     const edges = list.getBoundingClientRect();
     const trigger = row.getBoundingClientRect();
     const height = menu.getBoundingClientRect().height;
-    const above = edges.bottom - trigger.bottom < height && trigger.top - edges.top >= height;
+    const above =
+      edges.bottom - trigger.bottom < height &&
+      trigger.top - edges.top >= height;
     menu.toggleAttribute('data-above', above);
     menu.scrollIntoView?.({ block: 'nearest' });
     if (confirmDelete) {
-      menu.querySelector<HTMLButtonElement>('button:last-child')?.focus({ preventScroll: true });
+      menu
+        .querySelector<HTMLButtonElement>('button:last-child')
+        ?.focus({ preventScroll: true });
     }
   }, [menuOpen, confirmDelete]);
 

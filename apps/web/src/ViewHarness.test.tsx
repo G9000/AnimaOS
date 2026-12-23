@@ -3125,10 +3125,16 @@ it('keeps the current messages and offers a retry when scrolling back fails', as
           });
         }
         return {
-          messages: [{
-            id: 'm1', role: 'user', text: 'Earlier question',
-            attachments: [], metadata: {}, createdAtMs: 1,
-          }],
+          messages: [
+            {
+              id: 'm1',
+              role: 'user',
+              text: 'Earlier question',
+              attachments: [],
+              metadata: {},
+              createdAtMs: 1,
+            },
+          ],
           nextBefore: null,
         };
       }
@@ -3165,7 +3171,9 @@ it('keeps the current messages and offers a retry when scrolling back fails', as
   fireEvent.scroll(scroller);
   expect(attempts).toBe(1);
   expect(screen.getByText('Latest answer')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Retry older messages' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Retry older messages' }),
+  );
   expect(await screen.findByText('Earlier question')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(attempts).toBe(2);

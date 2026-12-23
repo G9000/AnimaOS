@@ -248,9 +248,11 @@ export function agentStatusText({
   compact?: boolean;
 }): string {
   if (!online) return 'Offline';
-  if (waitingForAnswer) return compact ? 'Needs reply' : 'Waiting for your answer';
+  if (waitingForAnswer)
+    return compact ? 'Needs reply' : 'Waiting for your answer';
   if (presence === 'speaking') return 'Speaking';
-  if (presence === 'attention') return compact ? 'Needs OK' : 'Waiting for your OK';
+  if (presence === 'attention')
+    return compact ? 'Needs OK' : 'Waiting for your OK';
   if (compact && (presence === 'thinking' || workingHelpers)) return 'Working';
   const helpers =
     workingHelpers > 0
@@ -607,7 +609,11 @@ export function WorkspaceShell({
                   agents={agents}
                   online={connection === 'online'}
                   status={agentStatusText(statusSignals)}
-                  compactStatus={desktopNavigation ? undefined : agentStatusText({ ...statusSignals, compact: true })}
+                  compactStatus={
+                    desktopNavigation
+                      ? undefined
+                      : agentStatusText({ ...statusSignals, compact: true })
+                  }
                   busy={presence !== 'calm'}
                   locked={locked}
                   onSelect={onSelectAgent}
@@ -833,7 +839,8 @@ export function WorkspaceShell({
                         )}
                         {page === 'agents' && (
                           <p className="settings-profile-description">
-                            Check each agent’s model, access and recent activity.
+                            Check each agent’s model, access and recent
+                            activity.
                           </p>
                         )}
                         {page && SETTINGS_PAGE_META[page] && (
@@ -876,7 +883,8 @@ export function WorkspaceShell({
                           locked={locked}
                           onCreateAgent={
                             newAgent
-                              ? () => navigate({ kind: 'page', page: 'new-agent' })
+                              ? () =>
+                                  navigate({ kind: 'page', page: 'new-agent' })
                               : undefined
                           }
                           onSelectAgent={(id) => {

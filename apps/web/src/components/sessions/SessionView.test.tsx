@@ -210,7 +210,8 @@ describe('input controls', () => {
         approvals: ids.map((id) => approvalFixture(id)),
       },
     ];
-    const box = () => screen.getByRole('region', { name: 'Approval needed: bash' });
+    const box = () =>
+      screen.getByRole('region', { name: 'Approval needed: bash' });
 
     it('asks in the box once and leaves the request in the conversation', async () => {
       const onDecideApproval = vi.fn().mockResolvedValue(null);
@@ -221,25 +222,40 @@ describe('input controls', () => {
       });
       expect(box().closest('.composer-bar')).not.toBeNull();
       expect(box()).toHaveTextContent('Run this command?git status');
-      expect(screen.getByRole('region', { name: 'Approval request: bash' })).toBeVisible();
-      expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(1);
+      expect(
+        screen.getByRole('region', { name: 'Approval request: bash' }),
+      ).toBeVisible();
+      expect(
+        screen.getAllByRole('button', { name: 'Allow once' }),
+      ).toHaveLength(1);
       const words = screen.getByRole('textbox', { name: 'Say what to change' });
       await userEvent.type(words, 'Use the short status{Enter}');
       expect(onDecideApproval).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ id: 'apr_1' }),
         { decision: 'deny', note: 'Use the short status' },
       );
-      expect(await screen.findByText('Not allowed. Passing on your change…')).toBeVisible();
+      expect(
+        await screen.findByText('Not allowed. Passing on your change…'),
+      ).toBeVisible();
     });
 
     it('keeps a message being written, and never sends it as an answer', async () => {
       const onDecideApproval = vi.fn().mockResolvedValue(null);
-      const composer = { ...composerWith(false), draft: 'Also check the tests', runActive: true, onStop: vi.fn() };
+      const composer = {
+        ...composerWith(false),
+        draft: 'Also check the tests',
+        runActive: true,
+        onStop: vi.fn(),
+      };
       renderView({
-        session: sessionFixture('chat:1'), composer, runs: waiting('apr_1'),
+        session: sessionFixture('chat:1'),
+        composer,
+        runs: waiting('apr_1'),
         actions: { onDecideApproval, companionAgentId: 'agent-main' },
       });
-      expect(screen.queryByRole('textbox', { name: 'Say what to change' })).toBeNull();
+      expect(
+        screen.queryByRole('textbox', { name: 'Say what to change' }),
+      ).toBeNull();
       const input = screen.getByRole('textbox', { name: 'Message Nova' });
       await userEvent.type(input, '{Enter}');
       expect(composer.onSend).toHaveBeenCalledTimes(1);
@@ -250,11 +266,16 @@ describe('input controls', () => {
 
     it('keeps the buttons of a second request on its own card', () => {
       renderView({
-        session: sessionFixture('chat:1'), runs: waiting('apr_1', 'apr_2'),
+        session: sessionFixture('chat:1'),
+        runs: waiting('apr_1', 'apr_2'),
         actions: { onDecideApproval: vi.fn(), companionAgentId: 'agent-main' },
       });
-      expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(2);
-      expect(screen.getAllByRole('region', { name: 'Approval needed: bash' })).toHaveLength(2);
+      expect(
+        screen.getAllByRole('button', { name: 'Allow once' }),
+      ).toHaveLength(2);
+      expect(
+        screen.getAllByRole('region', { name: 'Approval needed: bash' }),
+      ).toHaveLength(2);
     });
   });
 

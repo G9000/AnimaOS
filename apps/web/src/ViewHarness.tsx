@@ -1860,7 +1860,9 @@ export function ViewHarness() {
         !history.missing &&
         !history.error
       }
-      onLoadOlder={history.olderError && !routeMessageId ? undefined : loadOlder}
+      onLoadOlder={
+        history.olderError && !routeMessageId ? undefined : loadOlder
+      }
       missing={routeSessionId !== null && history.missing && !daemonTooOld}
       telegramAvailable={activeConnector !== null}
       discordAvailable={discordReady}
