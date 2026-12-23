@@ -173,6 +173,7 @@ fn capability_words(name: &str) -> &'static str {
         "clarify" => "ask owner question missing details information clarify",
         "write_file" => "save create overwrite script",
         "bash" => "run program script",
+        "app_start" => "interactive program",
         "grep" => "search match pattern regex mention contain lines files",
         "glob" => "filename wildcard path",
         "calculate" => "math arithmetic multiply divide subtract percentage",
@@ -417,25 +418,48 @@ mod tests {
 
     #[test]
     fn terminal_session_queries_rank_the_requested_action_first() {
+        use super::super::{DESCRIBE, SEARCH};
+        use crate::agent_runs::tool_scope::{select, Scope};
+
         let names = crate::permissions::PermissionMode::Operate
             .tool_names()
             .unwrap();
-        let descriptors = crate::tools::ToolRegistry::new()
-            .resolve_descriptors(names)
-            .unwrap();
-        let entries: Vec<_> = descriptors
-            .iter()
-            .map(|tool| entry(&tool.name, &tool.description))
-            .collect();
-        for (query, expected) in [
-            ("start an interactive terminal application", "app_start"),
-            ("send text and Enter to a running terminal app", "app_send"),
-            ("stop the running terminal app", "app_stop"),
-            ("stop a terminal session", "app_stop"),
-            ("start a terminal program", "app_start"),
-            ("read the screen of a terminal session", "app_read"),
-        ] {
-            assert_eq!(top(query, &entries)[0], expected, "{query}");
+        let mut config = crate::agent_runs::test_support::companion_config("Terminal");
+        config.tools = Some(
+            crate::tools::ToolRegistry::new()
+                .resolve_descriptors(names)
+                .unwrap(),
+        );
+        for owner_chat in [false, true] {
+            let scope = Scope {
+                owner_chat,
+                owner_main: owner_chat,
+                mcp_available: true,
+                can_delegate: true,
+                ..Scope::default()
+            };
+            let descriptors = select(&config, &[], scope);
+            let entries: Vec<_> = descriptors
+                .iter()
+                .filter(|tool| !matches!(tool.name.as_str(), SEARCH | DESCRIBE))
+                .map(|tool| entry(&tool.name, &tool.description))
+                .collect();
+            for (query, expected) in [
+                ("start an interactive terminal application", "app_start"),
+                ("send text and Enter to a running terminal app", "app_send"),
+                ("stop the running terminal app", "app_stop"),
+                ("stop a terminal session", "app_stop"),
+                ("start a terminal program", "app_start"),
+                ("read the screen of a terminal session", "app_read"),
+                ("run a shell command", "bash"),
+                ("run a script", "bash"),
+            ] {
+                assert_eq!(
+                    top(query, &entries)[0],
+                    expected,
+                    "{query}, owner={owner_chat}"
+                );
+            }
         }
     }
 
