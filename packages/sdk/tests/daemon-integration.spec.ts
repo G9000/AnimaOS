@@ -28,14 +28,20 @@ import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
 } from './daemon-environment.js';
-import { createPrivateTestHome, preparePrivateTestHome } from './private-test-home.js';
+import {
+  createPrivateTestHome,
+  preparePrivateTestHome,
+} from './private-test-home.js';
 
 const workspaceRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
 const daemonManifestPath = resolve(workspaceRoot, 'Cargo.toml');
-const targetDir = resolve(workspaceRoot, process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation');
+const targetDir = resolve(
+  workspaceRoot,
+  process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation',
+);
 const buildDaemon = promisify(execFile);
 
 describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
@@ -45,8 +51,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
     let daemonProcess: ChildProcess | null = null;
     let temporaryWorkspace: string | undefined;
     let modelStub:
-      | Awaited<ReturnType<typeof startOpenAiCompatibleStub>>
-      | undefined;
+      Awaited<ReturnType<typeof startOpenAiCompatibleStub>> | undefined;
     let client = createDaemonClient();
 
     beforeAll(async () => {
@@ -73,7 +78,10 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       );
       temporaryWorkspace = await mkdtemp(join(tmpdir(), 'anima-sdk-test-'));
       modelStub = await startOpenAiCompatibleStub();
-      const daemon = await startTestDaemon(temporaryWorkspace, modelStub.baseUrl);
+      const daemon = await startTestDaemon(
+        temporaryWorkspace,
+        modelStub.baseUrl,
+      );
       daemonProcess = daemon.child;
       client = daemon.client;
     }, 360_000);
@@ -207,7 +215,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       await client.agents.update(state.id, { tools: ['mail_list_messages'] });
       const next = await get();
       expect(next.tools.some((tool) => tool.name === 'calculate')).toBe(false);
-      expect(next.readiness?.tools.find((tool) => tool.name === 'calculate')).toMatchObject({
+      expect(
+        next.readiness?.tools.find((tool) => tool.name === 'calculate'),
+      ).toMatchObject({
         installed: true,
         permitted: false,
         available: false,
@@ -218,15 +228,30 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
 
     it('refuses checked tasks before calling the model on an ephemeral daemon', async () => {
       const { state } = await client.agents.create({
-        name: 'Ephemeral reviewer', provider: 'openai', model: 'sdk-outcomes',
+        name: 'Ephemeral reviewer',
+        provider: 'openai',
+        model: 'sdk-outcomes',
       });
       const chat = await client.sessions.create(state.id);
       const calls = modelStub!.requests.length;
-      await expect(client.runs.start(state.id, chat.id, {
-        text: 'Confirm the report',
-        outcome: { criteria: [{ id: 'reply', kind: 'response_text', contains: 'Ready' }] },
-      }, { idempotencyKey: 'ephemeral-report' })).rejects.toMatchObject({ status: 503 });
-      expect(await client.runs.listForSession(state.id, chat.id)).toHaveLength(0);
+      await expect(
+        client.runs.start(
+          state.id,
+          chat.id,
+          {
+            text: 'Confirm the report',
+            outcome: {
+              criteria: [
+                { id: 'reply', kind: 'response_text', contains: 'Ready' },
+              ],
+            },
+          },
+          { idempotencyKey: 'ephemeral-report' },
+        ),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(await client.runs.listForSession(state.id, chat.id)).toHaveLength(
+        0,
+      );
       expect(modelStub!.requests).toHaveLength(calls);
     });
 
@@ -234,7 +259,11 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       const home = await createPrivateTestHome('anima-sdk-outcome-');
       let child: ChildProcess | null = null;
       try {
-        const daemon = await startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const daemon = await startTestDaemon(
+          home.workspace,
+          modelStub!.baseUrl,
+          home.profile,
+        );
         child = daemon.child;
         const api = daemon.client;
         await api.workspace.put({
@@ -261,14 +290,18 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           acceptance: 'owner_required',
           maxCorrections: 0,
         };
-        const start = (checks: OutcomeDefinition) => api.runs.start(
-          state.id, chat.id, { text: 'Confirm the report', outcome: checks },
-          { idempotencyKey: 'review-saved-report' },
-        );
+        const start = (checks: OutcomeDefinition) =>
+          api.runs.start(
+            state.id,
+            chat.id,
+            { text: 'Confirm the report', outcome: checks },
+            { idempotencyKey: 'review-saved-report' },
+          );
         const { run } = await start(outcome);
         expect((await start(outcome)).run.id).toBe(run.id);
-        await expect(start({ ...outcome, acceptance: 'report_only' }))
-          .rejects.toMatchObject({ status: 409 });
+        await expect(
+          start({ ...outcome, acceptance: 'report_only' }),
+        ).rejects.toMatchObject({ status: 409 });
 
         const deadline = Date.now() + 20_000;
         let current = run;
@@ -279,19 +312,28 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         // Owner review keeps downstream work gated even when all checks pass.
         expect(isTerminalRunStatus(current.status)).toBe(true);
         expect(current.status).not.toBe('completed');
-        expect(current.outcome?.status, current.error?.message).toBe('awaiting_owner');
+        expect(current.outcome?.status, current.error?.message).toBe(
+          'awaiting_owner',
+        );
         const report = await api.outcomes.get(state.id, run.id);
         expect(report.status).toBe('awaiting_owner');
-        expect(report.iterations[0].observations.map((row) => row.verdict)).toEqual(['met', 'met']);
+        expect(
+          report.iterations[0].observations.map((row) => row.verdict),
+        ).toEqual(['met', 'met']);
         expect(report.reportSha256).toMatch(/^[0-9a-f]{64}$/);
         await writeFile(join(home.workspace, path), 'second version');
-        await expect(api.outcomes.accept(state.id, run.id, {
-          revision: report.revision, reportSha256: report.reportSha256!,
-        })).rejects.toMatchObject({ status: 409 });
+        await expect(
+          api.outcomes.accept(state.id, run.id, {
+            revision: report.revision,
+            reportSha256: report.reportSha256!,
+          }),
+        ).rejects.toMatchObject({ status: 409 });
         const changed = await api.runs.get(state.id, run.id);
         expect(changed.outcome?.status).toBe('needs_review');
         expect(changed.outcome?.acceptedReportSha256).toBeFalsy();
-        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(1);
+        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(
+          1,
+        );
         expect(modelStub!.requests).toHaveLength(calls + 1);
       } finally {
         await stopDaemonProcess(child);
@@ -303,43 +345,74 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       const home = await createPrivateTestHome('anima-sdk-skill-feedback-');
       let child: ChildProcess | null = null;
       try {
-        const start = () => startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const start = () =>
+          startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
         const daemon = await start();
         child = daemon.child;
         const api = daemon.client;
         await api.workspace.put({
-          rootPath: home.workspace, companyName: 'Feedback', mission: 'Review notes', values: [],
+          rootPath: home.workspace,
+          companyName: 'Feedback',
+          mission: 'Review notes',
+          values: [],
         });
         const { state } = await api.agents.create({
-          name: 'Note reviewer', model: 'sdk-feedback', provider: 'openai', tools: ['load_skill', 'read_file'],
+          name: 'Note reviewer',
+          model: 'sdk-feedback',
+          provider: 'openai',
+          tools: ['load_skill', 'read_file'],
         });
         const chat = await api.sessions.create(state.id);
-        const notes = { name: 'Notes', description: 'Review notes', body: 'Check the headings.' };
+        const notes = {
+          name: 'Notes',
+          description: 'Review notes',
+          body: 'Check the headings.',
+        };
         const original = await api.skills.save('notes', notes);
         const send = async (text: string, key: string, skill?: string) => {
-          const outcome: OutcomeDefinition | undefined = skill ? {
-            criteria: [{ id: 'saved', kind: 'file_exists', path: 'notes.txt' }],
-            acceptance: 'report_only', maxCorrections: 0,
-          } : undefined;
-          const { run } = await api.runs.start(state.id, chat.id, { text, skill, outcome }, { idempotencyKey: key });
+          const outcome: OutcomeDefinition | undefined = skill
+            ? {
+                criteria: [
+                  { id: 'saved', kind: 'file_exists', path: 'notes.txt' },
+                ],
+                acceptance: 'report_only',
+                maxCorrections: 0,
+              }
+            : undefined;
+          const { run } = await api.runs.start(
+            state.id,
+            chat.id,
+            { text, skill, outcome },
+            { idempotencyKey: key },
+          );
           const deadline = Date.now() + 20_000;
           let current = run;
-          while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+          while (
+            !isTerminalRunStatus(current.status) &&
+            Date.now() < deadline
+          ) {
             await delay(50);
             current = await api.runs.get(state.id, run.id);
           }
           expect(isTerminalRunStatus(current.status)).toBe(true);
           return current;
         };
-        const missing = await send('Check for notes.', 'missing-notes', 'notes');
+        const missing = await send(
+          'Check for notes.',
+          'missing-notes',
+          'notes',
+        );
         expect(missing.status).toBe('failed');
         expect(missing.outcome?.status).toBe('exhausted');
         const failed = await api.skills.runFeedback(state.id, missing.id);
         expect(failed.outputCheck).toEqual({
-          verdict: 'not_met', reportSha256: missing.outcome?.reportSha256,
+          verdict: 'not_met',
+          reportSha256: missing.outcome?.reportSha256,
         });
         expect(failed.observations[0]).toMatchObject({
-          status: 'failed', corrected: false, ownerAttested: false,
+          status: 'failed',
+          corrected: false,
+          ownerAttested: false,
         });
         expect(failed.reviews).toEqual([]);
 
@@ -352,28 +425,53 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(loaded.observations).toHaveLength(1);
         const [use] = loaded.observations;
         expect(use).toMatchObject({
-          slug: 'notes', version: original.approvedHash, corrected: false, ownerAttested: false, stale: false,
+          slug: 'notes',
+          version: original.approvedHash,
+          corrected: false,
+          ownerAttested: false,
+          stale: false,
         });
         expect(loaded.outputCheck).toMatchObject({ verdict: 'met' });
         expect(loaded.reviews).toEqual([]);
-        await api.skills.save('notes', { ...notes, body: 'Check the labels too.', expectedHash: original.approvedHash });
+        await api.skills.save('notes', {
+          ...notes,
+          body: 'Check the labels too.',
+          expectedHash: original.approvedHash,
+        });
         const later = await send('The labels were missing.', 'later-turn');
         expect(later.status, later.error?.message).toBe('completed');
         const calls = modelStub!.requests.length;
         const corrected = await api.skills.correctRun(turn, use, later.id);
-        expect(corrected.reviews).toEqual([expect.objectContaining({
-          sourceRunId: later.id, skill: { slug: 'notes', version: original.approvedHash },
-          stale: true, requiresComparison: true,
-        })]);
+        expect(corrected.diagnosis.kind).toBe('changed_base');
+        expect(corrected.reviews).toEqual([
+          expect.objectContaining({
+            sourceRunId: later.id,
+            skill: { slug: 'notes', version: original.approvedHash },
+            stale: true,
+            requiresComparison: true,
+          }),
+        ]);
         await api.skills.attestUse(turn, use);
         await stopDaemonProcess(child);
         const restarted = await start();
         child = restarted.child;
-        const failedAgain = await restarted.client.skills.runFeedback(state.id, missing.id);
+        const failedAgain = await restarted.client.skills.runFeedback(
+          state.id,
+          missing.id,
+        );
         expect(failedAgain.outputCheck).toEqual(failed.outputCheck);
-        const replay = await restarted.client.skills.correctRun(turn, use, later.id);
+        const replay = await restarted.client.skills.correctRun(
+          turn,
+          use,
+          later.id,
+        );
         expect(replay.reviews).toEqual(corrected.reviews);
-        expect(replay.observations[0]).toMatchObject({ corrected: true, ownerAttested: true, stale: true });
+        expect(replay.diagnosis.kind).toBe('conflicting_feedback');
+        expect(replay.observations[0]).toMatchObject({
+          corrected: true,
+          ownerAttested: true,
+          stale: true,
+        });
         expect(JSON.stringify(replay)).not.toContain('private fixture');
         expect(modelStub!.requests).toHaveLength(calls);
       } finally {
@@ -386,7 +484,8 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       const home = await createPrivateTestHome('anima-sdk-goal-');
       let child: ChildProcess | null = null;
       try {
-        const start = () => startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const start = () =>
+          startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
         const daemon = await start();
         child = daemon.child;
         const api = daemon.client;
@@ -399,12 +498,18 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         const chat = await api.sessions.create(state.id);
         const text = 'Keep track of the venue until we hear back.';
         const { run } = await api.runs.start(
-          state.id, chat.id, { text }, { idempotencyKey: 'start-visit' },
+          state.id,
+          chat.id,
+          { text },
+          { idempotencyKey: 'start-visit' },
         );
         const finish = async (started: typeof run) => {
           let current = started;
           const deadline = Date.now() + 20_000;
-          while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+          while (
+            !isTerminalRunStatus(current.status) &&
+            Date.now() < deadline
+          ) {
             await delay(50);
             current = await api.runs.get(state.id, started.id);
           }
@@ -412,7 +517,10 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         };
         const current = await finish(run);
         expect(current.status, current.error?.message).toBe('completed');
-        const { goals, clearGeneration } = await api.sessions.goals(state.id, chat.id);
+        const { goals, clearGeneration } = await api.sessions.goals(
+          state.id,
+          chat.id,
+        );
         expect(goals).toHaveLength(1);
         const [goal] = goals;
         expect(goal.progress?.originalRequest).toBe(text);
@@ -424,49 +532,79 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           requiresApproval: true,
         });
         await api.sessions.updateGoal(state.id, chat.id, goal.id, {
-          clearGeneration, expectedRevision: goal.revision,
+          clearGeneration,
+          expectedRevision: goal.revision,
           link: { kind: 'job', id: job.id, revision: job.revision },
         });
         const linked = await api.sessions.goals(state.id, chat.id);
         expect(linked.goals[0].progress).toMatchObject({
-          currentStep: job.title, actor: 'owner', links: [{ kind: 'job', id: job.id }],
+          currentStep: job.title,
+          actor: 'owner',
+          links: [{ kind: 'job', id: job.id }],
         });
         const events = linked.goals[0].progress!.timeline;
-        expect(events.filter((row) => row.needsDecision).map((row) => row.jobId)).toEqual([job.id]);
-        expect(events.some((row) => row.kind === 'run' && row.runId === run.id)).toBe(true);
+        expect(
+          events.filter((row) => row.needsDecision).map((row) => row.jobId),
+        ).toEqual([job.id]);
+        expect(
+          events.some((row) => row.kind === 'run' && row.runId === run.id),
+        ).toBe(true);
         expect(events.some((row) => row.checked)).toBe(false);
 
         const other = await api.sessions.create(state.id);
-        const { run: checked } = await api.runs.start(state.id, other.id, {
-          text: 'Track a second visit and confirm the reply.',
-          outcome: {
-            criteria: [{ id: 'reply', kind: 'response_text', contains: 'stubbed:' }],
-            acceptance: 'owner_required',
-            maxCorrections: 0,
+        const { run: checked } = await api.runs.start(
+          state.id,
+          other.id,
+          {
+            text: 'Track a second visit and confirm the reply.',
+            outcome: {
+              criteria: [
+                { id: 'reply', kind: 'response_text', contains: 'stubbed:' },
+              ],
+              acceptance: 'owner_required',
+              maxCorrections: 0,
+            },
           },
-        }, { idempotencyKey: 'check-other-visit' });
+          { idempotencyKey: 'check-other-visit' },
+        );
         const waiting = await finish(checked);
-        expect(waiting.outcome?.status, waiting.error?.message).toBe('awaiting_owner');
+        expect(waiting.outcome?.status, waiting.error?.message).toBe(
+          'awaiting_owner',
+        );
         const otherRun = async (owner = api) => {
           const { goals } = await owner.sessions.goals(state.id, other.id);
-          return goals[0]?.progress?.timeline.find((row) => row.id === `run:${checked.id}`);
+          return goals[0]?.progress?.timeline.find(
+            (row) => row.id === `run:${checked.id}`,
+          );
         };
-        expect(await otherRun()).toMatchObject({ needsDecision: true, checked: false });
+        expect(await otherRun()).toMatchObject({
+          needsDecision: true,
+          checked: false,
+        });
         const report = await api.outcomes.get(state.id, checked.id);
         await api.outcomes.accept(state.id, checked.id, {
-          revision: report.revision, reportSha256: report.reportSha256!,
+          revision: report.revision,
+          reportSha256: report.reportSha256!,
         });
         const acceptance = await otherRun();
-        expect(acceptance).toMatchObject({ status: 'accepted', needsDecision: false, checked: true });
+        expect(acceptance).toMatchObject({
+          status: 'accepted',
+          needsDecision: false,
+          checked: true,
+        });
         expect(await api.sessions.goals(state.id, chat.id)).toEqual(linked);
         const calls = modelStub!.requests.length;
         await stopDaemonProcess(child);
         const restarted = await start();
         child = restarted.child;
         expect(await restarted.client.sessions.goalActivity(state.id)).toEqual({
-          goals: [{ sessionId: chat.id, clearGeneration, goal: linked.goals[0] }],
+          goals: [
+            { sessionId: chat.id, clearGeneration, goal: linked.goals[0] },
+          ],
         });
-        expect(await restarted.client.sessions.goals(state.id, chat.id)).toEqual(linked);
+        expect(
+          await restarted.client.sessions.goals(state.id, chat.id),
+        ).toEqual(linked);
         // The ledger retains evidence on restart but requires fresh review.
         const restored = await restarted.client.runs.get(state.id, checked.id);
         expect(restored.outcome?.status).toBe('needs_review');
@@ -474,8 +612,11 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         expect(restored.outcome?.iterations).toEqual(report.iterations);
         const restoredEvent = await otherRun(restarted.client);
         expect(restoredEvent).toMatchObject({
-          id: acceptance!.id, atMs: acceptance!.atMs, status: 'needs_review',
-          needsDecision: true, checked: false,
+          id: acceptance!.id,
+          atMs: acceptance!.atMs,
+          status: 'needs_review',
+          needsDecision: true,
+          checked: false,
         });
         expect(restoredEvent?.result).toBeUndefined();
         expect(modelStub!.requests).toHaveLength(calls);
@@ -489,30 +630,47 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       const home = await createPrivateTestHome('anima-sdk-quotes-');
       let child: ChildProcess | null = null;
       try {
-        const daemon = await startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const daemon = await startTestDaemon(
+          home.workspace,
+          modelStub!.baseUrl,
+          home.profile,
+        );
         child = daemon.child;
         const api = daemon.client;
         await api.workspace.put({
-          rootPath: home.workspace, companyName: 'Quotes', mission: 'Compare local terms', values: [],
+          rootPath: home.workspace,
+          companyName: 'Quotes',
+          mission: 'Compare local terms',
+          values: [],
         });
         const { state } = await api.agents.create({
-          name: 'Quote reviewer', model: 'sdk-quotes', provider: 'openai', tools: ['read_file'],
+          name: 'Quote reviewer',
+          model: 'sdk-quotes',
+          provider: 'openai',
+          tools: ['read_file'],
         });
         const chat = await api.sessions.create(state.id);
         const left = join(home.workspace, 'oak.txt');
-        const first = 'Oak | O-9 | Alia\n20 mugs at RM5 each. Delivery RM20. Tax included. Expires 2099-06-01.';
-        const second = 'Lime | L-4 | Jin\n20 mugs at RM5.50 each. Free delivery. Tax included. Expires 2099-04-10.';
+        const first =
+          'Oak | O-9 | Alia\n20 mugs at RM5 each. Delivery RM20. Tax included. Expires 2099-06-01.';
+        const second =
+          'Lime | L-4 | Jin\n20 mugs at RM5.50 each. Free delivery. Tax included. Expires 2099-04-10.';
         await writeFile(left, first);
         await writeFile(join(home.workspace, 'lime.txt'), second);
         const calls = modelStub!.requests.length;
         const start = async (idempotencyKey: string) => {
           const { run } = await api.runs.start(
-            state.id, chat.id, { text: 'Compare supplier quotes oak.txt and lime.txt' },
+            state.id,
+            chat.id,
+            { text: 'Compare supplier quotes oak.txt and lime.txt' },
             { idempotencyKey },
           );
           let current = run;
           const deadline = Date.now() + 15_000;
-          while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+          while (
+            !isTerminalRunStatus(current.status) &&
+            Date.now() < deadline
+          ) {
             await delay(50);
             current = await api.runs.get(state.id, run.id);
           }
@@ -521,8 +679,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           const view = await api.quoteComparisons.get(state.id, run.id);
           expect(view.messageId).toBe(current.replyMessageId);
           const page = await api.sessions.messages(state.id, chat.id);
-          expect(page.messages.find((m) => m.id === view.messageId)?.metadata)
-            .toMatchObject({ quoteComparison: true, runId: run.id });
+          expect(
+            page.messages.find((m) => m.id === view.messageId)?.metadata,
+          ).toMatchObject({ quoteComparison: true, runId: run.id });
           return view;
         };
         const quote = await start('review-offers');
@@ -532,7 +691,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         const sourceVersions = [first, second].map((content) =>
           createHash('sha256').update(content).digest('hex'),
         );
-        expect(quote.sources.map((source) => source.version)).toEqual(sourceVersions);
+        expect(quote.sources.map((source) => source.version)).toEqual(
+          sourceVersions,
+        );
         expect(quote.mailDraft).toBeUndefined();
         const input = {
           messageId: quote.messageId,
@@ -544,31 +705,46 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           subject: 'Delivery confirmation',
           body: quote.draft!,
         };
-        await expect(api.quoteComparisons.createDraft(state.id, quote.runId, input))
-          .rejects.toMatchObject({ status: 404 });
-        expect((await api.quoteComparisons.get(state.id, quote.runId)).mailDraft).toBeUndefined();
+        await expect(
+          api.quoteComparisons.createDraft(state.id, quote.runId, input),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(
+          (await api.quoteComparisons.get(state.id, quote.runId)).mailDraft,
+        ).toBeUndefined();
         expect((await start('review-offers')).runId).toBe(quote.runId);
         await writeFile(left, first.replace('RM20', 'RM04'));
         const changed = await api.quoteComparisons.get(state.id, quote.runId);
-        expect(changed.sources.map((s) => s.status)).toEqual(['changed', 'current']);
+        expect(changed.sources.map((s) => s.status)).toEqual([
+          'changed',
+          'current',
+        ]);
         expect(changed.markdown).toContain('MYR 110.00');
         expect(changed.markdown).not.toContain('MYR 120.00');
         expect(changed.draft).toBeNull();
         expect(changed.sources[0].version).toBeFalsy();
-        await expect(api.quoteComparisons.createDraft(state.id, quote.runId, input))
-          .rejects.toMatchObject({ status: 409 });
+        await expect(
+          api.quoteComparisons.createDraft(state.id, quote.runId, input),
+        ).rejects.toMatchObject({ status: 409 });
         const revised = await start('revised-fee');
         expect(revised.draft).toContain('MYR 104.00');
         expect(revised.draft).toContain('O-9');
-        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(2);
+        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(
+          2,
+        );
 
         await stopDaemonProcess(child);
         child = null;
-        const restored = await startTestDaemon(home.workspace, modelStub!.baseUrl, home.profile);
+        const restored = await startTestDaemon(
+          home.workspace,
+          modelStub!.baseUrl,
+          home.profile,
+        );
         child = restored.child;
         const review = restored.client.quoteComparisons;
         expect((await review.get(state.id, quote.runId)).draft).toBeNull();
-        expect((await review.get(state.id, revised.runId)).draft).toBe(revised.draft);
+        expect((await review.get(state.id, revised.runId)).draft).toBe(
+          revised.draft,
+        );
         expect(modelStub!.requests).toHaveLength(calls);
       } finally {
         await stopDaemonProcess(child);
@@ -783,14 +959,22 @@ async function reservePort(): Promise<number> {
   });
 }
 
-async function startTestDaemon(workspace: string, modelUrl: string, profile?: string) {
+async function startTestDaemon(
+  workspace: string,
+  modelUrl: string,
+  profile?: string,
+) {
   const port = await reservePort();
   const client = createDaemonClient({
     baseUrl: `http://127.0.0.1:${port}`,
     ownerToken: DAEMON_TEST_OWNER_TOKEN,
   });
   const child = spawn(
-    join(targetDir, 'debug', process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon'),
+    join(
+      targetDir,
+      'debug',
+      process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
+    ),
     [],
     {
       cwd: workspace,
@@ -808,7 +992,9 @@ async function startTestDaemon(workspace: string, modelUrl: string, profile?: st
     },
   );
   let output = '';
-  const capture = (chunk: Buffer) => { output += chunk.toString(); };
+  const capture = (chunk: Buffer) => {
+    output += chunk.toString();
+  };
   child.stdout?.on('data', capture);
   child.stderr?.on('data', capture);
   try {
@@ -923,7 +1109,8 @@ async function startOpenAiCompatibleStub(): Promise<{
         ? lastUserMessage.content
         : 'no-user-content';
 
-    const startGoal = body.model === 'sdk-owner-goal' &&
+    const startGoal =
+      body.model === 'sdk-owner-goal' &&
       !messages.some((message) => message.role === 'tool');
     response.setHeader('content-type', 'application/json');
     response.end(
@@ -934,16 +1121,20 @@ async function startOpenAiCompatibleStub(): Promise<{
               ? {
                   role: 'assistant',
                   content: null,
-                  tool_calls: [{
-                    id: 'start-visit-goal',
-                    type: 'function',
-                    function: {
-                      name: 'manage_chat_goal',
-                      arguments: JSON.stringify({
-                        action: 'start', objective: 'Plan a visit', status: 'waiting',
-                      }),
+                  tool_calls: [
+                    {
+                      id: 'start-visit-goal',
+                      type: 'function',
+                      function: {
+                        name: 'manage_chat_goal',
+                        arguments: JSON.stringify({
+                          action: 'start',
+                          objective: 'Plan a visit',
+                          status: 'waiting',
+                        }),
+                      },
                     },
-                  }],
+                  ],
                 }
               : { content: `stubbed: ${userContent}` },
             finish_reason: startGoal ? 'tool_calls' : 'stop',

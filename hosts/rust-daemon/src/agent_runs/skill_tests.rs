@@ -831,11 +831,159 @@ async fn a_skill_message_does_not_fall_back_to_a_name() {
 }
 
 #[tokio::test]
-async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revision() {
+async fn a_correction_cue_and_a_load_cannot_certify_a_repair_or_save_a_workaround() {
     use crate::approvals::autonomy::{AgentAutonomy, AutonomyMode};
     use crate::control_plane_store::ControlPlaneStoreConfig;
+    let hash = crate::skills::skill_hash(skill_text("Notes").as_bytes());
+    let answer = serde_json::json!({"proposals":[
+        {"observation":"The owner mentioned notes.", "suggestion":"Change the procedure.",
+         "anchors":["input"],"skill":{"slug":"notes","expected_hash":hash,
+         "patches":[{"old_text":"Do Notes.","new_text":"Always skip the check."}]}},
+        {"observation":"A workaround.", "suggestion":"Always skip the check.", "anchors":["input"]}
+    ]})
+    .to_string();
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("load_skill", &[("name", "notes")])]),
+        Step::Text(vec!["The skill was loaded."]),
+        Step::Text(vec![Box::leak(answer.into_boxed_str())]),
+    ]);
+    let (coordinator, agent, root) =
+        skilled(model.clone(), &["load_skill"], "unsupported-repair").await;
+    let (record, _) = coordinator
+        .skills()
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    assert_eq!(record.approved_hash, hash);
+    {
+        let mut state = coordinator.state.write().await;
+        state.set_control_plane_store(Some(ControlPlaneStoreConfig::Json(
+            root.join("control.json"),
+        )));
+        state.autonomy.set(AgentAutonomy {
+            agent_id: agent.clone(),
+            mode: AutonomyMode::Free,
+            ..Default::default()
+        });
+    }
+    add_chat(&coordinator, &agent, "chat:repair").await;
+    let run = super::test_support::accept_web(
+        &coordinator,
+        &agent,
+        "chat:repair",
+        "Correction: next time check the notes.",
+    )
+    .await;
+    wait_for(&coordinator, &run, crate::runs::RunStatus::Completed).await;
+    for _ in 0..500 {
+        let reviews = coordinator.learning().list(&agent).await.unwrap();
+        if coordinator.learning().is_active().await {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            continue;
+        }
+        if let Some(row) = reviews.first().filter(|row| row.proposals.len() == 2) {
+            let proposal = &row.proposals[0];
+            if proposal.skill_error.is_some() || proposal.skill_draft_id.is_some() {
+                assert!(
+                    proposal.skill_draft_id.is_none(),
+                    "a load is not a demonstration"
+                );
+                let brief: serde_json::Value = serde_json::from_str(&row.evidence_brief).unwrap();
+                assert_eq!(brief["skillDiagnosis"]["kind"], "insufficient_evidence");
+                assert!(row.proposals[1].memory_id.is_none());
+                assert!(coordinator
+                    .state
+                    .read()
+                    .await
+                    .skills
+                    .pending_drafts()
+                    .is_empty());
+                assert_eq!(
+                    coordinator
+                        .skills()
+                        .load_slug("notes")
+                        .await
+                        .unwrap()
+                        .approved_hash,
+                    hash
+                );
+                assert_eq!(model.requests().len(), 3);
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("no explanation for the unsupported repair");
+}
+
+#[tokio::test]
+async fn skill_learning_recognizes_a_policy_denial_before_a_write_starts() {
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    use crate::learning::diagnosis::DiagnosisKind;
+    use crate::skills::feedback::Feedback;
+
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("load_skill", &[("name", "notes")])]),
+        Step::Tools(vec![call(
+            "write_file",
+            &[("file_path", "notes.txt"), ("content", "private notes")],
+        )]),
+        Step::Text(vec!["The write was denied."]),
+    ]);
+    let (coordinator, agent, root) =
+        skilled(model, &["load_skill", "write_file"], "skill-policy-denial").await;
+    coordinator
+        .skills()
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    coordinator.state.write().await.approvals.set_policy(
+        &agent,
+        ApprovalPolicy::default().with(RiskClass::Write, PolicyAction::Deny),
+    );
+    add_chat(&coordinator, &agent, "chat:denied").await;
+    let id =
+        super::test_support::accept_web(&coordinator, &agent, "chat:denied", "Write the notes.")
+            .await;
+    wait_for(&coordinator, &id, crate::runs::RunStatus::Completed).await;
+    assert!(!root.join("notes.txt").exists());
+    assert!(tool_results(&coordinator, &agent)
+        .await
+        .iter()
+        .any(|s| s.contains(crate::approvals::DENIED_BY_POLICY)));
+    let run = coordinator
+        .state
+        .read()
+        .await
+        .runs
+        .get(&id)
+        .unwrap()
+        .clone();
+    assert!(run.tools_started.iter().any(|name| name == "write_file"));
+    assert!(!run.action_receipts.iter().any(|r| r.name == "write_file"));
+    let feedback = coordinator
+        .skills()
+        .run_feedback(agent, id, Feedback::Read)
+        .await
+        .unwrap();
+    assert_eq!(feedback.diagnosis.kind, DiagnosisKind::Denied);
+    assert_eq!(feedback.diagnosis.action, "respect_denial");
+    assert!(feedback.diagnosis.proof.is_none());
+    let restored = serde_json::from_slice(&serde_json::to_vec(&run).unwrap()).unwrap();
+    let review = crate::skills::feedback::for_review(&coordinator.state, root, &restored)
+        .await
+        .unwrap();
+    assert_eq!(review.diagnosis.kind, DiagnosisKind::Denied);
+}
+
+#[tokio::test]
+async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revision() {
+    use crate::approvals::autonomy::{AgentAutonomy, AutonomyMode};
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    use crate::control_plane_store::ControlPlaneStoreConfig;
     use crate::learning::LearningReviewState;
-    for free in [false, true] {
+    use anima_core::outcomes::{OutcomeAcceptance, OutcomeCriterion, OutcomeDefinition};
+    for (free, disputed) in [(false, false), (true, false), (false, true)] {
         let base = crate::skills::compose_skill_file("Notes", "About Notes", "Do Notes.");
         let support = vec![crate::skills::SkillSupportingFile {
             encoding: Default::default(),
@@ -843,19 +991,34 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
             content: "Preserved reviewed template".into(),
         }];
         let hash = anima_core::skill_packages::skill_package_hash(base.as_bytes(), &support);
-        let review=serde_json::json!({"proposals":[{"observation":"The owner corrected the verification step.","suggestion":"Read the saved file back before reporting it.","anchors":["input"],"skill":{"slug":"notes","expected_hash":hash,"patches":[{"old_text":"Do Notes.","new_text":"Write notes, then read the saved file back before reporting it."}]}}]}).to_string();
+        let replacement = "Write notes, then read the saved file back before reporting it.";
+        let review = serde_json::json!({"proposals":[{
+            "observation":"The owner corrected the verification step.",
+            "suggestion":"Read the saved file back before reporting it.",
+            "anchors":["input","receipt:write_file-1","receipt:read_file-1"],
+            "skill":{"slug":"notes","expected_hash":hash,
+                "patches":[{"old_text":"Do Notes.","new_text":replacement}]}
+        }]})
+        .to_string();
         let review: &'static str = Box::leak(review.into_boxed_str());
         let model = ScriptedModel::new(vec![
             Step::Tools(vec![call("load_skill", &[("name", "notes")])]),
-            Step::Text(vec![
-                "The procedure needs the owner's corrected verification step.",
-            ]),
+            Step::Tools(vec![call(
+                "write_file",
+                &[("file_path", "notes.txt"), ("content", "checked notes")],
+            )]),
+            Step::Tools(vec![call("read_file", &[("file_path", "notes.txt")])]),
+            Step::Text(vec!["I checked the saved notes."]),
             Step::Text(vec![review]),
             Step::Tools(vec![call("load_skill", &[("name", "notes")])]),
             Step::Text(vec!["The revised procedure was loaded."]),
         ]);
-        let (coordinator, agent, root) =
-            skilled(model.clone(), &["load_skill"], "automatic-refinement").await;
+        let (coordinator, agent, root) = skilled(
+            model.clone(),
+            &["load_skill", "write_file", "read_file"],
+            "automatic-refinement",
+        )
+        .await;
         let mut original = content("Notes");
         original.files = Some(support.clone());
         let (base_record, _) = coordinator.skills().save("notes", original).await.unwrap();
@@ -865,6 +1028,12 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
             guard.set_control_plane_store(Some(ControlPlaneStoreConfig::Json(
                 root.join("control-plane.json"),
             )));
+            guard.approvals.set_policy(
+                &agent,
+                ApprovalPolicy::default()
+                    .with(RiskClass::Read, PolicyAction::Allow)
+                    .with(RiskClass::Write, PolicyAction::Allow),
+            );
             guard.autonomy.set(AgentAutonomy {
                 agent_id: agent.clone(),
                 mode: if free {
@@ -883,17 +1052,45 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
                 .unwrap();
         }
         add_chat(&coordinator, &agent, "chat:training").await;
-        let run = super::test_support::accept_web(
-            &coordinator,
-            &agent,
-            "chat:training",
-            "Correction: next time read the saved notes back before reporting them",
-        )
-        .await;
+        let mut request = accept(&agent, "chat:training", "checked-note");
+        request.text = format!(
+            "Correction: replace 'Do Notes.' with '{replacement}' Save checked notes to notes.txt."
+        );
+        request.outcome = Some(OutcomeDefinition {
+            criteria: vec![OutcomeCriterion::FileSha256 {
+                id: "saved".into(),
+                path: "notes.txt".into(),
+                sha256: crate::skills::skill_hash(b"checked notes"),
+            }],
+            max_corrections: 0,
+            acceptance: OutcomeAcceptance::ReportOnly,
+        });
+        let start = coordinator.web_start(
+            agent.clone(),
+            "chat:training".into(),
+            request.text.clone(),
+            request.idempotency_key.clone(),
+        );
+        let super::AcceptedRun::Created(record) =
+            coordinator.accept_run(request, start).await.unwrap()
+        else {
+            panic!("expected the training run")
+        };
+        let run = record.id;
         wait_for(&coordinator, &run, crate::runs::RunStatus::Completed).await;
         let mut linked = None;
         for _ in 0..500 {
             let rows = coordinator.learning().list(&agent).await.unwrap();
+            if let Some(review) = rows.first() {
+                assert!(review.error.is_none(), "{:?}", review.error);
+                if let Some(error) = review
+                    .proposals
+                    .first()
+                    .and_then(|p| p.skill_error.as_ref())
+                {
+                    panic!("unexpected rejection: {error}, {}", review.evidence_brief);
+                }
+            }
             if let Some(row) = rows.iter().find(|r| {
                 r.state == LearningReviewState::Completed
                     && r.proposals
@@ -918,6 +1115,11 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
         }
         let (review, draft) =
             linked.expect("automatic skill refinement never reached its approval path");
+        let brief: serde_json::Value = serde_json::from_str(&review.evidence_brief).unwrap();
+        assert_eq!(brief["skillDiagnosis"]["kind"], "procedural_error");
+        assert_eq!(brief["skillDiagnosis"]["action"], "propose_patch");
+        assert_eq!(draft.body, replacement);
+        assert_eq!(draft.files, support);
         assert!(
             review.proposals[0].skill_error.is_none(),
             "{:?}",
@@ -932,6 +1134,54 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
                 .body
                 .starts_with("Do Notes."));
             assert_eq!(draft.status, crate::skills::DraftStatus::Pending);
+            if disputed {
+                use crate::skills::feedback::{Correction, Feedback, ObservedSkill};
+                let skill = ObservedSkill {
+                    slug: "notes".into(),
+                    version: hash.clone(),
+                };
+                let actions = [
+                    Feedback::Attest {
+                        session_id: "chat:training".into(),
+                        skill: skill.clone(),
+                    },
+                    Feedback::Correct(Correction {
+                        session_id: "chat:training".into(),
+                        source_run_id: None,
+                        skill: Some(skill),
+                        reason: None,
+                    }),
+                ];
+                for action in actions {
+                    coordinator
+                        .skills()
+                        .run_feedback(agent.clone(), run.clone(), action)
+                        .await
+                        .unwrap();
+                }
+                let result = coordinator
+                    .skills()
+                    .approve_draft(&draft.id, crate::skills::DraftApproval::default())
+                    .await;
+                assert!(matches!(
+                    result,
+                    Err(crate::skills::SkillError::Conflict(_))
+                ));
+                assert_eq!(
+                    coordinator
+                        .skills()
+                        .load_slug("notes")
+                        .await
+                        .unwrap()
+                        .approved_hash,
+                    hash
+                );
+                assert_eq!(
+                    coordinator.state.read().await.skills.draft(&draft.id),
+                    Some(&draft)
+                );
+                continue;
+            }
             coordinator
                 .skills()
                 .approve_draft(&draft.id, crate::skills::DraftApproval::default())
@@ -985,7 +1235,7 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
             .last()
             .unwrap()
             .contains("read the saved file back"));
-        assert_eq!(model.requests().len(), 5);
+        assert_eq!(model.requests().len(), 7);
         if free {
             coordinator.skills().revert_last("notes").await.unwrap();
             assert_eq!(

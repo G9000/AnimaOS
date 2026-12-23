@@ -104,6 +104,7 @@ async fn skill_feedback_preserves_correction_across_attestation_and_discards_pri
     let snapshot = serde_json::to_string(&state.read().await.control_plane_snapshot()).unwrap();
     assert!(!snapshot.contains("Private output"));
     let view = ok(&app, "GET", &url(&agent, &run), None).await;
+    assert_eq!(view["diagnosis"]["kind"], "conflicting_feedback");
     assert_eq!(view["reviews"].as_array().unwrap().len(), 1);
     assert_eq!(view["observations"][0]["ownerAttested"], true);
     assert!(!view.to_string().contains("Private"));
@@ -319,9 +320,291 @@ async fn skill_feedback_uses_mirrored_history_and_rechecks_the_whole_package_on_
     assert_eq!(a["reviews"][0]["stale"], false);
     std::fs::write(root.join("skills/notes/data.txt"), "changed on disk").unwrap();
     let updated = ok(&app, "GET", &uri, None).await;
+    assert_eq!(updated["diagnosis"]["kind"], "changed_base");
     assert_eq!(updated["reviews"][0]["stale"], true);
     assert_eq!(updated["reviews"][0]["requiresComparison"], true);
     assert!(!updated.to_string().contains("private file"));
+}
+
+#[tokio::test]
+async fn wrong_skill_is_durable_discovery_feedback_and_never_a_procedure_fault() {
+    let (state, _) = daemon("discovery-feedback");
+    let agent = companion(&mut *state.write().await, "Owner");
+    let (record, _) = service(&state)
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    let run = turn(&state, &agent, &["notes"]).await;
+    let uri = url(&agent, &run);
+    let app = router(state.clone(), DaemonConfig::default());
+    let forged = json!({"sessionId":CHAT,"skill":null,"reason":"procedural_error"});
+    assert_eq!(
+        send(&app, "POST", &uri, Some(forged)).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let body = json!({"sessionId":CHAT,"skill":{"slug":"notes","version":record.approved_hash},"reason":"wrong_skill"});
+    let view = ok(&app, "POST", &uri, Some(body.clone())).await;
+    assert_eq!(view["diagnosis"]["action"], "discovery_feedback");
+    assert_eq!(view["reviews"][0]["reason"], "wrong_skill");
+    assert_eq!(view["observations"][0]["corrected"], false);
+    let snapshot = serde_json::to_vec(&state.read().await.control_plane_snapshot()).unwrap();
+    let mut restored = DaemonState::new();
+    restored
+        .restore_control_plane_snapshot(serde_json::from_slice(&snapshot).unwrap())
+        .unwrap();
+    let restarted = router(Arc::new(RwLock::new(restored)), DaemonConfig::default());
+    assert_eq!(ok(&restarted, "POST", &uri, Some(body)).await, view);
+    assert_eq!(ok(&restarted, "GET", &uri, None).await, view);
+    let report = ok(&restarted, "GET", "/api/skills/notes/learning", None).await;
+    assert_eq!(report["versions"][0]["wrongSkill"], 1);
+    assert_eq!(report["versions"][0]["corrected"], 0);
+}
+
+#[tokio::test]
+async fn an_attestation_alone_cannot_certify_an_unrelated_command() {
+    use crate::runs::{ActionDurability, ActionReceipt, ActionStatus};
+    let (state, _) = daemon("attested-command");
+    let agent = companion(&mut *state.write().await, "Owner");
+    let (record, _) = service(&state)
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    let app = router(state.clone(), DaemonConfig::default());
+    for (command, demonstrated) in [("cargo check", true), ("cargo test", false)] {
+        let id = turn(&state, &agent, &["notes"]).await;
+        {
+            let mut guard = state.write().await;
+            let run = guard.runs.get_mut(&id).unwrap();
+            run.input.text = "Correction: replace 'Do Notes.' with 'Run cargo check.'".into();
+            run.action_receipts.push(ActionReceipt {
+                tool_call_id: "check".into(),
+                name: "bash".into(),
+                status: ActionStatus::Succeeded,
+                started_at_ms: run.finished_at_ms.unwrap(),
+                finished_at_ms: run.finished_at_ms,
+                duration_ms: Some(0),
+                arguments_preview: json!({"command": command}).to_string(),
+                arguments_truncated: false,
+                result_preview: Some("Private result".into()),
+                result_truncated: false,
+                job_artifact: None,
+                durability: ActionDurability::Persistent,
+            });
+        }
+        let uri = url(&agent, &id);
+        let before = ok(&app, "GET", &uri, None).await;
+        assert_eq!(before["diagnosis"]["kind"], "insufficient_evidence");
+        ok(
+            &app,
+            "POST",
+            "/api/skills/notes/feedback",
+            Some(json!({
+                "agentId": agent, "sessionId": CHAT, "runId": id,
+                "version": record.approved_hash, "ownerAttested": true
+            })),
+        )
+        .await;
+        let view = ok(&app, "GET", &uri, None).await;
+        assert_eq!(
+            view["diagnosis"]["kind"] == "procedural_error",
+            demonstrated
+        );
+        if demonstrated {
+            assert_eq!(
+                view["diagnosis"]["proof"]["anchors"],
+                json!(["receipt:check"])
+            );
+            assert!(view["diagnosis"]["proof"]["reportSha256"].is_null());
+        }
+        assert!(!view.to_string().contains("Private"));
+        assert!(!view.to_string().contains(command));
+    }
+}
+
+#[tokio::test]
+async fn an_attributed_correction_cannot_retarget_a_different_skill_in_the_later_turn() {
+    use crate::learning::diagnosis::DiagnosisKind;
+    let (state, root) = daemon("linked-skill-review");
+    let agent = companion(&mut *state.write().await, "Owner");
+    let skills = service(&state);
+    let (old, _) = skills.save("notes", content("Notes")).await.unwrap();
+    skills.save("tasks", content("Tasks")).await.unwrap();
+    let run = turn(&state, &agent, &["notes"]).await;
+    let later = turn(&state, &agent, &["tasks"]).await;
+    let app = router(state.clone(), DaemonConfig::default());
+    ok(&app, "POST", &url(&agent,&run), Some(json!({
+        "sessionId":CHAT, "skill":{"slug":"notes","version":old.approved_hash}, "sourceRunId":later
+    }))).await;
+    let source = state.read().await.runs.get(&later).unwrap().clone();
+    let feedback = crate::skills::feedback::for_review(&state, root, &source)
+        .await
+        .unwrap();
+    assert_eq!(feedback.diagnosis.kind, DiagnosisKind::Ambiguous);
+    assert!(feedback.diagnosis.proof.is_none());
+}
+
+#[tokio::test]
+async fn failure_diagnosis_reports_setup_denial_and_safe_retry_limits_without_tool_output() {
+    use crate::runs::{ActionDurability, ActionReceipt, ActionStatus};
+    for (name, message, attempt, kind, action) in [
+        (
+            "read_file",
+            "File not found: private.txt",
+            0,
+            "missing_prerequisite",
+            "explain_setup",
+        ),
+        (
+            "read_file",
+            crate::approvals::DENIED_BY_POLICY,
+            0,
+            "denied",
+            "respect_denial",
+        ),
+        (
+            "drive_read",
+            "HTTP 503 Service Unavailable",
+            0,
+            "transient_outage",
+            "retry_safe_read",
+        ),
+        (
+            "drive_read",
+            "HTTP 503 Service Unavailable",
+            crate::runs::recovery::MAX_RECOVERY_ATTEMPTS,
+            "transient_outage",
+            "report_outage",
+        ),
+        (
+            "mail_send_message",
+            "HTTP 503 Service Unavailable",
+            0,
+            "unknown_outcome",
+            "reconcile_first",
+        ),
+        (
+            "read_file",
+            "private unsupported error",
+            0,
+            "insufficient_evidence",
+            "review",
+        ),
+    ] {
+        let (state, _) = daemon("skill-failures");
+        let agent = companion(&mut *state.write().await, "Owner");
+        service(&state)
+            .save("notes", content("Notes"))
+            .await
+            .unwrap();
+        let app = router(state.clone(), DaemonConfig::default());
+        let id = turn(&state, &agent, &["notes"]).await;
+        {
+            let mut guard = state.write().await;
+            let scope = anima_core::execution_limits::ExecutionScope::new(
+                id.clone(),
+                id.clone(),
+                Default::default(),
+                anima_core::primitives::now_millis(),
+            )
+            .unwrap();
+            guard
+                .execution_budgets
+                .run_scopes
+                .insert(id.clone(), id.clone());
+            guard.execution_budgets.scopes.insert(id.clone(), scope);
+            let run = guard.runs.get_mut(&id).unwrap();
+            run.recovery_attempt = attempt;
+            run.action_receipts.push(ActionReceipt {
+                tool_call_id: "act".into(),
+                name: name.into(),
+                status: ActionStatus::Failed,
+                started_at_ms: run.created_at_ms,
+                finished_at_ms: run.finished_at_ms,
+                duration_ms: Some(0),
+                arguments_preview: "private arguments".into(),
+                arguments_truncated: false,
+                result_preview: Some(message.into()),
+                result_truncated: false,
+                job_artifact: None,
+                durability: ActionDurability::Persistent,
+            });
+        }
+        let view = ok(&app, "GET", &url(&agent, &id), None).await;
+        assert_eq!(view["diagnosis"]["kind"], kind, "{name} {message}");
+        assert_eq!(view["diagnosis"]["action"], action);
+        if action == "retry_safe_read" {
+            let mut guard = state.write().await;
+            let scope = guard.execution_budgets.scopes.get_mut(&id).unwrap();
+            assert!(scope.reservations.is_empty());
+            scope.deadline_at_ms = 1;
+            drop(guard);
+            let expired = ok(&app, "GET", &url(&agent, &id), None).await;
+            assert_eq!(expired["diagnosis"]["action"], "report_outage");
+        }
+        assert!(!view["diagnosis"]["reason"].as_str().unwrap().is_empty());
+        assert!(!view.to_string().contains("private"));
+        assert_eq!(
+            state
+                .read()
+                .await
+                .runs
+                .get(&id)
+                .unwrap()
+                .action_receipts
+                .len(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn diagnosis_prioritizes_an_interrupted_external_write_over_an_outage() {
+    use crate::runs::{ActionDurability, ActionReceipt, ActionStatus};
+    let (state, _) = daemon("uncertain-skill-outcome");
+    let agent = companion(&mut *state.write().await, "Owner");
+    service(&state)
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    let id = turn(&state, &agent, &["notes"]).await;
+    {
+        let mut guard = state.write().await;
+        let run = guard.runs.get_mut(&id).unwrap();
+        run.status = RunStatus::Interrupted;
+        run.action_receipts.push(ActionReceipt {
+            tool_call_id: "send".into(),
+            name: "mail_send_message".into(),
+            status: ActionStatus::Started,
+            started_at_ms: run.created_at_ms,
+            finished_at_ms: None,
+            duration_ms: None,
+            arguments_preview: "private message".into(),
+            arguments_truncated: false,
+            result_preview: None,
+            result_truncated: false,
+            job_artifact: None,
+            durability: ActionDurability::Persistent,
+        });
+        let mut record = guard.skills.get("notes").unwrap().clone();
+        record.experiences[0].status = anima_core::skill_learning::SkillUseStatus::Cancelled;
+        guard.skills.put(record).unwrap();
+    }
+    let app = router(state.clone(), DaemonConfig::default());
+    let view = ok(
+        &app,
+        "POST",
+        &url(&agent, &id),
+        Some(json!({"sessionId":CHAT,"skill":null,"reason":"transient_outage"})),
+    )
+    .await;
+    assert_eq!(view["diagnosis"]["kind"], "unknown_outcome");
+    assert_eq!(view["diagnosis"]["action"], "reconcile_first");
+    assert!(!view.to_string().contains("private"));
+    let guard = state.read().await;
+    let run = guard.runs.get(&id).unwrap();
+    assert_eq!(run.action_receipts.len(), 1);
+    assert!(run.recovery.is_none());
+    assert!(guard.skills.pending_drafts().is_empty());
 }
 
 #[tokio::test]

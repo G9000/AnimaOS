@@ -8,6 +8,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+pub(super) const ACTION_LIMIT: usize = 8;
+
 pub(super) struct CapturedSource {
     pub(super) session_id: String,
     pub(super) brief: String,
@@ -127,7 +129,7 @@ pub(super) async fn capture_source(
     ));
     let mut anchors = vec!["input".to_string(), "reply".to_string()];
     let mut actions = Vec::new();
-    for receipt in run.action_receipts.iter().take(8) {
+    for receipt in run.action_receipts.iter().take(ACTION_LIMIT) {
         if receipt.tool_call_id.len() > 256 || receipt.name.len() > 256 {
             return Err(ApiError::conflict(
                 "Learning source action identity exceeds its bound",
@@ -151,12 +153,11 @@ pub(super) async fn capture_source(
         anima_core::skill_learning::safe_learning_excerpt(&run.effective_input().text, 1536);
     let reply_text =
         anima_core::skill_learning::safe_learning_excerpt(&reply.message.content.text, 3072);
-    let (skill_learning_allowed, skill_signal, skills) =
-        super::skill_evidence::context(state, &run).await;
+    let context = super::skill_evidence::context(state, &run).await;
     let procedure_evidence: Vec<_> = run
         .action_receipts
         .iter()
-        .take(8)
+        .take(ACTION_LIMIT)
         .filter_map(super::skill_evidence::procedure_evidence)
         .collect();
     let step_refs: Vec<&str> = run
@@ -167,10 +168,11 @@ pub(super) async fn capture_source(
         .map(|step| step.step_id.as_str())
         .collect();
     let mut brief = json!({"sourceRunId":run_id,"sessionId":run.session_id,
-        "skillLearningAllowed":skill_learning_allowed,"skills":skills,"procedureEvidence":procedure_evidence,
+        "skillLearningAllowed":context.diagnosis.proof.is_some(),"skillDiagnosis":context.diagnosis,
+        "skillReviewOnly":context.review_only,"skills":context.skills,"procedureEvidence":procedure_evidence,
         "input":{"anchor":"input","text":input,"shortened":input.len()!=run.effective_input().text.len()},
         "reply":{"anchor":"reply","messageId":reply_id,"text":reply_text,"shortened":reply_text.len()!=reply.message.content.text.len()},
-        "actions":actions,"anchors":anchors,"receiptsShortened":run.action_receipts.len()>8,
+        "actions":actions,"anchors":anchors,"receiptsShortened":run.action_receipts.len()>ACTION_LIMIT,
         "stepRefs":step_refs,"stepRefsOmitted":step_refs.len()!=run.steps.len(),
         "meaning":"Completed means an accepted reply; reported action success is not whole-task proof."});
     let mut rendered = brief.to_string();
@@ -185,7 +187,7 @@ pub(super) async fn capture_source(
     }
     Ok(CapturedSource {
         action_count: run.action_receipts.len(),
-        skill_signal,
+        skill_signal: context.signal,
         session_id: run.session_id,
         brief: rendered,
         digest,

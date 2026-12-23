@@ -4,7 +4,7 @@ The Rust daemon reviews useful task evidence and can turn a correction or workin
 
 ## Task reviews
 
-Free autonomy reviews eligible completed tasks automatically. Strict and Custom require the existing automatic-review opt-in, or an explicit **Review this task** request. Task reviews share a limit of two reservations per rolling 24 hours. Ordinary tasks need five settled durable tool calls. A successful skill load, an owner correction signal, or a recovered tool failure can make a shorter task eligible within the same budget. These signals select reviews; they do not certify correctness.
+Free autonomy reviews eligible completed tasks automatically. Strict and Custom require the existing automatic-review opt-in, or an explicit **Review this task** request. Task reviews share a limit of two reservations per rolling 24 hours. Ordinary tasks need five settled durable tool calls. A skill load, an owner correction signal or a demonstrated repeatable method can make a shorter task eligible within the same budget. Success on a different tool after a failure does not qualify a short task.
 
 The separate conversation review still runs after ten counted owner messages and proposes durable core-memory edits. Its existing limits and approval rules remain.
 
@@ -12,11 +12,13 @@ Task evidence contains bounded owner input/reply excerpts, settled tool names/st
 
 ## Skills
 
-The reviewer can return no lesson, ordinary advice, a new skill candidate or a small patch against an exact supplied package hash. It prefers the skill used in the task, then a related existing skill, then a new reusable task class. Observed old versions are labeled separately from the current package. A patch must quote text actually supplied in this review, match uniquely in the freshly read target, and preserve the remaining procedure. A supporting file is patchable only when that exact file was loaded and its text supplied.
+The daemon records `skillDiagnosis` in the task review's evidence brief. It includes a reason and a recommended action. A supported change also identifies the observed package, the receipt anchors and the applicable output report. The proposal records the suggested change and the review links back to the source run. A failed or interrupted run can explain a problem but cannot demonstrate a repair.
 
-Candidates enter the existing source-linked skill draft pipeline. Strict/Custom leave a draft for the owner. Free can activate the exact draft through the same approval path, with its complete previous package and undo entry in one control-plane save. Current autonomy, source eligibility, source digest, workspace, bundle restrictions and package hash are checked again. Changed or revoked sources and changed bases refuse installation. A failed handoff is visible as skillError; the lesson remains inspectable.
+A patch needs one observed skill and version, an owner correction and a demonstrated procedure. For a file workflow, the daemon matches a completed write to a later read of the same path. It compares the written bytes with the digest from a passing content check. A file-exists check alone cannot establish this. Without an output report, an owner attestation can support a pending proposal for a write and read-back pair or a successful verification command or calculation named in the correction.
 
-No-op patches, ambiguous replacements and duplicate new procedures are refused. Suggestions containing skill candidates are not also copied into reflection memory. A proposal is still unverified advice; automatic activation does not label it proven.
+The reviewer must cite the owner input and the relevant receipts. A repair replaces one complete, unique step using the owner's correction and preserves every supporting file. For example, the owner might say `Correction: replace 'Write the notes.' with 'Write the notes and read the file back.'` A corrected calculation can identify the same output field by name. A skill found only through search cannot be patched. Conflicting feedback, changed bytes, ambiguous steps, truncated instructions or runs exceeding the eight-receipt evidence limit withhold the change.
+
+When no skill fits, two checked write and read-back sequences on distinct outputs can support a new reusable draft. New procedures and repairs supported only by owner attestation wait for owner approval. Strict and Custom also leave checked repairs pending. Free can activate a checked repair through the existing approval path with its previous package and undo entry. The daemon rechecks source eligibility, evidence, feedback, workspace, bundle restrictions and the complete package hash. A blocked change is visible as `skillError`. The review grants no tools, retries no action and never modifies a running task. Free mode skips automatic reflection saves for these skill reviews and failures.
 
 Completed reviews with an unfinished handoff are reconciled after restart. A linked pending Free draft can resume through the same fresh checks; a rejected/approved draft is never recreated. Review dismissal and version changes continue to fence installation.
 
@@ -57,14 +59,14 @@ Strict and Custom leave a proposal pending. Free applies only when its separatel
 
 The owner API is rooted at `/api/agents/{agent_id}/memory-maintenance`:
 
-| Operation | Request |
-| --- | --- |
-| Inspect or change opt-in | `GET /policy`; `PATCH /policy` with `enabled` and `expectedRevision` |
-| Approve current source records | `POST /sources` with `memoryIds` (one to eight IDs) |
-| Inspect review and Undo history | `GET /operations` |
-| Request a bounded review | `POST /review` with `{}` or `sourceIds` for a manual legacy preview |
-| Accept or dismiss a proposal | `PATCH /operations/{id}` with `expectedRevision` and `decision: "accept"` or `"dismiss"` |
-| Reverse an applied consolidation | `POST /operations/{id}/undo` with `expectedRevision` |
+| Operation                        | Request                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Inspect or change opt-in         | `GET /policy`; `PATCH /policy` with `enabled` and `expectedRevision`                     |
+| Approve current source records   | `POST /sources` with `memoryIds` (one to eight IDs)                                      |
+| Inspect review and Undo history  | `GET /operations`                                                                        |
+| Request a bounded review         | `POST /review` with `{}` or `sourceIds` for a manual legacy preview                      |
+| Accept or dismiss a proposal     | `PATCH /operations/{id}` with `expectedRevision` and `decision: "accept"` or `"dismiss"` |
+| Reverse an applied consolidation | `POST /operations/{id}/undo` with `expectedRevision`                                     |
 
 Use each returned operation's current revision for the next decision. Disabling the policy dismisses running and pending reviews and prevents late results from applying. It does not discard Undo records. All these routes require local owner authorization and return `Cache-Control: no-store`.
 
@@ -80,13 +82,15 @@ Successful native load_skill calls and explicit skill context loads record the e
 
 The local owner can inspect `GET /api/agents/{agent_id}/runs/{run_id}/skill-feedback` after a run finishes. The response lists observations by slug and loaded package hash. A load alone says nothing about whether a skill helped or caused a mistake. The optional `outputCheck` summarizes host checks for files or inspected artifacts on that run.
 
-To record a correction, POST to the same URL with `sessionId` and `skill`. Choose one observed `{ slug, version }` pair or send `skill: null` for unknown attribution. A later owner turn in that chat can be named with `sourceRunId`. Keep the original run in the URL. Each later source can identify one correction. Without a later source, retries are deduplicated by run and selection.
+To record a correction, POST to the same URL with `sessionId` and `skill`. Choose one observed `{ slug, version }` pair or send `skill: null` for unknown attribution. A later owner turn in that chat can be named with `sourceRunId`. Keep the original run in the URL. Each later source can identify one correction. Identical retries return the existing request.
 
-The daemon saves the review request with the chat, using references only. It keeps at most 64 requests per chat and rejects overflow while all references remain live. A request never dispatches a model or edits a package. If the approved hash or the files on disk differ from the observed version, `stale` and `requiresComparison` flag the need to compare against the current package before repair. Feedback requires the original owner profile, workspace, companion, session generation and permissions. Older observations without a scope binding remain in storage and cannot receive feedback.
+The optional `reason` distinguishes other problems. Use `wrong_skill` for discovery feedback, `missing_prerequisite` to request a setup explanation, `transient_outage` to report a temporary failure, `denied` to honor a refusal or `unknown_outcome` to require reconciliation first. These reports leave the procedure correction count alone. The response's `diagnosis` explains the recommended action. A retry recommendation covers only a safe read within the existing budget.
+
+The daemon saves references and reason codes with the chat. It keeps at most 64 requests per chat and rejects overflow while all references remain live. A request never dispatches a model or edits a package. If the approved hash or the files on disk differ from the observed version, `stale` and `requiresComparison` flag the need to compare against the current package before repair. Feedback requires the original owner profile, workspace, companion, session generation and permissions. Older observations without a scope binding remain in storage and cannot receive feedback.
 
 `POST /api/skills/{slug}/feedback` still accepts `agentId`, `sessionId`, `runId` and `version`. Use `corrected: true` for any terminal use or `ownerAttested: true` for a completed use. The two events can coexist. Legacy `verifiedEvidence` is treated as an owner attestation and its text is discarded.
 
-`GET /api/skills/{slug}/learning` reports per-version `corrected` and `ownerAttested` counts separately. The `verified` count tracks runs with passing host output checks and makes no claim about which skill produced the output. The maintenance suggestion for 30 days without approval or use is independent of version staleness.
+`GET /api/skills/{slug}/learning` reports per-version `wrongSkill`, `corrected` and `ownerAttested` counts separately. Repeated discovery feedback counts once per observed use. The `verified` count tracks runs with passing host output checks and makes no claim about which skill produced the output. The maintenance suggestion for 30 days without approval or use is independent of version staleness.
 
 ## Acceptance
 

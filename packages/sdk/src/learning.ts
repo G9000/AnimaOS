@@ -1,24 +1,16 @@
 import type { DaemonClient } from './client.js';
-import type { SkillDraft } from './skills.js';
+import type { SkillDraft, SkillSupportingFile } from './skills.js';
 import type { RunTokenUsage } from './runs.js';
 
 /** `conversation`: every ten owner messages the recent conversation is
  *  reviewed, and the review may propose core-memory edits. */
 export type LearningReviewTrigger = 'manual' | 'automatic' | 'conversation';
 export type LearningReviewState =
-  | 'queued'
-  | 'running'
-  | 'completed'
-  | 'cancelled'
-  | 'interrupted'
-  | 'failed';
+  'queued' | 'running' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
 /** `failed`: a core-memory rule refused the edit; the reason is
  *  `coreEdit.error`. Never an owner decision. */
 export type LearningProposalDecision =
-  | 'pending'
-  | 'dismissed'
-  | 'acknowledged'
-  | 'failed';
+  'pending' | 'dismissed' | 'acknowledged' | 'failed';
 /** `free`: long tasks are reviewed by themselves and lessons are kept at
  *  once, with Undo. `strict`: every lesson waits for the owner. */
 export type LearningMode = 'free' | 'strict';
@@ -31,6 +23,22 @@ export interface LearningProposal {
   decision: LearningProposalDecision;
   decisionVersion: number;
   skillDraftId?: string | null;
+  /** The reviewer's exact suggestion. A draft still uses the normal approval path. */
+  skillCandidate?: {
+    slug: string;
+    expected_hash: string | null;
+    patches?: Array<{
+      old_text: string;
+      new_text: string;
+      file_path?: string | null;
+    }>;
+    name?: string;
+    description?: string;
+    body?: string;
+    files?: SkillSupportingFile[];
+  };
+  /** Why the daemon withheld the change or could not complete the handoff. */
+  skillError?: string;
   /** The memory a Free-mode lesson was kept as; Undo forgets it. For an
    *  applied core edit, the entry it added, replaced or removed. */
   memoryId?: string | null;
