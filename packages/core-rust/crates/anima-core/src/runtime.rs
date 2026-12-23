@@ -111,6 +111,7 @@ pub struct AgentRuntime {
     agent_files: crate::RenderedAgentFiles,
     host_guidance: String,
     tool_guidance: Vec<(Vec<String>, String)>,
+    model_tool_descriptors: BTreeMap<String, crate::ToolDescriptor>,
     /// The host's tool-round budget for agents whose settings leave it unset.
     host_tool_iterations: Option<usize>,
     state: AgentState,
@@ -208,6 +209,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            model_tool_descriptors: BTreeMap::new(),
             host_tool_iterations: None,
         }
     }
@@ -254,6 +256,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            model_tool_descriptors: BTreeMap::new(),
             host_tool_iterations: None,
         }
     }
@@ -317,6 +320,13 @@ impl AgentRuntime {
             names.iter().map(|name| (*name).to_owned()).collect(),
             guidance,
         ));
+    }
+
+    /// Show a run-specific descriptor only when this tool is visible to the model.
+    /// The saved configuration and the host's dispatch checks stay unchanged.
+    pub fn set_model_tool_descriptor(&mut self, descriptor: crate::ToolDescriptor) {
+        self.model_tool_descriptors
+            .insert(descriptor.name.clone(), descriptor);
     }
 
     /// Installs a host-admitted run-local context source, excluded from snapshots.
@@ -874,6 +884,14 @@ impl AgentRuntime {
                 let config = call_config.get_or_insert_with(|| self.state.config.clone());
                 if let Some(tools) = &mut config.tools {
                     tools.retain(|tool| selected.contains(&tool.name));
+                }
+            }
+            if !wrapup && !self.model_tool_descriptors.is_empty() {
+                let config = call_config.get_or_insert_with(|| self.state.config.clone());
+                for tool in config.tools.iter_mut().flatten() {
+                    if let Some(view) = self.model_tool_descriptors.get(&tool.name) {
+                        tool.clone_from(view);
+                    }
                 }
             }
             let config = call_config.as_ref().unwrap_or(&self.state.config);

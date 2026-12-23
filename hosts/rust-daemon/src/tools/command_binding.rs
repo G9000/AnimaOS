@@ -15,6 +15,7 @@ use crate::approvals::shell_lex;
 
 const CHANGED: &str = "Execution identity changed while approval was pending; request approval again; the command did not run";
 const UNSUPPORTED: &str = "Cannot bind this command safely to approval; use a static command with an explicit executable and entry script";
+const UNVERIFIED_EXECUTABLE: &str = "Nothing ran. The executable could not be verified for approval. A shell lookup can return an alias. Use the real executable path or a different installed runtime.";
 const MAX_ENTRYPOINT_DEPTH: usize = 8;
 const MAX_BOUND_FILES: usize = 64;
 const MAX_BOUND_BYTES: u64 = 256 * 1024 * 1024;
@@ -291,7 +292,7 @@ impl Resolver<'_> {
         self.executables(value)?
             .into_iter()
             .next()
-            .ok_or_else(|| format!("{UNSUPPORTED}: executable {value:?} cannot be resolved"))
+            .ok_or_else(|| UNVERIFIED_EXECUTABLE.to_owned())
     }
 
     fn executables(&self, value: &str) -> Result<Vec<PathBuf>, String> {
@@ -342,8 +343,8 @@ impl Resolver<'_> {
             }
             for candidate in alternatives {
                 if executable_file(&candidate) {
-                    let path =
-                        std::fs::canonicalize(candidate).map_err(|_| UNSUPPORTED.to_string())?;
+                    let path = std::fs::canonicalize(candidate)
+                        .map_err(|_| UNVERIFIED_EXECUTABLE.to_owned())?;
                     let extension = path
                         .extension()
                         .and_then(|s| s.to_str())
@@ -363,9 +364,7 @@ impl Resolver<'_> {
             }
         }
         if resolved.is_empty() {
-            Err(format!(
-                "{UNSUPPORTED}: executable {value:?} cannot be resolved"
-            ))
+            Err(UNVERIFIED_EXECUTABLE.to_owned())
         } else {
             Ok(resolved)
         }
@@ -1101,6 +1100,25 @@ mod tests {
             .unwrap()
             .revalidate()
             .unwrap();
+    }
+
+    #[test]
+    fn unverified_executable_keeps_the_script_and_explains_recovery() {
+        let fixture = Fixture::new();
+        let script = fixture.write("job.js", b"process.exit(0)");
+        let args = ["job.js".into()];
+        let path = Some(fixture.0.as_os_str().to_owned());
+        let error = capture_program_with_path("unknown-runtime", &args, &fixture.0, path.clone())
+            .expect_err("an unresolvable executable must stop before approval");
+        assert!(error.contains("Nothing ran"), "{error}");
+        assert!(error.contains("different installed runtime"), "{error}");
+        assert!(!error.contains(fixture.0.to_str().unwrap()), "{error}");
+
+        fixture.executable("node");
+        let binding = capture_program_with_path("node", &args, &fixture.0, path).unwrap();
+        binding.revalidate().unwrap();
+        std::fs::write(script, b"process.exit(1)").unwrap();
+        assert!(binding.revalidate().is_err());
     }
 
     #[test]

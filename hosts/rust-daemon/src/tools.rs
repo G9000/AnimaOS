@@ -71,7 +71,7 @@ use crate::memory_store::MemoryStoreConfig;
 use crate::state::SharedMemoryStore;
 
 pub(crate) use automations::is_automation_tool;
-pub(crate) use browser::is_browser_tool;
+pub(crate) use browser::{is_browser_tool, selected_navigation};
 
 pub(crate) fn requires_host_execution(name: &str) -> bool {
     matches!(
@@ -2088,7 +2088,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "bash",
-                "Run a foreground shell command, installed program or script from the workspace.",
+                "Run a foreground shell command, installed program or script in the workspace. Use relative file paths. Standard input is closed. For input after a prompt, look for an interactive terminal session.",
                 object_parameters(vec![
                     required_parameter(
                         "command",

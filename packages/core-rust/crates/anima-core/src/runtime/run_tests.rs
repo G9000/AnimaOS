@@ -590,6 +590,13 @@ async fn tool_selection_observes_revocation_during_prompt_context_before_sending
     runtime.set_model_tool_selector(Some(scope));
     runtime.add_tool_guidance(&["write"], "Write guidance".into());
     runtime.add_tool_guidance(&["private"], "Private guidance".into());
+    for name in ["write", "private", "absent"] {
+        runtime.set_model_tool_descriptor(ToolDescriptor {
+            name: name.into(),
+            description: "Turn-specific description".into(),
+            ..original.tools.as_ref().unwrap()[0].clone()
+        });
+    }
     let result = runtime
         .run_with_context_and_tools(Vec::new(), text("Read twice"), |_, _, _| async {
             TaskResult::success(text("Read completed"), 1)
@@ -603,6 +610,10 @@ async fn tool_selection_observes_revocation_during_prompt_context_before_sending
     for (index, (config, request)) in requests.iter().enumerate() {
         assert_eq!(config.allows_tool("read"), index < 2);
         assert_eq!(config.allows_tool("write"), index == 0);
+        assert!(!config.allows_tool("absent"));
+        if let Some(tool) = config.tools.iter().flatten().find(|t| t.name == "write") {
+            assert_eq!(tool.description, "Turn-specific description");
+        }
         assert_eq!(request.system.contains("Write guidance"), index == 0);
         assert!(!config.allows_tool("private"));
         assert!(!request.system.contains("Private guidance"));

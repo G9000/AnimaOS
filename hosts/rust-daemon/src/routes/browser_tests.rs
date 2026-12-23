@@ -485,6 +485,26 @@ async fn fixed_browser_routes_follow_discovery_and_the_selected_turn_only() {
     assert!(configs[1].allows_tool("browser_navigate"));
     assert!(configs[2].tools.as_ref().unwrap().is_empty());
     assert!(configs[4].allows_tool("browser_navigate"));
+    let navigation_schema = |index: usize| {
+        let tool = configs[index]
+            .tools
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|tool| tool.name == "browser_navigate")
+            .unwrap();
+        crate::routes::data_value_to_json(&DataValue::Object(tool.parameters_schema.clone()))
+    };
+    let selected = navigation_schema(1);
+    assert_eq!(selected["required"], json!(["routeId"]));
+    assert_eq!(selected["properties"]["routeId"]["enum"], json!(["page"]));
+    assert_eq!(selected["additionalProperties"], false);
+    assert!(selected["properties"].get("url").is_none());
+    assert!(selected.get("oneOf").is_none());
+    let ordinary = navigation_schema(4);
+    assert!(ordinary["properties"]["url"].is_object());
+    assert!(ordinary["properties"]["routeId"].get("enum").is_none());
+    assert_eq!(ordinary["oneOf"].as_array().unwrap().len(), 2);
     for (index, request) in requests.iter().enumerate() {
         assert!(request.system.contains("Answer as a cartographer."));
         assert_eq!(

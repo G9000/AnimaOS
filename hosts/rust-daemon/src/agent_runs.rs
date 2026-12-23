@@ -2504,6 +2504,7 @@ impl AgentRunCoordinator {
                 .as_ref()
                 .and_then(|browser| browser.navigation_ids(&agent_id, &session_id, &run_id))
             {
+                runtime.set_model_tool_descriptor(crate::tools::selected_navigation(&ids));
                 runtime.add_tool_guidance(
                     &["browser_navigate"],
                     format!(

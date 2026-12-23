@@ -181,6 +181,23 @@ fn with_description(schema: &Value, description: &str) -> Value {
     schema
 }
 
+pub(crate) fn selected_navigation(ids: &Value) -> ToolDescriptor {
+    let mut schema = object_parameters(vec![required_parameter(
+        "routeId",
+        data(json!({
+            "type": "string",
+            "enum": ids["getRouteIds"],
+            "description": "Choose one GET route from the selected site."
+        })),
+    )]);
+    schema.insert("additionalProperties".into(), DataValue::Bool(false));
+    tool_descriptor(
+        "browser_navigate",
+        "Open one GET route on the selected site. Supply routeId and wait for the page before continuing. Requires Exec approval.",
+        schema,
+    )
+}
+
 pub(super) fn register(registry: &mut ToolRegistry) {
     let id = json!({"type":"string","minLength":1,"maxLength":64});
     let node = json!({"type":"object","properties":{"id":id},"required":["id"],"additionalProperties":false});
