@@ -86,10 +86,7 @@ impl AgentRunCoordinator {
                     session_id: session_id.into(),
                     run_id: run_id.into(),
                 };
-                if let Err(error) = skills
-                    .record_use(&skill.slug, &skill.approved_hash, by)
-                    .await
-                {
+                if let Err(error) = skills.record_use(skill, by).await {
                     warn!(reason=%error.message(), "explicit skill use observation could not be saved");
                 }
             }

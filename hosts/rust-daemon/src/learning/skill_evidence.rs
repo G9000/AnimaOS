@@ -21,7 +21,7 @@ pub(super) fn correction_signal(text: &str) -> bool {
     .any(|cue| text.contains(cue))
 }
 
-pub(super) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -> bool {
+pub(crate) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -> bool {
     run.system_followup != Some(true)
         && (matches!(run.source, RunSource::Web | RunSource::Api)
             || super::owner_only_connector_chat(state, run))

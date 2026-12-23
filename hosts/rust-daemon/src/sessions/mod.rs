@@ -295,6 +295,8 @@ pub(crate) struct SessionRecord {
     pub(crate) model_preferences: crate::chat_models::ModelPreferences,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) chat_reviews: Vec<crate::chat_review::ReviewRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) skill_reviews: Vec<crate::skills::feedback::SkillReviewRequest>,
     /// Dedicated read-only viewer grants; never exposed in owner session DTOs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) conversation_shares: Vec<crate::conversation_shares::ConversationShareGrant>,
@@ -378,6 +380,7 @@ impl SessionRecord {
             project_binding_revision: 0,
             model_preferences: crate::chat_models::ModelPreferences::default(),
             chat_reviews: Vec::new(),
+            skill_reviews: Vec::new(),
             conversation_shares: Vec::new(),
             chat_results: Vec::new(),
             image_operations: Vec::new(),
@@ -916,6 +919,7 @@ impl SessionRegistry {
                 return Err("Invalid session owner attempt references".into());
             }
             crate::chat_results::validate_session(record)?;
+            crate::skills::feedback::validate_reviews(&record.skill_reviews)?;
             goals::validate(record)?;
             crate::images::validate_session(record)?;
         }

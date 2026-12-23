@@ -91,6 +91,7 @@ pub(crate) struct SkillDetail {
 /// An approved skill's instructions, read now and checked against its hash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LoadedSkill {
+    pub(super) workspace_key: String,
     pub(crate) slug: String,
     pub(crate) name: String,
     pub(crate) body: String,
@@ -1153,9 +1154,13 @@ async fn load_record_file(
         return Err(SKILL_DISABLED.to_string());
     }
     let slug = record.slug.clone();
-    let read = blocking(move || super::package::read_package(&root, &slug))
-        .await
-        .map_err(|error| error.message())?;
+    let (workspace_key, read) = blocking(move || {
+        let key = crate::tool_results::workspace_key(&root)?;
+        let package = super::package::read_package(&root, &slug);
+        Ok::<_, String>((key, package))
+    })
+    .await
+    .map_err(|error| error.message())??;
     let package = match read {
         Ok(Some(package)) => package,
         Ok(None) => return Err(SKILL_MISSING.to_string()),
@@ -1187,6 +1192,7 @@ async fn load_record_file(
         format!("{}\n\nSupporting files (reviewed; use load_skill with name and filePath to read one):\n{}\nApproved package hash: {}\nUse manage_skill_runtime status, prepare, then run for Python setup and execution. Preparation and execution require separate owner approval. The package snapshot is the runtime's skill directory; do not substitute a Markdown helper for its scripts. Other runtimes require currently permitted execution tools.",file.body,package.files.iter().map(|f|format!("- {} ({} bytes{})",f.path,f.decoded_len().unwrap_or_default(),if f.encoding == anima_core::skill_packages::SkillFileEncoding::Base64 {", binary"}else{""})).collect::<Vec<_>>().join("\n"),record.approved_hash)
     };
     Ok(LoadedSkill {
+        workspace_key,
         slug: record.slug,
         name: record.name,
         body,

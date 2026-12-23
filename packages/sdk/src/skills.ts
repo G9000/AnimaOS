@@ -54,10 +54,42 @@ export interface SkillDetail {
 export type SkillDraftSource = 'agent' | 'import' | 'file';
 export type SkillDraftStatus = 'pending' | 'approved' | 'rejected';
 
-export interface SkillDraftProposer {
+export interface SkillRunRef {
   agentId: string;
   sessionId: string;
   runId: string;
+}
+
+export type SkillDraftProposer = SkillRunRef;
+
+export interface ObservedSkill {
+  slug: string;
+  /** Package hash at the time of the native load. */
+  version: string;
+}
+
+export interface SkillRunFeedback extends SkillRunRef {
+  /** Host checks apply to the run's output, never to a particular skill. */
+  outputCheck: {
+    reportSha256: string;
+    verdict: 'met' | 'not_met' | 'inconclusive';
+  } | null;
+  observations: Array<ObservedSkill & {
+    status: 'completed' | 'failed' | 'cancelled';
+    loadedAtMs: number;
+    corrected: boolean;
+    ownerAttested: boolean;
+    stale: boolean;
+  }>;
+  reviews: Array<{
+    id: string;
+    runId: string;
+    sourceRunId: string;
+    skill: ObservedSkill | null;
+    requestedAtMs: number;
+    stale: boolean;
+    requiresComparison: boolean;
+  }>;
 }
 
 export interface GitHubSkillSource {
@@ -175,8 +207,41 @@ function draftPath(id: string): string {
   return `/api/skill-drafts/${encodeURIComponent(id)}`;
 }
 
+function feedbackPath(agentId: string, runId: string): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(runId)}/skill-feedback`;
+}
+
 export class SkillsClient {
   constructor(private readonly client: DaemonClient) {}
+
+  runFeedback(agentId: string, runId: string): Promise<SkillRunFeedback> {
+    return this.client.requestJson<SkillRunFeedback>(feedbackPath(agentId, runId));
+  }
+
+  /** Use null for unknown attribution. A later correction may reference its own turn in the same chat. */
+  correctRun(
+    turn: SkillRunRef,
+    skill: ObservedSkill | null,
+    sourceRunId?: string,
+  ): Promise<SkillRunFeedback> {
+    return this.client.requestJson<SkillRunFeedback>(feedbackPath(turn.agentId, turn.runId), {
+      method: 'POST',
+      body: {
+        sessionId: turn.sessionId,
+        skill: skill && { slug: skill.slug, version: skill.version },
+        sourceRunId,
+      },
+    });
+  }
+
+  async attestUse(turn: SkillRunRef, skill: ObservedSkill): Promise<Skill> {
+    const { agentId, sessionId, runId } = turn;
+    const response = await this.client.requestJson<{ skill: Skill }>(
+      `${skillPath(skill.slug)}/feedback`,
+      { method: 'POST', body: { agentId, sessionId, runId, version: skill.version, ownerAttested: true } },
+    );
+    return response.skill;
+  }
 
   /** Every skill by slug; the daemon rescans the folder first. */
   async list(options: { signal?: AbortSignal } = {}): Promise<Skill[]> {
