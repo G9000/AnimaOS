@@ -28,7 +28,7 @@ function windowsTool(name: string, args: string[]) {
   });
 }
 
-function secureTemporaryRoot(root: string) {
+export function secureTemporaryRoot(root: string) {
   const owner = windowsTool('whoami', ['/user', '/fo', 'csv', '/nh']);
   assert.equal(owner.status, 0, 'Cannot identify the pilot owner');
   const sid = owner.stdout.match(/,"(S-1-(?:\d+-)+\d+)"\s*$/i)?.[1];
@@ -91,11 +91,19 @@ async function ports() {
   }
 }
 
+const agentPath = (agent: string) => '/api/agents/' + encodeURIComponent(agent);
+
 export type Installation = {
   workspace: string;
   origin: string;
   launch: string;
   read: <T>(path: string) => Promise<T>;
+  selectOperate: (agent: string) => Promise<void>;
+  decide: (
+    id: string,
+    revision: number,
+    decision: 'allow_once' | 'deny',
+  ) => Promise<void>;
   setTools: (
     agent: string,
     tools: string[],
@@ -116,6 +124,7 @@ export async function withInstallation(
   provider: { port: number; key: string; id: string },
   run: Check,
   previous?: Upgrade,
+  browserConfig?: string,
 ) {
   const revision = process.env.ANIMA_PILOT_REVISION ?? '';
   assert.match(revision, /^[a-f0-9]{40}$/);
@@ -153,6 +162,14 @@ export async function withInstallation(
     ANIMA_NO_OPEN: '1',
     ANIMAOS_RS_KEYCHAIN_NAMESPACE: 'pilot-' + randomBytes(8).toString('hex'),
     ANIMAOS_RS_MEMORY_EMBEDDINGS: 'off',
+    ...(browserConfig ? { ANIMAOS_RS_BROWSER_CONFIG_FILE: browserConfig } : {}),
+    ...(provider.id === 'openai'
+      ? {
+          HTTP_PROXY: 'http://127.0.0.1:9',
+          HTTPS_PROXY: 'http://127.0.0.1:9',
+          NO_PROXY: '127.0.0.1,localhost,::1',
+        }
+      : {}),
     ...(provider.id === 'anthropic'
       ? {
           ANTHROPIC_API_KEY: provider.key,
@@ -255,36 +272,48 @@ export async function withInstallation(
             ),
           );
         }
+        const save = async (
+          path: string,
+          method: 'PATCH' | 'PUT' | 'POST',
+          body: unknown,
+        ) => {
+          const url = new URL(path, origin);
+          assert.equal(url.origin, origin);
+          const response = await fetch(url, {
+            method,
+            headers: {
+              authorization: 'Bearer ' + token,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify(body),
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          assert.ok(
+            response.ok,
+            'Pilot permissions failed with HTTP ' + response.status,
+          );
+        };
         await stage.check({
           origin,
           launch: consoleLaunchUrl(origin, token),
           workspace,
           read,
+          selectOperate: (agent) =>
+            save(agentPath(agent), 'PATCH', { permissionMode: 'operate' }),
+          decide: (id, cardRevision, decision) =>
+            save(
+              '/api/approvals/' + encodeURIComponent(id) + '/decision',
+              'POST',
+              { revision: cardRevision, decision },
+            ),
           async setTools(agent, tools, policy) {
-            const agentUrl =
-              origin + '/api/agents/' + encodeURIComponent(agent);
-            const save = async (
-              suffix: '' | '/approval-policy',
-              method: 'PATCH' | 'PUT',
-              body: unknown,
-            ) => {
-              const response = await fetch(agentUrl + suffix, {
-                method,
-                headers: {
-                  authorization: 'Bearer ' + token,
-                  'content-type': 'application/json',
-                },
-                body: JSON.stringify(body),
-                redirect: 'error',
-                signal: AbortSignal.timeout(5000),
-              });
-              assert.ok(
-                response.ok,
-                'Pilot permissions failed with HTTP ' + response.status,
-              );
-            };
-            await save('', 'PATCH', { permissionMode: 'custom', tools });
-            if (policy) await save('/approval-policy', 'PUT', policy);
+            await save(agentPath(agent), 'PATCH', {
+              permissionMode: 'custom',
+              tools,
+            });
+            if (policy)
+              await save(agentPath(agent) + '/approval-policy', 'PUT', policy);
           },
           build: {
             binary,

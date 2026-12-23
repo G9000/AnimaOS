@@ -2,7 +2,7 @@
 
 [ANI-60](https://linear.app/animaos/issue/ANI-60) asks whether a new owner can get two useful results in ordinary chat. The Windows test copies the native release executable into a private temporary installation. Its no-argument launcher starts the supervisor, embedded UI and daemon. It uses a fresh home, workspace, keychain namespace and Edge context. Autostart, updates and tray integration are off. The test does not register an installation or touch the everyday owner's daemon.
 
-The [Windows feature parity report](windows-parity.md) covers the latest installed checks, the permissions each task needed, and the evidence still required before review. It separates operator choices and scripted replays from autonomous results.
+The [independent model trial](autonomy.md) uses one owner message per task. A local model chooses the commands and browser actions. The [Windows results](windows-autonomy.md) cover all 16 attempts and include [per-case measurements](windows-autonomy.csv). The [Windows feature parity report](windows-parity.md) records the earlier scripted and operator-assisted checks and the permissions each task needed.
 
 The [23 December offline pilot](windows-offline.md) compares two native Windows releases on the current [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts). The [21 December results](results.md) and [redacted observations](observations.json) cover earlier inputs. The release remains on hold pending a matched paid baseline and the other release checks.
 

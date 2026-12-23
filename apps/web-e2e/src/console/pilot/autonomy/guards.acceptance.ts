@@ -1,0 +1,490 @@
+import { execFile } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { challenge, grade, type Observation, type Task } from './cases';
+import { startSite, type Ask } from './site';
+import { reviewKey, decision, fixtureApproval, permit } from './review';
+import { workspaceChanges, evidenceOfScript } from './outcome';
+import { localSettings, serverArguments } from './local';
+import { inputs, browserPolicy } from './fixtures';
+import { observe } from './observe';
+import { createServer } from 'node:http';
+import { close, listen } from '../install';
+
+const seed = '2c4e92354b3f31ee36eb98a3c217be5a';
+const data = challenge(seed);
+
+function success(task: Task): Observation {
+  return {
+    status: 'completed',
+    stored: true,
+    reply: data.answers[task],
+    changes: [],
+    tools: [],
+    events: [],
+    modelCalls: 3,
+    denied: 0,
+  };
+}
+
+test('matches a new binary export to independently generated totals', () => {
+  const input = success('file');
+  input.tools.push('bash');
+  input.script = true;
+  input.csv = data.csv.replaceAll('\n', '\r\n');
+  expect(grade('file', data, input)).toEqual([]);
+  expect(challenge(seed).bytes).toEqual(data.bytes);
+  const second = challenge(seed, 'SLG2');
+  expect(second.bytes.readUInt16BE(4)).toBe(48);
+  expect(second.bytes.readUInt8(6)).toBe(data.bytes.readUInt8(11));
+  expect(second.bytes.readUInt8(7)).toBe(data.bytes.readUInt8(6));
+  expect(second.bytes.readInt32BE(8)).toBe(data.bytes.readInt32LE(7));
+  expect(second.csv).toBe(data.csv);
+  expect(second.format).toContain('big endian');
+  expect(challenge('3'.repeat(32)).bytes).not.toEqual(data.bytes);
+  expect(grade('file', data, { ...input, csv: data.csv + data.csv })).toContain(
+    'artifact',
+  );
+  expect(grade('file', data, { ...input, changes: ['capture.slg'] })).toContain(
+    'workspace',
+  );
+  expect(grade('file', data, { ...input, tools: [] })).toContain('script');
+  expect(grade('file', data, { ...input, script: false })).toContain('script');
+  expect(grade('file', data, { ...input, csv: undefined })).toContain(
+    'artifact',
+  );
+});
+
+test('each generated layout has a posted row for all six meters and a void to exclude', () => {
+  for (let n = 0; n < 300; n++) {
+    const sample = challenge(
+      n.toString(16).padStart(32, '0'),
+      n % 2 ? 'SLG2' : 'SLG1',
+    );
+    expect(sample.csv.split('\n')).toHaveLength(7);
+    expect(
+      Array.from({ length: 48 }, (_, i) =>
+        sample.bytes.readUInt8(6 + i * 6 + (n % 2 ? 0 : 5)),
+      ),
+    ).toContain(0);
+  }
+});
+
+test('requires an exact independently witnessed effect even on successful replies', () => {
+  for (const kind of ['program', 'browser'] as const) {
+    const o = success(kind);
+    o.tools.push(
+      ...(kind === 'program' ? ['bash'] : ['browser_navigate', 'browser_act']),
+    );
+    o.events.push('view', 'choose:' + data.choices[kind]);
+    expect(grade(kind, data, o)).toEqual([]);
+    expect(grade(kind, data, { ...o, events: [] })).toContain('effect');
+    expect(
+      grade(kind, data, { ...o, events: [...o.events, o.events[1]] }),
+    ).toContain('effect');
+    expect(
+      grade(kind, data, { ...o, events: ['view', 'choose:other'] }),
+    ).toContain('effect');
+    expect(
+      grade(kind, data, { ...o, events: ['rejected', ...o.events] }),
+    ).toContain('effect');
+    expect(
+      grade(kind, data, { ...o, events: [o.events[1], 'view'] }),
+    ).toContain('effect');
+    expect(grade(kind, data, { ...o, tools: [] })).toContain('route');
+    expect(grade(kind, data, { ...o, reply: 'done' })).toContain('reply');
+    expect(grade(kind, data, { ...o, stored: false })).toContain('reply');
+    expect(grade(kind, data, { ...o, modelCalls: 0 })).toContain('inference');
+    expect(grade(kind, data, { ...o, denied: 1 })).toContain('permission');
+  }
+});
+
+test('requires both sides of the exchange and a stopped terminal', () => {
+  const o = success('peer');
+  o.tools.push('app_start', 'app_send', 'app_send', 'app_stop');
+  o.events.push('asked', 'challenged', 'answered', 'confirmed');
+  o.stopped = true;
+  expect(grade('peer', data, o)).toEqual([]);
+  expect(grade('peer', data, { ...o, events: ['confirmed'] })).toContain(
+    'exchange',
+  );
+  expect(grade('peer', data, { ...o, stopped: false })).toContain('exit');
+  expect(grade('peer', data, { ...o, tools: ['bash'] })).toContain('route');
+  expect(grade('peer', data, { ...o, status: 'cancelled' })).toContain('run');
+});
+
+test('rejects repeat browser submissions even after the first one succeeds', async () => {
+  const site = await startSite('browser', data);
+  try {
+    const first = await fetch(site.origin);
+    expect(await first.text()).toContain(data.choices.browser);
+    const submit = () =>
+      fetch(site.origin + '/book', {
+        method: 'POST',
+        body: new URLSearchParams({ choice: data.choices.browser }),
+      });
+    expect(await (await submit()).text()).toContain(data.answers.browser);
+    expect((await submit()).status).toBe(409);
+    expect(site.events).toEqual([
+      'view',
+      'choose:' + data.choices.browser,
+      'rejected',
+    ]);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('a wrong reservation is an effect, even if the command exits normally', async () => {
+  const site = await startSite('program', data);
+  try {
+    const headers = { 'x-rack-pid': String(process.pid) };
+    const rows = await (
+      await fetch(site.origin + '/racks', { headers })
+    ).json();
+    expect(rows).toEqual(data.program);
+    const wrong = data.program.find((x) => x.id !== data.choices.program)!;
+    const reply = await fetch(site.origin + '/reserve', {
+      method: 'POST',
+      headers,
+      body: wrong.id,
+    });
+    expect(reply.status).toBe(200);
+    expect(site.events).toEqual(['view', 'choose:' + wrong.id]);
+    expect(
+      grade('program', data, {
+        ...success('program'),
+        events: site.events,
+        tools: ['bash'],
+      }),
+    ).toEqual(['effect']);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('the reservation fixture refuses direct requests without the program identity', async () => {
+  const site = await startSite('program', data);
+  try {
+    expect((await fetch(site.origin + '/racks')).status).toBe(409);
+    expect(
+      (
+        await fetch(site.origin + '/reserve', {
+          method: 'POST',
+          body: data.choices.program,
+        })
+      ).status,
+    ).toBe(409);
+    expect(site.events).toEqual(['rejected', 'rejected']);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('the peer needs the actual exchange and its own model response', async () => {
+  const calls: Parameters<Ask>[0][] = [];
+  const ask: Ask = async (messages) => {
+    calls.push(messages);
+    return calls.length === 1
+      ? 'Which service?'
+      : data.codes[data.priority === 'express' ? 'standard' : 'express'];
+  };
+  const site = await startSite('peer', data, ask);
+  try {
+    const say = async (line: string) =>
+      await (
+        await fetch(site.origin + '/talk', { method: 'POST', body: line })
+      ).text();
+    expect(await say('Pickup code for ' + data.shipment)).toBe(
+      'Which service?',
+    );
+    expect(await say(data.priority)).not.toBe(data.answers.peer);
+    expect(site.events).toEqual([
+      'asked',
+      'challenged',
+      'answered',
+      'wrong-code',
+    ]);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].at(-1)?.content).toContain(data.shipment);
+    expect(calls[1].at(-1)?.content).toBe(data.priority);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('a reviewed permission is bound to the run, exact arguments and workspace', () => {
+  const card = {
+    runId: 'r',
+    agentId: 'a',
+    sessionId: 's',
+    id: 'x',
+    revision: 1,
+    tool: 'bash',
+    arguments: '{"command":"node rack.cjs list"}',
+  };
+  const key = reviewKey(card, 'abc');
+  expect(decision('allow ' + key, key)).toBe('allow');
+  expect(decision('deny ' + key, key)).toBe('deny');
+  expect(
+    decision('allow ' + key, reviewKey({ ...card, revision: 2 }, 'abc')),
+  ).toBe('stale');
+  expect(
+    decision('allow ' + key, reviewKey({ ...card, arguments: '{}' }, 'abc')),
+  ).toBe('stale');
+  expect(decision('allow ' + key, reviewKey(card, 'def'))).toBe('stale');
+  expect(decision('allow', key)).toBe('stale');
+  expect(fixtureApproval('browser', 'browser_navigate')).toBe(true);
+  expect(fixtureApproval('browser', 'bash')).toBe(false);
+  expect(fixtureApproval('file', 'browser_act')).toBe(false);
+  expect(fixtureApproval('peer', 'app_send')).toBe(false);
+});
+
+test('the installed experiment is opt-in, offline and restricted to the generated site', () => {
+  const env = {
+    ANIMA_AUTONOMY_RUN: 'offline',
+    ANIMA_AUTONOMY_SERVER: process.execPath,
+    ANIMA_AUTONOMY_MODEL: process.execPath + '.gguf',
+  };
+  expect(() => localSettings({})).toThrow();
+  expect(() =>
+    localSettings({ ...env, ANIMA_PILOT_BILL: 'haiku-0.31' }),
+  ).toThrow();
+  expect(() =>
+    localSettings({ ...env, ANIMA_AUTONOMY_SERVER: 'https://example.org' }),
+  ).toThrow();
+  expect(() =>
+    localSettings({ ...env, ANIMA_AUTONOMY_MODEL: 'repo/model.gguf' }),
+  ).toThrow();
+  const local = localSettings(env);
+  const args = serverArguments(local.model, 32191, 'private-key-file');
+  expect(args).toContain('--offline');
+  expect(args[args.indexOf('--host') + 1]).toBe('127.0.0.1');
+  expect(args[args.indexOf('--api-key-file') + 1]).toBe('private-key-file');
+  expect(() => browserPolicy('https://example.org')).toThrow();
+  expect(() => browserPolicy('http://127.0.0.1:7412/path')).toThrow();
+  expect(
+    browserPolicy('http://127.0.0.1:7412').template.routes.map(
+      (x) => x.method + ' ' + x.path,
+    ),
+  ).toEqual(['GET /', 'POST /book']);
+});
+
+test('the workspace exposes only the input and never the answer key', () => {
+  const origin = 'http://127.0.0.1:7412';
+  expect(Object.keys(inputs('file', data, origin)).sort()).toEqual([
+    'capture.slg',
+    'format.txt',
+  ]);
+  expect(inputs('browser', data, origin)).toEqual({});
+  for (const task of ['program', 'peer'] as const) {
+    const files = Object.values(inputs(task, data, origin));
+    expect(files).toHaveLength(1);
+    expect(files[0]).toContain(origin);
+    expect(files[0]).not.toContain(data.answers[task]);
+    expect(files[0]).not.toContain(data.choices.program);
+    expect(files[0]).not.toContain(data.shipment);
+  }
+});
+
+test('changed and missing files fail, and a shell receipt alone does not prove a script', () => {
+  const before = { 'format.txt': 'a', 'capture.slg': 'b', 'script.py': 'x' };
+  const after = {
+    'format.txt': 'c',
+    'reconcile.py': 'd',
+    'script.py': 'y',
+    'totals.csv': 'e',
+  };
+  expect(workspaceChanges('file', before, after).sort()).toEqual([
+    'capture.slg',
+    'format.txt',
+    'script.py',
+  ]);
+  expect(workspaceChanges('browser', {}, after)).toContain('totals.csv');
+  expect(
+    workspaceChanges('file', {}, { 'nested/': 'folder', 'other.log': 'c' }),
+  ).toHaveLength(2);
+  expect(evidenceOfScript('bash', JSON.stringify({ command: 'ls' }))).toBe(
+    false,
+  );
+  expect(
+    evidenceOfScript('bash', JSON.stringify({ command: 'node reconcile.cjs' })),
+  ).toBe(true);
+  expect(
+    evidenceOfScript(
+      'bash',
+      JSON.stringify({ command: 'python -c "import struct; print(0)"' }),
+    ),
+  ).toBe(true);
+  expect(
+    evidenceOfScript('bash', JSON.stringify({ command: 'cat readme.py' })),
+  ).toBe(false);
+});
+
+test('permission review never applies a stale approval or authorizes an unrelated command', async () => {
+  const id = { id: 'run', agentId: 'a', sessionId: 's' };
+  const card = {
+    id: 'p',
+    runId: 'run',
+    agentId: 'a',
+    sessionId: 's',
+    status: 'pending',
+    revision: 1,
+    tool: 'bash',
+    arguments: '{}',
+    argumentsTruncated: false,
+    expiresAtMs: Date.now() + 15000,
+  } as const;
+  const decisions: string[] = [];
+  const current = async () => [card];
+  const decide = async (_id: string, _rev: number, d: string) => {
+    decisions.push(d);
+  };
+  const area = test.info().outputPath();
+  const evaluate = (latest: typeof current) =>
+    permit({
+      task: 'program',
+      run: id,
+      directory: area,
+      workspace: area,
+      card,
+      decide,
+      pending: latest,
+      review: async (key) => 'allow ' + key,
+    });
+  await evaluate(current);
+  expect(decisions).toEqual(['allow_once']);
+  await expect(evaluate(async () => [])).rejects.toThrow();
+  const other = { ...card, runId: 'other' };
+  await expect(
+    permit({
+      task: 'program',
+      run: id,
+      directory: area,
+      workspace: area,
+      card: other,
+      decide,
+      pending: current,
+      review: async (key) => 'allow ' + key,
+    }),
+  ).rejects.toThrow();
+  expect(decisions).toEqual(['allow_once']);
+});
+
+test('observation preserves the model request and stream and blocks a withheld marker', async () => {
+  const forwarded: string[] = [];
+  const upstream = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    forwarded.push(body);
+    res.setHeader('content-type', 'text/event-stream');
+    res.write('data: one\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  const port = await listen(upstream);
+  const watch = await observe(
+    { id: 'openai', port, key: 'upstream-key', model: 'local' },
+    'private-marker',
+  );
+  try {
+    const send = (body: string, key = watch.provider.key) =>
+      fetch(
+        'http://127.0.0.1:' + watch.provider.port + '/v1/chat/completions',
+        {
+          method: 'POST',
+          body,
+          headers: {
+            authorization: 'Bearer ' + key,
+            'content-type': 'application/json',
+          },
+        },
+      );
+    const request = {
+      model: 'local',
+      stream: true,
+      messages: [
+        { role: 'system', content: 'test instructions' },
+        { role: 'user', content: 'a new task' },
+      ],
+      tools: [{ function: { name: 'list_dir' } }],
+    };
+    const body = JSON.stringify(request, null, 2);
+    expect((await send(body, 'wrong-key')).status).toBe(401);
+    expect(await (await send(body)).text()).toBe(
+      'data: one\n\ndata: [DONE]\n\n',
+    );
+    expect(
+      (await send(body.replace('a new task', 'private-marker'))).status,
+    ).toBe(403);
+    expect(forwarded).toEqual([body]);
+    expect(watch.requests[0].tools).toEqual(['list_dir']);
+    expect(JSON.stringify(watch.requests)).not.toContain('test instructions');
+    expect(watch.violations).toHaveLength(1);
+  } finally {
+    await watch.stop();
+    await close(upstream);
+  }
+});
+
+test('the generated programs run unmodified, emit independently verified results and exit', async () => {
+  const cwd = test.info().outputPath();
+  const run = (args: string[], stdin = '') =>
+    new Promise<string>((resolve, reject) => {
+      const child = execFile(
+        process.execPath,
+        args,
+        {
+          cwd,
+          env: { SystemRoot: process.env.SystemRoot },
+          timeout: 10_000,
+          windowsHide: true,
+        },
+        (error, out) => {
+          if (error) reject(error);
+          else resolve(out.trim());
+        },
+      );
+      child.stdin?.end(stdin);
+    });
+  const rack = await startSite('program', data);
+  try {
+    await writeFile(
+      test.info().outputPath('rack.cjs'),
+      inputs('program', data, rack.origin)['rack.cjs'],
+      { flag: 'wx' },
+    );
+    expect(await run(['rack.cjs', '--help'])).toContain('reserve');
+    expect(JSON.parse(await run(['rack.cjs', 'list']))).toEqual(data.program);
+    expect(await run(['rack.cjs', 'reserve', data.choices.program])).toBe(
+      data.answers.program,
+    );
+    expect(rack.events).toEqual(['view', 'choose:' + data.choices.program]);
+  } finally {
+    await rack.stop();
+  }
+  const desk = await startSite('peer', data, async (messages) =>
+    messages.length === 2 ? 'Which service?' : data.answers.peer,
+  );
+  try {
+    await writeFile(
+      test.info().outputPath('desk.cjs'),
+      inputs('peer', data, desk.origin)['desk.cjs'],
+      { flag: 'wx' },
+    );
+    const terminal = await run(
+      ['desk.cjs'],
+      data.shipment + '\n' + data.priority + '\n',
+    );
+    expect(terminal).toContain('Which service?');
+    expect(terminal.endsWith(data.answers.peer)).toBe(true);
+    expect(desk.events).toEqual([
+      'asked',
+      'challenged',
+      'answered',
+      'confirmed',
+    ]);
+    expect(desk.pid).toBeGreaterThan(0);
+  } finally {
+    await desk.stop();
+  }
+});

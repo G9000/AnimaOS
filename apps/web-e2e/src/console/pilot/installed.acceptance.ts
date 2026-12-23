@@ -1,7 +1,6 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type {
-  AgentSummary,
   ApprovalPolicy,
   Run,
   SessionMessage,
@@ -11,6 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { scenarios, type Scenario } from './cases';
 import { withInstallation, digest, type Installation } from './install';
 import { startProvider, Turn } from './provider';
+import { readOwner, setup, snapshot, type Files } from './owner';
 import { startLiveProvider } from './live';
 import { freezeUsage, matchBaseline, reviewUsage, usagePlan } from './baseline';
 
@@ -18,51 +18,6 @@ type App = Installation;
 type Provider = Awaited<
   ReturnType<typeof startProvider | typeof startLiveProvider>
 >;
-type Files = Record<string, string>;
-
-async function readOwner(app: App) {
-  const { agents } = await app.read<{ agents: AgentSummary[] }>(
-    '/api/agents?view=summary',
-  );
-  const matches = agents.filter((agent) => agent.state.config.name === 'Nova');
-  expect(matches).toHaveLength(1);
-  return matches[0].state;
-}
-
-async function setup(page: Page, app: App, model: string) {
-  await page.goto(app.launch).catch(() => {
-    throw new Error('Owner console could not open');
-  });
-  const button = (name: string) =>
-    page.getByRole('button', { name, exact: true });
-  await button('Set up Anima').click();
-  await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
-  await page.getByLabel('Custom model').fill(model);
-  await button('Continue').click();
-  await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
-  await button('Continue').click();
-  await button('Continue').click();
-  await button("Skip, I'll type").click();
-  await expect(page).toHaveURL(/#\/s\//);
-  await expect(
-    page.getByRole('textbox', { name: 'Message Nova' }),
-  ).toBeVisible();
-}
-
-async function snapshot(root: string, prefix = '', files: Files = {}) {
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    const name = prefix + entry.name;
-    const path = join(root, entry.name);
-    if (entry.isDirectory()) {
-      files[name + '/'] = 'directory';
-      await snapshot(path, name + '/', files);
-    } else {
-      expect(entry.isFile()).toBe(true);
-      files[name] = digest(await readFile(path));
-    }
-  }
-  return files;
-}
 
 async function checkFiles(root: string, expected: Files) {
   expect(await snapshot(root)).toEqual(expected);
