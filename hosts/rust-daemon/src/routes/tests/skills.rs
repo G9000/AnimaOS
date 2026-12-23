@@ -1,5 +1,7 @@
 use super::*;
 
+mod feedback;
+
 use serde_json::{json, Value};
 
 use crate::skills::test_support::{skill_text, temp_workspace, with_workspace, write_skill};

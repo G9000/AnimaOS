@@ -60,8 +60,7 @@ pub(super) fn load_skill(
                     if let Err(error) = coordinator
                         .skills()
                         .record_use(
-                            &skill.slug,
-                            &skill.approved_hash,
+                            &skill,
                             ProposedBy {
                                 agent_id: agent.id,
                                 session_id: link.session_id,

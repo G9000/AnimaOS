@@ -10,6 +10,7 @@ pub(crate) mod evaluation;
 mod evaluation_runner;
 mod evaluation_service;
 pub(crate) mod experience;
+pub(crate) mod feedback;
 pub(crate) mod file;
 pub(crate) mod github;
 pub(crate) mod ledger;

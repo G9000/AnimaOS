@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 379, "complete registered operation count");
+    assert_eq!(actual.len(), 381, "complete registered operation count");
     let calendar_history = "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes";
     assert!(actual.contains(&("GET".into(), calendar_history.into())));
     assert_eq!(
@@ -410,6 +410,11 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         ("POST", "/api/skill-drafts/{draft_id}/evaluation/cancel"),
         ("GET", "/api/skills/{slug}/learning"),
         ("POST", "/api/skills/{slug}/feedback"),
+        ("GET", "/api/agents/{agent_id}/runs/{run_id}/skill-feedback"),
+        (
+            "POST",
+            "/api/agents/{agent_id}/runs/{run_id}/skill-feedback",
+        ),
     ];
     for (method, path) in skill_learning_additions {
         assert!(

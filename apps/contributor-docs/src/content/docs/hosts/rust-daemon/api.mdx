@@ -145,6 +145,27 @@ Idempotency-Key: 7d1f...
 
 Answers `202 { run }` with a `queued` run. `"mode": "steer"` joins a running run instead. `POST /api/agents/{id}/runs/{run_id}/stop` stops one. `GET /api/agents/{id}/events` is the SSE stream. Details and event names are in [Runs and Sessions](/hosts/rust-daemon/runs/).
 
+### Owner feedback on a skill
+
+Use `client.skills.runFeedback(agentId, runId)` or `GET /api/agents/{agent_id}/runs/{run_id}/skill-feedback` to see the packages a finished run loaded. Each observation includes its slug and the hash of the entire package at load time. A load alone assigns no credit or blame. The optional `outputCheck` describes host checks on the run's output.
+
+Send a correction to the same URL with `POST`. The body takes `sessionId` and `skill`. Use the owner's chosen `{ slug, version }` pair or send `skill: null` to leave attribution open. If the owner corrected the reply later in the same chat, pass the later turn as `sourceRunId`. Use the earlier run in the URL.
+
+```ts
+const turn = { agentId, sessionId, runId };
+const view = await client.skills.runFeedback(agentId, runId);
+const selected = view.observations.find(
+  (use) => use.slug === chosenSlug && use.version === chosenHash,
+);
+if (selected) await client.skills.correctRun(turn, selected, sourceRunId);
+```
+
+The daemon keeps up to 64 review requests per chat with references only. A direct correction is idempotent per run and selection, including `null`. A later source turn can refer to only one observation. A changed package marks the evidence stale and requires a fresh comparison. Submitting feedback never runs a reviewer or changes a skill.
+
+For a selected, completed use, `client.skills.attestUse(turn, selected)` records an owner attestation separately from corrections. The existing `POST /api/skills/{slug}/feedback` accepts `agentId`, `sessionId`, `runId`, `version` and either `corrected: true` or `ownerAttested: true`. Legacy `verifiedEvidence` counts as an attestation and its text is discarded. The learning report counts these under `ownerAttested`. Its `verified` count covers runs with passing host output checks.
+
+Both endpoints recheck the owner profile, workspace and chat access. Observations saved before this scope was captured cannot receive new feedback. A missing or revoked observation returns a conflict. Fetch the run again before offering another selection.
+
 ## Swarms
 
 ```http

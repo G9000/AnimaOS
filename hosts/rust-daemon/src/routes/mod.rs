@@ -311,6 +311,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         skills::list_skill_drafts, skills::approve_skill_draft, skills::reject_skill_draft,
         skills::import_skill, skills::skill_ledger, skills::revert_last_skill_change,
         skills::get_skill_learning, skills::post_skill_feedback,
+        skills::get_run_feedback, skills::correct_run,
         skill_evaluations::get_suite, skill_evaluations::put_suite,
         skill_evaluations::start_evaluation, skill_evaluations::get_evaluation,
         skill_evaluations::cancel_evaluation,
@@ -338,6 +339,7 @@ use crate::runtime_model::provider_summaries_with_pool;
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
         crate::chatgpt_auth::ChatGptModelsSnapshot,crate::chatgpt_auth::ChatGptModelEntry,chatgpt::ModelsRefreshRequest,
+        crate::skills::experience::SkillFeedback, crate::skills::feedback::Correction, crate::skills::feedback::RunFeedback,
         self::contracts::mcp::McpToolDescriptorResponse, self::contracts::mcp::ReviewedMcpToolResponse,
         self::contracts::mcp::McpStaticErrorResponse,
         self::contracts::mcp::McpStdioRequest, self::contracts::mcp::McpStdioResponse,
@@ -1413,6 +1415,7 @@ fn router_with_services_with_policies_and_integrations(
         .route("/api/skill-drafts/{draft_id}/evaluation/cancel", axum::routing::post(skill_evaluations::cancel_evaluation))
         .route("/api/skills/{slug}/learning", get(skills::get_skill_learning))
         .route("/api/skills/{slug}/feedback", axum::routing::post(skills::post_skill_feedback))
+        .route("/api/agents/{agent_id}/runs/{run_id}/skill-feedback", get(skills::get_run_feedback).post(skills::correct_run))
         .route("/api/agents/{agent_id}/core-memory", get(core_memory::get_core_memory))
         .route("/api/agents/{agent_id}/core-memory/{block}", axum::routing::post(core_memory::add_entry))
         .route(

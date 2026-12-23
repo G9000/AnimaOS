@@ -347,6 +347,7 @@ export {
 export type {
   ApprovedSkillDraft,
   GitHubSkillSource,
+  ObservedSkill,
   Skill,
   SkillDetail,
   SkillDraft,
@@ -356,6 +357,8 @@ export type {
   SkillDraftStatus,
   SkillFile,
   SkillInput,
+  SkillRunFeedback,
+  SkillRunRef,
   SkillStatus,
   SkillSupportingFile,
   UrlSkillSource,

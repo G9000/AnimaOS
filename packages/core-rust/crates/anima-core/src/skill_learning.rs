@@ -160,6 +160,15 @@ pub struct SkillExperience {
     pub loaded_at_ms: u64,
     pub finished_at_ms: Option<u64>,
     pub status: SkillUseStatus,
+    /// Opaque native-load binding. Legacy observations have no feedback authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_scope: Option<String>,
+    #[serde(default)]
+    pub stale: bool,
+    #[serde(default)]
+    pub owner_attested: bool,
+    /// Legacy owner-supplied text, consumed on restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_evidence: Option<String>,
     pub corrected: bool,
 }
@@ -226,6 +235,9 @@ mod tests {
             loaded_at_ms: at_ms,
             finished_at_ms: None,
             status: SkillUseStatus::Loaded,
+            feedback_scope: None,
+            stale: false,
+            owner_attested: false,
             verified_evidence: None,
             corrected: false,
         }
