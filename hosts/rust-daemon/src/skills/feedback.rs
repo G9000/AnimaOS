@@ -244,6 +244,7 @@ impl Context {
                         && a.status == crate::approvals::ApprovalStatus::Denied
                 })
                 .map(|a| a.tool.clone())
+                .chain(run.denied_tools.iter().cloned())
                 .collect();
             let retry = run
                 .action_receipts

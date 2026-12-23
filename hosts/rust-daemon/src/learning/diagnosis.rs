@@ -327,10 +327,9 @@ fn demonstrations(run: &RunRecord, after: u64, attested: bool) -> Vec<String> {
                 })
             })
     };
-    let mut anchors = Vec::new();
     let mut commands = Vec::new();
-    let mut paths = std::collections::HashSet::new();
-    let mut pending = None;
+    // Only the final write to each path and its own later read can earn credit.
+    let mut outputs = std::collections::BTreeMap::new();
     for r in &run.action_receipts {
         if r.started_at_ms < after
             || r.status != ActionStatus::Succeeded
@@ -339,6 +338,10 @@ fn demonstrations(run: &RunRecord, after: u64, attested: bool) -> Vec<String> {
             continue;
         }
         let Some(evidence) = super::skill_evidence::procedure_evidence(r) else {
+            // An unidentifiable write could supersede any earlier read-back.
+            if r.name == "write_file" {
+                outputs.clear();
+            }
             continue;
         };
         if attested
@@ -351,20 +354,25 @@ fn demonstrations(run: &RunRecord, after: u64, attested: bool) -> Vec<String> {
             continue;
         };
         if r.name == "write_file" {
-            pending = Some((r, path.to_string()));
+            outputs.insert(path.to_owned(), (r, None));
         } else if r.name == "read_file" {
-            if let Some((write, written)) = pending.take() {
-                if path == written
+            if let Some((write, read)) = outputs.get_mut(path) {
+                if read.is_none()
                     && write
                         .finished_at_ms
                         .is_some_and(|end| end <= r.started_at_ms)
-                    && verified(path, write)
-                    && paths.insert(written)
                 {
-                    anchors.push(format!("receipt:{}", write.tool_call_id));
-                    anchors.push(format!("receipt:{}", r.tool_call_id));
+                    *read = Some(r);
                 }
             }
+        }
+    }
+    let mut anchors = Vec::new();
+    for (path, (write, read)) in outputs {
+        let Some(read) = read else { continue };
+        if verified(&path, write) {
+            anchors.push(format!("receipt:{}", write.tool_call_id));
+            anchors.push(format!("receipt:{}", read.tool_call_id));
         }
     }
     if anchors.is_empty() && commands.len() == 1 {

@@ -27,6 +27,29 @@ pub(crate) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -
             || super::owner_only_connector_chat(state, run))
 }
 
+pub(super) fn verification_command(command: &str) -> bool {
+    [
+        "cargo test",
+        "cargo check",
+        "cargo fmt",
+        "cargo clippy",
+        "bun x nx",
+        "bun test",
+        "npm test",
+        "git diff",
+        "git status",
+    ]
+    .iter()
+    .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")))
+}
+
+pub(super) fn numeric_expression(expression: &str) -> bool {
+    expression.bytes().any(|b| b.is_ascii_digit())
+        && expression
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-*/().%^\t".contains(c))
+}
+
 pub(super) fn procedure_evidence(receipt: &ActionReceipt) -> Option<Value> {
     if receipt.arguments_truncated {
         return None;
@@ -58,31 +81,14 @@ pub(super) fn procedure_evidence(receipt: &ActionReceipt) -> Option<Value> {
         }
         "calculate" => {
             let expression = args["expression"].as_str()?;
-            if expression.len() > 256
-                || !expression
-                    .chars()
-                    .all(|c| c.is_ascii_digit() || " +-*/().%^\t".contains(c))
-            {
+            if expression.len() > 256 || !numeric_expression(expression) {
                 return None;
             }
             json!({"expression":expression})
         }
         "bash" => {
             let command = args["command"].as_str()?;
-            let verification = [
-                "cargo test",
-                "cargo check",
-                "cargo fmt",
-                "cargo clippy",
-                "bun x nx",
-                "bun test",
-                "npm test",
-                "git diff",
-                "git status",
-            ]
-            .iter()
-            .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")));
-            if !verification
+            if !verification_command(command)
                 || command.len() > 400
                 || !command
                     .chars()

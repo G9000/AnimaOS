@@ -1,7 +1,7 @@
 //! Durable run ledger (spec §4.1): one record per coordinator run, kept in the
 //! control-plane snapshot, with restart recovery (spec §4.8) and retention.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anima_core::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -288,6 +288,9 @@ pub(crate) struct RunRecord {
     pub(crate) stop: Option<RunStopRequest>,
     #[serde(default)]
     pub(crate) tools_started: Vec<String>,
+    /// Gate denials before dispatch. A denied request has no native action receipt.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) denied_tools: BTreeSet<String>,
     /// Live requests still blocked by a matching host approval at restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) unapproved_tools_at_restart: Vec<String>,
@@ -396,6 +399,7 @@ impl RunRecord {
             error: None,
             stop: None,
             tools_started: Vec::new(),
+            denied_tools: BTreeSet::new(),
             unapproved_tools_at_restart: Vec::new(),
             action_receipts: Vec::new(),
             steps: Vec::new(),
@@ -1505,6 +1509,7 @@ mod tests {
         .unwrap();
         assert!(!minimal.mirrored);
         assert!(minimal.tools_started.is_empty());
+        assert!(minimal.denied_tools.is_empty());
         assert!(minimal.steps.is_empty());
         assert_eq!(minimal.usage, TokenUsage::default());
         assert_eq!(minimal.input, RunInput::default());

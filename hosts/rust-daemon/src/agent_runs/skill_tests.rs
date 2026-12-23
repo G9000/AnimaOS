@@ -917,6 +917,66 @@ async fn a_correction_cue_and_a_load_cannot_certify_a_repair_or_save_a_workaroun
 }
 
 #[tokio::test]
+async fn skill_learning_recognizes_a_policy_denial_before_a_write_starts() {
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    use crate::learning::diagnosis::DiagnosisKind;
+    use crate::skills::feedback::Feedback;
+
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call("load_skill", &[("name", "notes")])]),
+        Step::Tools(vec![call(
+            "write_file",
+            &[("file_path", "notes.txt"), ("content", "private notes")],
+        )]),
+        Step::Text(vec!["The write was denied."]),
+    ]);
+    let (coordinator, agent, root) =
+        skilled(model, &["load_skill", "write_file"], "skill-policy-denial").await;
+    coordinator
+        .skills()
+        .save("notes", content("Notes"))
+        .await
+        .unwrap();
+    coordinator.state.write().await.approvals.set_policy(
+        &agent,
+        ApprovalPolicy::default().with(RiskClass::Write, PolicyAction::Deny),
+    );
+    add_chat(&coordinator, &agent, "chat:denied").await;
+    let id =
+        super::test_support::accept_web(&coordinator, &agent, "chat:denied", "Write the notes.")
+            .await;
+    wait_for(&coordinator, &id, crate::runs::RunStatus::Completed).await;
+    assert!(!root.join("notes.txt").exists());
+    assert!(tool_results(&coordinator, &agent)
+        .await
+        .iter()
+        .any(|s| s.contains(crate::approvals::DENIED_BY_POLICY)));
+    let run = coordinator
+        .state
+        .read()
+        .await
+        .runs
+        .get(&id)
+        .unwrap()
+        .clone();
+    assert!(run.tools_started.iter().any(|name| name == "write_file"));
+    assert!(!run.action_receipts.iter().any(|r| r.name == "write_file"));
+    let feedback = coordinator
+        .skills()
+        .run_feedback(agent, id, Feedback::Read)
+        .await
+        .unwrap();
+    assert_eq!(feedback.diagnosis.kind, DiagnosisKind::Denied);
+    assert_eq!(feedback.diagnosis.action, "respect_denial");
+    assert!(feedback.diagnosis.proof.is_none());
+    let restored = serde_json::from_slice(&serde_json::to_vec(&run).unwrap()).unwrap();
+    let review = crate::skills::feedback::for_review(&coordinator.state, root, &restored)
+        .await
+        .unwrap();
+    assert_eq!(review.diagnosis.kind, DiagnosisKind::Denied);
+}
+
+#[tokio::test]
 async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revision() {
     use crate::approvals::autonomy::{AgentAutonomy, AutonomyMode};
     use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};

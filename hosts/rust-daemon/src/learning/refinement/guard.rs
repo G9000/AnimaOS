@@ -1,6 +1,7 @@
 //! The reviewer selects a candidate. Only the daemon can establish its evidence.
 use super::{invalid, normalize, SkillCandidate, SkillError};
 use crate::learning::diagnosis::{operation, temporary};
+use crate::learning::skill_evidence::{numeric_expression, verification_command};
 use crate::learning::{LearningProposal, LearningReviewRecord};
 
 #[cfg(test)]
@@ -159,6 +160,10 @@ fn supported(
                     "The quoted correction does not include the demonstrated operation",
                 ));
             }
+        } else if requires_operation(new) {
+            return Err(invalid(
+                "Checking a file does not demonstrate a command or calculation",
+            ));
         }
     } else {
         if diagnosis["kind"] != "repeatable_method"
@@ -175,6 +180,7 @@ fn supported(
         }
         let body = candidate.body.as_deref().unwrap_or_default();
         if !owner_instruction(input, body)
+            || body.lines().any(requires_operation)
             || temporary(&candidate.slug)
             || candidate.name.as_deref().is_some_and(temporary)
             || candidate.description.as_deref().is_some_and(temporary)
@@ -185,6 +191,23 @@ fn supported(
         }
     }
     Ok(())
+}
+
+fn requires_operation(step: &str) -> bool {
+    let step = instruction(step.trim())
+        .1
+        .trim()
+        .trim_end_matches('.')
+        .trim_matches('`')
+        .to_ascii_lowercase();
+    let expression = step
+        .strip_prefix("calculate ")
+        .or_else(|| step.strip_prefix("compute "))
+        .unwrap_or(&step);
+    step.starts_with("run ")
+        || step.starts_with("execute ")
+        || verification_command(&step)
+        || numeric_expression(expression.trim_matches('`'))
 }
 
 fn simple_step(text: &str) -> bool {

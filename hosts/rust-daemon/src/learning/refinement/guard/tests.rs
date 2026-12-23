@@ -107,6 +107,26 @@ fn named_field_corrections_cannot_replace_a_step_that_only_mentions_the_field() 
 }
 
 #[test]
+fn file_verification_cannot_certify_an_unobserved_command_or_calculation() {
+    for step in ["Run cargo check.", "cargo check", "Calculate 12 + 1."] {
+        let (mut brief, mut skill) = example();
+        brief["input"]["text"] = json!(format!("Correction: replace 'Add refunds.' with '{step}'"));
+        brief["skillDiagnosis"]["proof"]["reportSha256"] = json!("a".repeat(64));
+        brief["procedureEvidence"] = json!([
+            {"anchor":"receipt:save","tool":"write_file","status":"succeeded","arguments":{"path":"notes.txt"}},
+            {"anchor":"receipt:read","tool":"read_file","status":"succeeded","arguments":{"path":"notes.txt"}}
+        ]);
+        skill["patches"][0]["new_text"] = json!(step);
+        let mut change = proposal(skill);
+        screen_proposals(std::slice::from_mut(&mut change), &brief.to_string());
+        assert!(
+            change.skill_candidate.is_none() && change.skill_error.is_some(),
+            "{step}"
+        );
+    }
+}
+
+#[test]
 fn an_attested_command_must_be_the_operation_in_the_replacement() {
     let (mut brief, mut skill) = example();
     brief["input"]["text"] = json!("Correction: replace 'Run cargo test.' with 'Run cargo check.'");
@@ -180,6 +200,11 @@ fn new_procedures_require_a_demonstrated_method_and_no_matching_skill() {
     assert!(!check(&brief, proposal.clone()));
     brief["skills"] = json!([]);
     assert!(check(&brief, proposal.clone()));
+    let mut unrelated = proposal.clone();
+    let mut command = brief.clone();
+    command["input"]["text"] = json!("Run cargo check.");
+    unrelated.skill_candidate.as_mut().unwrap()["body"] = command["input"]["text"].clone();
+    assert!(!check(&command, unrelated));
     let mut negated = brief.clone();
     negated["input"]["text"] = json!(format!("Do not save '{body}' as a procedure."));
     assert!(!check(&negated, proposal.clone()));
