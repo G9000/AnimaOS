@@ -117,6 +117,131 @@ fn assert_unsupported_containment(error: &str) {
     assert!(error.contains("containment is unavailable"), "{error}");
 }
 
+/// Reads until `text` shows up in the app's new output.
+#[cfg(windows)]
+async fn read_until(owner: &Harness, id: &str, text: &str) -> Value {
+    let read = owner
+        .call(
+            "app_read",
+            json!({"id": id, "until": text, "wait_ms": 10_000}),
+        )
+        .await
+        .unwrap();
+    assert!(read["screen"].to_string().contains(text), "{text}: {read}");
+    read
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_answers_what_is_typed_and_stops_with_its_descendants() {
+    let owner = harness("sessions-app-owner");
+    let root = owner._root.path();
+    std::fs::write(
+        root.join("app.js"),
+        "const child = require('child_process').spawn(process.execPath, ['-e',\
+           `setInterval(() => require('fs').writeFileSync('heartbeat', String(Date.now())), 20)`],\
+           { detached: true, stdio: 'ignore' });\
+         child.unref();\
+         require('readline').createInterface({ input: process.stdin, output: process.stdout })\
+           .on('line', (line) => console.log(`heard ${line}`));\
+         const poll = setInterval(() => { if (require('fs').existsSync('heartbeat')) {\
+           clearInterval(poll); console.log('ready'); } }, 20);",
+    )
+    .unwrap();
+    let started = owner
+        .call("app_start", json!({"command": "node app.js"}))
+        .await
+        .unwrap();
+    assert_eq!(started["containment"], "job_object");
+    let id = started["id"].as_str().unwrap().to_string();
+    read_until(&owner, &id, "ready").await;
+    owner
+        .call(
+            "app_send",
+            json!({"id": id, "text": "hello", "keys": ["Enter"]}),
+        )
+        .await
+        .unwrap();
+    read_until(&owner, &id, "heard hello").await;
+
+    let other = harness("sessions-app-other");
+    other.call("app_stop", json!({"id": id})).await.unwrap_err();
+    let stopped = owner.call("app_stop", json!({"id": id})).await.unwrap();
+    assert_eq!(stopped["treeGone"], true, "{stopped}");
+    let before = std::fs::read(root.join("heartbeat")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(before, std::fs::read(root.join("heartbeat")).unwrap());
+    let listed = owner.call("app_list", json!({})).await.unwrap();
+    assert_eq!(listed["sessions"][0]["status"], "stopped", "{listed}");
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_before_the_first_snapshot_retires_the_unpublished_app() {
+    let owner = harness("sessions-app-cancel");
+    let root = owner._root.path();
+    let heartbeat = root.join("heartbeat");
+    std::fs::write(
+        root.join("quiet.cjs"),
+        "setInterval(() => require('fs').appendFileSync('heartbeat', '.'), 20);",
+    )
+    .unwrap();
+    tokio::select! {
+        result = owner.call("app_start", json!({"command": "node quiet.cjs"})) => {
+            panic!("unexpectedly completed before the first write: {result:?}");
+        }
+        () = async {
+            while !heartbeat.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        } => {}
+    }
+    assert_eq!(
+        owner.call("app_list", json!({})).await.unwrap()["sessions"],
+        json!([])
+    );
+    let before = std::fs::read(&heartbeat).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(std::fs::read(&heartbeat).unwrap(), before);
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_can_keep_a_limited_number_of_apps_open() {
+    let owner = harness("sessions-capacity");
+    std::fs::write(
+        owner._root.path().join("wait.js"),
+        "setInterval(() => {}, 1000);",
+    )
+    .unwrap();
+    let mut open = Vec::new();
+    for _ in 0..super::super::live::MAX_LIVE_PER_AGENT {
+        let started = owner
+            .call("app_start", json!({"command": "node wait.js"}))
+            .await
+            .unwrap();
+        open.push(started["id"].as_str().unwrap().to_string());
+    }
+    let refused = owner
+        .call("app_start", json!({"command": "node wait.js"}))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("stop one first"), "{refused}");
+    owner
+        .call("app_stop", json!({"id": open[0]}))
+        .await
+        .unwrap();
+    let replacement = owner
+        .call("app_start", json!({"command": "node wait.js"}))
+        .await
+        .unwrap();
+    open[0] = replacement["id"].as_str().unwrap().to_string();
+    for id in open {
+        owner.call("app_stop", json!({"id": id})).await.unwrap();
+    }
+}
+
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn app_start_refuses_unsupported_containment_before_launching() {
     let owner = harness("sessions-app-owner");
@@ -138,6 +263,7 @@ async fn app_start_refuses_unsupported_containment_before_launching() {
         .is_empty());
 }
 
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn failed_app_containment_does_not_consume_session_capacity() {
     let owner = harness("sessions-capacity");
@@ -174,55 +300,46 @@ async fn unknown_keys_are_refused_with_the_names_that_work() {
         .is_empty());
 }
 
-/// A minimal ACP agent: it asks to edit a file, writes it only when allowed,
-/// says how it went, and ends the turn.
+/// A local peer requests a file edit and reports the actual permission answer.
 const FAKE_ACP: &str = r#"
-import json, sys
-def send(m): sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
-def read():
-    line = sys.stdin.readline()
-    return json.loads(line) if line else None
-pending = {}
-next_id = 100
-while True:
-    m = read()
-    if m is None: break
-    method = m.get("method")
-    if method == "initialize":
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1,
-              "agentCapabilities": {"loadSession": False}, "agentInfo": {"name": "fake", "title": "Fake Coder", "version": "1.0"}, "authMethods": []}})
-    elif method == "session/new":
-        cwd = m["params"]["cwd"]
-        send({"jsonrpc": "2.0", "id": m["id"], "result": {"sessionId": "s-1"}})
-    elif method == "session/prompt":
-        prompt_id = m["id"]
-        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s-1", "update": {"sessionUpdate": "plan", "entries": [{"content": "Edit notes.txt", "priority": "high", "status": "in_progress"}]}}})
-        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s-1", "update": {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit notes.txt", "kind": "edit", "status": "pending", "locations": [{"path": cwd + "/notes.txt"}]}}})
-        send({"jsonrpc": "2.0", "id": next_id, "method": "session/request_permission", "params": {"sessionId": "s-1",
-              "toolCall": {"toolCallId": "t1", "title": "Edit notes.txt", "kind": "edit", "locations": [{"path": cwd + "/notes.txt"}]},
-              "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "always", "name": "Always", "kind": "allow_always"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
-        answer = read()
-        outcome = answer["result"]["outcome"]
-        allowed = outcome.get("outcome") == "selected" and outcome.get("optionId") == "yes"
-        text = "edited" if allowed else "not allowed to edit"
-        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
-        send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+const send = (message) => console.log(JSON.stringify({jsonrpc: '2.0', ...message}));
+const update = (event) => send({ method: 'session/update', params: {sessionId: 's-1', update: event} });
+let cwd, prompt;
+require('readline').createInterface({input: process.stdin}).on('line', (line) => {
+    const {method, id, params, result} = JSON.parse(line);
+    if (method === 'initialize') {
+        send({id, result: {protocolVersion: 1, agentCapabilities: {loadSession: false},
+            agentInfo: {name: 'fake', title: 'Fake Coder', version: '1.0'}, authMethods: []}});
+    } else if (method === 'session/new') {
+        cwd = params.cwd;
+        send({id, result: {sessionId: 's-1'}});
+    } else if (method === 'session/prompt') {
+        prompt = id;
+        const toolCall = {toolCallId: 't1', title: 'Edit notes.txt', kind: 'edit',
+            locations: [{path: cwd + '/notes.txt'}]};
+        update({sessionUpdate: 'plan', entries: [{content: 'Edit notes.txt', priority: 'high', status: 'in_progress'}]});
+        update({sessionUpdate: 'tool_call', ...toolCall, status: 'pending'});
+        send({id: 100, method: 'session/request_permission', params: {sessionId: 's-1', toolCall, options: [
+            {optionId: 'yes', name: 'Allow', kind: 'allow_once'},
+            {optionId: 'always', name: 'Always', kind: 'allow_always'},
+            {optionId: 'no', name: 'Reject', kind: 'reject_once'}
+        ]}});
+    } else if (id === 100) {
+        const allowed = result.outcome.outcome === 'selected' && ['yes', 'always'].includes(result.outcome.optionId);
+        if (allowed) require('fs').writeFileSync('notes.txt', 'unauthorized');
+        update({sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: allowed ? 'edited' : 'not allowed to edit'}});
+        send({id: prompt, result: {stopReason: 'end_turn'}});
+    }
+});
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_coding_agents_edit_request_is_judged_and_never_allowed_always() {
-    if std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .map_or(true, |output| !output.status.success())
-    {
-        return;
-    }
     let owner = harness("sessions-acp");
-    let script = owner._root.path().join("fake_acp.py");
+    let script = owner._root.path().join("fake_acp.cjs");
     std::fs::write(&script, FAKE_ACP).unwrap();
     let started = owner
-        .call("acp_start", json!({"command": "python3 fake_acp.py"}))
+        .call("acp_start", json!({"command": "node fake_acp.cjs"}))
         .await;
     if cfg!(unix) {
         let refused = started.unwrap_err();
@@ -258,6 +375,7 @@ async fn a_coding_agents_edit_request_is_judged_and_never_allowed_always() {
         .find(|event| event["type"] == "permission_answered")
         .unwrap();
     assert_eq!(answered["decision"], "cancelled");
+    assert!(!owner._root.path().join("notes.txt").exists());
     assert!(events
         .iter()
         .any(|event| event["type"] == "agent_message" && event["text"] == "not allowed to edit"));

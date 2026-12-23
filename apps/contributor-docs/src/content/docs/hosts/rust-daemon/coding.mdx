@@ -40,7 +40,7 @@ Each agent can have four terminal and ACP sessions open in total. Sessions can o
 
 ## Containment
 
-The daemon checks whether it can stop all descendants before launching local work. A Windows Job Object meets this requirement for commands and ACP sessions. ConPTY sessions cannot use that launch path. The current Unix process groups and delegated cgroups cannot guarantee control of detached or migrated descendants. A refused launch leaves the program unstarted.
+The daemon checks whether it can stop all descendants before launching local work. A Windows Job Object meets this requirement for commands, ACP sessions and interactive terminal programs, which all join their job before they run. The current Unix process groups and delegated cgroups cannot guarantee control of detached or migrated descendants. A refused launch leaves the program unstarted.
 
 An execution target has separate permissions. Access to a host process also grants that process the operating system account’s access to resources.
 

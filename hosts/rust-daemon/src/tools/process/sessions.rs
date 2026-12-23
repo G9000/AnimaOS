@@ -175,7 +175,7 @@ async fn app_start(
     let rows = integer_arg(call, "rows", (5, 100))?.unwrap_or(40) as u16;
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
-    live_sessions().check_capacity(&agent_id)?;
+    let slot = live_sessions().reserve("app", &agent_id)?;
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
     args.push(command.clone());
@@ -191,18 +191,6 @@ async fn app_start(
         AppSession::start_contained(config)
             .map_err(|error| format!("app_start failed to start: {error}"))?,
     );
-    let id = live_sessions().insert(
-        "app",
-        new_live(
-            agent,
-            &command,
-            cwd,
-            LiveKind::App(AppLive {
-                session: Arc::clone(&session),
-                read_from: 0,
-            }),
-        ),
-    );
     let outcome = session
         .wait(
             0,
@@ -213,6 +201,16 @@ async fn app_start(
             },
         )
         .await;
+    // Cancellation during the first read drops the unpublished session and its tree.
+    let id = slot.publish(new_live(
+        agent,
+        &command,
+        cwd,
+        LiveKind::App(AppLive {
+            session,
+            read_from: 0,
+        }),
+    ));
     app_snapshot_of(&agent_id, &id, Some(outcome))
 }
 
@@ -458,7 +456,7 @@ async fn acp_start(
     let resume = string_arg(call, "session_id")?;
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
-    live_sessions().check_capacity(&agent_id)?;
+    let slot = live_sessions().reserve("acp", &agent_id)?;
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
     args.push(command.clone());
@@ -490,20 +488,17 @@ async fn acp_start(
         .clone()
         .or(info.name.clone())
         .unwrap_or_else(|| program_name(&command));
-    let id = live_sessions().insert(
-        "acp",
-        new_live(
-            agent,
-            &command,
-            cwd,
-            LiveKind::Acp(AcpLive {
-                session,
-                read_from: 0,
-                agent_name,
-                permissions: queue,
-            }),
-        ),
-    );
+    let id = slot.publish(new_live(
+        agent,
+        &command,
+        cwd,
+        LiveKind::Acp(AcpLive {
+            session,
+            read_from: 0,
+            agent_name,
+            permissions: queue,
+        }),
+    ));
     acp_snapshot_of(&agent_id, &id)
 }
 
@@ -646,6 +641,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "sessions_tests.rs"]
 mod sessions_tests;

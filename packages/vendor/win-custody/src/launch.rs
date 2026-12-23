@@ -12,7 +12,7 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, SetHandleInformation, DUPLICATE_SAME_ACCESS, ERROR_BROKEN_PIPE, HANDLE,
-    HANDLE_FLAG_INHERIT,
+    HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Globalization::{
     CompareStringOrdinal, CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN,
@@ -22,15 +22,17 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
+use windows_sys::Win32::System::Console::HPCON;
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList,
     InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
     LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
+use crate::console::{accept_ctrl_c, PseudoConsole};
 use crate::handle::{current_process, owned_from_creation};
 use crate::job::Job;
 use crate::process::{Process, ProcessAccess};
@@ -76,6 +78,7 @@ pub struct Launch<'a> {
     stdin: Option<BorrowedHandle<'a>>,
     stdout: Option<BorrowedHandle<'a>>,
     stderr: Option<BorrowedHandle<'a>>,
+    console: Option<&'a PseudoConsole>,
     current_dir: Option<PathBuf>,
     environment: EnvironmentPlan,
     create_no_window: bool,
@@ -95,6 +98,7 @@ impl<'a> Launch<'a> {
             stdin: None,
             stdout: None,
             stderr: None,
+            console: None,
             current_dir: None,
             environment: EnvironmentPlan::default(),
             create_no_window: true,
@@ -156,6 +160,19 @@ impl<'a> Launch<'a> {
     /// The child's standard error.
     pub fn stderr<H: AsHandle + ?Sized>(&mut self, handle: &'a H) -> &mut Self {
         self.stderr = Some(handle.as_handle());
+        self
+    }
+
+    /// Attaches the child to `console` as its terminal. The terminal supplies
+    /// the standard handles, so this cannot be combined with
+    /// [`stdin`](Self::stdin), [`stdout`](Self::stdout),
+    /// [`stderr`](Self::stderr) or [`inherit`](Self::inherit).
+    ///
+    /// Ctrl+C typed into the terminal must reach the child, so launching also
+    /// stops this process ignoring Ctrl+C if it was. Handlers it registered
+    /// are unaffected.
+    pub fn pseudo_console(&mut self, console: &'a PseudoConsole) -> &mut Self {
+        self.console = Some(console);
         self
     }
 
@@ -260,10 +277,21 @@ impl<'a> Launch<'a> {
             }
         }
 
-        let mut attributes = if handles.is_empty() {
-            None
-        } else {
-            Some(AttributeList::with_handles(&handles)?)
+        if self.console.is_some() && !handles.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a child on a pseudoconsole cannot be given other handles",
+            ));
+        }
+
+        if self.console.is_some() {
+            accept_ctrl_c()?;
+        }
+
+        let mut attributes = match self.console {
+            Some(console) => Some(AttributeList::with_console(console.raw())?),
+            None if handles.is_empty() => None,
+            None => Some(AttributeList::with_handles(&handles)?),
         };
         let inheritable = InheritableWindow::open(&self.inherited)?;
 
@@ -282,10 +310,18 @@ impl<'a> Launch<'a> {
             startup.StartupInfo.hStdOutput = output.as_raw_handle();
             startup.StartupInfo.hStdError = error.as_raw_handle();
         }
+        if self.console.is_some() {
+            // Without this the child could pick up this process's own
+            // redirected standard handles instead of the terminal.
+            startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+            startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+            startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
+        }
         if let Some(desktop) = desktop.as_mut() {
             startup.StartupInfo.lpDesktop = desktop.as_mut_ptr();
         }
-        if self.create_no_window {
+        if self.create_no_window && self.console.is_none() {
             flags |= CREATE_NO_WINDOW;
         }
         if environment.is_some() {
@@ -594,26 +630,7 @@ struct AttributeList {
 
 impl AttributeList {
     fn with_handles(handles: &[HANDLE]) -> io::Result<Self> {
-        let mut bytes = 0_usize;
-        // SAFETY: a null list with a size probe is the documented way to ask
-        // for the required byte count; the out pointer is a local.
-        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut bytes) };
-        if bytes == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut list = Self {
-            storage: vec![0_usize; bytes.div_ceil(size_of::<usize>())],
-            initialized: false,
-            _handles: handles.to_vec(),
-        };
-        // SAFETY: `storage` is at least `bytes` long and word-aligned, and the
-        // list is deleted in `Drop` only after this initialization succeeds.
-        let initialized =
-            unsafe { InitializeProcThreadAttributeList(list.as_mut_ptr(), 1, 0, &mut bytes) };
-        if initialized == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        list.initialized = true;
+        let mut list = Self::for_one(handles.to_vec())?;
         let pointer = list._handles.as_ptr();
         let length = std::mem::size_of_val(list._handles.as_slice());
         // SAFETY: the list is initialized; the handle array is owned by the
@@ -636,6 +653,53 @@ impl AttributeList {
         Ok(list)
     }
 
+    fn with_console(console: HPCON) -> io::Result<Self> {
+        let mut list = Self::for_one(Vec::new())?;
+        // SAFETY: the list is initialized. This attribute takes the console
+        // handle itself as its value, and the launch borrows the console for
+        // longer than the list lives.
+        let updated = unsafe {
+            UpdateProcThreadAttribute(
+                list.as_mut_ptr(),
+                0,
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
+                console as *const _,
+                size_of::<HPCON>(),
+                null_mut(),
+                null(),
+            )
+        };
+        if updated == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(list)
+    }
+
+    /// An initialized list with room for one attribute.
+    fn for_one(handles: Vec<HANDLE>) -> io::Result<Self> {
+        let mut bytes = 0_usize;
+        // SAFETY: a null list with a size probe is the documented way to ask
+        // for the required byte count; the out pointer is a local.
+        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut bytes) };
+        if bytes == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut list = Self {
+            storage: vec![0_usize; bytes.div_ceil(size_of::<usize>())],
+            initialized: false,
+            _handles: handles,
+        };
+        // SAFETY: `storage` is at least `bytes` long and word-aligned, and the
+        // list is deleted in `Drop` only after this initialization succeeds.
+        let initialized =
+            unsafe { InitializeProcThreadAttributeList(list.as_mut_ptr(), 1, 0, &mut bytes) };
+        if initialized == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        list.initialized = true;
+        Ok(list)
+    }
+
     fn as_mut_ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         self.storage.as_mut_ptr().cast()
     }
@@ -644,7 +708,7 @@ impl AttributeList {
 impl Drop for AttributeList {
     fn drop(&mut self) {
         if self.initialized {
-            // SAFETY: the list was initialized in `with_handles` and has not
+            // SAFETY: the list was initialized in `for_one` and has not
             // been deleted since.
             unsafe { DeleteProcThreadAttributeList(self.as_mut_ptr()) };
         }

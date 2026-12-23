@@ -35,9 +35,38 @@ pub(super) const READ_OUTPUT_BYTES: usize = 16 * 1024;
 /// Bound on ACP event text one read returns.
 const READ_EVENT_BYTES: usize = 48 * 1024;
 
-pub(crate) struct LiveSessions {
-    entries: Mutex<HashMap<String, Live>>,
-    next_id: Mutex<u64>,
+#[derive(Default)]
+pub(crate) struct LiveSessions(Mutex<Registry>);
+
+#[derive(Default)]
+struct Registry {
+    entries: HashMap<String, Live>,
+    starting: HashMap<String, String>,
+    next_id: u64,
+}
+
+/// An in-flight launch counts against the same limit as a running session.
+pub(super) struct LaunchSlot<'a> {
+    sessions: &'a LiveSessions,
+    id: String,
+}
+
+impl LaunchSlot<'_> {
+    pub(super) fn publish(mut self, live: Live) -> String {
+        let mut registry = self.sessions.lock();
+        let id = std::mem::take(&mut self.id);
+        registry.starting.remove(&id);
+        registry.entries.insert(id.clone(), live);
+        id
+    }
+}
+
+impl Drop for LaunchSlot<'_> {
+    fn drop(&mut self) {
+        if !self.id.is_empty() {
+            self.sessions.lock().starting.remove(&self.id);
+        }
+    }
 }
 
 pub(super) struct Live {
@@ -75,10 +104,7 @@ pub(crate) fn live_sessions() -> &'static LiveSessions {
     static SESSIONS: std::sync::OnceLock<LiveSessions> = std::sync::OnceLock::new();
     SESSIONS.get_or_init(|| {
         super::process_runtime().spawn(sweep_forever());
-        LiveSessions {
-            entries: Mutex::new(HashMap::new()),
-            next_id: Mutex::new(1),
-        }
+        LiveSessions::default()
     })
 }
 
@@ -90,34 +116,32 @@ async fn sweep_forever() {
 }
 
 impl LiveSessions {
-    fn entries(&self) -> MutexGuard<'_, HashMap<String, Live>> {
-        self.entries.lock().unwrap_or_else(|p| p.into_inner())
+    fn lock(&self) -> MutexGuard<'_, Registry> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Reserves a slot for `agent_id`, or says why not.
-    pub(super) fn check_capacity(&self, agent_id: &str) -> Result<(), String> {
-        let live = self
-            .entries()
+    pub(super) fn reserve(&self, prefix: &str, agent_id: &str) -> Result<LaunchSlot<'_>, String> {
+        let mut registry = self.lock();
+        let live = registry
+            .entries
             .values()
             .filter(|entry| entry.agent_id == agent_id && entry.finished_at.is_none())
             .count();
-        if live >= MAX_LIVE_PER_AGENT {
+        let starting = registry
+            .starting
+            .values()
+            .filter(|id| *id == agent_id)
+            .count();
+        if live + starting >= MAX_LIVE_PER_AGENT {
             return Err(format!(
                 "at most {MAX_LIVE_PER_AGENT} apps and external agents can be open at once; stop one first (app_list, acp_list)"
             ));
         }
-        Ok(())
-    }
-
-    pub(super) fn insert(&self, prefix: &str, live: Live) -> String {
-        let id = {
-            let mut next = self.next_id.lock().unwrap_or_else(|p| p.into_inner());
-            let id = format!("{prefix}-{next}");
-            *next += 1;
-            id
-        };
-        self.entries().insert(id.clone(), live);
-        id
+        registry.next_id += 1;
+        let id = format!("{prefix}-{}", registry.next_id);
+        registry.starting.insert(id.clone(), agent_id.to_owned());
+        Ok(LaunchSlot { sessions: self, id })
     }
 
     /// Runs `f` on the agent's own session; another agent's id is unknown.
@@ -127,8 +151,8 @@ impl LiveSessions {
         id: &str,
         f: impl FnOnce(&mut Live) -> T,
     ) -> Result<T, String> {
-        let mut entries = self.entries();
-        match entries.get_mut(id) {
+        let mut registry = self.lock();
+        match registry.entries.get_mut(id) {
             Some(entry) if entry.agent_id == agent_id => {
                 entry.last_used = Instant::now();
                 Ok(f(entry))
@@ -139,7 +163,8 @@ impl LiveSessions {
 
     pub(super) fn list(&self, agent_id: &str, prefix: &str) -> Vec<Value> {
         let mut rows: Vec<(String, Value)> = self
-            .entries()
+            .lock()
+            .entries
             .iter_mut()
             .filter(|(id, entry)| entry.agent_id == agent_id && id.starts_with(prefix))
             .map(|(id, entry)| (id.clone(), summary(id, entry)))
@@ -154,21 +179,24 @@ impl LiveSessions {
             App(Arc<AppSession>),
             Acp(Arc<AcpSession>),
         }
-        let handle = self.with(agent_id, id, |entry| {
-            entry.stopped = true;
-            entry.finished_at.get_or_insert_with(Instant::now);
-            match &entry.kind {
-                LiveKind::App(app) => Handle::App(Arc::clone(&app.session)),
-                LiveKind::Acp(acp) => {
-                    acp.permissions.close();
-                    Handle::Acp(Arc::clone(&acp.session))
-                }
+        let handle = self.with(agent_id, id, |entry| match &entry.kind {
+            LiveKind::App(app) => Handle::App(Arc::clone(&app.session)),
+            LiveKind::Acp(acp) => {
+                acp.permissions.close();
+                Handle::Acp(Arc::clone(&acp.session))
             }
         })?;
-        Ok(match handle {
+        let gone = match handle {
             Handle::App(session) => session.stop().await,
             Handle::Acp(session) => session.stop().await,
-        })
+        };
+        if gone {
+            self.with(agent_id, id, |entry| {
+                entry.stopped = true;
+                entry.finished_at.get_or_insert_with(Instant::now);
+            })?;
+        }
+        Ok(gone)
     }
 
     pub(crate) async fn cancel_acp(&self, agent_id: &str, id: &str) -> Result<(), String> {
@@ -185,10 +213,23 @@ impl LiveSessions {
     /// Open app and ACP sessions, as `(apps, acp)`, of the agents `owns`
     /// accepts: what a drain waits for, since they die with the daemon.
     pub(crate) fn open_counts(&self, owns: impl Fn(&str) -> bool) -> (usize, usize) {
-        self.entries()
+        let registry = self.lock();
+        let pending = registry
+            .starting
+            .iter()
+            .filter(|(_, owner)| owns(owner))
+            .fold((0, 0), |(apps, acp), (id, _)| {
+                if id.starts_with("app-") {
+                    (apps + 1, acp)
+                } else {
+                    (apps, acp + 1)
+                }
+            });
+        registry
+            .entries
             .values()
             .filter(|entry| entry.finished_at.is_none() && owns(&entry.agent_id))
-            .fold((0, 0), |(apps, acp), entry| match &entry.kind {
+            .fold(pending, |(apps, acp), entry| match &entry.kind {
                 LiveKind::App(app) if app.session.exit().is_none() => (apps + 1, acp),
                 LiveKind::Acp(live)
                     if !matches!(live.session.status(), TurnStatus::Exited { .. }) =>
@@ -202,7 +243,8 @@ impl LiveSessions {
     async fn sweep(&self) {
         let mut idle = Vec::new();
         {
-            let mut entries = self.entries();
+            let mut registry = self.lock();
+            let entries = &mut registry.entries;
             let now = Instant::now();
             entries.retain(|_, entry| {
                 entry
@@ -814,6 +856,23 @@ pub(super) async fn judge_until(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_flight_launches_share_capacity_and_release_it_on_cancellation() {
+        let sessions = LiveSessions::default();
+        let mut launches: Vec<_> = (0..MAX_LIVE_PER_AGENT)
+            .map(|_| sessions.reserve("app", "owner").unwrap())
+            .collect();
+        assert!(sessions.reserve("acp", "owner").is_err());
+        assert!(sessions.reserve("app", "other").is_ok());
+        assert_eq!(sessions.open_counts(|_| true), (MAX_LIVE_PER_AGENT, 0));
+        assert!(sessions.list("owner", "app-").is_empty());
+        launches.pop();
+        let worker = sessions.reserve("acp", "owner").unwrap();
+        assert_eq!(sessions.open_counts(|_| true), (MAX_LIVE_PER_AGENT - 1, 1));
+        drop((launches, worker));
+        assert_eq!(sessions.open_counts(|_| true), (0, 0));
+    }
 
     fn request(kind: ToolKind, raw: Option<Value>) -> PermissionRequest {
         PermissionRequest {

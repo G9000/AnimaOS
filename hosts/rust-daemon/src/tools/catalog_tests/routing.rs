@@ -28,7 +28,7 @@ async fn lookup(catalog: &RunToolCatalog, agent: &AgentState, run: &RunLink, que
 }
 
 #[tokio::test]
-async fn a_shell_grant_cannot_make_an_unsupported_interactive_terminal_available() {
+async fn an_interactive_terminal_is_offered_only_where_stop_covers_every_child() {
     let (state, agent, run, catalog) = fixture(&["app_start", "bash"]).await;
     state.write().await.execution = Arc::new(
         crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
@@ -36,7 +36,36 @@ async fn a_shell_grant_cannot_make_an_unsupported_interactive_terminal_available
     assert!(agent.config.allows_tool("app_start"));
     assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
     let result = lookup(&catalog, &agent, &run, "app_start").await;
-    assert_eq!(result["tools"], json!([]));
+    let offered = cfg!(windows);
+    assert_eq!(
+        result["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "app_start"),
+        offered
+    );
+    assert_eq!(
+        catalog.describe(&agent, &run, "app_start").await.is_ok(),
+        offered
+    );
+    assert_eq!(catalog.visible_tool_names().contains("app_start"), offered);
+}
+
+#[tokio::test]
+async fn a_shell_grant_does_not_grant_an_interactive_terminal() {
+    let (state, agent, run, catalog) = fixture(&["bash"]).await;
+    state.write().await.execution = Arc::new(
+        crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+    );
+    assert!(!agent.config.allows_tool("app_start"));
+    assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
+    let result = lookup(&catalog, &agent, &run, "app_start").await;
+    assert!(result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|tool| tool["name"] != "app_start"));
     assert!(catalog.describe(&agent, &run, "app_start").await.is_err());
     assert!(!catalog.visible_tool_names().contains("app_start"));
 }

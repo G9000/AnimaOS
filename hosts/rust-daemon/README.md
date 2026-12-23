@@ -66,8 +66,9 @@ Agents can use installed software through commands, interactive terminals and th
   Windows, a PTY elsewhere, 120×40 by default). `app_send` types text and named
   keys (multi-line text goes in as one bracketed paste when the app asks for
   it), `app_read` returns the visible screen and new output and can wait for
-  text or for output to settle, `app_stop` ends the app and its tree. On
-  Unix the daemon answers the terminal queries full-screen apps block on
+  text or for output to settle, `app_stop` ends the app and its tree. Opening
+  one needs a host that can stop every descendant, which today means Windows.
+  The daemon answers the terminal queries full-screen apps block on
   (cursor position from the real screen, size, status, device attributes).
   Limits: a 1 MiB transcript (2,000 lines), 2,000 lines of scrollback, a
   16 KiB read.
