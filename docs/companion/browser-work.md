@@ -21,9 +21,10 @@ Restart AnimaOS to load the installation. After worker updates, run
 `bun run browser:setup --check` and restart to refresh its hashes. No model tool
 can install a browser or select its executable.
 
-In a chat, open **Browser task → Websites and sign-in**. Enter the starting HTTPS
-URL and any required additional HTTPS origins, review the list, and add the
-website. The starting origin is included; at most eight origins are authorized.
+In a chat, choose **Add (+) → Use a browser**, then open **Websites and sign-in**.
+Enter the starting HTTPS URL and any required additional HTTPS origins, review
+the list, and add the website. You can authorize up to eight origins including
+the starting origin.
 The daemon resolves them once and freezes public IPv4 pins. Reading or creating
 this metadata starts no browsing and grants no tools. Explicit browser tool
 access and action approvals still apply when the task runs.
@@ -181,10 +182,11 @@ operator witness and restarting the daemon.
 
 In Settings, explicitly allow the browser tools you need: navigation, observation,
 interaction and file transfers. Existing Exec approval rules still apply. In a chat,
-open **Browser task**, refresh its status, choose an installed policy and select
-the uploaded text files to share. Send the task normally. Busy or ineligible runs
-are refused rather than waiting with browser authority. Browser selection applies
-once and is not restored from a recovered draft or page reload.
+choose **Add (+) → Use a browser**. Under **Browser task**, choose an installed
+policy and select the uploaded text files to share. Send the task normally.
+Closing the panel before sending clears the selection. Busy or ineligible runs
+are refused. The selection applies to one message and is cleared on a chat
+switch, draft recovery or page reload.
 
 Reading policies/scopes or changing their metadata starts no browser. The first
 admitted tool call must pass current run, scope, grant, approval and action-receipt
@@ -192,7 +194,8 @@ checks. A scope expires after its original deadline; it is never renewed by a re
 or restored after daemon restart. A repeated message key returns its original run
 without reopening the scope.
 
-Refresh **Browser task** to inspect counters, status and accepted output files.
+Choose **Refresh browser status** to inspect counters, status and accepted output files.
+If the panel is closed, reopen it from **Add (+) → Use a browser**.
 **Stop browser** requests retirement using the current server revision. An open or
 unconfirmed physical lease keeps the task slot occupied. Accepted CSV outputs use
 the existing owned attachment download and remain available after normal browser

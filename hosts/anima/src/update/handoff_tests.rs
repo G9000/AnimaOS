@@ -1,6 +1,5 @@
 //! The post-update hand-off, against a temporary per-user folder. Nothing here
-//! touches the installed binary or re-executes the test process: the swap is
-//! `swap_at` on a file in the temporary folder, and the rollback is recorded.
+//! touches the installed binary or re-executes the test process.
 
 use std::cell::RefCell;
 use std::fs;
@@ -246,4 +245,73 @@ fn install_that_cannot_swap_changes_nothing() {
     assert!(outcome.is_err());
     // …and dropped once it failed.
     assert!(!pending_file(&paths).exists());
+}
+
+#[test]
+fn a_staging_collision_preserves_the_current_and_previous_install() {
+    for name in ["anima", "anima.old"] {
+        let (_home, paths) = folder();
+        let exe = paths.root.join("anima");
+        let old = paths.root.join("anima.old");
+        let occupied = paths
+            .root
+            .join(format!(".{name}.new-{}", std::process::id()));
+        fs::write(&exe, b"current").unwrap();
+        fs::write(&old, b"previous").unwrap();
+        fs::write(&occupied, b"other job").unwrap();
+        let entries = fs::read_dir(&paths.root).unwrap().count();
+
+        let result = install(&paths, &exe, b"candidate", "0.2.0", "0.3.0", |binary| {
+            swap_at(binary, &exe)
+        });
+
+        assert!(
+            matches!(result, Err(UpdateError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists)
+        );
+        assert!(!pending_file(&paths).exists());
+        assert_eq!(fs::read(&exe).unwrap(), b"current");
+        assert_eq!(fs::read(&old).unwrap(), b"previous");
+        assert_eq!(fs::read(&occupied).unwrap(), b"other job");
+        assert_eq!(fs::read_dir(&paths.root).unwrap().count(), entries);
+    }
+}
+
+#[test]
+fn interrupted_marker_write_survives_a_successful_install_retry() {
+    let (_home, paths) = folder();
+    let exe = paths.root.join("anima");
+    fs::write(&exe, b"working").unwrap();
+    let occupied = paths
+        .run
+        .join(format!("update-pending.json.tmp{}", std::process::id()));
+    fs::write(&occupied, b"interrupted write").unwrap();
+    let pending = install(&paths, &exe, b"updated", "0.1.0", "0.2.0", |binary| {
+        swap_at(binary, &exe)
+    })
+    .unwrap();
+    assert_eq!(fs::read(&occupied).unwrap(), b"interrupted write");
+    assert_eq!(
+        on_start(&paths, "0.2.0"),
+        HandoffOutcome::AwaitHealth(pending)
+    );
+    assert_eq!(fs::read(&exe).unwrap(), b"updated");
+}
+
+#[test]
+fn restart_failure_restores_the_last_installed_bytes_without_a_pending_update() {
+    let (_home, paths) = folder();
+    let exe = paths.root.join("anima");
+    fs::write(&exe, b"working").unwrap();
+    let pending = install(&paths, &exe, b"bad startup", "0.1.0", "0.2.0", |binary| {
+        swap_at(binary, &exe)
+    })
+    .unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"bad startup");
+
+    super::handoff::undo(&paths, &pending, &exe).unwrap();
+
+    assert_eq!(fs::read(&exe).unwrap(), b"working");
+    assert!(!pending.old.exists());
+    assert!(!super::handoff::under_way(&paths));
+    assert_eq!(on_start(&paths, "0.1.0"), HandoffOutcome::Nothing);
 }

@@ -12,14 +12,17 @@ export function ComposerAdd({
   attachments,
   commands,
   onTranscription,
+  onBrowserTask,
 }: {
   attachments?: { disabled: boolean; onAdd(files: readonly File[]): void };
   onTranscription?: () => void;
+  onBrowserTask?: () => void;
   commands?: { disabled: boolean; onStart(): void };
 }) {
   const input = useRef<HTMLInputElement>(null);
 
-  if (!attachments && !commands && !onTranscription) return null;
+  if (!attachments && !commands && !onTranscription && !onBrowserTask)
+    return null;
 
   return (
     <div className="composer-add">
@@ -28,6 +31,7 @@ export function ComposerAdd({
         onAction={(value) => {
           if (value === 'attach') input.current?.click();
           if (value === 'transcribe') onTranscription?.();
+          if (value === 'browser') onBrowserTask?.();
           if (value === 'commands') commands?.onStart();
         }}
       >
@@ -70,11 +74,25 @@ export function ComposerAdd({
               <strong>Transcribe audio</strong>
             </MenuItem>
           )}
+          {onBrowserTask && (
+            <MenuItem
+              value="browser"
+              label="Use a browser"
+              className="composer-menu-item"
+            >
+              <MenuItemIcon>
+                <PhosphorIcon name="globe" />
+              </MenuItemIcon>
+              <strong>Use a browser</strong>
+            </MenuItem>
+          )}
           {commands && (
             <MenuItem
               value="commands"
               label="Commands"
-              aria-description={commands.disabled ? undefined : 'Or type / in the message'}
+              aria-description={
+                commands.disabled ? undefined : 'Or type / in the message'
+              }
               title={commands.disabled ? undefined : 'Or type / in the message'}
               disabled={commands.disabled}
               className="composer-menu-item"
@@ -84,7 +102,9 @@ export function ComposerAdd({
               </MenuItemIcon>
               <span>
                 <strong>Commands</strong>
-                {commands.disabled && <small>Start from an empty message</small>}
+                {commands.disabled && (
+                  <small>Start from an empty message</small>
+                )}
               </span>
             </MenuItem>
           )}

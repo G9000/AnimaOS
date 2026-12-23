@@ -3625,30 +3625,28 @@ export async function createMaintainedSession(bootstrap, dependencies) {
           mode: 0o700,
         });
         await realContained(downloadDirectory, bootstrap.privateRoot);
-        if (scope.interactive || bootstrap.profile) {
-          const profileDirectory = windowsPath.join(
-            bootstrap.privateRoot,
-            'profile-context',
-            'Default',
-          );
-          await filesystem.mkdir(profileDirectory, {
-            recursive: true,
-            mode: 0o700,
-          });
-          await realContained(profileDirectory, bootstrap.privateRoot);
-          await filesystem.writeFile(
-            windowsPath.join(profileDirectory, 'Preferences'),
-            JSON.stringify({
-              net: { network_prediction_options: 2 },
-              dns_prefetching: { enabled: false },
-              default_search_provider: { enabled: false },
-              search: { suggest_enabled: false },
-              autofill: { profile_enabled: false, credit_card_enabled: false },
-              credentials_enable_service: false,
-            }),
-            { flag: 'wx', mode: 0o600 },
-          );
-        }
+        const profileDirectory = windowsPath.join(
+          bootstrap.privateRoot,
+          'profile-context',
+          'Default',
+        );
+        await filesystem.mkdir(profileDirectory, {
+          recursive: true,
+          mode: 0o700,
+        });
+        await realContained(profileDirectory, bootstrap.privateRoot);
+        await filesystem.writeFile(
+          windowsPath.join(profileDirectory, 'Preferences'),
+          JSON.stringify({
+            net: { network_prediction_options: 2 },
+            dns_prefetching: { enabled: false },
+            default_search_provider: { enabled: false },
+            search: { suggest_enabled: false },
+            autofill: { profile_enabled: false, credit_card_enabled: false },
+            credentials_enable_service: false,
+          }),
+          { flag: 'wx', mode: 0o600 },
+        );
       });
     await prepareRuntime();
     timeout();
@@ -3701,6 +3699,9 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         '--proxy-bypass-list=<-loopback>',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--disable-background-networking',
+        // A disposable browser has no Chromium account. Keep its built-in
+        // ListAccounts retries local without exempting any site from the proxy.
+        '--gaia-config-contents={"urls":{"list_accounts_url":{"url":"about:blank"}}}',
         '--disable-preconnect',
         '--dns-prefetch-disable',
       ],
@@ -3717,30 +3718,33 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         ? { javaScriptEnabled: false }
         : {}),
     };
-    if (bootstrap.profile || scope.interactive) {
-      context = await chromium.launchPersistentContext(
-        windowsPath.join(bootstrap.privateRoot, 'profile-context'),
-        { ...launchOptions, ...contextOptions },
-      );
-      for (const startupPage of context.pages()) await startupPage.close();
-      if (bootstrap.profile) {
-        try {
-          const sealed = JSON.parse(
-            await filesystem.readFile(bootstrap.profile.sealedPath, 'utf8'),
-          );
-          await context.setStorageState(
-            openProfileState(bootstrap.profile, sealed),
-          );
-        } catch (error) {
-          if (!(bootstrap.profile.ownerLogin && error.code === 'ENOENT'))
-            throw error;
-        }
-        profileLoaded = true;
-      }
-    } else {
-      browser = await chromium.launch(launchOptions);
+    context = await chromium.launchPersistentContext(
+      windowsPath.join(bootstrap.privateRoot, 'profile-context'),
+      { ...launchOptions, ...contextOptions },
+    );
+    for (const startupPage of context.pages()) await startupPage.close();
+    if (!bootstrap.profile && !scope.interactive) {
+      // Chromium reads prediction settings from its startup profile. Keep
+      // anonymous task data in a separate, non-persistent context.
+      browser = context.browser();
+      if (!browser) fail('unavailable');
+      context = undefined;
       timeout();
       context = await browser.newContext(contextOptions);
+    }
+    if (bootstrap.profile) {
+      try {
+        const sealed = JSON.parse(
+          await filesystem.readFile(bootstrap.profile.sealedPath, 'utf8'),
+        );
+        await context.setStorageState(
+          openProfileState(bootstrap.profile, sealed),
+        );
+      } catch (error) {
+        if (!(bootstrap.profile.ownerLogin && error.code === 'ENOENT'))
+          throw error;
+      }
+      profileLoaded = true;
     }
     timeout();
     if (scope.interactive && !dependencies.prepareRuntime) {

@@ -765,6 +765,90 @@ async fn tool_discovery_helpers_never_reintroduce_filtered_parent_capabilities()
     assert!(catalog.describe(&helper, &run, "calculate").await.is_ok());
 }
 
+#[tokio::test]
+async fn helper_launch_intersects_peer_permissions_after_discovery() {
+    for (tool, recipient, task) in [
+        ("delegate_to_agent", "agent_id", "task"),
+        ("send_message", "to_agent_id", "message"),
+    ] {
+        let gate = Gate::new();
+        let lookup = Step::Tools(vec![call("find", "describe_tool", "name", tool)]);
+        let model = ScriptedModel::gated(vec![lookup.clone()], gate.clone());
+        let (coordinator, sender) = coordinator_with(model.clone()).await;
+        let mut config = test_support::talking(test_support::companion_config("source"));
+        config
+            .settings
+            .as_mut()
+            .unwrap()
+            .additional
+            .insert("toolDiscovery".into(), DataValue::Bool(true));
+        let late = crate::tools::ToolRegistry::new()
+            .descriptor("get_current_time")
+            .unwrap();
+        let target = {
+            let mut state = coordinator.state.write().await;
+            state.restore_agent_config(&sender, config.clone());
+            let mut peer = test_support::talking(test_support::companion_config("target"));
+            peer.tools.as_mut().unwrap().push(late.clone());
+            state.create_agent(peer).unwrap().state.id
+        };
+        let dispatch = Step::Tools(vec![ToolCall {
+            id: "launch".into(),
+            name: tool.into(),
+            args: BTreeMap::from([
+                (recipient.into(), DataValue::String(target.clone())),
+                (task.into(), DataValue::String("Check the time".into())),
+            ]),
+        }]);
+        model.enqueue(dispatch.clone());
+        model.enqueue(Step::Text(vec!["Done"]));
+        let request = chat_request(&sender, "chat:peer-grants", "Ask the other agent");
+        let worker = {
+            let coordinator = coordinator.clone();
+            tokio::spawn(async move { coordinator.run(request).await })
+        };
+        gate.entered().await;
+        gate.release();
+        gate.entered().await;
+        assert!(model.configs()[1].allows_tool(tool));
+        config.tools.as_mut().unwrap().push(late);
+        coordinator
+            .state
+            .write()
+            .await
+            .restore_agent_config(&sender, config);
+        gate.release.add_permits(3);
+        worker.await.unwrap().unwrap();
+        let state = coordinator.state.read().await;
+        assert!(
+            state.runs.for_agent(&target).is_empty(),
+            "{tool} ran the peer"
+        );
+        assert!(state.runs.for_agent(&sender)[0]
+            .action_receipts
+            .iter()
+            .any(|r| { r.name == tool && r.status == crate::runs::ActionStatus::Failed }));
+        drop(state);
+
+        // A fresh turn really can use the new grant with this same target.
+        model.enqueue(lookup);
+        model.enqueue(dispatch);
+        model.enqueue(Step::Text(vec!["Peer reply"]));
+        model.enqueue(Step::Text(vec!["Owner reply"]));
+        gate.release.add_permits(4);
+        coordinator
+            .run(chat_request(
+                &sender,
+                "chat:fresh-peer",
+                "Ask the other agent",
+            ))
+            .await
+            .unwrap();
+        let state = coordinator.state.read().await;
+        assert_eq!(state.runs.for_agent(&target).len(), 1, "{tool}");
+    }
+}
+
 async fn origin_discovery_run(helper: bool) {
     use test_support::{calculate_call, companion_config};
     let model = ScriptedModel::new(vec![

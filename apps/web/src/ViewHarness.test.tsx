@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveAppearancePreferences } from './lib/appearance-preferences';
 import {
@@ -399,6 +400,66 @@ function expectNoComposerBrowserControls() {
   expect(daemon.browserScopes.policies).not.toHaveBeenCalled();
   expect(daemon.browserScopes.get).not.toHaveBeenCalled();
 }
+
+it('offers browser access on request and applies the selected policy to just one message', async () => {
+  const user = userEvent.setup();
+  const ui = createAgent();
+  const policy = mockBrowserPolicy();
+  vi.spyOn(daemon.browserScopes, 'setup').mockResolvedValue({
+    available: true,
+    reason: null,
+    setupCommand: 'bun run browser:setup',
+  });
+  vi.spyOn(daemon.browserScopes, 'profiles').mockResolvedValue([]);
+  const { input } = await openLiveSession({ kind: 'chat' });
+  const start = vi
+    .mocked(daemon.startRun)
+    .mockImplementation(async (agentId, sessionId, sent) =>
+      acceptedRun(agentId, sessionId, sent.text),
+    );
+  await user.type(input, 'Check this page');
+  expectNoComposerBrowserControls();
+  expect(ui.snapshot().some((item) => item.label === 'Add')).toBe(true);
+  await act(async () => {
+    const result = await ui.act({
+      steps: [{ ref: 'Add', action: 'setOpen', args: [true] }],
+    });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  expect(screen.getByRole('menuitem', { name: 'Use a browser' })).toBeVisible();
+  expectNoComposerBrowserControls();
+  await act(async () => {
+    const result = await ui.act({
+      steps: [{ ref: 'Add', action: 'press', args: ['Use a browser'] }],
+    });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  const choice = () =>
+    screen.findByLabelText('Browser policy for next message');
+  expect(await choice()).toHaveValue('');
+  expect(daemon.browserScopes.policies).toHaveBeenCalledTimes(1);
+  await user.selectOptions(await choice(), policy.id);
+  expect(start).not.toHaveBeenCalled();
+  await user.click(screen.getByText('Browser task'));
+  await waitFor(() => expect(screen.queryByText('Browser task')).toBeNull());
+  const add = screen.getByRole('button', { name: 'Add' });
+  act(() => add.focus());
+  await user.keyboard('{Enter}u{Enter}');
+  expect(await choice()).toHaveValue('');
+  await user.selectOptions(await choice(), policy.id);
+  expect(input).toHaveValue('Check this page');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+  expect(start.mock.calls[0][2].browserSelection).toEqual({
+    policyId: policy.id,
+    selectedInputIds: [],
+  });
+  expect(await choice()).toHaveValue('');
+  await user.type(input, 'Ordinary follow-up');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(start.mock.calls[1][2]).not.toHaveProperty('browserSelection');
+});
 
 it('sends ordinary messages from an existing chat without browser selection or scope reads', async () => {
   const user = userEvent.setup();

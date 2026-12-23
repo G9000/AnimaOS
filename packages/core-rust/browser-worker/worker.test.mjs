@@ -2396,6 +2396,7 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
     chromium: {
       async launch(options) {
         order.push('launch');
+        hooks.launchOptions = options;
         assert.equal(options.chromiumSandbox, true);
         assert.equal(
           options.executablePath,
@@ -2417,9 +2418,10 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
     ...overrides,
   };
   dependencies.chromium.launchPersistentContext ??= async (
-    _directory,
+    directory,
     options,
   ) => {
+    hooks.profileDirectory = directory;
     const {
       serviceWorkers,
       acceptDownloads,
@@ -2431,6 +2433,13 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
       ...launch
     } = options;
     const launched = await dependencies.chromium.launch(launch);
+    if (publicPolicy !== 'interactive') {
+      return {
+        pages: () => [{ close: async () => order.push('startup-page-close') }],
+        browser: () => launched,
+        close: () => launched.close(),
+      };
+    }
     return launched.newContext({
       serviceWorkers,
       acceptDownloads,
@@ -2655,6 +2664,53 @@ test('interactive owner takeover fences observations and invalidates old nodes w
     assert.equal(supplied.scope.limits.scopeMs, 120000);
   } finally {
     await session.close();
+  }
+});
+
+test('disposable Chromium settings suppress browser identity retries without admitting account traffic', async () => {
+  for (const mode of [false, 'interactive']) {
+    const supplied = bootstrap();
+    if (mode === 'interactive') {
+      supplied.scope = interactiveScope();
+      supplied.inputs = [];
+    }
+    const fatals = [];
+    const setup = adapterSetupSpy(
+      { onFatal: (error) => fatals.push(error.code) },
+      mode,
+    );
+    pinDownloadPageSpy(setup);
+    const session = await createMaintainedSession(supplied, setup.dependencies);
+    try {
+      assert.equal(
+        setup.hooks.profileDirectory,
+        path.win32.join(supplied.privateRoot, 'profile-context'),
+      );
+      assert.ok(
+        setup.hooks.launchOptions.args.includes(
+          '--gaia-config-contents={"urls":{"list_accounts_url":{"url":"about:blank"}}}',
+        ),
+      );
+      if (!mode) {
+        assert.ok(setup.order.includes('startup-page-close'));
+        assert.ok(
+          setup.order.indexOf('startup-page-close') <
+            setup.order.indexOf('context'),
+        );
+      }
+      const navigate = executeMessage({ kind: 'navigate', routeId: 'index' });
+      navigate.payload.contextId = session.contextId;
+      await session.execute(navigate);
+      setup.hooks.denyProxy.onRequest('denied', {
+        method: 'CONNECT',
+        authority: 'accounts.google.com:443',
+      });
+      assert.deepEqual(fatals, ['denied']);
+      assert.equal(session.counters().requestsUsed, 1);
+      assert.equal(session.diagnostics().blockedRequests, 1);
+    } finally {
+      await session.close();
+    }
   }
 });
 

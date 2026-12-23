@@ -255,7 +255,7 @@ pub(super) fn spawn_helper(
         }
         match coordinator
             .spawn_helper_with_options(
-                agent.id,
+                agent,
                 name,
                 task,
                 context.run_link.clone(),
@@ -359,7 +359,7 @@ fn async_helper_operation_for(
             };
             coordinator
                 .accept_async_helper_with_options(
-                    agent.id,
+                    agent,
                     parent,
                     call.id,
                     name,

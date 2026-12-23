@@ -40,6 +40,8 @@ fn anima_command(executable: &Path, home: &Path, args: &[&str]) -> Command {
         .env("ANIMA_NO_OPEN", "1")
         .env("ANIMA_NO_DIALOG", "1")
         .env("ANIMAOS_RS_KEYCHAIN_NAMESPACE", "test")
+        .env("ANIMAOS_RS_MEMORY_EMBEDDINGS", "off")
+        .env("HF_HUB_OFFLINE", "1")
         // A supervisor `anima start` spawns shows no tray icon.
         .env("ANIMA_NO_TRAY", "1")
         .stdin(Stdio::null());
@@ -124,18 +126,27 @@ impl Home {
 
     /// Starts `anima supervise --no-tray` and waits until the server runs.
     fn start_supervisor(&mut self) {
+        self.spawn_supervisor();
+        self.wait_for_kind("running");
+    }
+
+    fn spawn_supervisor(&mut self) {
         self.supervisor = Some(
             anima_command(
                 &self.executable,
                 self.dir.path(),
                 &["supervise", "--no-tray"],
             )
+            .current_dir(self.dir.path())
+            .env("HTTP_PROXY", "http://127.0.0.1:9")
+            .env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
+            .env("NO_PROXY", "localhost,127.0.0.1,::1")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap(),
         );
-        self.wait_for_kind("running");
     }
 
     fn read_token(&self, name: &str) -> Option<String> {
@@ -632,4 +643,45 @@ fn a_rolled_back_update_is_reported() {
         "Update to v9.9.9 failed to start; rolled back"
     );
     assert!(!failed.exists());
+}
+
+#[cfg(all(not(feature = "native-install"), any(windows, unix)))]
+#[test]
+#[ignore = "waits for the full portable update health deadline"]
+fn portable_update_rolls_back_after_health_timeout() {
+    let mut home = Home::new();
+    let config = home.config_text();
+    let note = home.workspace().join("kept.txt");
+    std::fs::write(&note, b"workspace before update").unwrap();
+
+    // Both copies are the local test build. Only the supervisor's disposable
+    // executable can be replaced by the production self-replace and restart.
+    let mut old = home.executable.as_os_str().to_owned();
+    old.push(".old");
+    let old = PathBuf::from(old);
+    std::fs::copy(&home.executable, &old).unwrap();
+    let run = home.root().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let pending = run.join("update-pending.json");
+    let version = env!("CARGO_PKG_VERSION");
+    std::fs::write(
+        &pending,
+        json!({ "from": "0.0.1", "to": version, "old": old }).to_string(),
+    )
+    .unwrap();
+
+    // Deny the daemon its loopback port until the restored supervisor
+    // consumes the failure marker, then verify that it can serve again.
+    let blocked = TcpListener::bind(("127.0.0.1", home.server_port)).unwrap();
+    home.spawn_supervisor();
+    let error = format!("Update to v{version} failed to start; rolled back");
+    home.wait_for("rollback", |status| status["update"]["lastError"] == error);
+    drop(blocked);
+    let status = home.wait_for_kind("running");
+    assert_eq!(status["update"]["lastError"], error);
+    assert!(!old.exists());
+    assert!(!pending.exists());
+    assert!(!run.join("update-failed.json").exists());
+    assert_eq!(home.config_text(), config);
+    assert_eq!(std::fs::read(note).unwrap(), b"workspace before update");
 }

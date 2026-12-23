@@ -962,6 +962,9 @@ fn non_empty_env_path(name: &'static str) -> io::Result<Option<PathBuf>> {
 }
 
 #[cfg(test)]
+mod retired_profile_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

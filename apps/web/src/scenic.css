@@ -683,7 +683,6 @@ button.scenic-thread[aria-expanded='true'] {
   border-radius: var(--control-radius);
 }
 
-/* Browser task and spoken replies, for a session without a composer. */
 .session-tools {
   width: 100%;
   max-width: 760px;
@@ -693,6 +692,17 @@ button.scenic-thread[aria-expanded='true'] {
 
 .session-tools:empty {
   display: none;
+}
+
+.composer-browser-tools {
+  max-height: min(40dvh, 360px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+
+.composer-browser-tools :is(input, select) {
+  max-width: 100%;
 }
 
 .scenic-shell .session-tools > * {

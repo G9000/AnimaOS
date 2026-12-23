@@ -1,7 +1,7 @@
 //! Putting a verified binary in place, keeping the previous one for rollback.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::UpdateError;
@@ -10,8 +10,7 @@ use super::UpdateError;
 /// current one at `{exe}.old`. Returns the `.old` path.
 pub fn swap(new_binary: &[u8]) -> Result<PathBuf, UpdateError> {
     let exe = running_exe()?;
-    let old = keep_old(&exe)?;
-    let staged = stage(new_binary, &exe)?;
+    let (staged, old) = prepare(new_binary, &exe)?;
     let replaced = self_replace::self_replace(&staged);
     let _ = fs::remove_file(&staged);
     replaced?;
@@ -31,12 +30,8 @@ fn replace_at(
     target: &Path,
     make_executable: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<PathBuf, UpdateError> {
-    let old = keep_old(target)?;
-    let staged = stage(new_binary, target)?;
-    if let Err(error) = fs::rename(&staged, target) {
-        let _ = fs::remove_file(&staged);
-        return Err(error.into());
-    }
+    let (staged, old) = prepare(new_binary, target)?;
+    replace_staged(staged, target)?;
     warn_unless_executable(target, make_executable);
     Ok(old)
 }
@@ -83,29 +78,50 @@ pub(super) fn old_path(exe: &Path) -> PathBuf {
     exe.with_file_name(name)
 }
 
-fn keep_old(exe: &Path) -> io::Result<PathBuf> {
+/// Finish both writes before replacing an existing rollback copy. A staging
+/// collision or a failed copy must leave both installed binaries intact.
+fn prepare(new_binary: &[u8], exe: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let current = fs::File::open(exe)?;
+    let permissions = current.metadata()?.permissions();
+    let staged = stage(new_binary, exe, permissions.clone())?;
     let old = old_path(exe);
-    fs::copy(exe, &old)?;
-    Ok(old)
+    let saved = stage(current, &old, permissions).and_then(|backup| replace_staged(backup, &old));
+    if let Err(error) = saved {
+        let _ = fs::remove_file(staged);
+        return Err(error);
+    }
+    Ok((staged, old))
 }
 
-/// Write `bytes` to a new file next to `exe` (same file system, so the final
-/// rename is atomic), with the same permissions as `exe` plus its exec bit.
-fn stage(bytes: &[u8], exe: &Path) -> io::Result<PathBuf> {
+fn replace_staged(staged: PathBuf, target: &Path) -> io::Result<()> {
+    if let Err(error) = fs::rename(&staged, target) {
+        let _ = fs::remove_file(staged);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Stage next to the destination so its final rename stays on one filesystem.
+fn stage(
+    mut source: impl io::Read,
+    destination: &Path,
+    permissions: fs::Permissions,
+) -> io::Result<PathBuf> {
     let mut name = std::ffi::OsString::from(".");
-    name.push(exe.file_name().unwrap_or_default());
+    name.push(destination.file_name().unwrap_or_default());
     name.push(format!(".new-{}", std::process::id()));
-    let staged = exe.with_file_name(name);
+    let staged = destination.with_file_name(name);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)?;
     let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged)?;
-        file.write_all(bytes)?;
+        io::copy(&mut source, &mut file)?;
         file.sync_all()?;
-        fs::set_permissions(&staged, fs::metadata(exe)?.permissions())?;
+        file.set_permissions(permissions)?;
         ensure_executable(&staged)
     })();
+    drop(file);
     match written {
         Ok(()) => Ok(staged),
         Err(error) => {

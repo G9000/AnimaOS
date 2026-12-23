@@ -331,6 +331,9 @@ impl RunToolCatalog {
             .get(&self.run.agent_id)
             .ok_or(REFUSED)?
             .config();
+        if !crate::permissions::PermissionMode::permits(canonical, name) {
+            return Err(REFUSED);
+        }
         match &entry.origin {
             Origin::Explicit(source) | Origin::MemoryAdd(source) => {
                 if !canonical

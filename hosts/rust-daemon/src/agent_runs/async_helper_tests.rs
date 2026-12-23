@@ -115,7 +115,7 @@ impl Harness {
         );
         admit_fixture_run(&coordinator, &run).await;
         let context = {
-            let mut guard = state.write().await;
+            let guard = state.read().await;
             guard.live.runs().register(&run.id);
             guard
                 .tool_execution_context()
@@ -210,6 +210,36 @@ async fn async_helper_admission_returns_saved_queued_handle_without_global_capac
     assert!(harness.model.requests().is_empty());
     drop(guard);
     harness.coordinator.request_shutdown();
+}
+
+#[tokio::test]
+async fn helper_launch_intersects_grants_before_queuing_async_assignment() {
+    let h = Harness::new(0).await;
+    {
+        let mut state = h.coordinator.state.write().await;
+        let run = state.runs.for_agent(&h.parent.id)[0];
+        state
+            .live
+            .runs()
+            .set_tool_scope(&run.id, h.parent.config.tools.clone().unwrap(), None);
+        let mut updated = h.parent.config.clone();
+        updated
+            .tools
+            .as_mut()
+            .unwrap()
+            .push(ToolRegistry::new().descriptor("memory_add").unwrap());
+        state.restore_agent_config(&h.parent.id, updated);
+    }
+    let handle = h.launch("async-grants", "Research this").await;
+    let state = h.coordinator.state.read().await;
+    let run = state.runs.get(handle["runId"].as_str().unwrap()).unwrap();
+    let helper = state.get_agent(&run.agent_id).unwrap().state;
+    assert_eq!(run.status, RunStatus::Queued);
+    assert!(helper.config.allows_tool("calculate"));
+    assert!(!helper.config.allows_tool("spawn_helper_async"));
+    assert!(!helper.config.allows_tool("memory_add"));
+    drop(state);
+    h.coordinator.request_shutdown();
 }
 
 #[tokio::test]
@@ -427,7 +457,7 @@ async fn foreign_actor(harness: &Harness) -> (AgentState, ToolExecutionContext) 
     run.agent_id = agent.id.clone();
     admit_fixture_run(&harness.coordinator, &run).await;
     let context = {
-        let mut guard = harness.coordinator.state.write().await;
+        let guard = harness.coordinator.state.read().await;
         guard.live.runs().register(&run.id);
         guard
             .tool_execution_context()

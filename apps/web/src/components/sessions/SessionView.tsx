@@ -584,6 +584,8 @@ export function SessionView({
   const voiceKey =
     composer.conversationKey ??
     `${session?.agentId ?? agent.id}\u0000${sessionId ?? 'home'}`;
+  const [browserOpen, setBrowserOpen] = useState(false);
+  useResetOnChange([voiceKey, missing], () => setBrowserOpen(false));
   const readAloud = useReadAloud(
     voiceKey,
     missing ||
@@ -666,46 +668,54 @@ export function SessionView({
     ((session?.activeRuns ?? 0) > 0 &&
       !runs.some((item) => !isTerminalRunStatus(item.run.status)));
   const footer = sessionFooter(session, telegramAvailable, discordAvailable);
-  // Browser task and spoken replies are extra inputs: they live behind the
-  // composer's + button, or stand alone when the session has no composer.
+  const browserControls = browserTask &&
+    (!session || session.kind === 'chat') && (
+      <BrowserTaskControls
+        key={voiceKey}
+        onDismiss={
+          footer.kind === 'composer'
+            ? () => {
+                browserTask.onSelection(null);
+                setBrowserOpen(false);
+              }
+            : undefined
+        }
+        agentId={agent.id}
+        runId={
+          runs
+            .filter((item) =>
+              runs.some(
+                ({ run }) =>
+                  run.status === 'running' ||
+                  run.status === 'awaiting_approval',
+              )
+                ? item.run.status === 'running' ||
+                  item.run.status === 'awaiting_approval'
+                : item.run.status !== 'queued',
+            )
+            .reduce<(typeof runs)[number] | null>(
+              (latest, item) =>
+                !latest || item.run.createdAtMs > latest.run.createdAtMs
+                  ? item
+                  : latest,
+              null,
+            )?.run.id ?? null
+        }
+        disabled={
+          composer.disabled ||
+          composer.sending ||
+          Boolean(composer.runActive) ||
+          checks.enabled
+        }
+        offline={composer.offline}
+        attachments={browserTask.attachments}
+        selection={browserTask.selection}
+        onSelection={browserTask.onSelection}
+      />
+    );
   const sessionTools = (
     <>
-      {browserTask && (!session || session.kind === 'chat') && (
-        <BrowserTaskControls
-          key={voiceKey}
-          agentId={agent.id}
-          runId={
-            runs
-              .filter((item) =>
-                runs.some(
-                  ({ run }) =>
-                    run.status === 'running' ||
-                    run.status === 'awaiting_approval',
-                )
-                  ? item.run.status === 'running' ||
-                    item.run.status === 'awaiting_approval'
-                  : item.run.status !== 'queued',
-              )
-              .reduce<(typeof runs)[number] | null>(
-                (latest, item) =>
-                  !latest || item.run.createdAtMs > latest.run.createdAtMs
-                    ? item
-                    : latest,
-                null,
-              )?.run.id ?? null
-          }
-          disabled={
-            composer.disabled ||
-            composer.sending ||
-            Boolean(composer.runActive) ||
-            checks.enabled
-          }
-          offline={composer.offline}
-          attachments={browserTask.attachments}
-          selection={browserTask.selection}
-          onSelection={browserTask.onSelection}
-        />
-      )}
+      {browserControls}
       {session?.kind === 'chat' &&
         composer.nativeVoice?.agentId === session.agentId &&
         composer.nativeVoice.sessionId === session.id && (
@@ -993,6 +1003,11 @@ export function SessionView({
           }
           conversationKey={voiceKey}
           voiceDisabled={composer.voiceDisabled}
+          onBrowserTask={
+            browserControls && !browserOpen
+              ? () => setBrowserOpen(true)
+              : undefined
+          }
           nativeVoice={
             !session || session.kind === 'chat'
               ? composer.nativeVoice
@@ -1029,6 +1044,11 @@ export function SessionView({
                     />
                   </div>
                 )}
+              {browserOpen && browserControls && (
+                <div className="session-tools composer-browser-tools">
+                  {browserControls}
+                </div>
+              )}
               {checks.controls}
               {session?.kind === 'chat' &&
                 !composer.outcome &&

@@ -1110,6 +1110,7 @@ export function Composer({
   savedAttachmentCount = 0,
   voiceDisabled = false,
   tools,
+  onBrowserTask,
   mode,
   model,
 }: {
@@ -1150,6 +1151,7 @@ export function Composer({
   savedAttachmentCount?: number;
   /** Additional session actions shown beside the composer. */
   tools?: ReactNode;
+  onBrowserTask?: () => void;
   /** Plan or Do for what is sent next; with `model`, the chip beside the
    *  message. */
   mode?: ComposerModeState;
@@ -1499,6 +1501,7 @@ export function Composer({
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
               <ComposerAdd
+                onBrowserTask={onBrowserTask}
                 onTranscription={
                   nativeVoice && attachments && !voiceDisabled && !voice.active
                     ? () => setTranscriptionOpen(true)

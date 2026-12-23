@@ -139,7 +139,7 @@ fn is_coordination_tool(name: &str) -> bool {
 
 #[cfg(test)]
 fn helper_config(parent: &AgentState, name: String) -> AgentConfig {
-    helper_config_in(parent, name, None)
+    helper_config_in(parent, &parent.config, name, None)
 }
 
 /// A helper's config for one assignment. A worktree assignment records its
@@ -147,14 +147,20 @@ fn helper_config(parent: &AgentState, name: String) -> AgentConfig {
 /// whose shared list lives in the global workspace.
 fn helper_config_in(
     parent: &AgentState,
+    caller: &AgentConfig,
     name: String,
     worktree: Option<&worktrees::HelperWorktree>,
 ) -> AgentConfig {
     let mut config = helper_config_base(parent, name);
+    // The latest parent configuration can revoke grants, but a new grant
+    // belongs to a later turn. Keep the launching runtime's ceiling as well.
+    if let Some(tools) = config.tools.as_mut() {
+        tools.retain(|tool| {
+            caller.allows_tool(&tool.name)
+                && (worktree.is_none() || !tool.name.starts_with("todo_"))
+        });
+    }
     if let Some(worktree) = worktree {
-        if let Some(tools) = config.tools.as_mut() {
-            tools.retain(|tool| !tool.name.starts_with("todo_"));
-        }
         if let Some(settings) = config.settings.as_mut() {
             settings
                 .additional
@@ -613,7 +619,19 @@ impl AgentRunCoordinator {
         task: String,
         parent_run: Option<crate::runs::RunLink>,
     ) -> futures::future::BoxFuture<'static, Result<String, String>> {
-        self.spawn_helper_in(parent_id, name, task, parent_run, None)
+        let coordinator = self.clone();
+        Box::pin(async move {
+            let caller = coordinator
+                .state
+                .read()
+                .await
+                .get_agent(&parent_id)
+                .ok_or("Companion no longer exists")?
+                .state;
+            coordinator
+                .spawn_helper_with_options(caller, name, task, parent_run, None, Default::default())
+                .await
+        })
     }
 
     /// `spawn_helper`; with `worktree_repo`, the helper works in its own git
@@ -645,27 +663,9 @@ impl AgentRunCoordinator {
         Ok(policy.max_starts_per_run)
     }
 
-    pub(crate) fn spawn_helper_in(
-        &self,
-        parent_id: String,
-        name: String,
-        task: String,
-        parent_run: Option<crate::runs::RunLink>,
-        worktree_repo: Option<String>,
-    ) -> futures::future::BoxFuture<'static, Result<String, String>> {
-        self.spawn_helper_with_options(
-            parent_id,
-            name,
-            task,
-            parent_run,
-            worktree_repo,
-            helper_options::HelperOptions::default(),
-        )
-    }
-
     pub(crate) fn spawn_helper_with_options(
         &self,
-        parent_id: String,
+        caller: AgentState,
         name: String,
         task: String,
         parent_run: Option<crate::runs::RunLink>,
@@ -702,14 +702,7 @@ impl AgentRunCoordinator {
                     None => None,
                 };
                 let result = coordinator
-                    .spawn_helper_owned(
-                        parent_id,
-                        name,
-                        task,
-                        parent_run,
-                        worktree.as_ref(),
-                        options,
-                    )
+                    .spawn_helper_owned(caller, name, task, parent_run, worktree.as_ref(), options)
                     .await;
                 let Some(worktree) = worktree else {
                     return result;
@@ -737,7 +730,7 @@ impl AgentRunCoordinator {
 
     async fn spawn_helper_owned(
         &self,
-        parent_id: String,
+        caller: AgentState,
         name: String,
         task: String,
         parent_run: Option<crate::runs::RunLink>,
@@ -745,6 +738,7 @@ impl AgentRunCoordinator {
         options: helper_options::HelperOptions,
     ) -> Result<String, String> {
         let coordinator = self;
+        let parent_id = caller.id;
         let task = options.task(&task)?;
         let task = match worktree {
             Some(worktree) => {
@@ -764,6 +758,9 @@ impl AgentRunCoordinator {
                 .ok_or("Companion no longer exists")?;
             if !is_standalone(&parent.state) {
                 return Err("Helpers cannot spawn helpers".to_string());
+            }
+            if !crate::permissions::PermissionMode::permits(&parent.state.config, "spawn_helper") {
+                return Err("Helper launches require more than read-only permissions".into());
             }
             // Reserve shared run capacity before creating any durable agent.
             let permit = coordinator
@@ -799,7 +796,7 @@ impl AgentRunCoordinator {
                         .into(),
                 );
             }
-            let mut config = helper_config_in(&parent.state, name, worktree);
+            let mut config = helper_config_in(&parent.state, &caller.config, name, worktree);
             options.apply(&parent.state.config, &mut config)?;
             if options.route.is_none() {
                 inherit_launch_model(&guard, parent_run.as_ref(), &mut config);
@@ -1513,7 +1510,12 @@ impl AgentRunCoordinator {
         guard
             .ensure_profile_owned()
             .map_err(|e| ApiError::service_unavailable(e.to_string()))?;
-        validate_run_request(&guard, &request.agent_id, &request.room)?;
+        validate_run_request(
+            &guard,
+            &request.agent_id,
+            &request.room,
+            request.parent.as_ref(),
+        )?;
         if guard.agents.contains_key(&request.agent_id) {
             Ok(())
         } else {
@@ -1724,7 +1726,7 @@ impl AgentRunCoordinator {
             previous_attempt_ids,
         ) = {
             let mut guard = self.state.write().await;
-            validate_run_request(&guard, &agent_id, &room)?;
+            validate_run_request(&guard, &agent_id, &room, parent.as_ref())?;
             goal_lookup_tools = if goal_check_run {
                 Some(
                     crate::schedules::goal_checks::claimed(
@@ -3331,8 +3333,24 @@ fn validate_run_request(
     state: &DaemonState,
     agent_id: &str,
     room: &RunRoom,
+    caller: Option<&crate::runs::RunLink>,
 ) -> Result<(), ApiError> {
     if let Some(target) = agent_config(state, agent_id) {
+        // A peer keeps its own configuration. Check it against the sending
+        // turn's ceiling both before admission and when starting the run.
+        if let Some(link) = caller.filter(|_| {
+            matches!(room, RunRoom::Peer { .. } | RunRoom::Delegated { .. })
+                && is_standalone_config(target)
+        }) {
+            if target.tools.iter().flatten().any(|tool| {
+                !is_coordination_tool(&tool.name)
+                    && !state.live.runs().has_scoped_tool(&link.run_id, &tool.name)
+            }) {
+                return Err(ApiError::bad_request_static(
+                    "The other agent would exceed this turn's tool permissions",
+                ));
+            }
+        }
         if let Some(parent_id) = config_helper_parent(target) {
             if !matches!(room, RunRoom::Delegated { parent_id: source } | RunRoom::DelegatedIn { parent_id: source, .. } if source == parent_id)
             {

@@ -13,6 +13,9 @@ mod autonomy_tests;
 #[path = "mcp_refresh_tests.rs"]
 mod refresh_tests;
 
+#[path = "mcp_recovery_tests.rs"]
+mod recovery_tests;
+
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},

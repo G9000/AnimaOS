@@ -406,7 +406,7 @@ fn run_root_only_trusts_helper_worktree_roots() {
         display_path: ".worktrees/anima-helper-abc12345".into(),
         report: None,
     };
-    let helper = super::helper_config_in(&parent, "Helper".into(), Some(&worktree));
+    let helper = super::helper_config_in(&parent, &parent.config, "Helper".into(), Some(&worktree));
     assert_eq!(
         super::worktrees::run_root(&helper),
         Some(worktree.root.clone())
@@ -429,6 +429,7 @@ fn run_root_only_trusts_helper_worktree_roots() {
     assert_eq!(
         super::worktrees::run_root(&super::helper_config_in(
             &parent,
+            &parent.config,
             "Helper".into(),
             Some(&forged)
         )),
