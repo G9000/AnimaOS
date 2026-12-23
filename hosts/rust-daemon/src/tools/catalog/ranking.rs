@@ -416,6 +416,30 @@ mod tests {
     }
 
     #[test]
+    fn terminal_session_queries_rank_the_requested_action_first() {
+        let names = crate::permissions::PermissionMode::Operate
+            .tool_names()
+            .unwrap();
+        let descriptors = crate::tools::ToolRegistry::new()
+            .resolve_descriptors(names)
+            .unwrap();
+        let entries: Vec<_> = descriptors
+            .iter()
+            .map(|tool| entry(&tool.name, &tool.description))
+            .collect();
+        for (query, expected) in [
+            ("start an interactive terminal application", "app_start"),
+            ("send text and Enter to a running terminal app", "app_send"),
+            ("stop the running terminal app", "app_stop"),
+            ("stop a terminal session", "app_stop"),
+            ("start a terminal program", "app_start"),
+            ("read the screen of a terminal session", "app_read"),
+        ] {
+            assert_eq!(top(query, &entries)[0], expected, "{query}");
+        }
+    }
+
+    #[test]
     fn saving_a_script_and_running_it_are_distinct_capabilities() {
         let entries = [
             entry("bash", "Run a command in the workspace"),

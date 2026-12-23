@@ -2182,6 +2182,9 @@ fn m47_shell_call(
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(root),
     )
+    .with_execution_service(Arc::new(
+        crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+    ))
     .with_cancel(Some(run_cancel));
     let mut config = crate::agent_runs::test_support::companion_config("M47 shell caller");
     config.tools = Some(ToolRegistry::new().resolve_descriptors(["bash"]).unwrap());

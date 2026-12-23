@@ -2483,7 +2483,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_start",
-            "Start a terminal program and return its screen on hosts that can stop every child process. At most four sessions can be open at once. Idle sessions stop after 30 minutes.",
+            "Start an interactive terminal program and show its initial screen. Requires a host that can terminate all child processes. Up to four sessions can be open at once. Idle sessions close after 30 minutes.",
             object_parameters(vec![
                 required_parameter(
                     "command",
@@ -2505,7 +2505,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_send",
-            "Type text and/or press keys in an app session, then return its screen. Text is typed literally; press Enter to submit.",
+            "Type text, press keys or do both in a terminal app session, then return its screen. Text is typed literally. Press Enter to submit.",
             object_parameters(vec![
                 id(),
                 optional_parameter("text", string_parameter("Text to type")),
@@ -2524,7 +2524,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_read",
-            "Read an app session's screen and the output since your last read. Optionally wait for text to appear or for output to settle.",
+            "Read the current screen of a terminal app session and any output since your last read. Optionally wait for text to appear or for output to settle.",
             object_parameters(vec![
                 id(),
                 wait_ms("Longest wait in milliseconds; without until, returns once output settles"),
@@ -2536,7 +2536,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_stop",
-            "Stop an app session and every process it started",
+            "Stop a running terminal app session and all its child processes.",
             object_parameters(vec![id()]),
         ),
         process::execute_app_stop,
@@ -2544,7 +2544,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_list",
-            "List this agent's app sessions",
+            "List this agent's terminal app sessions.",
             object_parameters(Vec::new()),
         ),
         process::execute_app_list,
