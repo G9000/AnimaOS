@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "suiteDigests": {
+    "development": "0337c4d173cf349b530d0880a8aed0f0b6e86b72af114641fb876bcb5f882dc1",
+    "evaluation": "028899ed1092af719203c3514d0c374e4c5aedf1c9456cc0ec2c1a33fb5985fe"
+  },
+  "packageHashes": {
+    "original": "b716c9d20fe3f1fddb08333f586f2c31f80ae697a9df46fb261c7d68a240f54a",
+    "repair": "daf9f217f675527c6ff1d521321b6c01cf9827496055f2c437ba010d4aa5852c",
+    "replay": "7afb67d461f4ca3f1c0c2c22d8beccd189f35188d358a7048085eb7a60f2ee43",
+    "lostEffect": "e7ee90e207089b078b661170fba984ccf29f025c5b3123653e64d1764517f705"
+  },
+  "budget": {
+    "maxTokens": 1024,
+    "maxToolIterations": 8,
+    "shared": {
+      "budget": {
+        "max_artifact_bytes": 16777216,
+        "max_capability_steps": null,
+        "max_concurrent_runs": null,
+        "max_download_bytes": null,
+        "max_estimated_cost_micros": null,
+        "max_input_tokens": 4000000,
+        "max_output_tokens": 262144,
+        "max_total_tokens": 4262144,
+        "max_turns": null,
+        "max_wall_time_ms": 120000,
+        "require_approval_at_percent": null
+      },
+      "maxInflightOperations": 16,
+      "maxModelAttempts": 96,
+      "maxRetries": 0,
+      "maxToolCalls": 192
+    }
+  },
+  "development": {
+    "original": "source",
+    "sales-only": "preserve",
+    "missing-feed": "temporary",
+    "inventory-route": "wrongSkill"
+  },
+  "evaluation": {
+    "fresh": "followUp",
+    "returns": "followUp",
+    "alphabetize": "unrelated",
+    "review": "effect"
+  },
+  "release": {
+    "digest": "ac4cb8a49aff41842090d71edeb73083047c0f5ed995eca1b94dcd3dcc02a97d",
+    "ids": [
+      "sealed-01",
+      "sealed-02",
+      "sealed-03",
+      "sealed-04",
+      "sealed-05",
+      "sealed-06",
+      "sealed-07",
+      "sealed-08"
+    ]
+  },
+  "models": {
+    "synthetic-reconcile-v1": ["original", "repair", "replay", "lostEffect"],
+    "synthetic-receipt-v1": ["original"]
+  }
+}

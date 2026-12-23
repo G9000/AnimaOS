@@ -1,4 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
+import { useLatest } from '../hooks/useLatest';
 import {
   memo,
   useCallback,
@@ -21,7 +22,11 @@ import {
 } from './sessions/SecondOpinion';
 import type { SecondOpinions } from '../hooks/useSecondOpinions';
 import type { SaveOutcome, SavedState } from '../hooks/useSaveToMemory';
-import type { ActionReceipt, SessionSummary } from '@animaos/sdk';
+import type {
+  ActionReceipt,
+  SessionSummary,
+  WorkspaceFileEntry,
+} from '@animaos/sdk';
 import type { AgentDetail, ChatMessage } from '../lib/types';
 import { AlertIcon, SendIcon, StopIcon } from './icons';
 import { PhosphorIcon } from './PhosphorIcon';
@@ -32,7 +37,15 @@ import {
   type ComposerModeState,
   type ComposerModelState,
 } from './ComposerMode';
-import { ComposerAdd } from './ComposerAdd';
+import { ComposerAdd, type ComposerAction } from './ComposerAdd';
+import { ComposerFileMenu } from './ComposerFileMenu';
+import {
+  useWorkspaceMentions,
+  type WorkspaceFileSource,
+} from '../hooks/useWorkspaceMentions';
+import { useComposerIntents } from '../hooks/useComposerIntents';
+import type { ComposerIntent } from '../lib/composer-intents';
+import { isMacPlatform } from '../lib/platform';
 import {
   buildTranscript,
   isAcceptedBudgetWrapupMessage,
@@ -610,7 +623,6 @@ export const MessageList = memo(function MessageList({
   agent: AgentDetail;
   sending: boolean;
   scrollerRef: React.RefObject<HTMLDivElement | null>;
-  /** Older history exists: show a control and load it on scroll to the top. */
   hasOlder?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => void;
@@ -651,6 +663,33 @@ export const MessageList = memo(function MessageList({
   const viewport = useRef<{ width: number; height: number } | null>(null);
   const tailRef = useRef<HTMLDivElement>(null);
   const hasTail = tail != null;
+  const firstMessageId = agent.messages[0]?.id;
+  const requestedHead = useRef<string | null>(null);
+  const checkHistory = useCallback(
+    (scroller: HTMLDivElement) => {
+      if (
+        !hasOlder ||
+        loadingOlder ||
+        !onLoadOlder ||
+        highlightMessageId ||
+        !firstMessageId
+      )
+        return;
+      const { clientHeight, scrollHeight, scrollTop } = scroller;
+      // Fill a short window even when there is no room to scroll up yet.
+      if (
+        !clientHeight ||
+        (atBottom.current && scrollHeight - clientHeight > 80)
+      )
+        return;
+      if (scrollTop > Math.min(320, clientHeight / 2)) return;
+      if (requestedHead.current === firstMessageId) return;
+      requestedHead.current = firstMessageId;
+      onLoadOlder();
+    },
+    [hasOlder, loadingOlder, onLoadOlder, highlightMessageId, firstMessageId],
+  );
+  const checkHistoryRef = useLatest(checkHistory);
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return;
@@ -660,16 +699,21 @@ export const MessageList = memo(function MessageList({
         height: scroller.clientHeight,
       };
       if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
+      checkHistoryRef.current(scroller);
     });
     // Wrapping changes when the window or keyboard changes size, even
     // without a new message. Leave older history where the owner put it.
     observer.observe(scroller);
     if (tailRef.current) observer.observe(tailRef.current);
     return () => observer.disconnect();
-  }, [hasTail, scrollerRef]);
+  }, [hasTail, scrollerRef, checkHistoryRef]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
-  const firstMessageId = agent.messages[0]?.id;
-  const anchor = useRef<{ firstId: string | undefined; height: number }>({
+  const anchor = useRef<{
+    firstId: string | undefined;
+    height: number;
+    turn?: Element;
+    offset?: number;
+  }>({
     firstId: firstMessageId,
     height: 0,
   });
@@ -899,20 +943,36 @@ export const MessageList = memo(function MessageList({
   useLayoutEffect(() => {
     const element = scrollerRef.current;
     if (!element) return;
-    // Workflow cards resize independently of history. Only transcript growth
-    // above the reading position belongs in the prepend adjustment.
     const height = element.scrollHeight - (tailRef.current?.offsetHeight ?? 0);
+    const offset = (turn: Element) =>
+      turn.getBoundingClientRect().top -
+      element.getBoundingClientRect().top +
+      element.scrollTop;
     const previous = anchor.current;
     if (
       previous.firstId !== undefined &&
       previous.firstId !== firstMessageId &&
       !atBottom.current
     ) {
-      element.scrollTop += height - previous.height;
+      // A day divider can appear above the old first turn while live replies
+      // arrive below it. Measure that turn, not the change in total height.
+      element.scrollTop +=
+        previous.turn?.isConnected && previous.offset !== undefined
+          ? offset(previous.turn) - previous.offset
+          : height - previous.height;
     }
-    anchor.current = { firstId: firstMessageId, height };
-  }, [firstMessageId, agent.messages, scrollerRef]);
+    const turn = loadingOlder
+      ? element.querySelector('.studio-message-anchor > :not(.chat-day)')
+      : null;
+    anchor.current = turn?.getClientRects().length
+      ? { firstId: firstMessageId, height, turn, offset: offset(turn) }
+      : { firstId: firstMessageId, height };
+  }, [firstMessageId, agent.messages, loadingOlder, scrollerRef]);
   // After the effects above settle the scroll position.
+  useLayoutEffect(() => {
+    if (!hasOlder || !firstMessageId) requestedHead.current = null;
+    if (scrollerRef.current) checkHistory(scrollerRef.current);
+  }, [checkHistory, firstMessageId, hasOlder, scrollerRef]);
   useLayoutEffect(() => {
     trackTopDay();
   }, [transcript, trackTopDay]);
@@ -940,6 +1000,8 @@ export const MessageList = memo(function MessageList({
           ref={scrollerRef}
           className="studio-message-scroller relative z-[1] min-h-0 flex-1 overflow-y-auto"
           aria-label={`Conversation with ${agent.name}`}
+          aria-busy={loadingOlder || undefined}
+          tabIndex={hasOlder ? 0 : undefined}
           onScroll={(event) => {
             const element = event.currentTarget;
             // A scroll from the last layout can arrive after the viewport
@@ -957,14 +1019,7 @@ export const MessageList = memo(function MessageList({
               80;
             setAwayFromBottom(!atBottom.current);
             scheduleTrackTopDay();
-            if (
-              element.scrollTop < 40 &&
-              hasOlder &&
-              !loadingOlder &&
-              !highlightMessageId
-            ) {
-              onLoadOlder?.();
-            }
+            checkHistory(element);
           }}
         >
           {transcript.length === 0 && !sending && loading ? (
@@ -990,18 +1045,6 @@ export const MessageList = memo(function MessageList({
                     summary={summary}
                     onShowOriginals={hasOlder ? onLoadOlder : undefined}
                   />
-                )}
-                {hasOlder && onLoadOlder && (
-                  <button
-                    type="button"
-                    className="studio-tool-button session-load-older"
-                    onClick={onLoadOlder}
-                    disabled={loadingOlder}
-                  >
-                    {loadingOlder
-                      ? 'Loading older messages…'
-                      : 'Load older messages'}
-                  </button>
                 )}
                 {transcript.map((item, index) => {
                   const ids = anchorsByItem[index];
@@ -1072,7 +1115,8 @@ export const MessageList = memo(function MessageList({
             className="studio-jump-latest"
             onClick={jumpToLatest}
           >
-            ↓ Jump to latest
+            <PhosphorIcon name="down" />
+            Jump to latest
           </button>
         )}
       </div>
@@ -1085,6 +1129,9 @@ export const MessageList = memo(function MessageList({
  *  session, a loading state): the next composer takes focus back so the
  *  owner's typing continues instead of landing on the page. */
 let composerFocusHandoff = false;
+
+/** Takes back something the composer did at once. */
+export type ComposerUndo = () => Promise<void>;
 
 export function Composer({
   agentName,
@@ -1112,7 +1159,12 @@ export function Composer({
   tools,
   onBrowserTask,
   mode,
+  modeChip = true,
   model,
+  files,
+  shortcuts,
+  onOpenPage,
+  approval,
 }: {
   agentName: string;
   /** Suggestions belong to the editable input, only in an empty chat. */
@@ -1155,7 +1207,19 @@ export function Composer({
   /** Plan or Do for what is sent next; with `model`, the chip beside the
    *  message. */
   mode?: ComposerModeState;
+  /** Without the chip, planning shows as "Plan first" above the draft. */
+  modeChip?: boolean;
   model?: ComposerModelState;
+  /** Workspace files for `@`. */
+  files?: WorkspaceFileSource;
+  /** Does what a plain request asks for at once; resolves to its Undo. */
+  shortcuts?: (intent: ComposerIntent) => Promise<ComposerUndo | null>;
+  onOpenPage?: (page: 'appearance' | 'approvals') => void;
+  /** The decision the box asks for, given how much of it to show. */
+  approval?: {
+    id: string;
+    render(part: { words: boolean; onStop?: () => void }): ReactNode;
+  };
   attachments?: {
     items: readonly AttachmentDraft[];
     onAdd(files: readonly File[]): void;
@@ -1187,6 +1251,23 @@ export function Composer({
   const { changeDraft, shownDraft } = voice;
   const [voiceStatus, setVoiceStatus] = useState<HTMLDivElement | null>(null);
   const [transcriptionOpen, setTranscriptionOpen] = useState(false);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  // On a narrow screen the box folds to one line when it is left. It waits
+  // for the tap that left it, or what was tapped would move away first.
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const settle = () => {
+      if (document.activeElement !== taRef.current) setOpen(false);
+    };
+    document.addEventListener('click', settle);
+    document.addEventListener('keyup', settle);
+    return () => {
+      document.removeEventListener('click', settle);
+      document.removeEventListener('keyup', settle);
+    };
+  }, [open]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const recallRef = useRef<Recall>({ cursor: -1, stash: '' });
   /** Shows a recalled message with the caret after its last character. */
   const showRecalled = (value: string) => {
@@ -1200,6 +1281,8 @@ export function Composer({
     if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
     pushSent(historyKey, text ?? draft);
     recallRef.current = { cursor: -1, stash: '' };
+    intents.dismissNote();
+    mentions.dismissError();
     onSend(text);
   };
   const menuId = useId();
@@ -1207,15 +1290,6 @@ export function Composer({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [blurred, setBlurred] = useState(false);
   const inputLabel = label ?? `Message ${agentName}`;
-  const suggestions = commands ? slashSuggestions(draft, commands) : [];
-  const menuOpen =
-    !voice.active &&
-    suggestions.length > 0 &&
-    dismissedFor !== draft &&
-    !blurred;
-  const selected = menuOpen
-    ? suggestions[Math.min(activeIndex, suggestions.length - 1)]
-    : null;
   const attachmentsBlocked =
     attachments?.items.some((item) => item.status !== 'ready') ?? false;
   const hasAttachments =
@@ -1229,6 +1303,28 @@ export function Composer({
     !attachmentsBlocked &&
     (draft.trim().length > 0 || hasAttachments);
   const canPick = !disabled && !sending && !offline;
+  const planning = mode?.plan === true && mode.canPlan;
+  const empty =
+    draft.trim().length === 0 &&
+    !attachments?.items.length &&
+    !savedAttachmentCount;
+  const mentions = useWorkspaceMentions(
+    taRef,
+    attachments && canPick ? files : undefined,
+    draft,
+  );
+  const intents = useComposerIntents({
+    draft,
+    chatKey: historyKey,
+    enabled:
+      canPick &&
+      !voice.active &&
+      !planning &&
+      !attachments?.items.length &&
+      !savedAttachmentCount,
+    apply: shortcuts,
+  });
+  const intent = dismissedFor === draft ? null : intents.intent;
   const showStarterArea =
     showStarters &&
     !voice.active &&
@@ -1239,6 +1335,233 @@ export function Composer({
     !attachmentsBlocked &&
     !recovery;
   const steerable = runActive && onSteer !== undefined;
+  // The box asks for the decision. A message of the owner's own stays
+  // visible under it and is never read as an answer.
+  const asking = approval?.id ?? null;
+  const writing = !asking || !empty || voice.active;
+  const askingFocus = useRef(false);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    // The answered request took its focus with it. Phones keep the
+    // keyboard closed.
+    const lost =
+      askingFocus.current &&
+      active === document.body &&
+      !window.matchMedia?.('(pointer: coarse)').matches;
+    askingFocus.current = false;
+    if (!asking) {
+      if (lost) taRef.current?.focus();
+    } else if (!writing && (lost || active === taRef.current)) {
+      // The empty field gives way: typing continues in the answer.
+      box?.querySelector<HTMLElement>('[data-approval-words]')?.focus();
+    }
+    // Only a new question moves focus, not each keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking]);
+
+  const applyIntent = async (found: ComposerIntent) => {
+    const text = draft;
+    pushSent(historyKey, text);
+    recallRef.current = { cursor: -1, stash: '' };
+    changeDraft('');
+    if (!(await intents.run(found)) && taRef.current?.value === '')
+      changeDraft(text);
+  };
+  const startDraft = (text: string) => {
+    changeDraft(text);
+    taRef.current?.focus();
+    requestAnimationFrame(() =>
+      taRef.current?.setSelectionRange(text.length, text.length),
+    );
+  };
+  const addMention = () => {
+    const input = taRef.current;
+    const at = input?.selectionStart ?? draft.length;
+    const before = draft.slice(0, at);
+    const mark = before && !/\s$/.test(before) ? ' @' : '@';
+    changeDraft(before + mark + draft.slice(at));
+    input?.focus();
+    mentions.setCaret(at + mark.length);
+    requestAnimationFrame(() =>
+      input?.setSelectionRange(at + mark.length, at + mark.length),
+    );
+  };
+  const fresh = draft.trim() === '';
+  // From the / list the draft is only the slash, which the action replaces.
+  const actionsFor = (slash: boolean): ComposerAction[] => {
+    const needsEmpty = !slash && !fresh;
+    const blocked = disabled || voice.active;
+    const start = 'Start from an empty message';
+    return [
+      ...(attachments
+        ? [
+            {
+              id: 'attach',
+              icon: 'attach' as const,
+              label: 'Attach files',
+              detail: 'Images, PDFs and documents',
+              disabled: !canPick,
+              onSelect: () => fileInput.current?.click(),
+            },
+          ]
+        : []),
+      ...(attachments && files
+        ? [
+            {
+              id: 'workspace',
+              icon: 'at' as const,
+              label: 'Add from your workspace',
+              detail: 'Or type @ and a file name',
+              disabled: !canPick || blocked,
+              onSelect: slash
+                ? () => {
+                    startDraft('@');
+                    mentions.setCaret(1);
+                  }
+                : addMention,
+            },
+          ]
+        : []),
+      ...(mode && !planning
+        ? [
+            {
+              id: 'plan',
+              icon: 'list' as const,
+              label: 'Plan first',
+              detail: mode.canPlan
+                ? `See the steps before ${agentName} starts`
+                : 'Needs permission to edit files',
+              disabled: !mode.canPlan || blocked,
+              onSelect: () => {
+                mode.onChange(true);
+                taRef.current?.focus();
+              },
+            },
+          ]
+        : []),
+      ...(shortcuts
+        ? [
+            {
+              id: 'remind',
+              icon: 'calendar' as const,
+              label: 'Set a reminder',
+              detail: needsEmpty ? start : 'Like “call Lena at 15:00”',
+              disabled: blocked || needsEmpty,
+              onSelect: () => startDraft('Remind me to '),
+            },
+          ]
+        : []),
+      ...(onOpenPage
+        ? [
+            {
+              id: 'look',
+              icon: 'palette' as const,
+              label: 'Change the look',
+              detail: 'Theme, accent and spacing',
+              onSelect: () => onOpenPage('appearance'),
+            },
+            {
+              id: 'permissions',
+              icon: 'secure' as const,
+              label: 'Permissions',
+              detail: `What ${agentName} may do on its own`,
+              onSelect: () => onOpenPage('approvals'),
+            },
+          ]
+        : []),
+      ...(nativeVoice && attachments && !voiceDisabled && !voice.active
+        ? [
+            {
+              id: 'transcribe',
+              icon: 'mic' as const,
+              label: 'Transcribe audio',
+              detail: 'Turn a recording into text',
+              disabled: !canPick,
+              onSelect: () => setTranscriptionOpen(true),
+            },
+          ]
+        : []),
+      ...(onBrowserTask
+        ? [
+            {
+              id: 'browser',
+              icon: 'globe' as const,
+              label: 'Use a browser',
+              detail: 'Open pages, click and fill in forms',
+              onSelect: onBrowserTask,
+            },
+          ]
+        : []),
+      ...(commands && !slash
+        ? [
+            {
+              id: 'commands',
+              icon: 'terminal' as const,
+              label: 'Commands',
+              detail: needsEmpty ? start : 'Or type / in the message',
+              disabled: blocked || needsEmpty,
+              onSelect: () => {
+                changeDraft('/');
+                taRef.current?.focus();
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+
+  const slashed = commands ? /^\/([a-z-]*)$/.exec(draft)?.[1] : undefined;
+  const slashActions =
+    slashed === undefined
+      ? []
+      : actionsFor(true).filter(
+          (action) =>
+            !action.disabled &&
+            action.label
+              .toLowerCase()
+              .split(' ')
+              .some((word) => word.startsWith(slashed)),
+        );
+  const suggestions = commands ? slashSuggestions(draft, commands) : [];
+  const listable = !voice.active && dismissedFor !== draft && !blurred;
+  const optionCount = slashActions.length + suggestions.length;
+  const menuOpen = listable && optionCount > 0;
+  // Nothing matching closes the list, so the word is just text.
+  const filesOpen =
+    listable &&
+    mentions.mention !== null &&
+    (mentions.status !== null || mentions.matches.length > 0);
+  const listSize = filesOpen
+    ? mentions.matches.length
+    : menuOpen
+      ? optionCount
+      : 0;
+  const activeOption = Math.min(activeIndex, Math.max(0, listSize - 1));
+  const selectedFile = filesOpen ? mentions.matches[activeOption] : undefined;
+  const selectedAction = menuOpen ? slashActions[activeOption] : undefined;
+  const selected = menuOpen
+    ? suggestions[activeOption - slashActions.length]
+    : undefined;
+  const listOpen = menuOpen || filesOpen;
+  const activeName = selectedAction
+    ? `+${selectedAction.id}`
+    : (selected?.name ?? null);
+  const pickAction = (action: ComposerAction) => {
+    changeDraft('');
+    action.onSelect();
+  };
+  const pickFile = (file: WorkspaceFileEntry) => {
+    const at = mentions.mention;
+    if (!at) return;
+    const end = at.start + 1 + at.query.length;
+    const next = draft.slice(0, at.start) + draft.slice(end).replace(/^ /, '');
+    changeDraft(next);
+    mentions.setCaret(at.start);
+    requestAnimationFrame(() =>
+      taRef.current?.setSelectionRange(at.start, at.start),
+    );
+    void mentions.attach(file);
+  };
 
   useResetOnChange([draft], () => setActiveIndex(0));
   useResetOnChange([historyKey], () => {
@@ -1336,16 +1659,26 @@ export function Composer({
         {menuOpen && (
           <SlashCommandMenu
             id={menuId}
+            actions={slashActions}
             commands={suggestions}
-            activeName={selected?.name ?? null}
+            activeName={activeName}
             onPick={(command) => pick(command)}
+            onAction={pickAction}
           />
         )}
-        {attachments && (
-          <AttachmentChips
-            items={attachments.items}
-            onRemove={attachments.onRemove}
+        {filesOpen && (
+          <ComposerFileMenu
+            id={menuId}
+            files={mentions.matches}
+            activePath={selectedFile?.path ?? null}
+            status={mentions.status}
+            onPick={pickFile}
           />
+        )}
+        {mentions.error && (
+          <p role="alert" className="text-xs text-danger">
+            {mentions.error}
+          </p>
         )}
         {attachments?.error && (
           <p role="alert" className="text-xs text-danger">
@@ -1389,10 +1722,84 @@ export function Composer({
             {voice.edit.applied ? 'Undo cleanup' : 'Clean up dictation'}
           </button>
         )}
+        {intents.note && (
+          <div className="composer-note" role="status">
+            <span>{intents.note.text}</span>
+            {intents.note.undo && (
+              <button
+                type="button"
+                className="studio-tool-button"
+                disabled={intents.busy}
+                onClick={() => void intents.undo()}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
         <AttachmentDropZone disabled={!canPick} onAdd={attachments?.onAdd}>
-          <div className="studio-composer-box composer-bar">
-            <div ref={setVoiceStatus} className="composer-voice-status" />
-            <div className="composer-row">
+          <div
+            ref={setBox}
+            className="studio-composer-box composer-bar"
+            data-empty={(empty && !planning) || undefined}
+            data-open={open || undefined}
+            data-voice={voice.active || undefined}
+            data-asking={asking ? true : undefined}
+          >
+            {approval && (
+              <div
+                className="composer-approval"
+                onFocus={() => {
+                  askingFocus.current = true;
+                }}
+                onBlur={(event) => {
+                  if (
+                    event.relatedTarget &&
+                    !event.currentTarget.contains(event.relatedTarget)
+                  )
+                    askingFocus.current = false;
+                }}
+              >
+                {approval.render({
+                  words: !writing,
+                  onStop: writing || !runActive ? undefined : onStop,
+                })}
+              </div>
+            )}
+            {((attachments?.items.length ?? 0) > 0 ||
+              (planning && !modeChip) ||
+              mentions.adding) && (
+              <div className="composer-tray">
+                {attachments && (
+                  <AttachmentChips
+                    items={attachments.items}
+                    onRemove={attachments.onRemove}
+                  />
+                )}
+                {mentions.adding && (
+                  <span className="composer-tray-chip" role="status">
+                    Adding {revealInvisible(mentions.adding).text}…
+                  </span>
+                )}
+                {planning && !modeChip && (
+                  <span className="composer-tray-chip">
+                    <PhosphorIcon name="list" />
+                    Plan first
+                    <button
+                      type="button"
+                      aria-label="Remove Plan first"
+                      onClick={() => {
+                        mode.onChange(false);
+                        taRef.current?.focus();
+                      }}
+                    >
+                      <PhosphorIcon name="close" />
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="composer-row" hidden={!writing}>
               <textarea
                 data-workspace-composer
                 ref={taRef}
@@ -1405,7 +1812,9 @@ export function Composer({
                   // Typing makes a recalled message the user's own draft.
                   recallRef.current = { cursor: -1, stash: '' };
                   changeDraft(e.target.value);
+                  mentions.syncCaret();
                 }}
+                onSelect={mentions.syncCaret}
                 onKeyDown={(e) => {
                   if (voice.active) {
                     if (e.key === 'Enter') e.preventDefault();
@@ -1416,7 +1825,7 @@ export function Composer({
                   // ↑ on the first line brings back the last message sent
                   // here, ↓ on the last line walks forward to the draft.
                   if (
-                    !selected &&
+                    !listSize &&
                     !composing &&
                     !disabled &&
                     (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
@@ -1450,23 +1859,21 @@ export function Composer({
                       }
                     }
                   }
-                  if (selected) {
+                  if (e.key === 'Escape' && (listOpen || intent)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDismissedFor(draft);
+                    return;
+                  }
+                  if (listSize > 0) {
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault();
                       const step = e.key === 'ArrowDown' ? 1 : -1;
                       setActiveIndex(
                         (index) =>
-                          (Math.min(index, suggestions.length - 1) +
-                            step +
-                            suggestions.length) %
-                          suggestions.length,
+                          (Math.min(index, listSize - 1) + step + listSize) %
+                          listSize,
                       );
-                      return;
-                    }
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setDismissedFor(draft);
                       return;
                     }
                     if (
@@ -1474,61 +1881,109 @@ export function Composer({
                       (e.key === 'Enter' && !e.shiftKey && !composing)
                     ) {
                       e.preventDefault();
-                      pick(selected, e.key === 'Tab');
+                      if (selectedFile) pickFile(selectedFile);
+                      else if (selectedAction) pickAction(selectedAction);
+                      else if (selected) pick(selected, e.key === 'Tab');
                       return;
                     }
                   }
                   if (e.key === 'Enter' && !e.shiftKey && !composing) {
                     e.preventDefault();
                     if (!canSend) return;
-                    if ((e.metaKey || e.ctrlKey) && steerable) onSteer?.();
+                    if (intent && !e.metaKey && !e.ctrlKey)
+                      void applyIntent(intent);
+                    else if ((e.metaKey || e.ctrlKey) && steerable) onSteer?.();
                     else send();
                   }
                 }}
                 onFocus={() => {
                   voice.onFocus();
                   setBlurred(false);
+                  setOpen(true);
                 }}
                 onBlur={() => setBlurred(true)}
                 rows={1}
                 aria-label={inputLabel}
-                aria-autocomplete={commands ? 'list' : undefined}
-                aria-controls={menuOpen ? menuId : undefined}
+                aria-autocomplete={commands || files ? 'list' : undefined}
+                aria-controls={listOpen ? menuId : undefined}
                 aria-activedescendant={
-                  selected ? `${menuId}-${selected.name}` : undefined
+                  selectedFile
+                    ? `${menuId}-${activeOption}`
+                    : activeName
+                      ? `${menuId}-${activeName}`
+                      : undefined
                 }
                 placeholder={`${inputLabel}…`}
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
               <ComposerAdd
-                onBrowserTask={onBrowserTask}
-                onTranscription={
-                  nativeVoice && attachments && !voiceDisabled && !voice.active
-                    ? () => setTranscriptionOpen(true)
-                    : undefined
-                }
+                actions={actionsFor(false)}
+                anchor={box}
+                fileInput={fileInput}
                 attachments={
                   attachments && {
                     disabled: !canPick,
                     onAdd: attachments.onAdd,
                   }
                 }
-                commands={
-                  commands && {
-                    disabled: disabled || voice.active || draft.trim() !== '',
-                    onStart: () => {
-                      changeDraft('/');
-                      taRef.current?.focus();
-                    },
-                  }
-                }
               />
-              <div className="composer-controls">
-                <ComposerMode mode={mode} model={model} />
+              {/* While words are heard, the waveform takes the tools' place. */}
+              <div ref={setVoiceStatus} className="composer-voice-status" />
+              <div className="composer-hint" aria-live="polite">
+                {intent ? (
+                  <strong>
+                    <PhosphorIcon name={intent.icon} />
+                    <span>{intent.label}</span>
+                  </strong>
+                ) : runActive && draft.trim() ? (
+                  <span>
+                    Sends next
+                    {steerable && (
+                      <span className="composer-hint-more">
+                        . {isMacPlatform() ? '⌘' : 'Ctrl'}+Enter adds it now
+                      </span>
+                    )}
+                  </span>
+                ) : null}
+              </div>
+              {empty && !planning && !runActive && commands && (
+                <span className="composer-hint composer-hint-keys" aria-hidden>
+                  Type / for actions
+                  {files && attachments ? ' or @ to add a file' : ''}
+                </span>
+              )}
+              <div
+                className="composer-controls"
+                onMouseDown={(event) => {
+                  // Pressing a button here keeps the keyboard in the message.
+                  if (
+                    document.activeElement === taRef.current &&
+                    (event.target as Element).closest('.composer-send')
+                  )
+                    event.preventDefault();
+                }}
+              >
+                {modeChip ? (
+                  <ComposerMode mode={mode} model={model} />
+                ) : (
+                  <ComposerMode model={model} />
+                )}
+                {runActive && onStop && !empty && (
+                  <button
+                    type="button"
+                    onClick={onStop}
+                    aria-label="Stop"
+                    title="Stop this reply"
+                    className="composer-icon"
+                  >
+                    <StopIcon size={16} />
+                  </button>
+                )}
                 <DictationControl
                   scope={nativeVoice}
                   statusTarget={voiceStatus}
                   compact
+                  prominent={empty && !(runActive && onStop)}
                   disabled={!canPick || voiceDisabled || transcriptionOpen}
                   conversationKey={historyKey}
                   onStart={voice.begin}
@@ -1536,19 +1991,33 @@ export function Composer({
                   onTranscript={voice.receive}
                   onInterim={voice.setInterim}
                 />
-                {runActive && onStop ? (
+                {runActive && onStop && empty ? (
                   <button
                     type="button"
                     onClick={onStop}
-                    aria-label="Stop"
-                    className="composer-send composer-stop flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95"
+                    className="composer-chip composer-stop"
                   >
-                    <StopIcon size={20} />
+                    <StopIcon size={16} />
+                    Stop
+                  </button>
+                ) : intent ? (
+                  <button
+                    type="button"
+                    onClick={() => void applyIntent(intent)}
+                    disabled={!canSend || intents.busy}
+                    className="composer-send composer-apply"
+                  >
+                    <PhosphorIcon name="check" />
+                    {intent.action}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => send()}
+                    onClick={(event) => {
+                      send();
+                      // Pressed from the keyboard: the button now hides.
+                      if (event.detail === 0) taRef.current?.focus();
+                    }}
                     disabled={!canSend}
                     aria-label="Send"
                     className="composer-send flex shrink-0 cursor-pointer items-center justify-center transition active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100"

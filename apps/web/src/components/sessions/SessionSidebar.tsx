@@ -1,7 +1,9 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useListEdges } from '../../hooks/useListEdges';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -117,6 +119,23 @@ function SessionRow({
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, [menuOpen, closeMenu]);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const row = rowRef.current;
+    const list = row?.closest('.session-list');
+    const menu = row?.querySelector('.session-menu');
+    if (!row || !list || !menu) return;
+    const edges = list.getBoundingClientRect();
+    const trigger = row.getBoundingClientRect();
+    const height = menu.getBoundingClientRect().height;
+    const above = edges.bottom - trigger.bottom < height && trigger.top - edges.top >= height;
+    menu.toggleAttribute('data-above', above);
+    menu.scrollIntoView?.({ block: 'nearest' });
+    if (confirmDelete) {
+      menu.querySelector<HTMLButtonElement>('button:last-child')?.focus({ preventScroll: true });
+    }
+  }, [menuOpen, confirmDelete]);
 
   return (
     <div
@@ -369,7 +388,7 @@ export function SessionSidebar({
   const [text, setText] = useState(query);
   const [kind, setKind] = useState<SessionKind | null>(null);
   const navRef = useRef<HTMLElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useListEdges('.session-row, .session-group-label');
   const searchRef = useRef<HTMLInputElement>(null);
   // D5 (Delete), R4 (Archive/Unarchive): the row and its position are gone
   // once the list drops it, so the target to focus afterward — a sibling
@@ -450,6 +469,13 @@ export function SessionSidebar({
 
   const kinds = presentKinds(sessions);
   const activeKind = kind && kinds.includes(kind) ? kind : null;
+  const resetList = () => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  };
+  const changeKind = (next: SessionKind | null) => {
+    resetList();
+    setKind(next);
+  };
   const visible = activeKind
     ? sessions.filter((session) => session.kind === activeKind)
     : sessions;
@@ -470,7 +496,10 @@ export function SessionSidebar({
         aria-label="Search sessions"
         placeholder="Search chats…"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          resetList();
+          setText(event.target.value);
+        }}
       />
       {(kinds.length > 1 || kinds.includes('helper')) && (
         <div className="session-chips" role="group" aria-label="Session kinds">
@@ -478,7 +507,7 @@ export function SessionSidebar({
             type="button"
             className="session-chip"
             aria-pressed={activeKind === null}
-            onClick={() => setKind(null)}
+            onClick={() => changeKind(null)}
           >
             All
           </button>
@@ -488,7 +517,7 @@ export function SessionSidebar({
               type="button"
               className="session-chip"
               aria-pressed={activeKind === item}
-              onClick={() => setKind(item)}
+              onClick={() => changeKind(item)}
             >
               {item === 'helper'
                 ? 'Agent conversations'
@@ -560,7 +589,10 @@ export function SessionSidebar({
         type="button"
         className="session-archived-toggle"
         aria-pressed={showArchived}
-        onClick={() => onShowArchivedChange(!showArchived)}
+        onClick={() => {
+          resetList();
+          onShowArchivedChange(!showArchived);
+        }}
       >
         {showArchived ? 'Hide archived' : 'Show archived'}
       </button>

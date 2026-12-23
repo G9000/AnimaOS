@@ -327,10 +327,11 @@ components:
     rounded: "{rounded.window}"
     width: "min(100%, 720px)"
   composer:
-    backgroundColor: "transparent"
+    backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
     typography: "{typography.body-chat}"
-    padding: "8px 0"
+    rounded: "{rounded.control}"
+    padding: "7px"
   chat-turn:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
@@ -414,11 +415,13 @@ Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Ge
 
 ## Layout
 
-Fill 100dvh and respect the device safe areas. The top bar reserves 66px on desktop and 57px below 768px. Put the active agent, thread and status on the left and workspace actions on the right.
+Fill 100dvh and respect the device safe areas. Put the active agent, thread and status on the left and workspace actions on the right. In a wide main chat, let messages scroll to the top between those two groups. Keep the conversation free of a header rule. Where the controls need their own row, reserve 66px on desktop and 57px below 768px.
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
-**Settings.** Fill the workspace below the top bar. Keep the sidebar between 210px and 252px wide. The usual reading column is at most 824px, with 20–56px desktop gutters. Allow wider work areas for data-heavy sections. Keep the heading and scope visible while the owner scrolls the page. Changing sections starts at the top.
+Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Put Jump to latest beside the reading column or below it on narrow screens.
+
+**Settings.** Dock the 210–252px sidebar at the left edge. Let rows fill the rest of the workspace with 20–56px desktop gutters. Keep longer descriptions within 76ch. Keep the heading and scope visible while the owner scrolls the page. Changing sections starts at the top.
 
 **Projects.** Use a single list up to 1040px wide. Show the project name, members and counts in one row. The empty page leads directly to the creation form.
 
@@ -441,7 +444,7 @@ Keep settings and project lists flat on the canvas. Separate rows with a 1px hai
 
 Buttons, fields, segments, chips, panels and menus use the 3px Phosphor corner. Keep circular avatars, radio marks and status dots. Use a solid 2px bottom edge for a field’s focus and a visible outline for a button’s keyboard focus.
 
-Use the sender’s name and spacing to distinguish turns. Keep both messages and the composer free of enclosing shapes.
+Use the sender’s name and spacing to distinguish turns. Keep messages free of enclosing shapes. The composer is the one solid box in a conversation.
 
 ## Components
 
@@ -451,7 +454,7 @@ Use the sender’s name and spacing to distinguish turns. Keep both messages and
 - Use one filled primary action for the main task. When it becomes unavailable, give it the neutral control fill and muted text. Use the quiet treatment for low-stakes actions.
 - Reserve danger ink and a 36% danger edge for destructive actions. On hover raise the edge to 70% and add an 8% tint. Pair every consequential choice with a clear label.
 - Use `--control-height` for ordinary actions, `--ph-control` (46px) for setup actions and large fields, and `--ph-touch` (44px) for touch targets, toolbar icons and close controls.
-- Give inputs a solid field fill, muted placeholder and an accessible label. Focus changes the fill and draws a 2px inset line in `--ph-focus`. Put focus on the shared surface when a draft and its action occupy one row.
+- Give inputs a solid field fill, muted placeholder and an accessible label. Focus changes the fill and draws a 2px inset line in `--ph-focus`. Put focus on the shared surface when a draft and its action occupy one row. The composer marks focus with a neutral border so the accent stays with Send.
 - Use the pixel chevron in `--control-chevron` for native selects and reserve room for it on the right. Allow long values and labels to wrap. Place short controls on the same line as their label when space allows.
 
 ### Segmented controls and tabs
@@ -505,13 +508,17 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 ### Conversation
 
 - **Messages** share a left edge. Use a small pixel mark beside the agent’s name, 14px names and muted 12px times. Keep actions available by hover, keyboard and touch. On narrow screens, a three-dot button beside the sender reveals the actions below that message.
-- **Composer.** Place Add, the draft, dictation and Send on one line above a hairline. Use a solid accent line on focus and a solid square Send button when ready. Give the draft a full row when advanced controls need more space. Open menus on the side with more room.
-- During **local dictation**, the dotted ribbon follows microphone levels. Hold it still with reduced motion. Keep the status and timer when browser speech provides no levels.
+- **Composer.** Use one solid box with a thin border. Give the draft the full width and put Add, a short hint and the main button on the row below. On narrow or short screens an empty, unfocused composer rests on one line.
+- **Main button.** Show one filled or labelled action at a time. It reads Talk while the box is empty, Send once there is something to send and Stop while the agent works and the box is empty. Keep a small Stop beside Send when the owner writes during a reply.
+- **Actions.** Add and `/` offer the same actions, from one list in the code. `@` finds a workspace file and attaches a copy. Show files and Plan first as removable chips above the draft.
+- **Previews.** When a draft is exactly a look change, a reminder with a clear time or a request to open Permissions, say what will happen beside Add and name the button for it. Offer Undo after it is applied. Escape sends the words to the agent instead. Leave anything ambiguous to the agent.
+- **Approvals in the composer.** The oldest command or tool request waits in the box with Allow once, Deny and More options. A field below takes a change in words, which denies the request and passes the words to the agent. The full request stays in the conversation. Keep a draft in progress visible and never move it into that field.
+- During **local dictation**, the ribbon, timer, Cancel and Done take the place of the tools row. The dotted ribbon follows microphone levels. Hold it still with reduced motion. Keep the status and timer when browser speech provides no levels.
 - **Recent chats** shows up to three previous conversations with this agent in an empty main chat. Omit archived, empty and non-chat sessions. Open the selected conversation directly.
 - **Conversation starters** appear when there is no recent history or the owner chooses “Try a prompt”. Selecting one puts an editable draft in the field and moves focus there. Sending is always a separate action.
 - Keep highlighted **code blocks** dark in either theme, with a language label, a Copy button and 12px mono text on a 20px line. Scroll long lines inside the code block.
 - Align **tables** with the message text. Separate rows with hairlines and keep the background transparent. Use 0.8125rem headers, 0.875rem cells and tabular figures.
-- **Approvals** appear in the flow of the conversation. Show a complete, simple command and the one-time choices directly. Keep the full request in Details and longer access in More options. Keep extra parameters, warnings and truncation notices visible. Images, document edits and plans retain their own reviews.
+- **Approvals** appear in the flow of the conversation. Show a complete, simple command. The one-time choices sit in the composer, or under the request when the conversation has no composer or several requests wait. Keep the full request in Details and longer access in More options. Keep extra parameters, warnings and truncation notices visible. Images, document edits and plans retain their own reviews.
 
 ### Projects
 
