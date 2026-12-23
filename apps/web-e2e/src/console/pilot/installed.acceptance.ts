@@ -1,5 +1,5 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type {
   AgentSummary,
   Run,
@@ -8,13 +8,25 @@ import type {
 } from '@animaos/sdk';
 import { expect, test, type Page } from '@playwright/test';
 import { scenarios, type Scenario } from './cases';
-import { withInstallation, digest } from './install';
+import { withInstallation, digest, type Installation } from './install';
 import { startProvider, Turn } from './provider';
-import { startLiveProvider, reviewUsage } from './live';
+import { startLiveProvider } from './live';
+import { freezeUsage, matchBaseline, reviewUsage, usagePlan } from './baseline';
 
-type App = Parameters<Parameters<typeof withInstallation>[1]>[0];
-type Provider = Awaited<ReturnType<typeof startProvider>>;
+type App = Installation;
+type Provider = Awaited<
+  ReturnType<typeof startProvider | typeof startLiveProvider>
+>;
 type Files = Record<string, string>;
+
+async function readOwner(app: App) {
+  const { agents } = await app.read<{ agents: AgentSummary[] }>(
+    '/api/agents?view=summary',
+  );
+  const matches = agents.filter((agent) => agent.state.config.name === 'Nova');
+  expect(matches).toHaveLength(1);
+  return matches[0].state;
+}
 
 async function setup(page: Page, app: App, model: string) {
   await page.goto(app.launch).catch(() => {
@@ -294,18 +306,11 @@ async function perform(
       reply: task.reply,
       passed: true,
     });
+    return { agentId: accepted.agentId, sessionId: accepted.sessionId };
   } finally {
     const elapsedMs = Date.now() - started;
     Object.assign(evidence, {
       elapsedMs,
-      usageReview:
-        provider.id === 'anthropic'
-          ? reviewUsage(
-              task.id,
-              turn.inputTokens + turn.outputTokens,
-              elapsedMs,
-            )
-          : null,
       modelRequests: turn.requests,
       requestBytes: provider.id === 'openai' ? turn.requestBytes : undefined,
       firstToolSet: turn.firstToolSet,
@@ -320,19 +325,170 @@ async function perform(
 }
 
 const live = process.env.ANIMA_PILOT_BILL === 'haiku-0.31';
+const upgradeFrom = process.env.ANIMA_PILOT_UPGRADE_BINARY;
 const compareDiscovery = process.env.ANIMA_PILOT_DISCOVERY === 'compare';
 const discoveryTools = ['describe_tool', 'search_tools'];
 const isDiscoveryTool = (name: string) => discoveryTools.includes(name);
 if (compareDiscovery && live)
   throw new Error('The discovery comparison is offline only');
 const groups = scenarios();
+if (upgradeFrom) {
+  if (live || compareDiscovery)
+    throw new Error(
+      'Upgrade checks need the controlled provider and unchanged grants',
+    );
+  test('upgrade preserves the chat and valid grants, then a backup restores the previous profile', async ({
+    browser,
+  }, info) => {
+    const dist = process.env.ANIMA_PILOT_UPGRADE_DIST ?? '';
+    const revision = process.env.ANIMA_PILOT_UPGRADE_REVISION ?? '';
+    expect(isAbsolute(dist) && isAbsolute(upgradeFrom)).toBe(true);
+    const provider = await startProvider();
+    const [first, second] = groups[0];
+    const surviving = [
+      'read_file',
+      'write_file',
+      'calculate',
+      'search_tools',
+      'describe_tool',
+    ].sort();
+    const original = [
+      ...surviving,
+      'read_document',
+      'calendar_list_events',
+      'mail_list_messages',
+    ].sort();
+    const replies: string[] = [];
+    let files: Files = {};
+    let beforeUpgrade: Files;
+    let conversation: Awaited<ReturnType<typeof perform>>;
+    const report = {
+      measurement: 'scripted upgrade',
+      release: 'hold',
+      passed: false,
+      prior: {},
+      candidate: {},
+      restored: {},
+      blockedRequests: 0,
+      original,
+      surviving,
+      before: {},
+      after: {},
+    };
+    const isolatedPage = async (app: App) => {
+      const page = await browser.newPage({ serviceWorkers: 'block' });
+      await page.route('**/*', (route) => {
+        if (new URL(route.request().url()).origin === app.origin)
+          return route.continue();
+        report.blockedRequests++;
+        return route.abort();
+      });
+      return page;
+    };
+    const checkProfile = async (app: App, grants: string[]) => {
+      const state = await readOwner(app);
+      expect(state.id).toBe(conversation.agentId);
+      expect(state.config.model).toBe(provider.model);
+      expect(state.config.tools?.map((t) => t.name).sort()).toEqual(grants);
+      await checkFiles(app.workspace, beforeUpgrade);
+      const { messages } = await app.read<{ messages: SessionMessage[] }>(
+        '/api/agents/' +
+          encodeURIComponent(state.id) +
+          '/sessions/' +
+          encodeURIComponent(conversation.sessionId) +
+          '/messages',
+      );
+      const answers = messages
+        .filter((m) => m.role === 'assistant' && m.text)
+        .map((m) => m.text);
+      expect(answers).toEqual([first.reply]);
+    };
+    try {
+      try {
+        await withInstallation(
+          provider,
+          async (app) => {
+            report.candidate = app.build;
+            await checkProfile(app, surviving);
+            const page = await isolatedPage(app);
+            try {
+              await page.goto(app.launch);
+              await expect(
+                page.getByText(first.reply!, { exact: true }),
+              ).toBeVisible();
+              const next = await perform(
+                page,
+                app,
+                provider,
+                second,
+                files,
+                replies,
+                report.after,
+              );
+              expect(next).toEqual(conversation);
+            } finally {
+              await page.close();
+            }
+          },
+          {
+            source: upgradeFrom,
+            dist,
+            revision,
+            async check(app) {
+              report.prior = app.build;
+              const page = await isolatedPage(app);
+              try {
+                await setup(page, app, provider.model);
+                files = await snapshot(app.workspace);
+                conversation = await perform(
+                  page,
+                  app,
+                  provider,
+                  first,
+                  files,
+                  replies,
+                  report.before,
+                );
+                await app.setTools(conversation.agentId, original);
+                beforeUpgrade = { ...files };
+                await checkProfile(app, original);
+              } finally {
+                await page.close();
+              }
+            },
+            async checkRestored(app) {
+              report.restored = app.build;
+              expect(report.restored).toEqual(report.prior);
+              await checkProfile(app, original);
+            },
+          },
+        );
+      } finally {
+        await provider.stop();
+      }
+      expect(provider.state.failures).toEqual([]);
+      expect(report.blockedRequests).toBe(0);
+      report.passed = true;
+    } finally {
+      await writeFile(
+        info.outputPath('evidence.json'),
+        JSON.stringify(report, null, 2) + '\n',
+        { flag: 'wx' },
+      );
+    }
+  });
+}
 const selected = live && process.env.ANIMA_PILOT_CASE;
 if (selected && !groups[0].some((task) => task.id === selected))
   throw new Error('Unknown live pilot case');
 const chosen = selected
   ? [groups[0].filter((task) => task.id === selected)]
   : groups.slice(0, live ? 1 : undefined);
-const suites = compareDiscovery ? [groups[0], groups[0]] : chosen;
+const suites = upgradeFrom
+  ? []
+  : compareDiscovery
+    ? [groups[0], groups[0]]
+    : chosen;
 for (const [index, group] of suites.entries()) {
   const discovery = compareDiscovery && index === 1;
   const label = compareDiscovery
@@ -344,8 +500,11 @@ for (const [index, group] of suites.entries()) {
     label + group.map((task) => task.id).join(' and '),
     async ({ page, browser }, info) => {
       if (live) test.setTimeout(330_000);
+      const plan = live ? usagePlan(process.env) : undefined;
+      const ledger = process.env.ANIMA_PILOT_LEDGER ?? '';
+      let prior: ReturnType<typeof matchBaseline> | undefined;
       const provider = live
-        ? await startLiveProvider(process.env.ANIMA_PILOT_LEDGER ?? '')
+        ? await startLiveProvider(ledger)
         : await startProvider();
       const records: Record<string, unknown>[] = [];
       let sawBootstrap = false;
@@ -355,6 +514,9 @@ for (const [index, group] of suites.entries()) {
           : undefined,
         passed: false,
         release: 'hold',
+        measurement: plan?.mode ?? 'scripted',
+        baselineSha256: plan?.hash,
+        priorBuild: undefined as Record<string, unknown> | undefined,
         provider: provider.model,
         browser: 'msedge ' + browser.version(),
         build: {},
@@ -371,121 +533,156 @@ for (const [index, group] of suites.entries()) {
         tasks: records,
       };
       try {
-        await withInstallation(provider, async (app) => {
-          report.build = app.build;
-          await page.route('**/*', (route) => {
-            const request = route.request();
-            const { origin, pathname } = new URL(request.url());
-            if (origin !== app.origin) {
-              report.blockedRequests++;
-              return route.abort();
+        try {
+          await withInstallation(provider, async (app) => {
+            report.build = app.build;
+            if (plan?.mode === 'compare' && provider.id === 'anthropic') {
+              prior = matchBaseline(
+                plan.raw,
+                plan.hash,
+                group,
+                report.browser,
+                app.build,
+                provider.capMicros,
+              );
+              report.priorBuild = prior.build;
+              provider.matchSampling(prior.sampling);
             }
-            if (
-              compareDiscovery &&
-              request.method() === 'POST' &&
-              pathname === '/api/workspace/bootstrap'
-            ) {
-              const body = request.postDataJSON() as WorkspaceBootstrapRequest;
-              expect(sawBootstrap).toBe(false);
-              sawBootstrap = true;
-              expect(body.agent.model).toBe(provider.model);
-              expect(body.agent.permissionMode).toBe('operate');
-              expect(body.agent.tools).toBeUndefined();
+            await page.route('**/*', (route) => {
+              const request = route.request();
+              const { origin, pathname } = new URL(request.url());
+              if (origin !== app.origin) {
+                report.blockedRequests++;
+                return route.abort();
+              }
+              if (
+                (compareDiscovery || live) &&
+                request.method() === 'POST' &&
+                pathname === '/api/workspace/bootstrap'
+              ) {
+                const body =
+                  request.postDataJSON() as WorkspaceBootstrapRequest;
+                expect(sawBootstrap).toBe(false);
+                sawBootstrap = true;
+                expect(body.agent.model).toBe(provider.model);
+                expect(body.agent.permissionMode).toBe('operate');
+                expect(body.agent.tools).toBeUndefined();
+              }
+              if (request.method() === 'POST' && pathname.endsWith('/runs'))
+                report.submissions++;
+              return route.continue();
+            });
+            try {
+              await setup(page, app, provider.model);
+              if (report.diagnostic || live) {
+                expect(sawBootstrap).toBe(true);
+                const owner = await readOwner(app);
+                expect(owner.config.permissionMode).toBe('operate');
+                if (report.diagnostic) {
+                  const granted =
+                    owner.config.tools?.map((tool) => tool.name) ?? [];
+                  expect(granted.filter(isDiscoveryTool).sort()).toEqual(
+                    discoveryTools,
+                  );
+                  const taskTools = granted
+                    .filter((name) => !isDiscoveryTool(name))
+                    .sort();
+                  expect(taskTools.length).toBeGreaterThan(0);
+                  // Both arms keep the real preset policy. Only the offline control removes discovery.
+                  if (!discovery) await app.setTools(owner.id, taskTools);
+                  const names =
+                    (await readOwner(app)).config.tools?.map(
+                      (tool) => tool.name,
+                    ) ?? [];
+                  expect(names.filter(isDiscoveryTool).sort()).toEqual(
+                    discovery ? discoveryTools : [],
+                  );
+                  const saved = names
+                    .filter((name) => !isDiscoveryTool(name))
+                    .sort();
+                  expect(saved).toEqual(taskTools);
+                  report.diagnostic.taskToolsSha256 = digest(
+                    JSON.stringify(saved),
+                  );
+                }
+              }
+              const workspace = await snapshot(app.workspace);
+              const replies: string[] = [];
+              for (const task of group) {
+                const record: Record<string, unknown> = {};
+                records.push(record);
+                await perform(
+                  page,
+                  app,
+                  provider,
+                  task,
+                  workspace,
+                  replies,
+                  record,
+                );
+                if (prior) {
+                  const usage = record.usage as {
+                    input: number;
+                    output: number;
+                  } | null;
+                  record.usageReview = reviewUsage(
+                    usage ? usage.input + usage.output : 0,
+                    Number(record.elapsedMs),
+                    prior.tasks[records.length - 1],
+                  );
+                }
+                if (compareDiscovery)
+                  expect(record).toMatchObject({ firstToolSet: { discovery } });
+                expect(report.submissions).toBe(records.length);
+              }
+              await page.reload();
+              await expect(
+                page.getByRole('textbox', { name: 'Message Nova' }),
+              ).toBeVisible();
+              for (const text of replies)
+                await expect(page.getByText(text, { exact: true })).toHaveCount(
+                  1,
+                );
+              await checkFiles(app.workspace, workspace);
+              expect(report.submissions).toBe(group.length);
+              expect(report.blockedRequests).toBe(0);
+            } finally {
+              await page.close();
             }
-            if (request.method() === 'POST' && pathname.endsWith('/runs'))
-              report.submissions++;
-            return route.continue();
           });
-          try {
-            await setup(page, app, provider.model);
-            if (report.diagnostic) {
-              expect(sawBootstrap).toBe(true);
-              const readOwner = async () => {
-                const { agents } = await app.read<{ agents: AgentSummary[] }>(
-                  '/api/agents?view=summary',
-                );
-                const owner = agents.find(
-                  (a) => a.state.config.name === 'Nova',
-                );
-                if (!owner) throw new Error('Pilot agent was not saved');
-                return owner.state;
-              };
-              const owner = await readOwner();
-              expect(owner.config.permissionMode).toBe('operate');
-              const granted =
-                owner.config.tools?.map((tool) => tool.name) ?? [];
-              expect(granted.filter(isDiscoveryTool).sort()).toEqual(
-                discoveryTools,
-              );
-              const taskTools = granted
-                .filter((name) => !isDiscoveryTool(name))
-                .sort();
-              expect(taskTools.length).toBeGreaterThan(0);
-              // Both arms keep the real preset policy. Only the offline control removes discovery.
-              if (!discovery) await app.setTools(owner.id, taskTools);
-              const names =
-                (await readOwner()).config.tools?.map((tool) => tool.name) ??
-                [];
-              expect(names.filter(isDiscoveryTool).sort()).toEqual(
-                discovery ? discoveryTools : [],
-              );
-              const saved = names
-                .filter((name) => !isDiscoveryTool(name))
-                .sort();
-              expect(saved).toEqual(taskTools);
-              report.diagnostic.taskToolsSha256 = digest(JSON.stringify(saved));
-            }
-            const workspace = await snapshot(app.workspace);
-            const replies: string[] = [];
-            for (const task of group) {
-              const record = {};
-              records.push(record);
-              await perform(
-                page,
-                app,
-                provider,
-                task,
-                workspace,
-                replies,
-                record,
-              );
-              if (compareDiscovery)
-                expect(record).toMatchObject({ firstToolSet: { discovery } });
-              expect(report.submissions).toBe(records.length);
-            }
-            await page.reload();
-            await expect(
-              page.getByRole('textbox', { name: 'Message Nova' }),
-            ).toBeVisible();
-            for (const text of replies)
-              await expect(page.getByText(text, { exact: true })).toHaveCount(
-                1,
-              );
-            await checkFiles(app.workspace, workspace);
-            expect(report.submissions).toBe(group.length);
-            expect(report.blockedRequests).toBe(0);
-          } finally {
-            await page.close();
-          }
-        });
+        } finally {
+          await provider.stop();
+        }
+        expect(report.failures).toEqual([]);
         expect(
           records.flatMap((record) => {
             const review = record.usageReview as ReturnType<typeof reviewUsage>;
             return review?.flags ?? [];
           }),
         ).toEqual([]);
+        if (plan) {
+          const frozen = freezeUsage(
+            group,
+            report.browser,
+            report.build,
+            records,
+            await readFile(ledger, 'utf8'),
+          );
+          if (plan.mode === 'capture') {
+            await writeFile(plan.capture, frozen, {
+              flag: 'wx',
+              mode: 0o600,
+            });
+            report.baselineSha256 = digest(frozen);
+          }
+        }
         report.passed = true;
       } finally {
-        await provider.stop();
-        if (report.failures.length) report.passed = false;
         await writeFile(
           info.outputPath('evidence.json'),
           JSON.stringify(report, null, 2) + '\n',
-          {
-            flag: 'wx',
-          },
+          { flag: 'wx' },
         );
-        expect(report.failures).toEqual([]);
       }
     },
   );

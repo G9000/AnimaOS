@@ -4,55 +4,21 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { Call } from './actor';
 import { close, digest, listen } from './install';
 import type { Turn } from './provider';
 
 export const HAIKU = 'claude-haiku-4-5-20251001';
-const CAP = 310_000; // micro-USD at standard pricing. No cache writes or server tools.
-
-// A file-only baseline cannot isolate regressions in an installed console.
-// Crossing its bounds is still a reason to withhold sign-off and investigate.
-export function reviewUsage(id: string, tokens: number, elapsedMs: number) {
-  const path = resolve(
-    __dirname,
-    '../../../../../tools/task-eval/everyday/baseline/live-paired-updated.json',
-  );
-  const {
-    reports,
-    protocol,
-    regressionLimits: limits,
-  } = JSON.parse(readFileSync(path, 'utf8'));
-  const report = reports.find(
-    (r: { providerResponseModel: string }) => r.providerResponseModel === HAIKU,
-  );
-  assert.ok(
-    report?.usageComplete &&
-      report.ledgerReconciled &&
-      protocol.toolPolicy === 'files',
-  );
-  const prior = report.trials.find((r: { task: string }) => r.task === id);
-  if (!prior) {
-    const flags = ['missingBaseline'];
-    if (count(tokens) === 0) flags.push('missingUsage');
-    count(elapsedMs);
-    return { baseline: null, priorTokens: null, priorMs: null, flags };
-  }
-  assert.ok(prior.correct && prior.routeAndUsageMatch);
-  const priorTokens = count(prior.usage.total_tokens);
-  const priorMs = count(prior.elapsedMs);
-  const flags: string[] = [];
-  if (count(tokens) === 0) flags.push('missingUsage');
-  if (tokens > priorTokens * (1 + limits.maxTotalTokenIncreaseFraction))
-    flags.push('tokens');
-  if (
-    count(elapsedMs) > priorMs * (1 + limits.maxElapsedIncreaseFraction) &&
-    elapsedMs - priorMs > limits.elapsedNoiseFloorMsPerTrial
-  )
-    flags.push('elapsedMs');
-  return { baseline: 'file-only', priorTokens, priorMs, flags };
-}
+export const CAP = 310_000; // micro-USD, standard pricing without caching
+export const allowedTools = [
+  'search_tools',
+  'describe_tool',
+  'read_file',
+  'write_file',
+  'calculate',
+] as const;
+export type Sampling = { maxTokens: number; temperature: number | null };
 
 export function reserve(
   remaining: number,
@@ -122,15 +88,7 @@ export function checkCalls(
 ) {
   for (const { id, name, args } of calls) {
     assert.ok(typeof id === 'string' && id && !turn.calls.has(id));
-    assert.ok(
-      [
-        'search_tools',
-        'describe_tool',
-        'read_file',
-        'write_file',
-        'calculate',
-      ].includes(name),
-    );
+    assert.ok(allowedTools.some((tool) => tool === name));
     if (name === 'read_file') assert.ok(turn.readable.includes(args.file_path));
     if (name === 'write_file') {
       assert.ok(turn.writable.includes(args.file_path));
@@ -153,7 +111,8 @@ export function balance(previous: string) {
   const first = rows.shift();
   const last = rows.pop();
   assert.ok(first.model === HAIKU && count(first.capMicros) <= CAP);
-  assert.ok(last?.finished && rows.length % 2 === 0);
+  assert.ok(last?.finished === true && rows.length % 2 === 0);
+  assert.deepEqual(last.failures ?? [], []);
   let remaining = first.capMicros;
   for (let i = 0; i < rows.length; i += 2) {
     const start = rows[i],
@@ -185,11 +144,12 @@ export async function startLiveProvider(ledger: string) {
   );
   const previous = process.env.ANIMA_PILOT_PREVIOUS;
   const prior = previous ? readFileSync(previous, 'utf8') : undefined;
-  let remaining = prior === undefined ? CAP : balance(prior);
+  const capMicros = prior === undefined ? CAP : balance(prior);
+  let remaining = capMicros;
   writeFileSync(
     ledger,
     JSON.stringify({
-      capMicros: remaining,
+      capMicros,
       model: HAIKU,
       previous: prior === undefined ? undefined : digest(prior),
     }) + '\n',
@@ -205,6 +165,7 @@ export async function startLiveProvider(ledger: string) {
   const key = randomBytes(32).toString('hex');
   let sequence = 0;
   let pending = Promise.resolve();
+  let sampling: Sampling | undefined;
 
   const server = createServer((req, res) => {
     const turn = state.turn;
@@ -257,7 +218,19 @@ export async function startLiveProvider(ledger: string) {
           review || raw.includes(JSON.stringify(turn.prompt).slice(1, -1)),
         );
         if (title) state.titles++;
-        else if (!review) turn.requests++;
+        else if (!review) {
+          const settings = {
+            maxTokens: body.max_tokens,
+            temperature: body.temperature ?? null,
+          };
+          sampling ??= settings;
+          assert.deepEqual(
+            settings,
+            sampling,
+            'Sampling settings changed before dispatch',
+          );
+          turn.requests++;
+        }
         const post = (
           path: 'messages' | 'messages/count_tokens',
           data: string,
@@ -302,6 +275,7 @@ export async function startLiveProvider(ledger: string) {
           toolBytes,
           systemBytes,
           maxTokens: body.max_tokens,
+          temperature: body.temperature ?? null,
           reservedMicros: maximum,
           at: new Date().toISOString(),
         });
@@ -342,7 +316,12 @@ export async function startLiveProvider(ledger: string) {
     port,
     state,
     model: HAIKU,
-    id: 'anthropic',
+    id: 'anthropic' as const,
+    capMicros,
+    matchSampling(settings: Sampling) {
+      assert.equal(sequence, 0);
+      sampling = settings;
+    },
     async stop() {
       await close(server);
       await pending;

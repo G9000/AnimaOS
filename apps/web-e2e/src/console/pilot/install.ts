@@ -4,9 +4,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -46,16 +48,27 @@ async function ports() {
   }
 }
 
+export type Installation = {
+  workspace: string;
+  origin: string;
+  launch: string;
+  read: <T>(path: string) => Promise<T>;
+  setTools: (agent: string, tools: string[]) => Promise<void>;
+  build: Record<string, unknown>;
+};
+type Check = (app: Installation) => Promise<void>;
+type Upgrade = {
+  revision: string;
+  source: string;
+  dist: string;
+  check: Check;
+  checkRestored: Check;
+};
+
 export async function withInstallation(
   provider: { port: number; key: string; id: string },
-  run: (app: {
-    workspace: string;
-    origin: string;
-    launch: string;
-    read: <T>(path: string) => Promise<T>;
-    setTools: (agent: string, tools: string[]) => Promise<void>;
-    build: Record<string, unknown>;
-  }) => Promise<void>,
+  run: Check,
+  previous?: Upgrade,
 ) {
   const revision = process.env.ANIMA_PILOT_REVISION ?? '';
   assert.match(revision, /^[a-f0-9]{40}$/);
@@ -68,6 +81,11 @@ export async function withInstallation(
     process.env.ANIMA_PILOT_BINARY ?? '../../target/cargo/release/anima.exe',
   );
   const dist = resolve(process.env.ANIMA_PILOT_DIST ?? '../web/dist');
+  if (previous) {
+    assert.equal(provider.id, 'openai', 'Upgrade trials are offline only');
+    assert.match(previous.revision, /^[a-f0-9]{40}$/);
+    assert.notEqual(previous.revision, revision);
+  }
   const root = await mkdtemp(join(tmpdir(), 'anima-pilot-'));
   const exe = join(root, 'anima.exe');
   const home = join(root, 'owner');
@@ -106,16 +124,9 @@ export async function withInstallation(
       encoding: 'utf8',
       timeout: 30_000,
     });
-  let started = false;
+  let shutdownUncertain = false;
   try {
-    await copyFile(source, exe, constants.COPYFILE_EXCL);
     await mkdir(profile, { recursive: true, mode: 0o700 });
-    const binary = digest(await readFile(exe));
-    assert.equal(binary, digest(await readFile(source)));
-    const info = invoke('build-info');
-    assert.equal(info.status, 0, 'Could not read the installed build identity');
-    const { version, nativeInstall, bundledUi } = JSON.parse(info.stdout);
-    assert.ok(nativeInstall === true && bundledUi === true && version);
     const [port, control] = await ports();
     const origin = 'http://127.0.0.1:' + port;
     await writeFile(
@@ -130,89 +141,133 @@ export async function withInstallation(
       ].join('\n'),
       { flag: 'wx' },
     );
-    started = true;
-    assert.equal(invoke().status, 0, 'First launch failed');
-    assert.equal(invoke('status').status, 0, 'Supervisor not running');
-    const token = (await readFile(join(profile, 'admin-token'), 'utf8')).trim();
-    assert.ok(token.length > 0);
-    async function read<T>(path: string): Promise<T> {
-      const url = new URL(path, origin);
-      assert.equal(url.origin, origin);
-      const response = await fetch(url, {
-        headers: { authorization: 'Bearer ' + token },
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      });
-      assert.ok(response.ok, 'Owner read failed with HTTP ' + response.status);
-      return response.json() as Promise<T>;
-    }
-    const { runtime } = await read<{ runtime: { buildRevision: string } }>(
-      '/api/capabilities',
-    );
-    assert.equal(runtime.buildRevision, revision);
-    const index = await readFile(join(dist, 'index.html'), 'utf8');
-    const entry = index.match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
-    assert.ok(entry);
-    const assets: Record<string, string> = {};
-    for (const path of ['/', entry]) {
-      const response = await fetch(origin + path, {
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      });
-      assert.ok(response.ok);
-      assets[path] = digest(Buffer.from(await response.arrayBuffer()));
+    const candidate = { revision, source, dist, check: run };
+    const backup = join(root, 'before-upgrade');
+    const stages = previous
+      ? [previous, candidate, { ...previous, check: previous.checkRestored }]
+      : [candidate];
+    for (const stage of stages) {
+      await copyFile(stage.source, exe, constants.COPYFILE_EXCL);
+      const binary = digest(await readFile(exe));
+      assert.equal(binary, digest(await readFile(stage.source)));
+      const info = invoke('build-info');
       assert.equal(
-        assets[path],
-        digest(await readFile(join(dist, path === '/' ? 'index.html' : path))),
+        info.status,
+        0,
+        'Could not read the installed build identity',
       );
-    }
-    await run({
-      origin,
-      launch: consoleLaunchUrl(origin, token),
-      workspace,
-      read,
-      async setTools(agent, tools) {
-        const response = await fetch(
-          origin + '/api/agents/' + encodeURIComponent(agent),
-          {
-            method: 'PATCH',
-            headers: {
-              authorization: 'Bearer ' + token,
-              'content-type': 'application/json',
-            },
-            body: JSON.stringify({ permissionMode: 'custom', tools }),
+      const { version, nativeInstall, bundledUi } = JSON.parse(info.stdout);
+      assert.ok(nativeInstall === true && bundledUi === true && version);
+      shutdownUncertain = true;
+      try {
+        assert.equal(invoke().status, 0, 'First launch failed');
+        assert.equal(invoke('status').status, 0, 'Supervisor not running');
+        const token = (
+          await readFile(join(profile, 'admin-token'), 'utf8')
+        ).trim();
+        assert.ok(token.length > 0);
+        async function read<T>(path: string): Promise<T> {
+          const url = new URL(path, origin);
+          assert.equal(url.origin, origin);
+          const response = await fetch(url, {
+            headers: { authorization: 'Bearer ' + token },
             redirect: 'error',
             signal: AbortSignal.timeout(5000),
+          });
+          assert.ok(
+            response.ok,
+            'Owner read failed with HTTP ' + response.status,
+          );
+          return response.json() as Promise<T>;
+        }
+        const { runtime } = await read<{ runtime: { buildRevision: string } }>(
+          '/api/capabilities',
+        );
+        assert.equal(runtime.buildRevision, stage.revision);
+        const index = await readFile(join(stage.dist, 'index.html'), 'utf8');
+        const entry = index.match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+        assert.ok(entry);
+        const assets: Record<string, string> = {};
+        for (const path of ['/', entry]) {
+          const response = await fetch(origin + path, {
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          assert.ok(response.ok);
+          assets[path] = digest(Buffer.from(await response.arrayBuffer()));
+          assert.equal(
+            assets[path],
+            digest(
+              await readFile(
+                join(stage.dist, path === '/' ? 'index.html' : path),
+              ),
+            ),
+          );
+        }
+        await stage.check({
+          origin,
+          launch: consoleLaunchUrl(origin, token),
+          workspace,
+          read,
+          async setTools(agent, tools) {
+            const response = await fetch(
+              origin + '/api/agents/' + encodeURIComponent(agent),
+              {
+                method: 'PATCH',
+                headers: {
+                  authorization: 'Bearer ' + token,
+                  'content-type': 'application/json',
+                },
+                body: JSON.stringify({ permissionMode: 'custom', tools }),
+                redirect: 'error',
+                signal: AbortSignal.timeout(5000),
+              },
+            );
+            assert.ok(
+              response.ok,
+              'Comparison grants failed with HTTP ' + response.status,
+            );
           },
-        );
-        assert.ok(
-          response.ok,
-          'Comparison grants failed with HTTP ' + response.status,
-        );
-      },
-      build: {
-        binary,
-        revision,
-        version,
-        nativeInstall,
-        bundledUi,
-        assets,
-        platform: process.platform,
-        arch: process.arch,
-      },
-    });
-  } finally {
-    if (started) {
-      const status = () => invoke('status').status;
-      if (status() !== 3) {
-        assert.equal(
-          invoke('quit', '--now').status,
-          0,
-          'Private supervisor failed to quit',
-        );
-        await expect.poll(status, { timeout: 15_000 }).toBe(3);
+          build: {
+            binary,
+            revision: stage.revision,
+            version,
+            nativeInstall,
+            bundledUi,
+            assets,
+            platform: process.platform,
+            arch: process.arch,
+          },
+        });
+      } finally {
+        const status = () => invoke('status').status;
+        if (status() !== 3) {
+          assert.equal(
+            invoke('quit', '--now').status,
+            0,
+            'Private supervisor failed to quit',
+          );
+          await expect.poll(status, { timeout: 15_000 }).toBe(3);
+        }
+        shutdownUncertain = false;
+      }
+      if (stage === stages.at(-1)) break;
+      await rm(exe, { maxRetries: 6, retryDelay: 250 });
+      // Only copy a stopped profile. Keep the upgraded state separate during restore.
+      if (stage === previous) {
+        await cp(home, backup, {
+          recursive: true,
+          preserveTimestamps: true,
+          force: false,
+          errorOnExist: true,
+        });
+      } else {
+        await rename(home, join(root, 'upgraded'));
+        await rename(backup, home);
       }
     }
-    await rm(root, { recursive: true, maxRetries: 6, retryDelay: 250 });
+  } finally {
+    if (!shutdownUncertain)
+      await rm(root, { recursive: true, maxRetries: 6, retryDelay: 250 });
   }
 }

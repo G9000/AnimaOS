@@ -46,6 +46,24 @@ bun run --filter @animaos/web-e2e e2e-pilot
 
 The default output is `apps/web-e2e/test-output/installed-pilot`. Preserve the per-owner `evidence.json` reports before another run. With a separate clean build tree, set `ANIMA_PILOT_BINARY` and `ANIMA_PILOT_DIST` to the absolute executable and corresponding built web directory. The pilot fails on a mismatched runtime or UI.
 
+## Check an upgrade offline
+
+Keep the previous native executable, its built web directory and its full commit ID together. Use a version that still offers `read_document`, `calendar_list_events` and `mail_list_messages`. Build the candidate as above. Set the following three variables only for this check. Both executable paths and both web directories must refer to the builds under test. Leave paid and discovery settings unset.
+
+```powershell
+$report = Join-Path $PWD ("test-output/pilot-upgrade-" + [guid]::NewGuid())
+$env:ANIMA_PILOT_UPGRADE_BINARY = (Resolve-Path $previousExecutable).Path
+$env:ANIMA_PILOT_UPGRADE_DIST = (Resolve-Path $previousWebDist).Path
+$env:ANIMA_PILOT_UPGRADE_REVISION = $previousRevision
+try {
+  bun tools/workspace-dev/scripts/run-task.ts --cwd apps/web-e2e --rust-cache release -- bun x playwright test --config=playwright.pilot.config.ts --output=$report installed.acceptance.ts
+} finally {
+  Remove-Item Env:ANIMA_PILOT_UPGRADE_BINARY, Env:ANIMA_PILOT_UPGRADE_DIST, Env:ANIMA_PILOT_UPGRADE_REVISION
+}
+```
+
+The previous executable completes `file-totals` and saves eight grants. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the original conversation, the saved files and exactly five surviving grants. It completes `join-files` in that conversation. The runner then stops the candidate, sets aside its data and starts the previous executable on the restored backup. The first result and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
+
 ## Compare tool visibility offline
 
 This separate diagnostic uses a fresh owner per arm and the same two file requests. The full-catalog control removes only `search_tools` and `describe_tool` from the default Operate setup. The discovery arm keeps the default setup. The test verifies the saved permissions and records a digest of the tools both arms share. The normal pilot leaves setup alone. Paid mode refuses this comparison.
@@ -69,10 +87,16 @@ Require both `evidence.json` reports to pass and match on `build`, `browser` and
 
 By default this separate run uses the two file requests and a new owner. It requires explicit authorization, a configured Anthropic API key in the runner environment and an unused absolute ledger path outside Playwright's output directory. The app receives a random loopback credential. The relay uses only the official Messages endpoint, buffers the stream to check the requested tools and enforces the file permissions of the current task. It does not edit the model's reply. Timing includes that relay and the UI.
 
-For one approved invocation set `ANIMA_PILOT_BILL` to `haiku-0.31` and `ANIMA_PILOT_LEDGER` to the ledger path for that invocation only. Run the same `e2e-pilot` command. The ledger is created exclusively. No automatic retry is authorized. If interrupted, reconcile the ledger and active processes before any further spend.
+### Capture a matched baseline
 
-To isolate a task within an approved comparison, set `ANIMA_PILOT_CASE` to `file-totals` or `join-files`. A separate invocation under the same allowance must set `ANIMA_PILOT_PREVIOUS` to the prior closed ledger and use a new path for this run. The runner validates each reservation, settlement and remaining balance. A partial ledger cannot fund another run. Leave the paid variables unset for offline testing.
+Use the same checkout of the pilot runner for both builds. Choose two versions that both support the Operate preset. The older pre-permissions build used for the upgrade check cannot supply that comparison. Give the runner a separate installation, web directory and full commit ID for each run. Keep the ledgers and baseline outside Playwright's output directory. Each billed invocation needs explicit authorization. Use a new absolute ledger path with `ANIMA_PILOT_LEDGER` and set `ANIMA_PILOT_BILL` to `haiku-0.31` only for that invocation. The relay creates the ledger exclusively. Reconcile any interruption before proceeding. Never retry automatically.
 
-The per-task report separates main-turn usage from auxiliary title and review calls. Use the closed ledgers for the combined estimate. The [prior file-only trial](../baseline/live-paired-updated.json) used different requests. An unmatched case reports `missingBaseline` and blocks sign-off even when the file checks pass. Offline reports include the size of the initial tool definitions in bytes. They do not estimate billable tokens.
+1. On the previous working installation, set `ANIMA_PILOT_CAPTURE` to a new absolute file path. Leave `ANIMA_PILOT_BASELINE` and `ANIMA_PILOT_BASELINE_SHA256` unset. Run `bun run --filter @animaos/web-e2e e2e-pilot`. A capture requires verified files, original inputs, receipts, replies, a clean shutdown and a reconciled ledger. Keep the resulting file and the SHA-256 printed in the report's `baselineSha256` field. A capture alone leaves the release on hold.
+2. For the candidate, unset `ANIMA_PILOT_CAPTURE`. Set `ANIMA_PILOT_BASELINE` to the frozen file and `ANIMA_PILOT_BASELINE_SHA256` to its independently recorded digest. Use the candidate executable, web directory and revision with a new authorized ledger. Run the same command. The runner checks both build identities, Edge version, ordered prompts, source and expected bytes, tool policy, model, starting allowance and [regression limits](../baseline/protocol.json). It checks model sampling settings before dispatching a main request.
+3. Inspect `evidence.json` even after a failure. Each task can use up to 10% more tokens. An elapsed-time regression requires both a rise above 25% and an increase over 250 ms. The report separates main-turn usage from auxiliary title and review calls. Use the closed ledgers for total spend. Scripted reports record request sizes only.
+
+Use `ANIMA_PILOT_CASE` to isolate `file-totals` or `join-files` only when both captures use the same isolated case. A standalone second task lacks the previous chat and cannot be compared with a paired session. To share one approved allowance across invocations, point `ANIMA_PILOT_PREVIOUS` to the prior closed ledger and use a fresh ledger for the next run. A remaining balance must match its counterpart. Leave paid variables unset for offline checks.
+
+The [earlier file-only trial](../baseline/live-paired-updated.json) used different requests. Its results remain historical. Missing, unmatched, partial or scripted evidence cannot supply an installed baseline. The development controls use public synthetic inputs. Keep unseen release cases separate.
 
 The combined allowance is USD 0.31 at [standard Haiku 4.5 API rates](https://platform.claude.com/docs/en/about-claude/pricing). The relay serializes requests, including titles and post-task reviews. It reserves the [full input context](https://platform.claude.com/docs/en/about-claude/models/overview) and requested maximum output when possible. With less headroom it uses [token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting) first. The input estimate is the greater of the request byte count and twice the provider estimate, plus 8,192 tokens, capped at 200,000. Maximum output is always included. The relay can enforce its estimate only. The provider controls invoicing. Only a complete stream with the matching model and usage releases unused funds. A missing receipt, blocked tool or budget refusal stops the check. No provider-side tools, cache writes or model fallback are permitted. Usage estimates exclude taxes.

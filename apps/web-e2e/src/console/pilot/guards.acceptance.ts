@@ -1,32 +1,180 @@
 import { expect, test } from '@playwright/test';
-import {
-  balance,
-  checkCalls,
-  decode,
-  HAIKU,
-  reserve,
-  reviewUsage,
-} from './live';
+import { balance, checkCalls, decode, HAIKU, reserve } from './live';
 import { Turn } from './provider';
 import { decide, type Request } from './actor';
 import { scenarios } from './cases';
+import { digest } from './install';
+import { freezeUsage, matchBaseline, reviewUsage, usagePlan } from './baseline';
 
-test('usage review holds unmatched cases and still detects regressions on matched history', () => {
-  expect(reviewUsage('deadline-changed', 4431, 9130).flags).toEqual([]);
-  expect(reviewUsage('deadline-changed', 65932, 8014).flags).toEqual([
+const priorBuild = {
+  revision: 'a'.repeat(40),
+  binary: 'b'.repeat(64),
+  platform: 'win32',
+  arch: 'x64',
+  nativeInstall: true,
+  bundledUi: true,
+  version: '1.0',
+  assets: { '/': 'c'.repeat(64), '/assets/index-app.js': 'd'.repeat(64) },
+};
+const candidate = {
+  ...priorBuild,
+  revision: 'e'.repeat(40),
+  binary: 'f'.repeat(64),
+};
+const browser = 'msedge 1.0';
+const group = scenarios()[0];
+
+function usageFixture() {
+  const ledger: object[] = [{ model: HAIKU, capMicros: 310000 }];
+  let remaining = 310000;
+  const tasks = group.map((task, i) => {
+    const attempt = i + 1;
+    ledger.push(
+      {
+        attempt,
+        title: false,
+        review: false,
+        promptDigest: digest(task.prompt),
+        reservedMicros: 220480,
+        maxTokens: 4096,
+        temperature: 0,
+      },
+      {
+        attempt,
+        model: HAIKU,
+        input: 800,
+        output: 200,
+        micros: 1800,
+        remaining: (remaining -= 1800),
+      },
+    );
+    return {
+      id: task.id,
+      passed: true,
+      terminal: 'completed',
+      exactReply: true,
+      provider: 'anthropic',
+      fileChecks: Object.fromEntries(
+        Object.keys(task.outputs).map((file) => [file, true]),
+      ),
+      elapsedMs: 2000,
+      usage: { input: 800, output: 200 },
+      modelRequests: 1,
+    };
+  });
+  ledger.push({ finished: true, remaining, failures: [] });
+  return { tasks, ledger: ledger.map((row) => JSON.stringify(row)).join('\n') };
+}
+
+test('a captured installed pilot matches the exact ordered session and preserves the frozen limits', () => {
+  const { tasks, ledger } = usageFixture();
+  const raw = freezeUsage(group, browser, priorBuild, tasks, ledger);
+  const prior = matchBaseline(
+    raw,
+    digest(raw),
+    group,
+    browser,
+    candidate,
+    310000,
+  );
+  expect(prior.tasks.map((t) => t.id)).toEqual(['file-totals', 'join-files']);
+  expect(reviewUsage(1100, 2500, prior.tasks[0]).flags).toEqual([]);
+  expect(reviewUsage(1101, 2501, prior.tasks[0]).flags).toEqual([
     'tokens',
-  ]);
-  expect(reviewUsage('deadline-changed', 0, 18000).flags).toEqual([
-    'missingUsage',
     'elapsedMs',
   ]);
-  for (const task of scenarios()[0]) {
-    expect(reviewUsage(task.id, 200, 200)).toMatchObject({
-      baseline: null,
-      flags: ['missingBaseline'],
-    });
-    expect(reviewUsage(task.id, 0, 0).flags).toContain('missingUsage');
-  }
+  expect(reviewUsage(0, 2000, prior.tasks[0]).flags).toEqual(['missingUsage']);
+  expect(reviewUsage(1000, 2000).flags).toEqual(['missingBaseline']);
+  expect(
+    reviewUsage(1000, 450, { ...prior.tasks[0], elapsedMs: 200 }).flags,
+  ).toEqual([]);
+});
+
+test('a different build must use measured, matching evidence before it can spend', () => {
+  const { tasks, ledger } = usageFixture();
+  const raw = freezeUsage(group, browser, priorBuild, tasks, ledger);
+  const check = (text: string, hash = digest(text)) =>
+    matchBaseline(text, hash, group, browser, candidate, 310000);
+  expect(() => check(raw + ' ', digest(raw))).toThrow();
+  for (const cases of [
+    [group[1]],
+    [group[1], group[0]],
+    [{ ...group[0], prompt: 'other' }, group[1]],
+    [{ ...group[0], sources: { 'east.txt': '99' } }, group[1]],
+    [{ ...group[0], outputs: {} }, group[1]],
+  ])
+    expect(() =>
+      matchBaseline(raw, digest(raw), cases, browser, candidate, 310000),
+    ).toThrow();
+  for (const build of [
+    priorBuild,
+    { ...candidate, binary: priorBuild.binary },
+    { ...candidate, arch: 'arm64' },
+  ])
+    expect(() =>
+      matchBaseline(raw, digest(raw), group, browser, build, 310000),
+    ).toThrow();
+  expect(() =>
+    matchBaseline(raw, digest(raw), group, browser, candidate, 300000),
+  ).toThrow();
+  expect(() =>
+    matchBaseline(raw, digest(raw), group, 'msedge 2.0', candidate, 310000),
+  ).toThrow();
+  for (const changed of [
+    { provider: 'openai' },
+    { elapsedMs: 0 },
+    { passed: false },
+    { terminal: 'failed' },
+    { exactReply: false },
+    { fileChecks: {} },
+    { usage: { input: 1, output: 2 } },
+    { modelRequests: 2 },
+    { id: group[1].id },
+  ])
+    expect(() =>
+      freezeUsage(
+        group,
+        browser,
+        priorBuild,
+        [{ ...tasks[0], ...changed }, tasks[1]],
+        ledger,
+      ),
+    ).toThrow();
+  for (const changed of [
+    ledger.split('\n').slice(0, -1).join('\n'),
+    ledger.replace(HAIKU, 'scripted'),
+    ledger.replace('[]', '["transport"]'),
+    ledger.replace(digest(group[0].prompt), digest('other')),
+  ])
+    expect(() =>
+      freezeUsage(group, browser, priorBuild, tasks, changed),
+    ).toThrow();
+  const corrupt = JSON.parse(raw);
+  corrupt.tasks[0].usage.input++;
+  expect(() => check(JSON.stringify(corrupt))).toThrow();
+  expect(() =>
+    check(raw.replace('"passed": true', '"passed": false')),
+  ).toThrow();
+  expect(() => check(raw.replace('220480', '220481'))).toThrow();
+});
+
+test('paid comparisons require an explicit capture or a pinned prior file', () => {
+  expect(() => usagePlan({})).toThrow();
+  expect(() => usagePlan({ ANIMA_PILOT_BASELINE: 'relative.json' })).toThrow();
+  expect(() => usagePlan({ ANIMA_PILOT_CAPTURE: __filename })).toThrow();
+  expect(() => usagePlan({ ANIMA_PILOT_BASELINE: __filename })).toThrow();
+  expect(() =>
+    usagePlan({
+      ANIMA_PILOT_CAPTURE: __filename + '.new',
+      ANIMA_PILOT_LEDGER: __filename + '.new',
+    }),
+  ).toThrow();
+  expect(() =>
+    usagePlan({
+      ANIMA_PILOT_CAPTURE: __filename + '.new',
+      ANIMA_PILOT_BASELINE: __filename,
+    }),
+  ).toThrow();
 });
 
 test('the offline actor derives each output from reads and consumes selected evidence', () => {
