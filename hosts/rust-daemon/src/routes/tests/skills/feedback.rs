@@ -462,14 +462,14 @@ async fn failure_diagnosis_reports_setup_denial_and_safe_retry_limits_without_to
             "respect_denial",
         ),
         (
-            "drive_read",
+            "connected_search",
             "HTTP 503 Service Unavailable",
             0,
             "transient_outage",
             "retry_safe_read",
         ),
         (
-            "drive_read",
+            "connected_search",
             "HTTP 503 Service Unavailable",
             crate::runs::recovery::MAX_RECOVERY_ATTEMPTS,
             "transient_outage",
