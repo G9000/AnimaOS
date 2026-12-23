@@ -87,8 +87,10 @@ function localMicrophone() {
   const cancel = vi.spyOn(daemon.voice, 'cancel').mockResolvedValue();
   return { start, dictate, wav, cancel };
 }
-const mic = () => screen.getByRole('button', { name: 'Dictate message' });
-const stop = () => screen.getByRole('button', { name: 'Stop dictation' });
+/** Talk while the box is empty, a microphone beside Send after that. */
+const MIC = /^(?:Talk|Dictate message)$/;
+const mic = () => screen.getByRole('button', { name: MIC });
+const stop = () => screen.getByRole('button', { name: 'Done' });
 const input = () =>
   screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Nova' });
 
@@ -223,7 +225,7 @@ it('picks an available local model before recording without requesting the brows
     reason: 'available',
   });
   render(<Chat initial="Send" />);
-  const button = await screen.findByRole('button', { name: 'Dictate message' });
+  const button = await screen.findByRole('button', { name: MIC });
   expect(probe).toHaveBeenCalledTimes(1);
   expect(start).not.toHaveBeenCalled();
   await userEvent.click(button);
@@ -323,9 +325,7 @@ it('checks local support and dictates in a new draft without creating a chat or 
     .spyOn(daemon.voice, 'previewLocal')
     .mockResolvedValue('selamat pagi');
   render(<Chat newChat />);
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Dictate message' }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   expect(audio.createMicrophoneCapture).toHaveBeenCalledWith(
     expect.any(Function),
     expect.objectContaining({ deviceId: 'desk' }),
@@ -380,9 +380,7 @@ it('rechecks failed discovery without recording and never switches a local failu
   );
   expect(probe).toHaveBeenCalledTimes(3);
   expect(start).not.toHaveBeenCalled();
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Dictate message' }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   await userEvent.click(stop());
   expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable/);
   await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
@@ -431,9 +429,7 @@ it('asks before using browser speech in automatic mode, even when cloud transcri
     reason: 'available',
   });
   const view = render(<Chat initial="你好" />);
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Dictate message' }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   const allow = () =>
     screen.getByRole('button', { name: 'Use browser in this tab' });
   expect(screen.getByRole('alert')).toHaveTextContent(/online speech service/);
@@ -452,16 +448,12 @@ it('asks before using browser speech in automatic mode, even when cloud transcri
   });
   expect(input()).toHaveValue('你好世界');
   view.rerender(<Chat chat="another" />);
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Dictate message' }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   expect(browserStart).toHaveBeenCalledTimes(2);
   await userEvent.keyboard('{Escape}');
   act(() => saveVoiceSettings({ dictationEngine: 'off' }));
   act(() => saveVoiceSettings({ dictationEngine: 'auto' }));
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Dictate message' }),
-  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   expect(allow()).toBeVisible();
   expect(browserStart).toHaveBeenCalledTimes(2);
   expect(start).not.toHaveBeenCalled();

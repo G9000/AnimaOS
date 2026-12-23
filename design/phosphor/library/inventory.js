@@ -48,6 +48,7 @@ const phCoverage = [
   ["UI sources","apps/web/src/components/ChatScreen.tsx","Chat Screen","screens/conversation","Example"],
   ["UI sources","apps/web/src/components/CommandMenu.tsx","Command Menu","screens/commands","Example"],
   ["UI sources","apps/web/src/components/ComposerAdd.tsx","Composer Add","screens/add-menu","Example"],
+  ["UI sources","apps/web/src/components/ComposerFileMenu.tsx","Composer File Menu","screens/slash","Example"],
   ["UI sources","apps/web/src/components/ComposerMode.tsx","Composer Mode","screens/mode","Example"],
   ["UI sources","apps/web/src/components/ConnectorsView.tsx","Connectors View","screens/connections","Example"],
   ["UI sources","apps/web/src/components/ConsoleEntry.tsx","Console Entry","screens/access-gate","Example"],

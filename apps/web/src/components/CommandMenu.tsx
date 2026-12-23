@@ -1,4 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
+import { useListEdges } from '../hooks/useListEdges';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type {
   MemorySearchResult,
@@ -52,6 +53,9 @@ export function CommandMenu({
   const [active, setActive] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const resultsRef = useListEdges(
+    '.studio-command-option, .studio-command-heading, .studio-command-subheading, .studio-command-message-heading',
+  );
   const id = useId();
   const trimmedQuery = query.trim();
   const [retry, setRetry] = useState(0);
@@ -171,10 +175,14 @@ export function CommandMenu({
   }, []);
 
   useEffect(() => {
+    if (selected === 0 && resultsRef.current) {
+      resultsRef.current.scrollTop = 0;
+      return;
+    }
     document
       .getElementById(`${id}-${selected}`)
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [id, selected, query, totalResults]);
+  }, [id, selected, query, totalResults, resultsRef]);
 
   function choose(command: StudioCommand) {
     close();
@@ -293,6 +301,7 @@ export function CommandMenu({
           </button>
         </div>
         <div
+          ref={resultsRef}
           className="studio-command-results"
           role="listbox"
           id={`${id}-results`}

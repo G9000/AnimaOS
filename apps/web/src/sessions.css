@@ -49,6 +49,7 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  padding-block: 4px;
 }
 .session-load-more {
   display: block;
@@ -158,6 +159,10 @@
   padding: 4px;
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
 }
+.session-menu[data-above] {
+  top: auto;
+  bottom: calc(100% - 2px);
+}
 .session-menu button {
   border-radius: var(--control-radius);
   padding: 6px 9px;
@@ -222,7 +227,7 @@
   color: var(--color-ink);
 }
 .session-drawer-panel .session-sidebar {
-  min-height: 220px;
+  min-height: 300px;
   padding-top: 14px;
 }
 .session-projects {
@@ -301,9 +306,6 @@
   color: var(--color-ink-3);
   font-size: 13px;
   text-align: center;
-}
-.session-load-older {
-  align-self: center;
 }
 .conversation-questions {
   display: grid;

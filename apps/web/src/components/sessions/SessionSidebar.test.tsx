@@ -322,6 +322,7 @@ describe('SessionSidebar', () => {
     // Escape also closes the row menu's delete-confirmation sub-view.
     await user.click(rowTrigger);
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('menuitem', { name: 'Cancel' })).toHaveFocus();
     expect(screen.getByText(/memories are kept/i)).toBeVisible();
     fireEvent.keyDown(screen.getByRole('menu', { name: 'Plans actions' }), {
       key: 'Escape',

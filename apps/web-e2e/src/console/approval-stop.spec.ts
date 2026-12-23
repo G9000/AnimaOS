@@ -61,12 +61,24 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
         (await allow.boundingBox())!.y,
         0,
       );
-      await card.getByRole('button', { name: 'Details' }).click();
+      // The full request stays in the conversation; the box decides.
+      const request = page.getByRole('region', {
+        name: 'Approval request: bash',
+      });
+      await request.getByRole('button', { name: 'Details' }).click();
       const details = page.getByRole('dialog', { name: 'Command details' });
       await expect(details.getByLabel('Arguments')).toHaveText(
         approval.arguments,
       );
-      await details.getByRole('button', { name: 'More options' }).click();
+      await expect(
+        details.getByRole('button', { name: 'Allow once' }),
+      ).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(details).toHaveCount(0);
+      await expect(
+        request.getByRole('button', { name: 'Details' }),
+      ).toBeFocused();
+      await more.click();
       const options = page.getByRole('dialog', { name: 'Approval options' });
       await expect(options).toBeInViewport({ ratio: 1 });
       await expect(
@@ -75,7 +87,7 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
       await options.getByLabel('Note (optional)').fill('Leave it for now');
       await page.keyboard.press('Escape');
       await expect(options).toHaveCount(0);
-      await expect(card.getByRole('button', { name: 'Details' })).toBeFocused();
+      await expect(more).toBeFocused();
       await expect(card.getByText(/Note: Leave it for now/)).toBeVisible();
       expect(
         fixture.calls.some((call) => call.path.endsWith('/decision')),

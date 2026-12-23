@@ -3099,8 +3099,9 @@ it('retries an unlisted session record that fails to load and says why', async (
   expect(screen.getByRole('heading', { name: 'Earlier chat' })).toBeVisible();
 });
 
-it('shows why older messages could not be loaded', async () => {
+it('keeps the current messages and offers a retry when scrolling back fails', async () => {
   const user = userEvent.setup();
+  let attempts = 0;
   vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
   vi.spyOn(daemon, 'listAgents').mockResolvedValue({
     agents: [snapshot('agent-main', 'Nova', 1)],
@@ -3114,10 +3115,20 @@ it('shows why older messages could not be loaded', async () => {
   );
   vi.mocked(daemon.sessionMessages).mockImplementation(
     async (_agentId, _sessionId, options = {}) => {
-      if (options.before)
-        throw Object.assign(new Error('history store is unavailable'), {
-          status: 503,
-        });
+      if (options.before) {
+        if (++attempts === 1) {
+          throw Object.assign(new Error('history store is unavailable'), {
+            status: 503,
+          });
+        }
+        return {
+          messages: [{
+            id: 'm1', role: 'user', text: 'Earlier question',
+            attachments: [], metadata: {}, createdAtMs: 1,
+          }],
+          nextBefore: null,
+        };
+      }
       return {
         messages: [
           {
@@ -3137,11 +3148,24 @@ it('shows why older messages could not be loaded', async () => {
   render(<ViewHarness />);
 
   await screen.findByText('Latest answer');
-  await user.click(screen.getByRole('button', { name: 'Load older messages' }));
+  const scroller = screen.getByLabelText('Conversation with Nova');
+  Object.defineProperties(scroller, {
+    scrollHeight: { value: 1600 },
+    clientHeight: { value: 500 },
+  });
+  scroller.scrollTop = 110;
+  fireEvent.scroll(scroller);
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Messages could not be loaded: history store is unavailable',
   );
+  fireEvent.scroll(scroller);
+  expect(attempts).toBe(1);
+  expect(screen.getByText('Latest answer')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Retry older messages' }));
+  expect(await screen.findByText('Earlier question')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(attempts).toBe(2);
 });
 
 it('keeps each conversation draft across a reload', async () => {

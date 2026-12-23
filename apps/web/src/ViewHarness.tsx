@@ -17,6 +17,7 @@ import {
   type BrowserSelection,
   type SessionMessageSearchHit,
   type OutcomeDefinition,
+  type WorkspaceFileEntry,
 } from '@animaos/sdk';
 
 import { AlertIcon } from './components/icons';
@@ -73,6 +74,8 @@ import {
   useSessionMessages,
 } from './hooks/useSessionMessages';
 import { clearCheckins } from './lib/checkins';
+import type { ComposerIntent } from './lib/composer-intents';
+import { applyLook, changeLook, localLook } from './lib/owner-look';
 import {
   daemon,
   toAgentDetail,
@@ -282,6 +285,13 @@ function OfflineRetry({ retry }: { retry: () => Promise<void> }) {
     </main>
   );
 }
+
+/** The workspace files the daemon hands out whole. */
+const ATTACHABLE_FILE = /\.(?:txt|md|csv|docx|xlsx|pptx|pdf)$/i;
+const listAttachableFiles = async () =>
+  (await daemon.listWorkspaceFiles()).files.filter((file) =>
+    ATTACHABLE_FILE.test(file.name),
+  );
 
 export function ViewHarness() {
   // Once the companion's stream is open, polls slow down and events drive
@@ -1636,6 +1646,9 @@ export function ViewHarness() {
     [agent?.id],
   );
 
+  const openComposerPage = (page: 'appearance' | 'approvals') =>
+    navigate({ kind: 'page', page });
+
   if (connection === 'unknown' || (connection === 'online' && !loaded)) {
     return <ConnectingState />;
   }
@@ -1742,6 +1755,37 @@ export function ViewHarness() {
     ? (automations.automations.find((item) => item.id === checkinId) ?? null)
     : null;
 
+  const workspaceFiles = {
+    list: listAttachableFiles,
+    attach: async (file: WorkspaceFileEntry) => {
+      const copy = await daemon.downloadWorkspaceFile(file.path);
+      attachments.add([new File([copy], file.name, { type: copy.type })]);
+    },
+  };
+  const composerShortcuts = async (intent: ComposerIntent) => {
+    if (intent.kind === 'permissions') {
+      openComposerPage('approvals');
+      return null;
+    }
+    if (intent.kind === 'look') {
+      const previous = localLook();
+      try {
+        await changeLook(intent.look);
+      } catch (caught) {
+        applyLook(previous);
+        throw caught;
+      }
+      return () => changeLook(previous);
+    }
+    const owner = activeSession?.agentId ?? agent.id;
+    const made = await daemon.createAutomation(owner, intent.input);
+    automations.refresh();
+    return async () => {
+      await daemon.deleteAutomation(owner, made.id);
+      automations.refresh();
+    };
+  };
+
   const sessionView = (
     <SessionView
       agent={sessionAgent ?? agent}
@@ -1816,7 +1860,7 @@ export function ViewHarness() {
         !history.missing &&
         !history.error
       }
-      onLoadOlder={loadOlder}
+      onLoadOlder={history.olderError && !routeMessageId ? undefined : loadOlder}
       missing={routeSessionId !== null && history.missing && !daemonTooOld}
       telegramAvailable={activeConnector !== null}
       discordAvailable={discordReady}
@@ -1905,6 +1949,9 @@ export function ViewHarness() {
               moreLabel: 'All models in Settings',
             }
           : undefined,
+        files: workspaceFiles,
+        shortcuts: composerShortcuts,
+        onOpenPage: openComposerPage,
         setDraft,
         sending,
         // Usable while the companion works: messages queue (spec §15.3).
@@ -2109,6 +2156,16 @@ export function ViewHarness() {
           {routeSessionId && !routeMessageId && history.error ? (
             <p role="alert" className="px-4 pt-3 text-xs text-danger">
               Messages could not be loaded: {history.error}
+              {history.olderError && (
+                <button
+                  type="button"
+                  className="studio-tool-button"
+                  disabled={history.loadingOlder}
+                  onClick={loadOlder}
+                >
+                  Retry older messages
+                </button>
+              )}
             </p>
           ) : null}
         </>

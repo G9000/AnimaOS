@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useState, type RefObject } from 'react';
 import {
   Menu,
   MenuContent,
@@ -6,34 +6,56 @@ import {
   MenuItemIcon,
   MenuTrigger,
 } from '@ui-sdk/react/menu';
-import { PhosphorIcon } from './PhosphorIcon';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
+
+/** One thing the owner can add or start from the composer. The + menu and
+ *  the / list both show these, so they never drift apart. */
+export interface ComposerAction {
+  id: string;
+  icon: PhosphorIconName;
+  label: string;
+  detail?: string;
+  disabled?: boolean;
+  onSelect(): void;
+}
 
 export function ComposerAdd({
+  actions,
+  anchor,
   attachments,
-  commands,
-  onTranscription,
-  onBrowserTask,
+  fileInput,
 }: {
+  actions: readonly ComposerAction[];
+  /** The box the menu lines up with. */
+  anchor?: HTMLElement | null;
   attachments?: { disabled: boolean; onAdd(files: readonly File[]): void };
-  onTranscription?: () => void;
-  onBrowserTask?: () => void;
-  commands?: { disabled: boolean; onStart(): void };
+  fileInput: RefObject<HTMLInputElement | null>;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const [room, setRoom] = useState<number>();
+  if (!actions.length) return null;
 
-  if (!attachments && !commands && !onTranscription && !onBrowserTask)
-    return null;
+  // The larger space beside the box, so the menu fits the side it opens on
+  // and never covers the header.
+  const measure = () => {
+    if (!anchor) return;
+    const box = anchor.getBoundingClientRect();
+    const header =
+      document.querySelector('.scenic-topbar')?.getBoundingClientRect()
+        .bottom ?? 0;
+    const height = window.visualViewport?.height ?? window.innerHeight;
+    setRoom(Math.max(box.top - header, height - box.bottom - 12) - 8);
+  };
 
   return (
     <div className="composer-add">
       <Menu
         modal={false}
-        onAction={(value) => {
-          if (value === 'attach') input.current?.click();
-          if (value === 'transcribe') onTranscription?.();
-          if (value === 'browser') onBrowserTask?.();
-          if (value === 'commands') commands?.onStart();
+        onOpenChange={(open) => {
+          if (open) measure();
         }}
+        onAction={(value) =>
+          actions.find((action) => action.id === value)?.onSelect()
+        }
       >
         <MenuTrigger
           className="composer-icon composer-attach"
@@ -45,74 +67,35 @@ export function ComposerAdd({
         <MenuContent
           className="composer-menu"
           align="start"
+          anchor={anchor ?? undefined}
           sideOffset={8}
           collisionPadding={12}
+          style={room ? { maxHeight: Math.max(44, room) } : undefined}
         >
-          {attachments && (
+          {actions.map((action) => (
             <MenuItem
-              value="attach"
-              aria-description="Images, PDFs and documents"
-              title="Images, PDFs and documents"
-              disabled={attachments.disabled}
+              key={action.id}
+              value={action.id}
+              label={action.label}
+              aria-label={action.label}
+              aria-description={action.detail}
+              disabled={action.disabled}
               className="composer-menu-item"
             >
               <MenuItemIcon>
-                <PhosphorIcon name="attach" />
+                <PhosphorIcon name={action.icon} />
               </MenuItemIcon>
-              <strong>Attach files</strong>
-            </MenuItem>
-          )}
-          {onTranscription && (
-            <MenuItem
-              value="transcribe"
-              className="composer-menu-item"
-              disabled={attachments?.disabled}
-            >
-              <MenuItemIcon>
-                <PhosphorIcon name="mic" />
-              </MenuItemIcon>
-              <strong>Transcribe audio</strong>
-            </MenuItem>
-          )}
-          {onBrowserTask && (
-            <MenuItem
-              value="browser"
-              label="Use a browser"
-              className="composer-menu-item"
-            >
-              <MenuItemIcon>
-                <PhosphorIcon name="globe" />
-              </MenuItemIcon>
-              <strong>Use a browser</strong>
-            </MenuItem>
-          )}
-          {commands && (
-            <MenuItem
-              value="commands"
-              label="Commands"
-              aria-description={
-                commands.disabled ? undefined : 'Or type / in the message'
-              }
-              title={commands.disabled ? undefined : 'Or type / in the message'}
-              disabled={commands.disabled}
-              className="composer-menu-item"
-            >
-              <MenuItemIcon>
-                <PhosphorIcon name="terminal" />
-              </MenuItemIcon>
-              <span>
-                <strong>Commands</strong>
-                {commands.disabled && (
-                  <small>Start from an empty message</small>
-                )}
+              {/* ui-sdk names an item by its text, so CSS draws the detail. */}
+              <span data-detail={action.detail}>
+                <strong>{action.label}</strong>
               </span>
             </MenuItem>
-          )}
+          ))}
         </MenuContent>
       </Menu>
       {attachments && (
         <input
-          ref={input}
+          ref={fileInput}
           type="file"
           aria-label="Choose attachments"
           multiple

@@ -16,7 +16,7 @@ import { memoryFixture } from '../../test/memory';
 import { emptyLiveRun } from '../../lib/session-events';
 import type { AgentDetail } from '../../lib/types';
 import { automationFixture } from '../../test/automations';
-import { runFixture } from '../../test/live';
+import { approvalFixture, runFixture } from '../../test/live';
 import { sessionFixture } from '../../test/sessions';
 import { totalsFixture } from '../../test/usage';
 import { SessionView, type SessionViewProps } from './SessionView';
@@ -195,8 +195,67 @@ describe('input controls', () => {
   });
 
   it('still shows a chat left in Plan, without the model', () => {
-    renderView({ composer: composerWith(true) });
-    expect(chip()).toHaveAccessibleName(/^Plan, mode/);
+    const composer = composerWith(true);
+    renderView({ composer });
+    expect(chip()).toBeNull();
+    expect(screen.getByText('Plan first')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Plan first' }));
+    expect(composer.mode.onChange).toHaveBeenCalledWith(false);
+  });
+
+  describe('a pending approval', () => {
+    const waiting = (...ids: string[]) => [
+      {
+        ...emptyLiveRun(runFixture('run_1', { status: 'awaiting_approval' })),
+        approvals: ids.map((id) => approvalFixture(id)),
+      },
+    ];
+    const box = () => screen.getByRole('region', { name: 'Approval needed: bash' });
+
+    it('asks in the box once and leaves the request in the conversation', async () => {
+      const onDecideApproval = vi.fn().mockResolvedValue(null);
+      renderView({
+        session: sessionFixture('chat:1'),
+        runs: waiting('apr_1'),
+        actions: { onDecideApproval, companionAgentId: 'agent-main' },
+      });
+      expect(box().closest('.composer-bar')).not.toBeNull();
+      expect(box()).toHaveTextContent('Run this command?git status');
+      expect(screen.getByRole('region', { name: 'Approval request: bash' })).toBeVisible();
+      expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(1);
+      const words = screen.getByRole('textbox', { name: 'Say what to change' });
+      await userEvent.type(words, 'Use the short status{Enter}');
+      expect(onDecideApproval).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'apr_1' }),
+        { decision: 'deny', note: 'Use the short status' },
+      );
+      expect(await screen.findByText('Not allowed. Passing on your change…')).toBeVisible();
+    });
+
+    it('keeps a message being written, and never sends it as an answer', async () => {
+      const onDecideApproval = vi.fn().mockResolvedValue(null);
+      const composer = { ...composerWith(false), draft: 'Also check the tests', runActive: true, onStop: vi.fn() };
+      renderView({
+        session: sessionFixture('chat:1'), composer, runs: waiting('apr_1'),
+        actions: { onDecideApproval, companionAgentId: 'agent-main' },
+      });
+      expect(screen.queryByRole('textbox', { name: 'Say what to change' })).toBeNull();
+      const input = screen.getByRole('textbox', { name: 'Message Nova' });
+      await userEvent.type(input, '{Enter}');
+      expect(composer.onSend).toHaveBeenCalledTimes(1);
+      expect(onDecideApproval).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+      expect(onDecideApproval).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the buttons of a second request on its own card', () => {
+      renderView({
+        session: sessionFixture('chat:1'), runs: waiting('apr_1', 'apr_2'),
+        actions: { onDecideApproval: vi.fn(), companionAgentId: 'agent-main' },
+      });
+      expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(2);
+      expect(screen.getAllByRole('region', { name: 'Approval needed: bash' })).toHaveLength(2);
+    });
   });
 
   it('lets an owner review, customize and queue several suggested checks in ordinary chat', () => {
@@ -1276,10 +1335,15 @@ describe('SessionView', () => {
     expect(
       screen.getByText('Chat', { selector: '.session-kind-badge' }),
     ).toBeVisible();
-    await user.click(
-      screen.getByRole('button', { name: 'Load older messages' }),
-    );
-    expect(props.onLoadOlder).toHaveBeenCalled();
+    const scroller = screen.getByLabelText('Conversation with Nova');
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 1600 },
+      clientHeight: { value: 500 },
+    });
+    scroller.scrollTop = 110;
+    fireEvent.scroll(scroller);
+    fireEvent.scroll(scroller);
+    expect(props.onLoadOlder).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     const title = screen.getByRole('textbox', { name: 'Session title' });
     await user.clear(title);

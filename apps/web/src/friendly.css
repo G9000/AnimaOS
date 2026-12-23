@@ -14,14 +14,75 @@
   background: var(--friendly-canvas);
 }
 
-/* Keep navigation in the same place whether a chat, a project or settings
- * is open. The agent's own orb is the identity mark. */
 :root .scenic-shell.friendly-shell .studio-topbar.scenic-topbar {
   min-height: var(--scenic-topbar-h);
   padding: 10px clamp(16px, 2.5vw, 36px);
   gap: 12px;
   background: transparent;
   border-bottom: 1px solid var(--hairline);
+}
+
+:root .scenic-shell.friendly-shell .studio-topbar.scenic-topbar[data-chat] {
+  border-bottom: 0;
+}
+
+@media (min-width: 1280px) {
+  :root .scenic-shell.friendly-shell
+    .scenic-topbar[data-chat]:not(:has(.header-context)):has(
+      + .studio-view .workspace-artifact-layout[data-open='false']
+        section[data-main-chat] .studio-message-anchor
+    ) {
+    position: absolute;
+    inset: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(var(--chat-width) + 2 * var(--chat-gutter));
+    padding-inline: clamp(16px, 50vw - 630px, 36px);
+    pointer-events: none;
+
+    > .scenic-identity {
+      justify-self: start;
+      max-width: 100%;
+      pointer-events: auto;
+    }
+
+    > .studio-topbar-actions {
+      container: chat-actions / inline-size;
+      min-width: 0;
+      justify-content: flex-end;
+      gap: 0;
+
+      > * {
+        pointer-events: auto;
+      }
+    }
+  }
+
+  .friendly-shell section[data-main-chat] > :has(~ .studio-conversation-body) {
+    width: 100%;
+    max-width: calc(var(--chat-width) + 2 * var(--chat-gutter));
+    margin-inline: auto;
+  }
+}
+
+@container chat-actions (width < 580px) {
+  .friendly-shell .scenic-topbar .studio-topbar-actions .studio-command-trigger kbd {
+    display: none;
+  }
+}
+
+@container chat-actions (width < 505px) {
+  .studio-topbar-actions > button > span,
+  .studio-topbar-actions .needs-you-button > span {
+    display: none;
+  }
+}
+
+@container chat-actions (width < 300px) {
+  :root .scenic-shell.friendly-shell .scenic-topbar .studio-topbar-actions
+    > :is(.needs-you-anchor, .scenic-waiting) ~ .studio-tool-button.console-memory {
+    display: none;
+  }
 }
 
 .friendly-shell .scenic-topbar :is(.scenic-identity, .agent-switch) {
@@ -364,31 +425,32 @@
   padding: 3px;
 }
 
+/* One solid box: the draft on its own line, the tools below it. */
 .friendly-shell .studio-composer-box.composer-bar {
-  padding-block: var(--ph-space-2);
-  padding-inline: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  padding: 0;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
   box-shadow: none;
+  transition: border-color var(--ph-quick);
 }
 
-.friendly-shell .composer-bar::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 1px;
-  background: var(--ph-line-strong);
+.friendly-shell .composer-bar:focus-within {
+  border-color: var(--ph-muted);
 }
 
-.friendly-shell .composer-bar:focus-within::after {
-  height: 2px;
-  background: var(--ph-focus);
+.friendly-shell .studio-attachment-dropzone[data-dragging] {
+  outline: 0;
+
+  > .composer-bar {
+    border: 1px dashed var(--ph-focus);
+    background: var(--ph-field-active);
+  }
 }
 
 @media (forced-colors: active) {
-  .friendly-shell .composer-bar:focus-within::after {
-    border-bottom: 2px solid Highlight;
+  .friendly-shell .composer-bar:focus-within {
+    border-color: Highlight;
   }
   .friendly-shell .chat-start button:focus-visible {
     outline: 2px solid Highlight;
@@ -399,29 +461,83 @@
 .friendly-shell .composer-bar .composer-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 4px;
+  align-items: center;
+  gap: 0 4px;
+  padding: 7px;
+}
+
+.friendly-shell .composer-bar .composer-row[hidden] {
+  display: none;
+}
+
+.friendly-shell .studio-composer-box .composer-row textarea {
+  grid-area: 1 / 1 / 2 / -1;
+  justify-self: stretch;
+  width: auto;
+  box-sizing: content-box;
+  /* Keep hit area outside the scrollport so the last line never clips. */
+  border-block: 10px solid transparent;
+  padding: 0 9px;
+  min-height: 24px;
+  max-height: min(192px, 28dvh);
+  max-height: min(192px, round(down, 28dvh - 20px, 24px));
+  background: transparent;
+  color: var(--friendly-ink);
+  font-size: max(16px, 1.0625rem);
+  line-height: 24px;
+  letter-spacing: -0.012em;
+
+  &:placeholder-shown {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }
 
 .friendly-shell .composer-row .composer-add {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
+}
+
+.friendly-shell .composer-row .composer-hint {
+  grid-area: 2 / 2;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 4px;
+  color: var(--ph-muted);
+  font-size: var(--ph-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--friendly-ink);
+    font-weight: 560;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 .friendly-shell .composer-row .composer-controls {
-  grid-area: 1 / 3;
+  /* Its menus line up with the box's edge, not with their own button. */
+  position: relative;
+  grid-area: 2 / 3;
   min-width: 0;
   justify-content: flex-end;
   gap: 2px;
 }
 
 .friendly-shell .composer-row .composer-mode {
+  position: static;
   min-width: 0;
-  margin-inline-end: auto;
 }
 
 .friendly-shell .composer-row .composer-chip {
   max-width: 100%;
-  margin: 0;
 }
 
 .friendly-shell .composer-row .composer-menu {
@@ -433,54 +549,397 @@
   top: calc(100% + 8px);
 }
 
-.friendly-shell .composer-row .composer-mode .composer-menu {
-  max-width: calc(100cqi - 72px);
+.friendly-shell .composer-row .composer-add .composer-menu {
+  width: var(--anchor-width);
+  max-width: none;
+  padding: 7px;
+
+  .composer-menu-item {
+    min-height: 44px;
+    padding-inline: 14px;
+
+    > span:not([data-slot='menu-item-icon']) {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 16px;
+      flex: 1;
+    }
+
+    > [data-detail]::after {
+      content: attr(data-detail);
+      margin-inline-start: auto;
+      overflow: hidden;
+      color: var(--ph-muted);
+      font-size: var(--ph-caption-size);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
 }
 
-.friendly-shell .studio-composer-box .composer-row textarea {
-  grid-area: 1 / 2;
-  justify-self: stretch;
+/* The main button. Send gives its place to Talk while the box is empty and
+ * dictation can be used. */
+.friendly-shell .composer-bar :is(.composer-talk, .composer-stop) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   width: auto;
-  box-sizing: content-box;
-  /* Keep hit area outside the scrollport so the last line never clips. */
-  border-block: 10px solid transparent;
-  padding: 0 2px;
-  min-height: 24px;
-  max-height: min(168px, 28dvh);
-  max-height: min(168px, round(down, 28dvh - 20px, 24px));
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--ph-radius);
   background: transparent;
-  color: var(--friendly-ink);
-  font-size: max(16px, 1rem);
-  line-height: 24px;
-  letter-spacing: -0.012em;
+  color: var(--ph-ink);
+  font-size: var(--ph-control-text);
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.friendly-shell
-  .studio-composer[data-starting]
-  .composer-row
-  textarea:placeholder-shown {
-  font-size: max(16px, 1.0625rem);
-  letter-spacing: -0.015em;
+.friendly-shell .composer-bar .composer-stop {
+  background: var(--ph-raised);
 }
 
-/* Keep the writing line clear of the model switcher on narrow screens. */
+.friendly-shell .composer-bar .composer-talk {
+  padding-inline-start: 10px;
+
+  > svg {
+    width: 27px;
+    height: 27px;
+    color: var(--appearance-orb-accent);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.friendly-shell .composer-bar .composer-talk:hover:not(:disabled) {
+  background: var(--ph-raised);
+}
+
+.friendly-shell .composer-bar .composer-stop:hover {
+  background: var(--ph-line);
+}
+
+.friendly-shell .composer-controls:has(.composer-talk) > .composer-send,
+.friendly-shell .composer-bar[data-voice]
+  :is(.composer-add, .composer-hint, .composer-mode, .composer-controls > .composer-send) {
+  display: none;
+}
+
+.friendly-shell .composer-bar :is(.composer-apply, .composer-done) {
+  gap: 8px;
+  width: auto;
+  padding: 0 14px;
+  font-size: var(--ph-control-text);
+  font-weight: 570;
+  white-space: nowrap;
+}
+
+/* Files and Plan first sit above the draft. */
+.friendly-shell.scenic-shell .composer-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 10px 0;
+
+  .studio-attachment-chips {
+    display: contents;
+  }
+
+  :is(.studio-attachment-chip, .composer-tray-chip) {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-height: 40px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 0 0 12px;
+    border: 0;
+    border-radius: var(--ph-radius);
+    background: var(--ph-raised);
+    color: var(--ph-ink);
+    font-size: var(--ph-control-text);
+  }
+
+  .composer-tray-chip:not(:has(button)) {
+    padding-inline-end: 12px;
+    color: var(--ph-muted);
+  }
+
+  .studio-attachment-chip:has(img) {
+    padding-inline-start: 4px;
+  }
+
+  .studio-draft-thumbnail {
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+  }
+
+  .studio-attachment-details {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    padding-block: 4px;
+  }
+
+  small {
+    font-size: 0.75rem;
+  }
+
+  button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ph-radius);
+    background: transparent;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--ph-line);
+    }
+  }
+}
+
+.composer-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 6px 0 16px;
+  border-radius: var(--ph-radius);
+  background: var(--ph-raised);
+  color: var(--ph-ink);
+  font-size: var(--ph-control-text);
+}
+
+/* The box asks for a decision. */
+.friendly-shell .composer-bar[data-asking] {
+  border-color: var(--ph-focus);
+}
+
+.friendly-shell .composer-approval {
+  &:has(+ .composer-tray, + .composer-row:not([hidden])) {
+    border-bottom: 1px solid var(--ph-line-strong);
+  }
+
+  .approval-box {
+    align-items: stretch;
+    gap: 10px;
+    padding: 16px 16px 12px;
+  }
+
+  .approval-box > header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+
+    h2 {
+      margin: 0;
+      color: var(--ph-ink);
+      font-size: 1.0625rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    :is(p, code) {
+      display: block;
+      max-height: 60px;
+      margin: 2px 0 0;
+      overflow-y: auto;
+      color: var(--ph-sub);
+      font-size: var(--ph-control-text);
+      line-height: 20px;
+      /* A command is never cut short: its end can matter most. */
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+  }
+
+  .approval-box-orb > svg {
+    display: block;
+    width: 36px;
+    height: 36px;
+    color: var(--appearance-orb-accent);
+  }
+
+  button {
+    width: auto;
+    height: auto;
+  }
+
+  .approval-quick-actions {
+    gap: 8px;
+    margin: 0;
+  }
+
+  .approval-quick-actions .approval-choice {
+    min-height: 44px;
+    padding-inline: 14px;
+    color: var(--ph-ink);
+    white-space: nowrap;
+  }
+
+  .approval-choice[data-decision='deny'] {
+    background: var(--ph-raised);
+  }
+
+  .approval-choice[data-decision='allow_once'] {
+    background: var(--ph-action);
+    color: var(--ph-on-action);
+
+    .ph-icon {
+      filter: var(--ph-action-icon);
+    }
+
+    &:hover:not(:disabled) {
+      background: var(--ph-action-hover);
+      color: var(--ph-on-action);
+    }
+  }
+
+  .approval-box > header .composer-icon {
+    align-self: flex-start;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px 0 0;
+  }
+
+  .approval-box > .approval-card-sent {
+    margin: 0;
+  }
+
+  .approval-box-words {
+    display: flex;
+    align-items: center;
+    margin: 2px -16px -12px;
+    padding: 7px 7px 7px 16px;
+    border-top: 1px solid var(--ph-line-strong);
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      border: 0;
+      background: transparent;
+      color: var(--ph-ink);
+      font-size: max(16px, 1rem);
+      caret-color: var(--ph-focus);
+
+      &::placeholder {
+        color: var(--ph-placeholder);
+        opacity: 1;
+      }
+
+      &:is(:focus, :focus-visible) {
+        outline: 0;
+        box-shadow: none;
+      }
+    }
+
+    &:focus-within {
+      border-top-color: var(--ph-muted);
+    }
+
+    .composer-send {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}
+
+@container (max-width: 340px) {
+  .friendly-shell .composer-approval .approval-quick-actions {
+    gap: 4px;
+  }
+
+  .friendly-shell .composer-approval .approval-quick-actions .approval-choice {
+    padding-inline: 9px;
+  }
+}
+
+/* An empty box rests on one line where space is short. */
+@container (max-width: 560px) {
+  .friendly-shell .composer-hint-keys {
+    display: none;
+  }
+
+  .friendly-shell .composer-add .composer-menu-item > [data-detail]::after {
+    display: none;
+  }
+
+  /* What will happen matters more than a short row: it gets its own line. */
+  .friendly-shell .composer-row:has(> .composer-hint strong) {
+    > .composer-hint {
+      grid-area: 2 / 1 / 3 / -1;
+      padding: 2px 9px 8px;
+    }
+    > :is(.composer-add, .composer-controls) {
+      grid-row: 3;
+    }
+  }
+
+  .friendly-shell .composer-hint-more {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .friendly-shell
+    .composer-bar[data-empty]:not([data-voice], [data-open])
+    .composer-row:not(:has(.composer-mode, [aria-expanded='true'])) {
+    textarea {
+      grid-area: 1 / 2;
+      padding-inline: 4px;
+    }
+    > :is(.composer-add, .composer-controls) {
+      grid-row: 1;
+    }
+  }
+}
+
+@media (max-height: 540px) {
+  .friendly-shell
+    .composer-bar[data-empty]:not([data-voice], [data-open])
+    .composer-row:not(:has(.composer-mode, [aria-expanded='true'])) {
+    textarea {
+      grid-area: 1 / 2;
+      padding-inline: 4px;
+    }
+    > :is(.composer-add, .composer-controls) {
+      grid-row: 1;
+    }
+    .composer-hint-keys {
+      display: none;
+    }
+  }
+}
+
 @container (max-width: 620px) {
-  .friendly-shell .composer-row:has(.composer-mode) {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .friendly-shell .composer-row:has(.composer-mode) textarea {
-    grid-area: 1 / 1 / 2 / -1;
-    padding-inline: 0;
-  }
-  .friendly-shell .composer-row:has(.composer-mode) .composer-add {
-    grid-area: 2 / 1;
-  }
-  .friendly-shell .composer-row:has(.composer-mode) .composer-controls {
-    grid-area: 2 / 2;
-  }
-  .friendly-shell .composer-row .composer-mode .composer-menu {
-    inset-inline-end: auto;
-    inset-inline-start: 0;
+  .friendly-shell .composer-row:has(.composer-mode) .composer-hint-keys {
+    display: none;
   }
 }
 
@@ -787,8 +1246,7 @@
   --settings-card-radius: var(--panel-radius);
   --settings-card: var(--ph-canvas);
   inset: 0;
-  width: min(100%, 1280px);
-  margin-inline: auto;
+  width: 100%;
   border: 0;
   border-radius: 0;
   background: var(--ph-canvas);
@@ -1117,19 +1575,9 @@
   padding: 0;
 }
 
-/* Everyday pages read best at a comfortable line length; data-heavy pages
- * (usage, logs, files, work, health) keep the full width. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window-page
-  > :not(
-    .usage-page,
-    .system-page,
-    .files-page,
-    .work-page,
-    .settings-health-page
-  ) {
-  max-width: var(--ph-page-width);
+.friendly-shell .settings-window-page
+  :is(.sk-section-desc, .sk-row-desc, .settings-group-help, .settings-item-text > p) {
+  max-width: 76ch;
 }
 
 /* Section headings: one size and weight on every page. */

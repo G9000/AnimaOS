@@ -300,6 +300,7 @@ export function useSessionMessages(
   return {
     messages,
     hasOlder: nextBefore !== null,
+    olderError,
     loadingOlder,
     // Parent/child layout effects must not consume a new jump against old DOM.
     loadingAnchor:

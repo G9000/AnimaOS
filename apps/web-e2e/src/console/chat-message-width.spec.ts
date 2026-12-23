@@ -68,7 +68,7 @@ test('the empty main chat offers only this agent’s recent conversations and ed
   fixture.assertClean();
 });
 
-test('both speakers share a reading column and the default composer uses one unboxed row', async ({
+test('both speakers share a reading column and the composer is one box that rests on one line when narrow', async ({
   page,
 }) => {
   const state = createState();
@@ -111,18 +111,30 @@ test('both speakers share a reading column and the default composer uses one unb
     for (const box of bounds) {
       expect(box.x).toBeCloseTo(bounds[0].x, 0);
       expect(box.width).toBeCloseTo(bounds[0].width, 0);
-      expect(box.background).toBe('rgba(0, 0, 0, 0)');
       expect(box.shadow).toBe('none');
     }
-    const input = (await field.boundingBox())!;
-    for (const name of ['Add', 'Send']) {
-      const control = (await page
-        .getByRole('button', { name, exact: true })
-        .boundingBox())!;
-      expect(
-        Math.abs(control.y + control.height / 2 - input.y - input.height / 2),
-      ).toBeLessThan(4);
-    }
+    expect(bounds.map(({ background }) => background)).toEqual([
+      'rgba(0, 0, 0, 0)',
+      'rgba(0, 0, 0, 0)',
+      'rgb(23, 23, 26)',
+    ]);
+    // Press empty space beside the greeting, as an owner leaving would.
+    await page.mouse.click(4, 300);
+    const add = page.getByRole('button', { name: 'Add', exact: true });
+    const talk = page.getByRole('button', { name: 'Talk', exact: true });
+    const below = async () => {
+      const input = (await field.boundingBox())!;
+      const rows = await Promise.all(
+        [add, talk].map(async (control) => (await control.boundingBox())!.y),
+      );
+      expect(rows[0]).toBeCloseTo(rows[1], 0);
+      return rows[0] >= input.y + input.height - 1;
+    };
+    // A narrow box opens up once it is used; a wide one never moves.
+    expect(await below()).toBe(width > 600);
+    await field.focus();
+    await expect.poll(below).toBe(true);
+    await expect(page.getByRole('button', { name: 'Send' })).toBeHidden();
     await field.fill('A draft that wraps onto multiple lines. '.repeat(12));
     await expect
       .poll(() => field.evaluate((el) => el.clientHeight))
@@ -182,7 +194,7 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await add.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeFocused();
   await expectMenuBelowHeader();
-  await page.keyboard.press('c');
+  await page.keyboard.type('co');
   await expect(commands).toBeFocused();
   await expect(commands).toBeInViewport({ ratio: 1 });
   await expect(input).toHaveValue('');
@@ -220,6 +232,7 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await expect(add).toBeInViewport({ ratio: 1 });
   await expect(send).toBeInViewport({ ratio: 1 });
   await input.fill('');
+  const talk = page.getByRole('button', { name: 'Talk', exact: true });
   await page.getByText('Success criteria', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'Check this result' }).check();
   const acceptance = page.getByRole('checkbox', { name: 'Require my acceptance' });
@@ -227,7 +240,7 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await expect(acceptance).toBeInViewport({ ratio: 1 });
   await expect(input).toBeInViewport({ ratio: 1 });
   await expect(add).toBeInViewport({ ratio: 1 });
-  await expect(send).toBeInViewport({ ratio: 1 });
+  await expect(talk).toBeInViewport({ ratio: 1 });
   expect(state.runs).toHaveLength(0);
   fixture.assertClean();
 });

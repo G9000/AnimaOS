@@ -1,5 +1,7 @@
 # Live skill-learning acceptance
 
+For the repeat-correction baseline and its scripted controls, see the [offline skill learning evaluation](../../../../tools/task-eval/skill-learning/README.md).
+
 Run `node tools/skill-learning-acceptance.mjs help` from the repository root for phases. The phase sequence is also in the script header. `prepare --binary PATH` copies a freshly built daemon into a new dedicated directory under `.tmp`; it does not launch it. No phase compiles Rust.
 
 `baseline`, `correction`, and `fresh` each submit one real-provider run. `review` only observes the automatic background reviewer. It waits through the handoff between a completed review and its source-linked approved draft, active package, and durable undo ledger. A pending run/review wait ends after 55 seconds and prints the command to observe the same work again. A completed review whose handoff is still absent after the bounded wait fails acceptance. An uncertain admission is retained and never automatically resubmitted. Failed acceptance is reported without repairing the learned skill.

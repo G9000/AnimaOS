@@ -800,11 +800,6 @@
   color: var(--color-ink-3);
 }
 
-.settings-window .settings-form,
-.settings-window .settings-window-head > div:first-child {
-  max-width: var(--settings-content-max);
-}
-
 .settings-window .settings-form {
   padding-top: 0;
 }
@@ -1205,7 +1200,6 @@
 
 .settings-window .approvals-page > * {
   width: 100%;
-  max-width: var(--settings-content-max);
 }
 
 .settings-window .approvals-page .settings-form {
@@ -1258,11 +1252,6 @@
   display: none;
 }
 
-/* Settings read as one column at a comfortable width: a row's label and
- * its control stay one glance apart. */
-:root {
-  --settings-content-max: 880px;
-}
 
 .settings-model-columns,
 .settings-model-column {

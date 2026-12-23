@@ -1,0 +1,295 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { AGENT, createState, session } from './fixtures/state';
+import { installConsoleFixture } from './fixtures/api';
+
+function turns(start: number, count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: 'message-' + (start + index),
+    role: 'assistant' as const,
+    text: 'Field notes for stop ' + (start + index) + '.',
+    createdAtMs: 1_800_000_000_000 + (start + index) * 60_000,
+    attachments: [],
+    metadata: {},
+  }));
+}
+
+test('wide settings use both edges of the workspace and keep the heading in view', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto('/#/profile');
+  const panel = page.locator('.settings-window-page');
+  const sidebar = page.locator('.settings-window-nav');
+  const title = page.locator('.settings-window-head');
+  await expect(panel.locator('.settings-profile')).toBeVisible();
+  for (const width of [1920, 1440, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await sidebar.boundingBox())!.x).toBe(0);
+    const body = (await panel.boundingBox())!;
+    expect(body.x + body.width).toBeCloseTo(width, 0);
+    const form = (await panel.locator('.settings-profile').boundingBox())!;
+    const start = form.x - body.x;
+    expect(start).toBeLessThanOrEqual(56);
+    expect(Math.abs(width - form.x - form.width - start)).toBeLessThanOrEqual(
+      16,
+    );
+    const top = (await title.boundingBox())!.y;
+    await panel.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect((await title.boundingBox())!.y).toBe(top);
+  }
+  fixture.assertClean();
+});
+
+test('chat scrolls between the navigation controls without covering messages', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:reading'), mainChat: true, messageCount: 35 };
+  state.sessions = [main];
+  state.messages[main.id] = turns(0, 35);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/');
+  const scroller = page.locator('.studio-message-scroller');
+  const top = page.locator('.scenic-topbar');
+  const latest = page.getByRole('button', { name: /Jump to latest/ });
+  await expect(page.locator('.chat-turn')).toHaveCount(35);
+  for (const width of [1920, 1440, 1280, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 790 });
+    await expect(top).toHaveCSS('border-bottom-width', '0px');
+    await scroller.evaluate((el) => {
+      el.scrollTop = 420;
+    });
+    await expect(latest).toBeVisible();
+    const viewport = (await scroller.boundingBox())!;
+    const text = (await page.locator('.chat-turn').first().boundingBox())!;
+    const jump = (await latest.boundingBox())!;
+    expect(
+      jump.x >= text.x + text.width ||
+        jump.y >= viewport.y + viewport.height - 1,
+    ).toBe(true);
+    if (width >= 1280) {
+      expect(viewport.y).toBe(0);
+      const identity = (await page.locator('.scenic-identity').boundingBox())!;
+      const actions = (await page
+        .locator('.studio-topbar-actions')
+        .boundingBox())!;
+      expect(identity.x + identity.width).toBeLessThan(text.x);
+      expect(actions.x).toBeGreaterThan(text.x + text.width);
+      expect(
+        await scroller.evaluate((el) =>
+          el.contains(document.elementFromPoint(innerWidth / 2, 28)),
+        ),
+      ).toBe(true);
+    }
+    await latest.click();
+    await expect
+      .poll(() =>
+        scroller.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+        ),
+      )
+      .toBeLessThan(2);
+  }
+  fixture.assertClean();
+});
+
+test('approaching the start loads older turns once and preserves the visible text', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:paging'), mainChat: true, messageCount: 48 };
+  state.sessions = [main];
+  state.messages[main.id] = turns(24, 24);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  const requests: string[] = [];
+  let release!: () => void;
+  const older = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/sessions\/[^/]+\/messages\?/, async (route) => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    if (before) {
+      requests.push(before);
+      await older;
+    }
+    const end = before ? Number(before.slice('message-'.length)) : 48;
+    const start = before ? end - 12 : 24;
+    await route.fulfill({
+      json: {
+        messages: turns(start, end - start),
+        nextBefore: start ? 'message-' + start : null,
+      },
+    });
+  });
+  await page.goto('/');
+  const scroller = page.locator('.studio-message-scroller');
+  await expect(page.locator('.chat-turn')).toHaveCount(24);
+  const reference = page.getByText('Field notes for stop 27.', { exact: true });
+  expect(requests).toEqual([]);
+  const newest = page.getByText('Field notes for stop 47.', { exact: true });
+  await expect(newest).toBeInViewport({ ratio: 1 });
+  await scroller.hover();
+  const distance = await scroller.evaluate((el) => el.scrollTop);
+  await page.mouse.wheel(0, 150 - distance);
+  let position = 0;
+  try {
+    await expect.poll(() => requests).toEqual(['message-24']);
+    await scroller.evaluate((el) => {
+      el.scrollTop = 90;
+    });
+    await expect(reference).toBeInViewport();
+    position = (await reference.boundingBox())!.y;
+    await expect(scroller).toHaveAttribute('aria-busy', 'true');
+    await expect(
+      scroller.getByRole('button', { name: /Loading older/ }),
+    ).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator('.chat-turn')).toHaveCount(36);
+  expect(requests).toEqual(['message-24']);
+  await expect(reference).toBeInViewport();
+  expect(Math.abs((await reference.boundingBox())!.y - position)).toBeLessThan(
+    2,
+  );
+  await scroller.focus();
+  await page.keyboard.press('Home');
+  await expect(page.locator('.chat-turn')).toHaveCount(48);
+  expect(requests).toEqual(['message-24', 'message-12']);
+  await scroller.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(
+    page.getByText('Field notes for stop 0.', { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    scroller.getByRole('button', { name: 'Load older messages' }),
+  ).toHaveCount(0);
+  fixture.assertClean();
+});
+
+test('a short initial page fills the viewport without scrolling or a load button', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:short'), mainChat: true, messageCount: 32 };
+  state.sessions = [main];
+  state.messages[main.id] = turns(31, 1);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  const requests: string[] = [];
+  await page.route(/\/sessions\/[^/]+\/messages\?/, async (route) => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    if (before) requests.push(before);
+    const end = before ? Number(before.slice('message-'.length)) : 32;
+    const start = end > 30 ? end - 1 : 10;
+    await route.fulfill({
+      json: {
+        messages: turns(start, end - start),
+        nextBefore: 'message-' + start,
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(page.locator('.chat-turn')).toHaveCount(22);
+  await expect(
+    page.getByText('Field notes for stop 31.', { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole('button', { name: 'Load older messages' }),
+  ).toHaveCount(0);
+  expect(requests).toEqual(['message-31', 'message-30']);
+  fixture.assertClean();
+});
+
+async function croppedLabels(list: Locator, selector: string) {
+  return list.evaluate((root, rows) => {
+    const area = root.getBoundingClientRect();
+    return Array.from(root.querySelectorAll<HTMLElement>(rows))
+      .filter((el) => {
+        const box = el.getBoundingClientRect();
+        const css = getComputedStyle(el);
+        if (
+          !box.height ||
+          box.bottom <= area.top ||
+          box.top >= area.bottom ||
+          css.visibility === 'hidden' ||
+          Number(css.opacity) < 0.05
+        )
+          return false;
+        return box.top < area.top - 2 || box.bottom > area.bottom + 2;
+      })
+      .map((el) => el.innerText.slice(0, 24));
+  }, selector);
+}
+
+test('Search and History leave complete rows at their scrolling edges', async ({
+  page,
+}) => {
+  const state = createState();
+  state.sessions = Array.from({ length: 40 }, (_, i) => ({
+    ...session('chat:' + i, 'Reading list ' + i),
+    messageCount: 2,
+    lastActivityAtMs: Date.now() - i * 60_000,
+    kind: i % 2 ? ('discord' as const) : ('chat' as const),
+  }));
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open command menu' }).click();
+  const commands = page.locator('.studio-command-results');
+  await expect(
+    commands.getByText('Reading list 39', { exact: true }),
+  ).toBeAttached();
+  await commands.evaluate((el) => {
+    el.scrollTop = 295;
+  });
+  await expect
+    .poll(() => croppedLabels(commands, '.studio-command-option'))
+    .toEqual([]);
+  await page.keyboard.press('ArrowUp');
+  const current = commands.locator('[aria-selected="true"]');
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await expect(current).toHaveCSS('opacity', '1');
+  // A History refresh can reorder rows above the selected command.
+  const moved = state.sessions.shift()!;
+  state.sessions.push({ ...moved, title: 'Renamed chat' });
+  await fixture.emit({
+    type: 'session.updated',
+    agentId: AGENT,
+    sessionId: moved.id,
+    seq: 0,
+    at: Date.now(),
+  });
+  await expect(
+    commands.getByText('Renamed chat', { exact: true }),
+  ).toBeAttached();
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => commands.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  const history = page.locator('.session-list');
+  await history.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => croppedLabels(history, '.session-row')).toEqual([]);
+  const last = history.locator('[data-session-row]').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await history.locator('.session-row-actions').last().click();
+  await expect(history.getByRole('menu')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await last.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(history.locator('[data-session-row]:focus')).toBeInViewport({
+    ratio: 1,
+  });
+  await page.getByRole('button', { name: 'Discord', exact: true }).click();
+  await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press('Escape');
+  fixture.assertClean();
+});
