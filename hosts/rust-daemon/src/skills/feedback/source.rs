@@ -193,7 +193,7 @@ pub(super) fn output_check(run: &RunRecord) -> Option<super::OutputCheck> {
             outcome.definition.criteria.iter().any(|criterion| {
                 criterion.id() == observation.criterion_id
                     && (criterion.path().is_some()
-                        || matches!(criterion, OutcomeCriterion::ArtifactInspection { .. }))
+                        || matches!(criterion, OutcomeCriterion::ArchivedInspection { .. }))
             })
         })
         .map(|observation| observation.verdict);
