@@ -22,6 +22,7 @@ use super::multipart::{
 };
 use super::sessions::rejected;
 use super::{parse_json_body, ApiError, AppState};
+use crate::skills::feedback::{Correction, Feedback, RunFeedback};
 use crate::skills::ledger::{RevertOutcome, MAX_SKILL_LEDGER_PAGE};
 use crate::skills::{
     DraftApproval, SkillContent, SkillError, IMPORT_NOT_MULTIPART, IMPORT_TOO_LARGE,
@@ -148,6 +149,65 @@ pub(super) async fn get_skill_learning(
     }
 }
 
+#[utoipa::path(get, path = "/api/agents/{agent_id}/runs/{run_id}/skill-feedback", tag = "skills",
+    params(("agent_id" = String, Path), ("run_id" = String, Path)),
+    responses((status = 200, description = "Owner-visible observations and review requests for one terminal run", body = RunFeedback),
+              (status = 403, description = "Local owner required", body = ErrorBody),
+              (status = 404, description = "Run unavailable", body = ErrorBody)))]
+pub(super) async fn get_run_feedback(
+    State(state): State<AppState>,
+    Path((agent, run)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    match state
+        .agent_runs
+        .skills()
+        .run_feedback(agent, run, Feedback::Read)
+        .await
+    {
+        Ok(view) => answer(StatusCode::OK, &view),
+        Err(error) => skill_error(error),
+    }
+}
+
+async fn feedback_body<T: DeserializeOwned>(request: Request) -> Result<T, Response> {
+    let bytes = read_limited_body(request, 16 * 1024)
+        .await
+        .map_err(no_store)?;
+    parse_json_body(bytes).map_err(|error: ApiError| no_store(error.into_response()))
+}
+
+#[utoipa::path(post, path = "/api/agents/{agent_id}/runs/{run_id}/skill-feedback", tag = "skills",
+    params(("agent_id" = String, Path), ("run_id" = String, Path)), request_body = Correction,
+    responses((status = 200, description = "One review request per correction, optionally attributed", body = RunFeedback),
+              (status = 403, description = "Local owner required", body = ErrorBody),
+              (status = 409, description = "Observation or correction source unavailable", body = ErrorBody)))]
+pub(super) async fn correct_run(
+    State(state): State<AppState>,
+    Path((agent, run)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let correction = match feedback_body(request).await {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    match state
+        .agent_runs
+        .skills()
+        .run_feedback(agent, run, Feedback::Correct(correction))
+        .await
+    {
+        Ok(view) => answer(StatusCode::OK, &view),
+        Err(error) => skill_error(error),
+    }
+}
+
 #[utoipa::path(post, path = "/api/skills/{slug}/feedback", tag = "skills",
     params(("slug" = String, Path)), request_body = crate::skills::experience::SkillFeedback,
     responses((status = 200, description = "Owner feedback attached to an exact observed skill use", body = SkillEnvelope), (status = 403, description = "Local owner required", body = ErrorBody), (status = 409, description = "No matching completed observation", body = ErrorBody)))]
@@ -159,7 +219,7 @@ pub(super) async fn post_skill_feedback(
     if let Err(response) = authorize(&state, &request, false) {
         return response;
     }
-    let input: crate::skills::experience::SkillFeedback = match skill_body(&state, request).await {
+    let input: crate::skills::experience::SkillFeedback = match feedback_body(request).await {
         Ok(input) => input,
         Err(response) => return response,
     };

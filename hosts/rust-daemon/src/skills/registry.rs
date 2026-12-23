@@ -233,6 +233,9 @@ impl SkillRegistry {
             if record.experiences.is_empty() {
                 record.experiences.clone_from(&previous.experiences);
             }
+            for entry in &mut record.experiences {
+                entry.stale |= entry.version != record.approved_hash;
+            }
         }
         self.generation += 1;
         Ok(self.records.insert(record.slug.clone(), record))
@@ -476,6 +479,12 @@ impl SkillRegistry {
             if skill.experiences.len() > MAX_SKILL_EXPERIENCES
                 || skill.experiences.iter().any(|entry| {
                     !is_hex_hash(&entry.version)
+                        || entry
+                            .feedback_scope
+                            .as_deref()
+                            .is_some_and(|s| !is_hex_hash(s))
+                        || (entry.owner_attested && entry.status != SkillUseStatus::Completed)
+                        || (entry.corrected && entry.status == SkillUseStatus::Loaded)
                         || [&entry.agent_id, &entry.session_id, &entry.run_id]
                             .iter()
                             .any(|s| s.is_empty() || s.len() > 300)
@@ -570,7 +579,13 @@ impl SkillRegistry {
             records: snapshot
                 .skills
                 .into_iter()
-                .map(|record| (record.slug.clone(), record))
+                .map(|mut record| {
+                    for entry in &mut record.experiences {
+                        entry.owner_attested |= entry.verified_evidence.take().is_some();
+                        entry.stale |= entry.version != record.approved_hash;
+                    }
+                    (record.slug.clone(), record)
+                })
                 .collect(),
             drafts: snapshot.drafts,
             scanned: BTreeMap::new(),

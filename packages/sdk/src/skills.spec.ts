@@ -56,6 +56,27 @@ const draft: SkillDraft = {
 };
 
 describe('skills client', () => {
+  it('selects the observed hash or explicitly leaves attribution unknown without sending evidence text', async () => {
+    const { skills, requests } = transport((url) =>
+      Response.json(url.endsWith('/feedback') ? { skill } : { observations: [], reviews: [] }),
+    );
+    const turn = { agentId: 'a/1', sessionId: 'chat:one', runId: 'r/2' };
+    const observed = { slug: 'notes', version: 'b'.repeat(64), privateText: 'never send' };
+    await skills.runFeedback(turn.agentId, turn.runId);
+    await skills.correctRun(turn, observed, 'later');
+    await skills.correctRun(turn, null);
+    expect(await skills.attestUse(turn, observed)).toEqual(skill);
+    const runPath = '/api/agents/a%2F1/runs/r%2F2/skill-feedback';
+    expect(requests.map((r) => r.url)).toEqual([
+      runPath, runPath, runPath, '/api/skills/notes/feedback',
+    ]);
+    expect(requests.slice(1).map((r) => JSON.parse(String(r.init?.body)))).toEqual([
+      { sessionId: turn.sessionId, skill: { slug: observed.slug, version: observed.version }, sourceRunId: 'later' },
+      { sessionId: turn.sessionId, skill: null },
+      { ...turn, version: observed.version, ownerAttested: true },
+    ]);
+  });
+
   it('round trips URL capture provenance and literal source text without resubmitting provenance on approval', async () => {
     const capturedFile: UrlSkillSourceFile = {
       path: 'references/guide.md',

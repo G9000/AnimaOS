@@ -78,9 +78,15 @@ Send /learn with a workflow, sources and requirements, or bare /learn for the cu
 
 Successful native load_skill calls and explicit skill context loads record the exact package hash, agent, session and run. Repeated supporting-file loads in the same run/version count once. At most 64 observations per skill are retained; they survive package edits and restart. Terminal usage settles with the run snapshot; interruption recovery never turns an unfinished load into success.
 
-GET /api/skills/{slug}/learning returns observations, per-version counts and non-mutating duplicate/staleness suggestions. Completion counts mean accepted runtime replies, not independently verified outcomes. The current package is flagged stale after 30 days without approval/use; no content is changed.
+The local owner can inspect `GET /api/agents/{agent_id}/runs/{run_id}/skill-feedback` after a run finishes. The response lists observations by slug and loaded package hash. A load alone says nothing about whether a skill helped or caused a mistake. The optional `outputCheck` summarizes host checks for files or inspected artifacts on that run.
 
-POST /api/skills/{slug}/feedback is owner-only. Its body names agentId, sessionId, runId and version from an existing observed use, plus corrected and optional verifiedEvidence. A correction can describe any terminal use and clears prior verification. Independent verification requires a completed observed use and a nonempty bounded evidence statement. Models have no self-verification tool. These reports are owner attestations; the server cannot infer that an assertion is true.
+To record a correction, POST to the same URL with `sessionId` and `skill`. Choose one observed `{ slug, version }` pair or send `skill: null` for unknown attribution. A later owner turn in that chat can be named with `sourceRunId`. Keep the original run in the URL. Each later source can identify one correction. Without a later source, retries are deduplicated by run and selection.
+
+The daemon saves the review request with the chat, using references only. It keeps at most 64 requests per chat and rejects overflow while all references remain live. A request never dispatches a model or edits a package. If the approved hash or the files on disk differ from the observed version, `stale` and `requiresComparison` flag the need to compare against the current package before repair. Feedback requires the original owner profile, workspace, companion, session generation and permissions. Older observations without a scope binding remain in storage and cannot receive feedback.
+
+`POST /api/skills/{slug}/feedback` still accepts `agentId`, `sessionId`, `runId` and `version`. Use `corrected: true` for any terminal use or `ownerAttested: true` for a completed use. The two events can coexist. Legacy `verifiedEvidence` is treated as an owner attestation and its text is discarded.
+
+`GET /api/skills/{slug}/learning` reports per-version `corrected` and `ownerAttested` counts separately. The `verified` count tracks runs with passing host output checks and makes no claim about which skill produced the output. The maintenance suggestion for 30 days without approval or use is independent of version staleness.
 
 ## Acceptance
 

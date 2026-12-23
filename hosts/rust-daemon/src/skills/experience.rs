@@ -6,7 +6,10 @@ use anima_core::skill_learning::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{ProposedBy, SkillError, SkillRecord, SkillRegistry, SkillService};
+use super::{
+    feedback, LoadedSkill, ProposedBy, SkillError, SkillRecord, SkillRegistry, SkillService,
+};
+use crate::state::DaemonState;
 
 #[derive(Clone, Debug, Deserialize, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -15,6 +18,10 @@ pub(crate) struct SkillFeedback {
     pub(crate) session_id: String,
     pub(crate) run_id: String,
     pub(crate) version: String,
+    pub(crate) source_run_id: Option<String>,
+    #[serde(default)]
+    pub(crate) owner_attested: bool,
+    /// Compatibility input. Only the attestation flag is retained.
     pub(crate) verified_evidence: Option<String>,
     #[serde(default)]
     pub(crate) corrected: bool,
@@ -23,12 +30,12 @@ pub(crate) struct SkillFeedback {
 impl SkillService {
     async fn observe(
         &self,
-        change: impl FnOnce(&mut SkillRegistry, u64) -> Result<(), SkillError> + Send + 'static,
+        change: impl FnOnce(&mut DaemonState, u64) -> Result<(), SkillError> + Send + 'static,
     ) -> Result<(), SkillError> {
         self.locked(move |service, _root| async move {
             let mut guard = service.state.write().await;
             let previous = guard.skills.clone();
-            change(&mut guard.skills, anima_core::primitives::now_millis())?;
+            change(&mut guard, anima_core::primitives::now_millis())?;
             let persist = guard.control_plane_persist_request();
             drop(guard);
             if let Err(error) = persist.save().await {
@@ -43,28 +50,39 @@ impl SkillService {
     /// Called only after a native load verified the exact package bytes.
     pub(crate) async fn record_use(
         &self,
-        slug: &str,
-        version: &str,
+        loaded: &LoadedSkill,
         by: ProposedBy,
     ) -> Result<(), SkillError> {
-        let (slug, version) = (slug.to_owned(), version.to_owned());
-        self.observe(move |skills, now| {
-            let mut record = skills.get(&slug).cloned().ok_or(SkillError::NotFound)?;
-            record_experience(
-                &mut record.experiences,
-                SkillExperience {
-                    agent_id: by.agent_id,
-                    session_id: by.session_id,
-                    run_id: by.run_id,
-                    version,
-                    loaded_at_ms: now.max(1),
-                    finished_at_ms: None,
-                    status: SkillUseStatus::Loaded,
-                    verified_evidence: None,
-                    corrected: false,
-                },
-            );
-            skills.put(record).map_err(SkillError::conflict)?;
+        let slug = loaded.slug.clone();
+        let version = loaded.approved_hash.clone();
+        let workspace_key = loaded.workspace_key.clone();
+        self.observe(move |state, now| {
+            let mut record = state
+                .skills
+                .get(&slug)
+                .cloned()
+                .ok_or(SkillError::NotFound)?;
+            let mut entry = SkillExperience {
+                agent_id: by.agent_id,
+                session_id: by.session_id,
+                run_id: by.run_id,
+                stale: version != record.approved_hash,
+                version,
+                loaded_at_ms: now.max(1),
+                finished_at_ms: None,
+                status: SkillUseStatus::Loaded,
+                feedback_scope: None,
+                owner_attested: false,
+                verified_evidence: None,
+                corrected: false,
+            };
+            entry.feedback_scope = state
+                .runs
+                .get(&entry.run_id)
+                .filter(|run| run.status.is_in_flight())
+                .and_then(|run| feedback::binding(state, &workspace_key, run, &record, &entry));
+            record_experience(&mut record.experiences, entry);
+            state.skills.put(record).map_err(SkillError::conflict)?;
             Ok(())
         })
         .await
@@ -85,7 +103,8 @@ impl SkillService {
         }) {
             return Ok(());
         }
-        self.observe(move |skills, now| {
+        self.observe(move |state, now| {
+            let skills = &mut state.skills;
             let records: Vec<_> = skills.records().into_iter().cloned().collect();
             for mut record in records {
                 settle_experience(&mut record.experiences, &agent, &run, status, now);
@@ -102,9 +121,10 @@ impl SkillService {
         slug: &str,
         feedback: SkillFeedback,
     ) -> Result<SkillRecord, SkillError> {
-        if !feedback.corrected && feedback.verified_evidence.is_none() {
+        let attested = feedback.owner_attested || feedback.verified_evidence.is_some();
+        if feedback.corrected == attested || (attested && feedback.source_run_id.is_some()) {
             return Err(SkillError::invalid(
-                "Provide correction or independent verification evidence",
+                "Choose a correction or an owner attestation",
             ));
         }
         if let Some(text) = &feedback.verified_evidence {
@@ -114,38 +134,24 @@ impl SkillService {
                 ));
             }
         }
-        let target = slug.to_owned();
-        self.observe(move |skills, _| {
-            let mut record = skills.get(&target).cloned().ok_or(SkillError::NotFound)?;
-            let entry = record
-                .experiences
-                .iter_mut()
-                .find(|entry| {
-                    entry.agent_id == feedback.agent_id
-                        && entry.session_id == feedback.session_id
-                        && entry.run_id == feedback.run_id
-                        && entry.version == feedback.version
-                })
-                .ok_or_else(|| {
-                    SkillError::conflict("No matching native skill load was observed")
-                })?;
-            if entry.status == SkillUseStatus::Loaded
-                || (!feedback.corrected && entry.status != SkillUseStatus::Completed)
-            {
-                return Err(SkillError::conflict(
-                    "Feedback needs a terminal use; independent verification requires completion",
-                ));
+        let skill = feedback::ObservedSkill {
+            slug: slug.to_owned(),
+            version: feedback.version,
+        };
+        let action = if feedback.corrected {
+            feedback::Feedback::Correct(feedback::Correction {
+                session_id: feedback.session_id,
+                source_run_id: feedback.source_run_id,
+                skill: Some(skill),
+            })
+        } else {
+            feedback::Feedback::Attest {
+                session_id: feedback.session_id,
+                skill,
             }
-            entry.corrected = feedback.corrected;
-            entry.verified_evidence = if feedback.corrected {
-                None
-            } else {
-                feedback.verified_evidence
-            };
-            skills.put(record).map_err(SkillError::conflict)?;
-            Ok(())
-        })
-        .await?;
+        };
+        self.run_feedback(feedback.agent_id, feedback.run_id, action)
+            .await?;
         self.record(slug).await
     }
 
@@ -153,55 +159,101 @@ impl SkillService {
         &self,
         slug: &str,
     ) -> Result<serde_json::Value, SkillError> {
-        let guard = self.state.read().await;
-        let record = guard.skills.get(slug).ok_or(SkillError::NotFound)?;
-        let normalize = |text: &str| {
-            text.split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase()
-        };
-        let own_body = guard
-            .skills
-            .scanned(slug)
-            .and_then(|f| f.parsed.as_ref().ok())
-            .map(|f| normalize(&f.body));
-        let duplicates: Vec<_> = guard
-            .skills
-            .records()
-            .into_iter()
-            .filter(|other| {
-                other.slug != slug
-                    && other.status == super::SkillStatus::Active
-                    && own_body.is_some()
-                    && guard
-                        .skills
-                        .scanned(&other.slug)
-                        .and_then(|f| f.parsed.as_ref().ok())
-                        .is_some_and(|f| Some(normalize(&f.body)) == own_body)
-            })
-            .map(|r| r.slug.clone())
-            .collect();
-        let last = record
-            .experiences
-            .iter()
-            .map(|e| e.loaded_at_ms)
-            .max()
-            .unwrap_or(record.approved_at_ms)
-            .max(record.approved_at_ms);
-        let now = anima_core::primitives::now_millis();
-        let mut versions = std::collections::BTreeMap::<String, Vec<&SkillExperience>>::new();
-        for entry in &record.experiences {
-            versions
-                .entry(entry.version.clone())
-                .or_default()
-                .push(entry);
-        }
-        let versions: Vec<_> = versions.into_iter().map(|(hash, entries)| json!({"hash":hash,"loaded":entries.len(),"completed":entries.iter().filter(|e| e.status==SkillUseStatus::Completed).count(),"failed":entries.iter().filter(|e| e.status==SkillUseStatus::Failed).count(),"corrected":entries.iter().filter(|e| e.corrected).count(),"verified":entries.iter().filter(|e| e.verified_evidence.is_some()).count()})).collect();
-        Ok(
-            json!({"slug":slug,"approvedHash":record.approved_hash,"experiences":record.experiences,"versions":versions,"maintenance":{"stale":now.saturating_sub(last)>30*86_400_000u64,"duplicateSlugs":duplicates,"automaticChanges":false},"meaning":"Loads and completed replies are observations, not proof of task success. Verified outcomes are owner-attested against independent evidence. History retains at most 64 uses per skill."}),
-        )
+        let slug = slug.to_owned();
+        self.locked(move |service, root| async move {
+            let record = service.record(&slug).await?;
+            let packages = feedback::Packages::read(root, vec![slug.clone()]).await?;
+            let mut entries = Vec::new();
+            let mut checked = std::collections::HashSet::new();
+            for e in &record.experiences {
+                let Some(run) = feedback::lookup(&service, &e.run_id).await? else {
+                    continue;
+                };
+                let guard = service.state.read().await;
+                if !feedback::eligible(&guard, &packages.workspace, &run, &record, e) {
+                    continue;
+                }
+                if feedback::output_met(&run) {
+                    checked.insert(e.run_id.clone());
+                }
+                let mut entry = e.clone();
+                entry.stale = packages.stale(&record, e);
+                entry.feedback_scope = None;
+                entry.verified_evidence = None;
+                entries.push(entry);
+            }
+            let guard = service.state.read().await;
+            Ok(report(&guard, &record, &entries, &checked))
+        })
+        .await
     }
+}
+
+fn report(
+    guard: &DaemonState,
+    record: &SkillRecord,
+    entries: &[SkillExperience],
+    checked: &std::collections::HashSet<String>,
+) -> serde_json::Value {
+    let slug = record.slug.as_str();
+    let normalize = |text: &str| {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let own_body = guard
+        .skills
+        .scanned(slug)
+        .and_then(|f| f.parsed.as_ref().ok())
+        .map(|f| normalize(&f.body));
+    let duplicates: Vec<_> = guard
+        .skills
+        .records()
+        .into_iter()
+        .filter(|other| {
+            other.slug != slug
+                && other.status == super::SkillStatus::Active
+                && own_body.is_some()
+                && guard
+                    .skills
+                    .scanned(&other.slug)
+                    .and_then(|f| f.parsed.as_ref().ok())
+                    .is_some_and(|f| Some(normalize(&f.body)) == own_body)
+        })
+        .map(|r| r.slug.clone())
+        .collect();
+    let last = entries
+        .iter()
+        .map(|e| e.loaded_at_ms)
+        .max()
+        .unwrap_or_default()
+        .max(record.approved_at_ms);
+    let now = anima_core::primitives::now_millis();
+    let mut grouped = std::collections::BTreeMap::<&str, Vec<&SkillExperience>>::new();
+    for entry in entries {
+        grouped.entry(&entry.version).or_default().push(entry);
+    }
+    let versions: Vec<_> = grouped
+        .into_iter()
+        .map(|(hash, uses)| {
+            json!({
+                "hash":hash,
+                "loaded":uses.len(),
+                "completed":uses.iter().filter(|e| e.status==SkillUseStatus::Completed).count(),
+                "failed":uses.iter().filter(|e| e.status==SkillUseStatus::Failed).count(),
+                "corrected":uses.iter().filter(|e| e.corrected).count(),
+                "ownerAttested":uses.iter().filter(|e| e.owner_attested).count(),
+                "verified":uses.iter().filter(|e| checked.contains(&e.run_id)).count(),
+                "stale":uses.iter().any(|e| e.stale),
+            })
+        })
+        .collect();
+    json!({
+        "slug":slug, "approvedHash":record.approved_hash, "experiences":entries, "versions":versions,
+        "maintenance":{"stale":now.saturating_sub(last)>30*86_400_000u64,"duplicateSlugs":duplicates,"automaticChanges":false},
+        "meaning":"Verified counts runs with passing host output checks. Owner attestations and corrections are separate. Loading a skill establishes no causation. Up to 64 uses are retained per skill."
+    })
 }
 
 /// Applied inside the same transaction/snapshot as the terminal run outcome.
@@ -280,6 +332,9 @@ mod tests {
             loaded_at_ms: 100,
             finished_at_ms: None,
             status: SkillUseStatus::Loaded,
+            feedback_scope: None,
+            stale: false,
+            owner_attested: false,
             verified_evidence: None,
             corrected: false,
         }
@@ -443,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn restored_terminal_observations_keep_existing_verification_and_correction() {
+    fn restored_terminal_observations_keep_the_attestation_and_correction_without_raw_text() {
         let mut verified = observation("verified");
         verified.status = SkillUseStatus::Completed;
         verified.finished_at_ms = Some(150);
@@ -452,8 +507,10 @@ mod tests {
         corrected.status = SkillUseStatus::Failed;
         corrected.finished_at_ms = Some(175);
         corrected.corrected = true;
-        let expected = vec![verified, corrected];
+        let mut expected = vec![verified, corrected];
         let mut skills = restored_skills(expected.clone());
+        expected[0].verified_evidence = None;
+        expected[0].owner_attested = true;
         let runs = RunLedger::restored(
             vec![run_for_observation("verified", RunStatus::Failed)],
             &std::collections::HashSet::from(["agent".into()]),
@@ -463,32 +520,70 @@ mod tests {
         assert_eq!(skills.get("notes").unwrap().experiences, expected);
     }
 
+    fn feedback_state(root: &std::path::Path, runs: &[&str]) -> (Arc<RwLock<DaemonState>>, String) {
+        use crate::sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource};
+        let mut state = with_workspace(DaemonState::new(), root);
+        let agent = state
+            .create_agent(crate::agent_runs::test_support::companion_config("Owner"))
+            .unwrap()
+            .state
+            .id;
+        state.sessions.insert(SessionRecord::new(
+            &agent,
+            "session",
+            SessionKind::Chat,
+            SessionOrigin::Api,
+            "Feedback".into(),
+            TitleSource::FirstMessage,
+            1,
+        ));
+        for id in runs {
+            let mut run = run_for_observation(id, RunStatus::Running);
+            run.agent_id = agent.clone();
+            run.input.skill = Some("notes".into());
+            state.runs.insert(run);
+        }
+        (Arc::new(RwLock::new(state)), agent)
+    }
+
     #[tokio::test]
     async fn owner_corrections_are_allowed_for_failed_and_cancelled_uses_but_verification_is_refused(
     ) {
         let root = temp_workspace("feedback-unsuccessful");
-        let state = Arc::new(RwLock::new(with_workspace(DaemonState::new(), &root)));
+        let (state, agent) = feedback_state(&root, &["failed", "cancelled"]);
         let service = service(&state);
         let (record, _) = service.save("notes", content("Notes")).await.unwrap();
+        let loaded = service.load_slug("notes").await.unwrap();
         for (run, status) in [
             ("failed", SkillUseStatus::Failed),
             ("cancelled", SkillUseStatus::Cancelled),
         ] {
             service
                 .record_use(
-                    "notes",
-                    &record.approved_hash,
+                    &loaded,
                     ProposedBy {
-                        agent_id: "agent".into(),
+                        agent_id: agent.clone(),
                         session_id: "session".into(),
                         run_id: run.into(),
                     },
                 )
                 .await
                 .unwrap();
-            service.settle_uses("agent", run, status).await.unwrap();
+            let result = if status == SkillUseStatus::Failed {
+                RunStatus::Failed
+            } else {
+                RunStatus::Cancelled
+            };
+            state.write().await.runs.get_mut(run).unwrap().finish(
+                result,
+                None,
+                anima_core::primitives::now_millis(),
+            );
+            service.settle_uses(&agent, run, status).await.unwrap();
             let mut feedback = SkillFeedback {
-                agent_id: "agent".into(),
+                agent_id: agent.clone(),
+                owner_attested: false,
+                source_run_id: None,
                 session_id: "session".into(),
                 run_id: run.into(),
                 version: record.approved_hash.clone(),
@@ -546,19 +641,14 @@ mod tests {
         let state = Arc::new(RwLock::new(with_workspace(DaemonState::new(), &root)));
         let service = service(&state);
         let (original, _) = service.save("notes", content("Notes")).await.unwrap();
+        let loaded = service.load_slug("notes").await.unwrap();
         let by = crate::skills::ProposedBy {
             agent_id: "agent".into(),
             session_id: "session".into(),
             run_id: "run".into(),
         };
-        service
-            .record_use("notes", &original.approved_hash, by.clone())
-            .await
-            .unwrap();
-        service
-            .record_use("notes", &original.approved_hash, by)
-            .await
-            .unwrap();
+        service.record_use(&loaded, by.clone()).await.unwrap();
+        service.record_use(&loaded, by).await.unwrap();
         service
             .settle_uses(
                 "agent",
@@ -584,15 +674,14 @@ mod tests {
     #[tokio::test]
     async fn skill_feedback_requires_the_exact_observed_agent_session_run_and_version() {
         let root = temp_workspace("feedback");
-        let state = Arc::new(RwLock::new(with_workspace(DaemonState::new(), &root)));
+        let (state, agent) = feedback_state(&root, &["run"]);
         let service = service(&state);
         let (record, _) = service.save("notes", content("Notes")).await.unwrap();
         service
             .record_use(
-                "notes",
-                &record.approved_hash,
+                &service.load_slug("notes").await.unwrap(),
                 crate::skills::ProposedBy {
-                    agent_id: "agent".into(),
+                    agent_id: agent.clone(),
                     session_id: "session".into(),
                     run_id: "run".into(),
                 },
@@ -600,7 +689,9 @@ mod tests {
             .await
             .unwrap();
         let mut feedback = SkillFeedback {
-            agent_id: "agent".into(),
+            agent_id: agent.clone(),
+            source_run_id: None,
+            owner_attested: false,
             session_id: "foreign".into(),
             run_id: "run".into(),
             version: record.approved_hash.clone(),
@@ -621,16 +712,22 @@ mod tests {
                 .is_err(),
             "a load alone cannot be verified"
         );
+        state.write().await.runs.get_mut("run").unwrap().finish(
+            RunStatus::Completed,
+            None,
+            anima_core::primitives::now_millis(),
+        );
         service
             .settle_uses(
-                "agent",
+                &agent,
                 "run",
                 anima_core::skill_learning::SkillUseStatus::Completed,
             )
             .await
             .unwrap();
         let record = service.skill_feedback("notes", feedback).await.unwrap();
-        assert!(record.experiences[0].verified_evidence.is_some());
+        assert!(record.experiences[0].owner_attested);
+        assert!(record.experiences[0].verified_evidence.is_none());
         assert_eq!(record.approved_hash, record.experiences[0].version);
     }
 }
