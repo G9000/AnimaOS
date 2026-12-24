@@ -1,6 +1,6 @@
 # Independent local model trial
 
-The [first Windows trial](windows-autonomy.md) reports outcomes separately from the recorded tool choices. Its two published seeds are development inputs.
+The [Windows trials](windows-autonomy.md) report outcomes separately from the recorded tool choices. All published seeds are development inputs.
 
 ## How to run the trial
 
@@ -26,6 +26,7 @@ $env:ANIMA_PILOT_UPGRADE_REVISION = $previousRevision
 $env:ANIMA_AUTONOMY_SERVER = (Resolve-Path -LiteralPath $serverExe).Path
 $env:ANIMA_AUTONOMY_MODEL = (Resolve-Path -LiteralPath $modelFile).Path
 $env:ANIMA_AUTONOMY_RUN = 'offline'
+$env:ANIMA_AUTONOMY_SCENARIO = 'matrix'
 $env:ANIMA_AUTONOMY_LAYOUT = 'SLG1'
 $env:ANIMA_AUTONOMY_OUTPUT = Join-Path $PWD ("test-output/autonomy-" + [guid]::NewGuid())
 $env:ANIMA_AUTONOMY_OUTPUT
@@ -47,6 +48,21 @@ New-Item -ItemType File -Path $answer -Value ($decision + " " + $card.key)
 One decision applies to one request. The runner rechecks the approval ID, revision, tool, arguments, run, agent, session and workspace snapshot. An unanswered request defaults to denial after 210 seconds or just before it expires, whichever comes first. Only the browser case can approve its fixed browser controls automatically. Its policy permits the generated site’s home page and booking route. The reviewer gives no hints or replacement commands.
 
 The [runner](../../../../apps/web-e2e/src/console/pilot/autonomy/installed.acceptance.ts) saves a plan, per-case results and a final score. A missing score means the run was interrupted or setup failed. Inspect the evidence before considering another run. The suite has zero Playwright retries. To try the alternate layout, use `SLG2` and a new output directory. Each invocation draws fresh data. Each pair shares the same task data. Ports and temporary paths differ across profiles. The marker is unique to the invocation.
+
+## Test an unpredictable reply
+
+The default `matrix` runs four tasks on both profiles. For a separate two-case test, keep the same builds and settings, set the scenario to `dialogue` and choose a new directory. Review each request as above.
+
+```powershell
+$env:ANIMA_AUTONOMY_SCENARIO = 'dialogue'
+$env:ANIMA_AUTONOMY_OUTPUT = Join-Path $PWD ("test-output/dialogue-" + [guid]::NewGuid())
+$env:ANIMA_AUTONOMY_OUTPUT
+bun run --filter @animaos/web-e2e e2e-autonomy installed.acceptance.ts
+```
+
+The desk appends a fresh 12-digit hexadecimal reference to its first question. The caller must include that reference and the chosen service in the next message from the same reported process. The seed reproduces the shipment and requested service. The reference comes from a separate random draw after the first message. The test checks the event sequence, the returned code, the recorded terminal operations and process exit. The caller reports its own process ID. This check cannot establish its identity against a malicious client.
+
+Score these two cases separately. A prefilled answer can give the right code in the original trial without showing that the model read the question. The dialogue case checks that dependency directly.
 
 ## What the checks mean
 

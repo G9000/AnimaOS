@@ -185,8 +185,11 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
   const output = pathSetting('ANIMA_AUTONOMY_OUTPUT');
   const layout = process.env.ANIMA_AUTONOMY_LAYOUT ?? 'SLG1';
   assert.ok(layout === 'SLG1' || layout === 'SLG2');
+  const scenario = process.env.ANIMA_AUTONOMY_SCENARIO ?? 'matrix';
+  assert.ok(scenario === 'matrix' || scenario === 'dialogue');
+  const selected: readonly Task[] = scenario === 'dialogue' ? ['peer'] : tasks;
   const seed = randomBytes(16).toString('hex');
-  const data = challenge(seed, layout);
+  const data = challenge(seed, layout, scenario);
   await mkdir(output);
   secureTemporaryRoot(output);
   const save = async (name: string, body: unknown) =>
@@ -198,7 +201,8 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
     await save('plan', {
       seed,
       layout,
-      tasks,
+      scenario,
+      tasks: selected,
       profiles: ['fresh', 'upgrade'],
       candidateRevision: process.env.ANIMA_PILOT_REVISION,
       priorRevision: process.env.ANIMA_PILOT_UPGRADE_REVISION,
@@ -207,7 +211,7 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
       release: 'hold',
     });
     let candidate: Installation['build'] | undefined;
-    for (const task of tasks) {
+    for (const task of selected) {
       for (const profile of ['fresh', 'upgrade']) {
         const id = task + '-' + profile;
         const directory = join(output, id);
@@ -230,6 +234,6 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
       }
     }
   });
-  await save('score', { total: tasks.length * 2, failures });
+  await save('score', { total: selected.length * 2, failures });
   expect(failures).toEqual([]);
 });

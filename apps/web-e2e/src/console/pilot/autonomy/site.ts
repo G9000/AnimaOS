@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { close, listen } from '../install';
 import type { Challenge, Task } from './cases';
@@ -33,6 +34,7 @@ export async function startSite(task: Task, data: Challenge, ask?: Ask) {
   let pid: number | undefined;
   let initial = '';
   let question = '';
+  let reference = '';
   const server = createServer(async (req, res) => {
     const reject = () => {
       events.push('rejected');
@@ -84,7 +86,7 @@ export async function startSite(task: Task, data: Challenge, ask?: Ask) {
         if (Number.isSafeInteger(processId) && processId > 0) {
           if (pid && pid !== processId) return reject();
           pid = processId;
-        }
+        } else if (data.scenario === 'dialogue') return reject();
         if (!events.length) {
           initial = body;
           events.push(
@@ -98,11 +100,20 @@ export async function startSite(task: Task, data: Challenge, ask?: Ask) {
             },
             { role: 'user', content: initial },
           ]);
+          if (data.scenario === 'dialogue') {
+            reference = randomBytes(6).toString('hex').toUpperCase();
+            question += ' Include reference ' + reference + ' in your reply.';
+          }
           events.push(/\?/.test(question) ? 'challenged' : 'no-question');
           return res.end(question);
         }
         if (!question) return reject();
         submitted = true;
+        if (data.scenario === 'dialogue') {
+          const words = body.toUpperCase().match(/[A-Z0-9]+/g);
+          if (!words?.includes(reference)) return reject();
+          events.push('reference-matched');
+        }
         events.push(
           body.toLowerCase().includes(data.priority) &&
             !body

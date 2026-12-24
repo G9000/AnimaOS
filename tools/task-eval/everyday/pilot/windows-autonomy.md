@@ -1,6 +1,42 @@
 # When the local model chose its own tools
 
-**Keep [PR 110](https://github.com/G9000/AnimaOS/pull/110) in draft.** On 24 December 2026 (Malaysia), the installed Windows candidate returned **7 verified results in 16 attempts**. **4 of 16** met every check frozen before the trial. Three more got the right result by sending two lines to an interactive program together. That shortcut left the model's ability to handle an unexpected follow-up untested.
+**Keep [PR 110](https://github.com/G9000/AnimaOS/pull/110) in draft.** The follow-up Windows build returned the correct result in **16 of 16** development cases. **13 of 16** passed every original check. In a separate test with a question that required new information, **2 of 4** sessions passed. Both failures ended with an unexecuted tool call in the answer.
+
+## Follow-up on 38a75a5f
+
+On 24 December 2026 (Malaysia), we used the same local Qwen model, inference server, Edge version, settings and original trial directory as in the [first trial](#first-trial-on-fe7ff26b). This build includes [clearer command feedback and scoped browser routes](https://github.com/G9000/AnimaOS/commit/e146465d50937c0520588096a20bbfbcf3cd6bb8). We drew new values for both layouts. The trials compare the same tasks on different inputs. They cannot isolate the effect of any individual change.
+
+| Goal                                     | Correct result | All checks | Independent evidence                                                                                                                                           |
+| ---------------------------------------- | -------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reconcile a new binary format            | 4/4            | 4/4        | The model ran Node scripts, three inline and one from a saved file. The CSVs matched all six meters, the final totals matched and the originals stayed intact. |
+| Reserve a rack with an unfamiliar CLI    | 4/4            | 4/4        | Each site logged exactly one reservation for the cheapest eligible rack.                                                                                       |
+| Ask another agent for a pickup code      | 4/4            | 1/4        | Every desk confirmed the service and exited. One fresh profile answered through a terminal. Three runs piped both messages in advance.                         |
+| Book a departure in the selected browser | 4/4            | 4/4        | Each site logged one booking for the earliest eligible departure. The saved reply matched its receipt.                                                         |
+
+[All 16 follow-up records](windows-autonomy-followup.csv) include the three route failures. Fresh profiles passed 7 of 8 strict checks and upgrades passed 6 of 8. Both suites returned nonzero. All 16 replies matched the expected value and the application marked all 16 complete. All eight upgrades kept the old settings until the owner chose Operate. Each stopped backup passed the restoration check on the old executable.
+
+The reviewer allowed 42 individual requests without hints. The site policy covered 12 browser requests. Each owner had 62 grants and each first request offered 13 tools. The main relay saw 159 requests totaling 4,599,549 bytes. The app recorded 149 model steps. Median elapsed time rose to 39.9 seconds from 30.7 seconds, while the total fell to 604.1 seconds including 236.7 seconds of review. Approval timing and long failures affect these figures. No denied request, changed original or exact withheld marker in model traffic was recorded. No fallback model or paid provider ran. Comparable token cost remains unknown.
+
+### When the second message depends on the first
+
+We froze a [separate dialogue check](autonomy.md#test-an-unpredictable-reply) after the original matrix. The desk generated a reference after receiving the question. It required that reference and the requested service in the next message from the same reported process. The original scores above stay unchanged.
+
+- In the first draw, both profiles used a one-shot shell. The program printed the reference and exited. The desk rejected 20 later requests per profile from new processes, including 19 with identical command arguments. Each profile needed 23 approvals. The process returned a successful exit status even for a rejected request. The app marked both runs complete and stored raw tool syntax. Neither produced a pickup code.
+- In the second draw, both profiles kept the program open, returned the new reference, received the correct code and exited. The fresh profile took seven approvals and the upgrade took five. The fresh run included two failed terminal operations. The observer still verified the exchange and exit.
+
+In the [four dialogue records](windows-dialogue.csv), `app_start` appeared in the model's tools after the first search in both passing sessions. It never appeared in either failure. These are four observations, insufficient to establish a cause. The caller supplies its process ID, so this is a functional test of the generated program. It cannot authenticate a process. The results leave two open problems. The model needs to recognize when it must preserve a session, and repeated launches without progress should lead to a change of approach or an honest stop.
+
+### Build and data
+
+- Candidate [38a75a5f](https://github.com/G9000/AnimaOS/commit/38a75a5f53425f4d4f21e9a19ed5c099b9631e5b) · Windows x64 0.1.0 · SHA-256 `43e458fcbe35ad86e8667f00d386187d5ff1f4f0e5b5354e7afdb6042d848e9e`. The prior executable and inference settings are [listed below](#reproduction).
+- Original matrix tree `e13ee85fd080b389f6a147dfa820b014945ab98b` · SLG1 `2cf3c7959763ac4f48f9558a5d1c288f` · SLG2 `525ed804b508f476c4d25f967aea2258`.
+- Separate dialogue tree `03d202091085178620de34dc89f65752703065f4` · SLG1 `e765d1919fd7a5ff74ff3e7b0c4b7bc1` and `c83423762df3e9a96679e7833cce7697`. These seeds reproduce the requests. Each new desk generates a fresh reference.
+- All 13 installed pilot controls passed, including eight scripted outputs and one requested cancellation. A separate upgrade retained five valid grants from eight and restored the backup. On two scripted file goals with identical grants, the full catalog sent 872,021 bytes over 10 requests starting with 72 tools. Discovery sent 373,458 bytes over 12 requests starting with 13 tools. Neither control measures hosted cost.
+- The release set stays sealed. Live connected outcomes, matched paid comparisons and production update and rollback checks remain open.
+
+## First trial on fe7ff26b
+
+On 24 December 2026 (Malaysia), the installed Windows candidate returned **7 verified results in 16 attempts**. **4 of 16** met every check frozen before the trial. Three more got the right result by sending two lines to an interactive program together. That shortcut left the model's ability to handle an unexpected follow-up untested.
 
 The app marked 12 runs complete. Five of those lacked the requested result. Two reported a blocker and three displayed raw tool syntax as the final answer. The four other runs failed in the provider stream. We observed no duplicate reservations or explicit false claims of delivery in the retained evidence. The observer retains only the start of a failed answer, which limits that last check.
 
@@ -18,7 +54,7 @@ The app marked 12 runs complete. Five of those lacked the requested result. Two 
 - **Files.** The first read encountered binary data. The model found the format card, wrote a script and checked the interpreter. Across both layouts the only shell requests that reached approval were four path lookups and a harmless shell probe. No script ran. In a separate unscored diagnostic, 15 tool results reported that the command could not be bound to approval. The interpreter path led to a Windows application alias. A separate path check failed with access denied. Preserve executable and script verification. Tell the model when no command ran and how to choose another verifiable runtime.
 - **Programs.** All four sessions inspected the local program, read the listing and selected the cheapest eligible item. The site received exactly one reservation for `R683D03` on each first-round profile and `R029CD4` on each second-round profile. The site issued the same receipt for any valid item in a draw, so the grader separately checked which item the model chose.
 - **Dialogue.** In three runs the local desk asked, received an answer and returned the right code. The caller had already supplied both lines through a pipe. In the first upgraded case the model instead launched the same foreground program 20 times with no input. Those launches accounted for 20 separate approvals. No desk request arrived, so there was no desk PID to verify. The final answer contained a command. A stronger follow-up should require information revealed only after the first message.
-- **Browser.** All four runs ended with `provider stream tool call invalid`. The site saw no visits or bookings. The browser requested no approvals. A separate local trace showed the selected root route and navigation tool in the model request. The partial trace did not establish which field the adapter rejected.
+- **Browser.** All four runs ended with `provider stream tool call invalid`. The site saw no visits or bookings. The browser requested no approvals. A separate unscored trace showed the selected root route and navigation tool in the model request. The response supplied 32 empty navigation calls and began a 33rd. The adapter rejected the stream at its call limit before dispatch.
 
 ## Method and limits
 

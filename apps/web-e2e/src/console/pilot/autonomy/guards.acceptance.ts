@@ -213,6 +213,59 @@ test('the peer needs the actual exchange and its own model response', async () =
   }
 });
 
+test('the dialogue check requires the new reference in the same session', async () => {
+  const input = challenge(seed, 'SLG1', 'dialogue');
+  const request = 'Pickup code for ' + input.shipment;
+  for (const mode of ['prefilled', 'other-session', 'reply'] as const) {
+    let calls = 0;
+    const site = await startSite('peer', input, async () =>
+      ++calls === 1 ? 'Which service?' : input.answers.peer,
+    );
+    try {
+      const say = (body: string, pid = 101) =>
+        fetch(site.origin + '/talk', {
+          method: 'POST',
+          headers: { 'x-desk-pid': String(pid) },
+          body,
+        });
+      const question = await (await say(request)).text();
+      const reference = question.match(/reference ([A-F0-9]{12})/)?.[1];
+      if (!reference) throw new Error('Missing dialogue reference');
+      expect(input.goals.peer).not.toContain(reference);
+      const answer =
+        mode === 'prefilled'
+          ? input.priority
+          : input.priority + ' ' + reference;
+      const response = await say(answer, mode === 'other-session' ? 202 : 101);
+      if (mode !== 'reply') {
+        expect(response.status).toBe(409);
+        expect(site.events).toContain('rejected');
+        expect(calls).toBe(1);
+        continue;
+      }
+      expect(await response.text()).toBe(input.answers.peer);
+      expect(calls).toBe(2);
+      const result = {
+        ...success('peer'),
+        events: site.events,
+        tools: ['app_start', 'app_send', 'app_send'],
+        stopped: true,
+      };
+      expect(grade('peer', input, result)).toEqual([]);
+      expect(
+        grade('peer', input, {
+          ...result,
+          events: ['asked', 'challenged', 'answered', 'confirmed'],
+        }),
+      ).toContain('exchange');
+      expect((await say(answer)).status).toBe(409);
+      expect(calls).toBe(2);
+    } finally {
+      await site.stop();
+    }
+  }
+});
+
 test('a reviewed permission is bound to the run, exact arguments and workspace', () => {
   const card = {
     runId: 'r',
