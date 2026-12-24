@@ -506,6 +506,20 @@ impl RunToolCatalog {
                 || (self.native_configured)(state, &self.run.agent_id, name))
     }
 
+    pub(super) fn offer_session_controls(&self, names: &[&str]) {
+        if !self.discovery_enabled {
+            return;
+        }
+        // Reuse the run's bounded selection. The next request still checks
+        // current grants, readiness, policy and the remaining tool budget.
+        let captured = names
+            .iter()
+            .filter(|name| self.entries.contains_key(**name))
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>();
+        self.hydrate(&captured);
+    }
+
     fn hydrate(&self, names: &[String]) {
         let mut hydrated = self
             .hydrated

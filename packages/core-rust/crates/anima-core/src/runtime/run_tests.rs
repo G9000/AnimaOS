@@ -1097,6 +1097,48 @@ fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpa
 }
 
 #[test]
+fn budget_wrapup_rejects_bare_calls_to_an_earlier_tool_in_the_same_turn() {
+    let mut second = budget_reply(ModelStopReason::ToolCall, "", true);
+    let call = &mut second.tool_calls.as_mut().unwrap()[0];
+    call.id = "boundary-stop".into();
+    call.name = "stop".into();
+    let model = BudgetBoundaryModel::new(vec![
+        Ok(budget_reply(ModelStopReason::ToolCall, "", true)),
+        Ok(second),
+        Ok(budget_reply(
+            ModelStopReason::End,
+            "<tool_call>\n<function=read>\n<parameter=path>note</parameter>\n</function>\n</tool_call>",
+            false,
+        )),
+    ]);
+    let mut config = budget_config(2);
+    let tools = config.tools.as_mut().unwrap();
+    let mut stop = tools[0].clone();
+    stop.name = "stop".into();
+    tools.push(stop);
+    let mut runtime = AgentRuntime::new(config, model.clone());
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Read, then stop"),
+        |_, _, _| async { TaskResult::success(text("done"), 0) },
+    ));
+    assert_eq!(result.status, TaskStatus::Error);
+    assert_eq!(
+        result.error.as_deref(),
+        Some("tool iteration limit exceeded")
+    );
+    assert_eq!(model.requests.lock().unwrap().len(), 3);
+    assert_eq!(
+        runtime
+            .messages()
+            .iter()
+            .filter(|message| message.role == MessageRole::Tool)
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn budget_wrapup_keeps_examples_and_ordinary_markup_as_text() {
     let literal = "<tool_call><function=read></function></tool_call>";
     for answer in [

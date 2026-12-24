@@ -211,7 +211,13 @@ async fn app_start(
             read_from: 0,
         }),
     ));
-    app_snapshot_of(&agent_id, &id, Some(outcome))
+    let snapshot = app_snapshot_of(&agent_id, &id, Some(outcome))?;
+    if snapshot["status"] == "running" {
+        if let Some(catalog) = &context.tool_catalog {
+            catalog.offer_session_controls(&["app_read", "app_stop", "app_send"]);
+        }
+    }
+    Ok(snapshot)
 }
 
 pub(in super::super) fn execute_app_send(
@@ -499,7 +505,16 @@ async fn acp_start(
             permissions: queue,
         }),
     ));
-    acp_snapshot_of(&agent_id, &id)
+    let snapshot = acp_snapshot_of(&agent_id, &id)?;
+    if matches!(
+        snapshot["status"].as_str(),
+        Some("idle" | "running" | "waiting_for_you")
+    ) {
+        if let Some(catalog) = &context.tool_catalog {
+            catalog.offer_session_controls(&["acp_read", "acp_cancel", "acp_stop", "acp_prompt"]);
+        }
+    }
+    Ok(snapshot)
 }
 
 fn program_name(command: &str) -> String {

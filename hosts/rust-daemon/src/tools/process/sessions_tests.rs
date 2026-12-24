@@ -333,6 +333,82 @@ require('readline').createInterface({input: process.stdin}).on('line', (line) =>
 });
 "#;
 
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request() {
+    use anima_core::ModelToolSelector;
+
+    for (start, script, source, reply, stop, controls) in [
+        (
+            "app_start",
+            "prompt.cjs",
+            "process.stdin.resume();",
+            "app_send",
+            "app_stop",
+            &["app_send", "app_stop"][..],
+        ),
+        (
+            "acp_start",
+            "peer.cjs",
+            FAKE_ACP,
+            "acp_prompt",
+            "acp_stop",
+            &["acp_prompt", "acp_read", "acp_cancel", "acp_stop"][..],
+        ),
+    ] {
+        let granted: Vec<_> = TOOLS
+            .into_iter()
+            .filter(|name| *name != "app_read")
+            .collect();
+        let (state, agent, run, catalog) = crate::tools::catalog_tests::fixture(&granted).await;
+        state.write().await.execution = Arc::new(
+            crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+        );
+        let mut owner = harness(&agent.id);
+        owner.agent = agent;
+        owner.context = owner
+            .context
+            .with_run_link(Some(run.clone()))
+            .with_tool_catalog(Some(catalog.clone()));
+        catalog.describe(&owner.agent, &run, start).await.unwrap();
+        let before = catalog.visible_tool_names_for_request().await;
+        assert!(before.contains(start));
+        assert!(!before.contains(reply));
+        owner.call(start, json!({"command": ""})).await.unwrap_err();
+        assert_eq!(catalog.visible_tool_names_for_request().await, before);
+
+        std::fs::write(owner._root.path().join(script), source).unwrap();
+        let started = owner
+            .call(start, json!({"command": format!("node {script}")}))
+            .await
+            .unwrap();
+        let after = catalog.visible_tool_names_for_request().await;
+        let stopped = owner
+            .call(stop, json!({"id": started["id"]}))
+            .await
+            .unwrap();
+        assert_eq!(stopped["treeGone"], true);
+        let mut expected = before;
+        expected.extend(controls.iter().map(|name| name.to_string()));
+        assert_eq!(after, expected, "{start}");
+
+        let mut config = owner.agent.config.clone();
+        config
+            .tools
+            .as_mut()
+            .unwrap()
+            .retain(|tool| tool.name != reply);
+        state
+            .write()
+            .await
+            .restore_agent_config(&owner.agent.id, config);
+        assert!(!catalog
+            .visible_tool_names_for_request()
+            .await
+            .contains(reply));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_coding_agents_edit_request_is_judged_and_never_allowed_always() {
     let owner = harness("sessions-acp");

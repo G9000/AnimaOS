@@ -2111,7 +2111,7 @@ fn content_with_tool_calls(mut content: Content, tool_calls: &[ToolCall]) -> Con
     content
 }
 
-// Some providers emit the last operation as bare markup once schemas vanish.
+// Some providers repeat an earlier operation as bare markup once schemas vanish.
 // Reject only a standalone repeat in the final reply. Never dispatch text.
 fn repeats_tool_markup(reply: &str, turn: &[Message]) -> bool {
     let text = reply.trim();
@@ -2136,18 +2136,17 @@ fn repeats_tool_markup(reply: &str, turn: &[Message]) -> bool {
     {
         return false;
     }
-    let Some(DataValue::Array(calls)) = turn
-        .iter()
-        .rev()
-        .find(|m| m.role != MessageRole::Tool)
+    turn.iter()
         .filter(|m| m.role == MessageRole::Assistant)
-        .and_then(|m| m.content.metadata.as_ref()?.get("toolCalls"))
-    else {
-        return false;
-    };
-    calls.iter().any(|call| {
-        matches!(call, DataValue::Object(call) if matches!(call.get("name"), Some(DataValue::String(n)) if n == name))
-    })
+        .filter_map(|m| m.content.metadata.as_ref()?.get("toolCalls"))
+        .any(|value| {
+            let DataValue::Array(calls) = value else {
+                return false;
+            };
+            calls.iter().any(|call| {
+                matches!(call, DataValue::Object(call) if matches!(call.get("name"), Some(DataValue::String(n)) if n == name))
+            })
+        })
 }
 
 fn recoverable_unconfigured_call(
