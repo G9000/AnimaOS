@@ -198,7 +198,7 @@ export function NeedsYouPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() => go(() => openPage('connectors'))}
+                          onClick={() => go(() => openPage('connections'))}
                         >
                           Open Connections
                         </button>
@@ -208,7 +208,7 @@ export function NeedsYouPanel({
                       <button
                         type="button"
                         className="needs-you-primary"
-                        onClick={() => go(() => openPage('connectors'))}
+                        onClick={() => go(() => openPage('connections'))}
                       >
                         Open Connections
                       </button>
@@ -217,7 +217,7 @@ export function NeedsYouPanel({
                       <button
                         type="button"
                         className="needs-you-primary"
-                        onClick={() => go(() => openPage('skills'))}
+                        onClick={() => go(() => openPage('models'))}
                       >
                         Review in Skills
                       </button>

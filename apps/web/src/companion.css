@@ -1,8 +1,3 @@
-/* Single-companion surface. Keep the shared palette, simplify the console. */
-.companion-shell .studio-sidebar {
-  width: 244px;
-  background: var(--ph-panel);
-}
 .companion-shell .studio-brand {
   min-height: 68px;
   border: 0;
@@ -11,34 +6,6 @@
 }
 .companion-shell .studio-brand-mark {
   color: var(--color-ink);
-}
-.companion-shell .studio-presence {
-  margin: 4px 12px 14px;
-  background: transparent;
-  border: 0;
-  padding: 10px;
-  box-shadow: none;
-}
-.companion-shell .studio-presence h1 {
-  font-size: 14px;
-}
-.companion-shell .studio-navigation {
-  gap: 4px;
-  padding: 8px 12px;
-}
-.companion-shell .studio-nav-item {
-  color: var(--color-ink-2);
-  border-radius: var(--control-radius);
-  font-size: 13px;
-}
-.companion-shell .studio-nav-item:hover {
-  background: rgb(255 255 255 / 4%);
-  color: var(--color-ink);
-}
-.companion-shell .studio-nav-item[aria-current='page'] {
-  color: var(--color-ink);
-  background: rgb(255 255 255 / 7%);
-  box-shadow: none;
 }
 .companion-shell .studio-topbar {
   background: transparent;
@@ -54,19 +21,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-}
-.companion-status {
-  margin: 20px 22px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--color-ink-2);
-}
-.companion-status p {
-  margin: 0 0 4px;
-  color: var(--color-ink);
-}
-.companion-status span {
   font-size: 12px;
 }
 .companion-chat-panel {
@@ -99,10 +53,6 @@
   }
   .companion-model {
     display: none;
-  }
-  .companion-shell .safe-bottom-dock .studio-nav-item {
-    font-size: 11px;
-    padding: 8px;
   }
   .companion-shell .studio-composer {
     padding-bottom: 8px;

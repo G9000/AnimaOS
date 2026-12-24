@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ChatResult } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
+import { openRow } from './fixtures/journeys';
 import { AGENT, ORIGIN, createState, session } from './fixtures/state';
 
 const OWNER_KEY = 'fixture-owner-key-only';
@@ -79,9 +80,9 @@ for (const [name, viewport] of [
     const field = page.getByPlaceholder('Message Anima…');
     await field.fill('/tools');
     await field.press('Enter');
-    await page.getByText('Registered tools and runtime details', { exact: true }).click();
+    await openRow(page, 'Every tool');
     await expect(page.getByText('read_file', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Open companion chat' }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
 
     const opinion = page.getByRole('button', { name: 'Second opinion' });
     if (name === 'mobile') {
@@ -110,7 +111,7 @@ for (const [name, viewport] of [
     ]);
 
     await field.fill('A note for later');
-    await controls.getByRole('button', { name: 'Open command menu' }).click();
+    await controls.getByRole('button', { name: 'Search' }).click();
     await page.getByLabel('Search commands').fill('share');
     await page.getByRole('option', { name: /Share this conversation/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Share conversation' });

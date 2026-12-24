@@ -1,12 +1,14 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentJob, ChatGoal, WorkflowRun } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 import { sessionFixture } from '../test/sessions';
+import { render } from '../test/render-open';
 import { deferred } from '../test/view-harness';
 import { ChatWorkflows } from './sessions/ChatWorkflows';
-import { WorkspaceHub } from './WorkspaceHub';
+import { AgentRunsView } from './AgentRuns';
+import { WorkspaceWorkflows } from './WorkspaceWorkflows';
 
 const agent: AgentDetail = {
   id: 'agent-main',
@@ -124,6 +126,7 @@ beforeEach(() => {
   vi.spyOn(daemon, 'chatGoals').mockResolvedValue(result);
   vi.spyOn(daemon, 'goalActivity').mockResolvedValue({ goals: [] });
   vi.spyOn(daemon, 'listWorkflows').mockResolvedValue([]);
+  vi.spyOn(daemon, 'listWorkflowTemplates').mockResolvedValue([]);
   vi.spyOn(daemon, 'agentJobs').mockResolvedValue([job]);
   vi.spyOn(daemon, 'goals').mockResolvedValue([]);
   vi.spyOn(daemon, 'updateChatGoal').mockResolvedValue(goal);
@@ -378,14 +381,23 @@ it.each(['Runs', 'Workflows'] as const)(
     vi.mocked(daemon.goalActivity).mockResolvedValue({
       goals: [{ sessionId: session.id, clearGeneration: 3, goal: linked }],
     });
-    const view = render(<WorkspaceHub agents={[agent]} online={false} initialSection={section} />);
+    const surface = (online: boolean) =>
+      section === 'Runs' ? (
+        <AgentRunsView agentId={agent.id} online={online} />
+      ) : (
+        <WorkspaceWorkflows agents={[agent]} online={online} />
+      );
+    const view = render(surface(false));
     expect(daemon.goalActivity).not.toHaveBeenCalled();
-    view.rerender(<WorkspaceHub agents={[agent]} online initialSection={section} />);
-    fireEvent.click(await screen.findByText('Compare quotes'));
+    view.rerender(surface(true));
+    const title = await screen.findByText('Compare quotes');
+    if (!title.closest('details')!.open) fireEvent.click(title);
     expect(screen.getByText('Choose a supplier')).toBeVisible();
     expect(daemon.goalActivity).toHaveBeenCalledTimes(1);
     expect(daemon.chatGoals).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: `Refresh ${section.toLowerCase()}` }));
+    // Workflows check by themselves; runs also have a button.
+    if (section === 'Workflows') return;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
     await waitFor(() => expect(daemon.goalActivity).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Choose a supplier')).toBeVisible();
   },
@@ -396,9 +408,9 @@ it('cannot restore progress from the previous agent after a late activity read',
   const late = deferred<Awaited<ReturnType<typeof daemon.goalActivity>>>();
   vi.mocked(daemon.goalActivity).mockReturnValueOnce(late.promise);
   vi.mocked(daemon.agentJobs).mockImplementation(async (agentId) => [{ ...job, agentId }]);
-  render(<WorkspaceHub agents={[agent, other]} online initialSection="Runs" />);
+  const view = render(<AgentRunsView agentId={agent.id} online />);
   await waitFor(() => expect(daemon.goalActivity).toHaveBeenCalledTimes(1));
-  fireEvent.change(screen.getByLabelText('Agent'), { target: { value: other.id } });
+  view.rerender(<AgentRunsView agentId={other.id} online />);
   await waitFor(() => expect(daemon.goalActivity).toHaveBeenCalledTimes(2));
   const linked = {
     ...goal,

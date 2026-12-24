@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi, type Mock } from 'vitest';
 import type { Session } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import * as attachmentTransport from '../lib/attachments';
@@ -107,100 +107,119 @@ export function registerAttachmentJourneys({
     expect(calls[1][3]).toBe(calls[0][3]);
   });
 
-  it.each(['Work', 'Settings'])(
-    'cancels both voice controllers when %s hides or inerts the conversation',
-    async (destination) => {
-      class Recognition {
-        static current: Recognition;
-        continuous = false;
-        interimResults = false;
-        lang = '';
-        onstart: (() => void) | null = null;
-        onend: (() => void) | null = null;
-        onerror: ((event: { error: string }) => void) | null = null;
-        onresult: ((event: unknown) => void) | null = null;
-        start = vi.fn();
-        stop = vi.fn();
-        abort = vi.fn();
-        constructor() {
-          Recognition.current = this;
-        }
+  /** Reads aloud and listens at once, then leaves the chat through Search. */
+  async function leaveWhileTalking(
+    command: string,
+    check: (voice: {
+      cancel: Mock;
+      input: HTMLElement;
+      lateResult: ((event: unknown) => void) | null;
+      lateStart: (() => void) | null;
+      recognition: {
+        abort: Mock;
+        onresult: ((event: unknown) => void) | null;
+      };
+      speak: Mock;
+    }) => void | Promise<void>,
+  ) {
+    class Recognition {
+      static current: Recognition;
+      continuous = false;
+      interimResults = false;
+      lang = '';
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onresult: ((event: unknown) => void) | null = null;
+      start = vi.fn();
+      stop = vi.fn();
+      abort = vi.fn();
+      constructor() {
+        Recognition.current = this;
       }
-      class Utterance {
-        onstart: (() => void) | null = null;
-        onend: (() => void) | null = null;
-        onerror: (() => void) | null = null;
-        constructor(public text: string) {}
-      }
-      const speak = vi.fn();
-      const cancel = vi.fn();
-      vi.stubGlobal('SpeechRecognition', Recognition);
-      vi.stubGlobal('speechSynthesis', { speak, cancel });
-      vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
-      vi.mocked(daemon.sessionMessages).mockResolvedValue({
-        messages: [
-          {
-            id: 'reply',
-            role: 'assistant',
-            text: 'Visible assistant reply',
-            attachments: [],
-            metadata: {},
-            createdAtMs: 1,
-          },
-        ],
-        nextBefore: null,
-      });
-      try {
-        const user = userEvent.setup();
-        const { input } = await openLiveSession();
-        await user.click(
-          screen.getAllByRole('button', { name: 'Read aloud' })[0],
-        );
-        act(() => speak.mock.calls[0][0].onstart?.());
-        await user.click(screen.getByRole('button', { name: 'Talk' }));
-        expect(Recognition.current).toBeUndefined();
-        await user.click(
-          screen.getByRole('button', { name: 'Use browser in this tab' }),
-        );
-        const recognition = Recognition.current;
-        act(() => recognition.onstart?.());
-        const lateResult = recognition.onresult;
-        const lateStart = speak.mock.calls[0][0].onstart;
-        if (destination === 'Work') {
-          // Pages live behind the command menu and settings, not a sidebar.
-          await user.click(
-            screen.getByRole('button', { name: 'Open command menu' }),
-          );
-          await user.type(
-            screen.getByRole('combobox', { name: 'Search commands' }),
-            'Go to Work',
-          );
-          await user.keyboard('{Enter}');
-        } else {
-          // Settings open from the agent's menu in the top bar.
-          await user.click(screen.getByRole('button', { name: /, menu$/ }));
-          await user.click(
-            screen.getByRole('menuitem', { name: /'s settings$/ }),
-          );
-        }
-        expect(recognition.abort).toHaveBeenCalledOnce();
-        expect(cancel).toHaveBeenCalledTimes(2);
-        expect(recognition.onresult).toBeNull();
-        expect(speak.mock.calls[0][0].onend).toBeNull();
-        act(() => {
-          lateResult?.({
-            resultIndex: 0,
-            results: [{ isFinal: true, 0: { transcript: 'late words' } }],
-          });
-          lateStart?.();
+    }
+    class Utterance {
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(public text: string) {}
+    }
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal('SpeechRecognition', Recognition);
+    vi.stubGlobal('speechSynthesis', { speak, cancel });
+    vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
+    vi.mocked(daemon.sessionMessages).mockResolvedValue({
+      messages: [
+        {
+          id: 'reply',
+          role: 'assistant',
+          text: 'Visible assistant reply',
+          attachments: [],
+          metadata: {},
+          createdAtMs: 1,
+        },
+      ],
+      nextBefore: null,
+    });
+    try {
+      const user = userEvent.setup();
+      const { input } = await openLiveSession();
+      await user.click(
+        screen.getAllByRole('button', { name: 'Read aloud' })[0],
+      );
+      act(() => speak.mock.calls[0][0].onstart?.());
+      await user.click(screen.getByRole('button', { name: 'Talk' }));
+      expect(Recognition.current).toBeUndefined();
+      await user.click(
+        screen.getByRole('button', { name: 'Use browser in this tab' }),
+      );
+      const recognition = Recognition.current;
+      act(() => recognition.onstart?.());
+      const lateResult = recognition.onresult;
+      const lateStart = speak.mock.calls[0][0].onstart;
+      await user.click(screen.getByRole('button', { name: 'Search' }));
+      await user.type(
+        screen.getByRole('combobox', { name: 'Search commands' }),
+        command,
+      );
+      await user.keyboard('{Enter}');
+      await check({ cancel, input, lateResult, lateStart, recognition, speak });
+    } finally {
+      allowBrowserSpeech(false);
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('stops both voice controllers when a page hides the conversation', () =>
+    leaveWhileTalking('Manage agents', (voice) => {
+      const { recognition, speak, input } = voice;
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(voice.cancel).toHaveBeenCalledTimes(2);
+      expect(recognition.onresult).toBeNull();
+      expect(speak.mock.calls[0][0].onend).toBeNull();
+      act(() => {
+        voice.lateResult?.({
+          resultIndex: 0,
+          results: [{ isFinal: true, 0: { transcript: 'late words' } }],
         });
-        expect(input).not.toHaveValue('late words');
-      } finally {
-        allowBrowserSpeech(false);
-        vi.unstubAllGlobals();
-      }
-    },
-  );
+        voice.lateStart?.();
+      });
+      expect(input).not.toHaveValue('late words');
+    }));
+
+  it('keeps listening under Settings, where the message box stays in reach', () =>
+    leaveWhileTalking('Go to Work', async ({ recognition, input }) => {
+      await screen.findByRole('region', { name: 'Settings' });
+      expect(recognition.abort).not.toHaveBeenCalled();
+      act(() =>
+        recognition.onresult?.({
+          resultIndex: 0,
+          results: [{ isFinal: true, 0: { transcript: 'said aloud' } }],
+        }),
+      );
+      expect(input).toHaveValue('said aloud');
+    }));
 
   it('keeps known file metadata after attachment-only acceptance before transcript history arrives', async () => {
     const user = userEvent.setup();
@@ -345,9 +364,7 @@ export function registerAttachmentJourneys({
     );
     await waitFor(() => expect(upload).toHaveBeenCalledOnce());
     await user.click(screen.getByRole('button', { name: /, menu$/ }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Other conversations' }),
-    );
+    await user.click(screen.getByRole('menuitem', { name: 'See all chats' }));
     await user.click(
       within(screen.getByRole('dialog', { name: 'History' })).getByRole(
         'button',

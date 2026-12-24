@@ -18,6 +18,10 @@ import {
 
 import { useSaveToMemory } from '../../hooks/useSaveToMemory';
 import {
+  DecidedApprovals,
+  useDecidedApprovals,
+} from '../../lib/decided-approvals';
+import {
   setPresenceSpeaking,
   setPresenceWaitingForAnswer,
 } from '../../lib/presence';
@@ -102,6 +106,8 @@ export interface SessionComposerState {
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
+  /** What the empty box suggests, where that is not a message. */
+  placeholder?: string;
   nativeVoice?: NativeVoiceScope;
   savedAttachmentCount?: number;
   attachments?: {
@@ -119,7 +125,7 @@ export interface SessionComposerState {
   files?: WorkspaceFileSource;
   /** Does what a plain request asks for at once; resolves to its Undo. */
   shortcuts?: (intent: ComposerIntent) => Promise<ComposerUndo | null>;
-  onOpenPage?: (page: 'appearance' | 'approvals') => void;
+  onOpenPage?: (page: 'look' | 'permissions') => void;
 }
 
 export interface SessionViewProps {
@@ -272,7 +278,7 @@ function SessionHeader({
 
   return (
     <header className="session-view-header">
-      {editing ? (
+      {editing && (
         <form
           className="flex min-w-0 flex-1 items-center gap-2"
           onSubmit={(event) => {
@@ -300,10 +306,6 @@ function SessionHeader({
             Cancel
           </button>
         </form>
-      ) : (
-        <h2 className="session-view-title min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-          {session.title}
-        </h2>
       )}
       <span className="session-kind-badge">
         {SESSION_KIND_LABELS[session.kind]}
@@ -660,6 +662,20 @@ export function SessionView({
     () => placeRuns(history, { runs, pending, olderHistory: hasOlder }),
     [history, runs, pending, hasOlder],
   );
+  const usedTools = items.some(
+    (item) =>
+      item.kind === 'tools' ||
+      (item.kind === 'run' && item.live.tools.length > 0),
+  );
+  const decided = useDecidedApprovals(
+    session?.agentId ?? agent.id,
+    sessionId,
+    usedTools
+      ? runs
+          .flatMap(({ approvals }) => approvals.map(({ id }) => id))
+          .join('\u0000')
+      : null,
+  );
   if (missing) {
     return (
       <section
@@ -855,6 +871,13 @@ export function SessionView({
         )}
       </>
     ) : null;
+  // Under a Settings page the box asks about that page, so nothing greets.
+  const emptyChat =
+    !composer.placeholder &&
+    (!session || session.kind === 'chat') &&
+    !loadingHistory &&
+    !thinking &&
+    items.length === 0;
   const view = (
     <section
       ref={viewRef}
@@ -998,13 +1021,9 @@ export function SessionView({
         <Composer
           agentName={agent.name}
           recentChats={recentChats}
-          showStarters={
-            (!session || session.kind === 'chat') &&
-            !loadingHistory &&
-            !thinking &&
-            items.length === 0
-          }
+          showStarters={emptyChat}
           label={footer.label}
+          placeholder={composer.placeholder}
           draft={composer.draft}
           setDraft={composer.setDraft}
           sending={composer.sending}
@@ -1084,13 +1103,10 @@ export function SessionView({
           model={advancedInput ? composer.model : undefined}
           tools={
             <>
-              {(!session || session.kind === 'chat') &&
-                !loadingHistory &&
-                !thinking &&
+              {emptyChat &&
                 !composer.draft &&
                 !composer.disabled &&
-                !composer.attachments?.items.length &&
-                items.length === 0 && (
+                !composer.attachments?.items.length && (
                   <div className="chat-welcome">
                     <ChatGreeting
                       name={
@@ -1152,33 +1168,35 @@ export function SessionView({
   return (
     <ChatExportScope.Provider value={exportScope}>
       <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
-        <ProjectKnowledgeChatScope
-          agentId={session?.agentId ?? agent.id}
-          projectId={session?.projectId ?? null}
-          sessionId={sessionId ?? ''}
-          clearGeneration={session?.clearGeneration ?? 0}
-          bindingRevision={session?.projectBindingRevision ?? 0}
-        >
-          {session?.kind === 'chat' ? (
-            <WorkspaceArtifactLayout
-              agentId={session.agentId}
-              sessionId={session.id}
-              clearGeneration={session.clearGeneration ?? 0}
-              onUseSavedImage={
-                session.capabilities.send &&
-                !composer.disabled &&
-                !composer.offline &&
-                composer.attachments?.onUseSaved
-                  ? chooseSavedImage
-                  : undefined
-              }
-            >
-              {view}
-            </WorkspaceArtifactLayout>
-          ) : (
-            view
-          )}
-        </ProjectKnowledgeChatScope>
+        <DecidedApprovals.Provider value={decided}>
+          <ProjectKnowledgeChatScope
+            agentId={session?.agentId ?? agent.id}
+            projectId={session?.projectId ?? null}
+            sessionId={sessionId ?? ''}
+            clearGeneration={session?.clearGeneration ?? 0}
+            bindingRevision={session?.projectBindingRevision ?? 0}
+          >
+            {session?.kind === 'chat' ? (
+              <WorkspaceArtifactLayout
+                agentId={session.agentId}
+                sessionId={session.id}
+                clearGeneration={session.clearGeneration ?? 0}
+                onUseSavedImage={
+                  session.capabilities.send &&
+                  !composer.disabled &&
+                  !composer.offline &&
+                  composer.attachments?.onUseSaved
+                    ? chooseSavedImage
+                    : undefined
+                }
+              >
+                {view}
+              </WorkspaceArtifactLayout>
+            ) : (
+              view
+            )}
+          </ProjectKnowledgeChatScope>
+        </DecidedApprovals.Provider>
       </ComposerApprovalId.Provider>
     </ChatExportScope.Provider>
   );

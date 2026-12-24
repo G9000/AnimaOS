@@ -1,22 +1,15 @@
 import { useState } from 'react';
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { Button } from '@ui-sdk/react/button';
 import type { MemoryExportFormat } from '@animaos/sdk';
 
-import { PhosphorIcon } from '../PhosphorIcon';
+import {
+  SettingsChoice,
+  SettingsLine,
+  SettingsMore,
+} from '../settings/SettingsKit';
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { daemon } from '../../lib/daemon-api';
 import { DaemonHttpError } from '@animaos/sdk';
-
-const CHOICES: readonly {
-  format: MemoryExportFormat;
-  all: boolean;
-  label: string;
-}[] = [
-  { format: 'json', all: false, label: 'JSON, this agent' },
-  { format: 'md', all: false, label: 'Markdown, this agent' },
-  { format: 'json', all: true, label: 'JSON, all agents' },
-  { format: 'md', all: true, label: 'Markdown, all agents' },
-];
 
 /** The download's name, as the daemon names it: the agent id kept to safe
  *  characters, and today's date. */
@@ -32,14 +25,17 @@ export function exportFilename(
   return `animaos-memory-${agent}-${now.toISOString().slice(0, 10)}.${format}`;
 }
 
-/** Export menu: JSON or Markdown, for this agent or all agents. The file is
- *  fetched through the SDK as a blob and saved from the browser. */
-export function ExportMenu({ agentId }: { agentId: string }) {
+/** Saves memories to a file, for this agent or all, as Markdown or JSON. The
+ *  file is fetched through the SDK as a blob and saved from the browser. */
+export function MemoryCopy({ agentId }: { agentId: string }) {
+  const [whose, setWhose] = useState<'this' | 'all'>('this');
+  const [format, setFormat] = useState<MemoryExportFormat>('md');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const choose = async (format: MemoryExportFormat, all: boolean) => {
+  const saveFile = async () => {
     if (busy) return;
+    const all = whose === 'all';
     setBusy(true);
     setError(null);
     let url: string | undefined;
@@ -70,35 +66,45 @@ export function ExportMenu({ agentId }: { agentId: string }) {
   };
 
   return (
-    <div className="memory-export">
-      <Menu pendingAnnouncement="Exporting memories">
-        <MenuTrigger className="memory-action" disabled={busy} title="Export">
-          <PhosphorIcon name="download" />
-          <span>{busy ? 'Exporting…' : 'Export'}</span>
-        </MenuTrigger>
-        <MenuContent
-          className="memory-export-menu"
-          align="end"
-          sideOffset={4}
-          collisionPadding={12}
+    <SettingsMore title="Save memories to a file" part="copy" eager>
+      <SettingsLine label="Whose memories">
+        <SettingsChoice
+          label="Whose memories"
+          options={[
+            { value: 'this', label: 'This agent' },
+            { value: 'all', label: 'All agents' },
+          ]}
+          value={whose}
+          onChange={setWhose}
+        />
+      </SettingsLine>
+      <SettingsLine label="File">
+        <SettingsChoice
+          label="File"
+          options={[
+            { value: 'md', label: 'Easy to read' },
+            { value: 'json', label: 'For other apps' },
+          ]}
+          value={format}
+          onChange={setFormat}
+        />
+      </SettingsLine>
+      <div className="sk-actions">
+        <Button
+          type="button"
+          className="ui-button"
+          disabled={busy}
+          data-agent-confirm="Download memories to a file"
+          onClick={() => void saveFile()}
         >
-          {CHOICES.map((choice) => (
-            <MenuItem
-              key={choice.label}
-              value={choice.label}
-              data-agent-confirm={`Download memories as ${choice.label}`}
-              onSelect={() => choose(choice.format, choice.all)}
-            >
-              {choice.label}
-            </MenuItem>
-          ))}
-        </MenuContent>
-      </Menu>
+          {busy ? 'Saving…' : 'Save file'}
+        </Button>
+      </div>
       {error && (
-        <p className="memory-error" role="alert">
+        <p className="settings-late" role="alert">
           {error}
         </p>
       )}
-    </div>
+    </SettingsMore>
   );
 }

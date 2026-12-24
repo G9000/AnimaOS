@@ -6,6 +6,8 @@ import { useSyncExternalStore } from 'react';
 export interface PresenceSignals {
   speaking: boolean;
   waitingRunIds?: readonly string[];
+  /** The approval the message box is showing. */
+  askingApprovalId?: string | null;
 }
 
 let signals: PresenceSignals = { speaking: false };
@@ -28,6 +30,11 @@ export function resetPresence() {
 export function setPresenceWaitingForAnswer(waitingRunIds: readonly string[]) {
   if (JSON.stringify(signals.waitingRunIds ?? []) === JSON.stringify(waitingRunIds)) return;
   emit({ ...signals, waitingRunIds });
+}
+
+export function setPresenceAsking(askingApprovalId: string | null) {
+  if ((signals.askingApprovalId ?? null) === askingApprovalId) return;
+  emit({ ...signals, askingApprovalId });
 }
 
 export function usePresenceSignals(): PresenceSignals {

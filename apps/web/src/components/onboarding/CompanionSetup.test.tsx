@@ -952,13 +952,13 @@ describe('CompanionSetup', () => {
     await user.click(
       screen.getByRole('checkbox', { name: 'Allow browser interaction' }),
     );
-    const exec = screen.getByRole('group', {
+    const exec = screen.getByRole('radiogroup', {
       name: 'Default decision for Runs commands',
     });
     expect(
-      within(exec).getByRole('button', { name: 'Ask me first' }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await user.click(within(exec).getByRole('button', { name: 'Block' }));
+      within(exec).getByRole('radio', { name: 'Ask me first' }),
+    ).toBeChecked();
+    await user.click(within(exec).getByRole('radio', { name: 'Block' }));
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());

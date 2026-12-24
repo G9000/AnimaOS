@@ -1,99 +1,104 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { DestinationNavigation } from './SettingsNavigation';
+
+import { SettingsIndex, SettingsNavigation } from './SettingsNavigation';
 
 const defaults = {
-  page: 'profile' as const,
-  placement: 'sidebar' as const,
+  page: 'memory' as const,
+  agentName: 'Nova',
   navigate: vi.fn(),
-  pendingApprovals: 0,
   locked: false,
 };
 
-describe('settings navigation', () => {
-  it('keeps everyday settings visible and reveals technical pages on request', async () => {
-    render(<DestinationNavigation {...defaults} />);
-    expect(screen.getByRole('button', { name: 'Appearance' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Permissions' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Runtime' })).toBeNull();
-    const advanced = screen.getByRole('button', { name: 'Advanced' });
-    await userEvent.click(advanced);
-    expect(advanced).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Runtime' })).toBeVisible();
-    await userEvent.click(advanced);
-    expect(screen.queryByRole('button', { name: 'Runtime' })).toBeNull();
+describe('settings page list', () => {
+  it('names eight pages, with the technical two under Advanced', () => {
+    render(<SettingsNavigation {...defaults} />);
+    const list = screen.getByRole('navigation', { name: 'Settings pages' });
+    const advanced = within(list).getByRole('list', { name: 'Advanced' });
+    expect(
+      within(advanced)
+        .getAllByRole('button')
+        .map((item) => item.textContent),
+    ).toEqual(['Model and skills', 'System']);
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'All settings',
+      'You and Nova',
+      'Memory',
+      'Permissions',
+      'Connections',
+      'Automations',
+      'Work',
+      'Model and skills',
+      'System',
+    ]);
+    expect(
+      within(list).getByRole('button', { name: 'Memory' }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 
-  it('reveals the selected advanced page after external navigation', () => {
-    const view = render(<DestinationNavigation {...defaults} />);
-    view.rerender(<DestinationNavigation {...defaults} page="logs" />);
-    expect(screen.getByRole('button', { name: 'Logs' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-  });
-
-  it('searches hidden settings without permanently expanding the group', () => {
+  it('names the parts of the open page only, and goes straight to one', async () => {
+    const navigate = vi.fn();
     const view = render(
-      <DestinationNavigation {...defaults} query="diagnostics" />,
+      <SettingsNavigation {...defaults} navigate={navigate} />,
     );
-    expect(screen.getByRole('button', { name: 'Diagnostics' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Profile' })).toBeNull();
-    view.rerender(<DestinationNavigation {...defaults} />);
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
+    expect(screen.queryByRole('button', { name: 'Voice' })).toBeNull();
+    view.rerender(
+      <SettingsNavigation {...defaults} navigate={navigate} page="you" />,
     );
-    expect(screen.queryByRole('button', { name: 'Diagnostics' })).toBeNull();
+    const parts = screen.getByRole('list', { name: 'In You and Nova' });
+    await userEvent.click(within(parts).getByRole('button', { name: 'Voice' }));
+    // Jumping within a page leaves Back pointing at the page before it.
+    expect(navigate).toHaveBeenCalledWith(
+      { kind: 'page', page: 'you', section: 'voice' },
+      { replace: true },
+    );
   });
 
-  it('keeps pending reviews discoverable when advanced settings are closed', async () => {
+  it('counts what waits on a page', () => {
     render(
-      <DestinationNavigation
+      <SettingsNavigation
         {...defaults}
-        pendingApprovals={2}
-        pendingSkills={3}
+        waiting={{ permissions: 2, models: 3, work: 0 }}
       />,
     );
     expect(
       screen.getByRole('button', { name: 'Permissions, 2 waiting' }),
     ).toBeVisible();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Advanced, 3 waiting' }),
-    );
     expect(
-      screen.getByRole('button', { name: 'Skills, 3 waiting' }),
+      screen.getByRole('button', { name: 'Model and skills, 3 waiting' }),
     ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Work' })).toBeVisible();
   });
 
-  it('offers every destination in a mobile picker and preserves waiting counts', async () => {
+  it('stays on the page while a change is saving', () => {
+    render(<SettingsNavigation {...defaults} locked />);
+    for (const item of screen.getAllByRole('button'))
+      expect(item).toBeDisabled();
+  });
+});
+
+describe('all settings, on a phone', () => {
+  it('shows how each page stands now, and opens it', async () => {
     const navigate = vi.fn();
     render(
-      <DestinationNavigation
-        {...defaults}
+      <SettingsIndex
+        agentName="Nova"
         navigate={navigate}
-        placement="mobile"
-        pendingApprovals={2}
+        now={{ memory: '12 things remembered', permissions: 'Asks first' }}
+        waiting={{ permissions: 1 }}
       />,
     );
-    const picker = screen.getByRole('combobox', { name: 'Settings section' });
-    expect(picker).toHaveValue('profile');
-    expect(
-      screen.getByRole('option', { name: 'Permissions · 2 waiting' }),
-    ).toBeInTheDocument();
-    await userEvent.selectOptions(picker, 'logs');
-    expect(navigate).toHaveBeenCalledWith({ kind: 'page', page: 'logs' });
-  });
-
-  it('locks the mobile picker while a settings change is saving', () => {
-    render(<DestinationNavigation {...defaults} placement="mobile" locked />);
-    expect(
-      screen.getByRole('combobox', { name: 'Settings section' }),
-    ).toBeDisabled();
+    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    expect(screen.getByText('12 things remembered')).toBeVisible();
+    // Something waiting matters more than how the page is set.
+    expect(screen.getByText('1 waiting for you')).toBeVisible();
+    expect(screen.queryByText('Asks first')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Memory/ }));
+    expect(navigate).toHaveBeenCalledWith({ kind: 'page', page: 'memory' });
   });
 });

@@ -1,27 +1,9 @@
-/* The Automations page (spec §15.4). Names, prompts, and history are text. */
-.automations-page {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  overflow-y: auto;
-  padding: 24px;
-}
-.automations-section,
-.automations-list,
 .automation-editor,
 .automation-history {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.automations-section h2 {
-  color: var(--color-ink);
-  font-size: 15px;
-  font-weight: 600;
-}
-.automations-header,
-.automation-row-header,
-.automation-actions,
 .automation-days,
 .automation-hours,
 .automation-history-header,
@@ -31,21 +13,11 @@
   align-items: center;
   gap: 8px;
 }
-.automation-row,
 .automation-editor,
 .automation-history {
   border: 1px solid var(--color-line);
   border-radius: var(--panel-radius);
   padding: 10px 12px;
-}
-.automation-row:not([data-enabled]) {
-  opacity: 0.75;
-}
-.automation-name {
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 .automation-badge {
   border: 1px solid var(--color-line);
@@ -57,24 +29,10 @@
 .automation-badge[data-running] {
   color: var(--color-mint);
 }
-.automation-schedule,
-.automation-meta,
 .automation-note,
 .automations-empty {
   color: var(--color-ink-3);
   font-size: 13px;
-}
-.automation-prompt {
-  max-height: 8rem;
-  overflow: auto;
-  border-radius: var(--panel-radius);
-  padding: 8px;
-  background: var(--color-abyss);
-  color: var(--color-ink-2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .automation-field {
   display: flex;
@@ -428,37 +386,7 @@
     animation: none;
   }
 }
-
-/* ── Settings > Automations: grouped rows with destination chips ── */
-.automations-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.automations-group-title {
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-.automations-group-note,
 .automation-help {
   color: var(--color-ink-3);
   font-size: 13px;
-}
-.automation-row[data-done] {
-  opacity: 0.7;
-}
-.automation-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-left: auto;
-}
-.automation-chip {
-  border: 1px solid var(--color-line);
-  border-radius: var(--chip-radius);
-  padding: 1px 7px;
-  background: var(--color-abyss);
-  color: var(--color-ink-2);
-  font-size: 12px;
 }

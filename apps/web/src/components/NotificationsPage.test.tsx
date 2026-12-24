@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NotificationsPage } from './NotificationsPage';
@@ -33,19 +34,25 @@ describe('NotificationsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Turn on' }));
     expect(FakeNotification.requestPermission).toHaveBeenCalledOnce();
-    expect(screen.getByRole('status')).toHaveTextContent('On for this browser');
+    expect(screen.getByRole('status')).toHaveTextContent(/^On\./);
 
     await user.click(screen.getByRole('button', { name: 'Send a test' }));
     expect(created).toEqual(['Notifications are on']);
   });
 
-  it('explains a browser block and says what is not available yet', () => {
+  it('explains a browser block and what still reaches the owner', () => {
     stubNotification('denied');
     render(<NotificationsPage />);
     expect(screen.getByRole('status')).toHaveTextContent('Blocked by your browser');
     expect(
       screen.queryByRole('button', { name: 'Turn on' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Not available yet/)).toBeVisible();
+    expect(
+      screen.getByText(/A connected chat app, such as Telegram/),
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Connections' })).toHaveAttribute(
+      'href',
+      '#/connections',
+    );
   });
 });

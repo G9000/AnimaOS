@@ -1581,7 +1581,7 @@ impl AgentRunCoordinator {
         }
         if summary.totals.cost_micros >= limit.saturating_mul(9) / 10 {
             return Err(ApiError::conflict(
-                "New model calls are paused at 90% of the monthly spend limit. Raise or remove the limit in Settings › Usage to continue.",
+                "New model calls are paused at 90% of the monthly spend limit. Raise or remove the limit in Settings › System to continue.",
             ));
         }
         Ok(())

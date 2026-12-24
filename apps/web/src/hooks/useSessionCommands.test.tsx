@@ -799,12 +799,13 @@ describe('useSessionCommands', () => {
     expect(stop).toHaveBeenCalledWith('agent-main', 'run_1');
   });
 
-  it('/usage opens the usage page', () => {
+  it('/usage opens the cost on the System page', () => {
     const { result, options } = setup();
     act(() => result.current.send('/usage'));
     expect(options.navigate).toHaveBeenCalledWith({
       kind: 'page',
-      page: 'usage',
+      page: 'system',
+      section: 'cost',
     });
     expect(options.queueSend).not.toHaveBeenCalled();
   });

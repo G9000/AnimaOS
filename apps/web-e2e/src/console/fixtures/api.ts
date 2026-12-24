@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto';
 import type {
   AgentEvent,
   AgentFilesPreview,
+  ApprovalMatcher,
+  ApprovalResolution,
   ChatModelPreferences,
   ChatModelPreferencesView,
   ChatResult,
@@ -118,6 +120,44 @@ export async function installMemoryRedirectGuard(page: Page, origin: string) {
     };
   }, origin);
 }
+const noConnection = { configured: true, connector: null };
+const noOauthApp = {
+  configured: false, source: null, clientIdHint: null, redirectUris: [], tenant: null,
+};
+/** Empty answers, by path; an agent's own paths leave out `/api/agents/<id>/`. */
+const settingsReads: Record<string, unknown> = {
+  '/api/memories/recent': { memories: [] },
+  '/api/memories/facts': { facts: [], total: 0 },
+  '/api/memories/entities': { entities: [] },
+  '/api/memories/relationships': { relationships: [] },
+  '/api/workspace/files': { files: [], truncated: false },
+  '/api/usage/limit': { limitMicros: null },
+  '/api/system': { supervised: false, version: '0.0.0-fixture' },
+  '/api/provider-keys': { providers: [] },
+  '/api/connectors/oauth-apps/google': { provider: 'google', ...noOauthApp },
+  '/api/connectors/oauth-apps/microsoft': { provider: 'microsoft', ...noOauthApp },
+  'core-memory': {
+    user: { used: 0, limit: 1024, entries: [] },
+    notes: { used: 0, limit: 1024, entries: [] },
+  },
+  'approval-rules': { rules: [] },
+  'approval-policy': {
+    policy: { write: 'allow', exec: 'ask', network: 'allow', delegate: 'allow' },
+  },
+  autonomy: {
+    mode: 'custom', smartCheck: true, denyPatterns: [], smartPolicy: '',
+    policy: { write: 'allow', exec: 'ask', network: 'allow', delegate: 'allow' },
+  },
+  'coding-keys': { keys: [] },
+  'workflow-templates': { templates: [] },
+  'connectors/mail/gmail': noConnection,
+  'connectors/mail/outlook': noConnection,
+  'connectors/mail/email': noConnection,
+  'connectors/gcalendar': noConnection,
+  'connectors/gdrive': noConnection,
+  'connectors/microsoft-files': { configured: false, connectors: [] },
+};
+
 export async function installConsoleFixture(
   page: Page,
   state = createState(),
@@ -585,6 +625,20 @@ export async function installConsoleFixture(
     if (get && path === '/api/capabilities') return json(route, {});
     if (get && (path === '/api/projects' || path === '/api/projects/manage'))
       return json(route, { projects: [] });
+    if (options.chatSuite && get) {
+      // What the Settings pages read to say how things stand.
+      const own = path.startsWith(`/api/agents/${AGENT}/`)
+        ? path.slice(`/api/agents/${AGENT}/`.length)
+        : null;
+      const empty = path === '/api/usage/summary'
+        ? { from: 0, to: 0, groupBy: null, tzOffsetMinutes: 0, groups: [], truncated: false,
+            totals: { calls: 0, promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0,
+              reasoningTokens: 0, totalTokens: 0, costMicros: 0, unpricedCalls: 0, subscriptionCalls: 0 } }
+        : settingsReads[own ?? path] ??
+          (/^\/api\/agents\/[^/]+\/tasks$/.test(path) ? { revision: '1', tasks: [] } : undefined);
+      if (empty) return json(route, empty);
+      if (path === '/api/settings/side-model') return json(route, null);
+    }
     if (options.chatSuite && get && path === '/api/skill-drafts')
       return json(route, { drafts: [] });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}`) {
@@ -886,7 +940,11 @@ export async function installConsoleFixture(
     if (get && path === '/api/skills') return json(route, { skills: [] });
     if (get && path === '/api/approvals')
       return json(route, {
-        approvals: state.approvals.filter((a) => a.status === 'pending'),
+        approvals: state.approvals.filter(
+          (a) =>
+            (a.status === 'pending') ===
+            (url.searchParams.get('status') !== 'decided'),
+        ),
         nextCursor: null,
       });
     if (get && path === `/api/agents/${AGENT}/avatar`)
@@ -1035,9 +1093,17 @@ export async function installConsoleFixture(
       if (!approval || approval.status !== 'pending')
         throw new Error('Invalid approval');
       expect(body.revision).toBe(approval.revision);
-      expect(['allow_once', 'deny']).toContain(body.decision);
+      expect(['allow_once', 'allow_session', 'deny']).toContain(body.decision);
       approval.status = body.decision === 'deny' ? 'denied' : 'allowed';
       approval.revision++;
+      approval.resolution = {
+        decision: body.decision as ApprovalResolution['decision'],
+        note: (body.note as string | undefined) ?? null,
+        matcher: (body.matcher as ApprovalMatcher | undefined) ?? null,
+        ruleId: null,
+        resolvedBy: 'owner',
+        resolvedAtMs: Date.now(),
+      };
       return json(route, { approval });
     }
     unexpected.push(`${method} ${path}`);

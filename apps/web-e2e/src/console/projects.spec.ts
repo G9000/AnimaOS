@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
 import { AGENT, agent, createState } from './fixtures/state';
+import { pickFromMenu } from './fixtures/journeys';
 
 async function projectsFixture(page: Page) {
   const state = createState();
@@ -113,7 +114,7 @@ test('project navigation preserves the main-chat draft and one shared identity a
   const composer = page.getByPlaceholder('Message Anima…');
   await expect(composer).toBeVisible(); await fixture.waitForStream();
   await composer.fill('Keep this private draft');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await pickFromMenu(page, 'Projects');
   await expectNoProjectOverflow(page);
   await page.getByRole('button', { name: /Shared research/ }).click();
   await expect(page).toHaveURL(/#\/p\/project_shared$/);

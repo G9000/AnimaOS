@@ -271,10 +271,10 @@ describe('owner community bundles', () => {
     expect(card.getByText(/pending · cb-owned-procedure/)).toBeVisible();
     expect(
       card.getByRole('link', { name: 'Review skill drafts' }),
-    ).toHaveAttribute('href', '#/skills');
+    ).toHaveAttribute('href', '#/models/skills');
     expect(
       card.getByRole('link', { name: 'Manage external tools' }),
-    ).toHaveAttribute('href', '#/connectors');
+    ).toHaveAttribute('href', '#/connections/servers');
     expect(mock.setEnabled).not.toHaveBeenCalled();
     expect(mock.update).not.toHaveBeenCalled();
   });

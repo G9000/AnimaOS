@@ -1,13 +1,13 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
+import { render, row } from './test/render-open';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveAppearancePreferences } from './lib/appearance-preferences';
 import {
@@ -155,7 +155,7 @@ const nativeSetTimeout = window.setTimeout.bind(window);
 
 /** Waits for the shell: home opens the main chat on its own. */
 async function openChat() {
-  await screen.findByRole('button', { name: /, switch agent$/ });
+  await screen.findByRole('button', { name: /, menu$/ });
 }
 
 /** Opens an item of the agent's menu in the top bar. */
@@ -179,30 +179,19 @@ async function readyComposer(placeholder: string) {
 /** Opens the thread switcher, where the sessions list lives. */
 async function openSessions(user: ReturnType<typeof userEvent.setup>) {
   if (screen.queryByRole('dialog', { name: 'History' })) return;
-  await pickFromAgentMenu(user, 'Other conversations');
+  await pickFromAgentMenu(user, 'See all chats');
 }
 
-/** Opens the agent's settings from its menu, with the name fields open
- *  (they fold behind Change, or Rename for a helper). */
+/** Opens the agent's settings from its menu, on You and it. */
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
-  await pickFromAgentMenu(user, /'s settings$/);
-  const identity = await screen.findByRole('region', { name: 'Identity' });
-  const edit = within(identity).queryByRole('button', {
-    name: /^(Change|Rename)$/,
-    expanded: false,
-  });
-  if (edit && !(edit as HTMLButtonElement).disabled) await user.click(edit);
+  await pickFromAgentMenu(user, 'Settings');
+  await screen.findByRole('textbox', { name: 'Name' });
 }
 
-/** Individual abilities live on the Tools page under Specific permissions. */
-async function openSpecificPermissions(
-  user: ReturnType<typeof userEvent.setup>,
-) {
-  const advanced = screen.getByRole('button', { name: /^Advanced/ });
-  if (advanced.getAttribute('aria-expanded') === 'false')
-    await user.click(advanced);
-  await user.click(screen.getByRole('button', { name: 'Tools' }));
-  await user.click(await screen.findByText('Specific permissions'));
+/** What it may use, and when it asks. */
+async function openPermissions(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Permissions' }));
+  await screen.findByRole('checkbox', { name: 'Allow removing saved facts' });
 }
 
 /** Deleting an agent asks first: open it, then confirm. */
@@ -220,9 +209,10 @@ async function goToPage(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
 ) {
-  await user.click(
-    await screen.findByRole('button', { name: 'Open command menu' }),
-  );
+  await screen.findByRole('button', { name: /, menu$/ });
+  const close = screen.queryByRole('button', { name: 'Close settings' });
+  if (close) await user.click(close);
+  await user.click(screen.getByRole('button', { name: 'Search' }));
   await user.type(
     screen.getByRole('combobox', { name: 'Search commands' }),
     `Go to ${label}`,
@@ -786,7 +776,7 @@ it('keeps the companion draft and failed send while opening Work', async () => {
   await act(async () => {
     run.reject(new Error('Alpha disconnected'));
   });
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   await user.click(
     await screen.findByRole('button', { name: 'Restore message' }),
   );
@@ -837,14 +827,14 @@ it('retains a completed reply after opening Work and keeps settings on the compa
   await act(async () =>
     run.resolve(acceptedRun('alpha', 'chat:new-1', 'Alpha request')),
   );
-  expect(await screen.findByText('Alpha finished')).not.toBeVisible();
+  expect(await screen.findByText('Alpha finished')).toBeInTheDocument();
   await openSettings(user);
   expect(
     within(screen.getByRole('region', { name: 'Settings' })).getByDisplayValue(
       'Alpha',
     ),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   expect(screen.getByText('Alpha finished')).toBeVisible();
 });
 
@@ -1307,9 +1297,7 @@ describe('persistent main conversation', () => {
       await screen.findByRole('heading', { name: 'Previous conversation' }),
     ).toBeVisible();
     expect(window.location.hash).toBe('#/s/chat%3Aold');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Main chat', exact: true }),
-    );
+    await pickFromAgentMenu(userEvent.setup(), 'Main chat');
     await waitFor(() =>
       expect(window.location.hash).toBe('#/s/chat%3Aprimary'),
     );
@@ -1402,12 +1390,9 @@ describe('ViewHarness workspace controller', () => {
     mockProviders();
     window.history.replaceState(null, '', '/#/work');
     render(<ViewHarness />);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Manage Nova’s tasks' }),
-    );
-    const refresh = screen.getByRole('button', { name: 'Refresh tasks' });
-    expect(refresh).toBeDisabled();
-    fireEvent.click(refresh);
+    expect(
+      await screen.findByText('Reconnect to see the tasks.'),
+    ).toBeVisible();
     expect(daemon.agentTasks).not.toHaveBeenCalled();
   });
 
@@ -1428,9 +1413,6 @@ describe('ViewHarness workspace controller', () => {
     const poll = capturePollTimer();
     window.history.replaceState(null, '', '/#/work');
     render(<ViewHarness />);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Manage Nova’s tasks' }),
-    );
     const task = await screen.findByLabelText('Task 1');
     const readsBeforeDisconnect = tasks.mock.calls.length;
     fireEvent.change(task, { target: { value: 'Keep this Tasks draft' } });
@@ -1503,11 +1485,9 @@ describe('ViewHarness workspace controller', () => {
     });
 
     render(<ViewHarness />);
-    // The workspace's name and picture live in Appearance.
     await openSettings(user);
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
 
-    const input = await screen.findByLabelText('Workspace avatar image file');
+    const input = await screen.findByLabelText('Workspace picture file');
     const file = new File(['avatar'], 'avatar.png', { type: 'image/png' });
     await user.upload(input, file);
 
@@ -1547,7 +1527,7 @@ describe('ViewHarness workspace controller', () => {
     );
     expect(startRun).not.toHaveBeenCalled();
   });
-  it('opens Settings on the Profile page and returns to the same chat', async () => {
+  it('opens Settings on You and the agent, and returns to the same chat', async () => {
     const user = userEvent.setup();
     const nova = snapshot('agent-main', 'Nova', 1);
     vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
@@ -1563,16 +1543,14 @@ describe('ViewHarness workspace controller', () => {
     await waitFor(() => expect(composer).toBeEnabled());
     await user.type(composer, 'Half-written thought');
     await openSettings(user);
-    expect(window.location.hash).toBe('#/profile');
+    expect(window.location.hash).toBe('#/you');
     const settings = screen.getByRole('region', { name: 'Settings' });
     expect(within(settings).getByDisplayValue('Nova')).toBeVisible();
     expect(
-      within(settings).getByRole('button', { name: 'Profile' }),
+      within(settings).getByRole('button', { name: 'You and Nova' }),
     ).toHaveAttribute('aria-current', 'page');
 
-    await user.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
     expect(
       screen.queryByRole('region', { name: 'Settings' }),
     ).not.toBeInTheDocument();
@@ -1800,9 +1778,7 @@ describe('ViewHarness workspace controller', () => {
     expect(daemon.ensureMainSession).toHaveBeenCalledWith('agent-a');
     expect(daemon.createSession).not.toHaveBeenCalled();
 
-    expect(
-      screen.getByRole('heading', { name: 'Alpha', level: 1 }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Alpha, menu' })).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Message Beta' }),
     ).not.toBeInTheDocument();
@@ -1945,14 +1921,11 @@ describe('ViewHarness workspace controller', () => {
     expect(updateAgent).toHaveBeenLastCalledWith('agent-main', {
       name: 'Nova Prime',
     });
-    // A saved name closes the name fields and shows the new identity.
     expect(
-      await within(screen.getByRole('region', { name: 'Identity' })).findByText(
-        'Nova Prime',
-      ),
+      await screen.findByRole('heading', { name: 'Nova Prime' }),
     ).toBeVisible();
 
-    // SOUL.md opens its own editor: one markdown document.
+    // In its own words: one markdown document.
     const savePersonality = vi
       .spyOn(daemon, 'saveAgentPersonality')
       .mockImplementation(async (_id, input) => ({
@@ -1962,7 +1935,6 @@ describe('ViewHarness workspace controller', () => {
         revision: 'saved-personality',
         maxChars: 16000,
       }));
-    await user.click(screen.getByRole('button', { name: /^SOUL\.md/ }));
     const soul = await screen.findByRole('textbox', {
       name: 'Personality document',
     });
@@ -1974,11 +1946,9 @@ describe('ViewHarness workspace controller', () => {
       revision: 'offline-personality',
     });
 
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
-    await user.click(screen.getByRole('button', { name: 'Model' }));
-    await user.click(screen.getByText('Change', { selector: 'summary' }));
+    await user.click(screen.getByRole('button', { name: 'Model and skills' }));
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Provider' }),
+      await screen.findByRole('combobox', { name: 'Provider' }),
       'anthropic',
     );
     await user.selectOptions(
@@ -2001,12 +1971,10 @@ describe('ViewHarness workspace controller', () => {
     await waitFor(() =>
       expect(screen.getByRole('radio', { name: /^Operate/ })).toBeChecked(),
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
     expect(screen.getByText('Existing conversation')).toBeVisible();
     expect(
-      screen.getByRole('heading', { name: 'Nova Prime', level: 1 }),
+      screen.getByRole('button', { name: 'Nova Prime, menu' }),
     ).toBeVisible();
   });
 
@@ -2052,7 +2020,7 @@ describe('ViewHarness workspace controller', () => {
       within(panel).getByRole('button', { name: 'Permissions' }),
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Open companion chat' }),
+      screen.getByRole('button', { name: 'Close settings' }),
     ).toBeDisabled();
     const remove = within(panel).getByRole('button', { name: 'Delete…' });
     expect(remove).toBeDisabled();
@@ -2066,11 +2034,8 @@ describe('ViewHarness workspace controller', () => {
       await update.promise;
     });
 
-    // The adopted name closes the name fields and shows the new identity.
     expect(
-      await within(screen.getByRole('region', { name: 'Identity' })).findByText(
-        'Nova Prime',
-      ),
+      await screen.findByRole('heading', { name: 'Nova Prime' }),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete…' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Permissions' })).toBeEnabled();
@@ -2147,7 +2112,7 @@ describe('ViewHarness workspace controller', () => {
     vi.mocked(daemon.startRun).mockRejectedValue(new Error('Network failed'));
     render(<ViewHarness />);
     await openChat();
-    const input = await screen.findByPlaceholderText('Message Nova…');
+    const input = await readyComposer('Message Nova…');
     await user.type(input, 'First');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByRole('button', { name: 'Restore message' });
@@ -2184,12 +2149,10 @@ describe('ViewHarness workspace controller', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(
-        screen.getByRole('heading', { name: 'Nova Prime', level: 1 }),
+        screen.getByRole('button', { name: 'Nova Prime, menu' }),
       ).toBeInTheDocument(),
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await act(async () => {
       run.reject(new Error('Connection lost'));
     });
@@ -2254,10 +2217,9 @@ describe('ViewHarness workspace controller', () => {
     await user.type(name, 'Unsaved Nova');
     await confirmDelete(user);
 
-    const close = screen.getByRole('button', { name: 'Open companion chat' });
+    const close = screen.getByRole('button', { name: 'Close settings' });
     expect(close).toBeDisabled();
     expect(close).toHaveAccessibleDescription(/until the change finishes/i);
-    expect(screen.getByRole('button', { name: 'Advanced' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Permissions' })).toBeDisabled();
     await user.click(close);
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
@@ -2317,9 +2279,7 @@ describe('ViewHarness workspace controller', () => {
     render(<ViewHarness />);
 
     await screen.findByText('Existing conversation');
-    expect(
-      screen.getByRole('heading', { name: 'Nova', level: 1 }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nova, menu' })).toBeVisible();
     await openSettings(user);
     const name = screen.getByDisplayValue('Nova');
     await user.clear(name);
@@ -2329,7 +2289,7 @@ describe('ViewHarness workspace controller', () => {
     expect(updateAgent).toHaveBeenCalledWith('agent-main', {
       name: 'Unsaved Nova',
     });
-    const close = screen.getByRole('button', { name: 'Open companion chat' });
+    const close = screen.getByRole('button', { name: 'Close settings' });
     expect(close).toBeDisabled();
     expect(close).toHaveAccessibleDescription(/until the change finishes/i);
     await user.click(close);
@@ -2346,7 +2306,7 @@ describe('ViewHarness workspace controller', () => {
     expect(alert).toHaveFocus();
     expect(screen.getByDisplayValue('Unsaved Nova')).toBeVisible();
     expect(
-      screen.getByRole('heading', { name: 'Nova', level: 1, hidden: true }),
+      screen.getByRole('button', { name: 'Nova, menu', hidden: true }),
     ).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
     expect(close).toBeEnabled();
@@ -2472,9 +2432,7 @@ describe('ViewHarness workspace controller', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(
-      screen.getByRole('heading', { name: 'Nova', level: 1 }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nova, menu' })).toBeVisible();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
@@ -3207,9 +3165,7 @@ it('keeps each conversation draft across a reload', async () => {
     'Half-written thought',
   );
   // The way back appears once the side thread is known from the session list.
-  await user.click(
-    await screen.findByRole('button', { name: 'Main chat', exact: true }),
-  );
+  await pickFromAgentMenu(user, 'Main chat');
   expect(screen.getByPlaceholderText('Message Nova…')).toHaveValue('');
 });
 
@@ -3244,7 +3200,7 @@ it('keeps drafts in memory when session storage refuses them', async () => {
 
   await user.type(await readyComposer('Message Nova…'), 'Keep this thought');
   await goToPage(user, 'Work');
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   expect(screen.getByPlaceholderText('Message Nova…')).toHaveValue(
     'Keep this thought',
   );
@@ -3255,9 +3211,7 @@ it('keeps drafts in memory when session storage refuses them', async () => {
   await waitFor(() =>
     expect(screen.getByPlaceholderText('Message Nova…')).toHaveValue(''),
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Main chat', exact: true }),
-  );
+  await pickFromAgentMenu(user, 'Main chat');
   expect(screen.getByPlaceholderText('Message Nova…')).toHaveValue(
     'Keep this thought',
   );
@@ -3392,9 +3346,7 @@ it('stays in a historical session opened while the main identity is resolving', 
   expect(window.location.hash).toBe('#/s/room-7');
   expect(screen.getByText('Earlier answer')).toBeVisible();
   expect(daemon.createSession).not.toHaveBeenCalled();
-  await user.click(
-    screen.getByRole('button', { name: 'Main chat', exact: true }),
-  );
+  await pickFromAgentMenu(user, 'Main chat');
   await waitFor(() => expect(window.location.hash).toBe('#/s/chat%3Anew-1'));
   await user.type(
     screen.getByPlaceholderText('Message Nova…'),
@@ -3444,9 +3396,7 @@ it('shows the companion’s automations at #/automations', async () => {
   window.history.replaceState(null, '', '/#/automations');
   render(<ViewHarness />);
 
-  expect(
-    await screen.findByRole('article', { name: 'Morning brief' }),
-  ).toBeVisible();
+  await waitFor(() => expect(row('Morning brief')).toBeVisible());
   expect(daemon.listAutomations).toHaveBeenCalledWith('agent-main', {
     signal: expect.any(AbortSignal),
   });
@@ -3487,13 +3437,8 @@ it('shows usage for all agents at #/usage', async () => {
   window.history.replaceState(null, '', '/#/usage');
   render(<ViewHarness />);
 
-  // The per-model table folds under Other breakdowns.
-  fireEvent.click(await screen.findByText('Other breakdowns'));
   expect(await screen.findByText('openai/gpt-5.4')).toBeVisible();
-  // Usage now covers every agent, with the monthly limit beside it.
-  expect(
-    screen.getByRole('heading', { name: 'What all agents cost' }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Cost' })).toBeVisible();
   expect(daemon.usageSummary).toHaveBeenCalledWith(
     expect.objectContaining({ groupBy: 'day' }),
   );
@@ -3522,18 +3467,16 @@ it('#/logs and #/health show their pages', async () => {
   render(<ViewHarness />);
 
   expect(await screen.findByText('Daemon is listening')).toBeVisible();
-  expect(
-    screen.getByRole('heading', { name: 'What the daemon is saying' }),
-  ).toBeVisible();
+  expect(row('What happened under the hood')).toBeVisible();
 
   window.history.replaceState(null, '', '/#/health');
   act(() => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
-  expect(
-    await screen.findByRole('heading', { name: 'How the daemon is doing' }),
-  ).toBeVisible();
-  expect(await screen.findByText('Version 0.9.1')).toBeVisible();
+  expect(await screen.findByRole('region', { name: 'Health' })).toBeVisible();
+  await waitFor(() =>
+    expect(row('What was checked')).toHaveTextContent('Version 0.9.1'),
+  );
   expect(daemon.status).toHaveBeenCalled();
 });
 
@@ -3575,7 +3518,7 @@ it('keeps a page open while main resolution finishes and returns to that same se
     screen.getByRole('button', { name: 'Work', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
 
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   await waitFor(() => expect(window.location.hash).toBe('#/s/chat%3Anew-1'));
   await user.type(
     screen.getByPlaceholderText('Message Nova…'),
@@ -3652,7 +3595,7 @@ it('keeps an opened page when the open session finishes deleting behind it', asy
   await act(async () => deletion.resolve());
 
   expect(window.location.hash).toBe('#/work');
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   await waitFor(() => expect(window.location.hash).toBe('#/s/chat%3Anew-1'));
   expect(
     await screen.findByRole('heading', { name: 'Say something to Nova' }),
@@ -3697,9 +3640,18 @@ it('keeps the open session while a sidebar search filters it out', async () => {
     'budget',
   );
   await screen.findByText('No sessions match.');
+  expect(
+    screen.getByRole('heading', { name: 'Daily check-in', hidden: true }),
+  ).toBeInTheDocument();
   await user.keyboard('{Escape}');
 
   expect(screen.getByRole('heading', { name: 'Daily check-in' })).toBeVisible();
+  // The next look at the list starts from every chat again.
+  await openSessions(user);
+  expect(
+    screen.getByRole('searchbox', { name: 'Search sessions' }),
+  ).toHaveValue('');
+  await user.keyboard('{Escape}');
   // Check-ins take replies from M3 on (spec §15.3).
   expect(screen.getByPlaceholderText('Reply to this check-in…')).toBeVisible();
 });
@@ -3801,10 +3753,13 @@ it('marks a session read only once it is back on screen', async () => {
       nextBefore: null,
     }),
   );
-  expect(await screen.findByText('Saturday works')).not.toBeVisible();
+  // Settings leaves only the message box of the open chat on screen.
+  expect(
+    (await screen.findByText('Saturday works')).closest('[data-docked]'),
+  ).not.toBeNull();
   expect(daemon.updateSession).not.toHaveBeenCalled();
 
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   await waitFor(() =>
     expect(daemon.updateSession).toHaveBeenCalledWith('agent-main', 'room-7', {
       lastReadAtMs: 2,
@@ -4011,7 +3966,7 @@ function mcpReviewFixture(agentId: string): McpConnection {
   };
 }
 
-it('checks the open side chat only in Tools and focuses its matching server without calling it', async () => {
+it('checks the open side chat only in Permissions and opens the tool servers without calling it', async () => {
   const user = userEvent.setup();
   const server = mcpReviewFixture('agent-main');
   vi.mocked(mcpOwnerApi.list).mockResolvedValue([server]);
@@ -4064,10 +4019,9 @@ it('checks the open side chat only in Tools and focuses its matching server with
   });
   await openLiveSession();
   expect(get).not.toHaveBeenCalled();
-  await goToPage(user, 'Tools');
-  const chatTools = await screen.findByRole('region', {
-    name: 'Tools for this chat',
-  });
+  await goToPage(user, 'Permissions');
+  await waitFor(() => row('Tools for this chat'));
+  const chatTools = row('Tools for this chat');
   expect(chatTools).toHaveTextContent('Weekend plans');
   const review = await within(chatTools).findByRole('button', {
     name: /review mcp/i,
@@ -4076,21 +4030,20 @@ it('checks the open side chat only in Tools and focuses its matching server with
   expect(get).toHaveBeenCalledWith('agent-main', 'room-7', {
     signal: expect.any(AbortSignal),
   });
-  expect(
-    screen.getByText('Registered tools and runtime details'),
-  ).toBeVisible();
   const files = screen.getByRole('switch', { name: 'Workspace files' });
   const before = files.getAttribute('aria-checked');
+  row('Built-in tools').open = false;
   await user.click(
     within(chatTools).getByRole('button', { name: /review tool access/i }),
   );
   expect(files).toHaveFocus();
+  expect(row('Built-in tools').open).toBe(true);
   expect(files).toHaveAttribute('aria-checked', before);
-  const card = await screen.findByRole('article', {
+  await user.click(review);
+  expect(window.location.hash).toBe('#/connections/servers');
+  await screen.findByRole('article', {
     name: 'External server Synthetic external tools',
   });
-  await user.click(review);
-  expect(card).toHaveFocus();
   expect(connect).not.toHaveBeenCalled();
   expect(discover).not.toHaveBeenCalled();
   expect(grant).not.toHaveBeenCalled();
@@ -4131,7 +4084,7 @@ it('M45 reconciles acknowledged bundle removal permissions without overwriting n
   });
   mockProviders();
   const poll = capturePollTimer();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   const card = within(
     await screen.findByRole('article', {
@@ -4162,12 +4115,11 @@ it('M45 reconciles acknowledged bundle removal permissions without overwriting n
   );
   await openSettings(user);
   expect(screen.getByDisplayValue('Nova Prime')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Model' }));
-  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+  await user.click(screen.getByRole('button', { name: 'Model and skills' }));
+  expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue(
     'gpt-4.1-mini',
   );
-  await user.click(screen.getByRole('button', { name: 'Permissions' }));
-  await user.click(screen.getByText('Show the tools'));
+  await openPermissions(user);
   expect(shownTools()).toEqual(['read_file', 'unknown_custom'].sort());
   expect(communityBundlesOwnerApi.remove).toHaveBeenCalledTimes(1);
 });
@@ -4195,7 +4147,7 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
   vi.spyOn(communityBundlesOwnerApi, 'get').mockResolvedValue(bundle);
   vi.spyOn(communityBundlesOwnerApi, 'remove').mockReturnValue(removal.promise);
   mockProviders();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   const card = within(
     await screen.findByRole('article', {
@@ -4210,9 +4162,9 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
   await user.click(
     card.getByRole('button', { name: 'Confirm bundle removal' }),
   );
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   expect(
-    screen.queryByRole('region', { name: 'Community bundles' }),
+    screen.queryByRole('region', { name: 'Connections' }),
   ).not.toBeInTheDocument();
   await act(async () => {
     removal.resolve({
@@ -4225,7 +4177,7 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
   });
   expect(daemon.getAgent).not.toHaveBeenCalled();
   await openSettings(user);
-  await openSpecificPermissions(user);
+  await openPermissions(user);
   await user.click(
     await screen.findByRole('checkbox', { name: 'Allow removing saved facts' }),
   );
@@ -4234,13 +4186,13 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
   expect(
     screen.getByText(/External tool permissions need a fresh read/),
   ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   vi.mocked(communityBundlesOwnerApi.list).mockResolvedValue([]);
   vi.mocked(mcpOwnerApi.toolNames).mockResolvedValue([
     'read_file',
     'unknown_custom',
   ]);
-  await goToPage(user, 'Tools');
+  await goToPage(user, 'Connections');
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Refresh bundle status' }),
@@ -4255,7 +4207,7 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
     ).not.toBeInTheDocument(),
   );
   await openSettings(user);
-  await openSpecificPermissions(user);
+  await openPermissions(user);
   await user.click(
     await screen.findByRole('checkbox', { name: 'Allow removing saved facts' }),
   );
@@ -4302,7 +4254,7 @@ it('M43 reconciles canonical grant descriptors without overwriting newer setting
   });
   mockProviders();
   const poll = capturePollTimer();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   await user.click(await screen.findByRole('button', { name: 'Grant lookup' }));
   await waitFor(() =>
@@ -4319,12 +4271,11 @@ it('M43 reconciles canonical grant descriptors without overwriting newer setting
   );
   await openSettings(user);
   expect(screen.getByDisplayValue('Nova Prime')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Model' }));
-  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
+  await user.click(screen.getByRole('button', { name: 'Model and skills' }));
+  expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue(
     'gpt-4.1-mini',
   );
-  await user.click(screen.getByRole('button', { name: 'Permissions' }));
-  await user.click(screen.getByText('Show the tools'));
+  await openPermissions(user);
   expect(shownTools()).toEqual(
     ['read_file', 'unknown_custom', external.reviewedTools[0].alias].sort(),
   );
@@ -4353,7 +4304,7 @@ it('M43 reconciles deleted aliases while preserving actual native and unrelated 
     .mockResolvedValue(canonical.state.config.tools!.map((tool) => tool.name));
   vi.spyOn(mcpOwnerApi, 'remove').mockResolvedValue(undefined);
   mockProviders();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   await user.click(
     await screen.findByRole('button', { name: 'Remove saved connection' }),
@@ -4371,8 +4322,7 @@ it('M43 reconciles deleted aliases while preserving actual native and unrelated 
     ).toBeEnabled(),
   );
   await openSettings(user);
-  await user.click(screen.getByRole('button', { name: 'Permissions' }));
-  await user.click(screen.getByText('Show the tools'));
+  await openPermissions(user);
   expect(shownTools()).toEqual(['read_file', dormant, 'unknown_custom'].sort());
   expect(shownTools()).not.toEqual(
     initial.state.config.tools!.map((tool) => tool.name).sort(),
@@ -4398,7 +4348,7 @@ it('M43 uncertainty survives Chat and Connectors navigation until explicit read-
   vi.mocked(mcpOwnerApi.list).mockResolvedValue([external]);
   vi.spyOn(mcpOwnerApi, 'setGrant').mockRejectedValue({ status: 503 });
   mockProviders();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   await user.click(await screen.findByRole('button', { name: 'Grant lookup' }));
   await screen.findByText(
@@ -4413,14 +4363,14 @@ it('M43 uncertainty survives Chat and Connectors navigation until explicit read-
   expect(
     screen.getByText(/External tool permissions need a fresh read/),
   ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   vi.mocked(mcpOwnerApi.toolNames).mockResolvedValue(
     canonical.state.config.tools!.map((tool) => tool.name),
   );
   expect(
-    screen.queryByRole('heading', { name: 'External tools (MCP)' }),
+    screen.queryByRole('region', { name: 'Connections' }),
   ).not.toBeInTheDocument();
-  await goToPage(user, 'Tools');
+  await goToPage(user, 'Connections');
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Refresh status' }),
@@ -4436,19 +4386,12 @@ it('M43 uncertainty survives Chat and Connectors navigation until explicit read-
   );
   expect(mcpOwnerApi.setGrant).toHaveBeenCalledTimes(1);
   await openSettings(user);
-  await user.click(screen.getByRole('button', { name: 'Permissions' }));
-  await user.click(screen.getByText('Show the tools'));
+  await openPermissions(user);
   expect(shownTools()).toEqual(
     canonical.state.config.tools!.map((tool) => tool.name).sort(),
   );
-  await user.click(screen.getByRole('button', { name: 'Profile' }));
-  await user.click(
-    within(screen.getByRole('region', { name: 'Identity' })).getByRole(
-      'button',
-      { name: 'Change' },
-    ),
-  );
-  const nextName = screen.getByDisplayValue('Nova');
+  await user.click(screen.getByRole('button', { name: 'You and Nova' }));
+  const nextName = await screen.findByDisplayValue('Nova');
   await user.clear(nextName);
   await user.type(nextName, 'Edited Nova');
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -4477,12 +4420,12 @@ it('M43 an acknowledged grant after navigation blocks optional Settings writes u
   vi.mocked(mcpOwnerApi.list).mockResolvedValue([external]);
   vi.spyOn(mcpOwnerApi, 'setGrant').mockReturnValue(pending.promise);
   mockProviders();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   await user.click(await screen.findByRole('button', { name: 'Grant lookup' }));
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   expect(
-    screen.queryByRole('heading', { name: 'External tools (MCP)' }),
+    screen.queryByRole('region', { name: 'Connections' }),
   ).not.toBeInTheDocument();
   await act(async () => {
     pending.resolve({
@@ -4494,7 +4437,7 @@ it('M43 an acknowledged grant after navigation blocks optional Settings writes u
   });
   expect(daemon.getAgent).not.toHaveBeenCalled();
   await openSettings(user);
-  await openSpecificPermissions(user);
+  await openPermissions(user);
   await user.click(
     await screen.findByRole('checkbox', { name: 'Allow removing saved facts' }),
   );
@@ -4503,12 +4446,12 @@ it('M43 an acknowledged grant after navigation blocks optional Settings writes u
   expect(
     screen.getByText(/External tool permissions need a fresh read/),
   ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Open companion chat' }));
+  await user.click(screen.getByRole('button', { name: 'Close settings' }));
   vi.mocked(mcpOwnerApi.list).mockResolvedValue([{ ...external, version: 4 }]);
   vi.mocked(mcpOwnerApi.toolNames).mockResolvedValue(
     canonical.state.config.tools!.map((tool) => tool.name),
   );
-  await goToPage(user, 'Tools');
+  await goToPage(user, 'Connections');
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Refresh status' }),
@@ -4519,7 +4462,7 @@ it('M43 an acknowledged grant after navigation blocks optional Settings writes u
     expect(screen.getByRole('button', { name: 'Revoke lookup' })).toBeEnabled(),
   );
   await openSettings(user);
-  await openSpecificPermissions(user);
+  await openPermissions(user);
   await user.click(
     await screen.findByRole('checkbox', { name: 'Allow removing saved facts' }),
   );
@@ -4555,7 +4498,7 @@ it('M43 never adds an old owner back when the canonical permission read settles 
   });
   mockProviders();
   const poll = capturePollTimer();
-  window.history.replaceState(null, '', '/#/capabilities');
+  window.history.replaceState(null, '', '/#/connections');
   render(<ViewHarness />);
   await user.click(await screen.findByRole('button', { name: 'Grant lookup' }));
   await waitFor(() => expect(daemon.getAgent).toHaveBeenCalledWith('agent-a'));
@@ -4621,8 +4564,6 @@ it.each([
     );
     window.history.replaceState(null, '', '/#/connectors');
     render(<ViewHarness />);
-    // Discord's controls open in its drawer on the Connections page.
-    await user.click(await screen.findByRole('button', { name: 'Discord' }));
     await user.click(
       await screen.findByRole('button', {
         name: thread ? 'Open #topic' : 'Open conversation',
@@ -4992,10 +4933,8 @@ it('shows a pending approval inline and in the inbox, once, and decides it', asy
   const card = await screen.findByRole('region', {
     name: 'Approval needed: bash',
   });
-  expect(screen.getByText('Waiting for your approval…')).toBeVisible();
-  expect(
-    screen.getByRole('button', { name: 'Inbox, 1 need you' }),
-  ).toBeVisible();
+  // The box on screen asks, so the top bar does not count it a second time.
+  expect(screen.queryByRole('button', { name: /^Inbox/ })).toBeNull();
   // A reconnect's snapshot shows it again, still once.
   act(() =>
     stream.push(snapshotEvent([snapshotRun(run)], 1, 'agent-main', [approval])),
@@ -5004,7 +4943,7 @@ it('shows a pending approval inline and in the inbox, once, and decides it', asy
     screen.getAllByRole('region', { name: 'Approval needed: bash' }),
   ).toHaveLength(1);
 
-  await user.click(within(card).getByRole('button', { name: 'Allow once' }));
+  await user.click(within(card).getByRole('button', { name: 'Run it' }));
   expect(decide).toHaveBeenCalledWith('apr_7', {
     decision: 'allow_once',
     revision: 1,

@@ -81,17 +81,36 @@ const pages = [
     .split(']')[0]
     .matchAll(/['"]([\w-]+)['"]/g),
 ].map((m) => m[1]);
-const settings = await read(web + '/components/SettingsNavigation.tsx');
-const destinations = Object.fromEntries(
-  [
-    ...settings.matchAll(
-      /page:\s*['"]([\w-]+)['"],\s*label:\s*['"]([^'"]+)['"]/g,
-    ),
-  ].map((m) => [m[1], m[2]]),
-);
+// The Settings pages, and the parts of a page that have their own address.
+const settings = (await read(web + '/lib/settings-pages.ts'))
+  .split('export function settingsPages')[1]
+  .split('\n}')[0];
+const destinations = {};
+let settingsPage = null;
+for (const [, id, quoted, template] of settings.matchAll(
+  /id:\s*'([\w-]+)',\s*label:\s*(?:'([^']+)'|`([^`]+)`|agentName)/g,
+)) {
+  const label = quoted ?? template?.replace('${agentName}', 'agent') ?? 'Agent';
+  const start = settings.indexOf("{ id: '" + id + "', label");
+  // A part sits on one line without an icon of its own.
+  const part =
+    start >= 0 && !settings.slice(start).split('}')[0].includes('icon:');
+  if (!part) settingsPage = { id, label };
+  destinations[part ? settingsPage.id + '/' + id : id] = part
+    ? settingsPage.label + ' / ' + label
+    : label;
+}
 compare(
   Object.keys(mappings.routes),
-  [...pages, 'session', 'home', 'shared', 'project', 'projects'],
+  [
+    ...pages,
+    ...Object.keys(destinations),
+    'session',
+    'home',
+    'shared',
+    'project',
+    'projects',
+  ],
   'route',
 );
 for (const [key, target] of Object.entries(mappings.routes)) {

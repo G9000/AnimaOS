@@ -10,8 +10,8 @@ export const OAuthSetupContext = createContext<
 
 /**
  * What a service says when its provider has no app credentials yet, with a
- * button that takes the owner to them: it closes the service's drawer, opens
- * OAuth app setup and puts the cursor in that provider's first field.
+ * button that takes the owner to them: it opens the sign-in setup and puts
+ * the cursor in that provider's first field.
  */
 export function OAuthSetupLink({
   provider,
@@ -27,14 +27,7 @@ export function OAuthSetupLink({
     <div className="connections-setup-hint">
       <p>{lead ?? `Connecting needs your ${name} app credentials first.`}</p>
       {open && (
-        <button
-          type="button"
-          onClick={(event) => {
-            const drawer = event.currentTarget.closest('dialog');
-            if (drawer && typeof drawer.close === 'function') drawer.close();
-            open(provider);
-          }}
-        >
+        <button type="button" onClick={() => open(provider)}>
           Add {name} credentials
         </button>
       )}

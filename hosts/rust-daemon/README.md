@@ -1593,7 +1593,7 @@ counts, digests and threat IDs only. `mode: current_preview` and `capturedAtMs`
 explicitly describe a current load, which can differ from an active run's snapshot.
 Refresh does not reload an active run.
 
-Settings > Profile edits the active personality through owner-only, no-store
+Settings › You and Anima › In its own words edits the active personality through owner-only, no-store
 `GET /api/agents/{agent_id}/personality` and `PUT` at the same path. Reads return
 `{ source, path, content, revision, maxChars }`; saves accept `{ content, revision }`.
 The source is the admitted workspace/profile SOUL file, or the shared rendering of

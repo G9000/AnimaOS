@@ -476,8 +476,8 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       choices.getByRole('radio', { name: /^Operate/ }),
     ).toBeChecked();
     const blocked = page
-      .getByRole('group', { name: 'Default decision for Runs commands' })
-      .getByRole('button', { name: 'Block', exact: true });
+      .getByRole('radiogroup', { name: 'Default decision for Runs commands' })
+      .getByRole('radio', { name: 'Block', exact: true });
     for (const [mode, label] of [
       ['read_only', /^Read only/],
       ['full_access', /^Full access/],
@@ -507,8 +507,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       );
       await page.reload();
       await expect(option).toBeChecked();
-      if (mode === 'custom')
-        await expect(blocked).toHaveAttribute('aria-pressed', 'true');
+      if (mode === 'custom') await expect(blocked).toBeChecked();
     }
     expect(runSubmissions).toBe(1);
     expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);

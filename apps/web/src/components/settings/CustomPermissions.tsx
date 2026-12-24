@@ -18,7 +18,13 @@ import {
 import { CLASS_LABELS } from '../../lib/approvals';
 import { daemon } from '../../lib/daemon-api';
 import type { PhosphorIconName } from '../PhosphorIcon';
-import { SettingsCard, SettingsRow } from './SettingsKit';
+import {
+  SettingsCard,
+  SettingsChoice,
+  SettingsRow,
+  SettingsRows,
+  SettingsSection,
+} from './SettingsKit';
 
 const ACTIONS: readonly ApprovalPolicyAction[] = ['allow', 'ask', 'deny'];
 export const ACTION_LABELS: Record<ApprovalPolicyAction, string> = {
@@ -91,23 +97,17 @@ export function CustomApprovalRules({
               : undefined
           }
           control={
-            <div
-              className="sk-segmented"
-              role="group"
-              aria-label={`Default decision for ${CLASS_LABELS[klass]}`}
-            >
-              {ACTIONS.map((action) => (
-                <button
-                  key={action}
-                  type="button"
-                  data-tone={action}
-                  aria-pressed={policy[klass] === action}
-                  onClick={() => onChange(klass, action)}
-                >
-                  {ACTION_LABELS[action]}
-                </button>
-              ))}
-            </div>
+            <SettingsChoice
+              label={`Default decision for ${CLASS_LABELS[klass]}`}
+              ownerOnly
+              options={ACTIONS.map((action) => ({
+                value: action,
+                label: ACTION_LABELS[action],
+                tone: action,
+              }))}
+              value={policy[klass]}
+              onChange={(action) => onChange(klass, action)}
+            />
           }
         />
       ))}
@@ -310,10 +310,16 @@ export function CustomToolGrants({
   tools,
   onChange,
   helper = false,
+  rows = false,
+  note,
 }: {
   tools: readonly string[];
   onChange: (tools: string[]) => void;
   helper?: boolean;
+  /** Settings lists the tools as opening rows; setup shows them in place. */
+  rows?: boolean;
+  /** What changing a tool does, above the rows' tools. */
+  note?: string;
 }) {
   const [toolChainStatus, setToolChainStatus] = useState('loading');
   useEffect(() => {
@@ -444,83 +450,114 @@ export function CustomToolGrants({
   );
   if (helper || toolChainStatus === 'unsupported')
     restricted.add(PROGRAMMATIC_TOOL_ACCESS.name);
+  const groups = (
+    <SettingsCard className="settings-tool-groups">
+      {BUILT_IN_TOOL_GROUPS.map((group) => {
+        const available = group.tools.filter((name) => !restricted.has(name));
+        const count = available.filter((name) => tools.includes(name)).length;
+        const enabled = count === available.length;
+        const mixed = count > 0 && !enabled;
+        return (
+          <SettingsRow
+            as="label"
+            key={group.id}
+            className="settings-tool-group"
+            icon={group.icon}
+            title={group.label}
+            description={group.help}
+            control={
+              <>
+                <span className="sk-meta">
+                  {count} of {available.length}
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={group.label}
+                  aria-checked={mixed ? 'mixed' : enabled}
+                  data-tool-grants={available.join(' ')}
+                  data-mixed={mixed || undefined}
+                  checked={enabled}
+                  disabled={!available.length}
+                  onChange={(event) =>
+                    changeGrants(available, event.target.checked)
+                  }
+                />
+              </>
+            }
+          />
+        );
+      })}
+    </SettingsCard>
+  );
+  const specific = (
+    <>
+      <SettingsCard>
+        {abilities.map(({ id, label, tools: grants, help, disabled }) => (
+          <AbilityToggle
+            key={id}
+            id={id}
+            label={label}
+            help={help}
+            checked={grants.every((name) => tools.includes(name))}
+            disabled={disabled}
+            onChange={(enabled) => changeGrants(grants, enabled)}
+          />
+        ))}
+      </SettingsCard>
+      <SettingsCard>
+        <SettingsRow
+          icon="globe"
+          title="Browser tools"
+          description="Browser actions still follow the selected browser policy."
+        >
+          <div className="sk-checks">
+            {BROWSER_TOOL_ACCESS.map(({ name, label }) => (
+              <label key={name}>
+                <input
+                  type="checkbox"
+                  checked={tools.includes(name)}
+                  onChange={(event) =>
+                    changeGrants([name], event.target.checked)
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </SettingsRow>
+      </SettingsCard>
+    </>
+  );
+  if (rows) {
+    const available = BUILT_IN_TOOL_GROUPS.flatMap((group) =>
+      group.tools.filter((name) => !restricted.has(name)),
+    );
+    return (
+      <SettingsRows>
+        <SettingsSection
+          title="Built-in tools"
+          part="tools"
+          now={`${available.filter((name) => tools.includes(name)).length} of ${available.length} on`}
+          description={note}
+        >
+          {groups}
+        </SettingsSection>
+        <SettingsSection
+          title="Specific permissions"
+          now="One tool at a time, for fine control"
+        >
+          {specific}
+        </SettingsSection>
+      </SettingsRows>
+    );
+  }
   return (
     <>
-      <SettingsCard className="settings-tool-groups">
-        {BUILT_IN_TOOL_GROUPS.map((group) => {
-          const available = group.tools.filter((name) => !restricted.has(name));
-          const count = available.filter((name) => tools.includes(name)).length;
-          const enabled = count === available.length;
-          const mixed = count > 0 && !enabled;
-          return (
-            <SettingsRow
-              as="label"
-              key={group.id}
-              className="settings-tool-group"
-              icon={group.icon}
-              title={group.label}
-              description={group.help}
-              control={
-                <>
-                  <span className="sk-meta">
-                    {count} of {available.length}
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-label={group.label}
-                    aria-checked={mixed ? 'mixed' : enabled}
-                    data-tool-grants={available.join(' ')}
-                    data-mixed={mixed || undefined}
-                    checked={enabled}
-                    disabled={!available.length}
-                    onChange={(event) =>
-                      changeGrants(available, event.target.checked)
-                    }
-                  />
-                </>
-              }
-            />
-          );
-        })}
-      </SettingsCard>
+      {groups}
       <details className="sk-disclosure settings-tools-advanced">
         <summary>Specific permissions</summary>
-        <SettingsCard>
-          {abilities.map(({ id, label, tools: grants, help, disabled }) => (
-            <AbilityToggle
-              key={id}
-              id={id}
-              label={label}
-              help={help}
-              checked={grants.every((name) => tools.includes(name))}
-              disabled={disabled}
-              onChange={(enabled) => changeGrants(grants, enabled)}
-            />
-          ))}
-        </SettingsCard>
-        <SettingsCard>
-          <SettingsRow
-            icon="globe"
-            title="Browser tools"
-            description="Browser actions still follow the selected browser policy."
-          >
-            <div className="sk-checks">
-              {BROWSER_TOOL_ACCESS.map(({ name, label }) => (
-                <label key={name}>
-                  <input
-                    type="checkbox"
-                    checked={tools.includes(name)}
-                    onChange={(event) =>
-                      changeGrants([name], event.target.checked)
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </SettingsRow>
-        </SettingsCard>
+        {specific}
       </details>
     </>
   );

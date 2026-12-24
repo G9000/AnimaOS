@@ -210,23 +210,16 @@ describe('Phosphor console visual contract', () => {
     expect(orbPulse).not.toContain('filter:');
   });
 
-  it('keeps text on the dark sidebar and mobile header at AA contrast', () => {
-    for (const selector of ['.studio-sidebar', '.studio-mobile-presence']) {
-      const surface = cssRule(studio, selector);
-      expect(surface).toContain('background: var(--ph-canvas);');
-      expect(surface).not.toMatch(/--color-[\w-]+:/);
-      for (const token of ['ink', 'ink-2', 'ink-3', 'accent']) {
-        expect(
-          contrastRatio(color(token), color('abyss')),
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
+  it('keeps text on the canvas at AA contrast', () => {
+    for (const token of ['ink', 'ink-2', 'ink-3', 'accent'])
+      expect(
+        contrastRatio(color(token), color('abyss')),
+      ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('clips the workspace frame without clipping avatar feedback', () => {
     expect(cssRule(studio, '.studio-frame')).toContain('overflow: hidden');
     expect(studio).not.toContain('.studio-shell > .relative.flex');
-    expect(cssRule(studio, '.studio-navigation')).toContain('overflow-y: auto');
     expect(read('components/WorkspaceShell.tsx')).toContain(
       'studio-frame relative flex',
     );
@@ -246,14 +239,9 @@ describe('Phosphor console visual contract', () => {
     expect(styles).toContain('--safe-area-bottom');
     expect(styles).toContain('--safe-area-left');
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(styles).toContain('.agent-orb');
 
     expect(read('components/SettingsNavigation.tsx')).toContain(
-      'data-placement={placement}',
-    );
-    expect(read('components/SettingsNavigation.tsx')).toContain("'sidebar'");
-    expect(read('components/SettingsNavigation.tsx')).toContain(
-      'data-placement="mobile"',
+      'aria-label="Settings pages"',
     );
     expect(read('components/WorkspaceShell.tsx')).toContain(
       'aria-label="Settings"',

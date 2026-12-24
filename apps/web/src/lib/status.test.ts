@@ -107,7 +107,7 @@ describe('healthCards', () => {
     expect(cards.approvals.summary).toBe('2 requests are waiting for you');
     expect(cards.approvals.link).toEqual({
       label: 'Review approvals',
-      hash: '#/approvals',
+      hash: '#/permissions',
     });
     expect(byId().approvals.state).toBe('ok');
   });

@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { render } from '../test/render-open';
+import { render, renderClosed, row, toggleRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ConnectorsView } from './ConnectorsView';
@@ -58,7 +58,7 @@ const draft = {
 };
 
 function emailCard() {
-  return within(screen.getByRole('region', { name: 'Email' }));
+  return within(row('Other email'));
 }
 
 function fillEmailSetup() {
@@ -241,43 +241,18 @@ it('does not let an obsolete email setup response alter another agent or retain 
   expect(emailCard().getByLabelText('SMTP password')).toHaveValue('');
 });
 
-it('reuses email inbox and immutable draft approval without an automatic send action', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector:
-        provider === 'email'
-          ? { ...connector, id: 'email-1', type: 'email' }
-          : null,
-    }),
-  );
-  api.mailMessages.mockResolvedValue([
-    {
-      id: 'm',
-      from: 'friend@example.com',
-      subject: 'Hello email',
-      preview: 'Preview',
-      receivedAt: 'Today',
-    },
-  ]);
-  api.mailDrafts.mockResolvedValue([{ ...draft, connectorId: 'email-1' }]);
-  api.approveMailDraft.mockResolvedValue({ ...draft, state: 'sent' });
+it('leaves the inbox and the drafts to other pages', async () => {
+  api.mailStatus.mockResolvedValue({ configured: true, connector });
   render(<ConnectorsView agentId="main" telegram={null} />);
-  const card = emailCard();
-  expect(await card.findByText('Hello email')).toBeVisible();
-  expect(api.approveMailDraft).not.toHaveBeenCalled();
-  fireEvent.click(card.getByRole('button', { name: 'Send saved draft' }));
-  await waitFor(() =>
-    expect(api.approveMailDraft).toHaveBeenCalledWith(
-      'main',
-      'email',
-      'email-1',
-      'draft-1',
-    ),
-  );
+  await screen.findByRole('button', { name: 'Refresh Gmail' });
+  for (const link of screen.getAllByRole('link', { name: 'under Work' }))
+    expect(link).toHaveAttribute('href', '#/work/drafts');
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh Gmail' }));
+  expect(api.mailMessages).not.toHaveBeenCalled();
+  expect(api.mailDrafts).not.toHaveBeenCalled();
 });
 
-it('fp02 suppresses all connector reads and actions while offline, including timer and manual refresh', async () => {
+it('fp02 suppresses all connector reads and actions while offline, including the timer', async () => {
   vi.useFakeTimers();
   try {
     render(
@@ -288,7 +263,9 @@ it('fp02 suppresses all connector reads and actions while offline, including tim
         epoch={1}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Gmail' }));
+    // Nothing is known offline, so no service is offered.
+    expect(screen.queryByRole('button', { name: 'Refresh Gmail' })).toBeNull();
+    expect(screen.getByText(/^Offline\. Reconnect/)).toBeVisible();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(45_000);
     });
@@ -414,7 +391,7 @@ it('fp02 overlapping explicit status reconciliation cannot release a pending bun
   const canonical = vi.fn().mockResolvedValue(undefined);
   const busy = vi.fn();
   const user = userEvent.setup();
-  const view = render(
+  render(
     <ConnectorsView
       agentId="main"
       telegram={null}
@@ -442,11 +419,7 @@ it('fp02 overlapping explicit status reconciliation cannot release a pending bun
     finishRead([]);
   });
   await waitFor(() => expect(canonical).toHaveBeenCalledTimes(1));
-  const external = within(
-    within(view.container).getByRole('region', {
-      name: 'External tools (MCP)',
-    }),
-  );
+  const external = within(row('Tool servers'));
   expect(
     external.getByRole('textbox', { name: 'Connection label' }),
   ).toBeDisabled();
@@ -496,20 +469,21 @@ it('shows mail services with honest OAuth setup state', async () => {
   render(
     <ConnectorsView agentId="main" telegram={<div>Telegram management</div>} />,
   );
-  expect(screen.getByRole('heading', { name: 'Telegram' })).toBeVisible();
+  await waitFor(() => expect(row('Google')).toBeVisible());
   for (const name of [
+    'Telegram',
     'Google Calendar',
     'Google Drive',
-    'Email',
+    'Other email',
     'Gmail',
     'Outlook',
   ])
-    expect(screen.getByRole('heading', { name })).toBeVisible();
+    expect(row(name)).toBeVisible();
   await waitFor(() => {
     // The two OAuth app cards still say what setup is missing; every
     // connection reads simply as not connected.
     expect(screen.getAllByText('Not set up')).toHaveLength(2);
-    expect(screen.getAllByText('Not connected')).toHaveLength(7);
+    expect(screen.getAllByText('Not connected')).toHaveLength(5);
   });
   expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeDisabled();
   expect(api.approveMailDraft).not.toHaveBeenCalled();
@@ -517,9 +491,7 @@ it('shows mail services with honest OAuth setup state', async () => {
 it('M43_owner_connectors_expose_the_external_tools_review_section', async () => {
   render(<ConnectorsView agentId="main" telegram={null} />);
 
-  expect(
-    screen.getByRole('heading', { name: 'External tools (MCP)' }),
-  ).toBeVisible();
+  expect(row('Tool servers')).toBeInTheDocument();
   // With no servers saved, the add form is the section.
   expect(
     await screen.findByRole('textbox', { name: 'Connection label' }),
@@ -527,14 +499,11 @@ it('M43_owner_connectors_expose_the_external_tools_review_section', async () => 
   expect(screen.getByRole('textbox', { name: 'Server URL' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Save server' })).toBeVisible();
 });
-it('M45_owner_connectors_expose_the_community_bundles_review_region', () => {
+it('M45_owner_connectors_expose_the_community_bundles_review_region', async () => {
   render(<ConnectorsView agentId="main" telegram={null} />);
 
-  const region = screen.getByRole('region', { name: 'Community bundles' });
-  expect(region).toBeVisible();
-  const bundles = within(region);
-  // The manifest form folds under Install from a manifest until asked for.
-  fireEvent.click(bundles.getByText('Install from a manifest'));
+  await waitFor(() => expect(row('Bundles')).toBeVisible());
+  const bundles = within(row('Bundles'));
   expect(
     bundles.getByRole('textbox', { name: 'Bundle manifest' }),
   ).toBeVisible();
@@ -644,51 +613,6 @@ it('M45 shares the owner lock and preserves dirty MCP fields through canonical b
   );
   expect(communityBundlesOwnerApi.setEnabled).toHaveBeenCalledTimes(1);
 });
-it('sends the reviewed saved draft only after explicit Send', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector: provider === 'gmail' ? connector : null,
-    }),
-  );
-  api.mailDrafts.mockResolvedValue([draft]);
-  api.approveMailDraft.mockResolvedValue({ ...draft, state: 'sent' });
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  expect(await screen.findByText('Saved message')).toBeVisible();
-  expect(api.approveMailDraft).not.toHaveBeenCalled();
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Send saved draft' }),
-  );
-  expect(api.approveMailDraft).toHaveBeenCalledWith(
-    'main',
-    'gmail',
-    'gmail-1',
-    'draft-1',
-  );
-});
-it('keeps blocked drafts readable and rejectable without offering delivery', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector: provider === 'gmail' ? connector : null,
-    }),
-  );
-  api.mailDrafts.mockResolvedValue([{ ...draft, sendBlocked: true }]);
-  api.rejectMailDraft.mockResolvedValue({ ...draft, state: 'rejected' });
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  expect(await screen.findByText('Saved message')).toBeVisible();
-  expect(screen.getByText(/can no longer be verified/)).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Send saved draft' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Reject draft' }));
-  expect(api.rejectMailDraft).toHaveBeenCalledWith(
-    'main',
-    'gmail',
-    'gmail-1',
-    'draft-1',
-  );
-  expect(api.approveMailDraft).not.toHaveBeenCalled();
-});
-
 it('rejects an OAuth link from an untrusted origin', async () => {
   api.mailStatus.mockResolvedValue({ configured: true, connector: null });
   api.connectMail.mockResolvedValue({
@@ -725,7 +649,7 @@ it('ignores an old account response after the main agent changes', async () => {
     // The two OAuth app cards still say what setup is missing; every
     // connection reads simply as not connected.
     expect(screen.getAllByText('Not set up')).toHaveLength(2);
-    expect(screen.getAllByText('Not connected')).toHaveLength(7);
+    expect(screen.getAllByText('Not connected')).toHaveLength(5);
   });
   expect(screen.queryByText('owner@example.com')).not.toBeInTheDocument();
 });
@@ -767,44 +691,6 @@ it('offers an official consent link without sending mail and clears it on discon
     screen.queryByRole('link', { name: 'Continue to Google' }),
   ).not.toBeInTheDocument();
 });
-it('saves a local draft without sending and rejects the saved draft by ID', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector: provider === 'gmail' ? connector : null,
-    }),
-  );
-  api.createMailDraft.mockResolvedValue(draft);
-  api.mailDrafts.mockResolvedValue([draft]);
-  const user = userEvent.setup();
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  await user.type(
-    await screen.findByRole('textbox', { name: 'Gmail draft recipients' }),
-    'friend@example.com, other@example.com',
-  );
-  await user.type(
-    screen.getByRole('textbox', { name: 'Gmail draft subject' }),
-    'New subject',
-  );
-  await user.type(
-    screen.getByRole('textbox', { name: 'Gmail draft message' }),
-    'New unsent message',
-  );
-  await user.click(screen.getByRole('button', { name: 'Save local draft' }));
-  expect(api.createMailDraft).toHaveBeenCalledWith('main', 'gmail', 'gmail-1', {
-    to: ['friend@example.com', 'other@example.com'],
-    subject: 'New subject',
-    body: 'New unsent message',
-  });
-  expect(api.approveMailDraft).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Reject draft' }));
-  expect(api.rejectMailDraft).toHaveBeenCalledWith(
-    'main',
-    'gmail',
-    'gmail-1',
-    'draft-1',
-  );
-});
 it('shows old calendar history without permitting any action on a pending record', async () => {
   api.calendarStatus.mockResolvedValue({
     configured: true,
@@ -838,23 +724,6 @@ it('shows old calendar history without permitting any action on a pending record
   const row = screen.getByText('Discuss roadmap').closest('article');
   expect(row).toBeInTheDocument();
   expect(row?.querySelector('button')).toBeNull();
-});
-it('retains account controls when inbox loading fails', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector: provider === 'gmail' ? connector : null,
-    }),
-  );
-  api.mailMessages.mockRejectedValue(new Error('private provider detail'));
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  expect(
-    await screen.findByRole('button', { name: 'Disconnect Gmail' }),
-  ).toBeVisible();
-  expect(
-    screen.getByText('Could not load recent inbox. Refresh to try again.'),
-  ).toBeVisible();
-  expect(screen.queryByText('private provider detail')).not.toBeInTheDocument();
 });
 
 it('retains calendar controls when history cannot be loaded', async () => {
@@ -908,36 +777,10 @@ it('does not misreport a failed status request as missing OAuth setup', async ()
   expect(screen.queryByText(/OAuth is not configured/)).not.toBeInTheDocument();
 });
 
-it('refreshes inbox from the provider only on explicit Refresh', async () => {
-  api.mailStatus.mockImplementation((_id, provider) =>
-    Promise.resolve({
-      configured: true,
-      connector: provider === 'gmail' ? connector : null,
-    }),
-  );
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Refresh Gmail' })).toBeEnabled(),
-  );
-  expect(api.mailMessages).not.toHaveBeenCalledWith(
-    'main',
-    'gmail',
-    'gmail-1',
-    { refresh: true },
-  );
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh Gmail' }));
-  await waitFor(() =>
-    expect(api.mailMessages).toHaveBeenCalledWith('main', 'gmail', 'gmail-1', {
-      refresh: true,
-    }),
-  );
-});
-
 it('shows OAuth redirect URIs and accessible credential fields', async () => {
   render(<ConnectorsView agentId="main" telegram={null} />);
 
-  fireEvent.click(screen.getByText('OAuth app setup'));
-  expect(screen.getByText('OAuth app setup')).toBeVisible();
+  expect(row('Google and Microsoft sign-in')).toBeVisible();
   expect(
     screen.getByText(
       'One OAuth app enables Gmail, Google Calendar, and selected Google Drive files.',
@@ -1120,7 +963,6 @@ it('clears a submitted secret before a failed configuration request settles', as
   );
   const user = userEvent.setup();
   render(<ConnectorsView agentId="main" telegram={null} />);
-  fireEvent.click(screen.getByText('OAuth app setup'));
 
   await user.type(await screen.findByLabelText('Google client ID'), '  id  ');
   await user.type(
@@ -1164,13 +1006,12 @@ it('keeps provider failures independent and validates credentials locally', asyn
   render(
     <ConnectorsView agentId="main" telegram={<div>Telegram management</div>} />,
   );
-  fireEvent.click(screen.getByText('OAuth app setup'));
 
   expect(
     await screen.findByText('Could not refresh this connection. Try again.'),
   ).toBeVisible();
   expect(screen.getByText('Microsoft OAuth app')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Telegram' })).toBeVisible();
+  expect(row('Telegram')).toBeVisible();
   await user.type(screen.getByLabelText('Microsoft client ID'), 'id-only');
   await user.click(
     screen.getByRole('button', { name: 'Save Microsoft OAuth app' }),
@@ -1196,7 +1037,6 @@ it('removes vault credentials and treats environment credentials as managed outs
   api.removeOauthApp.mockRejectedValue(new Error('connector_conflict secret'));
   const user = userEvent.setup();
   render(<ConnectorsView agentId="main" telegram={null} />);
-  fireEvent.click(screen.getByText('OAuth app setup'));
 
   expect(await screen.findByText('goo…123')).toBeVisible();
   expect(screen.getByText('mic…456')).toBeVisible();
@@ -1221,84 +1061,78 @@ it('removes vault credentials and treats environment credentials as managed outs
   ).not.toBeInTheDocument();
 });
 
-it('lists only what is connected and opens a service from the catalogue', async () => {
-  api.mailStatus.mockImplementation(async (_agent: string, provider: string) =>
-    provider === 'gmail'
-      ? { configured: true, connector }
-      : { configured: true, connector: null },
+it('puts what is connected first and what can be added below, in a fixed order', async () => {
+  api.mailStatus.mockImplementation(
+    async (_agent: string, provider: string) => ({
+      configured: true,
+      connector: provider === 'gmail' ? connector : null,
+    }),
   );
-  api.mailMessages.mockResolvedValue([]);
-  api.mailDrafts.mockResolvedValue([]);
   render(<ConnectorsView agentId="main" telegram={null} />);
+  const titles = (name: string) => {
+    const region = screen.queryByRole('region', { name });
+    return region
+      ? [...region.querySelectorAll<HTMLElement>('.sk-row-slot')]
+          .filter((slot) => !slot.hidden)
+          .map((slot) => slot.querySelector('.sk-row-title')?.textContent)
+      : null;
+  };
+  await waitFor(() => expect(titles('Connected')).toEqual(['Google']));
   await waitFor(() =>
-    expect(
-      within(screen.getByRole('region', { name: 'Gmail' })).getByRole('status'),
-    ).toHaveTextContent('Connected'),
+    expect(titles('Add')).toEqual([
+      'Telegram',
+      'Microsoft 365',
+      'Other email',
+      'Tool servers',
+      'Bundles',
+    ]),
   );
-  const listed = (name: string) =>
-    screen.getByRole('region', { name }).hasAttribute('data-listed');
-  expect(listed('Gmail')).toBe(true);
-  expect(listed('Email')).toBe(false);
-  expect(listed('Google Calendar')).toBe(false);
-
-  const catalog = screen.getByLabelText('Add a connection');
-  expect(
-    within(catalog).getByRole('button', {
-      name: 'Manage Gmail',
-      hidden: true,
-    }),
-  ).toBeInTheDocument();
-  expect(
-    within(catalog).getByRole('button', {
-      name: 'Add WhatsApp (not available yet)',
-      hidden: true,
-    }),
-  ).toBeDisabled();
-  fireEvent.click(
-    within(catalog).getByRole('button', { name: 'Add Email', hidden: true }),
-  );
-  await waitFor(() =>
-    expect(
-      screen.getByRole('region', { name: 'Email' }).hasAttribute('data-open'),
-    ).toBe(true),
+  // It names the part of Google that works.
+  expect(row('Google').querySelector('.sk-row-desc')).toHaveTextContent(
+    /^Gmail$/,
   );
 });
 
-it('groups the catalogue by provider and searches it by name or provider', async () => {
+it('keeps an opened row, and what was typed in it, when it becomes connected', async () => {
+  api.connectGenericEmail.mockResolvedValue({ connector: { id: 'email-1' } });
   render(<ConnectorsView agentId="main" telegram={null} />);
-  const catalog = within(screen.getByLabelText('Add a connection'));
-  const groups = () =>
-    catalog
-      .getAllByRole('heading', { level: 3, hidden: true })
-      .map((heading) => heading.textContent);
-  expect(groups()).toEqual([
-    'Google Workspace',
-    'Microsoft 365',
-    'Email',
-    'Chat apps',
-  ]);
-
-  const search = catalog.getByLabelText('Search integrations');
-  fireEvent.change(search, { target: { value: 'google' } });
-  expect(groups()).toEqual(['Google Workspace']);
-  expect(
-    catalog.getByRole('button', { name: 'Add Google Drive', hidden: true }),
-  ).toBeInTheDocument();
-
-  fireEvent.change(search, { target: { value: 'slack' } });
-  expect(groups()).toEqual(['Chat apps']);
-
-  fireEvent.change(search, { target: { value: 'zzz' } });
-  expect(catalog.getByText('Nothing matches “zzz”.')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      emailCard().getByRole('button', { name: 'Connect Email' }),
+    ).toBeEnabled(),
+  );
+  const before = row('Other email');
+  fillEmailSetup();
+  api.mailStatus.mockImplementation(
+    async (_agent: string, provider: string) => ({
+      configured: true,
+      connector:
+        provider === 'email'
+          ? { ...connector, id: 'email-1', type: 'email' }
+          : null,
+    }),
+  );
+  fireEvent.click(emailCard().getByRole('button', { name: 'Connect Email' }));
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('region', { name: 'Connected' })).getByText(
+        'Other email',
+      ),
+    ).toBeVisible(),
+  );
+  expect(row('Other email')).toBe(before);
+  expect(before.open).toBe(true);
+  expect(emailCard().getByLabelText('Email address')).toHaveValue(
+    'agent@example.com',
+  );
 });
 
 it('takes the owner to the provider credentials when a service needs them', async () => {
   render(<ConnectorsView agentId="main" telegram={null} />);
-  const setup = document.querySelector<HTMLDetailsElement>(
-    '.connections-oauth-setup',
-  )!;
-  expect(setup.open).toBe(false);
-  const gmail = within(screen.getByRole('region', { name: 'Gmail' }));
+  const setup = row('Google and Microsoft sign-in');
+  setup.open = false;
+  await waitFor(() => row('Gmail'));
+  const gmail = within(row('Gmail'));
   fireEvent.click(
     await gmail.findByRole('button', { name: 'Add Google credentials' }),
   );
@@ -1308,7 +1142,7 @@ it('takes the owner to the provider credentials when a service needs them', asyn
   );
 
   setup.open = false;
-  const files = within(screen.getByRole('region', { name: 'Microsoft files' }));
+  const files = within(row('Microsoft files'));
   fireEvent.click(
     await files.findByRole('button', { name: 'Add Microsoft credentials' }),
   );
@@ -1328,8 +1162,8 @@ it('explains where to get credentials, opened until the provider is set up', asy
       tenant: provider === 'microsoft' ? 'common' : null,
     }),
   );
-  render(<ConnectorsView agentId="main" telegram={null} />);
-  fireEvent.click(screen.getByText('OAuth app setup'));
+  renderClosed(<ConnectorsView agentId="main" telegram={null} />);
+  toggleRow('Google and Microsoft sign-in');
 
   const google = within(
     screen.getByRole('region', { name: 'Google OAuth app' }),
@@ -1362,7 +1196,6 @@ it('explains where to get credentials, opened until the provider is set up', asy
 it('still shows the redirect URIs when the daemon cannot give them', async () => {
   api.oauthAppStatus.mockRejectedValue(new Error('vault unavailable'));
   render(<ConnectorsView agentId="main" telegram={null} />);
-  fireEvent.click(screen.getByText('OAuth app setup'));
 
   const google = within(
     screen.getByRole('region', { name: 'Google OAuth app' }),

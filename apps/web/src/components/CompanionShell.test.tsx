@@ -67,9 +67,7 @@ describe('single companion experience', () => {
       />,
     );
     expect(screen.getByText('My conversation')).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Anima, switch agent' }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Anima, menu' })).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Main chat' }),
     ).not.toBeInTheDocument();
@@ -85,7 +83,7 @@ describe('single companion experience', () => {
       screen.queryByRole('navigation', { name: 'Direct messages' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Anima', level: 1 }),
+      screen.getByRole('heading', { name: 'Main chat', level: 1 }),
     ).toBeVisible();
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
@@ -100,15 +98,19 @@ describe('single companion experience', () => {
     );
     const input = screen.getByLabelText('Unsaved draft');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open command menu' }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(
       screen.getByRole('combobox', { name: 'Search commands' }),
-      'Go to Work',
+      'Work',
     );
     await user.keyboard('{Enter}');
-    expect(input).not.toBeVisible();
+    // The message box stays under the page, with what was typed in it.
+    expect(
+      screen.getByRole('heading', { name: 'Work', level: 2 }),
+    ).toBeVisible();
+    expect(input).toBeVisible();
     await userEvent.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
+      screen.getByRole('button', { name: 'Close settings' }),
     );
     expect(screen.getByLabelText('Unsaved draft')).toBe(input);
     expect(input).toHaveValue('Remember this');

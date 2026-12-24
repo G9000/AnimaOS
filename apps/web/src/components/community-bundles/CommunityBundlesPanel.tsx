@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import '../mcp/mcp.css';
 import { useConnectorLifetime } from '../../hooks/useConnectorLifetime';
+import { useLatest } from '../../hooks/useLatest';
 import {
   communityBundlesOwnerApi,
   type BundleReview,
@@ -78,6 +79,7 @@ export function CommunityBundlesPanel({
   onGrantsChanged,
   onBusyChanged,
   onPermissionsUncertain,
+  onInstalled,
   api = communityBundlesOwnerApi,
 }: {
   agentId: string;
@@ -89,6 +91,8 @@ export function CommunityBundlesPanel({
   onGrantsChanged?: (names: string[]) => void | Promise<void>;
   onBusyChanged?: (busy: boolean) => void;
   onPermissionsUncertain?: () => void;
+  /** How many bundles are installed. */
+  onInstalled?: (count: number) => void;
   api?: CommunityBundlesOwnerApi;
 }) {
   const lifetime = useConnectorLifetime(agentId, online, connectionEpoch);
@@ -340,10 +344,15 @@ export function CommunityBundlesPanel({
     await onGrantsChanged?.(value.toolNames);
     if (current(epoch, owner))
       setNotice(
-        'Saved bundle state. Refresh External tools before changing its connections.',
+        'Saved bundle state. Refresh the tool servers before changing them.',
       );
   }
 
+  const installed = summaries.length;
+  const reportInstalled = useLatest(onInstalled);
+  useEffect(() => {
+    if (!loading) reportInstalled.current?.(installed);
+  }, [loading, installed, reportInstalled]);
   const input = localInput(manifestText);
   const programRefs = [
     ...new Set(input.programs.map((program) => program.ref)),
@@ -389,7 +398,6 @@ export function CommunityBundlesPanel({
     <section aria-label="Community bundles" className="mcp-panel mcp-bundles">
       <header className="mcp-head">
         <div>
-          <h2 className="mcp-title">Community bundles</h2>
           <p className="mcp-lede">
             Ready-made sets of servers and skills. You review everything
             before installing; new servers stay off and skills wait for your
@@ -905,10 +913,10 @@ function BundleCard({
             </p>
           ))}
           <div className="flex flex-wrap gap-3">
-            <a href="#/connectors" className="underline">
+            <a href="#/connections/servers" className="underline">
               Manage external tools
             </a>
-            <a href="#/skills" className="underline">
+            <a href="#/models/skills" className="underline">
               Review skill drafts
             </a>
           </div>

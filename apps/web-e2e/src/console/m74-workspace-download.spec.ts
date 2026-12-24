@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, parse, resolve } from 'node:path';
 import { installConsoleFixture } from './fixtures/api';
+import { openRow } from './fixtures/journeys';
 
 const ROOT = resolve(__dirname, '../../../..');
 const PRIVATE = join(
@@ -338,7 +339,7 @@ test('m74_actual_owner_files_preview_and_browser_report_save', async ({
       realStatic: true,
       realWorkspaceFiles: true,
     });
-    await page.goto(`${PREVIEW}/#/files`);
+    await page.goto(`${PREVIEW}/#/work/files`);
     await fixture.waitForStream();
     await expect(
       page.getByRole('heading', { name: 'Files', exact: true }),
@@ -358,9 +359,7 @@ test('m74_actual_owner_files_preview_and_browser_report_save', async ({
       ],
       truncated: false,
     });
-    await page
-      .getByRole('button', { name: /^ledger\.csv reports\/ledger\.csv / })
-      .click();
+    await openRow(page, 'ledger.csv');
     await expect
       .poll(() =>
         fixture.workspaceFileResponses.map((response) => response.kind),
@@ -372,7 +371,9 @@ test('m74_actual_owner_files_preview_and_browser_report_save', async ({
       truncated: false,
     });
     await expect(
-      page.getByRole('region', { name: 'File preview' }).locator('pre'),
+      page
+        .getByRole('region', { name: 'Preview of ledger.csv' })
+        .locator('pre'),
     ).toContainText('137.42');
     expect(downloadEvents).toBe(0);
     expect(fixture.workspaceFilesPolicy.snapshot()).toEqual({
@@ -380,9 +381,7 @@ test('m74_actual_owner_files_preview_and_browser_report_save', async ({
       refused: 0,
     });
     const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
-    await page
-      .getByRole('button', { name: 'Download current file', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('ledger.csv');
     expect(download.url()).toMatch(/^blob:http:\/\/127\.0\.0\.1:18753\//);
@@ -390,7 +389,7 @@ test('m74_actual_owner_files_preview_and_browser_report_save', async ({
     expect(await download.failure()).toBeNull();
     await fixture.waitForWorkspaceResponses();
     await expect(
-      page.getByRole('button', { name: 'Download current file', exact: true }),
+      page.getByRole('button', { name: 'Download', exact: true }),
     ).toBeEnabled();
     await bytesProof(join(output, 'ledger.csv'), expected);
     await bytesProof(source, expected);

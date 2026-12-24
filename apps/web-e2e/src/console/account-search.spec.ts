@@ -1,3 +1,4 @@
+import { openRow } from './fixtures/journeys';
 import { expect, test, type Page } from '@playwright/test';
 import type { ConnectedSearchSettings, ConnectedSource } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
@@ -82,10 +83,9 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
   test(`account search requires opt-in, reports incomplete work, and bounds file selection at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const { fixture, writes, selectionWrites } = await accountSearchFixture(page);
-    await page.goto('/#/connectors');
+    await page.goto('/#/connections');
     await fixture.waitForStream();
-    const accountPanel = page.getByRole('region', { name: 'Connected account search and workflows' });
-    await accountPanel.getByRole('button', { name: 'Search and account workflows' }).click();
+    const accountPanel = await openRow(page, 'Search your accounts');
     const sourceToggle = accountPanel.getByRole('checkbox', { name: 'Use Gmail owner@example.test for search and workflows' });
     await expect(sourceToggle).not.toBeChecked();
     await expect(accountPanel.getByLabel('Search back')).toHaveCount(0);
@@ -113,8 +113,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(accountPanel.getByText('Older content: waiting to import')).toBeVisible();
     await expect(accountPanel.getByText('Attachment text: 0 indexed · 2 waiting')).toBeVisible();
 
-    const microsoft = page.getByRole('region', { name: 'Microsoft files' });
-    await microsoft.getByRole('button', { name: 'Microsoft files', exact: true }).click();
+    await openRow(page, 'Microsoft 365');
+    const microsoft = await openRow(page, 'Microsoft files');
     await microsoft.getByRole('button', { name: 'Choose OneDrive files' }).click();
     for (let number = 1; number <= 17; number++)
       await microsoft.getByRole('checkbox', { name: `Document ${String(number).padStart(2, '0')}.txt` }).check();

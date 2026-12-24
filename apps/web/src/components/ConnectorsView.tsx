@@ -1,6 +1,4 @@
-import { ownerFetch } from '../lib/owner-fetch';
 import {
-  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -8,20 +6,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { MailProvider, OAuthAppProvider } from '@animaos/sdk';
+import { ConnectionRow, ServiceRow, type ServicePlaces } from './ServiceRow';
 import {
-  createDaemonClient,
-  type MailProvider,
-  type MailDraft,
-  type OAuthAppProvider,
-} from '@animaos/sdk';
-import { ServiceRow } from './ServiceRow';
-import {
-  SERVICE_GROUPS,
   ServiceDirectoryContext,
   isListed,
-  isSettled,
   useServiceDirectory,
-  type ServiceGroup,
 } from './ServiceDirectory';
 import { BrandIcon } from './BrandIcon';
 import { OAuthGuide } from './OAuthGuide';
@@ -30,159 +20,28 @@ import {
   OAuthSetupLink,
   type OAuthProvider,
 } from './OAuthSetupLink';
-import {
-  AtSignIcon,
-  CheckIcon,
-  ChevronIcon,
-  CopyIcon,
-  KeyRoundIcon,
-  PlusIcon,
-  RefreshIcon,
-  SearchIcon,
-  XIcon,
-} from './icons';
+import { AtSignIcon, CheckIcon, CopyIcon, RefreshIcon } from './icons';
+import { PhosphorIcon } from './PhosphorIcon';
 import { GoogleDriveCard } from './GoogleDriveCard';
 import { MicrosoftFilesCard } from './MicrosoftFilesCard';
 import { ConnectedAccountsPanel } from './connected-accounts/ConnectedAccountsPanel';
 import { GenericEmailSettings } from './GenericEmailSettings';
 import { McpConnectionsPanel } from './mcp/McpConnectionsPanel';
 import { CommunityBundlesPanel } from './community-bundles/CommunityBundlesPanel';
+import {
+  SettingsCard,
+  SettingsMore,
+  SettingsSection,
+} from './settings/SettingsKit';
+import {
+  ConnectorContext,
+  connectorClient,
+  useConnectorService,
+} from '../hooks/useConnectorService';
 import { useConnectorLifetime } from '../hooks/useConnectorLifetime';
-import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 
-const client = createDaemonClient({
-  baseUrl: '',
-  fetch: ownerFetch,
-}).connectors;
-
-const ConnectorContext = createContext({
-  owner: '',
-  online: true,
-  epoch: 0,
-  disabled: false,
-});
-
-// Reads and submitted writes belong to one owner/connection lifetime.
-function useService<T>(
-  load: (explicit: boolean, current: () => boolean) => Promise<T>,
-) {
-  const context = useContext(ConnectorContext);
-  const lifetime = useConnectorLifetime(
-    context.owner,
-    context.online,
-    context.epoch,
-  );
-  const allowed = useLatest(!context.disabled);
-  const loader = useLatest(load);
-  const alive = useRef(false),
-    generation = useRef({ value: 0 }),
-    locked = useRef(false);
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  async function refresh(clearError = true, explicit = false, initial = false) {
-    if (!lifetime.isCurrent(lifetime.token) || locked.current) return;
-    const counter = generation.current;
-    const current = ++counter.value;
-    const valid = () =>
-      alive.current &&
-      current === counter.value &&
-      lifetime.isCurrent(lifetime.token);
-    if (!initial) setLoading(true);
-    try {
-      const next = await loader.current(explicit, valid);
-      if (valid()) {
-        setData(next);
-        if (clearError) setError(null);
-      }
-    } catch {
-      if (valid()) setError('Could not refresh this connection. Try again.');
-    } finally {
-      if (valid()) setLoading(false);
-    }
-  }
-  useResetOnChange([lifetime.token], () => {
-    setData(null);
-    setError(null);
-    setBusy(false);
-    setLoading(context.online);
-  });
-  useLayoutEffect(() => {
-    const counter = generation.current;
-    alive.current = true;
-    counter.value++;
-    locked.current = false;
-    if (!context.online)
-      return () => {
-        alive.current = false;
-        counter.value++;
-      };
-    void refresh(true, false, true);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') void refresh();
-    }, 15000);
-    return () => {
-      alive.current = false;
-      counter.value++;
-      window.clearInterval(timer);
-    };
-    // Refresh captures this exact connection lifetime.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lifetime.token]);
-  async function run<R>(
-    action: () => Promise<R>,
-    onSuccess?: (result: R) => void,
-  ) {
-    if (
-      !lifetime.isCurrent(lifetime.token) ||
-      !allowed.current ||
-      locked.current ||
-      !alive.current
-    )
-      return false;
-    locked.current = true;
-    const counter = generation.current;
-    const submittedGeneration = ++counter.value;
-    const current = () =>
-      alive.current &&
-      submittedGeneration === counter.value &&
-      lifetime.isCurrent(lifetime.token);
-    setBusy(true);
-    setError(null);
-    let success = false;
-    try {
-      const result = await action();
-      success = true;
-      if (current()) onSuccess?.(result);
-    } catch (cause) {
-      if (current())
-        setError(
-          cause instanceof Error &&
-            cause.message ===
-              'The provider returned an invalid authorization link.'
-            ? cause.message
-            : 'This action could not be completed. Refresh the connection before trying again.',
-        );
-    } finally {
-      if (current()) {
-        locked.current = false;
-        await refresh(false);
-        if (lifetime.isCurrent(lifetime.token)) setBusy(false);
-      }
-    }
-    return success && lifetime.isCurrent(lifetime.token) && alive.current;
-  }
-  return {
-    data,
-    error,
-    busy: busy || !context.online || context.disabled,
-    loading,
-    refresh,
-    run,
-  };
-}
+const client = connectorClient;
 
 function authorizationUrl(value: string, provider: 'google' | 'outlook') {
   let url: URL;
@@ -209,7 +68,7 @@ function Card({
   children,
 }: {
   id: string;
-  group: ServiceGroup;
+  group: string;
   title: string;
   description: string;
   status: string;
@@ -218,6 +77,7 @@ function Card({
 }) {
   return (
     <ServiceRow
+      alone={id === 'email'}
       id={id}
       group={group}
       title={title}
@@ -344,27 +204,9 @@ function MailCard({
   const name =
     provider === 'email' ? 'Email' : provider === 'gmail' ? 'Gmail' : 'Outlook';
   const [consent, setConsent] = useState<string | null>(null);
-  const [to, setTo] = useState(''),
-    [subject, setSubject] = useState(''),
-    [body, setBody] = useState('');
-  const resource = useService(async (explicit, current) => {
-    const status = await client.mailStatus(agentId, provider);
-    if (!current()) throw new Error('Obsolete connection');
-    const id = status.connector?.id;
-    const [messages, drafts] = await Promise.allSettled([
-      id && status.connector?.status === 'active'
-        ? client.mailMessages(agentId, provider, id, { refresh: explicit })
-        : Promise.resolve([]),
-      id ? client.mailDrafts(agentId, provider, id) : Promise.resolve([]),
-    ]);
-    return {
-      ...status,
-      messages: messages.status === 'fulfilled' ? messages.value : [],
-      drafts: drafts.status === 'fulfilled' ? drafts.value : [],
-      inboxError: messages.status === 'rejected',
-      draftsError: drafts.status === 'rejected',
-    };
-  });
+  const resource = useConnectorService(() =>
+    client.mailStatus(agentId, provider),
+  );
   const connection = resource.data?.connector;
   useResetOnChange([connection?.status], () => {
     if (connection?.status === 'active') setConsent(null);
@@ -399,7 +241,7 @@ function MailCard({
       description={
         provider === 'email'
           ? 'Any mailbox (IMAP/SMTP)'
-          : 'Read mail, draft replies'
+          : 'Read mail, write drafts'
       }
       icon={
         provider === 'email' ? (
@@ -507,234 +349,12 @@ function MailCard({
         </p>
       )}
       <p className="conn-foot">
-        {provider === 'email'
-          ? 'Drafts wait for your approval before sending.'
-          : 'Nothing is sent until you approve it.'}
+        Nothing is sent until you approve it. Drafts wait{' '}
+        <a href="#/work/drafts">under Work</a>.
       </p>
-      {connection && (
-        <>
-          {connection.status === 'active' && (
-            <section className="conn-section">
-              <h3 className="conn-title">Recent inbox</h3>
-              {resource.data?.inboxError && (
-                <p role="alert" className="inline-error">
-                  Could not load recent inbox. Refresh to try again.
-                </p>
-              )}
-              {!resource.data?.inboxError &&
-                resource.data?.messages.length === 0 && (
-                  <p className="conn-empty">No recent messages.</p>
-                )}
-              <div className="conn-messages">
-                {resource.data?.messages.map((message) => (
-                  <article key={message.id} className="conn-message">
-                    <p className="conn-message-subject">
-                      {message.subject || '(No subject)'}
-                    </p>
-                    <p className="conn-message-meta">
-                      {message.from} · {message.receivedAt}
-                    </p>
-                    <p className="conn-message-preview">{message.preview}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-          {(connection.status === 'active' ||
-            Boolean(resource.data?.drafts.length) ||
-            resource.data?.draftsError) && (
-            <section className="conn-section">
-              {connection.status === 'active' && (
-                <details className="conn-compose">
-                  <summary>
-                    <PlusIcon size={14} />
-                    New local draft
-                  </summary>
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void resource
-                        .run(() =>
-                          client.createMailDraft(
-                            agentId,
-                            provider,
-                            connection.id,
-                            {
-                              to: to
-                                .split(',')
-                                .map((value) => value.trim())
-                                .filter(Boolean),
-                              subject,
-                              body,
-                            },
-                          ),
-                        )
-                        .then((ok) => {
-                          if (ok) {
-                            setTo('');
-                            setSubject('');
-                            setBody('');
-                          }
-                        });
-                    }}
-                  >
-                    <label className="conn-field">
-                      To (comma-separated)
-                      <input
-                        className="field"
-                        aria-label={`${name} draft recipients`}
-                        value={to}
-                        onChange={(e) => setTo(e.target.value)}
-                        required
-                        disabled={resource.busy}
-                      />
-                    </label>
-                    <label className="conn-field">
-                      Subject
-                      <input
-                        className="field"
-                        aria-label={`${name} draft subject`}
-                        value={subject}
-                        onChange={(e) => setSubject(e.target.value)}
-                        maxLength={998}
-                        disabled={resource.busy}
-                      />
-                    </label>
-                    <label className="conn-field">
-                      Message
-                      <textarea
-                        className="field min-h-28 resize-y"
-                        aria-label={`${name} draft message`}
-                        value={body}
-                        onChange={(e) => setBody(e.target.value)}
-                        required
-                        maxLength={100000}
-                        disabled={resource.busy}
-                      />
-                    </label>
-                    <div className="conn-actions">
-                      <button
-                        className="conn-btn conn-btn--primary"
-                        type="submit"
-                        disabled={resource.busy || !to.trim() || !body.trim()}
-                      >
-                        Save local draft
-                      </button>
-                    </div>
-                  </form>
-                </details>
-              )}
-              <h3 className="conn-title">Saved drafts</h3>
-              {resource.data?.draftsError && (
-                <p role="alert" className="inline-error">
-                  Could not load saved drafts. Refresh to try again.
-                </p>
-              )}
-              {!resource.data?.draftsError && !resource.data?.drafts.length && (
-                <p className="conn-empty">No saved drafts yet.</p>
-              )}
-              <div className="flex flex-col gap-2">
-                {resource.data?.drafts.map((draft) => (
-                  <DraftReview
-                    key={draft.id}
-                    draft={draft}
-                    busy={resource.busy}
-                    canSend={connection.status === 'active'}
-                    approve={() =>
-                      void resource.run(() =>
-                        client.approveMailDraft(
-                          agentId,
-                          provider,
-                          connection.id,
-                          draft.id,
-                        ),
-                      )
-                    }
-                    reject={() =>
-                      void resource.run(() =>
-                        client.rejectMailDraft(
-                          agentId,
-                          provider,
-                          connection.id,
-                          draft.id,
-                        ),
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-        </>
-      )}
     </Card>
   );
 }
-function DraftReview({
-  draft,
-  busy,
-  canSend,
-  approve,
-  reject,
-}: {
-  draft: MailDraft;
-  busy: boolean;
-  canSend: boolean;
-  approve: () => void;
-  reject: () => void;
-}) {
-  return (
-    <article className="conn-draft">
-      <p className="break-words text-[13px] font-medium text-ink">
-        {draft.subject || '(No subject)'}
-      </p>
-      <p className="break-all text-ink-3">To: {draft.to.join(', ')}</p>
-      <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-ink-2">
-        {draft.body}
-      </p>
-      <p className="capitalize text-ink-3">{draft.state}</p>
-      {draft.error && (
-        <p role="alert" className="text-danger">
-          {draft.error}
-        </p>
-      )}
-      {draft.state === 'unknown' && (
-        <p className="text-danger">
-          Delivery is uncertain. Check your sent mail before creating another
-          draft.
-        </p>
-      )}
-      {draft.state === 'pending' && (
-        <div className="flex flex-wrap gap-2">
-          {draft.sendBlocked ? (
-            <p className="conn-note">
-              This saved draft can no longer be verified. You can reject it or
-              keep it for reference.
-            </p>
-          ) : (
-            <button
-              type="button"
-              className="conn-btn conn-btn--primary"
-              disabled={busy || !canSend}
-              onClick={approve}
-            >
-              Send saved draft
-            </button>
-          )}
-          <button
-            type="button"
-            className="conn-btn"
-            disabled={busy}
-            onClick={reject}
-          >
-            Reject draft
-          </button>
-        </div>
-      )}
-    </article>
-  );
-}
-
 /** The addresses the daemon registers at its default origin. Shown only when
  *  the daemon cannot answer, so the owner is never left without them. */
 const DEFAULT_REDIRECT_URIS: Record<OAuthAppProvider, readonly string[]> = {
@@ -762,7 +382,7 @@ function OAuthAppCard({
   const [clientSecret, setClientSecret] = useState('');
   const [tenant, setTenant] = useState('common');
   const [validationError, setValidationError] = useState<string | null>(null);
-  const resource = useService(() => client.oauthAppStatus(provider));
+  const resource = useConnectorService(() => client.oauthAppStatus(provider));
   const status = resource.data;
   const environmentManaged = status?.source === 'environment';
   useResetOnChange([context.owner, context.online, context.epoch], () => {
@@ -1001,7 +621,7 @@ function CopyButton({ text }: { text: string }) {
 function CalendarCard({ agentId }: { agentId: string }) {
   const context = useContext(ConnectorContext);
   const [consent, setConsent] = useState<string | null>(null);
-  const resource = useService(async (_explicit, current) => {
+  const resource = useConnectorService(async (_explicit, current) => {
     const status = await client.calendarStatus(agentId);
     if (!current()) throw new Error('Obsolete connection');
     const [writes] = await Promise.allSettled([
@@ -1117,21 +737,11 @@ function CalendarCard({ agentId }: { agentId: string }) {
     </Card>
   );
 }
-function openCatalog(element: HTMLDialogElement | null) {
-  if (!element || element.open) return;
-  if (typeof element.showModal === 'function') element.showModal();
-  else element.setAttribute('open', '');
-  element.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-}
-function closeCatalog(element: HTMLDialogElement | null) {
-  if (!element) return;
-  if (typeof element.close === 'function') element.close();
-  else element.removeAttribute('open');
-}
+/** Everything the agent is connected to: what works or needs the owner first,
+ *  then what can be added, then what goes with it. */
 export function ConnectorsView({
   agentId,
   agentName = 'anima',
-  mode = 'all',
   telegram,
   telegramStatus = null,
   discord,
@@ -1147,7 +757,6 @@ export function ConnectorsView({
 }: {
   agentId: string;
   agentName?: string;
-  mode?: 'all' | 'connections' | 'tools';
   telegram: ReactNode;
   /** Where Telegram stands, or null when it is not connected. */
   telegramStatus?: string | null;
@@ -1166,31 +775,32 @@ export function ConnectorsView({
   const lifetime = useConnectorLifetime(agentId, online, epoch);
   const [ownerBusy, setOwnerBusy] = useState(false);
   const directory = useServiceDirectory();
-  const catalog = useRef<HTMLDialogElement>(null);
-  const oauthSetup = useRef<HTMLDetailsElement>(null);
-  /** Opens OAuth app setup and puts the cursor in this provider's first field,
-   *  once a closing drawer has handed focus back. */
+  const [connected, setConnected] = useState<HTMLElement | null>(null);
+  const [add, setAdd] = useState<HTMLElement | null>(null);
+  const places: ServicePlaces = { connected, add };
+  const [servers, setServers] = useState<{
+    count: number;
+    trouble: boolean;
+  } | null>(null);
+  const [bundles, setBundles] = useState<number | null>(null);
+  const page = useRef<HTMLElement>(null);
+  /** Opens the sign-in setup and puts the cursor in this provider's first
+   *  field. */
   const openOAuthSetup = (provider: OAuthProvider) => {
-    const element = oauthSetup.current;
-    if (!element) return;
-    element.open = true;
+    const row =
+      page.current?.querySelector<HTMLDetailsElement>('#settings-sign-in');
+    if (!row) return;
+    row.open = true;
     const name = provider === 'google' ? 'Google' : 'Microsoft';
     requestAnimationFrame(() => {
-      element.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-      element
+      row.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      row
         .querySelector<HTMLInputElement>(
           `input[aria-label="${name} client ID"]`,
         )
         ?.focus({ preventScroll: true });
     });
   };
-  const [query, setQuery] = useState('');
-  const settled =
-    directory.entries.length > 0 &&
-    directory.entries.every((entry) => isSettled(entry.status));
-  const nothingListed = !directory.entries.some((entry) =>
-    isListed(entry.status),
-  );
   const busyClaims = useRef(0);
   const [mcpRefreshRequired, setMcpRefreshRequired] = useState(false);
   useResetOnChange([lifetime.token], () => {
@@ -1216,6 +826,24 @@ export function ConnectorsView({
       ...current,
       [provider]: current[provider] + 1,
     }));
+  const serverStatus =
+    servers === null
+      ? ''
+      : servers.trouble
+        ? 'A server has an error'
+        : servers.count > 0
+          ? 'Connected'
+          : 'Not connected';
+  const bundleStatus =
+    bundles === null ? '' : bundles > 0 ? 'Connected' : 'Not connected';
+  const anyConnected =
+    directory.entries.some((entry) => isListed(entry.status)) ||
+    [
+      telegramStatus ?? '',
+      discordStatus ?? '',
+      serverStatus,
+      bundleStatus,
+    ].some(isListed);
 
   return (
     <ConnectorContext.Provider
@@ -1224,322 +852,214 @@ export function ConnectorsView({
       <ServiceDirectoryContext.Provider value={directory}>
         <OAuthSetupContext.Provider value={openOAuthSetup}>
           <section
-            aria-label="Connectors"
+            ref={page}
+            aria-label="Connections"
             className="connections-page"
-            data-mode={mode}
           >
-            <div className="connections-stack">
-              <h1 className="sr-only">Connectors</h1>
-              {!online && (
-                <p role="status" className="text-xs text-ink-3">
-                  Offline — reconnect to review current connection status.
+            {!online && (
+              <p role="status" className="sk-page-note">
+                Offline. Reconnect to see how your connections stand.
+              </p>
+            )}
+            <div hidden={!anyConnected}>
+              <SettingsSection title="Connected">
+                <div className="sk-card" ref={setConnected} />
+              </SettingsSection>
+            </div>
+            <SettingsSection title="Add">
+              <div className="sk-card" ref={setAdd} />
+            </SettingsSection>
+            <ConnectionRow
+              id="google"
+              order={1}
+              title="Google"
+              summary="Email, calendar and Drive"
+              icon={<BrandIcon brand="gmail" />}
+              places={places}
+            >
+              <div className="sk-card">
+                <MailCard
+                  key={`${agentId}:gmail:${oauthGeneration.google}`}
+                  agentId={agentId}
+                  provider="gmail"
+                />
+                <CalendarCard
+                  key={`${agentId}:calendar:${oauthGeneration.google}`}
+                  agentId={agentId}
+                />
+                <GoogleDriveCard
+                  key={`${agentId}:drive:${oauthGeneration.google}`}
+                  agentId={agentId}
+                  online={online}
+                  epoch={epoch}
+                  disabled={disabled}
+                />
+              </div>
+            </ConnectionRow>
+            <ConnectionRow
+              id="telegram"
+              order={2}
+              title="Telegram"
+              summary={`Talk to ${agentName} from your phone`}
+              icon={<BrandIcon brand="telegram" />}
+              status={telegramStatus ?? 'Not connected'}
+              places={places}
+            >
+              <p>
+                Private chats join your main chat; groups get their own thread.
+              </p>
+              {telegram}
+            </ConnectionRow>
+            {discord && (
+              <ConnectionRow
+                id="discord"
+                order={3}
+                title="Discord"
+                summary={`Talk to ${agentName} in your server`}
+                icon={<BrandIcon brand="discord" />}
+                status={discordStatus ?? 'Not connected'}
+                places={places}
+              >
+                {discord}
+              </ConnectionRow>
+            )}
+            <ConnectionRow
+              id="microsoft"
+              order={4}
+              title="Microsoft 365"
+              summary="Email, OneDrive and SharePoint"
+              icon={<BrandIcon brand="outlook" />}
+              places={places}
+            >
+              <div className="sk-card">
+                <MailCard
+                  key={`${agentId}:outlook:${oauthGeneration.microsoft}`}
+                  agentId={agentId}
+                  provider="outlook"
+                />
+                <MicrosoftFilesCard
+                  key={`${agentId}:microsoft-files:${oauthGeneration.microsoft}`}
+                  agentId={agentId}
+                  online={online}
+                  epoch={epoch}
+                  disabled={disabled || ownerBusy}
+                />
+              </div>
+            </ConnectionRow>
+            <ConnectionRow
+              id="email"
+              order={5}
+              title="Other email"
+              summary="Any account with IMAP"
+              icon={<AtSignIcon size={18} />}
+              places={places}
+            >
+              <MailCard
+                key={`${agentId}:email`}
+                agentId={agentId}
+                provider="email"
+              />
+            </ConnectionRow>
+            <ConnectionRow
+              id="servers"
+              order={6}
+              title="Tool servers"
+              summary={
+                servers && servers.count > 0
+                  ? `${servers.count} ${servers.count === 1 ? 'server' : 'servers'}`
+                  : 'Add your own tools with MCP'
+              }
+              icon={<PhosphorIcon name="plug" size={18} />}
+              status={online ? serverStatus : 'Not connected'}
+              places={places}
+              cue="Add"
+            >
+              <McpConnectionsPanel
+                key={`${agentId}:mcp`}
+                agentId={agentId}
+                online={online}
+                epoch={epoch}
+                disabled={disabled || ownerBusy || mcpRefreshRequired}
+                permissionsUncertain={mcpPermissionsUncertain}
+                permissionsBusy={mcpPermissionsBusy || ownerBusy}
+                onServers={setServers}
+                onGrantsChanged={async (names) => {
+                  await onMcpGrantsChanged?.(names);
+                  if (lifetime.isCurrent(lifetime.token))
+                    setMcpRefreshRequired(false);
+                }}
+                onBusyChanged={reportOwnerBusy}
+                onPermissionsUncertain={onMcpPermissionsUncertain}
+              />
+              {mcpRefreshRequired && (
+                <p>
+                  A bundle changed what is saved here. Use Refresh status before
+                  editing these servers; what you typed is kept.
                 </p>
               )}
-              {(mode === 'all' || mode === 'tools') && (
-                <section
-                  className="connections-section"
-                  aria-label="External tools"
+            </ConnectionRow>
+            <ConnectionRow
+              id="bundles"
+              order={7}
+              title="Bundles"
+              summary={
+                bundles
+                  ? `${bundles} installed`
+                  : 'Ready-made sets of servers and skills'
+              }
+              icon={<PhosphorIcon name="folder" size={18} />}
+              status={online ? bundleStatus : 'Not connected'}
+              places={places}
+              cue="Add"
+            >
+              <CommunityBundlesPanel
+                key={`${agentId}:bundles`}
+                agentId={agentId}
+                online={online}
+                epoch={epoch}
+                disabled={disabled || ownerBusy}
+                permissionsUncertain={mcpPermissionsUncertain}
+                permissionsBusy={mcpPermissionsBusy || ownerBusy}
+                onInstalled={setBundles}
+                onGrantsChanged={async (names) => {
+                  await onMcpGrantsChanged?.(names);
+                  if (lifetime.isCurrent(lifetime.token))
+                    setMcpRefreshRequired(true);
+                }}
+                onBusyChanged={reportOwnerBusy}
+                onPermissionsUncertain={onMcpPermissionsUncertain}
+              />
+            </ConnectionRow>
+            <SettingsSection title="More">
+              <SettingsCard>
+                <ConnectedAccountsPanel
+                  agentId={agentId}
+                  online={online}
+                  epoch={epoch}
+                  disabled={disabled || ownerBusy}
+                  onGrantsChanged={onMcpGrantsChanged}
+                />
+                <SettingsMore
+                  eager
+                  part="sign-in"
+                  title="Google and Microsoft sign-in"
+                  description="Your own app details, needed once before you connect them"
                 >
-                  <McpConnectionsPanel
-                    key={`${agentId}:mcp`}
-                    agentId={agentId}
-                    online={online}
-                    epoch={epoch}
-                    disabled={disabled || ownerBusy || mcpRefreshRequired}
-                    permissionsUncertain={mcpPermissionsUncertain}
-                    permissionsBusy={mcpPermissionsBusy || ownerBusy}
-                    onGrantsChanged={async (names) => {
-                      await onMcpGrantsChanged?.(names);
-                      if (lifetime.isCurrent(lifetime.token))
-                        setMcpRefreshRequired(false);
-                    }}
-                    onBusyChanged={reportOwnerBusy}
-                    onPermissionsUncertain={onMcpPermissionsUncertain}
-                  />
-                  {mcpRefreshRequired && (
-                    <p className="text-xs text-ink-3">
-                      A bundle changed its saved components. Use Refresh status
-                      in External tools before editing those connections; your
-                      entered fields are kept.
-                    </p>
-                  )}
-                  <CommunityBundlesPanel
-                    key={`${agentId}:bundles`}
-                    agentId={agentId}
-                    online={online}
-                    epoch={epoch}
-                    disabled={disabled || ownerBusy}
-                    permissionsUncertain={mcpPermissionsUncertain}
-                    permissionsBusy={mcpPermissionsBusy || ownerBusy}
-                    onGrantsChanged={async (names) => {
-                      await onMcpGrantsChanged?.(names);
-                      if (lifetime.isCurrent(lifetime.token))
-                        setMcpRefreshRequired(true);
-                    }}
-                    onBusyChanged={reportOwnerBusy}
-                    onPermissionsUncertain={onMcpPermissionsUncertain}
-                  />
-                </section>
-              )}
-              {(mode === 'all' || mode === 'connections') && (
-                <>
-                  <section
-                    className="connections-section"
-                    aria-labelledby="service-connections-heading"
-                  >
-                    <div className="connections-section-heading connections-section-bar">
-                      <div>
-                        <h2 id="service-connections-heading">Connections</h2>
-                        <p>What {agentName} is connected to.</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="connections-add"
-                        aria-haspopup="dialog"
-                        onClick={() => openCatalog(catalog.current)}
-                      >
-                        <PlusIcon size={14} />
-                        Add connection
-                      </button>
-                    </div>
-                    <div className="connections-service-list">
-                      <MailCard
-                        key={`${agentId}:gmail:${oauthGeneration.google}`}
-                        agentId={agentId}
-                        provider="gmail"
-                      />
-                      <MailCard
-                        key={`${agentId}:email`}
-                        agentId={agentId}
-                        provider="email"
-                      />
-                      <CalendarCard
-                        key={`${agentId}:calendar:${oauthGeneration.google}`}
-                        agentId={agentId}
-                      />
-                      <GoogleDriveCard
-                        key={`${agentId}:drive:${oauthGeneration.google}`}
-                        agentId={agentId}
-                        online={online}
-                        epoch={epoch}
-                        disabled={disabled}
-                      />
-                      <MailCard
-                        key={`${agentId}:outlook:${oauthGeneration.microsoft}`}
-                        agentId={agentId}
-                        provider="outlook"
-                      />
-                      <MicrosoftFilesCard
-                        key={`${agentId}:microsoft-files:${oauthGeneration.microsoft}`}
-                        agentId={agentId}
-                        online={online}
-                        epoch={epoch}
-                        disabled={disabled || ownerBusy}
-                      />
-                      <ServiceRow
-                        id="telegram"
-                        group="chat"
-                        title="Telegram"
-                        summary="Chat from your phone"
-                        status={telegramStatus ?? 'Not connected'}
-                        icon={<BrandIcon brand="telegram" />}
-                      >
-                        <p className="text-xs leading-relaxed text-ink-3">
-                          Private chats join your main chat; groups get their
-                          own thread.
-                        </p>
-                        {telegram}
-                      </ServiceRow>
-                      {discord && (
-                        <ServiceRow
-                          id="discord"
-                          group="chat"
-                          title="Discord"
-                          summary="Chat from your servers"
-                          status={discordStatus ?? 'Not connected'}
-                          icon={<BrandIcon brand="discord" />}
-                        >
-                          {discord}
-                        </ServiceRow>
-                      )}
-                    </div>
-                    {settled && nothingListed && (
-                      <p className="connections-empty">
-                        Nothing is connected yet. Use Add connection to link an
-                        account or a chat app.
-                      </p>
-                    )}
-                  </section>
-                  <ConnectedAccountsPanel
-                    agentId={agentId}
-                    online={online}
-                    epoch={epoch}
-                    disabled={disabled || ownerBusy}
-                    onGrantsChanged={onMcpGrantsChanged}
-                  />
-                  <details
-                    className="sk-card connections-oauth-setup"
-                    ref={oauthSetup}
-                  >
-                    <summary className="sk-row sk-nav">
-                      <span className="sk-row-text">
-                        <KeyRoundIcon size={16} />
-                        <span className="sk-row-title">OAuth app setup</span>
-                        <span className="sk-row-desc">
-                          Add the daemon credentials used to start Google and
-                          Microsoft account connections.
-                        </span>
-                      </span>
-                      <ChevronIcon size={14} className="sk-nav-caret" />
-                    </summary>
-                    <div className="oauth-grid">
-                      <OAuthAppCard
-                        key={`${agentId}:google`}
-                        provider="google"
-                        onChanged={() => oauthChanged('google')}
-                      />
-                      <OAuthAppCard
-                        key={`${agentId}:microsoft`}
-                        provider="microsoft"
-                        onChanged={() => oauthChanged('microsoft')}
-                      />
-                    </div>
-                  </details>
-                  <dialog
-                    ref={catalog}
-                    className="connections-catalog"
-                    aria-label="Add a connection"
-                    onClose={() => setQuery('')}
-                    onClick={(event) => {
-                      if (event.target === event.currentTarget)
-                        closeCatalog(catalog.current);
-                    }}
-                  >
-                    <header className="connections-catalog-head">
-                      <div>
-                        <p className="connections-drawer-title">
-                          Add a connection
-                        </p>
-                        <p>Pick what {agentName} can use.</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="connections-drawer-close"
-                        aria-label="Close the catalogue"
-                        onClick={() => closeCatalog(catalog.current)}
-                      >
-                        <XIcon size={16} />
-                      </button>
-                    </header>
-                    <label className="connections-catalog-search">
-                      <SearchIcon size={14} />
-                      <input
-                        type="search"
-                        aria-label="Search integrations"
-                        placeholder="Search integrations"
-                        autoComplete="off"
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                      />
-                    </label>
-                    <div className="connections-catalog-body">
-                      {(() => {
-                        const needle = query.trim().toLowerCase();
-                        const all = [
-                          ...directory.entries.map((entry) => ({
-                            ...entry,
-                            unavailable: false,
-                          })),
-                          {
-                            id: 'whatsapp',
-                            title: 'WhatsApp',
-                            summary: 'Not available yet',
-                            group: 'chat' as const,
-                            status: '',
-                            icon: <BrandIcon brand="whatsapp" />,
-                            unavailable: true,
-                          },
-                          {
-                            id: 'slack',
-                            title: 'Slack',
-                            summary: 'Not available yet',
-                            group: 'chat' as const,
-                            status: '',
-                            icon: <BrandIcon brand="slack" />,
-                            unavailable: true,
-                          },
-                        ];
-                        const groups = SERVICE_GROUPS.map((group) => ({
-                          ...group,
-                          items: all.filter(
-                            (entry) =>
-                              entry.group === group.id &&
-                              `${entry.title} ${entry.summary} ${group.label}`
-                                .toLowerCase()
-                                .includes(needle),
-                          ),
-                        })).filter((group) => group.items.length > 0);
-                        if (groups.length === 0)
-                          return (
-                            <p className="connections-empty">
-                              Nothing matches “{query.trim()}”.
-                            </p>
-                          );
-                        return groups.map((group) => (
-                          <section key={group.id} aria-label={group.label}>
-                            <h3 className="connections-catalog-group">
-                              {group.label}
-                            </h3>
-                            <ul>
-                              {group.items.map((entry) => (
-                                <li
-                                  key={entry.id}
-                                  className={
-                                    entry.unavailable
-                                      ? 'is-unavailable'
-                                      : undefined
-                                  }
-                                >
-                                  <span className="connections-row-icon">
-                                    {entry.icon}
-                                  </span>
-                                  <div>
-                                    <strong>{entry.title}</strong>
-                                    <p>{entry.summary}</p>
-                                  </div>
-                                  {entry.unavailable ? (
-                                    <button
-                                      type="button"
-                                      disabled
-                                      aria-label={`Add ${entry.title} (not available yet)`}
-                                    >
-                                      Soon
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      aria-label={`${isListed(entry.status) ? 'Manage' : 'Add'} ${entry.title}`}
-                                      onClick={() => {
-                                        closeCatalog(catalog.current);
-                                        directory.ask(entry.id);
-                                      }}
-                                    >
-                                      {isListed(entry.status)
-                                        ? 'Manage'
-                                        : 'Add'}
-                                    </button>
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          </section>
-                        ));
-                      })()}
-                    </div>
-                  </dialog>
-                </>
-              )}
-            </div>
+                  <div className="oauth-grid">
+                    <OAuthAppCard
+                      key={`${agentId}:google`}
+                      provider="google"
+                      onChanged={() => oauthChanged('google')}
+                    />
+                    <OAuthAppCard
+                      key={`${agentId}:microsoft`}
+                      provider="microsoft"
+                      onChanged={() => oauthChanged('microsoft')}
+                    />
+                  </div>
+                </SettingsMore>
+              </SettingsCard>
+            </SettingsSection>
           </section>
         </OAuthSetupContext.Provider>
       </ServiceDirectoryContext.Provider>

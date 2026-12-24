@@ -310,7 +310,7 @@ function WorkspaceContextSettings({
         )}
       </div>
       <div className="workspace-context-actions">
-        <a className="settings-item-action" href="#/capabilities">
+        <a className="settings-item-action" href="#/permissions/tools">
           Open connection settings
         </a>
         {view && linked && (

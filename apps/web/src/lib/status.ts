@@ -155,7 +155,7 @@ export function healthCards(status: DaemonStatus): HealthCard[] {
     summary: approvalsSummary(status.approvals.pending),
     details: [],
     ...(status.approvals.pending > 0
-      ? { link: { label: 'Review approvals', hash: '#/approvals' } }
+      ? { link: { label: 'Review approvals', hash: '#/permissions' } }
       : {}),
   };
 

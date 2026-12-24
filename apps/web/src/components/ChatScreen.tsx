@@ -1138,6 +1138,7 @@ export function Composer({
   showStarters = false,
   recentChats,
   label,
+  placeholder,
   draft,
   setDraft,
   sending,
@@ -1172,6 +1173,8 @@ export function Composer({
   recentChats?: RecentChats;
   /** The textarea's name and placeholder; defaults to "Message <agent>". */
   label?: string;
+  /** Shown in the empty box in place of the label. */
+  placeholder?: string;
   draft: string;
   setDraft: (v: string) => void;
   sending: boolean;
@@ -1214,7 +1217,7 @@ export function Composer({
   files?: WorkspaceFileSource;
   /** Does what a plain request asks for at once; resolves to its Undo. */
   shortcuts?: (intent: ComposerIntent) => Promise<ComposerUndo | null>;
-  onOpenPage?: (page: 'appearance' | 'approvals') => void;
+  onOpenPage?: (page: 'look' | 'permissions') => void;
   /** The decision the box asks for, given how much of it to show. */
   approval?: {
     id: string;
@@ -1458,14 +1461,14 @@ export function Composer({
               icon: 'palette' as const,
               label: 'Change the look',
               detail: 'Theme, accent and spacing',
-              onSelect: () => onOpenPage('appearance'),
+              onSelect: () => onOpenPage('look'),
             },
             {
               id: 'permissions',
               icon: 'secure' as const,
               label: 'Permissions',
               detail: `What ${agentName} may do on its own`,
-              onSelect: () => onOpenPage('approvals'),
+              onSelect: () => onOpenPage('permissions'),
             },
           ]
         : []),
@@ -1913,7 +1916,7 @@ export function Composer({
                       ? `${menuId}-${activeName}`
                       : undefined
                 }
-                placeholder={`${inputLabel}…`}
+                placeholder={`${placeholder ?? inputLabel}…`}
                 className="max-h-48 flex-1 resize-none bg-transparent px-2 py-[7px] text-[15px] leading-6 text-ink placeholder-ink-3 outline-none"
               />
               <ComposerAdd

@@ -7,7 +7,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { daemon } from '../../lib/daemon-api';
 
 describe('ApprovalCard', () => {
-  it('shows an exact command in chat and keeps the note and scope when reviewing it', async () => {
+  it('asks in chat with the command and answers named by what they do', async () => {
     const user = userEvent.setup();
     const approval = approvalFixture('inline');
     const onDecide = vi.fn().mockResolvedValue(null);
@@ -19,70 +19,114 @@ describe('ApprovalCard', () => {
         onDecide={onDecide}
       />,
     );
-    expect(screen.getByText('git status')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Details' }));
-    const details = screen.getByRole('dialog', { name: 'Command details' });
-    expect(within(details).getByLabelText('Arguments').textContent).toBe(
-      approval.arguments,
+    expect(
+      screen.getByRole('heading', { name: 'Run this command?' }),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Command').textContent).toBe('git status');
+    expect(screen.getByText(/Waits until/)).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Don’t run it' }));
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith(approval, {
+      decision: 'deny',
+    });
+    expect(
+      await screen.findByText('Not allowed. I’ll carry on without it.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Run it' })).toBeNull();
+  });
+
+  it('offers to ask less often in place, and says what that covers', async () => {
+    const user = userEvent.setup();
+    const approval = approvalFixture('less', {
+      suggestedMatcher: { kind: 'command_prefix', value: 'ls -la' },
+    });
+    const onDecide = vi.fn().mockResolvedValue(null);
+    render(
+      <ApprovalCard
+        inline
+        canPersist
+        approval={approval}
+        onDecide={onDecide}
+      />,
     );
-    expect(within(details).getByText(/Waits until/)).toBeVisible();
+    const more = screen.getByRole('button', { name: 'Ask less often' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await user.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    const session = screen.getByRole('button', {
+      name: /Don’t ask again in this chat/,
+    });
+    expect(session).toHaveTextContent('Commands starting with “ls -la”');
+    expect(
+      screen.getByRole('button', { name: /Always allow this/ }),
+    ).toHaveTextContent('You can undo this in Permissions');
+    expect(screen.queryByText(/almost anything run/)).toBeNull();
+
     await user.click(
-      within(details).getByRole('button', { name: 'More options' }),
+      screen.getByRole('button', { name: 'Change what this covers' }),
     );
-    const options = within(
-      screen.getByRole('dialog', { name: 'Approval options' }),
-    );
-    await user.type(
-      options.getByLabelText('Note (optional)'),
-      '  check the draft  ',
-    );
-    await user.click(options.getByRole('button', { name: 'Edit' }));
+    await user.clear(screen.getByLabelText('Match value'));
+    expect(session).toBeDisabled();
     await user.selectOptions(
-      options.getByLabelText('Match by'),
+      screen.getByLabelText('Match by'),
       'Any call of this tool',
     );
-    expect(options.getByText(/A rule this broad/)).toBeVisible();
-    await user.click(options.getByRole('button', { name: 'Close' }));
-    expect(screen.getByText(/Note: check the draft/)).toBeVisible();
+    expect(screen.getByText(/almost anything run/)).toBeVisible();
     expect(onDecide).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'More options' }));
-    const reopened = within(screen.getByRole('dialog'));
-    expect(reopened.getByLabelText('Note (optional)')).toHaveValue(
-      '  check the draft  ',
-    );
-    expect(reopened.getByText(/A rule this broad/)).toBeVisible();
-    await user.click(
-      reopened.getByRole('button', { name: 'Allow for this session' }),
-    );
+    await user.click(session);
     expect(onDecide).toHaveBeenCalledExactlyOnceWith(approval, {
       decision: 'allow_session',
       matcher: { kind: 'any', value: '' },
-      note: 'check the draft',
     });
-    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('never offers to stop asking about a request that was cut', () => {
+    render(
+      <ApprovalCard
+        inline
+        canPersist
+        approval={approvalFixture('cut', { argumentsTruncated: true })}
+        onDecide={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Ask less often' })).toBeNull();
+    expect(screen.getByText(/cut at 16 KiB/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Run it' })).toBeEnabled();
   });
 
   it.each([
-    { arguments: '{"command":"git status","cwd":"elsewhere"}' },
     { arguments: '{"command":"git status","command":"pwd"}' },
     { arguments: '{"command":' },
+    { arguments: '{"command": "git status"}' },
     { arguments: '{"command":"git status"}', argumentsTruncated: true },
-    {
-      arguments: '{"command":"git status"}',
-      reason: 'dangerous_command' as const,
+  ])(
+    'shows a request it cannot lay out exactly as it was made (%j)',
+    (change) => {
+      render(
+        <ApprovalCard inline approval={approvalFixture('full', change)} />,
+      );
+      expect(screen.getByLabelText('Full request').textContent).toBe(
+        change.arguments,
+      );
+      expect(screen.queryByLabelText('Command')).toBeNull();
     },
-    { arguments: '{"command":"git status"}', tool: 'other' },
-  ])('never hides extra or incomplete request data in chat (%j)', (change) => {
-    render(<ApprovalCard inline approval={approvalFixture('full', change)} />);
-    expect(screen.getByLabelText('Arguments').textContent).toBe(
-      change.arguments,
+  );
+
+  it('shows every part of a request that is more than a command', () => {
+    render(
+      <ApprovalCard
+        inline
+        approval={approvalFixture('parts', {
+          arguments: '{"command":"git status","cwd":"elsewhere"}',
+        })}
+      />,
     );
-    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
-    expect(!!screen.queryByText(/hard to undo/)).toBe(!!change.reason);
-    expect(!!screen.queryByText(/Arguments shortened/)).toBe(
-      !!change.argumentsTruncated,
-    );
+    const request = screen.getByLabelText('Request');
+    expect(
+      [...request.querySelectorAll('dt')].map((term) => term.textContent),
+    ).toEqual(['Command', 'Cwd']);
+    expect(request).toHaveTextContent('git status');
+    expect(request).toHaveTextContent('elsewhere');
   });
 
   it('leaves hidden characters visible and never treats the command as markup', () => {
@@ -94,7 +138,7 @@ describe('ApprovalCard', () => {
         })}
       />,
     );
-    expect(screen.getByLabelText('Arguments')).toHaveTextContent(
+    expect(screen.getByLabelText('Full request')).toHaveTextContent(
       '<img src=x>\\u{202e}',
     );
     expect(container.querySelector('img')).toBeNull();
@@ -109,9 +153,7 @@ describe('ApprovalCard', () => {
     expect(
       screen.getByText('This request uses a different folder.'),
     ).toBeVisible();
-    expect(screen.getByLabelText('Arguments').textContent).toBe(
-      approval.arguments,
-    );
+    expect(screen.getByLabelText('Command').textContent).toBe('git status');
   });
 
   const imageArgs = {
@@ -325,7 +367,7 @@ describe('ApprovalCard', () => {
       note: 'not now',
     });
     expect(
-      await screen.findByText('Denied. The companion carries on without it.'),
+      await screen.findByText('Not allowed. I’ll carry on without it.'),
     ).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Allow once' }),
@@ -384,7 +426,7 @@ describe('ApprovalCard', () => {
       'This approval was already resolved',
     );
     await user.click(screen.getByRole('button', { name: 'Allow once' }));
-    expect(await screen.findByText('Allowed once. Continuing…')).toBeVisible();
+    expect(await screen.findByText('Allowed. Continuing…')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -506,13 +548,9 @@ describe('ApprovalCard reason', () => {
         approval={approvalFixture('apr_1', { reason: 'dangerous_command' })}
       />,
     );
-    expect(
-      screen.getByText('Asked because this command is hard to undo.'),
-    ).toBeVisible();
+    expect(screen.getByText('This command is hard to undo.')).toBeVisible();
     rerender(<ApprovalCard approval={approvalFixture('apr_2')} />);
-    expect(
-      screen.queryByText('Asked because this command is hard to undo.'),
-    ).toBeNull();
+    expect(screen.queryByText('This command is hard to undo.')).toBeNull();
   });
 
   it('names the specific risk when the floor gave one', () => {
@@ -525,12 +563,8 @@ describe('ApprovalCard reason', () => {
       />,
     );
     expect(
-      screen.getByText(
-        'Asked because this command runs hidden (encoded) commands.',
-      ),
+      screen.getByText('This command runs hidden (encoded) commands.'),
     ).toBeVisible();
-    expect(
-      screen.queryByText('Asked because this command is hard to undo.'),
-    ).toBeNull();
+    expect(screen.queryByText('This command is hard to undo.')).toBeNull();
   });
 });

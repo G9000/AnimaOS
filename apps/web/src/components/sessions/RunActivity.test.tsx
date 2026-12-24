@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { automationNoticeFor } from '../../lib/automations';
+import { DecidedApprovals } from '../../lib/decided-approvals';
 import { emptyLiveRun } from '../../lib/session-events';
 import { buildTranscript, type ToolStep } from '../../lib/transcript';
 import type { ChatMessage } from '../../lib/types';
@@ -337,30 +338,25 @@ describe('RunActivity', () => {
       />,
     );
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Waiting for your approval…',
-    );
-    expect(screen.getByText('Waiting for approval')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your OK');
+    expect(screen.getAllByText('Waiting for your OK')[0]).toBeVisible();
     expect(screen.queryByText('Working')).not.toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Approval needed: bash' });
     expect(within(card).getByText('git status')).toBeVisible();
     expect(
-      within(card).queryByRole('button', { name: 'Always allow' }),
+      within(card).queryByRole('button', { name: /Always allow/ }),
     ).toBeNull();
-    const more = within(card).getByRole('button', { name: 'More options' });
-    await user.click(more);
-    const options = screen.getByRole('dialog', { name: 'Approval options' });
+    await user.click(
+      within(card).getByRole('button', { name: 'Ask less often' }),
+    );
     expect(
-      within(options).getByRole('button', { name: 'Always allow' }),
+      within(card).getByRole('button', { name: /Always allow this/ }),
     ).toBeVisible();
-    await user.click(within(options).getByRole('button', { name: 'Close' }));
-    await user.click(within(card).getByRole('button', { name: 'Allow once' }));
+    await user.click(within(card).getByRole('button', { name: 'Run it' }));
     expect(onDecideApproval).toHaveBeenCalledWith(approval, {
       decision: 'allow_once',
     });
-    expect(
-      await within(card).findByText('Allowed once. Continuing…'),
-    ).toBeVisible();
+    expect(await within(card).findByText('Allowed. Continuing…')).toBeVisible();
   });
 
   it('marks only the tool waiting on an approval as paused', async () => {
@@ -386,7 +382,7 @@ describe('RunActivity', () => {
     expect(screen.getByRole('button', { name: /Bash.*running/ })).toBeVisible();
   });
 
-  it('offers no rule for an approval that belongs to another agent', () => {
+  it('offers no rule for an approval that belongs to another agent', async () => {
     const run = runFixture('run_h', {
       agentId: 'helper-7',
       status: 'awaiting_approval',
@@ -404,11 +400,14 @@ describe('RunActivity', () => {
       />,
     );
 
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Ask less often' }),
+    );
     expect(
-      screen.queryByRole('button', { name: 'Always allow' }),
+      screen.queryByRole('button', { name: /Always allow/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText('Rules for other agents are not managed here yet.'),
+      screen.getByText(/works only for the agent you are talking with/),
     ).toBeVisible();
   });
 });
@@ -1264,7 +1263,7 @@ describe('ToolBlock with Show work off', () => {
     expect(screen.queryByText('Thinking…')).not.toBeInTheDocument();
     expect(screen.queryByRole('listitem')).toBeNull();
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Can I run this command?');
+    expect(status).toHaveTextContent('Waiting for your OK');
 
     rerender(
       <RunActivity
@@ -1275,6 +1274,43 @@ describe('ToolBlock with Show work off', () => {
     );
     expect(status).toBeEmptyDOMElement();
     expect(screen.getByText('Thinking…')).toBeVisible();
+  });
+
+  it('keeps an answered request as one line above what happens next', () => {
+    const answered = approvalFixture('apr_1', {
+      status: 'allowed',
+      toolCallId: step.toolCallId,
+      tool: step.name,
+      runId: 'run_1',
+      resolution: {
+        decision: 'allow_once',
+        note: null,
+        matcher: null,
+        ruleId: null,
+        resolvedBy: 'owner',
+        resolvedAtMs: 1,
+      },
+    });
+    render(
+      <DecidedApprovals value={[answered]}>
+        <RunActivity
+          agentName="Nova"
+          renderMessage={renderMessage}
+          live={{
+            ...emptyLiveRun(
+              runFixture('run_1', { status: 'running', startedAtMs: 1 }),
+            ),
+            tools: [{ ...step, runId: 'run_1' }],
+          }}
+        />
+      </DecidedApprovals>,
+    );
+    const line = screen.getByText(/^You allowed this at/);
+    expect(line.closest('details')).not.toHaveAttribute('open');
+    expect(
+      line.compareDocumentPosition(screen.getByText('Thinking…')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('shows a queued message as just the message', () => {

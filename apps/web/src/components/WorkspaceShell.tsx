@@ -1,6 +1,5 @@
 import { useLatest } from '../hooks/useLatest';
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { SettingsArtwork } from './PixelArt';
 import { PhosphorIcon } from './PhosphorIcon';
 import { isMacPlatform } from '../lib/platform';
 import {
@@ -18,15 +17,23 @@ import type {
 } from '@animaos/sdk';
 import type { DaemonConnection } from '../hooks/useDaemonBootstrap';
 import type { DaemonWorkspaceState } from '../lib/daemon-api';
-import type { HashPage, HashRoute, Navigate } from '../lib/hash-route';
-import type { AgentDetail } from '../lib/types';
-import { AgentPresence } from './AgentPresence';
-import { AgentAvatar } from './AgentAvatar';
 import {
-  SettingsSidebar,
-  DestinationNavigation,
-  SETTINGS_DESTINATIONS,
-  SETTINGS_PAGE_META,
+  HASH_PAGES,
+  type HashPage,
+  type HashRoute,
+  type Navigate,
+} from '../lib/hash-route';
+import {
+  SETTINGS_SHORTCUTS,
+  isSettingsPage,
+  settingsPages,
+  type SettingsPageId,
+} from '../lib/settings-pages';
+import type { AgentDetail } from '../lib/types';
+import {
+  SettingsIndex,
+  SettingsNavigation,
+  type SettingsWaiting,
 } from './SettingsNavigation';
 import { AgentSwitcher } from './AgentSwitcher';
 import { AgentsView } from './AgentsView';
@@ -35,70 +42,96 @@ import {
   usePresenceSignals,
   type PresenceMode,
 } from '../lib/presence';
-import { WorkspaceHub } from './WorkspaceHub';
-import { WorkspaceFiles } from './WorkspaceFiles';
-import { WorkspaceCapabilities } from './WorkspaceCapabilities';
 import { CommandMenu, type StudioCommand } from './CommandMenu';
 import { PROMPT_LIBRARY } from '../lib/prompt-library';
 import { sessionKey, shouldShowSession } from '../lib/session-groups';
 import {
-  ChevronIcon,
+  AgentsIcon,
   DownloadIcon,
   FolderIcon,
-  GearIcon,
-  GlobeIcon,
   HistoryIcon,
-  InboxIcon,
   SearchIcon,
   XIcon,
 } from './icons';
 import { onOpenInbox } from '../lib/inbox-events';
 import { HeaderContextProvider } from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
-import { AppearancePage } from './AppearancePage';
-import { AgentFilesPanel } from './AgentFilesPanel';
-import { SettingsSection } from './settings/SettingsKit';
-import { NotificationsPage } from './NotificationsPage';
 import {
   accentHex,
   useDocumentAppearance,
 } from '../lib/appearance-preferences';
 
-/** Pages this release renders; the other hash pages open the conversation
- *  until their milestones build them. */
-export const AVAILABLE_PAGES = [
-  'agents',
-  'new-agent',
-  'profile',
-  'model',
-  'appearance',
-  'notifications',
-  'runtime',
-  'approvals',
-  'automations',
-  'memory',
-  'skills',
-  'work',
-  'files',
-  'connectors',
-  'usage',
-  'logs',
-  'health',
-  'capabilities',
-] as const satisfies readonly HashPage[];
-export type AvailablePage = (typeof AVAILABLE_PAGES)[number];
+/** Other chats the agent menu shows before "See all". */
+const MAX_MENU_CHATS = 3;
 
 /** Session titles the command menu offers, newest activity first. */
 export const MAX_SESSION_COMMANDS = 50;
 
-export function availablePage(route: HashRoute): AvailablePage | null {
-  return route.kind === 'page' &&
-    (AVAILABLE_PAGES as readonly HashPage[]).includes(route.page)
-    ? (route.page as AvailablePage)
+/** The Settings page a route opens; a page this release does not know opens
+ *  the conversation. */
+export function availablePage(route: HashRoute): HashPage | null {
+  return route.kind === 'page' && HASH_PAGES.includes(route.page)
+    ? route.page
     : null;
 }
 
-const ignoreWorkspaceAvatarChange = async () => undefined;
+/** What a page is for, under its title, when the title does not say it. */
+const PAGE_INTROS: Partial<Record<HashPage, (agent: string) => string>> = {
+  settings: () => 'You can also just ask, like “make it light”.',
+  memory: (agent) =>
+    `What ${agent} remembers. You can change or forget any of it.`,
+  permissions: (agent) =>
+    `What ${agent} may do on its own, and when it asks you first.`,
+  connections: (agent) => `The accounts and apps ${agent} can use.`,
+  automations: () => 'Results arrive in your main chat.',
+  work: () => 'What is being done, across every agent.',
+  agents: () => 'Check each agent’s model, access and recent activity.',
+};
+
+/** Room for the page list beside the page; narrower windows open the list. */
+const WIDE_SETTINGS_QUERY = '(min-width: 1180px)';
+
+/** Keeps a linked part of a page in view while the panels above it load,
+ *  until the owner scrolls or uses the page. */
+function useSettingsPart(route: HashRoute, agentId: string) {
+  const view = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = view.current;
+    if (!element || route.kind !== 'page') return;
+    if (!route.section) {
+      element.scrollTop = 0;
+      return;
+    }
+    const id = `settings-${route.section}`;
+    const show = () => {
+      const target = element.querySelector<HTMLElement>(`#${id}`);
+      if (!target) return;
+      for (
+        let row = target.closest('details');
+        row;
+        row = row.parentElement?.closest('details') ?? null
+      )
+        row.open = true;
+      target.scrollIntoView?.({ block: 'start' });
+    };
+    show();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(show);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    const stop = () => observer.disconnect();
+    const timer = window.setTimeout(stop, 3000);
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const name of events)
+      window.addEventListener(name, stop, { passive: true });
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      for (const name of events) window.removeEventListener(name, stop);
+    };
+  }, [route, agentId]);
+  return view;
+}
+
 const DESKTOP_NAVIGATION_QUERY = '(min-width: 768px)';
 
 function useDesktopNavigation() {
@@ -127,14 +160,18 @@ const FOCUSABLE =
 function SessionDrawer({
   children,
   onClose,
+  onClosed,
   onNewChat,
 }: {
   children: ReactNode;
   onClose: () => void;
+  /** After it closed, however that happened. */
+  onClosed?: () => void;
   onNewChat: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useLatest(onClose);
+  useEffect(() => () => onClosed?.(), [onClosed]);
   useEffect(() => {
     const element = panel.current;
     if (!element) return;
@@ -274,26 +311,16 @@ export function WorkspaceShell({
   conversationRoute,
   projectPage = null,
   sidebar = null,
-  connectors = null,
-  chatTools = null,
-  builtinTools = null,
-  approvals = null,
-  automations = null,
-  skills = null,
-  memory = null,
-  usage = null,
-  logs = null,
-  health = null,
+  settings = {},
+  settingsNow,
   pendingApprovals = 0,
   pendingSkills = 0,
   sessions = [],
+  openChat = null,
   onOpenSession,
+  onChatListClosed,
   workspaceState = null,
-  profile = null,
-  model = null,
-  runtime = null,
   locked = false,
-  onChangeWorkspaceAvatar = ignoreWorkspaceAvatarChange,
   onPickPrompt,
   onNewChat,
   onSelectAgent,
@@ -320,41 +347,24 @@ export function WorkspaceShell({
   projectPage?: ReactNode | null;
   /** The sessions list shown by the thread switcher. */
   sidebar?: ReactNode | null;
-  connectors?:
-    ReactNode | ((mode: 'connections' | 'tools') => ReactNode) | null;
-  /** Readiness for the actual open chat, even when filtered out of History. */
-  chatTools?: ReactNode | null;
-  /** Built-in tool permissions. */
-  builtinTools?: ReactNode | null;
-  /** The Approvals page, shown at `#/approvals` as Permissions. */
-  approvals?: ReactNode | null;
-  /** The Automations page, shown at `#/automations`. */
-  automations?: ReactNode | null;
-  /** The Skills page, shown at `#/skills`. */
-  skills?: ReactNode | null;
-  /** The Memory page, shown at `#/memory`. */
-  memory?: ReactNode | null;
-  /** The Usage page, shown at `#/usage`. */
-  usage?: ReactNode | null;
-  /** The Logs page, shown at `#/logs`. */
-  logs?: ReactNode | null;
-  /** The Health page, shown at `#/health` as Diagnostics. */
-  health?: ReactNode | null;
+  /** What each Settings page shows. */
+  settings?: Partial<Record<SettingsPageId, ReactNode>>;
+  /** One line on each page's current state, for the list of pages. */
+  settingsNow?: Partial<Record<SettingsPageId, ReactNode>>;
   /** Approvals waiting for the owner, for the destination's badge. */
   pendingApprovals?: number;
   /** Skill drafts waiting for the owner, for the Skills destination badge. */
   pendingSkills?: number;
   /** The listed sessions the command menu and thread button use. */
   sessions?: readonly Session[];
+  /** The open chat, which a search or a short list may leave out. */
+  openChat?: Session | null;
   onOpenSession?: (session: Session) => void;
+  /** The chat list closed: the menu goes back to the most recent chats. */
+  onChatListClosed?: () => void;
   workspaceState?: DaemonWorkspaceState | null;
-  /** The companion's own settings pages: identity, model, and runtime. */
-  profile?: ReactNode | null;
-  model?: ReactNode | null;
-  runtime?: ReactNode | null;
   /** Holds the Settings window on its page while a save or reset settles. */
   locked?: boolean;
-  onChangeWorkspaceAvatar?: (file: File) => Promise<void>;
   onPickPrompt?: (prompt: string) => void;
   onNewChat?: () => void;
   searchMessages?: (
@@ -383,10 +393,8 @@ export function WorkspaceShell({
 }) {
   const page = availablePage(route);
   const projectShown = route.kind === 'project';
-  const connectorContent =
-    typeof connectors === 'function'
-      ? connectors(page === 'capabilities' ? 'tools' : 'connections')
-      : connectors;
+  // The message box stays under a Settings page, to ask for a change there.
+  const docked = isSettingsPage(page) || page === 'settings';
   const appearance = useDocumentAppearance();
   const presenceSignals = usePresenceSignals();
   const presence = presenceMode({
@@ -399,23 +407,15 @@ export function WorkspaceShell({
   );
   const lastConversation = conversationRoute ?? visitedConversation;
   const [commandsOpen, setCommandsOpen] = useState(false);
-  const [settingsQuery, setSettingsQuery] = useState('');
-  const settingsSearchRef = useRef<HTMLInputElement>(null);
-  const settingsPageRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (settingsPageRef.current) settingsPageRef.current.scrollTop = 0;
-  }, [page, settingsAgent.id]);
+  const settingsRef = useSettingsPart(route, settingsAgent.id);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const desktopNavigation = useDesktopNavigation();
   const drawerShown = drawerOpen && sidebar !== null;
   const sessionsButtonRef = useRef<HTMLButtonElement>(null);
-  const historyOpener = useRef<HTMLButtonElement | null>(null);
   const drawerWasShown = useRef(false);
   useEffect(() => {
     if (drawerWasShown.current && !drawerShown) {
-      const opener = historyOpener.current;
-      (opener?.isConnected ? opener : sessionsButtonRef.current)?.focus();
-      historyOpener.current = null;
+      sessionsButtonRef.current?.focus();
     }
     drawerWasShown.current = drawerShown;
   }, [drawerShown]);
@@ -430,7 +430,10 @@ export function WorkspaceShell({
   ).length;
   const newChat = onNewChat ?? (() => navigate({ kind: 'home' }));
   const openConversation = () => navigate(lastConversation);
-  const currentSession = routeSession(lastConversation, sessions);
+  const currentSession = routeSession(
+    lastConversation,
+    openChat ? [openChat, ...sessions] : sessions,
+  );
   // One main chat (OpenClaw-style): everything else is a side thread you
   // visit and leave.
   const sideThread =
@@ -439,6 +442,34 @@ export function WorkspaceShell({
     currentSession.mainChat !== true
       ? currentSession
       : null;
+  const chatShown = page === null && !projectShown;
+  const menuChats = sessions
+    .filter(
+      (session) =>
+        !session.archived && !session.mainChat && shouldShowSession(session),
+    )
+    .slice(0, MAX_MENU_CHATS);
+  // The open chat is always in the menu, so the menu says where you are.
+  if (
+    sideThread &&
+    !menuChats.some((chat) => sessionKey(chat) === sessionKey(sideThread))
+  )
+    menuChats.splice(MAX_MENU_CHATS - 1, 1, sideThread);
+  // The bar's middle names what is on screen.
+  const placeName = projectShown
+    ? 'Projects'
+    : page !== null
+      ? 'Settings'
+      : (sideThread?.title ??
+        (lastConversation.kind === 'session' && !currentSession
+          ? 'Chat'
+          : 'Main chat'));
+  const chatApp =
+    chatShown && sideThread?.kind === 'telegram'
+      ? 'Telegram'
+      : chatShown && sideThread?.kind === 'discord'
+        ? 'Discord'
+        : null;
   const statusSignals = {
     online: connection === 'online',
     presence,
@@ -450,7 +481,6 @@ export function WorkspaceShell({
     if (route.kind === 'session' || route.kind === 'home')
       setVisitedConversation(route);
     setDrawerOpen(false);
-    setSettingsQuery('');
   });
 
   useEffect(() => {
@@ -462,18 +492,18 @@ export function WorkspaceShell({
       ) {
         if (document.querySelector('[aria-modal="true"]')) return;
         event.preventDefault();
-        if (page !== null && desktopNavigation) {
-          settingsSearchRef.current?.focus();
-          settingsSearchRef.current?.select();
-        } else {
-          setCommandsOpen(true);
-        }
+        if (!locked) setCommandsOpen(true);
       }
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [page, desktopNavigation]);
+  }, [locked]);
 
+  const pages = settingsPages(settingsAgent.name);
+  const waiting: SettingsWaiting = {
+    permissions: pendingApprovals,
+    models: pendingSkills,
+  };
   const commands: StudioCommand[] = [
     ...(projectPage !== null
       ? [
@@ -495,6 +525,14 @@ export function WorkspaceShell({
       run: newChat,
     },
     {
+      id: 'agents',
+      icon: <AgentsIcon size={15} />,
+      title: 'Manage agents',
+      description: 'Check each agent’s model, access and recent activity',
+      group: 'Navigate',
+      run: () => navigate({ kind: 'page', page: 'agents' }),
+    },
+    {
       id: 'review-approvals',
       title: 'Review tool approvals',
       description:
@@ -502,7 +540,7 @@ export function WorkspaceShell({
           ? `${pendingApprovals} waiting for you`
           : 'Nothing is waiting',
       group: 'Navigate',
-      run: () => navigate({ kind: 'page', page: 'approvals' }),
+      run: () => navigate({ kind: 'page', page: 'permissions' }),
     },
     ...(onExportConversation
       ? [
@@ -527,13 +565,29 @@ export function WorkspaceShell({
           },
         ]
       : []),
-    ...SETTINGS_DESTINATIONS.map((item) => ({
-      id: item.page,
-      icon: item.icon,
-      title: `Go to ${item.label}`,
-      description: `Open ${item.label.toLowerCase()}`,
+    ...pages.map((item) => ({
+      id: item.id,
+      icon: <PhosphorIcon name={item.icon} />,
+      title: item.label,
+      description: 'Settings',
+      words: `Go to ${item.label}`,
       group: 'Settings',
-      run: () => navigate({ kind: 'page', page: item.page }),
+      run: () => navigate({ kind: 'page', page: item.id }),
+    })),
+    ...SETTINGS_SHORTCUTS.map((item) => ({
+      id: `settings:${item.page}/${item.section}`,
+      icon: (
+        <PhosphorIcon
+          name={
+            pages.find((entry) => entry.id === item.page)?.icon ?? 'settings'
+          }
+        />
+      ),
+      title: item.title,
+      description: item.description,
+      group: 'Settings',
+      run: () =>
+        navigate({ kind: 'page', page: item.page, section: item.section }),
     })),
     ...(onOpenSession
       ? sessions
@@ -572,10 +626,9 @@ export function WorkspaceShell({
       ? 'Agents'
       : page === 'new-agent'
         ? 'New agent'
-        : page
-          ? (SETTINGS_DESTINATIONS.find((item) => item.page === page)?.label ??
-            null)
-          : null;
+        : page === 'settings'
+          ? 'Settings'
+          : (pages.find((item) => item.id === page)?.label ?? null);
 
   return (
     <HeaderContextProvider>
@@ -589,70 +642,81 @@ export function WorkspaceShell({
           <main className="studio-main workspace-mobile-safe relative min-h-0 min-w-0 flex-1">
             <header
               className="studio-topbar scenic-topbar"
-              data-chat={(page === null && !projectShown) || undefined}
+              data-chat={chatShown || undefined}
             >
-              <div className="scenic-identity">
-                {sideThread && !projectShown && page === null && (
-                  <button
-                    type="button"
-                    className="scenic-back"
-                    aria-label="Main chat"
-                    title="Main chat"
-                    onClick={newChat}
-                  >
-                    <ChevronIcon size={12} className="rotate-90" />
-                    <span>Main chat</span>
-                  </button>
+              <AgentSwitcher
+                agent={mainAgent}
+                agents={agents}
+                online={connection === 'online'}
+                status={
+                  // A phone has no room for the bar's middle: a quiet agent
+                  // gives its status line to the open chat's name.
+                  !desktopNavigation &&
+                  chatShown &&
+                  sideThread &&
+                  connection === 'online' &&
+                  presence === 'calm'
+                    ? sideThread.title
+                    : agentStatusText({
+                        ...statusSignals,
+                        compact: !desktopNavigation,
+                      })
+                }
+                busy={presence !== 'calm'}
+                presence={page === null ? presence : 'calm'}
+                appearanceAccent={accentHex(appearance)}
+                locked={locked}
+                inMainChat={placeName === 'Main chat' && !sideThread}
+                onOpenMainChat={newChat}
+                chats={onOpenSession ? menuChats : []}
+                activeChat={
+                  chatShown && sideThread ? sessionKey(sideThread) : null
+                }
+                onOpenChat={onOpenSession}
+                onSeeAllChats={
+                  sidebar !== null ? () => setDrawerOpen(true) : undefined
+                }
+                onOpenProjects={
+                  projectPage !== null
+                    ? () => navigate({ kind: 'project', projectId: null })
+                    : undefined
+                }
+                onOpenMemory={() => navigate({ kind: 'page', page: 'memory' })}
+                onOpenSettings={() =>
+                  navigate({
+                    kind: 'page',
+                    page:
+                      typeof window.matchMedia !== 'function' ||
+                      window.matchMedia(WIDE_SETTINGS_QUERY).matches
+                        ? 'you'
+                        : 'settings',
+                  })
+                }
+                place={
+                  projectShown
+                    ? 'projects'
+                    : page === 'memory'
+                      ? 'memory'
+                      : page !== null
+                        ? 'settings'
+                        : null
+                }
+                workspaceName={companyName}
+                hasWorkspacePicture={hasAvatar}
+                onSelect={onSelectAgent}
+                onNewAgent={() => navigate({ kind: 'page', page: 'new-agent' })}
+                menuTriggerRef={sessionsButtonRef}
+              />
+              <div className="scenic-place">
+                {/* The projects page has its own top heading. */}
+                {projectShown ? (
+                  <p>{placeName}</p>
+                ) : (
+                  <h1 title={placeName}>{placeName}</h1>
                 )}
-                <AgentSwitcher
-                  agent={mainAgent}
-                  agents={agents}
-                  online={connection === 'online'}
-                  status={agentStatusText(statusSignals)}
-                  compactStatus={
-                    desktopNavigation
-                      ? undefined
-                      : agentStatusText({ ...statusSignals, compact: true })
-                  }
-                  busy={presence !== 'calm'}
-                  locked={locked}
-                  onSelect={onSelectAgent}
-                  onNewAgent={() =>
-                    navigate({ kind: 'page', page: 'new-agent' })
-                  }
-                  onManageAgents={() =>
-                    navigate({ kind: 'page', page: 'agents' })
-                  }
-                  title={
-                    page === null && !projectShown
-                      ? sideThread?.title
-                      : undefined
-                  }
-                  subtitle={
-                    sideThread
-                      ? sideThread.kind === 'telegram'
-                        ? 'Telegram chat'
-                        : sideThread.kind === 'discord'
-                          ? 'Discord chat'
-                          : 'Side thread'
-                      : undefined
-                  }
-                  needsYou={(inbox?.count ?? 0) > 0}
-                  presence={page === null ? presence : 'calm'}
-                  appearanceAccent={accentHex(appearance)}
-                  onOpenConversations={
-                    sidebar !== null ? () => setDrawerOpen(true) : undefined
-                  }
-                  onOpenMemory={() =>
-                    navigate({ kind: 'page', page: 'memory' })
-                  }
-                  onOpenSettings={() =>
-                    navigate({ kind: 'page', page: 'profile' })
-                  }
-                  menuTriggerRef={sessionsButtonRef}
-                />
+                {chatApp && <span>{chatApp}</span>}
+                {chatShown && <HeaderContextLine />}
               </div>
-              {page === null && !projectShown && <HeaderContextLine />}
               <nav className="studio-topbar-actions" aria-label="Console">
                 {inbox ? (
                   <InboxButton inbox={inbox} />
@@ -660,97 +724,48 @@ export function WorkspaceShell({
                   pendingApprovals > 0 && (
                     <button
                       type="button"
-                      className="studio-tool-button scenic-waiting"
+                      className="needs-you-button"
                       aria-label={`Approvals, ${pendingApprovals} waiting`}
                       onClick={() =>
-                        navigate({ kind: 'page', page: 'approvals' })
+                        navigate({ kind: 'page', page: 'permissions' })
                       }
                     >
-                      <InboxIcon size={16} />
-                      {pendingApprovals} <span>waiting</span>
+                      <i aria-hidden />
+                      {pendingApprovals} waiting
                     </button>
                   )
                 )}
-                {projectShown ? (
+                {!chatShown && (
                   <button
                     type="button"
-                    className="studio-tool-button"
-                    aria-label="Back to chat"
-                    title="Back to chat"
+                    aria-label={
+                      projectShown ? 'Close projects' : 'Close settings'
+                    }
+                    aria-describedby={
+                      locked && page !== null
+                        ? 'settings-window-locked'
+                        : undefined
+                    }
+                    disabled={locked && page !== null}
                     onClick={openConversation}
                   >
-                    <ChevronIcon size={16} className="rotate-90" />
-                    <span>Back to chat</span>
-                  </button>
-                ) : (
-                  sidebar !== null && (
-                    <button
-                      type="button"
-                      className="studio-tool-button console-history"
-                      aria-label="History"
-                      aria-haspopup="dialog"
-                      title="Other conversations"
-                      disabled={locked}
-                      onClick={(event) => {
-                        historyOpener.current = event.currentTarget;
-                        setDrawerOpen(true);
-                      }}
-                    >
-                      <HistoryIcon size={16} />
-                      <span>History</span>
-                    </button>
-                  )
-                )}
-                {projectPage !== null && !projectShown && (
-                  <button
-                    type="button"
-                    className="studio-tool-button"
-                    aria-label="Projects"
-                    title="Projects"
-                    disabled={locked}
-                    onClick={() =>
-                      navigate({ kind: 'project', projectId: null })
-                    }
-                  >
-                    <FolderIcon size={16} />
-                    <span>Projects</span>
+                    <PhosphorIcon name="close" />
+                    <span>
+                      {projectShown ? 'Close projects' : 'Close settings'}
+                    </span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="studio-command-trigger"
-                  onClick={() => setCommandsOpen(true)}
-                  aria-label="Open command menu"
-                  title="Search commands, messages and memories"
-                >
-                  <SearchIcon size={16} />
-                  <span className="studio-command-trigger-label">Search</span>
-                  {page === null && (
-                    <kbd>{isMacPlatform() ? '⌘K' : 'Ctrl K'}</kbd>
-                  )}
-                </button>
-                {!page && !projectShown && (
+                {(page === null || docked) && (
                   <button
                     type="button"
-                    className="studio-tool-button console-memory"
-                    aria-label="Open memory"
-                    title="Memory"
                     disabled={locked}
-                    onClick={() => navigate({ kind: 'page', page: 'memory' })}
+                    onClick={() => setCommandsOpen(true)}
+                    aria-label="Search"
+                    aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'}
+                    title={`Search everything (${isMacPlatform() ? '⌘K' : 'Ctrl K'})`}
                   >
-                    <PhosphorIcon name="memory" />
-                  </button>
-                )}
-                {page === null && (
-                  <button
-                    type="button"
-                    className="studio-tool-button console-settings"
-                    aria-label="Open settings"
-                    title="Settings"
-                    disabled={locked}
-                    onClick={() => navigate({ kind: 'page', page: 'profile' })}
-                  >
-                    <GearIcon size={16} />
+                    <SearchIcon size={16} />
+                    <span>Search</span>
                   </button>
                 )}
               </nav>
@@ -759,122 +774,50 @@ export function WorkspaceShell({
               {/* Keep the conversation mounted so drafts and scroll survive page visits. */}
               <div
                 className="companion-chat-panel"
-                hidden={page !== null || projectShown}
+                hidden={(page !== null && !docked) || projectShown}
+                data-docked={docked || undefined}
+                inert={(docked && locked) || undefined}
               >
                 {conversation}
               </div>
               {projectShown && projectPage}
               {page !== null && (
                 <section
-                  className="settings-window"
+                  ref={settingsRef}
+                  className="settings-window settings-view"
                   data-page={page}
                   aria-label="Settings"
                 >
-                  {desktopNavigation && (
-                    <SettingsSidebar
-                      agent={settingsAgent}
-                      agents={agents}
-                      onSelectAgent={onSelectAgent}
-                      onCreateAgent={() =>
-                        navigate({ kind: 'page', page: 'new-agent' })
-                      }
-                      page={page}
-                      navigate={navigate}
-                      pendingApprovals={pendingApprovals}
-                      pendingSkills={pendingSkills}
-                      locked={locked}
-                      searchRef={settingsSearchRef}
-                      query={settingsQuery}
-                      onQueryChange={setSettingsQuery}
-                    />
-                  )}
-                  <div className="settings-window-content">
-                    <div className="settings-window-head">
-                      <div className="settings-heading">
-                        {!desktopNavigation && (
-                          <DestinationNavigation
-                            page={page}
-                            navigate={navigate}
-                            placement="mobile"
-                            pendingApprovals={pendingApprovals}
-                            pendingSkills={pendingSkills}
-                            locked={locked}
-                          />
-                        )}
-                        <h2
-                          className={
-                            desktopNavigation ||
-                            page === 'agents' ||
-                            page === 'new-agent'
-                              ? 'settings-page-title'
-                              : 'sr-only'
-                          }
-                        >
-                          {pageLabel}
-                        </h2>
-                        {page && SETTINGS_PAGE_META[page] && (
-                          <span
-                            className="settings-scope"
-                            data-scope={SETTINGS_PAGE_META[page]?.scope}
-                          >
-                            {SETTINGS_PAGE_META[page]?.scope === 'agent' ? (
-                              <>
-                                <AgentAvatar
-                                  id={settingsAgent.id}
-                                  name={settingsAgent.name}
-                                  size={16}
-                                />
-                                <strong>{settingsAgent.name}</strong>
-                                <span className="settings-scope-sub">
-                                  · only this agent
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <GlobeIcon size={12} />
-                                All agents
-                              </>
-                            )}
-                          </span>
-                        )}
-                        {page === 'agents' && (
-                          <p className="settings-profile-description">
-                            Check each agent’s model, access and recent
-                            activity.
-                          </p>
-                        )}
-                        {page && SETTINGS_PAGE_META[page] && (
-                          <p className="settings-profile-description">
-                            {SETTINGS_PAGE_META[page]?.description(
-                              settingsAgent.name,
-                              mainAgent.name,
-                              settingsAgent.workspaceRole === 'helper',
-                            )}
-                          </p>
-                        )}
-                      </div>
-                      <SettingsArtwork page={page} />
+                  <div className="settings-view-column">
+                    {isSettingsPage(page) && (
+                      <SettingsNavigation
+                        page={page}
+                        agentName={settingsAgent.name}
+                        navigate={navigate}
+                        waiting={waiting}
+                        locked={locked}
+                      />
+                    )}
+                    <div className="settings-view-head">
+                      <h2>{pageLabel}</h2>
+                      {PAGE_INTROS[page] && (
+                        <p>{PAGE_INTROS[page](settingsAgent.name)}</p>
+                      )}
                       {locked && (
                         <span id="settings-window-locked" className="sr-only">
                           Settings stay on this page until the change finishes.
                         </span>
                       )}
-                      <button
-                        type="button"
-                        className="studio-tool-button"
-                        aria-label="Open companion chat"
-                        title="Back to chat"
-                        aria-describedby={
-                          locked ? 'settings-window-locked' : undefined
-                        }
-                        disabled={locked}
-                        onClick={openConversation}
-                      >
-                        <XIcon size={18} />
-                      </button>
                     </div>
-                    <div className="settings-window-page" ref={settingsPageRef}>
-                      {page === 'new-agent' ? (
+                    <div className="settings-window-page">
+                      {page === 'settings' ? (
+                        <SettingsIndex
+                          agentName={settingsAgent.name}
+                          navigate={navigate}
+                          now={settingsNow}
+                          waiting={waiting}
+                        />
+                      ) : page === 'new-agent' ? (
                         newAgent
                       ) : page === 'agents' ? (
                         <AgentsView
@@ -892,95 +835,9 @@ export function WorkspaceShell({
                             openConversation();
                           }}
                         />
-                      ) : page === 'profile' ? (
-                        profile
-                      ) : page === 'model' ? (
-                        model
-                      ) : page === 'appearance' ? (
-                        <div className="sk-page settings-appearance-page">
-                          <AppearancePage />
-                          {/* The workspace's own name and picture, shown in
-                              the sidebar: how it looks, so it lives here. */}
-                          <SettingsSection
-                            id="workspace-identity"
-                            className="settings-workspace-identity"
-                            title="Workspace name & picture"
-                            description="How this workspace shows in the sidebar. Click the picture to change it."
-                          >
-                            <div className="sk-card workspace-identity-card">
-                              <AgentPresence
-                                agent={mainAgent}
-                                connection={connection}
-                                companyName={companyName}
-                                placement="sidebar"
-                                hasAvatar={hasAvatar}
-                                onChangeWorkspaceAvatar={
-                                  onChangeWorkspaceAvatar
-                                }
-                              />
-                            </div>
-                          </SettingsSection>
-                        </div>
-                      ) : page === 'notifications' ? (
-                        <NotificationsPage />
-                      ) : page === 'runtime' ? (
-                        runtime
-                      ) : page === 'approvals' ? (
-                        approvals
-                      ) : page === 'automations' ? (
-                        automations
-                      ) : page === 'memory' ? (
-                        memory
-                      ) : page === 'skills' ? (
-                        skills
-                      ) : page === 'usage' ? (
-                        usage
-                      ) : page === 'logs' ? (
-                        logs
-                      ) : page === 'health' ? (
-                        <div className="sk-page settings-health-page">
-                          {health}
-                          <div className="settings-form">
-                            <AgentFilesPanel agentId={settingsAgent.id} />
-                          </div>
-                        </div>
-                      ) : page === 'connectors' ? (
-                        <>
-                          <button
-                            type="button"
-                            className="ui-button"
-                            onClick={() =>
-                              navigate({ kind: 'page', page: 'capabilities' })
-                            }
-                          >
-                            <PhosphorIcon name="tool" />
-                            Manage external tools (MCP)
-                          </button>
-                          {connectorContent}
-                        </>
-                      ) : page === 'files' ? (
-                        <WorkspaceFiles online={connection === 'online'} />
-                      ) : page === 'capabilities' ? (
-                        <>
-                          {chatTools}
-                          {builtinTools}
-                          <details className="sk-disclosure tools-inventory-details">
-                            <summary>
-                              Registered tools and runtime details
-                            </summary>
-                            <WorkspaceCapabilities
-                              online={connection === 'online'}
-                            />
-                          </details>
-                          {connectorContent}
-                        </>
-                      ) : page === 'work' ? (
-                        <WorkspaceHub
-                          agents={agents}
-                          online={connection === 'online'}
-                          initialSection="Tasks"
-                        />
-                      ) : null}
+                      ) : (
+                        settings[page]
+                      )}
                     </div>
                   </div>
                 </section>
@@ -992,6 +849,7 @@ export function WorkspaceShell({
       {drawerShown && (
         <SessionDrawer
           onClose={() => setDrawerOpen(false)}
+          onClosed={onChatListClosed}
           onNewChat={() => {
             setDrawerOpen(false);
             newChat();
@@ -1059,14 +917,14 @@ function InboxButton({
         <button
           ref={button}
           type="button"
-          className="studio-tool-button needs-you-button has-items"
-          aria-label={`Inbox, ${inbox.count} need you`}
+          className="needs-you-button"
+          aria-label={`Inbox, ${inbox.count} waiting`}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
-          <InboxIcon size={16} />
-          <span>Needs you</span> {inbox.count}
+          <i aria-hidden />
+          {inbox.count} waiting
         </button>
       )}
       {open && (

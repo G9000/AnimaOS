@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { render, row as settingsRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
@@ -37,10 +38,11 @@ function renderPage(
 ) {
   const onShowInChat = vi.fn();
   const onFocusHandled = vi.fn();
-  render(
+  const { unmount } = render(
     <AutomationsPage
       view={view}
       agentId="agent-main"
+      agentName="Nova"
       version={0}
       online={extra.online ?? true}
       telegramConnectorId={null}
@@ -49,8 +51,11 @@ function renderPage(
       onShowInChat={onShowInChat}
     />,
   );
-  return { onShowInChat, onFocusHandled };
+  return { onShowInChat, onFocusHandled, unmount };
 }
+
+/** The switch on an automation's row. */
+const turnOn = (name: string) => screen.getByRole('switch', { name });
 
 const agentMade = automationFixture('schedule-1', {
   name: '<b>Stretch</b>',
@@ -140,7 +145,9 @@ describe('AutomationsPage', () => {
       within(row).getByText(/may have completed some effects/i),
     ).toBeVisible();
     expect(
-      within(row).getByText(/main chat.*before using run now or resume/i),
+      within(row).getByText(
+        /main chat.*before you run it again or turn it on/i,
+      ),
     ).toBeVisible();
     expectNoAutomationMutation(view);
 
@@ -218,9 +225,7 @@ describe('AutomationsPage', () => {
     expect(view.runNow).toHaveBeenCalledTimes(1);
     expect(view.runNow).toHaveBeenCalledWith(interrupted);
     expect(view.setEnabled).not.toHaveBeenCalled();
-    await user.click(
-      within(row).getByRole('button', { name: 'Resume', exact: true }),
-    );
+    await user.click(turnOn(interrupted.name));
     expect(view.setEnabled).toHaveBeenCalledTimes(1);
     expect(view.setEnabled).toHaveBeenCalledWith(interrupted, true);
     expect(view.runNow).toHaveBeenCalledTimes(1);
@@ -248,11 +253,11 @@ describe('AutomationsPage', () => {
     expect(
       within(
         screen.getByRole('article', { name: ordinaryFailure.name }),
-      ).getByText(/Last: Failed/),
+      ).getByText(/Last time: Failed/),
     ).toBeVisible();
     expect(
       within(screen.getByRole('article', { name: stopped.name })).getByText(
-        /Last: Stopped/,
+        /Last time: Stopped/,
       ),
     ).toBeVisible();
     expect(screen.queryByText('Needs review')).not.toBeInTheDocument();
@@ -282,15 +287,11 @@ describe('AutomationsPage', () => {
     expect(
       within(row).getByRole('button', { name: 'Run now', exact: true }),
     ).toBeDisabled();
-    expect(
-      within(row).getByRole('button', { name: 'Resume', exact: true }),
-    ).toBeDisabled();
+    expect(turnOn(interrupted.name)).toBeDisabled();
     await user.click(
       within(row).getByRole('button', { name: 'Run now', exact: true }),
     );
-    await user.click(
-      within(row).getByRole('button', { name: 'Resume', exact: true }),
-    );
+    await user.click(turnOn(interrupted.name));
     await user.click(
       within(drawer).getByRole('button', { name: 'Close history' }),
     );
@@ -303,21 +304,27 @@ describe('AutomationsPage', () => {
     renderPage(fakeView({ automations: [agentMade, heartbeat] }));
 
     const row = screen.getByRole('article', { name: '<b>Stretch</b>' });
-    expect(within(row).getByText('<b>Stretch</b>')).toBeInTheDocument();
+    expect(
+      within(settingsRow('<b>Stretch</b>')).getByText('<b>Stretch</b>'),
+    ).toBeInTheDocument();
     expect(
       within(row).getByText('**Remind** me to stretch'),
     ).toBeInTheDocument();
+    expect(within(row).getByText(/^Every 30 min\. Next run/)).toBeVisible();
     expect(
-      within(row).getByText('every 30 min · 08:00–22:00, weekdays (UTC)'),
-    ).toBeInTheDocument();
-    expect(within(row).getByText(/Last: Failed/)).toBeInTheDocument();
-    expect(within(row).getByText(/2 failed in a row/)).toBeInTheDocument();
+      within(row).getByText('Only 08:00–22:00, weekdays (UTC).'),
+    ).toBeVisible();
+    expect(within(row).getByText(/Last time: Failed/)).toBeVisible();
+    expect(settingsRow('<b>Stretch</b>')).toHaveTextContent(
+      'The last 2 runs failed',
+    );
     expect(within(row).getByText(AGENT_CREATED_NOTE)).toBeInTheDocument();
-    const paused = screen.getByRole('article', { name: 'Heartbeat' });
-    expect(within(paused).getAllByText('Paused').length).toBeGreaterThan(0);
+    expect(settingsRow('Heartbeat')).toHaveTextContent('Paused');
+    expect(turnOn('Heartbeat')).not.toBeChecked();
+    // A check-in that exists is not offered again.
     expect(
-      screen.getByRole('button', { name: 'Add heartbeat' }),
-    ).toBeDisabled();
+      screen.queryByRole('switch', { name: 'Check in now and then' }),
+    ).toBeNull();
     expect(document.querySelector('.automations-page strong')).toBeNull();
   });
 
@@ -334,19 +341,19 @@ describe('AutomationsPage', () => {
     renderPage(fakeView({ automations: [sneaky] }));
 
     const row = screen.getByRole('article', { name: 'Backup⟨U+202E⟩' });
-    expect(within(row).getByText('Backup⟨U+202E⟩')).toBeInTheDocument();
+    expect(settingsRow('Backup⟨U+202E⟩')).toBeInTheDocument();
     expect(within(row).getByText('Run⟨U+200B⟩backup')).toBeInTheDocument();
-    expect(row.textContent).not.toContain(override);
+    expect(document.body.textContent).not.toContain(override);
     expect(row.textContent).not.toContain(zeroWidth);
 
-    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    await user.click(within(row).getByRole('button', { name: 'Change' }));
     const form = screen.getByRole('form', { name: 'Edit Backup⟨U+202E⟩' });
     expect(
       within(form).getByText('This text contains 2 invisible characters'),
     ).toBeInTheDocument();
   });
 
-  it('runs, pauses, resumes, and deletes after confirming, with no thread to open', async () => {
+  it('runs, turns off and on, and removes after confirming, with no thread to open', async () => {
     const user = userEvent.setup();
     const view = fakeView({ automations: [agentMade, heartbeat] });
     renderPage(view);
@@ -354,24 +361,17 @@ describe('AutomationsPage', () => {
 
     await user.click(within(row).getByRole('button', { name: 'Run now' }));
     expect(view.runNow).toHaveBeenCalledWith(agentMade);
-    await user.click(within(row).getByRole('button', { name: 'Pause' }));
+    await user.click(turnOn('<b>Stretch</b>'));
     expect(view.setEnabled).toHaveBeenCalledWith(agentMade, false);
-    await user.click(
-      within(screen.getByRole('article', { name: 'Heartbeat' })).getByRole(
-        'button',
-        { name: 'Resume' },
-      ),
-    );
+    await user.click(turnOn('Heartbeat'));
     expect(view.setEnabled).toHaveBeenCalledWith(heartbeat, true);
     expect(
       within(row).queryByRole('button', { name: 'Open thread' }),
     ).toBeNull();
 
-    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await user.click(within(row).getByRole('button', { name: 'Remove' }));
     expect(view.remove).not.toHaveBeenCalled();
-    await user.click(
-      within(row).getByRole('button', { name: 'Confirm delete' }),
-    );
+    await user.click(within(row).getByRole('button', { name: 'Yes, remove' }));
     expect(view.remove).toHaveBeenCalledWith(agentMade);
   });
 
@@ -387,7 +387,7 @@ describe('AutomationsPage', () => {
     const view = fakeView();
     renderPage(view);
 
-    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'New automation' });
     await user.type(within(form).getByLabelText('Name'), 'Stretch');
     await user.type(
@@ -420,7 +420,7 @@ describe('AutomationsPage', () => {
   it('explains an unknown phrase and shows the daemon problem with a cron expression', async () => {
     const user = userEvent.setup();
     renderPage(fakeView());
-    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'New automation' });
     await user.type(within(form).getByLabelText('Prompt'), 'Check');
     await user.type(within(form).getByLabelText('When'), 'whenever');
@@ -449,7 +449,7 @@ describe('AutomationsPage', () => {
     vi.mocked(daemon.previewAutomation).mockResolvedValue([10]);
     const view = fakeView();
     renderPage(view);
-    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'New automation' });
     await user.type(within(form).getByLabelText('Prompt'), 'Check');
     await user.type(within(form).getByLabelText('When'), 'every hour');
@@ -481,7 +481,7 @@ describe('AutomationsPage', () => {
     await user.click(
       within(screen.getByRole('article', { name: '<b>Stretch</b>' })).getByRole(
         'button',
-        { name: 'Edit' },
+        { name: 'Change' },
       ),
     );
     const form = screen.getByRole('form', { name: 'Edit <b>Stretch</b>' });
@@ -512,7 +512,7 @@ describe('AutomationsPage', () => {
     await user.click(
       within(screen.getByRole('article', { name: 'Digest' })).getByRole(
         'button',
-        { name: 'Edit' },
+        { name: 'Change' },
       ),
     );
     const form = screen.getByRole('form', { name: 'Edit Digest' });
@@ -544,7 +544,7 @@ describe('AutomationsPage', () => {
     await user.click(
       within(screen.getByRole('article', { name: 'Digest' })).getByRole(
         'button',
-        { name: 'Edit' },
+        { name: 'Change' },
       ),
     );
     const form = screen.getByRole('form', { name: 'Edit Digest' });
@@ -569,7 +569,7 @@ describe('AutomationsPage', () => {
     await user.click(
       within(screen.getByRole('article', { name: '<b>Stretch</b>' })).getByRole(
         'button',
-        { name: 'Edit' },
+        { name: 'Change' },
       ),
     );
     const form = screen.getByRole('form', { name: 'Edit <b>Stretch</b>' });
@@ -586,7 +586,7 @@ describe('AutomationsPage', () => {
   it('does not crash on a half-typed time zone', async () => {
     const user = userEvent.setup();
     renderPage(fakeView());
-    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'New automation' });
     await user.type(within(form).getByLabelText('Prompt'), 'Check');
     await user.type(within(form).getByLabelText('When'), 'tomorrow at 9am');
@@ -605,7 +605,7 @@ describe('AutomationsPage', () => {
     const user = userEvent.setup();
     const preview = vi.mocked(daemon.previewAutomation);
     renderPage(fakeView());
-    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'New automation' });
     const create = () =>
       within(form).getByRole('button', { name: 'Create automation' });
@@ -628,11 +628,13 @@ describe('AutomationsPage', () => {
     expect(create()).toBeEnabled();
   });
 
-  it('adds the heartbeat in the browser time zone', async () => {
+  it('starts the check-in in the browser time zone', async () => {
     const user = userEvent.setup();
     const view = fakeView();
     renderPage(view);
-    await user.click(screen.getByRole('button', { name: 'Add heartbeat' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Check in now and then' }),
+    );
     expect(view.createHeartbeat).toHaveBeenCalledWith(localTimeZone());
   });
 
@@ -649,7 +651,7 @@ describe('AutomationsPage', () => {
     await user.click(
       within(screen.getByRole('article', { name: '<b>Stretch</b>' })).getByRole(
         'button',
-        { name: 'History' },
+        { name: 'Earlier runs' },
       ),
     );
 
@@ -703,52 +705,54 @@ describe('AutomationsPage', () => {
       removesAtMs: FIRED + 60_000 + 86_400_000,
     });
 
-    it('sorts rows into Upcoming, Repeating and Done with their notes', () => {
-      renderPage(fakeView({ automations: [done, repeating, upcoming] }));
+    const listed = (name: string) =>
+      within(screen.getByRole('list', { name }))
+        .getAllByRole('article')
+        .map((item) => item.getAttribute('aria-label'));
 
-      const group = (name: string) =>
-        screen.getByRole('region', { name });
+    it('lists what repeats, then what is coming up, then what is done', () => {
+      renderPage(fakeView({ automations: [done, upcoming, repeating] }));
+      expect(listed('On a schedule')).toEqual([
+        'Morning brief',
+        'Call the bank',
+      ]);
+      expect(listed('Done')).toEqual(['Stand-up notes']);
       expect(
-        within(group('Upcoming')).getByRole('article', { name: 'Call the bank' }),
-      ).toBeVisible();
-      expect(
-        within(group('Repeating')).getByRole('article', { name: 'Morning brief' }),
-      ).toBeVisible();
-      expect(
-        within(group('Done')).getByRole('article', { name: 'Stand-up notes' }),
-      ).toBeVisible();
-      expect(
-        within(group('Upcoming')).getByText(
-          'One-time. Each one clears itself a day after it’s done.',
+        within(screen.getByRole('region', { name: 'Done' })).getByText(
+          'Kept for a day so you can find them. The card in the chat stays.',
         ),
       ).toBeVisible();
-      expect(
-        within(group('Done')).getByText(
-          'Kept for a day so you can find them, then removed. The card in the chat stays.',
-        ),
-      ).toBeVisible();
-      expect(screen.queryByRole('region', { name: 'Needs review' })).toBeNull();
     });
 
-    it('leaves out the groups that have nothing in them', () => {
-      renderPage(fakeView({ automations: [repeating] }));
-      expect(screen.getByRole('region', { name: 'Repeating' })).toBeVisible();
-      expect(screen.queryByRole('region', { name: 'Upcoming' })).toBeNull();
+    it('leaves out Done when nothing is done, and says what to do when empty', () => {
+      const first = renderPage(fakeView({ automations: [repeating] }));
       expect(screen.queryByRole('region', { name: 'Done' })).toBeNull();
+      expect(screen.queryByText(/Nothing yet/)).toBeNull();
+      first.unmount();
+      renderPage(fakeView());
+      expect(
+        within(screen.getByRole('region', { name: 'On a schedule' })).getByText(
+          /Nothing yet\. Tell Nova what to do and when/,
+        ),
+      ).toBeVisible();
     });
 
-    it('keeps an interrupted automation in Needs review, above the rest', () => {
-      renderPage(fakeView({ automations: [repeating, interrupted] }));
-      const review = screen.getByRole('region', { name: 'Needs review' });
-      expect(
-        within(review).getByRole('article', { name: interrupted.name }),
-      ).toBeVisible();
-      expect(
-        within(screen.getByRole('region', { name: 'Repeating' })).queryByRole(
-          'article',
-          { name: interrupted.name },
-        ),
-      ).toBeNull();
+    it('puts an interrupted automation above the rest, even the check-in', () => {
+      renderPage(
+        fakeView({
+          automations: [
+            repeating,
+            { ...interrupted, preset: 'heartbeat' as const },
+          ],
+        }),
+      );
+      expect(listed('On a schedule')).toEqual([
+        interrupted.name,
+        'Morning brief',
+      ]);
+      expect(settingsRow(interrupted.name)).toHaveTextContent(
+        'Needs you to check it',
+      );
     });
 
     it('shows a done reminder in the chat from its row, with no run controls', async () => {
@@ -758,8 +762,12 @@ describe('AutomationsPage', () => {
 
       expect(within(row).getByText(/^Done at .* · clears /)).toBeVisible();
       expect(within(row).queryByRole('button', { name: 'Run now' })).toBeNull();
-      expect(within(row).queryByRole('button', { name: 'Pause' })).toBeNull();
-      await user.click(within(row).getByRole('button', { name: 'Show in chat' }));
+      expect(
+        screen.queryByRole('switch', { name: 'Stand-up notes' }),
+      ).toBeNull();
+      await user.click(
+        within(row).getByRole('button', { name: 'Show in chat' }),
+      );
       expect(onShowInChat).toHaveBeenCalledWith({ automationId: 'notes' });
     });
 
@@ -776,6 +784,7 @@ describe('AutomationsPage', () => {
         <AutomationsPage
           view={fakeView({ automations: [repeating, telegram, discord] })}
           agentId="agent-main"
+          agentName="Nova"
           version={0}
           online
           telegramConnectorId="tg-1"
@@ -783,21 +792,17 @@ describe('AutomationsPage', () => {
           onShowInChat={vi.fn()}
         />,
       );
-      const chips = (name: string) =>
-        within(
-          within(screen.getByRole('article', { name })).getByRole('list', {
-            name: 'Goes to',
-          }),
-        )
-          .getAllByRole('listitem')
-          .map((item) => item.textContent);
+      const goesTo = (name: string) =>
+        within(screen.getByRole('article', { name })).getByText(/Goes to/)
+          .textContent;
 
-      expect(chips('Morning brief')).toEqual(['Main chat']);
-      expect(chips('Pay rent')).toEqual(['Main chat', 'Telegram']);
-      expect(chips('Weekly review')).toEqual([
-        'Discord #home',
-        '+ note in main chat',
-      ]);
+      expect(goesTo('Morning brief')).toMatch(/Goes to your main chat\.$/);
+      expect(goesTo('Pay rent')).toMatch(
+        /Goes to your main chat and Telegram\.$/,
+      );
+      expect(goesTo('Weekly review')).toMatch(
+        /Goes to Discord #home and a note in your main chat\.$/,
+      );
     });
   });
 });

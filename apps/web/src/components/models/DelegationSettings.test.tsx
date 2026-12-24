@@ -1,10 +1,5 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, row } from '../../test/render-open';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentDetail } from '../../lib/types';
@@ -68,7 +63,7 @@ function panel(
       resetError={null}
       saveSettings={save}
       resetAgent={vi.fn()}
-      sections={section === 'access' ? ['access', 'builtins'] : [section]}
+      sections={[section]}
     />
   );
 }
@@ -97,7 +92,7 @@ describe('Helper routing and limits', () => {
         sections={['model']}
       />,
     );
-    expect(screen.getByRole('heading', { name: 'Helpers' })).toBeVisible();
+    expect(row('Helpers')).toBeInTheDocument();
   });
   it('grants background helper tools only after the owner changes the separate ability', async () => {
     const save = makeSave();
@@ -262,7 +257,7 @@ describe('DelegationSettings draft', () => {
         resetError={null}
         saveSettings={save}
         resetAgent={vi.fn()}
-        sections={['model', 'access', 'builtins']}
+        sections={['model', 'access']}
       />,
     );
     fireEvent.click(screen.getByLabelText('Allow background helpers'));
@@ -278,6 +273,7 @@ describe('DelegationSettings draft', () => {
       }),
     );
     expect(save).toHaveBeenCalledOnce();
+    // It says "Saving…" until the save has settled.
     expect(
       await screen.findByRole('button', { name: 'Save helper settings' }),
     ).toBeDisabled();

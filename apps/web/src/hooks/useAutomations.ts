@@ -8,6 +8,7 @@ import {
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon } from '../lib/daemon-api';
+import { useResetOnChange } from './useResetOnChange';
 
 export interface AutomationsOptions {
   /** The companion whose automations these are; null reads nothing. */
@@ -64,6 +65,15 @@ export function useAutomations({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<number | null>(null);
   const reading = useRef<AbortController | null>(null);
+
+  // One agent's list and problems are never shown as another's.
+  useResetOnChange([agentId], () => {
+    setAutomations([]);
+    setLoaded(false);
+    setReadError(null);
+    setActionError(null);
+    setActionStatus(null);
+  });
 
   const load = useCallback(async () => {
     if (!agentId) return;

@@ -1,38 +1,82 @@
-import type { ReactNode } from 'react';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
+import {
+  createContext,
+  useContext,
+  useId,
+  useState,
+  type ReactNode,
+} from 'react';
 import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
+
+/** True inside `SettingsRows`: a section there is one opening row. */
+const AsRow = createContext(false);
 
 /**
  * The building blocks every settings page shares, so they read alike: a
  * section is a short title and one line of description, with its one action
  * on the right, then a card of rows. A row puts what a setting is on the
- * left and its control on the right. Styles live in settings-kit.css.
+ * left and its control on the right; a row with more to it opens in place.
+ * Styles live in settings-kit.css.
  */
 export function SettingsSection({
   title,
   description,
+  now,
+  note,
   action,
   children,
   id,
+  part,
   className = '',
 }: {
   title: ReactNode;
   description?: ReactNode;
+  /** How it stands now, for a section shown as one row of `SettingsRows`. */
+  now?: ReactNode;
+  /** A word or two at the end of the title line, such as whose this is. */
+  note?: ReactNode;
   /** The section's one action (Add, New…), beside the title. */
   action?: ReactNode;
   children?: ReactNode;
   /** The heading's id, for aria-labelledby. */
   id?: string;
+  /** Links and the page list reach it at `#/<page>/<part>`. */
+  part?: string;
   className?: string;
 }) {
+  const ownId = useId();
+  const headingId = id ?? ownId;
+  if (useContext(AsRow))
+    return (
+      <SettingsMore
+        title={<span id={id}>{title}</span>}
+        description={now}
+        part={part}
+        className={className}
+        eager
+      >
+        {description && <p className="sk-note">{description}</p>}
+        {children}
+        {action && <div className="sk-section-action">{action}</div>}
+      </SettingsMore>
+    );
   return (
-    <section className={`sk-section ${className}`.trim()} aria-labelledby={id}>
+    <section
+      id={part && `settings-${part}`}
+      className={`sk-section ${className}`.trim()}
+      aria-labelledby={headingId}
+    >
       <div className="sk-section-head">
         <div className="sk-section-text">
-          <h2 id={id} className="sk-section-title">
+          <h2 id={headingId} className="sk-section-title">
             {title}
           </h2>
           {description && <p className="sk-section-desc">{description}</p>}
         </div>
+        {note && <small className="sk-section-note">{note}</small>}
         {action && <div className="sk-section-action">{action}</div>}
       </div>
       {children}
@@ -89,6 +133,164 @@ export function SettingsRow({
         </div>
         {control && <div className="sk-row-control">{control}</div>}
       </div>
+      {children}
+    </Tag>
+  );
+}
+
+/** A card whose sections are one opening row each, so a page lists what can
+ *  be set and opens one thing at a time. */
+export function SettingsRows({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label?: string;
+}) {
+  return (
+    <div
+      className="sk-card"
+      role={label ? 'group' : undefined}
+      aria-label={label}
+    >
+      <AsRow.Provider value>{children}</AsRow.Provider>
+    </div>
+  );
+}
+
+/** One of a few values, side by side. */
+export function SettingsChoice<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+  ownerOnly,
+}: {
+  label: string;
+  options: readonly { value: T; label: string; tone?: string }[];
+  /** Null when it is none of them. */
+  value: T | null;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  /** An agent can neither see nor set it, such as what it may do itself. */
+  ownerOnly?: boolean;
+}) {
+  return (
+    <SegmentedControl<T>
+      className="sk-segmented"
+      aria-label={label}
+      data-agent-hidden={ownerOnly || undefined}
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      {options.map((option) => (
+        <SegmentedControlItem
+          key={option.value}
+          value={option.value}
+          data-tone={option.tone}
+        >
+          {option.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
+
+/** A row with more to it: what it is now, and the rest when opened. The rest
+ *  loads the first time it opens and then stays, so nothing typed is lost;
+ *  `eager` rows, whose rest is small, have it ready. */
+export function SettingsMore({
+  title,
+  icon,
+  description,
+  control,
+  children,
+  part,
+  className = '',
+  as: Tag = 'div',
+  defaultOpen = false,
+  eager = false,
+  cue,
+  group,
+  onOpenChange,
+}: {
+  title: ReactNode;
+  /** A service's own logo; plain rows have none. */
+  icon?: ReactNode;
+  description?: ReactNode;
+  /** Usable without opening the row, such as its switch. */
+  control?: ReactNode;
+  children: ReactNode;
+  /** Links reach it at `#/<page>/<part>`, and open it. */
+  part?: string;
+  className?: string;
+  as?: 'div' | 'li';
+  defaultOpen?: boolean;
+  eager?: boolean;
+  /** What opening it does, in a word, in place of the arrow: Connect. */
+  cue?: string;
+  /** Rows that share a group open one at a time. */
+  group?: string;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [opened, setOpened] = useState(defaultOpen);
+  return (
+    <Tag className={`sk-row sk-more ${className}`.trim()}>
+      <details
+        id={part && `settings-${part}`}
+        name={group}
+        open={defaultOpen || undefined}
+        onToggle={(event) => {
+          // A row inside this one opening is not this one opening.
+          if (event.target !== event.currentTarget) return;
+          const { open } = event.currentTarget;
+          if (open) setOpened(true);
+          onOpenChange?.(open);
+        }}
+      >
+        <summary>
+          {icon && <span className="sk-more-icon">{icon}</span>}
+          <span className="sk-row-text">
+            <span className="sk-row-title">{title}</span>
+            {description && <span className="sk-row-desc">{description}</span>}
+          </span>
+          {cue && <span className="sk-more-cue">{cue}</span>}
+          <PhosphorIcon name="down" />
+        </summary>
+        <div className="sk-more-body">
+          {(eager || opened) && (
+            <AsRow.Provider value={false}>{children}</AsRow.Provider>
+          )}
+        </div>
+      </details>
+      {control && <div className="sk-row-control">{control}</div>}
+    </Tag>
+  );
+}
+
+/** One line inside an opened row: what it is, and its value or control. */
+export function SettingsLine({
+  label,
+  description,
+  children,
+  as: Tag = 'div',
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
+  /** `label` when the line holds one form control. */
+  as?: 'div' | 'li' | 'label';
+}) {
+  return (
+    <Tag className="sk-line">
+      <span className="sk-line-text">
+        <span>{label}</span>
+        {description && <small>{description}</small>}
+      </span>
       {children}
     </Tag>
   );

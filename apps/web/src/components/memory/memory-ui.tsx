@@ -41,13 +41,13 @@ export function ConfirmRow({
       }}
     >
       <span className="memory-confirm-text">{prompt}</span>
-      <button type="button" className="studio-tool-button" onClick={onConfirm}>
+      <button type="button" className="ui-button" onClick={onConfirm}>
         {confirmLabel}
       </button>
       <button
         type="button"
         ref={keepRef}
-        className="studio-tool-button"
+        className="ui-button"
         onClick={onKeep}
       >
         Keep
@@ -75,7 +75,7 @@ export function InvisibleCharacters({
       {refused > 0 && (
         <button
           type="button"
-          className="studio-tool-button"
+          className="ui-button"
           onClick={() => onStrip(stripped)}
         >
           Remove invisible characters

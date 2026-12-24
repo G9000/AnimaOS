@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openConsole, send, about } from './fixtures/journeys';
+import { openConsole, send, about, pickFromMenu } from './fixtures/journeys';
 import { createState, session } from './fixtures/state';
 
 test('reload and reconnect rejoin retained run without duplicate sends or deltas', async ({
@@ -65,7 +65,7 @@ test('mobile sessions drawer selects a retained session and preserves home draft
   const agent = page.getByRole('button', { name: 'Anima, menu' });
   const history = async () => {
     await agent.click();
-    await page.getByRole('menuitem', { name: 'Other conversations' }).click();
+    await page.getByRole('menuitem', { name: 'See all chats' }).click();
     await expect(page.getByRole('button', { name: 'Close history' })).toBeVisible();
   };
   await field.fill('Keep my draft');
@@ -84,7 +84,7 @@ test('mobile sessions drawer selects a retained session and preserves home draft
   await expect(
     page.getByText('Mobile response', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Main chat', exact: true }).click();
+  await pickFromMenu(page, 'Main chat');
   await expect(field).toHaveValue('Keep my draft');
   await history();
   await page.getByRole('navigation', { name: 'Sessions' })

@@ -1,22 +1,30 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import {
   APPEARANCE_ACCENT_HEX,
   APPEARANCE_ACCENTS,
   APPEARANCE_DENSITIES,
   APPEARANCE_TEXT_SIZES,
   APPEARANCE_THEMES,
+  accentHex,
   useAppearancePreferences,
   type AppearanceAccent,
   type AppearanceDensity,
   type AppearanceTextSize,
   type AppearanceTheme,
 } from '../lib/appearance-preferences';
+import {
+  SettingsCard,
+  SettingsChoice,
+  SettingsLine,
+  SettingsMore,
+  SettingsRow,
+  SettingsSection,
+} from './settings/SettingsKit';
 
 const THEMES: Record<AppearanceTheme, string> = {
   dark: 'Dark',
@@ -44,179 +52,155 @@ const DENSITIES: Record<AppearanceDensity, string> = {
   compact: 'Compact',
 };
 
-function ReadingChoice<T extends string>({
-  icon,
-  label,
-  description,
-  options,
-  names,
-  value,
-  onChange,
-}: {
-  icon: PhosphorIconName;
-  label: string;
-  description?: string;
-  options: readonly T[];
-  names: Record<T, string>;
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  const descriptionId = useId();
-  return (
-    <div className="appearance-row">
-      <div className="appearance-copy">
-        <PhosphorIcon name={icon} />
-        <strong>{label}</strong>
-        {description && <small id={descriptionId}>{description}</small>}
-      </div>
-      <SegmentedControl
-        className="ph-segments"
-        aria-label={label}
-        aria-describedby={description ? descriptionId : undefined}
-        value={value}
-        onValueChange={(next) => {
-          if (next !== null) onChange(next);
-        }}
-      >
-        {options.map((option) => (
-          <SegmentedControlItem key={option} value={option}>
-            {names[option]}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
-    </div>
-  );
-}
+const choices = <T extends string>(
+  values: readonly T[],
+  names: Record<T, string>,
+) => values.map((value) => ({ value, label: names[value] }));
 
 const SWITCHES = [
-  ['reduceMotion', 'pause', 'Reduce motion', 'Calmer orb and fewer animations'],
-  [
-    'advancedInput',
-    'terminal',
-    'Advanced input',
-    'Show Do, Plan and the model picker in chat',
-  ],
   [
     'showWork',
-    'list',
-    'Show work',
-    'Show steps, tools and timing while your agent works',
+    'Show each step while an agent works',
+    'Steps, tools and timing',
+  ],
+  ['reduceMotion', 'Keep the orb still', 'And fewer animations'],
+  [
+    'advancedInput',
+    'Show Do, Plan and the model in the message box',
+    'For choosing how each message runs',
   ],
 ] as const;
 
-export function AppearancePage() {
+/** How the app looks, for every agent in this browser. */
+export function AppearancePage({
+  children = null,
+}: {
+  /** The workspace's own name and picture. */
+  children?: ReactNode;
+}) {
   const id = useId();
   const [preferences, setPreferences] = useAppearancePreferences();
-  const customAccent = preferences.accent === 'custom';
+  const custom = preferences.accent === 'custom';
   return (
-    <section className="appearance-settings" aria-label="Display">
-      <ReadingChoice
-        icon="moon"
-        label="Theme"
-        description={
-          preferences.theme === 'system'
-            ? 'Follows your computer theme'
-            : undefined
-        }
-        options={APPEARANCE_THEMES}
-        names={THEMES}
+    <SettingsSection title="Look" part="look" note="For all agents">
+      <SegmentedControl<AppearanceTheme>
+        className="theme-cards"
+        aria-label="Theme"
         value={preferences.theme}
-        onChange={(theme) => setPreferences({ theme })}
-      />
-      <div className="appearance-row">
-        <div className="appearance-copy">
-          <PhosphorIcon name="palette" />
-          <strong>Accent</strong>
-          <small id={`${id}-accent`}>
-            {preferences.accent === 'custom'
-              ? `Custom · ${preferences.customAccent}`
-              : ACCENTS[preferences.accent]}
-          </small>
-        </div>
-        <div className="appearance-accent-options">
-          <SegmentedControl<AppearanceAccent>
-            className="appearance-presets"
-            aria-label="Accent"
-            aria-describedby={`${id}-accent`}
-            value={preferences.accent === 'custom' ? null : preferences.accent}
-            onValueChange={(accent) => {
-              if (accent !== null) setPreferences({ accent });
-            }}
-          >
-            {APPEARANCE_ACCENTS.map((accent) => (
-              <SegmentedControlItem
-                key={accent}
-                value={accent}
-                title={ACCENTS[accent]}
-                className="appearance-accent-choice"
-              >
-                <span
-                  aria-hidden="true"
-                  data-accent={accent}
-                  style={{ backgroundColor: APPEARANCE_ACCENT_HEX[accent] }}
-                />
-                <span className="sr-only">{ACCENTS[accent]}</span>
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-          <label
-            className="appearance-accent-choice"
-            data-selected={customAccent || undefined}
-            title="Pick your own colour"
-          >
-            <input
-              type="color"
-              aria-label="Custom accent"
-              value={preferences.customAccent}
-              onClick={() => setPreferences({ accent: 'custom' })}
-              onChange={(event) =>
-                setPreferences({
-                  accent: 'custom',
-                  customAccent: event.target.value.toLowerCase(),
-                })
-              }
-            />
-            <span data-accent="custom" aria-hidden="true">
-              {!customAccent && <PhosphorIcon name="plus" />}
+        onValueChange={(theme) => {
+          if (theme !== null) setPreferences({ theme });
+        }}
+      >
+        {APPEARANCE_THEMES.map((theme) => (
+          <SegmentedControlItem key={theme} value={theme}>
+            <span
+              className="theme-card-picture"
+              data-look={theme}
+              style={{ color: accentHex(preferences) }}
+              aria-hidden
+            >
+              <i />
+              <i />
+              <b />
             </span>
-          </label>
-        </div>
-      </div>
-      <ReadingChoice
-        icon="book"
-        label="Text size"
-        description="Chat and settings text"
-        options={APPEARANCE_TEXT_SIZES}
-        names={TEXT_SIZES}
-        value={preferences.textSize}
-        onChange={(textSize) => setPreferences({ textSize })}
-      />
-      <ReadingChoice
-        icon="sliders"
-        label="Density"
-        description="Space between messages and rows"
-        options={APPEARANCE_DENSITIES}
-        names={DENSITIES}
-        value={preferences.density}
-        onChange={(density) => setPreferences({ density })}
-      />
-      {SWITCHES.map(([key, icon, label, description]) => (
-        <label key={key} className="appearance-row appearance-switch">
-          <span className="appearance-copy">
-            <PhosphorIcon name={icon} />
-            <strong>{label}</strong>
-            <small id={`${id}-${key}`}>{description}</small>
-          </span>
-          <Switch
-            aria-label={label}
-            aria-describedby={`${id}-${key}`}
-            checked={preferences[key]}
-            onCheckedChange={(checked) => setPreferences({ [key]: checked })}
-          >
-            <SwitchThumb />
-          </Switch>
-        </label>
-      ))}
-    </section>
+            {THEMES[theme]}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+      <SettingsCard>
+        <SettingsRow
+          title="Accent"
+          description={
+            preferences.accent === 'custom'
+              ? `Your own, ${preferences.customAccent}`
+              : ACCENTS[preferences.accent]
+          }
+          control={
+            <div className="accent-choices">
+              <SegmentedControl<AppearanceAccent>
+                aria-label="Accent"
+                value={custom ? null : (preferences.accent as AppearanceAccent)}
+                onValueChange={(accent) => {
+                  if (accent !== null) setPreferences({ accent });
+                }}
+              >
+                {APPEARANCE_ACCENTS.map((accent) => (
+                  <SegmentedControlItem
+                    key={accent}
+                    value={accent}
+                    title={ACCENTS[accent]}
+                    style={{ color: APPEARANCE_ACCENT_HEX[accent] }}
+                  >
+                    <span className="sr-only">{ACCENTS[accent]}</span>
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+              <label
+                title="Pick your own colour"
+                data-selected={custom || undefined}
+                style={{ color: preferences.customAccent }}
+              >
+                <input
+                  type="color"
+                  aria-label="Custom accent"
+                  value={preferences.customAccent}
+                  onClick={() => setPreferences({ accent: 'custom' })}
+                  onChange={(event) =>
+                    setPreferences({
+                      accent: 'custom',
+                      customAccent: event.target.value.toLowerCase(),
+                    })
+                  }
+                />
+              </label>
+            </div>
+          }
+        />
+        <SettingsRow
+          title="Text size"
+          control={
+            <SettingsChoice
+              label="Text size"
+              options={choices(APPEARANCE_TEXT_SIZES, TEXT_SIZES)}
+              value={preferences.textSize}
+              onChange={(textSize) => setPreferences({ textSize })}
+            />
+          }
+        />
+        <SettingsRow
+          title="Spacing"
+          control={
+            <SettingsChoice
+              label="Spacing"
+              options={choices(APPEARANCE_DENSITIES, DENSITIES)}
+              value={preferences.density}
+              onChange={(density) => setPreferences({ density })}
+            />
+          }
+        />
+        <SettingsMore title="More about the chat" part="chat" eager>
+          {SWITCHES.map(([key, label, description]) => (
+            <SettingsLine
+              key={key}
+              as="label"
+              label={label}
+              description={<span id={`${id}-${key}`}>{description}</span>}
+            >
+              <Switch
+                aria-label={label}
+                aria-describedby={`${id}-${key}`}
+                checked={preferences[key]}
+                onCheckedChange={(checked) =>
+                  setPreferences({ [key]: checked })
+                }
+              >
+                <SwitchThumb />
+              </Switch>
+            </SettingsLine>
+          ))}
+        </SettingsMore>
+        {children}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

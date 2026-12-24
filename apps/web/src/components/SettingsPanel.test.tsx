@@ -1,12 +1,13 @@
 import {
   fireEvent,
   act,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
+import { render, renderClosed, row, toggleRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ChatGptClient,
@@ -41,16 +42,28 @@ vi.mock('./personality/PersonalityEditor', () => ({
   PersonalityEditor: ({
     agentId,
     disabled,
+    compactProfile = false,
   }: {
     agentId: string;
     disabled: boolean;
+    compactProfile?: boolean;
   }) => (
     <section
-      aria-label="Active personality editor"
+      aria-label={
+        compactProfile ? 'Personality rows' : 'Active personality editor'
+      }
       data-agent-id={agentId}
       data-disabled={String(disabled)}
     />
   ),
+}));
+// Its reads and runs are covered in TaskRegressionPanel.test.tsx.
+const comparison = vi.hoisted(() => vi.fn());
+vi.mock('./task-regressions/TaskRegressionPanel', () => ({
+  TaskRegressionPanel: (props: { agentId: string }) => {
+    comparison(props);
+    return <section aria-label="Sample tasks" data-agent-id={props.agentId} />;
+  },
 }));
 // WorkspaceContextPanel.test.tsx covers its grant-specific request lifecycle.
 vi.mock('./personality/WorkspaceContextPanel', () => ({
@@ -75,11 +88,42 @@ it('renders the active personality editor instead of editing an inactive legacy 
   ).not.toBeInTheDocument();
 });
 
-it('offers an idle task comparison entry in the existing agent profile', () => {
-  renderPanel(agent(), { sections: ['profile'] });
+it('reads the sample tasks only once the owner opens them, and closes them for another agent', async () => {
+  comparison.mockClear();
+  const view = renderClosed(
+    <SettingsPanel
+      agent={agent()}
+      providers={providers}
+      saving={false}
+      resetting={false}
+      saveError={null}
+      resetError={null}
+      saveSettings={vi.fn(async () => true)}
+      resetAgent={vi.fn()}
+      sections={['model']}
+    />,
+  );
+  expect(row('Try changes on sample tasks').open).toBe(false);
+  expect(comparison).not.toHaveBeenCalled();
+  toggleRow('Try changes on sample tasks');
   expect(
-    screen.getByRole('button', { name: 'Compare on saved tasks' }),
-  ).toHaveAttribute('aria-expanded', 'false');
+    await screen.findByRole('region', { name: 'Sample tasks' }),
+  ).toHaveAttribute('data-agent-id', 'agent-main');
+  view.rerender(
+    <SettingsPanel
+      agent={agent({ id: 'agent-next' })}
+      providers={providers}
+      saving={false}
+      resetting={false}
+      saveError={null}
+      resetError={null}
+      saveSettings={vi.fn(async () => true)}
+      resetAgent={vi.fn()}
+      sections={['model']}
+    />,
+  );
+  expect(row('Try changes on sample tasks').open).toBe(false);
+  expect(screen.queryByRole('region', { name: 'Sample tasks' })).toBeNull();
 });
 
 const providers: DaemonProvider[] = [
@@ -125,7 +169,7 @@ beforeEach(() => {
 it('grants programmatic chains separately while preserving current custom permissions', async () => {
   const current = agent({ toolNames: ['read_file', 'bash', 'legacy_custom'] });
   const saveSettings = vi.fn(async () => true);
-  renderPanel(current, { sections: ['access', 'builtins'], saveSettings });
+  renderPanel(current, { sections: ['access'], saveSettings });
   const toggle = await screen.findByLabelText('Allow programmatic tool chains');
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -155,7 +199,7 @@ it('keeps tool chains unavailable without the existing shell grant', async () =>
     },
   });
   renderPanel(agent({ toolNames: ['read_file'] }), {
-    sections: ['access', 'builtins'],
+    sections: ['access'],
   });
   expect(
     screen.getByLabelText('Allow programmatic tool chains'),
@@ -170,7 +214,7 @@ afterEach(() => vi.restoreAllMocks());
 it('enables workspace file operations while preserving unrelated grants', async () => {
   const saveSettings = vi.fn(async () => true);
   renderPanel(agent({ toolNames: ['read_file', 'custom_permission'] }), {
-    sections: ['builtins'],
+    sections: ['access'],
     saveSettings,
   });
   fireEvent.click(
@@ -220,7 +264,7 @@ function renderPanel(
     resetError: string | null;
     saveSettings: (patch: AgentUpdateInput) => Promise<boolean>;
     resetAgent: () => void;
-    sections: readonly SettingsSection[];
+    sections: readonly SettingsPanelSection[];
     isMainAgent: boolean;
     approvalPolicy: ApprovalPolicy | null;
   }> = {},
@@ -236,26 +280,12 @@ function renderPanel(
     resetAgent: vi.fn(),
     // Every part at once, so access and the built-in tool abilities that
     // live on the Tools page can be checked together.
-    sections: ['profile', 'model', 'access', 'builtins'] as const,
+    sections: ['profile', 'model', 'access'] as const,
     ...overrides,
   };
 
   const view = render(<SettingsPanel {...props} />);
-  revealFoldedControls(view.container);
   return { ...view, props };
-}
-
-/** The page folds the name fields behind Change and the individual
- *  abilities behind Specific permissions; open both, as the owner would. */
-function revealFoldedControls(container: HTMLElement) {
-  const identity = container.querySelector<HTMLButtonElement>(
-    '.profile-identity-row > .settings-item-action[aria-expanded="false"]',
-  );
-  if (identity && !identity.disabled) fireEvent.click(identity);
-  for (const details of container.querySelectorAll<HTMLDetailsElement>(
-    'details.settings-tools-advanced',
-  ))
-    details.open = true;
 }
 
 describe('talking with other agents', () => {
@@ -273,7 +303,7 @@ describe('talking with other agents', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: original }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(talkToggle()).not.toBeChecked();
     fireEvent.click(talkToggle());
@@ -293,7 +323,7 @@ describe('talking with other agents', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: ['read_file', ...talkTools] }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(talkToggle()).toBeChecked();
     fireEvent.click(talkToggle());
@@ -316,7 +346,7 @@ describe('workflow chat permissions', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: original }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(workflowToggle()).not.toBeChecked();
     fireEvent.click(workflowToggle());
@@ -338,7 +368,7 @@ describe('workflow chat permissions', () => {
       agent({ toolNames: ['legacy_custom', ...workflowTools, 'read_file'] }),
       {
         saveSettings,
-        sections: ['access', 'builtins'],
+        sections: ['access'],
       },
     );
     expect(workflowToggle()).toBeChecked();
@@ -364,7 +394,7 @@ describe('workflow chat permissions', () => {
         }),
         {
           saveSettings,
-          sections: ['access', 'builtins'],
+          sections: ['access'],
         },
       );
       expect(
@@ -373,7 +403,6 @@ describe('workflow chat permissions', () => {
       if (!stored) fireEvent.click(workflowToggle());
       fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
       fireEvent.click(screen.getByRole('radio', { name: /^Custom/ }));
-      revealFoldedControls(document.body);
       expect(workflowToggle()).toBeChecked();
       fireEvent.click(screen.getByLabelText('Allow removing saved facts'));
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -431,7 +460,7 @@ describe('workflow chat permissions', () => {
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(
         agent({ toolNames: [...toolNamesForProfile('collaborate'), partial] }),
-        { saveSettings, sections: ['access', 'builtins'] },
+        { saveSettings, sections: ['access'] },
       );
       expect(workflowToggle()).not.toBeChecked();
       fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
@@ -451,7 +480,7 @@ describe('workflow chat permissions', () => {
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(agent({ toolNames: ['legacy_custom', partial] }), {
         saveSettings,
-        sections: ['access', 'builtins'],
+        sections: ['access'],
       });
       expect(workflowToggle()).not.toBeChecked();
       fireEvent.click(workflowToggle());
@@ -472,7 +501,7 @@ describe('workflow chat permissions', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: ['legacy_custom', 'create_workflow'] }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     fireEvent.click(workflowToggle());
     fireEvent.click(workflowToggle());
@@ -486,14 +515,14 @@ describe('workflow chat permissions', () => {
 
   it('disables workflow permissions for helpers', () => {
     renderPanel(agent({ workspaceRole: 'helper' }), {
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(workflowToggle()).toBeDisabled();
   });
 
   it('reseeds workflow drafts on stored tool changes and agent changes', () => {
     const original = agent({ toolNames: ['read_file'] });
-    const view = renderPanel(original, { sections: ['access', 'builtins'] });
+    const view = renderPanel(original, { sections: ['access'] });
     fireEvent.click(workflowToggle());
     view.rerender(
       <SettingsPanel
@@ -529,10 +558,8 @@ describe('model resilience settings', () => {
       }),
       { saveSettings, sections: ['model'] },
     );
-    expect(screen.getByRole('heading', { name: 'API keys' })).toBeVisible();
-    expect(
-      screen.getByRole('heading', { name: 'Side-task model' }),
-    ).toBeVisible();
+    expect(row('API keys')).toBeVisible();
+    expect(row('Side-task model')).toBeVisible();
     expect(screen.getByLabelText('Fallback 1 model')).toHaveValue(
       'claude-haiku-4-5',
     );
@@ -704,7 +731,6 @@ describe('m83 independent owner web permissions', () => {
         agent={agent({ id: 'next-agent', toolNames: ['web_fetch'] })}
       />,
     );
-    revealFoldedControls(view.container);
     expect(
       screen.getByRole('checkbox', { name: 'Allow web search' }),
     ).not.toBeChecked();
@@ -923,11 +949,13 @@ describe('M49 Settings subscription models', () => {
     await act(async () =>
       complete(metadata({ models: [{ id: 'old-account-model' }] })),
     );
-    // Switching agents closes the name editor and shows the new identity.
-    expect(await screen.findByText('Other owner')).toBeVisible();
+    // Switching agents shows the new identity.
     expect(
-      screen.queryByRole('textbox', { name: 'Name' }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole('heading', { name: 'Other owner' }),
+    ).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(
+      'Other owner',
+    );
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
       'Other.Exact',
     );
@@ -952,7 +980,7 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
 
@@ -980,7 +1008,7 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
 
@@ -1016,7 +1044,7 @@ describe('SettingsPanel access', () => {
           {
             saveSettings,
             isMainAgent: false,
-            sections: ['profile', 'builtins'],
+            sections: ['access'],
           },
         );
         await user.click(screen.getByText('Specific permissions'));
@@ -1049,7 +1077,7 @@ describe('SettingsPanel access', () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ workspaceRole: 'helper', toolNames: ['read_file'] }), {
-      sections: ['profile', 'builtins'],
+      sections: ['access'],
       saveSettings,
     });
     await user.click(screen.getByText('Specific permissions'));
@@ -1075,7 +1103,7 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => false);
     const view = renderPanel(currentAgent, {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
     const allowHistoryRead = screen.getByRole('checkbox', {
@@ -1102,7 +1130,7 @@ describe('SettingsPanel access', () => {
         workspaceRole: 'helper',
         toolNames: ['read_file'],
       }),
-      { sections: ['builtins'] },
+      { sections: ['access'] },
     );
     fireEvent.click(screen.getByText('Specific permissions'));
     const allowHistoryRead = screen.getByRole('checkbox', {
@@ -1216,7 +1244,7 @@ describe('SettingsPanel access', () => {
       saveSettings,
     });
     expect(
-      screen.queryByRole('group', {
+      screen.queryByRole('radiogroup', {
         name: 'Default decision for Runs commands',
       }),
     ).toBeNull();
@@ -1252,16 +1280,16 @@ describe('SettingsPanel access', () => {
       approvalPolicy,
       saveSettings,
     });
-    const exec = screen.getByRole('group', {
+    const exec = screen.getByRole('radiogroup', {
       name: 'Default decision for Runs commands',
     });
-    fireEvent.click(within(exec).getByRole('button', { name: 'Block' }));
+    fireEvent.click(within(exec).getByRole('radio', { name: 'Block' }));
     const updated = { ...approvalPolicy, network: 'deny' } as const;
     view.rerender(<SettingsPanel {...view.props} approvalPolicy={updated} />);
-    const delegation = screen.getByRole('group', {
+    const delegation = screen.getByRole('radiogroup', {
       name: 'Default decision for Asks other agents',
     });
-    fireEvent.click(within(delegation).getByRole('button', { name: 'Block' }));
+    fireEvent.click(within(delegation).getByRole('radio', { name: 'Block' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(saveSettings).toHaveBeenCalledWith({
       permissionMode: 'custom',
@@ -1273,7 +1301,7 @@ describe('SettingsPanel access', () => {
   it('avoids granting restricted helper tools via a whole tool group', () => {
     const current = agent({ workspaceRole: 'helper', toolNames: [] });
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
-    renderPanel(current, { sections: ['access', 'builtins'], saveSettings });
+    renderPanel(current, { sections: ['access'], saveSettings });
     expect(screen.queryByRole('radio', { name: /^Full access/ })).toBeNull();
     for (const name of [
       'Team coordination',
@@ -1317,13 +1345,13 @@ describe('SettingsPanel access', () => {
       saveSettings,
     });
     fireEvent.click(screen.getByRole('radio', { name: /^Custom/ }));
-    const exec = screen.getByRole('group', {
+    const exec = screen.getByRole('radiogroup', {
       name: 'Default decision for Runs commands',
     });
     expect(
-      within(exec).getByRole('button', { name: 'Ask me first' }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(exec).getByRole('button', { name: 'Block' }));
+      within(exec).getByRole('radio', { name: 'Ask me first' }),
+    ).toBeChecked();
+    fireEvent.click(within(exec).getByRole('radio', { name: 'Block' }));
     fireEvent.click(screen.getByText('Specific permissions'));
     fireEvent.click(screen.getByLabelText('Allow consolidating saved facts'));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -1340,7 +1368,7 @@ describe('SettingsPanel access', () => {
       toolNames: ['read_file', 'browser_observe'],
     });
     const saveSettings = vi.fn(async () => true);
-    renderPanel(current, { sections: ['builtins'], saveSettings });
+    renderPanel(current, { sections: ['access'], saveSettings });
     expect(screen.getByText(/switches .* to Custom/i)).toBeVisible();
     fireEvent.click(screen.getByLabelText('Allow web search'));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -1436,7 +1464,6 @@ describe('SettingsPanel access', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: /^Custom/ }));
-    revealFoldedControls(document.body);
     await user.click(screen.getByLabelText('Allow removing saved facts'));
     await user.click(screen.getByRole('radio', { name: /^Operate/ }));
     expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
@@ -1508,22 +1535,19 @@ describe('SettingsPanel access', () => {
   });
 
   it('shows only the sections its page is about', () => {
-    const view = renderPanel(agent(), { sections: ['access', 'builtins'] });
+    const view = renderPanel(agent(), { sections: ['access'] });
     expect(screen.getByRole('radio', { name: /^Custom/ })).toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
 
     view.rerender(<SettingsPanel {...view.props} sections={['model']} />);
-    // The main model shows as one item; its controls open under Change model.
     expect(screen.getByTestId('main-model')).toBeVisible();
-    fireEvent.click(screen.getByText('Change'));
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeVisible();
     expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
 
     view.rerender(<SettingsPanel {...view.props} sections={['profile']} />);
-    revealFoldedControls(view.container);
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeVisible();
     expect(
       screen.getByRole('region', { name: 'Active personality editor' }),
@@ -1635,11 +1659,34 @@ describe('SettingsPanel access', () => {
     });
   });
 
+  it('keeps what an agent may do out of its own reach', () => {
+    const reach = createAgent({ allow: () => true });
+    renderPanel(agent({ permissionMode: 'custom' }), {
+      sections: ['access'],
+      approvalPolicy: {
+        write: 'ask',
+        exec: 'ask',
+        network: 'ask',
+        delegate: 'ask',
+      },
+    });
+    expect(screen.getByRole('radio', { name: /^Full access/ })).toBeVisible();
+    expect(
+      screen.getAllByRole('radiogroup', { name: /^Default decision/ }),
+    ).not.toHaveLength(0);
+    const labels = reach.snapshot().map((entry) => entry.label);
+    expect(
+      labels.filter((label) =>
+        /Full access|Operate|Read only|Allow$|Ask me first|Block$/.test(label),
+      ),
+    ).toEqual([]);
+  });
+
   it('saves Operate without a second authorization step or a tool list', async () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     const network = vi.spyOn(globalThis, 'fetch');
-    renderPanel(agent(), { saveSettings, sections: ['access', 'builtins'] });
+    renderPanel(agent(), { saveSettings, sections: ['access'] });
     await user.click(screen.getByRole('radio', { name: /^Operate/ }));
     expect(screen.queryByText(/Commands require host execution/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -1827,9 +1874,7 @@ it('keeps avatar and name controls beside the active personality editor', async 
     sections: ['profile'],
     saveSettings,
   });
-  expect(
-    screen.getByRole('button', { name: 'Change agent avatar' }),
-  ).toBeVisible();
+  expect(screen.getByLabelText('Agent picture file')).toBeInTheDocument();
   expect(
     screen.getByRole('region', { name: 'Active personality editor' }),
   ).toBeVisible();
@@ -1840,17 +1885,6 @@ it('keeps avatar and name controls beside the active personality editor', async 
   await waitFor(() =>
     expect(saveSettings).toHaveBeenCalledWith({ name: 'Alice' }),
   );
-});
-
-it('keeps profile drafts when switching models is unavailable during unsaved changes', () => {
-  renderPanel(agent(), { sections: ['profile'] });
-  fireEvent.change(screen.getByLabelText('Name'), {
-    target: { value: 'Unsaved Nova' },
-  });
-  const link = screen.getByRole('link', { name: 'Change' });
-  expect(link).toHaveAttribute('aria-disabled', 'true');
-  expect(fireEvent.click(link)).toBe(false);
-  expect(screen.getByLabelText('Name')).toHaveValue('Unsaved Nova');
 });
 
 describe('reusable work permissions', () => {
@@ -1873,7 +1907,7 @@ describe('reusable work permissions', () => {
       ];
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       const view = renderPanel(agent({ toolNames: original }), {
-        sections: ['access', 'builtins'],
+        sections: ['access'],
         saveSettings,
       });
       const toggle = screen.getByRole('checkbox', { name: label });
@@ -1887,7 +1921,7 @@ describe('reusable work permissions', () => {
       );
       view.unmount();
       renderPanel(agent({ toolNames: [...original, ...tools] }), {
-        sections: ['access', 'builtins'],
+        sections: ['access'],
         saveSettings,
       });
       fireEvent.click(screen.getByRole('checkbox', { name: label }));
@@ -1912,7 +1946,7 @@ describe('reusable work permissions', () => {
           'read_tool_result',
         ],
       }),
-      { sections: ['access', 'builtins'], saveSettings },
+      { sections: ['access'], saveSettings },
     );
     expect(
       screen.getByRole('checkbox', {
@@ -1940,15 +1974,11 @@ describe('reusable work permissions', () => {
 describe('the workspace steward', () => {
   it('offers no delete action for the steward, but does for other agents', () => {
     const { unmount } = renderPanel(agent(), { sections: ['profile'] });
-    expect(
-      screen.getByRole('heading', { name: 'Delete Nova' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Delete Nova')).toBeVisible();
     unmount();
     renderPanel(agent({ name: 'Steward', isSteward: true }), {
       sections: ['profile'],
     });
-    expect(
-      screen.queryByRole('heading', { name: 'Delete Steward' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Delete Steward')).toBeNull();
   });
 });

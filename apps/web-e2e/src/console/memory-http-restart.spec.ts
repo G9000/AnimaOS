@@ -9,6 +9,7 @@ import {
   type ConsoleFixtureController,
 } from './fixtures/api';
 import { AGENT, ORIGIN, createState } from './fixtures/state';
+import { pickFromMenu, openRow } from './fixtures/journeys';
 
 const PREVIEW = 'http://127.0.0.1:18753';
 const DAEMON = 'http://127.0.0.1:18752';
@@ -110,9 +111,7 @@ async function publishJsonExclusive(path: string, value: unknown) {
 }
 
 async function openMemorySettings(page: Page) {
-  await page
-    .getByRole('button', { name: 'Open settings', exact: true })
-    .click();
+  await pickFromMenu(page, 'Settings');
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
 }
 
@@ -185,8 +184,7 @@ async function editSavedMemory(
   importance: number,
   tags: string[],
 ) {
-  const row = page.locator('.memory-item').filter({ hasText: previousContent });
-  await expect(row).toHaveCount(1);
+  const row = await openRow(page, previousContent);
   await row.getByRole('button', { name: 'Edit' }).click();
   // The old text stops identifying the row as soon as the textarea changes.
   const editor = page.getByRole('form', { name: 'Edit memory', exact: true });
@@ -436,13 +434,12 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
     );
 
     await openMemorySettings(first.page);
-    const firstRow = first.page
-      .locator('.memory-item')
-      .filter({ hasText: initialContent });
-    await expect(firstRow).toHaveCount(1);
+    await openRow(first.page, initialContent);
     expect(
       first.fixture.realCounts.get('GET /api/memories/readiness') ?? 0,
     ).toBe(0);
+    // How the search index is doing sits with the rest of the program.
+    await first.page.getByRole('button', { name: 'System' }).click();
     await first.page
       .getByRole('button', { name: 'Check memory search status' })
       .click();
@@ -475,6 +472,9 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       passedChecks: 14,
     });
 
+    await first.page
+      .getByRole('button', { name: 'Memory', exact: true })
+      .click();
     await editSavedMemory(
       first.page,
       initialContent,
@@ -529,10 +529,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
     );
     const second = await openMemory(browser, memory.id);
     await openMemorySettings(second.page);
-    const secondRow = second.page
-      .locator('.memory-item')
-      .filter({ hasText: updatedContent });
-    await expect(secondRow).toHaveCount(1);
+    await openRow(second.page, updatedContent);
     const recent = await browserGet(
       second.page,
       `/api/memories/recent?agentId=${AGENT}&limit=200`,
@@ -596,8 +593,8 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       }),
     );
     await expect(
-      second.page.locator('.memory-item').filter({ hasText: updatedContent }),
-    ).toHaveCount(1);
+      second.page.getByText(updatedContent, { exact: true }),
+    ).toBeVisible();
     expect(second.fixture.realCounts.get('GET /api/memories/search') ?? 0).toBe(
       1,
     );
@@ -614,9 +611,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
     });
     await second.page.setViewportSize({ width: 1280, height: 900 });
 
-    const finalRow = second.page
-      .locator('.memory-item')
-      .filter({ hasText: updatedContent });
+    const finalRow = await openRow(second.page, updatedContent);
     await finalRow.getByRole('button', { name: 'Delete', exact: true }).click();
     await finalRow.getByRole('button', { name: 'Delete memory' }).click();
     await expect(

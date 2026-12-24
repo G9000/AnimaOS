@@ -1,10 +1,11 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
+  render,
 } from '@testing-library/react';
+import { row, toggleRow } from '../test/render-open';
 import { afterEach, expect, it, vi } from 'vitest';
 import { daemon } from '../lib/daemon-api';
 import { PhosphorIcon } from './PhosphorIcon';
@@ -21,7 +22,13 @@ const files = [
   { path: 'plan.txt', name: 'plan.txt', sizeBytes: 2000, modifiedAtMs: 1000 },
 ];
 
-it('distinguishes file types without adding icon names to the file buttons', async () => {
+/** Opens a file's row, which reads it. */
+async function openFile(name: string) {
+  await waitFor(() => row(name));
+  toggleRow(name);
+}
+
+it('distinguishes file types without adding icon names to the rows', async () => {
   const samples = [
     ['Cover.PNG', 'image'],
     ['interview.wav', 'speaker'],
@@ -39,12 +46,11 @@ it('distinguishes file types without adding icon names to the file buttons', asy
     truncated: false,
   });
   render(<WorkspaceFiles online />);
-  expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeVisible();
+  await waitFor(() => row('Cover.PNG'));
+  fireEvent.click(screen.getByRole('button', { name: 'See all' }));
   for (const [name, glyph] of samples) {
-    const row = await screen.findByRole('button', {
-      name: (label) => label.includes(`work/${name}`),
-    });
-    const icon = row.querySelector('svg');
+    const file = row(name);
+    const icon = file.querySelector('.sk-more-icon svg');
     expect(icon).toHaveAttribute('aria-hidden', 'true');
     const reference = render(<PhosphorIcon name={glyph} />);
     expect(icon?.querySelector('image')).toHaveAttribute(
@@ -72,15 +78,11 @@ it('offers a previously saved file as a download without inspecting or fetching 
     .spyOn(daemon, 'downloadWorkspaceFile')
     .mockImplementation(() => new Promise(() => {}));
   render(<WorkspaceFiles online />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/copy\.docx/ }),
-  );
+  await openFile('copy.docx');
   expect(await screen.findByText(/previously saved file/)).toBeVisible();
   expect(read).toHaveBeenCalledTimes(1);
   expect(download).not.toHaveBeenCalled();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(download).toHaveBeenCalledWith(path, expect.any(AbortSignal));
 });
 
@@ -114,21 +116,14 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
       );
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     render(<WorkspaceFiles online />);
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: new RegExp(`reports/finished\\.${extension}`),
-      }),
-    );
+    await openFile(`finished.${extension}`);
     expect(
       await screen.findByRole('heading', { name: 'Quarterly report' }),
     ).toBeVisible();
     expect(screen.getByRole('table')).toHaveTextContent('North42');
-    expect(screen.getByText('Content preview')).toBeVisible();
     expect(screen.getByText(/open the downloaded file.*layout/i)).toBeVisible();
     expect(download).not.toHaveBeenCalled();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Download current file' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(path, expect.any(AbortSignal)),
     );
@@ -149,9 +144,7 @@ it('keeps document preview content inert and does not load external images', asy
     previewKind: 'document',
   });
   const view = render(<WorkspaceFiles online />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/preview.docx/ }),
-  );
+  await openFile('preview.docx');
   expect(await screen.findByRole('heading', { name: 'Preview' })).toBeVisible();
   expect(view.container.querySelector('script')).toBeNull();
   expect(view.container.querySelector('img')).toBeNull();
@@ -159,8 +152,14 @@ it('keeps document preview content inert and does not load external images', asy
 });
 
 it('searches real paths and renders escaped, read-only truncated previews', async () => {
+  const more = ['a', 'b', 'c', 'd'].map((name) => ({
+    path: `${name}.txt`,
+    name: `${name}.txt`,
+    sizeBytes: 1,
+    modifiedAtMs: 100,
+  }));
   vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
-    files,
+    files: [...files, ...more],
     truncated: true,
   });
   const read = vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValue({
@@ -169,20 +168,21 @@ it('searches real paths and renders escaped, read-only truncated previews', asyn
     truncated: true,
   });
   render(<WorkspaceFiles online />);
-  expect(
-    await screen.findByRole('button', { name: /notes\/brief.md/ }),
-  ).toBeVisible();
-  fireEvent.change(screen.getByRole('searchbox'), {
+  // The newest few first; the rest and the search come with See all.
+  await waitFor(() => row('a.txt'));
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+  expect(screen.getByText(/file list is truncated/i)).toBeVisible();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search files' }), {
     target: { value: 'notes/' },
   });
-  expect(
-    screen.queryByRole('button', { name: /plan.txt/ }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /notes\/brief.md/ }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  toggleRow('brief.md');
   expect(await screen.findByText('<script>danger</script>')).toBeVisible();
   expect(read).toHaveBeenCalledWith('notes/brief.md');
   expect(screen.getByText(/preview is truncated/i)).toBeVisible();
-  expect(screen.getByText(/file list is truncated/i)).toBeVisible();
 });
 
 it('ignores a late preview after selecting another file', async () => {
@@ -203,10 +203,8 @@ it('ignores a late preview after selecting another file', async () => {
         }),
   );
   render(<WorkspaceFiles online />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: /notes\/brief.md/ }),
-  );
-  fireEvent.click(screen.getByRole('button', { name: /plan.txt/ }));
+  await openFile('brief.md');
+  toggleRow('plan.txt');
   expect(await screen.findByText('New preview')).toBeVisible();
   await act(async () =>
     finish({
@@ -224,7 +222,7 @@ it('avoids requests offline and recovers from listing failure', async () => {
     .mockRejectedValueOnce(new Error('Unavailable'))
     .mockResolvedValue({ files: [], truncated: false });
   const { rerender } = render(<WorkspaceFiles online={false} />);
-  expect(screen.getByText(/connect to the daemon/i)).toBeVisible();
+  expect(screen.getByText('Reconnect to see the files.')).toBeVisible();
   expect(list).not.toHaveBeenCalled();
   rerender(<WorkspaceFiles online />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
@@ -256,16 +254,14 @@ it('m68_downloads_a_selected_report_only_after_the_owner_clicks', async () => {
   );
   render(<WorkspaceFiles online />);
 
-  const file = await screen.findByRole('button', {
-    name: /reports\/annual 2026\.csv/,
-  });
+  await waitFor(() => row('annual 2026.csv'));
   expect(download).not.toHaveBeenCalled();
-  fireEvent.click(file);
+  toggleRow('annual 2026.csv');
   expect(await screen.findByText(/month,total/)).toBeVisible();
   expect(download).not.toHaveBeenCalled();
 
   const downloadButton = screen.getByRole('button', {
-    name: 'Download current file',
+    name: 'Download',
   });
   expect(downloadButton).toBeEnabled();
   fireEvent.click(downloadButton);
@@ -301,17 +297,13 @@ it('m68_retires_a_late_download_when_the_owner_selects_another_file', async () =
     .mockReturnValue('blob:m68-stale');
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/first\.csv/ }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  await openFile('first.csv');
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(
     await screen.findByRole('button', { name: 'Downloading…' }),
   ).toBeDisabled();
   const signal = download.mock.calls[0][1]!;
-  fireEvent.click(screen.getByRole('button', { name: /reports\/second\.md/ }));
+  toggleRow('second.md');
   expect(signal.aborted).toBe(true);
 
   await act(async () => {
@@ -337,13 +329,9 @@ it('m68_keeps_download_errors_separate_from_preview_and_allows_retry', async () 
     .mockResolvedValueOnce(new Blob(['report']));
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/retry\.csv/ }),
-  );
+  await openFile('retry.csv');
   expect(await screen.findByText('Preview is still available')).toBeVisible();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Download unavailable',
   );
@@ -377,12 +365,8 @@ it('m68_aborts_and_ignores_a_download_that_finishes_after_going_offline', async 
     .mockReturnValue('blob:m68-offline');
   const view = render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/offline\.md/ }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  await openFile('offline.md');
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   const signal = download.mock.calls[0][1]!;
   view.rerender(<WorkspaceFiles online={false} />);
   expect(signal.aborted).toBe(true);
@@ -391,7 +375,7 @@ it('m68_aborts_and_ignores_a_download_that_finishes_after_going_offline', async 
     finish(new Blob(['late bytes'], { type: 'application/octet-stream' }));
   });
   expect(create).not.toHaveBeenCalled();
-  expect(screen.getByText(/connect to the daemon/i)).toBeVisible();
+  expect(screen.getByText('Reconnect to see the files.')).toBeVisible();
 });
 
 it('m68_downloads_independently_of_preview_and_retires_its_object_url', async () => {
@@ -414,19 +398,43 @@ it('m68_downloads_independently_of_preview_and_retires_its_object_url', async ()
     .mockImplementation(() => {});
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/plan\.txt/ }),
-  );
+  await openFile('plan.txt');
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Preview unavailable',
   );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:m68-report'));
 
   expect(create).toHaveBeenCalledWith(expect.any(Blob));
   expect(click).toHaveBeenCalledOnce();
   expect(click.mock.instances[0]).toHaveProperty('download', 'plan.txt');
   expect(revoke).toHaveBeenCalledWith('blob:m68-report');
+});
+
+it('puts a file into the message being written, and says when it could not', async () => {
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files,
+    truncated: false,
+  });
+  vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValue({
+    path: 'plan.txt',
+    content: 'Plan',
+    truncated: false,
+  });
+  const onUse = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Too large to attach'))
+    .mockResolvedValue(undefined);
+  render(<WorkspaceFiles online onUse={onUse} />);
+  await openFile('plan.txt');
+  const use = await screen.findByRole('button', { name: 'Use in chat' });
+  fireEvent.click(use);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Too large to attach',
+  );
+  fireEvent.click(use);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(onUse).toHaveBeenLastCalledWith(
+    expect.objectContaining({ path: 'plan.txt' }),
+  );
 });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Approval, ImageVersion, Run, SessionImages } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
-import { about } from './fixtures/journeys';
+import { about, pickFromMenu } from './fixtures/journeys';
 import { AGENT, ORIGIN, createState, queuedRun, session } from './fixtures/state';
 
 // Tiny red/blue PNGs, credentials, image ledger and streams are synthetic.
@@ -250,7 +250,7 @@ for (const [size, viewport] of [
     if (size === 'desktop') await preview.getByRole('button', { name: 'Close artifact preview' }).click();
     await expect(page.getByPlaceholder('Message Anima…')).toBeFocused();
     await page.getByRole('button', { name: 'Anima, menu' }).click();
-    await page.getByRole('menuitem', { name: 'Other conversations' }).click();
+    await page.getByRole('menuitem', { name: 'See all chats' }).click();
     await page.getByRole('dialog', { name: 'History', exact: true }).getByRole('button', { name: other.title, exact: true }).click();
     await expect(page.getByText('This is another conversation.', { exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Artifact preview' })).toHaveCount(0);
@@ -261,7 +261,7 @@ for (const [size, viewport] of [
     await expect.poll(() => fixture.state.runs.length).toBe(1);
     expect(fixture.state.runs[0]).toMatchObject({ sessionId: other.id, input: { text: 'A separate text request', attachmentIds: [] } });
 
-    await page.getByRole('button', { name: 'Main chat', exact: true }).click();
+    await pickFromMenu(page, 'Main chat');
     await expect(page.getByRole('list', { name: 'Message attachments' })).toContainText('Original.png');
     await page.getByRole('button', { name: 'Open image version 1' }).click();
     await savedPreview(page, original, [255, 0, 0, 255]);

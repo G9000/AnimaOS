@@ -1,10 +1,5 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, row } from '../test/render-open';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DaemonHttpError, type WorkflowRun } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
@@ -55,7 +50,11 @@ function run(status: WorkflowRun['status'] = 'awaiting_approval'): WorkflowRun {
     updatedAtMs: 2,
   };
 }
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(daemon, 'listWorkflowTemplates').mockResolvedValue([]);
+});
+const nothingYet = /Nothing step by step yet/;
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -245,7 +244,7 @@ it('approves the saved checkpoint then refreshes persisted state', async () => {
     }),
   );
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-  expect(await screen.findByText('Completed')).toBeVisible();
+  await waitFor(() => expect(row('Launch plan')).toHaveTextContent('Finished'));
 });
 
 it('requires a bounded answer and explicit review acknowledgement', async () => {
@@ -342,17 +341,14 @@ it('disables offline mutations and ignores pre-disconnect responses after reconn
   const view = render(<WorkspaceWorkflows agents={agents} online />);
   view.rerender(<WorkspaceWorkflows agents={agents} online={false} />);
   expect(screen.getByText(/Offline/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'New workflow' })).toBeDisabled();
-  expect(
-    screen.getByRole('button', { name: 'Refresh workflows' }),
-  ).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'New' })).toBeDisabled();
   view.rerender(<WorkspaceWorkflows agents={agents} online />);
   await act(async () => finish([run()]));
   expect(screen.queryByText('Launch plan')).not.toBeInTheDocument();
-  expect(screen.getByText('Loading workflows…')).toBeVisible();
+  expect(screen.getByText('Loading…')).toBeVisible();
   expect(list.mock.calls[0][1]?.signal?.aborted).toBe(true);
   await act(async () => fresh([]));
-  expect(screen.getByText('No workflows yet for this agent.')).toBeVisible();
+  expect(screen.getByText(nothingYet)).toBeVisible();
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -371,7 +367,7 @@ it('guards stale membership and mutation completions when changing agents', asyn
   );
   list.mockResolvedValue([]);
   view.rerender(<WorkspaceWorkflows agents={[agents[1]]} online />);
-  await screen.findByText('No workflows yet for this agent.');
+  await screen.findByText(nothingYet);
   await act(async () => finish(run('completed')));
   expect(screen.queryByText('Launch plan')).not.toBeInTheDocument();
   expect(list).toHaveBeenCalledTimes(2);
@@ -408,8 +404,8 @@ it('creates ordered tasks, checkpoints and questions without granting workflow t
   vi.spyOn(daemon, 'listWorkflows').mockResolvedValue([]);
   const create = vi.spyOn(daemon, 'createWorkflow').mockResolvedValue(run());
   render(<WorkspaceWorkflows agents={agents} online />);
-  await screen.findByText('No workflows yet for this agent.');
-  fireEvent.click(screen.getByRole('button', { name: 'New workflow' }));
+  await screen.findByText(nothingYet);
+  fireEvent.click(screen.getByRole('button', { name: 'New' }));
   fireEvent.change(screen.getByLabelText('Workflow title'), {
     target: { value: 'Launch' },
   });
@@ -468,7 +464,8 @@ it('shows waiting capacity honestly and bounds automatic polling', async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
   expect(list).toHaveBeenCalledTimes(60);
-  expect(screen.getByText(/Automatic refresh paused/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(screen.getByText(/It stopped checking by itself/)).toBeVisible();
 });
 
 it('replays an uncertain creation with its immutable definition and key after remount', async () => {
@@ -478,8 +475,8 @@ it('replays an uncertain creation with its immutable definition and key after re
     .mockRejectedValueOnce(new Error('Response lost'))
     .mockResolvedValue(run());
   const view = render(<WorkspaceWorkflows agents={agents} online />);
-  await screen.findByText('No workflows yet for this agent.');
-  fireEvent.click(screen.getByRole('button', { name: 'New workflow' }));
+  await screen.findByText(nothingYet);
+  fireEvent.click(screen.getByRole('button', { name: 'New' }));
   fireEvent.change(screen.getByLabelText('Workflow title'), {
     target: { value: 'Exact creation' },
   });
@@ -494,7 +491,7 @@ it('replays an uncertain creation with its immutable definition and key after re
   expect(screen.getByLabelText('Step 1 prompt')).toBeDisabled();
   view.unmount();
   render(<WorkspaceWorkflows agents={agents} online />);
-  await screen.findByText('No workflows yet for this agent.');
+  await screen.findByText(nothingYet);
   fireEvent.click(screen.getByRole('button', { name: 'Retry saved workflow' }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
   expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
@@ -509,7 +506,7 @@ it('enforces UTF-8 prompt and owner input bounds, total definition size, and ord
     target: { value: '😀'.repeat(2049) },
   });
   expect(screen.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'New workflow' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New' }));
   fireEvent.change(screen.getByLabelText('Workflow title'), {
     target: { value: 'Launch' },
   });
@@ -572,13 +569,11 @@ it('cancels with the inspected revision and does not describe a load failure as 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Store unavailable',
   );
-  expect(
-    screen.queryByText('No workflows yet for this agent.'),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByText(nothingYet)).not.toBeInTheDocument();
   expect(list).toHaveBeenCalledTimes(2);
 });
 
-it('keeps completed and cancelled history plus template management under Work', async () => {
+it('keeps completed and cancelled history', async () => {
   vi.spyOn(daemon, 'listWorkflows').mockResolvedValue([
     { ...run('completed'), id: 'done', title: 'Old completed run' },
     { ...run('cancelled'), id: 'cancelled', title: 'Old cancelled run' },
@@ -590,8 +585,7 @@ it('keeps completed and cancelled history plus template management under Work', 
   expect(
     screen.getByRole('article', { name: 'Old cancelled run' }),
   ).toBeVisible();
-  expect(
-    screen.getByText('Reusable templates', { selector: 'summary' }),
-  ).toBeVisible();
-  expect(screen.getByRole('button', { name: 'New workflow' })).toBeVisible();
+  expect(row('Old completed run')).toHaveTextContent('Finished');
+  expect(row('Old cancelled run')).toHaveTextContent('Cancelled');
+  expect(screen.getByRole('button', { name: 'New' })).toBeVisible();
 });

@@ -1,8 +1,6 @@
 import iris from '../../../../design/phosphor/artwork/iris.png';
 import layers from '../../../../design/phosphor/artwork/layers.png';
 import pages from '../../../../design/phosphor/artwork/pages.png';
-import memory from '../../../../design/phosphor/artwork/memory.png';
-import type { AvailablePage } from './WorkspaceShell';
 
 type Field = (x: number, y: number) => number;
 
@@ -82,17 +80,4 @@ export function ProjectMark({ id }: { id: string }) {
   return (
     <img src={projects[hash % projects.length]} width={44} height={44} alt="" draggable={false} />
   );
-}
-
-const artwork: Partial<Record<AvailablePage, string>> = {
-  memory,
-  appearance: layers,
-  files: pages,
-  work: layers,
-  skills: iris,
-};
-
-export function SettingsArtwork({ page }: { page: AvailablePage }) {
-  const src = artwork[page];
-  return src ? <img className="settings-artwork" src={src} width={76} height={76} alt="" draggable={false} /> : null;
 }

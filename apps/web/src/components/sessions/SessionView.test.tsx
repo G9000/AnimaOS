@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -213,7 +214,7 @@ describe('input controls', () => {
     const box = () =>
       screen.getByRole('region', { name: 'Approval needed: bash' });
 
-    it('asks in the box once and leaves the request in the conversation', async () => {
+    it('asks in the box, once, and tells the agent what to change', async () => {
       const onDecideApproval = vi.fn().mockResolvedValue(null);
       renderView({
         session: sessionFixture('chat:1'),
@@ -221,13 +222,14 @@ describe('input controls', () => {
         actions: { onDecideApproval, companionAgentId: 'agent-main' },
       });
       expect(box().closest('.composer-bar')).not.toBeNull();
-      expect(box()).toHaveTextContent('Run this command?git status');
       expect(
-        screen.getByRole('region', { name: 'Approval request: bash' }),
+        within(box()).getByRole('heading', { name: 'Run this command?' }),
       ).toBeVisible();
-      expect(
-        screen.getAllByRole('button', { name: 'Allow once' }),
-      ).toHaveLength(1);
+      expect(within(box()).getByLabelText('Command')).toHaveTextContent(
+        'git status',
+      );
+      expect(screen.getAllByText('git status')).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Run it' })).toHaveLength(1);
       const words = screen.getByRole('textbox', { name: 'Say what to change' });
       await userEvent.type(words, 'Use the short status{Enter}');
       expect(onDecideApproval).toHaveBeenCalledExactlyOnceWith(
@@ -260,7 +262,7 @@ describe('input controls', () => {
       await userEvent.type(input, '{Enter}');
       expect(composer.onSend).toHaveBeenCalledTimes(1);
       expect(onDecideApproval).not.toHaveBeenCalled();
-      await userEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Run it' }));
       expect(onDecideApproval).toHaveBeenCalledTimes(1);
     });
 
@@ -270,9 +272,7 @@ describe('input controls', () => {
         runs: waiting('apr_1', 'apr_2'),
         actions: { onDecideApproval: vi.fn(), companionAgentId: 'agent-main' },
       });
-      expect(
-        screen.getAllByRole('button', { name: 'Allow once' }),
-      ).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Run it' })).toHaveLength(2);
       expect(
         screen.getAllByRole('region', { name: 'Approval needed: bash' }),
       ).toHaveLength(2);
@@ -1352,7 +1352,6 @@ describe('SessionView', () => {
       hasOlder: true,
     });
 
-    expect(screen.getByRole('heading', { name: 'Plans' })).toBeVisible();
     expect(
       screen.getByText('Chat', { selector: '.session-kind-badge' }),
     ).toBeVisible();

@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { AGENT, createState, session } from './fixtures/state';
 import { installConsoleFixture } from './fixtures/api';
+import { pickFromMenu } from './fixtures/journeys';
 
 function turns(start: number, count: number) {
   return Array.from({ length: count }, (_, index) => ({
@@ -13,34 +14,47 @@ function turns(start: number, count: number) {
   }));
 }
 
-test('wide settings use both edges of the workspace and keep the heading in view', async ({
+test('settings keep one readable column, with the page list beside it when there is room', async ({
   page,
 }) => {
   const fixture = await installConsoleFixture(page, undefined, {
     chatSuite: {},
   });
-  await page.setViewportSize({ width: 1920, height: 900 });
-  await page.goto('/#/profile');
-  const panel = page.locator('.settings-window-page');
-  const sidebar = page.locator('.settings-window-nav');
-  const title = page.locator('.settings-window-head');
-  await expect(panel.locator('.settings-profile')).toBeVisible();
-  for (const width of [1920, 1440, 1024, 768]) {
+  await page.goto('/#/you');
+  const view = page.locator('.settings-view');
+  const column = page.locator('.settings-window-page');
+  const list = page.locator('.settings-nav-list');
+  const composer = page.locator('.studio-composer');
+  await expect(page.getByRole('region', { name: 'Voice' })).toBeVisible();
+  for (const width of [1920, 1440, 1180, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    expect((await sidebar.boundingBox())!.x).toBe(0);
-    const body = (await panel.boundingBox())!;
-    expect(body.x + body.width).toBeCloseTo(width, 0);
-    const form = (await panel.locator('.settings-profile').boundingBox())!;
-    const start = form.x - body.x;
-    expect(start).toBeLessThanOrEqual(56);
-    expect(Math.abs(width - form.x - form.width - start)).toBeLessThanOrEqual(
-      16,
-    );
-    const top = (await title.boundingBox())!.y;
-    await panel.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    expect((await title.boundingBox())!.y).toBe(top);
+    const box = (await column.boundingBox())!;
+    expect(box.width).toBeLessThanOrEqual(720);
+    expect(Math.abs(box.x * 2 + box.width - width)).toBeLessThanOrEqual(2);
+    expect(
+      await view.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    if (width >= 1180) {
+      await view.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const nav = (await list.boundingBox())!;
+      expect(nav.x).toBeGreaterThanOrEqual(0);
+      expect(nav.x + nav.width).toBeLessThanOrEqual(box.x);
+      await expect(list.getByRole('button', { name: 'System' })).toBeInViewport(
+        { ratio: 1 },
+      );
+    } else {
+      await expect(list).toBeHidden();
+      await expect(
+        page.getByRole('button', { name: 'All settings' }),
+      ).toBeVisible();
+    }
+    // The message box stays in reach, below the page.
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    const bar = (await composer.boundingBox())!;
+    const area = (await view.boundingBox())!;
+    expect(bar.y).toBeGreaterThanOrEqual(area.y + area.height - 1);
   }
   fixture.assertClean();
 });
@@ -68,23 +82,20 @@ test('chat scrolls between the navigation controls without covering messages', a
     const viewport = (await scroller.boundingBox())!;
     const text = (await page.locator('.chat-turn').first().boundingBox())!;
     const jump = (await latest.boundingBox())!;
+    // The chat's name sits in the bar, so messages stop under it.
+    const bar = (await top.boundingBox())!;
+    expect(viewport.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     expect(
       jump.x >= text.x + text.width ||
         jump.y >= viewport.y + viewport.height - 1,
     ).toBe(true);
     if (width >= 1280) {
-      expect(viewport.y).toBe(0);
-      const identity = (await page.locator('.scenic-identity').boundingBox())!;
+      const identity = (await page.locator('.agent-switch').boundingBox())!;
       const actions = (await page
         .locator('.studio-topbar-actions')
         .boundingBox())!;
       expect(identity.x + identity.width).toBeLessThan(text.x);
       expect(actions.x).toBeGreaterThan(text.x + text.width);
-      expect(
-        await scroller.evaluate((el) =>
-          el.contains(document.elementFromPoint(innerWidth / 2, 28)),
-        ),
-      ).toBe(true);
     }
     await latest.click();
     await expect
@@ -240,7 +251,7 @@ test('Search and History leave complete rows at their scrolling edges', async ({
   const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open command menu' }).click();
+  await page.getByRole('button', { name: 'Search' }).click();
   const commands = page.locator('.studio-command-results');
   await expect(
     commands.getByText('Reading list 39', { exact: true }),
@@ -272,7 +283,7 @@ test('Search and History leave complete rows at their scrolling edges', async ({
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => commands.evaluate((el) => el.scrollTop)).toBe(0);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await pickFromMenu(page, 'See all chats');
   const history = page.locator('.session-list');
   await history.evaluate((el) => {
     el.scrollTop = el.scrollHeight;

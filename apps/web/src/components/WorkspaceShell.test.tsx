@@ -15,6 +15,7 @@ import type { HashPage, HashRoute } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
 import { sessionFixture } from '../test/sessions';
 import { SessionSidebar } from './sessions/SessionSidebar';
+import { SettingsMore, SettingsRows } from './settings/SettingsKit';
 import { WorkspaceShell } from './WorkspaceShell';
 
 function agent(
@@ -87,18 +88,6 @@ function mobile() {
   );
 }
 
-const configuredWorkspace = (hasAvatar: boolean) => ({
-  configured: true,
-  workspace: {
-    rootPath: '/workspaces/northwind',
-    companyName: 'Northwind Research',
-    mission: 'Map supply chains',
-    values: ['rigor'],
-    hasAvatar,
-  },
-  defaultRoot: '/workspaces',
-});
-
 beforeEach(() => {
   vi.spyOn(daemon, 'agentJobs').mockResolvedValue([]);
   vi.spyOn(daemon, 'agentTasks').mockResolvedValue({
@@ -115,78 +104,16 @@ afterEach(() => {
 });
 
 describe('WorkspaceShell', () => {
-  it('passes Work connectivity through the hub to the mounted Tasks editor', async () => {
-    const tasks = vi.mocked(daemon.agentTasks).mockResolvedValue({
-      revision: '1',
-      tasks: [
-        { content: 'Saved task', activeForm: 'Saved task', status: 'pending' },
-      ],
-    });
-    const save = vi.spyOn(daemon, 'updateAgentTasks');
-    const view = render(
-      <Shell
-        connection="offline"
-        initialRoute={{ kind: 'page', page: 'work' }}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
-    expect(tasks).not.toHaveBeenCalled();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Manage Nova’s tasks' }),
-    );
-    expect(
-      screen.getByRole('button', { name: 'Refresh tasks' }),
-    ).toBeDisabled();
-    expect(tasks).not.toHaveBeenCalled();
-
-    view.rerender(
-      <Shell
-        connection="online"
-        initialRoute={{ kind: 'page', page: 'work' }}
-      />,
-    );
-    const task = await screen.findByLabelText('Task 1');
-    expect(tasks).toHaveBeenCalledTimes(2); // One hub list and one editor read.
-    fireEvent.change(task, { target: { value: 'Unsaved Work task' } });
-    view.rerender(
-      <Shell
-        connection="offline"
-        initialRoute={{ kind: 'page', page: 'work' }}
-      />,
-    );
-    expect(screen.getByLabelText('Task 1')).toBe(task);
-    expect(task).toHaveValue('Unsaved Work task');
-    expect(task).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: 'Refresh tasks' }),
-    ).toBeDisabled();
-    expect(tasks).toHaveBeenCalledTimes(2);
-
-    view.rerender(
-      <Shell
-        connection="online"
-        initialRoute={{ kind: 'page', page: 'work' }}
-      />,
-    );
-    await waitFor(() => expect(task).toBeEnabled());
-    expect(screen.getByLabelText('Task 1')).toBe(task);
-    expect(task).toHaveValue('Unsaved Work task');
-    expect(tasks).toHaveBeenCalledTimes(4);
-    expect(save).not.toHaveBeenCalled();
-  });
-
   it('lands on the conversation naming the agent and what it is doing', () => {
     render(<Shell />);
     expect(screen.getByText('Workspace canvas')).toBeVisible();
     expect(
-      screen.queryByRole('navigation', { name: 'Workspace navigation' }),
+      screen.queryByRole('navigation', { name: 'Settings pages' }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Operations' }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Nova, switch agent' }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nova, menu' })).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Ready');
     // Already in the main chat: no control to go back to it.
     expect(
@@ -205,20 +132,17 @@ describe('WorkspaceShell', () => {
     );
     const draft = screen.getByRole('textbox', { name: 'Draft' });
     await user.type(draft, 'Keep this');
-    await user.click(screen.getByRole('button', { name: 'Projects' }));
+    await pickFromAgentMenu(user, 'Projects');
     expect(screen.getByText('Project list')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Back to chat' }));
+    await user.click(screen.getByRole('button', { name: 'Close projects' }));
     expect(draft).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Open settings' }));
+    await pickFromAgentMenu(user, 'Settings');
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
-    await user.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
-    );
-    const history = screen.getByRole('button', { name: 'History' });
-    await user.click(history);
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await pickFromAgentMenu(user, 'See all chats');
     expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
     await user.keyboard('{Escape}');
-    expect(history).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Nova, menu' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
     expect(draft).toHaveValue('Keep this');
   });
@@ -237,7 +161,7 @@ describe('WorkspaceShell', () => {
         }}
       />,
     );
-    const button = screen.getByRole('button', { name: 'Inbox, 2 need you' });
+    const button = screen.getByRole('button', { name: 'Inbox, 2 waiting' });
     await user.click(button);
     expect(screen.getByRole('dialog', { name: 'Inbox' })).toBeVisible();
     await user.keyboard('{Escape}');
@@ -262,9 +186,9 @@ describe('WorkspaceShell', () => {
         onSelectAgent={onSelectAgent}
       />,
     );
-    const trigger = screen.getByRole('button', { name: 'Nova, switch agent' });
+    const trigger = screen.getByRole('button', { name: 'Nova, menu' });
     await user.click(trigger);
-    const menu = screen.getByRole('menu', { name: 'Your agents' });
+    const menu = screen.getByRole('menu', { name: 'Nova menu' });
     expect(
       within(menu).getByRole('menuitemradio', { name: /Nova/ }),
     ).toHaveAttribute('aria-checked', 'true');
@@ -284,51 +208,57 @@ describe('WorkspaceShell', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('names the agent and shows a side thread next to the way back to the main chat', () => {
+  it('names the open side chat and goes back to the main chat from the menu', async () => {
+    const user = userEvent.setup();
     render(
       <Shell
         initialRoute={{ kind: 'session', sessionId: 'chat:plans' }}
         sidebar={<div>Sessions list</div>}
         sessions={[sessionFixture('chat:plans', { title: 'Weekend plans' })]}
+        onOpenSession={vi.fn()}
       />,
     );
     expect(
-      screen.getByRole('heading', { name: 'Nova', level: 1 }),
+      screen.getByRole('heading', { name: 'Weekend plans', level: 1 }),
     ).toBeVisible();
-    expect(screen.getByText('Weekend plans')).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Main chat', exact: true }),
-    ).not.toHaveAttribute('aria-current');
-    expect(screen.getByRole('button', { name: 'Nova, menu' })).toBeVisible();
     expect(screen.queryByText('Sessions list')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
+    expect(
+      screen.getByRole('menuitem', { name: 'Weekend plans' }),
+    ).toHaveAttribute('aria-current', 'page');
+    const main = screen.getByRole('menuitem', { name: 'Main chat' });
+    expect(main).not.toHaveAttribute('aria-current');
+    await user.click(main);
+    expect(
+      screen.getByRole('heading', { name: 'Main chat', level: 1 }),
+    ).toBeVisible();
   });
 
-  it('opens agent creation and management from the dropdown footer', async () => {
+  it('opens agent creation from the menu and management from Search', async () => {
     const user = userEvent.setup();
     render(<Shell newAgent={<div>New agent setup</div>} />);
-    await user.click(
-      screen.getByRole('button', { name: 'Nova, switch agent' }),
-    );
-    await user.click(screen.getByRole('menuitem', { name: 'New agent' }));
+    await pickFromAgentMenu(user, 'New agent');
     expect(screen.getByText('New agent setup')).toBeVisible();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Nova, switch agent' }),
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.type(
+      screen.getByRole('combobox', { name: 'Search commands' }),
+      'Manage agents',
     );
-    await user.click(screen.getByRole('menuitem', { name: 'Manage agents' }));
+    await user.keyboard('{Enter}');
     expect(screen.getByRole('heading', { name: 'Agents' })).toBeVisible();
     expect(
       screen.getByRole('button', { name: 'Chat with Nova' }),
     ).toBeVisible();
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     await user.click(
       screen.getByRole('button', { name: 'New agent', exact: true }),
     );
     expect(screen.getByText('New agent setup')).toBeVisible();
   });
 
-  it('shows real agent descriptions and uses shader fallbacks in the dropdown', async () => {
+  it('keeps a ready agent quiet in the menu and falls back to its orb', async () => {
     const user = userEvent.setup();
     const main = agent('nova', 'Nova', 1);
     const view = render(
@@ -340,35 +270,25 @@ describe('WorkspaceShell', () => {
         ]}
       />,
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Nova, switch agent' }),
-    );
-    const scout = screen.getByRole('menuitemradio', { name: /Scout/ });
-    expect(scout).toHaveTextContent('Ready · Research and news');
+    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
+    const scout = screen.getByRole('menuitemradio', { name: 'Scout' });
+    expect(scout).toHaveTextContent(/^Scout$/);
+    expect(scout).toHaveAttribute('title', 'Research and news');
     for (const img of view.container.querySelectorAll('.agent-switch-menu img'))
       fireEvent.error(img);
     expect(scout.querySelector('.halo-orb')).not.toBeNull();
-    expect(
-      view.container.querySelectorAll(
-        '.agent-switch-menu .agent-switch-status-dot',
-      ),
-    ).toHaveLength(2);
   });
 
-  it('keeps agent footer actions disabled while settings are saving', async () => {
+  it('holds places that would leave Settings while a change is saving', async () => {
     render(<Shell locked />);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Nova, switch agent' }),
-    );
-    expect(screen.getByRole('menuitem', { name: 'New agent' })).toBeDisabled();
-    expect(
-      screen.getByRole('menuitem', { name: 'Manage agents' }),
-    ).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Nova, menu' }));
+    for (const name of ['New agent', 'Memory', 'Settings'])
+      expect(screen.getByRole('menuitem', { name })).toBeDisabled();
   });
 
   it('opens commands with Control K, filters actions and navigates with Enter', async () => {
     const user = userEvent.setup();
-    render(<Shell connectors={<div>Manage connections</div>} />);
+    render(<Shell settings={{ connections: <div>Manage connections</div> }} />);
     await user.keyboard('{Control>}k{/Control}');
     expect(screen.getByRole('dialog', { name: 'Command menu' })).toBeVisible();
     await user.type(
@@ -405,7 +325,7 @@ describe('WorkspaceShell', () => {
   it('contains keyboard focus in commands and restores the opener on Escape', async () => {
     const user = userEvent.setup();
     render(<Shell />);
-    const opener = screen.getByRole('button', { name: 'Open command menu' });
+    const opener = screen.getByRole('button', { name: 'Search' });
     await user.click(opener);
     const search = screen.getByRole('combobox', { name: 'Search commands' });
     expect(search).toHaveFocus();
@@ -465,9 +385,9 @@ describe('WorkspaceShell', () => {
         conversation={<textarea aria-label="Draft" data-workspace-composer />}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Projects' }));
+    await pickFromAgentMenu(user, 'Projects');
     expect(screen.getByText('Project list')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Open command menu' }));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(
       screen.getByRole('combobox', { name: 'Search commands' }),
       'Plan my next hour',
@@ -498,25 +418,38 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('opens pages in the Settings window and returns to the mounted conversation', async () => {
-    render(<Shell initialRoute={{ kind: 'page', page: 'work' }} />);
-    const page = screen.getByRole('region', { name: 'Settings' });
-    const navigation = within(page).getByRole('navigation', {
-      name: 'Workspace navigation',
-    });
-    expect(navigation).toHaveAttribute('data-placement', 'sidebar');
-    expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
-    expect(
-      within(navigation).getByRole('button', { name: 'Work' }),
-    ).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('Workspace canvas')).not.toBeVisible();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Open companion chat' }),
+  it('opens a page with the message box still under it, and closes to the chat', async () => {
+    const user = userEvent.setup();
+    render(
+      <Shell
+        initialRoute={{ kind: 'page', page: 'work' }}
+        conversation={<textarea aria-label="Draft" />}
+      />,
     );
-    expect(screen.getByText('Workspace canvas')).toBeVisible();
+    const page = screen.getByRole('region', { name: 'Settings' });
     expect(
-      screen.queryByRole('region', { name: 'Settings' }),
-    ).not.toBeInTheDocument();
+      within(
+        within(page).getByRole('navigation', { name: 'Settings pages' }),
+      ).getByRole('button', { name: 'Work' }),
+    ).toHaveAttribute('aria-current', 'page');
+    const draft = screen.getByRole('textbox', { name: 'Draft' });
+    expect(draft).toBeVisible();
+    await user.type(draft, 'Make it light');
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(screen.queryByRole('region', { name: 'Settings' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
+    expect(draft).toHaveValue('Make it light');
+  });
+
+  it('keeps the message box off the agent setup pages', () => {
+    render(
+      <Shell
+        initialRoute={{ kind: 'page', page: 'new-agent' }}
+        newAgent={<div>New agent setup</div>}
+      />,
+    );
+    expect(screen.getByText('New agent setup')).toBeVisible();
+    expect(screen.getByText('Workspace canvas')).not.toBeVisible();
   });
 
   it('shows the conversation for a page the shell does not offer', () => {
@@ -528,179 +461,127 @@ describe('WorkspaceShell', () => {
     );
     expect(screen.getByText('Workspace canvas')).toBeVisible();
     expect(
-      screen.queryByRole('button', { name: 'Open companion chat' }),
+      screen.queryByRole('button', { name: 'Close settings' }),
     ).not.toBeInTheDocument();
   });
 
-  it('puts everyday settings first and expands Advanced for its active page', () => {
-    render(<Shell initialRoute={{ kind: 'page', page: 'skills' }} />);
-    const nav = screen.getByRole('navigation', {
-      name: 'Workspace navigation',
-    });
+  it('names the agent a page is about', () => {
+    render(<Shell initialRoute={{ kind: 'page', page: 'permissions' }} />);
     expect(
-      within(nav)
-        .getAllByRole('button')
-        .map((button) => button.textContent?.trim()),
-    ).toEqual([
-      'Profile',
-      'Appearance',
-      'Notifications',
-      'Memory',
-      'Permissions',
-      'Connections',
-      'Automations',
-      'Work',
-      'Files',
-      'Advanced',
-      'Model',
-      'Skills',
-      'Tools',
-      'Runtime',
-      'Usage',
-      'Diagnostics',
-      'Logs',
-    ]);
+      screen.getByRole('heading', { name: 'Permissions', level: 2 }),
+    ).toBeVisible();
     expect(
-      within(nav)
-        .getAllByRole('group')
-        .map((group) => group.getAttribute('aria-label')),
-    ).toEqual(['Personal', 'Workspace', 'Advanced']);
+      screen.getByText(
+        'What Nova may do on its own, and when it asks you first.',
+      ),
+    ).toBeVisible();
   });
 
-  it('opens Appearance as an app-wide page with the theme choice', () => {
-    render(<Shell initialRoute={{ kind: 'page', page: 'appearance' }} />);
-    expect(screen.getByText('All agents')).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Appearance' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-  });
-
-  it('shows whether a page applies to one agent or the whole workspace', () => {
-    const { unmount } = render(
-      <Shell initialRoute={{ kind: 'page', page: 'model' }} />,
-    );
-    expect(screen.getByText(/only this agent/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/main model for .* and what to use if it’s unavailable/),
-    ).toBeInTheDocument();
-    unmount();
-    render(<Shell initialRoute={{ kind: 'page', page: 'runtime' }} />);
-    expect(screen.getByText('All agents')).toBeInTheDocument();
-    expect(screen.queryByText(/only this agent/)).not.toBeInTheDocument();
-  });
-
-  it('opens the companion pages from the window', async () => {
+  it('opens a page at one of its parts, with the row open', async () => {
     render(
       <Shell
-        profile={<p>Profile page</p>}
-        model={<p>Model page</p>}
-        runtime={<p>Runtime page</p>}
-        initialRoute={{ kind: 'page', page: 'usage' }}
+        initialRoute={{ kind: 'page', page: 'memory' }}
+        settings={{
+          system: (
+            <SettingsRows>
+              <SettingsMore title="Cost" part="cost" eager>
+                <p>This month</p>
+              </SettingsMore>
+              <SettingsMore title="Log" part="log" eager>
+                <p>What happened</p>
+              </SettingsMore>
+            </SettingsRows>
+          ),
+        }}
       />,
     );
-    for (const [label, content] of [
-      ['Profile', 'Profile page'],
-      ['Model', 'Model page'],
-      ['Runtime', 'Runtime page'],
-    ]) {
-      await userEvent.click(screen.getByRole('button', { name: label }));
-      expect(screen.getByText(content)).toBeVisible();
-      expect(screen.getByRole('button', { name: label })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-    }
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'System' }));
+    expect(screen.getByText('What happened')).not.toBeVisible();
+    await user.click(
+      within(screen.getByRole('list', { name: 'In System' })).getByRole(
+        'button',
+        { name: 'Log' },
+      ),
+    );
+    expect(screen.getByText('What happened')).toBeVisible();
+    expect(screen.getByText('This month')).not.toBeVisible();
   });
 
   it('holds the window on its page while a save or reset settles', () => {
     render(
       <Shell
         locked
-        profile={<p>Profile page</p>}
-        initialRoute={{ kind: 'page', page: 'profile' }}
+        settings={{ you: <p>Profile page</p> }}
+        initialRoute={{ kind: 'page', page: 'you' }}
       />,
     );
-    const nav = screen.getByRole('navigation', {
-      name: 'Workspace navigation',
-    });
+    const nav = screen.getByRole('navigation', { name: 'Settings pages' });
     for (const button of within(nav).getAllByRole('button'))
       expect(button).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Open companion chat' }),
+      screen.getByRole('button', { name: 'Close settings' }),
     ).toBeDisabled();
   });
 
   it.each([
-    ['Skills', 'Skills page'],
-    ['Memory', 'Memory page'],
-    ['Tools', 'Registered tools and runtime details'],
-    ['Connections', 'Connections page'],
-    ['Automations', 'Automations page'],
-    ['Usage', 'Usage page'],
-    ['Diagnostics', 'Health page'],
-    ['Logs', 'Logs page'],
+    ['You and Nova', 'you'],
+    ['Memory', 'memory'],
+    ['Permissions', 'permissions'],
+    ['Connections', 'connections'],
+    ['Automations', 'automations'],
+    ['Work', 'work'],
+    ['Model and skills', 'models'],
+    ['System', 'system'],
   ] as const)(
-    'opens %s from the window navigation and the command menu',
-    async (label, content) => {
-      vi.spyOn(daemon, 'capabilities').mockResolvedValue({
-        schemaVersion: 1,
-        tools: [],
-        persistence: {
-          controlPlane: 'file',
-          memory: 'file',
-          executionJournal: false,
-        },
-        extensions: [],
-        limitations: [],
-      });
+    'opens %s from the page list and the command menu',
+    async (label, page) => {
       const user = userEvent.setup();
       render(
         <Shell
-          initialRoute={{ kind: 'page', page: 'usage' }}
-          skills={<div>Skills page</div>}
-          memory={<div>Memory page</div>}
-          connectors={<div>Connections page</div>}
-          automations={<div>Automations page</div>}
-          usage={<div>Usage page</div>}
-          health={<div>Health page</div>}
-          logs={<div>Logs page</div>}
+          initialRoute={{
+            kind: 'page',
+            page: page === 'work' ? 'memory' : 'work',
+          }}
+          settings={{ [page]: <div>The {page} page</div> }}
         />,
       );
-      const nav = screen.getByRole('navigation', {
-        name: 'Workspace navigation',
-      });
+      const nav = screen.getByRole('navigation', { name: 'Settings pages' });
       await user.click(within(nav).getByRole('button', { name: label }));
-      expect(await screen.findByText(content)).toBeVisible();
+      expect(screen.getByText(`The ${page} page`)).toBeVisible();
       expect(within(nav).getByRole('button', { name: label })).toHaveAttribute(
         'aria-current',
         'page',
       );
-      expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
 
-      await user.click(
-        screen.getByRole('button', { name: 'Open command menu' }),
+      await user.click(screen.getByRole('button', { name: 'Close settings' }));
+      await user.click(screen.getByRole('button', { name: 'Search' }));
+      await user.type(
+        screen.getByRole('combobox', { name: 'Search commands' }),
+        label,
       );
-      expect(
-        screen.getByRole('option', { name: new RegExp(`Go to ${label}`) }),
-      ).toBeVisible();
+      await user.click(
+        screen.getByRole('option', { name: `${label}Settings` }),
+      );
+      expect(screen.getByText(`The ${page} page`)).toBeVisible();
     },
   );
 
   it('shows waiting approvals in the top bar and on Permissions', async () => {
     const user = userEvent.setup();
     render(
-      <Shell approvals={<div>Approvals page</div>} pendingApprovals={2} />,
+      <Shell
+        settings={{ permissions: <div>Approvals page</div> }}
+        pendingApprovals={2}
+      />,
     );
     await user.click(
       screen.getByRole('button', { name: 'Approvals, 2 waiting' }),
     );
     expect(screen.getByText('Approvals page')).toBeVisible();
-    expect(screen.getByText('Workspace canvas')).not.toBeVisible();
     expect(
       within(
-        screen.getByRole('navigation', { name: 'Workspace navigation' }),
+        screen.getByRole('navigation', { name: 'Settings pages' }),
       ).getByRole('button', { name: 'Permissions, 2 waiting' }),
     ).toHaveAttribute('aria-current', 'page');
   });
@@ -708,8 +589,8 @@ describe('WorkspaceShell', () => {
   it('keeps the top bar quiet and names Permissions plainly when nothing waits', () => {
     render(
       <Shell
-        approvals={<div>Approvals page</div>}
-        initialRoute={{ kind: 'page', page: 'approvals' }}
+        settings={{ permissions: <div>Approvals page</div> }}
+        initialRoute={{ kind: 'page', page: 'permissions' }}
       />,
     );
     expect(
@@ -717,7 +598,7 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
     expect(
       within(
-        screen.getByRole('navigation', { name: 'Workspace navigation' }),
+        screen.getByRole('navigation', { name: 'Settings pages' }),
       ).getByRole('button', { name: 'Permissions' }),
     ).toBeVisible();
   });
@@ -728,7 +609,7 @@ describe('WorkspaceShell', () => {
     const plans = sessionFixture('chat:plans', { title: 'Weekend plans' });
     render(
       <Shell
-        approvals={<div>Approvals page</div>}
+        settings={{ permissions: <div>Approvals page</div> }}
         pendingApprovals={1}
         sessions={[
           plans,
@@ -742,9 +623,7 @@ describe('WorkspaceShell', () => {
     expect(
       screen.getByRole('option', { name: /Review tool approvals/ }),
     ).toHaveTextContent('1 waiting for you');
-    expect(
-      screen.getByRole('option', { name: /Go to Permissions/ }),
-    ).toBeVisible();
+    expect(screen.getByRole('option', { name: /^Permissions/ })).toBeVisible();
     expect(
       screen.queryByRole('option', { name: /Old archive/ }),
     ).not.toBeInTheDocument();
@@ -764,81 +643,11 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('Approvals page')).toBeVisible();
   });
 
-  it('keeps workspace avatar controls in Appearance while the sidebar follows the design', async () => {
-    const user = userEvent.setup();
-    const onChangeWorkspaceAvatar = vi.fn().mockResolvedValue(undefined);
-    localStorage.clear();
-    localStorage.setItem('anima.consoleSession', 'signed-header');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(
-        async () =>
-          new Response(new Uint8Array([1]), {
-            headers: { 'content-type': 'image/png' },
-          }),
-      ),
-    );
-    Object.defineProperties(URL, {
-      createObjectURL: {
-        configurable: true,
-        value: vi.fn(() => 'blob:workspace-avatar-preview'),
-      },
-      revokeObjectURL: { configurable: true, value: vi.fn() },
-    });
-    render(
-      <Shell
-        initialRoute={{ kind: 'page', page: 'appearance' }}
-        workspaceState={configuredWorkspace(true)}
-        onChangeWorkspaceAvatar={onChangeWorkspaceAvatar}
-      />,
-    );
-    const sidebar = screen.getByRole('complementary');
-    expect(within(sidebar).queryByText('Northwind Research')).toBeNull();
-    // Appearance shows the workspace's name and picture, ready to change.
-    expect(
-      screen.getByRole('region', { name: 'Workspace name & picture' }),
-    ).toBeVisible();
-    expect(screen.getByText('Northwind Research')).toBeVisible();
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Change workspace avatar' })
-          .querySelector('img'),
-      ).toHaveAttribute('src', 'blob:workspace-avatar-preview'),
-    );
-    const file = new File(['avatar'], 'avatar.png', { type: 'image/png' });
-    await user.upload(
-      screen.getByLabelText('Workspace avatar image file'),
-      file,
-    );
-    await waitFor(() =>
-      expect(onChangeWorkspaceAvatar).toHaveBeenCalledWith(file),
-    );
-  });
-
-  it('hides the company name when the workspace state is not configured', () => {
-    render(
-      <Shell
-        initialRoute={{ kind: 'page', page: 'memory' }}
-        workspaceState={{
-          configured: false,
-          workspace: null,
-          defaultRoot: '/workspaces',
-        }}
-      />,
-    );
-    expect(
-      within(screen.getByRole('complementary')).queryByText(
-        'Northwind Research',
-      ),
-    ).not.toBeInTheDocument();
-  });
-
   it('opens the thread switcher from the thread button', async () => {
     const user = userEvent.setup();
     render(<Shell sidebar={<div>Sessions list</div>} />);
     expect(screen.queryByText('Sessions list')).not.toBeInTheDocument();
-    await pickFromAgentMenu(user, 'Other conversations');
+    await pickFromAgentMenu(user, 'See all chats');
     const drawer = screen.getByRole('dialog', { name: 'History' });
     expect(within(drawer).getByText('Sessions list')).toBeVisible();
     await user.click(
@@ -854,7 +663,7 @@ describe('WorkspaceShell', () => {
     const user = userEvent.setup();
     render(<Shell sidebar={<input aria-label="Search sessions" />} />);
     const opener = screen.getByRole('button', { name: 'Nova, menu' });
-    await pickFromAgentMenu(user, 'Other conversations');
+    await pickFromAgentMenu(user, 'See all chats');
     const drawer = screen.getByRole('dialog', { name: 'History' });
     const newChat = within(drawer).getByRole('button', { name: 'Main chat' });
     const search = within(drawer).getByRole('textbox', {
@@ -907,7 +716,7 @@ describe('WorkspaceShell', () => {
       />,
     );
     const opener = screen.getByRole('button', { name: 'Nova, menu' });
-    await pickFromAgentMenu(user, 'Other conversations');
+    await pickFromAgentMenu(user, 'See all chats');
     const drawer = screen.getByRole('dialog', { name: 'History' });
     // Everything behind the drawer is out of reach while it is open.
     expect(opener.closest('[inert]')).not.toBeNull();
@@ -933,7 +742,7 @@ describe('WorkspaceShell', () => {
     expect(opener.closest('[inert]')).toBeNull();
 
     // Escape in a row menu or the rename field closes only that.
-    await pickFromAgentMenu(user, 'Other conversations');
+    await pickFromAgentMenu(user, 'See all chats');
     const reopened = screen.getByRole('dialog', { name: 'History' });
     await user.click(
       within(reopened).getByRole('button', { name: 'Actions for Trip ideas' }),
@@ -994,7 +803,7 @@ describe('WorkspaceShell', () => {
       );
     }
     render(<Shell sidebar={<ListedSidebar />} />);
-    await pickFromAgentMenu(user, 'Other conversations');
+    await pickFromAgentMenu(user, 'See all chats');
     const drawer = screen.getByRole('dialog', { name: 'History' });
 
     await user.click(
@@ -1032,110 +841,58 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('opens Settings on the companion profile from the top bar', async () => {
-    render(<Shell profile={<p>Profile page</p>} />);
-    await pickFromAgentMenu(userEvent.setup(), "Nova's settings");
+  it('opens Settings from the menu on the agent’s own page', async () => {
+    render(<Shell settings={{ you: <p>Profile page</p> }} />);
+    await pickFromAgentMenu(userEvent.setup(), 'Settings');
     expect(screen.getByText('Profile page')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
   });
 
-  it('puts a section picker before the page on mobile', async () => {
+  it('opens Settings on the whole list where there is no room beside a page', async () => {
     mobile();
+    const user = userEvent.setup();
     render(
       <Shell
-        initialRoute={{ kind: 'page', page: 'usage' }}
-        usage={<button type="button">Usage action</button>}
+        settings={{ system: <p>System page</p> }}
+        settingsNow={{ system: 'All well' }}
       />,
     );
-    const navigation = screen.getByRole('navigation', {
-      name: 'Workspace navigation',
-    });
-    expect(navigation).toHaveAttribute('data-placement', 'mobile');
-    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    const picker = within(navigation).getByRole('combobox', {
-      name: 'Settings section',
-    });
-    expect(picker).toHaveValue('usage');
+    await pickFromAgentMenu(user, 'Settings');
     expect(
-      navigation.compareDocumentPosition(
-        screen.getByRole('button', { name: 'Usage action' }),
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    await userEvent.selectOptions(picker, 'appearance');
-    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
-    expect(picker).toHaveValue('appearance');
-  });
-
-  it('opens Connections and links to external tool settings', async () => {
-    render(
-      <Shell
-        connectors={<div>Manage connections</div>}
-        initialRoute={{ kind: 'page', page: 'connectors' }}
-      />,
-    );
-    expect(screen.getByText('Manage connections')).toBeVisible();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Manage external tools (MCP)' }),
-    );
-    expect(
-      screen.getByText('Registered tools and runtime details'),
+      screen.getByRole('heading', { name: 'Settings', level: 2 }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Telegram' }),
-    ).not.toBeInTheDocument();
+    await user.click(
+      within(screen.getByRole('list', { name: 'Settings pages' })).getByRole(
+        'button',
+        { name: /^System/ },
+      ),
+    );
+    expect(screen.getByText('System page')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'All settings' }));
+    expect(screen.getByText('All well')).toBeVisible();
   });
 });
 
-it('filters settings destinations and restores the complete sidebar after navigation', async () => {
+it('finds one setting by name and opens the page at it', async () => {
   const user = userEvent.setup();
   render(
     <Shell
-      initialRoute={{ kind: 'page', page: 'profile' }}
-      model={<p>Model page</p>}
+      initialRoute={{ kind: 'page', page: 'memory' }}
+      settings={{ you: <p>Look and voice</p> }}
     />,
   );
-  const search = screen.getByRole('searchbox', { name: 'Search settings' });
-  await user.type(search, 'model');
-  const nav = screen.getByRole('navigation', { name: 'Workspace navigation' });
-  expect(within(nav).getAllByRole('button')).toHaveLength(1);
-  await user.click(within(nav).getByRole('button', { name: 'Model' }));
-  expect(screen.getByText('Model page')).toBeVisible();
-  expect(search).toHaveValue('');
-  expect(within(nav).getAllByRole('button')).toHaveLength(17);
-  expect(within(nav).getByRole('button', { name: 'Model' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
-});
-
-it('focuses settings search with the platform shortcut and clears a failed search with Escape', async () => {
-  const user = userEvent.setup();
-  render(<Shell initialRoute={{ kind: 'page', page: 'memory' }} />);
   await user.keyboard('{Control>}k{/Control}');
-  const search = screen.getByRole('searchbox', { name: 'Search settings' });
-  expect(search).toHaveFocus();
-  expect(
-    screen.queryByRole('combobox', { name: 'Search commands' }),
-  ).toBeNull();
-  await user.type(search, 'no matching destination');
-  expect(
-    within(
-      screen.getByRole('navigation', { name: 'Workspace navigation' }),
-    ).getByRole('status'),
-  ).toHaveTextContent('No settings found.');
-  await user.keyboard('{Escape}');
-  expect(search).toHaveValue('');
-  expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute(
-    'aria-current',
-    'page',
+  await user.type(
+    screen.getByRole('combobox', { name: 'Search commands' }),
+    'accent',
   );
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('Look and voice')).toBeVisible();
 });
 
-it('keeps settings search and navigation locked during a save', () => {
-  render(<Shell locked initialRoute={{ kind: 'page', page: 'profile' }} />);
-  expect(
-    screen.getByRole('searchbox', { name: 'Search settings' }),
-  ).toBeDisabled();
+it('keeps search closed while a settings change is saving', () => {
+  render(<Shell locked initialRoute={{ kind: 'page', page: 'you' }} />);
+  expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   expect(
     screen.queryByRole('combobox', { name: 'Search commands' }),

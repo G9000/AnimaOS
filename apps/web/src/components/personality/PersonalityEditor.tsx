@@ -15,8 +15,8 @@ import {
 } from '../../lib/personality-document';
 import './personality.css';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { PhosphorIcon } from '../PhosphorIcon';
-import { BackButton } from '../ui-bits';
+import { useLatest } from '../../hooks/useLatest';
+import { SettingsChoice, SettingsRow } from '../settings/SettingsKit';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -28,6 +28,11 @@ type Saver = (
   id: string,
   input: SaveAgentPersonality,
 ) => Promise<AgentPersonality>;
+const PRESET_NOTES: Record<PersonalityPreset, string> = {
+  quiet: 'Short answers. Waits for you to ask.',
+  balanced: 'Suggests a next step when it helps.',
+  driven: 'Takes the lead and says why.',
+};
 const SOURCE_LABELS = {
   agent_config: 'Saved agent personality',
   workspace_soul: 'Workspace personality',
@@ -38,23 +43,19 @@ export function PersonalityEditor({
   agentId,
   disabled = false,
   compactProfile = false,
-  initialScreen = 'profile',
-  onBackToProfile,
   loadPersonality = daemon.agentPersonality,
   savePersonality = daemon.saveAgentPersonality,
 }: {
   agentId: string;
   disabled?: boolean;
+  /** One row with the three styles, instead of the whole document. */
   compactProfile?: boolean;
-  initialScreen?: 'profile' | 'editor';
-  onBackToProfile?: () => void;
   loadPersonality?: Loader;
   savePersonality?: Saver;
 }) {
   const id = useId();
   const [saved, setSaved] = useState<AgentPersonality | null>(null);
   const [draft, setDraft] = useState('');
-  const [screen, setScreen] = useState<'profile' | 'editor'>(initialScreen);
   const [versions, setVersions] = useState<AgentPersonality[]>([]);
   const lineNumbers = useRef<HTMLPreElement>(null);
   const [mode, setMode] = useState<'write' | 'preview'>('write');
@@ -71,10 +72,12 @@ export function PersonalityEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const generation = useRef({ value: 0 });
+  const dirtyRef = useLatest(saved !== null && draft !== saved.content);
   const savePending = useRef(false);
+  const announcing = useRef(false);
 
   useResetOnChange([agentId, attempt, loadPersonality], () => {
     setLoading(true);
@@ -83,9 +86,8 @@ export function PersonalityEditor({
     setSaving(false);
     setConflict(false);
     setError(null);
-    setNotice('');
+    setNotice(null);
     setVersions([]);
-    setScreen(initialScreen);
     setTestPrompt('');
     setPreviewResult(null);
     setPreviewLoading(false);
@@ -93,12 +95,18 @@ export function PersonalityEditor({
   });
   useEffect(() => {
     const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === agentId)
-        setAttempt((value) => value + 1);
+      if (
+        (event as CustomEvent<string>).detail !== agentId ||
+        announcing.current
+      )
+        return;
+      if (dirtyRef.current && !compactProfile) setConflict(true);
+      else setAttempt((value) => value + 1);
     };
     window.addEventListener('anima:personality-changed', changed);
-    return () => window.removeEventListener('anima:personality-changed', changed);
-  }, [agentId]);
+    return () =>
+      window.removeEventListener('anima:personality-changed', changed);
+  }, [agentId, compactProfile, dirtyRef]);
   useEffect(() => {
     const counter = generation.current;
     const current = ++counter.value;
@@ -131,25 +139,43 @@ export function PersonalityEditor({
   const dirty = saved !== null && draft !== saved.content;
   const valid = draft.trim().length > 0 && used <= (saved?.maxChars ?? 0);
   const busy = disabled || loading || saving;
-  const save = async () => {
-    if (!saved || !dirty || !valid || busy || conflict || savePending.current)
+  const save = async (content = draft) => {
+    if (
+      !saved ||
+      content === saved.content ||
+      !content.trim() ||
+      [...content].length > saved.maxChars ||
+      busy ||
+      conflict ||
+      savePending.current
+    )
       return;
     const counter = generation.current;
     const current = counter.value;
     savePending.current = true;
     setSaving(true);
     setError(null);
-    setNotice('');
+    setNotice(null);
     try {
       const result = await savePersonality(agentId, {
-        content: draft,
+        content,
         revision: saved.revision,
       });
       if (counter.value !== current) return;
       setSaved(result);
       setVersions((current) => [saved, ...current].slice(0, 8));
       setDraft(result.content);
-      setNotice('Personality saved. New turns will use these instructions.');
+      setNotice(
+        compactProfile
+          ? 'Changed. It starts with your next message.'
+          : 'Personality saved. New turns will use these instructions.',
+      );
+      // The style row and the document show the same personality.
+      announcing.current = true;
+      window.dispatchEvent(
+        new CustomEvent('anima:personality-changed', { detail: agentId }),
+      );
+      announcing.current = false;
     } catch (caught) {
       if (counter.value !== current) return;
       setConflict(caught instanceof DaemonHttpError && caught.status === 409);
@@ -166,17 +192,22 @@ export function PersonalityEditor({
     }
   };
 
-  const currentPreset = ((): PersonalityPreset | null => {
-    for (const preset of Object.keys(PRESETS) as PersonalityPreset[]) {
-      if (personalitySection(draft, 'communication').trim() === PRESETS[preset])
-        return preset;
-    }
-    return null;
-  })();
+  const presetOf = (content: string) =>
+    (Object.keys(PRESETS) as PersonalityPreset[]).find(
+      (preset) =>
+        personalitySection(content, 'communication').trim() === PRESETS[preset],
+    ) ?? null;
+  const currentPreset = presetOf(draft);
+  const savedPreset = saved ? presetOf(saved.content) : null;
   const choosePreset = (preset: PersonalityPreset) => {
-    const next = updatePersonalitySection(draft, 'communication', PRESETS[preset]);
+    const next = updatePersonalitySection(
+      draft,
+      'communication',
+      PRESETS[preset],
+    );
     setDraft(next);
-    setNotice('');
+    setNotice(null);
+    return next;
   };
   const tryPersonality = async () => {
     const content = draft;
@@ -185,138 +216,80 @@ export function PersonalityEditor({
     setPreviewLoading(true);
     setPreviewError(null);
     try {
-      const result = await daemon.previewPersonality(agentId, { content, prompt });
+      const result = await daemon.previewPersonality(agentId, {
+        content,
+        prompt,
+      });
       setPreviewResult({ content, prompt, text: result.text });
     } catch (caught) {
       setPreviewError(
-        caught instanceof Error ? caught.message : 'Could not preview this personality.',
+        caught instanceof Error
+          ? caught.message
+          : 'Could not preview this personality.',
       );
     } finally {
       setPreviewLoading(false);
     }
   };
 
-  if (screen === 'profile') {
-    if (compactProfile) {
-      return (
-        <section
-          className="settings-item personality-profile personality-profile-inline"
-          aria-labelledby="personality-profile-title"
-          aria-busy={loading || saving}
-        >
-          <span className="settings-item-icon" aria-hidden="true">
-            <PhosphorIcon name="smile" size={16} />
-          </span>
-          <div className="settings-item-text">
-            <strong id="personality-profile-title">Personality</strong>
-            <small>
-              {saved && currentPreset === null
-                ? 'Custom, written in SOUL.md. Picking a style replaces how it talks.'
-                : 'How it talks and how much it takes the lead'}
-            </small>
-          </div>
-          {saved && (
-            <fieldset
-              className="personality-preset-group personality-preset-group-inline"
-              disabled={busy}
-            >
-              <legend className="sr-only">Personality preset</legend>
-              {(Object.keys(PRESETS) as PersonalityPreset[]).map((preset) => (
-                <label
-                  key={preset}
-                  className={currentPreset === preset ? 'is-selected' : ''}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-preset`}
-                    value={preset}
-                    checked={currentPreset === preset}
-                    onChange={() => choosePreset(preset)}
-                  />
-                  <span>
-                    {preset[0].toUpperCase() + preset.slice(1)}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {loading && <span role="status">Loading…</span>}
-          {error && <span role="alert" className="personality-error">{error}</span>}
-          {!loading && !saved && (
+  if (compactProfile) {
+    return (
+      <SettingsRow
+        className="personality-choice"
+        title="Personality"
+        description={
+          loading
+            ? 'Loading…'
+            : (error ??
+              notice ??
+              (currentPreset
+                ? PRESET_NOTES[currentPreset]
+                : 'Your own words, below. A style replaces how it talks.'))
+        }
+        control={
+          !loading && !saved ? (
             <button
               type="button"
-              className="personality-secondary personality-retry-inline"
+              className="ui-button"
               disabled={disabled}
               onClick={() => setAttempt((value) => value + 1)}
             >
               Retry
             </button>
-          )}
-          {saved && dirty && (
-            <button
-              type="button"
-              className="personality-save personality-save-inline"
-              disabled={busy || !valid || conflict}
-              onClick={() => void save()}
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          )}
-          {notice && (
-            <span role="status" className="personality-notice-inline">
-              {notice}
-            </span>
-          )}
-        </section>
-      );
-    }
-
-    return (
-      <section className="settings-group personality-profile" aria-labelledby="personality-profile-title" aria-busy={loading || saving}>
-        <div className="personality-heading">
-          <h3 id="personality-profile-title" className="settings-group-title">Personality</h3>
-          {saved && <span className="personality-source">{SOURCE_LABELS[saved.source]}</span>}
-        </div>
-        <p className="settings-group-help">How it talks and how much it takes the lead</p>
-        {loading && <p role="status">Loading personality…</p>}
-        {error && <p role="alert" className="personality-error">{error}</p>}
-        {!loading && !saved && (
-          <button type="button" className="personality-secondary" disabled={disabled} onClick={() => setAttempt((value) => value + 1)}>
-            Retry loading personality
-          </button>
-        )}
-        {saved && (
-          <>
-            <fieldset className="personality-preset-group" disabled={busy}>
-              <legend className="sr-only">Personality preset</legend>
-              {(Object.keys(PRESETS) as PersonalityPreset[]).map((preset) => (
-                <label key={preset} className={currentPreset === preset ? 'is-selected' : ''}>
-                  <input
-                    type="radio"
-                    name={`${id}-preset`}
-                    value={preset}
-                    checked={currentPreset === preset}
-                    onChange={() => choosePreset(preset)}
-                  />
-                  <span>{preset[0].toUpperCase() + preset.slice(1)}</span>
-                </label>
-              ))}
-            </fieldset>
-            <div className="personality-profile-actions">
-              <button type="button" className="personality-soul-link" onClick={() => setScreen('editor')}>
-                <span><strong>SOUL.md</strong><small>The personality file this agent reads before every reply</small></span>
-                <span>Edit</span>
-              </button>
-              {dirty && (
-                <button type="button" className="personality-save" disabled={busy || !valid || conflict} onClick={() => void save()}>
-                  {saving ? 'Saving…' : 'Save personality'}
-                </button>
-              )}
-            </div>
-            {notice && <p role="status" className="personality-notice">{notice}</p>}
-          </>
-        )}
-      </section>
+          ) : (
+            saved && (
+              <>
+                {dirty && (
+                  <button
+                    type="button"
+                    className="ui-button is-primary"
+                    disabled={busy || !valid || conflict}
+                    onClick={() => void save()}
+                  >
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                )}
+                <SettingsChoice
+                  label="Personality"
+                  options={(Object.keys(PRESETS) as PersonalityPreset[]).map(
+                    (preset) => ({
+                      value: preset,
+                      label: preset[0].toUpperCase() + preset.slice(1),
+                    }),
+                  )}
+                  value={currentPreset}
+                  disabled={busy}
+                  onChange={(preset) => {
+                    const next = choosePreset(preset);
+                    // Words the owner wrote are replaced only by Save.
+                    if (savedPreset !== null) void save(next);
+                  }}
+                />
+              </>
+            )
+          )
+        }
+      />
     );
   }
 
@@ -327,14 +300,6 @@ export function PersonalityEditor({
       aria-labelledby={`${id}-title`}
       aria-busy={loading || saving}
     >
-      <BackButton
-        onClick={() => {
-          if (onBackToProfile) onBackToProfile();
-          else setScreen('profile');
-        }}
-      >
-        Profile
-      </BackButton>
       <div className="soul-toolbar">
         <h3 id={`${id}-title`} className="soul-title">
           {saved?.path ?? 'SOUL.md'}
@@ -432,7 +397,10 @@ export function PersonalityEditor({
                 <span className="sr-only">Personality document</span>
                 <span className="personality-markdown-editor">
                   <pre ref={lineNumbers} aria-hidden="true">
-                    {Array.from({ length: lineCount }, (_, index) => index + 1).join('\n')}
+                    {Array.from(
+                      { length: lineCount },
+                      (_, index) => index + 1,
+                    ).join('\n')}
                   </pre>
                   <textarea
                     className="field"
@@ -447,7 +415,7 @@ export function PersonalityEditor({
                     }}
                     onChange={(event) => {
                       setDraft(event.target.value);
-                      setNotice('');
+                      setNotice(null);
                     }}
                     spellCheck={false}
                   />
@@ -458,7 +426,9 @@ export function PersonalityEditor({
                 aria-label="Personality preview"
                 className="soul-preview chat-md"
               >
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{draft}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {draft}
+                </ReactMarkdown>
               </article>
             )}
             {testing && (
@@ -499,7 +469,10 @@ export function PersonalityEditor({
                 )}
                 {previewResult?.content === draft &&
                   previewResult.prompt === testPrompt.trim() && (
-                    <div className="soul-test-result chat-md" aria-live="polite">
+                    <div
+                      className="soul-test-result chat-md"
+                      aria-live="polite"
+                    >
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
                         {previewResult.text}
                       </ReactMarkdown>
@@ -510,7 +483,9 @@ export function PersonalityEditor({
           </div>
           <div className="soul-footer">
             <span
-              className={used > saved.maxChars ? 'personality-error' : undefined}
+              className={
+                used > saved.maxChars ? 'personality-error' : undefined
+              }
             >
               Markdown · {lineCount} lines · {used.toLocaleString()} /{' '}
               {saved.maxChars.toLocaleString()} characters
@@ -538,7 +513,7 @@ export function PersonalityEditor({
                       .text()
                       .then((content) => {
                         setDraft(content);
-                        setNotice('');
+                        setNotice(null);
                       })
                       .catch(() => setError('Could not read that file.'));
                   }}
@@ -561,7 +536,7 @@ export function PersonalityEditor({
                       type="button"
                       onClick={() => {
                         setDraft(version.content);
-                        setNotice('');
+                        setNotice(null);
                       }}
                     >
                       <strong>Edited by you</strong>

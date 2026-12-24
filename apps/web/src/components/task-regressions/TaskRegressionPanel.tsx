@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   RegressionSuite,
   TaskRegressionConfiguration,
@@ -7,7 +7,6 @@ import type {
   TaskRegressionToolPolicy,
 } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
-import { PhosphorIcon } from '../PhosphorIcon';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import { TaskRegressionCard } from './TaskRegressionCard';
 
@@ -83,63 +82,14 @@ export function TaskRegressionPanel({
   disabled = false,
   hasUnsavedChanges = false,
 }: PanelProps) {
-  // A different profile starts closed, without fetching the new agent's config.
   return (
-    <TaskRegressionEntry
-      key={agentId}
-      agentId={agentId}
-      disabled={disabled}
-      hasUnsavedChanges={hasUnsavedChanges}
-    />
-  );
-}
-
-function TaskRegressionEntry({
-  agentId,
-  disabled,
-  hasUnsavedChanges,
-}: Required<PanelProps>) {
-  const [expanded, setExpanded] = useState(false);
-  const [opened, setOpened] = useState(false);
-  const panelId = useId();
-  return (
-    <div
-      className="task-regression-entry"
-      role="group"
-      aria-label="Saved task comparisons"
-    >
-      <button
-        type="button"
-        className="settings-item"
+    <div role="group" aria-label="Saved task comparisons">
+      <TaskRegressionForm
+        key={agentId}
+        agentId={agentId}
         disabled={disabled}
-        aria-label="Compare on saved tasks"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => {
-          setOpened(true);
-          setExpanded((value) => !value);
-        }}
-      >
-        <PhosphorIcon name="chart" />
-        <span className="settings-item-text">
-          <strong>Compare on saved tasks</strong>
-          <small>
-            Check a change against tasks it has already done well
-          </small>
-        </span>
-        <span className="settings-item-action profile-row-open">
-          {expanded ? 'Close' : 'Open'}
-        </span>
-      </button>
-      {opened && (
-        <div id={panelId} className="task-regression-body" hidden={!expanded}>
-          <TaskRegressionForm
-            agentId={agentId}
-            disabled={disabled}
-            hasUnsavedChanges={hasUnsavedChanges}
-          />
-        </div>
-      )}
+        hasUnsavedChanges={hasUnsavedChanges}
+      />
     </div>
   );
 }

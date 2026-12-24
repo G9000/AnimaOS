@@ -52,6 +52,7 @@ export function ChatReadiness({
         id="chat-readiness"
         className="chat-readiness"
         title="Tools for this chat"
+        now="What it can use in the open chat"
       >
         <p className="sk-note">
           {!online
@@ -144,6 +145,7 @@ function ScopedReadiness({
       id="chat-readiness"
       className="chat-readiness"
       title="Tools for this chat"
+      now="What it can use in the open chat"
       description={`${agentName} · ${session.title || sessionId}${data ? ' · ' + scope : ''}`}
       action={
         <button
@@ -370,7 +372,7 @@ function RepairAction({
   const action = {
     connections: {
       label: 'Open Connections',
-      run: () => navigate({ kind: 'page', page: 'connectors' }),
+      run: () => navigate({ kind: 'page', page: 'connections' }),
     },
     permissions: {
       label: reviewGrants ? 'Review tool access' : 'Open Permissions',
@@ -381,19 +383,24 @@ function RepairAction({
           ).find((input) =>
             input.dataset.toolGrants?.split(' ').includes(tool.name),
           );
-          if (group && !group.disabled) return group.focus();
+          if (group && !group.disabled) {
+            // It sits in a row of its own, which may be closed.
+            for (
+              let row = group.closest('details');
+              row;
+              row = row.parentElement?.closest('details') ?? null
+            )
+              row.open = true;
+            return group.focus();
+          }
         }
-        navigate({ kind: 'page', page: 'approvals' });
+        navigate({ kind: 'page', page: 'permissions' });
       },
     },
     mcp: {
       label: 'Review MCP server',
-      run: () => {
-        const server =
-          tool.connectionId &&
-          document.getElementById(`mcp-server-${tool.connectionId}`);
-        (server || document.getElementById('mcp-servers'))?.focus();
-      },
+      run: () =>
+        navigate({ kind: 'page', page: 'connections', section: 'servers' }),
     },
     refresh: { label: 'Recheck', run: recheck },
   };

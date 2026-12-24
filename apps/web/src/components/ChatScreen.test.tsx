@@ -1968,7 +1968,7 @@ describe('Composer commands and live replies', () => {
     expect(onChange).toHaveBeenCalledWith(true);
     view.rerender(<Composer {...props} draft="/perm" />);
     await user.keyboard('{Enter}');
-    expect(onOpenPage).toHaveBeenCalledWith('approvals');
+    expect(onOpenPage).toHaveBeenCalledWith('permissions');
     expect(props.onSend).not.toHaveBeenCalled();
 
     view.rerender(

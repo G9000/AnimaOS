@@ -14,7 +14,7 @@ Delegation does not add permissions. Helpers receive a narrowed subset of the co
 
 ## Model routes and worker limits
 
-In Settings → Model, use **Helper routing and limits** to save named model routes and ordered fallbacks. Without a route, a helper uses the launching conversation's model. A route changes model selection only; it grants no additional tools, credentials, history, or personality.
+In Settings → Model and skills, use **Helpers** and **Routes** to save limits, named model routes and ordered fallbacks. Without a route, a helper uses the launching conversation's model. A route changes model selection only; it grants no additional tools, credentials, history, or personality.
 
 The owner controls concurrent assignments (1–8), starts per companion run (1–16), tool turns (1–32), assignment deadline (1–600 seconds), and output tokens per response (1–16384). Defaults remain four concurrent assignments, four starts, eight turns, two minutes, and 4096 tokens. Existing agent ceilings and the shared execution budget still apply. Per-assignment limits only tighten these bounds.
 
@@ -42,7 +42,7 @@ Accepted background assignments persist their route, model, fallbacks, options, 
 
 ## Batch launch and collection
 
-Enable **Allow background helpers** under Settings → Permissions to grant background launch, batch, collection, inspection, steering, and stopping. Saving model routes alone does not grant these abilities. Partial legacy grants stay unchanged until the owner edits the ability.
+Enable **Allow background helpers** under Settings → Permissions → Specific permissions to grant background launch, batch, collection, inspection, steering, and stopping. Saving model routes alone does not grant these abilities. Partial legacy grants stay unchanged until the owner edits the ability.
 
 The spawn_helpers tool accepts a tasks array of 1–8 ordinary background launch objects. Each omitted completion destination defaults to manual. It validates all input shapes first, then returns one indexed acceptance or refusal per item. The batch is a set of independent operations, with partial acceptance reported explicitly. An outer call and item index have a stable identity: unchanged accepted items replay, changed items conflict, and previously refused items may be retried. Start and concurrency limits remain shared with individual launches.
 

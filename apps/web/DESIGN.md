@@ -363,7 +363,7 @@ The source files serve different purposes.
 - [Phosphor tokens](../../design/phosphor/tokens.css) provide the palette, local Geist fonts, spacing, type, corners and motion. The [screen library](../../design/phosphor/index.html) illustrates the design with sample data.
 - [styles.css](src/styles.css) loads the ui-sdk layer, Tailwind and the SDK components once, then maps the Phosphor palette to Tailwind. [phosphor.css](src/phosphor.css) connects those roles to ui-sdk and the console’s own controls. It also defines light mode, accent presets, compact density and shared tabs.
 - [Appearance preferences](src/lib/appearance-preferences.ts) resolve the system theme and calculate legible text, focus lines and icons for custom colours. [scenic.css](src/scenic.css) applies text size and message spacing. Use `.ph-dark` for standalone setup and highlighted code that needs its own dark palette.
-- [friendly.css](src/friendly.css) lays out chat and settings. [settings-kit.css](src/settings-kit.css) and [settings-pages.css](src/settings-pages.css) define rows and their controls. [Onboarding styles](src/components/onboarding/companion-onboarding.css) place the artwork and setup steps.
+- [friendly.css](src/friendly.css) lays out chat and settings. [settings-view.css](src/settings-view.css) lays out the eight Settings pages and has the last word there; [settings-kit.css](src/settings-kit.css) and [settings-pages.css](src/settings-pages.css) style what the rows hold. [Onboarding styles](src/components/onboarding/companion-onboarding.css) place the artwork and setup steps.
 - [Visual checks](src/visual-tokens.test.ts) cover the palette, contrast and solid fills. [Browser checks](../web-e2e/src/console/console-surfaces.spec.ts) exercise the production UI, including the welcome paths, custom accents and narrow screens.
 
 ## Colors
@@ -407,21 +407,21 @@ Pair each status colour with a word or icon. Show work in progress in ordinary i
 Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Geist Mono for literal values such as file paths, commands, identifiers and keyboard shortcuts. Use sentence case for headings, navigation and controls.
 
 - The **greeting** uses weight 568 from 1.5rem to 2.0625rem, line height 1.15 and −0.04em tracking. Show the saved name when available. Leave space for two lines.
-- **Page titles** use the 33px Phosphor heading scale. Projects can shrink to 26px. Below 768px the Settings section picker takes the page title’s place.
-- **Sub-page headings** use 20px. Give **section headings** 15px semibold type and **row names** 14px medium type.
+- **Page titles** use the 33px Phosphor heading scale. Settings pages use 28px. Projects can shrink to 26px.
+- **Sub-page headings** use 20px. Give **section headings** 14px muted type and **row names** 15px medium type.
 - **Chat** uses 1rem with line height 1.62. The owner can choose a root size of 15, 16 or 17px.
 - **Controls** use 0.875rem with medium weight. Primary actions use weight 570. Use 13px for supporting text and 12px for scope, times and captions.
 - **Onboarding** uses the shared heading and 16px body scale. Step questions drop to 26px in the narrow layout. Keep the wordmark as artwork.
 
 ## Layout
 
-Fill 100dvh and respect the device safe areas. Put the active agent, thread and status on the left and workspace actions on the right. In a wide main chat, let messages scroll to the top between those two groups. Keep the conversation free of a header rule. Where the controls need their own row, reserve 66px on desktop and 57px below 768px.
+Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left, the name of the open chat or place in the middle and Search on the right. It takes 64px on desktop and 60px below 768px, and messages scroll under its lower edge. Keep the conversation free of a header rule.
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
 Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Put Jump to latest beside the reading column or below it on narrow screens.
 
-**Settings.** Dock the 210–252px sidebar at the left edge. Let rows fill the rest of the workspace with 20–56px desktop gutters. Keep longer descriptions within 76ch. Keep the heading and scope visible while the owner scrolls the page. Changing sections starts at the top.
+**Settings.** Centre one 720px column, the same width as the chat. From 1180px the 176px page list stands beside it. Below that, “All settings” leads back to a list of every page with how each stands now. The message box stays at the bottom of every page, on one line until it is used, and asks about that page. Changing pages starts at the top.
 
 **Projects.** Use a single list up to 1040px wide. Show the project name, members and counts in one row. The empty page leads directly to the creation form.
 
@@ -429,18 +429,18 @@ Load older messages as the reader approaches the start. Keep the same text in pl
 
 ### Responsive behaviour
 
-- At 960px and below, collapse header labels while retaining accessible button names. Memory remains accessible through the agent menu.
+- Below 768px, the bar keeps the agent, what is waiting and Search as an icon. The agent’s status line names an open side chat.
 - At 900px and below, move the setup emblem next to the wordmark. At 590px and below, stack the welcome artwork below the choices.
-- Below 768px, show the 44px Settings picker and the current agent scope. Use short status text and keep the pending count visible.
+- Below 768px, a group of choices in Settings drops under its label and fills the row, 44px high.
 - At 560px and below, stack controls where the label loses room. Keep switches beside the label. Project tabs may wrap to a second line.
-- At 430px and below, keep History in the agent menu. Short windows prioritise the draft and send controls.
+- Short windows prioritise the draft and send controls.
 - Verify the console from 320px through large desktop sizes. Include large type, compact density, long names, filenames and a non-default accent.
 
 **Density.** Compact reduces the message gap from 26px to 16px, the standard row minimum from 60px to 50px and the desktop control height from 38px to 34px. Keep at least a 44px target for primary touch controls.
 
 ## Elevation and shape
 
-Keep settings and project lists flat on the canvas. Separate rows with a 1px hairline. Reserve `--elevation-popover` for floating menus and `--elevation-window` for overlays. Use a plain dim backdrop. A selected segment changes fill and weight.
+Keep project lists flat on the canvas. Settings rows sit on one quiet panel per section. Separate rows with a 1px hairline, and never put a panel inside a panel. Reserve `--elevation-popover` for floating menus and `--elevation-window` for overlays. Use a plain dim backdrop. A selected segment changes fill and weight.
 
 Buttons, fields, segments, chips, panels and menus use the 3px Phosphor corner. Keep circular avatars, radio marks and status dots. Use a solid 2px bottom edge for a field’s focus and a visible outline for a button’s keyboard focus.
 
@@ -461,7 +461,7 @@ Use the sender’s name and spacing to distinguish turns. Keep messages free of 
 
 Use the ui-sdk `SegmentedControl` for a short, exclusive setting like theme, density or minimum log severity. The shared `.ph-segments` style gives choices a flat field track, 3px padding, 2px gaps and a stronger fill for the selected choice. Preserve checked state, keyboard movement and a visible focus indicator. In permission rows the words Allow and Deny carry their own meaning and status colour.
 
-Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the list an accessible label. Tabs are at least 44px tall, with a 2px underline on the active tab. Use manual activation when switching triggers a request, as in Projects, Inbox and importing a conversation. Memory can switch as focus moves because the data is already available. The Work page keeps a separate More menu for Notes, Schedules, Runs and Goals.
+Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the list an accessible label. Tabs are at least 44px tall, with a 2px underline on the active tab. Use manual activation when switching triggers a request, as in Projects, Inbox and importing a conversation.
 
 ### Switches, checkboxes and radios
 
@@ -472,12 +472,13 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 
 ### Sections and rows
 
-- Give a section a 15px semibold heading, an optional description and one action aligned to the right. Start the list 12px below. Keep sections 32px apart. The shared spacing lives in `src/settings-pages.css`.
-- Group rows between horizontal hairlines with `.sk-card`. Keep names and descriptions together, with a control or compact group of actions at the end. Start with a 60px minimum row and allow it to grow with the content.
+- Give a section a 14px muted heading and at most one action aligned to the right. Start the list 6px below. Keep sections 32px apart. The [Settings kit](src/components/settings/SettingsKit.tsx) holds the parts and `src/settings-view.css` their spacing.
+- **Every row says how it stands now** and opens for the rest: `SettingsMore` for a row that opens, `SettingsRow` for one with its control beside it, `SettingsLine` for a line inside an opened row. Inside `SettingsRows` a whole section becomes one such row. Put the detail most people never need behind the row, not on another page.
+- Group rows with `.sk-card`. Keep names and descriptions together, with a control or compact group of actions at the end. Start with a 60px minimum row and allow it to grow with the content.
 - A row that opens a page has a full-width target and a chevron. A disclosure turns its chevron as it opens. Place additional fields underneath their controlling choice.
-- Service rows show the service mark, name, description, status and chevron. The active drawer keeps its row tinted. Keep repeated actions such as Grant, Connect, Edit and Forget secondary.
-- Lead each **memory row** with 15px text. Keep kind, importance, date and tags on a muted 12px line. Show the pixel loop in the Memory header when space allows. On phones, place the type and sort selectors side by side.
-- Runtime and Diagnostics share a key and value list. Keep literal values selectable, and put a long value below its key on a small screen.
+- Service rows show the service’s own logo, its name and its status, and open in place. One that is not connected says Connect instead of showing a chevron. Keep repeated actions such as Grant, Connect, Edit and Forget secondary.
+- Lead each **memory row** with 15px text. Keep kind and date on a muted line, and importance, tags and actions inside the row. Place the type and sort selectors side by side.
+- Say a schedule in words, such as “Every Friday at 16:00”. Name the time zone only when it is not the owner’s.
 - Align Save and Discard with the controls they affect. Explain empty lists in one line and provide a first action where appropriate.
 
 ### Chips, notices and icons
@@ -485,18 +486,19 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 - Use compact 3px corners for chips, tags, badges and key hints. Keep literal values in 12px mono and key hints in 11px mono. Keep status words in Geist.
 - Put an error where it happened, with danger text, a faint danger tint, a thin edge and a recovery action when available. Use amber for caution. Use a quiet accent edge for a request that needs the owner.
 - Use [PhosphorIcon](src/components/PhosphorIcon.tsx) for the shared SVG library. The key and computer drawings have compact variants. Give icon-only buttons a name and keep decorative artwork out of the accessibility tree.
-- Keep 16px setting icons beside their labels, including when a field moves below its label. The phone picker uses the selected section’s navigation icon.
-- Use icons to distinguish tool groups, access levels, file types and actions. Keep repeated decisions such as Allow, Ask and Block in text. On narrow screens, put tool counts below their switches.
+- Settings rows carry no icons. The page list has grey ones, services their logos, and files and drafts their type.
+- Use icons to distinguish tool groups, access levels, file types and actions. Keep repeated decisions such as Allow, Ask and Block in text.
 - Use the microphone for recording, the speaker for reading aloud, Play for a voice preview and Stop when playback or recording ends on press. Keep keyboard focus on the same control. The [voice artwork](../../design/phosphor/artwork/voice.png) is still at rest. During recording the level meter follows the microphone.
 - Set the lowercase lettering on its own. Use the real agent name or thread title when it differs from the default, and preserve the owner’s avatar.
 
 ### Navigation
 
-- Start Settings with the agent picker and search. Group destinations under Personal, Workspace and Advanced. Render inactive navigation icons in muted ink. The current page uses the focus colour, a subtle active fill and `aria-current="page"`.
-- The **page header** names the section and the agent it affects, or all agents. A short description explains what changes. Keep the close button at the top right.
+- **Settings has eight pages:** You and the agent, Memory, Permissions, Connections, Automations and Work, then Model and skills and System under Advanced. The [page list](src/lib/settings-pages.ts) is the one place that names them. Add to a page before adding a page. Older addresses open the part that took their place ([hash-route.ts](src/lib/hash-route.ts)).
+- The page list uses muted icons, a subtle fill for the current page and `aria-current="page"`, and lists the current page’s parts under it. A page is about the open agent; a section that is not says “For all agents”.
 - **Manage agents** opens a searchable list. Keep agents at the same level, mark the current one and show the model, access, activity and chat action together. New agent opens the existing setup flow.
-- Name the back button for the destination. Keep Advanced behind its disclosure. On phones the section picker replaces the sidebar and the top bar retains agent switching.
-- The header shows the agent’s avatar, name or thread title and status. Give History, Projects, Search, Memory and Settings a direct route when there is room. Show the Inbox count when an item needs the owner. Keep the full status in the agent menu.
+- Name the back button for the destination.
+- **One agent menu** leads everywhere: the main chat, up to three recent chats with See all, Projects, Memory, Settings and the other agents with New agent. Mark the open place with `aria-current="page"`. Say what another agent is doing only when it is offline, working, stopped or needs attention.
+- The bar shows “N waiting” only while something off screen needs the owner. A request already open in the message box does not count. Settings and Projects replace Search with a named close button. Manage agents is reached through Search.
 
 ### Menus, drawers and dialogs
 
@@ -512,13 +514,13 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 - **Main button.** Show one filled or labelled action at a time. It reads Talk while the box is empty, Send once there is something to send and Stop while the agent works and the box is empty. Keep a small Stop beside Send when the owner writes during a reply.
 - **Actions.** Add and `/` offer the same actions, from one list in the code. `@` finds a workspace file and attaches a copy. Show files and Plan first as removable chips above the draft.
 - **Previews.** When a draft is exactly a look change, a reminder with a clear time or a request to open Permissions, say what will happen beside Add and name the button for it. Offer Undo after it is applied. Escape sends the words to the agent instead. Leave anything ambiguous to the agent.
-- **Approvals in the composer.** The oldest command or tool request waits in the box with Allow once, Deny and More options. A field below takes a change in words, which denies the request and passes the words to the agent. The full request stays in the conversation. Keep a draft in progress visible and never move it into that field.
+- **Approvals in the composer.** The oldest command or tool request waits in the box as a question, with two answers named by what they do, such as Run it and Don’t run it. Stop everything ends the reply. Ask less often opens in place and says what it covers. The field below takes a change in words, which refuses the request and passes the words to the agent. Keep a draft in progress visible and never move it into that field.
 - During **local dictation**, the ribbon, timer, Cancel and Done take the place of the tools row. The dotted ribbon follows microphone levels. Hold it still with reduced motion. Keep the status and timer when browser speech provides no levels.
 - **Recent chats** shows up to three previous conversations with this agent in an empty main chat. Omit archived, empty and non-chat sessions. Open the selected conversation directly.
 - **Conversation starters** appear when there is no recent history or the owner chooses “Try a prompt”. Selecting one puts an editable draft in the field and moves focus there. Sending is always a separate action.
 - Keep highlighted **code blocks** dark in either theme, with a language label, a Copy button and 12px mono text on a 20px line. Scroll long lines inside the code block.
 - Align **tables** with the message text. Separate rows with hairlines and keep the background transparent. Use 0.8125rem headers, 0.875rem cells and tabular figures.
-- **Approvals** appear in the flow of the conversation. Show a complete, simple command. The one-time choices sit in the composer, or under the request when the conversation has no composer or several requests wait. Keep the full request in Details and longer access in More options. Keep extra parameters, warnings and truncation notices visible. Images, document edits and plans retain their own reviews.
+- **Approvals** show the whole request once, in the box, or in the conversation when it has no composer or several requests wait. Show a lone command as itself and other requests as labelled parts. Fall back to the original text when parts would hide anything. Keep warnings and truncation notices visible. Once answered, a request folds into one line, such as “You allowed this at 09:41”, which opens to show it. Images, document edits and plans retain their own reviews. The Permissions page keeps every option in view.
 
 ### Projects
 

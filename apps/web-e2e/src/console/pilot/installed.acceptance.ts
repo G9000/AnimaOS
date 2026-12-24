@@ -146,9 +146,9 @@ async function perform(
               exact: true,
             });
             await card
-              .getByRole('button', { name: 'Allow once', exact: true })
+              .getByRole('button', { name: 'Save file', exact: true })
               .click();
-            inputs.push('Allow once for file write');
+            inputs.push('Save file');
           }
           return ['queued', 'running', 'awaiting_approval'].includes(run.status)
             ? 'pending'

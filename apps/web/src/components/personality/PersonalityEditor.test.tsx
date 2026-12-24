@@ -1,10 +1,5 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import { describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
 import userEvent from '@testing-library/user-event';
@@ -38,6 +33,7 @@ describe('PersonalityEditor', () => {
     const user = userEvent.setup();
     render(
       <PersonalityEditor
+        compactProfile
         agentId="one"
         loadPersonality={async () => ({ ...saved, content: before })}
         savePersonality={save}
@@ -45,7 +41,7 @@ describe('PersonalityEditor', () => {
     );
     expect(await screen.findByRole('radio', { name: 'Balanced' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Quiet' }));
-    await user.click(screen.getByRole('button', { name: 'Save personality' }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0][1].content).toBe(before.replace(
       'Suggest a useful next step when it helps, and keep answers concise.',
       'Wait for the owner to ask before suggesting more work. Keep answers short.',

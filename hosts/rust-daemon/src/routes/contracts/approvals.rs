@@ -174,7 +174,7 @@ pub(crate) struct ApprovalRuleResponse {
     pub(crate) matcher: ApprovalMatcherResponse,
     pub(crate) created_at_ms: u64,
     /// The approval whose "Always allow" created it; `null` for one the
-    /// owner added on the Approvals page.
+    /// owner added on the Permissions page.
     pub(crate) from_approval_id: Option<String>,
 }
 

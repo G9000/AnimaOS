@@ -59,20 +59,53 @@ describe('hash routes', () => {
       sessionId: 'legacy-room:0f',
     });
     expect(parseHashRoute('#/work')).toEqual({ kind: 'page', page: 'work' });
-    expect(parseHashRoute('#/capabilities')).toEqual({
+    expect(parseHashRoute('#/you/look')).toEqual({
       kind: 'page',
-      page: 'capabilities',
+      page: 'you',
+      section: 'look',
     });
-    for (const hash of ['#/unknown', '#/s/', '#/s/bad%20id', '#/s/%E0%A4%A']) {
+    for (const hash of [
+      '#/unknown',
+      '#/you/look/more',
+      '#/constructor',
+      '#/s/', '#/s/bad%20id', '#/s/%E0%A4%A']) {
       expect(parseHashRoute(hash)).toEqual({ kind: 'home' });
     }
+  });
+
+  it.each([
+    ['profile', '#/you'],
+    ['appearance', '#/you/look'],
+    ['notifications', '#/you/notifications'],
+    ['approvals', '#/permissions'],
+    ['capabilities', '#/permissions/tools'],
+    ['connectors', '#/connections'],
+    ['files', '#/work/files'],
+    ['model', '#/models'],
+    ['skills', '#/models/skills'],
+    ['usage', '#/system/cost'],
+    ['runtime', '#/system/runs'],
+    ['health', '#/system'],
+    ['logs', '#/system/log'],
+  ])('opens a saved link to the old %s page where it lives now', (old, now) => {
+    expect(formatHashRoute(parseHashRoute(`#/${old}`))).toBe(now);
+  });
+
+  it('ignores a part of a page that is not one', () => {
+    for (const part of ['Look', '1', '%20', 'x'.repeat(41)])
+      expect(parseHashRoute(`#/you/${part}`)).toEqual({
+        kind: 'page',
+        page: 'you',
+      });
   });
 
   it('formats routes that parse back to themselves', () => {
     const routes: HashRoute[] = [
       { kind: 'home' },
       { kind: 'session', sessionId: 'chat:abc' },
-      { kind: 'page', page: 'connectors' },
+      { kind: 'page', page: 'connections' },
+      { kind: 'page', page: 'settings' },
+      { kind: 'page', page: 'system', section: 'cost' },
       { kind: 'page', page: 'agents' },
       { kind: 'page', page: 'new-agent' },
     ];
@@ -118,10 +151,10 @@ describe('hash routes', () => {
     expect(window.history.length).toBe(before + 1);
 
     act(() => {
-      window.history.replaceState(null, '', '/#/files');
+      window.history.replaceState(null, '', '/#/memory');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(result.current[0]).toEqual({ kind: 'page', page: 'files' });
+    expect(result.current[0]).toEqual({ kind: 'page', page: 'memory' });
   });
 
   it('leaves viewer hashes to AppEntry and fences late owner navigation', () => {
@@ -137,9 +170,9 @@ describe('hash routes', () => {
       expect(window.location.hash).toBe(viewerHash);
     }
     act(() => {
-      window.history.replaceState(null, '', '/#/files');
+      window.history.replaceState(null, '', '/#/memory');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(result.current[0]).toEqual({ kind: 'page', page: 'files' });
+    expect(result.current[0]).toEqual({ kind: 'page', page: 'memory' });
   });
 });

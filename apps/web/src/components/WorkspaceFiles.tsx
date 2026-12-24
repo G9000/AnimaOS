@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import type {
+  WorkspaceFileEntry,
   WorkspaceFileResponse,
   WorkspaceFilesResponse,
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { MarkdownMessage } from './MarkdownMessage';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
+import {
+  SettingsCard,
+  SettingsEmpty,
+  SettingsMore,
+  SettingsSection,
+} from './settings/SettingsKit';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -25,7 +32,22 @@ function fileIcon(name: string): PhosphorIconName {
   return 'doc';
 }
 
-export function WorkspaceFiles({ online }: { online: boolean }) {
+/** The newest files a closed list shows. */
+const RECENT = 5;
+
+/** The workspace folder's files: the newest few, or all of them with a
+ *  search. A file opens in place, read only. */
+export function WorkspaceFiles({
+  online,
+  onUse,
+}: {
+  online: boolean;
+  /** Puts the file into the message being written. */
+  onUse?: (file: WorkspaceFileEntry) => Promise<void> | void;
+}) {
+  const [all, setAll] = useState(false);
+  const [using, setUsing] = useState<string | null>(null);
+  const [useError, setUseError] = useState<string | null>(null);
   const [listing, setListing] = useState<WorkspaceFilesResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -154,191 +176,209 @@ export function WorkspaceFiles({ online }: { online: boolean }) {
       }
     }
   };
-  const files =
-    listing?.files.filter((file) =>
-      file.path.toLowerCase().includes(query.trim().toLowerCase()),
-    ) ?? [];
+  const needle = query.trim().toLowerCase();
+  const found = [...(listing?.files ?? [])]
+    .filter((file) => file.path.toLowerCase().includes(needle))
+    .sort(
+      (left, right) => (right.modifiedAtMs ?? 0) - (left.modifiedAtMs ?? 0),
+    );
+  const files = all ? found : found.slice(0, RECENT);
+  const useFile = async (file: WorkspaceFileEntry) => {
+    if (!onUse || using) return;
+    setUsing(file.path);
+    setUseError(null);
+    try {
+      await onUse(file);
+    } catch (error) {
+      setUseError(message(error));
+    } finally {
+      setUsing(null);
+    }
+  };
 
   return (
-    <section className="files-page" aria-labelledby="workspace-files-heading">
-      <div className="files-head">
-        <h1 id="workspace-files-heading" className="sr-only">
-          Files
-        </h1>
-        <button
-          type="button"
-          className="settings-item-action"
-          disabled={!online || loading}
-          onClick={() => setRefresh((value) => value + 1)}
-        >
-          <PhosphorIcon name="again" />
-          Refresh files
-        </button>
-      </div>
+    <SettingsSection
+      id="workspace-files-heading"
+      title="Files"
+      part="files"
+      action={
+        <>
+          {(all || listError) && (
+            <button
+              type="button"
+              className="ui-button is-quiet"
+              disabled={!online || loading}
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              Refresh files
+            </button>
+          )}
+          {(listing?.files.length ?? 0) > RECENT && (
+            <button
+              type="button"
+              className="ui-button is-quiet"
+              aria-expanded={all}
+              onClick={() => {
+                setAll((open) => !open);
+                setQuery('');
+              }}
+            >
+              {all ? 'See fewer' : 'See all'}
+            </button>
+          )}
+        </>
+      }
+    >
       {!online ? (
-        <p
-          role="status"
-          className="rounded-2xl border border-line p-6 text-sm text-ink-2"
-        >
-          Connect to the daemon to browse workspace files.
-        </p>
+        <SettingsCard>
+          <SettingsEmpty>Reconnect to see the files.</SettingsEmpty>
+        </SettingsCard>
       ) : (
         <>
-          <label className="files-search">
-            <span className="sr-only">Search files</span>
-            <PhosphorIcon name="search" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Name or path"
-            />
-          </label>
-          {loading && (
-            <p role="status" className="text-sm text-ink-3">
-              Loading files…
-            </p>
+          {all && (
+            <label className="files-search">
+              <span className="sr-only">Search files</span>
+              <PhosphorIcon name="search" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Name or path"
+              />
+            </label>
           )}
+          {loading && !listing && <p role="status">Loading files…</p>}
           {listError && (
-            <p
-              role="alert"
-              className="rounded-xl border border-danger/30 p-4 text-sm text-danger"
-            >
+            <p role="alert" className="inline-error">
               {listError}
               {listing ? ' Showing the last loaded file list.' : ''}
             </p>
           )}
-          {listing?.truncated && (
-            <p className="text-sm text-ink-3">
+          {all && listing?.truncated && (
+            <p>
               The file list is truncated. Search filters only the files shown
               here.
             </p>
           )}
-          <div className="files-split">
-            <div className="settings-list files-list">
-              <div className="files-count">
-                {files.length} {files.length === 1 ? 'file' : 'files'} shown
-              </div>
-              <div className="files-scroll">
-                {files.map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    aria-pressed={selected === file.path}
-                    onClick={() => void read(file.path)}
-                    className="files-row"
-                  >
-                    <PhosphorIcon name={fileIcon(file.name)} />
-                    <span className="files-row-name">{file.name}</span>
-                    <span className="files-row-path">{file.path}</span>
-                    <span className="files-row-meta">
-                      {sizeLabel(file.sizeBytes)} ·{' '}
+          {listing && (
+            <SettingsCard as="ul" label="Files">
+              {files.map((file) => (
+                <SettingsMore
+                  key={file.path}
+                  as="li"
+                  group="workspace-files"
+                  icon={<PhosphorIcon name={fileIcon(file.name)} size={16} />}
+                  title={file.name}
+                  description={
+                    <>
+                      {file.path !== file.name && `${file.path} · `}
                       {file.modifiedAtMs === null
-                        ? 'Date unavailable'
-                        : new Date(file.modifiedAtMs).toLocaleString()}
-                    </span>
-                  </button>
-                ))}
-                {!loading && !listError && !files.length && (
-                  <p className="p-6 text-sm text-ink-3">
-                    {listing?.files.length
+                        ? sizeLabel(file.sizeBytes)
+                        : `Changed ${new Date(file.modifiedAtMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`}
+                    </>
+                  }
+                  onOpenChange={(open) => {
+                    if (open && selected !== file.path) void read(file.path);
+                  }}
+                >
+                  {selected === file.path && (
+                    <section
+                      aria-label={`Preview of ${file.name}`}
+                      className="files-preview"
+                    >
+                      {reading && <p role="status">Loading preview…</p>}
+                      {previewError && (
+                        <>
+                          <p role="alert" className="inline-error">
+                            {previewError}
+                          </p>
+                          <div className="sk-actions">
+                            <button
+                              type="button"
+                              className="ui-button"
+                              onClick={() => void read(file.path)}
+                            >
+                              Retry preview
+                            </button>
+                          </div>
+                        </>
+                      )}
+                      {preview && (
+                        <>
+                          {preview.previewKind === 'document' ? (
+                            <div className="files-preview-body">
+                              <MarkdownMessage>
+                                {preview.content}
+                              </MarkdownMessage>
+                            </div>
+                          ) : (
+                            <pre className="files-preview-body">
+                              {preview.content || '(Empty file)'}
+                            </pre>
+                          )}
+                          {preview.previewKind === 'document' && (
+                            <p>
+                              Open the downloaded file to see its final layout.
+                            </p>
+                          )}
+                          {preview.truncated && (
+                            <p>
+                              This preview is truncated.{' '}
+                              {selectedSupportsDownload
+                                ? 'Download the current file to get its full contents.'
+                                : 'Open the file locally to see its full contents.'}
+                            </p>
+                          )}
+                        </>
+                      )}
+                      <div className="sk-actions">
+                        {onUse && (
+                          <button
+                            type="button"
+                            className="ui-button"
+                            disabled={using !== null}
+                            onClick={() => void useFile(file)}
+                          >
+                            Use in chat
+                          </button>
+                        )}
+                        {selectedSupportsDownload && (
+                          <button
+                            type="button"
+                            className="ui-button"
+                            disabled={downloading}
+                            onClick={() => void download()}
+                          >
+                            {downloading
+                              ? 'Downloading…'
+                              : downloadError
+                                ? 'Retry download'
+                                : 'Download'}
+                          </button>
+                        )}
+                      </div>
+                      {(downloadError || useError) && (
+                        <p role="alert" className="inline-error">
+                          {downloadError ?? useError}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                </SettingsMore>
+              ))}
+              {!loading && !listError && !files.length && (
+                <li>
+                  <SettingsEmpty>
+                    {listing.files.length
                       ? 'No files match your search.'
                       : 'No workspace files yet.'}
-                  </p>
-                )}
-              </div>
-            </div>
-            <section aria-label="File preview" className="files-preview">
-              <div className="files-preview-head">
-                <h2>{selected ?? 'File preview'}</h2>
-                <span>
-                  {preview?.previewKind === 'document'
-                    ? 'Content preview'
-                    : 'Read only'}
-                </span>
-              </div>
-              {selected && selectedSupportsDownload && (
-                <div className="space-y-2 p-4">
-                  <button
-                    type="button"
-                    className="rounded-xl border border-line px-4 py-2 text-sm text-ink disabled:opacity-50"
-                    disabled={!online || downloading}
-                    onClick={() => void download()}
-                  >
-                    <PhosphorIcon name="download" />
-                    {downloading ? 'Downloading…' : 'Download current file'}
-                  </button>
-                  {downloadError && (
-                    <div className="space-y-2">
-                      <p role="alert" className="text-sm text-danger">
-                        {downloadError}
-                      </p>
-                      <button
-                        type="button"
-                        className="text-sm text-accent disabled:opacity-50"
-                        disabled={!online || downloading}
-                        onClick={() => void download()}
-                      >
-                        <PhosphorIcon name="again" />
-                        Retry download
-                      </button>
-                    </div>
-                  )}
-                </div>
+                  </SettingsEmpty>
+                </li>
               )}
-              {reading && (
-                <p role="status" className="p-6 text-sm text-ink-3">
-                  Loading preview…
-                </p>
-              )}
-              {previewError && (
-                <div className="space-y-3 p-6">
-                  <p role="alert" className="text-sm text-danger">
-                    {previewError}
-                  </p>
-                  <button
-                    type="button"
-                    className="text-sm text-accent"
-                    onClick={() => selected && void read(selected)}
-                  >
-                    <PhosphorIcon name="again" />
-                    Retry preview
-                  </button>
-                </div>
-              )}
-              {!selected && (
-                <p className="p-6 text-sm text-ink-3">
-                  Select a file to read its contents.
-                </p>
-              )}
-              {preview && (
-                <>
-                  {preview.truncated && (
-                    <p className="border-b border-line p-4 text-sm text-ink-3">
-                      This preview is truncated.{' '}
-                      {selectedSupportsDownload
-                        ? 'Download the current file to get its full contents.'
-                        : 'Open the file locally to see its full contents.'}
-                    </p>
-                  )}
-                  {preview.previewKind === 'document' ? (
-                    <div className="max-h-[65vh] space-y-4 overflow-auto p-4">
-                      <p className="text-xs text-ink-3">
-                        Open the downloaded file to see its final layout.
-                      </p>
-                      <MarkdownMessage>{preview.content}</MarkdownMessage>
-                    </div>
-                  ) : (
-                    <pre className="files-preview-body">
-                      {preview.content || '(Empty file)'}
-                    </pre>
-                  )}
-                </>
-              )}
-            </section>
-          </div>
+            </SettingsCard>
+          )}
         </>
       )}
-    </section>
+    </SettingsSection>
   );
 }

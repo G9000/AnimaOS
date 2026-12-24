@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { toolNamesForProfile } from '../lib/agent-access';
 import type { AgentDetail } from '../lib/types';
+import { sessionFixture } from '../test/sessions';
 import { AgentSwitcher } from './AgentSwitcher';
 
 function agent(id: string, name: string): AgentDetail {
@@ -27,13 +28,14 @@ function setup(
   agents: AgentDetail[] = [nova],
 ) {
   const handlers = {
-    onOpenConversations: vi.fn(),
-    onImport: vi.fn(),
+    onOpenMainChat: vi.fn(),
+    onOpenChat: vi.fn(),
+    onSeeAllChats: vi.fn(),
+    onOpenProjects: vi.fn(),
     onOpenMemory: vi.fn(),
     onOpenSettings: vi.fn(),
     onSelect: vi.fn(),
     onNewAgent: vi.fn(),
-    onManageAgents: vi.fn(),
   };
   render(
     <AgentSwitcher
@@ -46,160 +48,114 @@ function setup(
       {...props}
     />,
   );
-  return { user: userEvent.setup(), ...handlers };
+  const user = userEvent.setup();
+  const trigger = screen.getByRole('button', { name: 'Nova, menu' });
+  return { user, trigger, open: () => user.click(trigger), ...handlers };
 }
 
-describe('agent switcher in the top bar', () => {
+describe('the agent menu in the top bar', () => {
   it('names the agent with what it is doing, and marks it busy', () => {
-    setup({ status: 'Working on restart recovery', busy: true });
-    expect(screen.getByRole('heading', { name: 'Nova' })).toBeInTheDocument();
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Working on restart recovery');
+    const { trigger } = setup({
+      status: 'Working on restart recovery',
+      busy: true,
+    });
+    expect(trigger).toHaveTextContent('Nova');
+    const status = within(trigger).getByText('Working on restart recovery');
     expect(status).toHaveClass('is-busy');
   });
 
-  it('opens the agent menu from the name, with each item doing its own thing', async () => {
-    const { user, ...handlers } = setup();
-    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
-    const menu = screen.getByRole('menu', { name: 'Nova menu' });
+  it('gets anywhere from one menu, with each item doing its own thing', async () => {
+    const plans = sessionFixture('chat:plans', { title: 'Weekend plans' });
+    const { open, ...handlers } = setup({ chats: [plans] });
+    await open();
     expect(
-      within(menu)
+      within(screen.getByRole('menu', { name: 'Nova menu' }))
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'Other conversations',
-      'Import a conversation',
-      'What Nova remembers',
-      "Nova's settings",
+      'Main chat',
+      'See all',
+      'Weekend plans',
+      'Projects',
+      'Memory',
+      'Settings',
+      'New agent',
     ]);
+    await userEvent.keyboard('{Escape}');
+    for (const [name, handler] of [
+      ['Main chat', handlers.onOpenMainChat],
+      ['See all chats', handlers.onSeeAllChats],
+      ['Weekend plans', handlers.onOpenChat],
+      ['Projects', handlers.onOpenProjects],
+      ['Memory', handlers.onOpenMemory],
+      ['Settings', handlers.onOpenSettings],
+      ['New agent', handlers.onNewAgent],
+    ] as const) {
+      await open();
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+      expect(handler).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    }
+    expect(handlers.onOpenChat).toHaveBeenCalledWith(plans);
+  });
 
-    await user.click(
-      within(menu).getByRole('menuitem', { name: 'Other conversations' }),
-    );
-    expect(handlers.onOpenConversations).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
-    await user.click(screen.getByRole('menuitem', { name: "Nova's settings" }));
-    expect(handlers.onOpenSettings).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'What Nova remembers' }),
-    );
-    expect(handlers.onOpenMemory).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Import a conversation' }),
-    );
-    expect(handlers.onImport).toHaveBeenCalledOnce();
+  it('marks where the owner is', async () => {
+    const { open } = setup({ place: 'memory' });
+    await open();
+    expect(
+      screen
+        .getAllByRole('menuitem')
+        .filter((item) => item.hasAttribute('aria-current'))
+        .map((item) => item.textContent),
+    ).toEqual(['Memory']);
   });
 
   it('leaves out menu items that have nowhere to go', async () => {
-    const { user } = setup({
-      onOpenConversations: undefined,
-      onImport: undefined,
+    const { open } = setup({
+      onSeeAllChats: undefined,
+      onOpenProjects: undefined,
     });
-    await user.click(screen.getByRole('button', { name: 'Nova, menu' }));
+    await open();
+    expect(screen.queryByText('Chats')).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('menuitem', { name: 'Other conversations' }),
+      screen.queryByRole('menuitem', { name: 'Projects' }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+  });
+
+  it('switches agent, and says what another one is doing only when it matters', async () => {
+    const { open, onSelect } = setup({ workspaceName: 'Studio' }, [
+      nova,
+      agent('a2', 'Scout'),
+      { ...agent('a3', 'Writer'), status: 'Failed' },
+    ]);
+    await open();
+    const list = screen.getByRole('group', { name: 'Agents in Studio' });
     expect(
-      screen.getByRole('menuitem', { name: "Nova's settings" }),
-    ).toBeVisible();
+      within(list)
+        .getAllByRole('menuitemradio')
+        .map((item) => item.textContent),
+    ).toEqual(['Nova', 'Scout', 'WriterNeeds attention']);
+    expect(
+      within(list).getByRole('menuitemradio', { name: 'Nova' }),
+    ).toBeChecked();
+    await userEvent.click(
+      within(list).getByRole('menuitemradio', { name: 'Scout' }),
+    );
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('a2');
   });
 
-  it('opens from either end with the keyboard and lets Tab leave the menu', async () => {
-    const { user, onSelect } = setup({}, [nova, agent('a2', 'Scout')]);
-    const name = screen.getByRole('button', { name: 'Nova, menu' });
-    const stack = screen.getByRole('button', { name: 'Nova, switch agent' });
-    name.focus();
+  it('opens from either end with the keyboard and gives focus back', async () => {
+    const { user, trigger, onOpenSettings } = setup();
+    trigger.focus();
     await user.keyboard('{ArrowUp}');
-    expect(screen.getByRole('menuitem', { name: "Nova's settings" })).toHaveFocus();
+    expect(screen.getByRole('menuitemradio', { name: 'Nova' })).toHaveFocus();
     await user.keyboard('{ArrowDown}');
-    expect(screen.getByRole('menuitem', { name: 'Other conversations' })).toHaveFocus();
-    await user.tab();
+    expect(screen.getByRole('menuitem', { name: 'Main chat' })).toHaveFocus();
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(stack).toHaveFocus();
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(onSelect).toHaveBeenCalledWith('a2');
-    expect(stack).toHaveFocus();
-  });
-
-  it('keeps the two menus apart and closes either on Escape', async () => {
-    const { user } = setup();
-    const name = screen.getByRole('button', { name: 'Nova, menu' });
-    const stack = screen.getByRole('button', { name: 'Nova, switch agent' });
-    await user.click(name);
-    await user.click(stack);
-    expect(screen.queryByRole('menu', { name: 'Nova menu' })).toBeNull();
-    expect(screen.getByRole('menu', { name: 'Your agents' })).toBeVisible();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(stack).toHaveFocus();
-    await user.click(name);
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(name).toHaveFocus();
-  });
-
-  it('shows the other agents as coins and counts the rest', () => {
-    const others = ['Coder', 'Scout', 'Writer', 'Ledger', 'Atlas', 'Echo'].map(
-      (name, index) => agent(`o${index}`, name),
-    );
-    setup({}, [nova, ...others]);
-    const stack = screen.getByRole('button', { name: 'Nova, switch agent' });
-    // Four coins by name, then "+2" for the two that do not fit.
-    expect(stack.querySelectorAll('.agent-coin')).toHaveLength(5);
-    expect(within(stack).getByText('+2')).toBeInTheDocument();
-  });
-
-  it('switches agent from the coin list and offers a new one', async () => {
-    const { user, ...handlers } = setup({}, [nova, agent('a2', 'Scout')]);
-    await user.click(screen.getByRole('button', { name: 'Nova, switch agent' }));
-    await user.click(screen.getByRole('menuitemradio', { name: /Scout/ }));
-    expect(handlers.onSelect).toHaveBeenCalledWith('a2');
-    await user.click(screen.getByRole('button', { name: 'Nova, switch agent' }));
-    await user.click(screen.getByRole('menuitem', { name: 'New agent' }));
-    expect(handlers.onNewAgent).toHaveBeenCalledOnce();
-  });
-
-  it('marks the avatar when something waits on the owner', () => {
-    const view = render(
-      <AgentSwitcher
-        agent={nova}
-        agents={[nova]}
-        online
-        status="Ready"
-        busy={false}
-        needsYou
-        onNewAgent={vi.fn()}
-        onManageAgents={vi.fn()}
-      />,
-    );
-    expect(view.container.querySelector('.agent-switch-notch')).not.toBeNull();
-  });
-
-  it('shows a side thread by its title, without the ring', () => {
-    const view = render(
-      <AgentSwitcher
-        agent={nova}
-        agents={[nova]}
-        online
-        status="Ready"
-        busy
-        title="Saturday trip"
-        subtitle="Telegram chat"
-        onNewAgent={vi.fn()}
-        onManageAgents={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('Saturday trip')).toBeVisible();
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Telegram chat');
-    // A thread is not the agent working, so it never shows as busy.
-    expect(status).not.toHaveClass('is-busy');
-    expect(view.container.querySelector('.agent-switch-ring')).toHaveClass(
-      'is-thread',
-    );
+    expect(trigger).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{Enter}');
+    expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
+import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import {
   DaemonConnectionError,
@@ -82,9 +83,8 @@ describe('AnimaAppCard', () => {
   it('shows the app facts and its buttons while running', async () => {
     await renderCard(mockClient(supervised()));
 
-    expect(screen.getByRole('region', { name: 'Anima app' })).toBeVisible();
-    expect(screen.getByText('v0.3.0')).toBeVisible();
-    expect(screen.getByText('Running')).toBeVisible();
+    expect(screen.getByText('The Anima app')).toBeVisible();
+    expect(screen.getByText('v0.3.0, running')).toBeVisible();
     expect(screen.getByText('/Users/me/anima-workspace')).toBeVisible();
     expect(screen.getByText('/Users/me/.animaos-swarm/data')).toBeVisible();
     expect(screen.getByText('On')).toBeVisible();
@@ -387,7 +387,7 @@ describe('AnimaAppCard', () => {
     });
 
     expect(client.status).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/Updating/)).toBeVisible();
+    expect(screen.getByText(/updating/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
   });
 

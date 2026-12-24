@@ -1,9 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { getConfig, screen, waitFor, within } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { daemon, type AgentAutonomy } from '../../lib/daemon-api';
-import { AutonomyCard, denyPatternProblem } from './AutonomyCard';
+import { SettingsRows } from '../settings/SettingsKit';
+import { denyPatternProblem, SmartCheck, useAutonomy } from './AutonomyCard';
 
 const FREE: AgentAutonomy = {
   mode: 'free',
@@ -32,8 +34,25 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
   return save;
 }
 
+/** The parts of the Permissions page that read and set autonomy. */
+function AutonomyCard({
+  agentId,
+  revision,
+}: {
+  agentId: string;
+  revision?: number;
+}) {
+  const view = useAutonomy(agentId, revision);
+  return (
+    <SettingsRows>
+      <SmartCheck {...view} />
+      {view.error && <p role="alert">{view.error}</p>}
+    </SettingsRows>
+  );
+}
+
 describe('AutonomyCard', () => {
-  it('keeps advanced controls without offering a second mode selector', async () => {
+  it('offers no second mode selector, and reads again on a new revision', async () => {
     vi.spyOn(daemon, 'autonomy')
       .mockResolvedValueOnce(FREE)
       .mockResolvedValue({ ...FREE, mode: 'custom', smartCheck: true });
@@ -54,7 +73,7 @@ describe('AutonomyCard', () => {
     expect(smart).toHaveAttribute('aria-checked', 'false');
     expect(
       screen.getByText(
-        "Let anima's model approve risky commands it judges safe. Each one costs an extra model call.",
+        'Let the model approve risky commands it judges safe. Each one costs an extra model call.',
       ),
     ).toBeVisible();
     await user.click(smart);
@@ -86,54 +105,11 @@ describe('AutonomyCard', () => {
     ).toBeNull();
   });
 
-  it('adds and removes blocked commands, refusing empty, long and repeated ones', async () => {
-    const user = userEvent.setup();
-    const save = mockDaemon();
-    render(<AutonomyCard agentId="agent-1" />);
-    const blocked = await screen.findByRole('list', { name: 'Always blocked' });
-    expect(within(blocked).getByText('rm -rf build/*')).toBeVisible();
-    const input = screen.getByRole('textbox', { name: 'Command to block' });
-    const add = screen.getByRole('button', { name: 'Add' });
-
-    await user.type(input, '   ');
-    await user.click(add);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Type a command to block.',
-    );
-    await user.clear(input);
-    await user.type(input, 'rm -rf build/*');
-    await user.click(add);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'That command is already blocked.',
-    );
-    expect(save).not.toHaveBeenCalled();
-
-    await user.clear(input);
-    await user.type(input, ' npm publish* ');
-    await user.click(add);
-    expect(save).toHaveBeenCalledWith('agent-1', {
-      denyPatterns: ['rm -rf build/*', 'npm publish*'],
-    });
-    expect(await within(blocked).findByText('npm publish*')).toBeVisible();
-    expect(input).toHaveValue('');
-
-    await user.click(
-      screen.getByRole('button', { name: 'Unblock rm -rf build/*' }),
-    );
-    expect(save).toHaveBeenLastCalledWith('agent-1', {
-      denyPatterns: ['npm publish*'],
-    });
-    await waitFor(() =>
-      expect(within(blocked).queryByText('rm -rf build/*')).toBeNull(),
-    );
-  });
-
-  it('explains hard restrictions without promising blanket approvals for other apps', async () => {
+  it('leaves the choice of mode to the permission modes', async () => {
     mockDaemon();
     render(<AutonomyCard agentId="agent-1" />);
-    expect(
-      await screen.findByText(/Blocked commands still apply in Full access/),
-    ).toBeVisible();
+    await screen.findByRole('switch', { name: 'Smart check' });
+    expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByText('Sending email')).toBeNull();
   });
 
@@ -142,9 +118,9 @@ describe('AutonomyCard', () => {
       Object.assign(new Error('conflict'), { status: 409 }),
     );
     render(<AutonomyCard agentId="helper-1" />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Helpers follow their companion's autonomy.",
-    );
+    expect(
+      await screen.findByText("Helpers follow their companion's autonomy."),
+    ).toBeVisible();
   });
 });
 

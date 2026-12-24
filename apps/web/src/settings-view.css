@@ -1,0 +1,1410 @@
+/* The Settings pages: a list of eight, one column of rows, and the message
+ * box under them. A row says how it stands now and opens for the rest.
+ * Imported last, so it is the final word inside Settings. */
+
+:root {
+  --set-group: var(--ph-panel);
+  --set-raised: var(--ph-raised);
+  --set-pressed: var(--ph-line-strong);
+  --set-tint: color-mix(in srgb, var(--color-accent) 13%, var(--ph-canvas));
+}
+
+:root[data-appearance-theme='light'] {
+  --set-group: #f1eeee;
+  --set-raised: #e6e2e3;
+  --set-pressed: #d5d0d3;
+}
+
+/* ── The message box under a page ── */
+.friendly-shell .studio-view:has(> .settings-view) {
+  display: flex;
+  flex-direction: column;
+}
+
+.friendly-shell .companion-chat-panel[data-docked] {
+  order: 1;
+  flex: none;
+  height: auto;
+
+  min-height: 0;
+
+  .workspace-artifact-layout,
+  .workspace-artifact-conversation > section {
+    height: auto;
+  }
+
+  .workspace-artifact-slot,
+  .workspace-artifact-conversation
+    > section
+    > :not(.studio-composer, .sr-only) {
+    display: none;
+  }
+
+  .studio-composer {
+    padding-block: 8px 20px;
+  }
+
+  /* One line until it is used, so the page keeps the room. */
+  .composer-bar[data-empty]:not([data-voice], [data-open])
+    .composer-row:not(:has(.composer-mode, [aria-expanded='true'])) {
+    textarea {
+      grid-area: 1 / 2;
+      padding-inline: 4px;
+    }
+
+    > :is(.composer-add, .composer-controls) {
+      grid-row: 1;
+    }
+
+    .composer-hint-keys {
+      display: none;
+    }
+  }
+
+  /* A request is answered in its chat; the bar says it waits. */
+  &:has([data-approval-words]) {
+    display: none;
+  }
+}
+
+/* ── The page ── */
+:root .scenic-shell.friendly-shell .settings-window.settings-view {
+  position: relative;
+  inset: auto;
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0 var(--ph-gutter) 48px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ph-ink);
+  font-size: var(--ph-control-text);
+  line-height: 1.5;
+  scrollbar-gutter: stable both-edges;
+
+  .settings-view-column {
+    position: relative;
+    max-width: 720px;
+    margin: 0 auto;
+    padding-top: 20px;
+  }
+
+  .settings-view-head {
+    margin-bottom: 28px;
+
+    h2 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 560;
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+    }
+
+    p {
+      margin: 6px 0 0;
+      font-size: 15px;
+      color: var(--ph-muted);
+    }
+  }
+
+  .settings-window-page {
+    display: block;
+    width: auto;
+    max-width: none;
+    padding: 0;
+    overflow: visible;
+  }
+
+  /* A page's own buttons take the one button shape. */
+  :is(button.border, a.border, .studio-tool-button, .settings-item-action) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: auto;
+    min-height: 40px;
+    height: auto;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--ph-radius);
+    background: var(--set-raised);
+    font-size: 14px;
+    font-weight: 530;
+    color: var(--ph-ink);
+
+    &:hover:not(:disabled) {
+      background: var(--set-pressed);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+
+  /* Sections follow each other on one rhythm, whatever wraps them. */
+  :is(
+    .sk-page,
+    .automations-page,
+    .connections-page,
+    .work-page,
+    .system-page,
+    .settings-form
+  ) {
+    display: block;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .sk-section {
+    display: block;
+    margin: 32px 0 0;
+    padding: 0;
+    border: 0;
+    scroll-margin-top: 16px;
+  }
+
+  .settings-window-page > .sk-section:first-child,
+  .settings-window-page > :first-child > .sk-section:first-child {
+    margin-top: 0;
+  }
+
+  .sk-section-head {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    margin: 0 0 6px;
+  }
+
+  .sk-section-text {
+    flex: 1;
+    gap: 0;
+  }
+
+  .sk-section-title {
+    font-size: 14px;
+    font-weight: 530;
+    line-height: 1.4;
+    color: var(--ph-muted);
+  }
+
+  .sk-section-action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sk-section-desc,
+  .sk-section-note {
+    font-size: 13px;
+    color: var(--ph-muted);
+  }
+
+  .sk-card,
+  .sk-page-note {
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background: var(--set-group);
+  }
+
+  .sk-card {
+    display: block;
+    padding: 0 18px;
+    /* Trims the line above the first row. */
+    overflow: clip;
+
+    &:empty,
+    &:not(:has(> :not([hidden]))) {
+      display: none;
+    }
+  }
+
+  .sk-card + .sk-card {
+    margin-top: 12px;
+  }
+
+  .sk-card > * + * {
+    border-top: 0;
+  }
+
+  .sk-row-slot[hidden] {
+    display: none;
+  }
+
+  /* ── Rows ── */
+  .sk-row {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: 0 -1px var(--ph-line);
+  }
+
+  .sk-row-main {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 20px;
+    min-height: var(--ph-row);
+    padding: 10px 0;
+  }
+
+  .sk-row-text {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sk-row-title {
+    display: block;
+    font-size: 15px;
+    font-weight: 530;
+    line-height: 1.4;
+    color: var(--ph-ink);
+
+    code {
+      font: 400 14px/1.4 var(--ph-mono);
+    }
+  }
+
+  .sk-row-desc {
+    display: block;
+    font-size: var(--ph-control-text);
+    line-height: 1.5;
+    color: var(--ph-muted);
+  }
+
+  /* Only a service's own logo stands beside a row. */
+  .sk-row-text > .ph-icon {
+    display: none;
+  }
+
+  .sk-row-control {
+    flex: none;
+    max-width: 60%;
+  }
+
+  .settings-late {
+    color: var(--ph-warning);
+  }
+
+  .sk-lines .sk-line {
+    margin: 0;
+  }
+
+  /* A row that opens. */
+  .sk-more {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 20px;
+
+    > details {
+      flex: 1;
+      min-width: 0;
+      scroll-margin-top: 16px;
+    }
+
+    > .sk-row-control {
+      min-height: var(--ph-row);
+    }
+
+    > details > summary {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: var(--ph-row);
+      margin: 0;
+      padding: 10px 0;
+      border-radius: var(--ph-radius);
+      list-style: none;
+      cursor: pointer;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &::before {
+        content: none;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--ph-focus);
+        outline-offset: -2px;
+      }
+
+      > .ph-icon:last-child {
+        flex: none;
+        opacity: 0.55;
+        filter: grayscale(1) var(--ph-inactive-filter);
+        transition: rotate var(--ph-move);
+      }
+
+      &:hover > .ph-icon:last-child {
+        opacity: 1;
+      }
+    }
+
+    > details[open] > summary > .ph-icon:last-child {
+      rotate: 180deg;
+    }
+
+    /* Closed, a long title keeps to two lines. */
+    > details:not([open]) > summary :is(.sk-row-title, .sk-row-desc) {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+
+    > details:not([open]) > summary:has(> .sk-more-cue) > .ph-icon:last-child,
+    > details[open] > summary > .sk-more-cue {
+      display: none;
+    }
+  }
+
+  .sk-more-cue {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: var(--ph-radius);
+    background: var(--set-raised);
+    font-weight: 530;
+    color: var(--ph-ink);
+  }
+
+  summary:hover > .sk-more-cue {
+    background: var(--set-pressed);
+  }
+
+  .sk-more-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+  }
+
+  .sk-more-body {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: 2px 0 18px;
+    color: var(--ph-sub);
+
+    > * {
+      min-width: 0;
+    }
+
+    p {
+      max-width: 62ch;
+      margin: 0;
+    }
+
+    &:empty {
+      display: none;
+    }
+
+    /* What is inside a row is part of it, not another panel. */
+    .sk-card {
+      padding: 0;
+      background: none;
+    }
+
+    .sk-section {
+      margin: 0;
+    }
+
+    .sk-row-title {
+      font-size: var(--ph-control-text);
+    }
+
+    :is(h2, h3):not(.soul-title) {
+      font-size: 15px;
+      letter-spacing: 0;
+    }
+
+    :is(article, .workflow-body, .connector-body) {
+      display: grid;
+      gap: 12px;
+      min-width: 0;
+
+      > button {
+        justify-self: start;
+      }
+    }
+
+    .workspace-context-row {
+      padding: 0;
+    }
+
+    .personality-markdown-editor {
+      height: 320px;
+      min-height: 0;
+    }
+  }
+
+  .memory-search-status {
+    padding: 14px 0;
+    box-shadow: 0 -1px var(--ph-line);
+  }
+
+  summary:has(> .sk-more-icon) + .sk-more-body {
+    padding-inline-start: 34px;
+  }
+
+  /* ── Lines inside an opened row ── */
+  .sk-line {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 40px;
+
+    &:has(input, select, button) {
+      min-height: 52px;
+    }
+
+    > :last-child:not(:first-child) {
+      flex: none;
+      max-width: 62%;
+      margin-inline-start: auto;
+    }
+
+    > span:last-child:not(:first-child, .sk-actions),
+    > time {
+      color: var(--ph-muted);
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      font: 400 13px/1.5 var(--ph-mono);
+    }
+  }
+
+  .sk-line-text {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    small {
+      display: block;
+      font-size: 13px;
+      color: var(--ph-muted);
+    }
+  }
+
+  :is(.sk-lines, .sk-rows) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sk-more-body .sk-line + .sk-line {
+    margin-top: -12px;
+  }
+
+  .sk-lines .sk-line + .sk-line,
+  .usage-page .sk-line + .sk-line {
+    margin-top: 0;
+  }
+
+  :is(.sk-actions, .automation-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sk-empty {
+    display: flex;
+    align-items: center;
+    min-height: var(--ph-row);
+    padding: 10px 0;
+    font-size: var(--ph-control-text);
+    color: var(--ph-muted);
+    box-shadow: 0 -1px var(--ph-line);
+  }
+
+  .sk-pre,
+  .automation-prompt {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--ph-sub);
+  }
+
+  .sk-note {
+    font-size: var(--ph-control-text);
+  }
+
+  .sk-page-note {
+    margin-top: 12px;
+    background: none;
+    color: var(--ph-muted);
+  }
+
+  /* What waits for the owner. */
+  .sk-need {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin: 0 0 8px;
+    padding: 18px 18px 18px 20px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--set-tint);
+
+    > strong {
+      flex: 1;
+      font-size: 17px;
+      font-weight: 560;
+      letter-spacing: -0.01em;
+    }
+
+    > .skill-draft {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+  }
+
+  /* ── Controls ── */
+  .ui-button {
+    min-height: 40px;
+    height: auto;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--ph-radius);
+    background: var(--set-raised);
+    font-size: 14px;
+    font-weight: 530;
+    color: var(--ph-ink);
+
+    &:hover:not(:disabled) {
+      background: var(--set-pressed);
+    }
+
+    &.is-primary {
+      background: var(--ph-action);
+      color: var(--ph-on-action);
+
+      &:hover:not(:disabled) {
+        background: var(--ph-action-hover);
+      }
+    }
+
+    &.is-quiet {
+      min-height: 36px;
+      padding: 0 10px;
+      background: transparent;
+      font-size: 13px;
+
+      &:hover:not(:disabled) {
+        background: var(--set-raised);
+      }
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+
+  .field {
+    min-height: 40px;
+    border: 1px solid var(--set-pressed);
+    border-radius: var(--ph-radius);
+    background-color: var(--ph-canvas);
+    padding: 0 14px;
+    font-size: 15px;
+    color: var(--ph-ink);
+  }
+
+  textarea.field {
+    padding-block: 10px;
+  }
+
+  :is(.sk-section-action, .sk-row-control, .sk-line) select.field {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: 280px;
+  }
+
+  select.field {
+    height: 40px;
+    padding: 0 34px 0 14px;
+    max-width: 100%;
+    border-color: transparent;
+    background-color: var(--set-raised);
+    font-size: 14px;
+    font-weight: 530;
+    text-overflow: ellipsis;
+
+    &:hover:not(:disabled) {
+      background-color: var(--set-pressed);
+    }
+  }
+
+  .sk-segmented {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+
+    button {
+      min-height: 36px;
+      height: 36px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: var(--ph-radius);
+      background: none;
+      box-shadow: none;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ph-muted);
+
+      &:hover:not(:disabled) {
+        color: var(--ph-ink);
+      }
+
+      &[data-checked] {
+        background: var(--set-pressed);
+        color: var(--ph-ink);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--ph-focus);
+        outline-offset: 1px;
+      }
+    }
+  }
+
+  :is(input[role='switch'], [data-slot='switch'])::before {
+    border-color: transparent;
+    background: var(--set-pressed);
+  }
+
+  :is(
+    input[role='switch']:checked,
+    [data-slot='switch'][data-checked]
+  )::before {
+    border-color: var(--ph-action-edge);
+    background: var(--ph-action);
+  }
+
+  :is(.sk-field, .automation-field, .memory-field, .skill-field) {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ph-muted);
+  }
+
+  :is(
+    .sk-fields,
+    .memory-form,
+    .automation-editor,
+    .automation-history,
+    .settings-workflow-form
+  ) {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .sk-inline-form input.field {
+    height: 40px;
+  }
+
+  .sk-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+
+    > :is(.field, .sk-field) {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+  }
+
+  .sk-row > .sk-inline-form {
+    padding-bottom: 16px;
+  }
+
+  /* ── The list of pages ── */
+  .settings-nav-up {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin: -8px 0 8px -8px;
+    padding: 0 8px;
+    border-radius: var(--ph-radius);
+    color: var(--ph-muted);
+
+    &:hover {
+      color: var(--ph-ink);
+    }
+  }
+
+  .settings-nav-list {
+    display: none;
+  }
+
+  .settings-nav {
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    /* The pictures differ in width; the names line up. */
+    button > .ph-icon:first-child {
+      flex: none;
+      width: 20px;
+      height: 20px;
+      filter: grayscale(1) var(--ph-inactive-filter);
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--ph-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  .settings-waiting {
+    min-width: 20px;
+    margin-inline-start: auto;
+    border-radius: 2px;
+    background: var(--set-tint);
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+    color: var(--ph-ink);
+  }
+
+  .settings-index {
+    list-style: none;
+
+    li + li {
+      box-shadow: 0 -1px var(--ph-line);
+    }
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: 64px;
+      padding: 8px 0;
+      text-align: start;
+
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--ph-focus);
+        outline-offset: -2px;
+      }
+    }
+
+    strong {
+      display: block;
+      font-size: 15px;
+      font-weight: 530;
+    }
+
+    small {
+      display: block;
+      font-size: 14px;
+      color: var(--ph-muted);
+
+      &.settings-late {
+        color: var(--ph-warning);
+      }
+    }
+
+    .ph-icon {
+      flex: none;
+      width: 20px;
+      height: 20px;
+      filter: grayscale(1) var(--ph-inactive-filter);
+
+      &:last-child {
+        width: 16px;
+        height: 16px;
+        opacity: 0.55;
+      }
+    }
+  }
+
+  /* ── You and the agent ── */
+  .theme-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    margin-bottom: 16px;
+    padding: 0;
+    border: 0;
+    background: none;
+
+    button {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: none;
+      box-shadow: none;
+      font-size: 14px;
+      text-align: center;
+      color: var(--ph-sub);
+    }
+
+    button[data-checked] {
+      font-weight: 530;
+      color: var(--ph-ink);
+    }
+  }
+
+  .theme-card-picture {
+    --look-ground: #000;
+    --look-line: #35353c;
+    --look-ink: #f4f3ef;
+
+    position: relative;
+    display: grid;
+    grid-template-rows: 6px 6px 1fr;
+    gap: 8px;
+    height: 104px;
+    margin-bottom: 8px;
+    padding: 14px;
+    border: 2px solid var(--ph-line);
+    border-radius: 4px;
+    background: var(--look-ground);
+
+    &[data-look='light'] {
+      --look-ground: #fcfbfa;
+      --look-line: #d3cdd0;
+      --look-ink: #1d1b1e;
+    }
+
+    &[data-look='system'] {
+      --look-line: #8a868c;
+      --look-ink: #8a868c;
+
+      &::before {
+        position: absolute;
+        inset: 0;
+        background: #fcfbfa;
+        clip-path: polygon(62% 0, 100% 0, 100% 100%, 40% 100%);
+        content: '';
+      }
+    }
+
+    > * {
+      position: relative;
+    }
+
+    i {
+      width: 46%;
+      background: var(--look-ink);
+    }
+
+    i + i {
+      width: 72%;
+      background: var(--look-line);
+    }
+
+    b {
+      align-self: end;
+      height: 18px;
+      background: var(--look-line);
+
+      &::after {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 10px;
+        height: 10px;
+        background: currentColor;
+        content: '';
+      }
+    }
+  }
+
+  .theme-cards button:hover .theme-card-picture {
+    border-color: var(--ph-muted);
+  }
+
+  .theme-cards button[data-checked] .theme-card-picture {
+    border-color: var(--ph-action);
+  }
+
+  .theme-cards button:focus-visible {
+    outline: 2px solid var(--ph-focus);
+    outline-offset: 3px;
+  }
+
+  .accent-choices,
+  .accent-choices > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .accent-choices {
+    :is(button, label) {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: var(--ph-radius);
+      background: none;
+      cursor: pointer;
+
+      &::before {
+        width: 22px;
+        height: 22px;
+        border-radius: 2px;
+        background: currentColor;
+        content: '';
+      }
+
+      &:is([data-checked], [data-selected]) {
+        box-shadow: inset 0 0 0 2px var(--ph-ink);
+      }
+
+      &:is(:focus-visible, :focus-within) {
+        outline: 2px solid var(--ph-focus);
+        outline-offset: 1px;
+      }
+    }
+
+    label {
+      position: relative;
+
+      /* Four small squares: any colour at all. */
+      &:not([data-selected])::before {
+        width: 10px;
+        height: 10px;
+        margin: 0 12px 12px 0;
+        border-radius: 0;
+        background: #e94dab;
+        box-shadow:
+          12px 0 #e8b04b,
+          0 12px #7fcb8a,
+          12px 12px #8c93ff;
+      }
+
+      input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+    }
+  }
+
+  .workspace-pictures {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .workspace-picture {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    overflow: hidden;
+    border-radius: var(--ph-radius);
+    background: var(--set-raised);
+
+    &[aria-pressed='true'] {
+      box-shadow: inset 0 0 0 2px var(--ph-ink);
+    }
+
+    :is(img, svg) {
+      width: 36px;
+      height: 36px;
+    }
+  }
+
+  /* ── Memory ── */
+  .memory-count {
+    margin: -20px 0 20px;
+    font-size: 15px;
+    color: var(--ph-muted);
+    outline: none;
+  }
+
+  .memory-search {
+    margin-bottom: 8px;
+  }
+
+  .memory-replaced-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    color: var(--ph-muted);
+  }
+
+  /* A memory is a sentence, not a heading. */
+  .memory-page .sk-more .sk-row-title {
+    font-weight: 440;
+  }
+
+  .memory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* ── Work and files ── */
+  .files-search {
+    display: block;
+    padding: 12px 0;
+
+    .field {
+      width: 100%;
+    }
+  }
+
+  .files-preview {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .files-preview-body {
+    max-height: 320px;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--ph-radius);
+    background: var(--ph-canvas);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+  }
+
+  pre.files-preview-body {
+    font: 400 13px/1.6 var(--ph-mono);
+  }
+
+  /* ── Steps ── */
+  .workflow-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      position: relative;
+      margin: 0;
+      padding: 8px 0 8px 22px;
+      border: 0;
+      border-radius: 0;
+      color: var(--ph-muted);
+
+      &::before {
+        position: absolute;
+        top: 14px;
+        left: 0;
+        width: 8px;
+        height: 8px;
+        box-shadow: inset 0 0 0 2px var(--ph-muted);
+        content: '';
+      }
+
+      &:not(:last-child)::after {
+        position: absolute;
+        top: 26px;
+        bottom: -10px;
+        left: 3px;
+        width: 2px;
+        background: var(--set-pressed);
+        content: '';
+      }
+
+      &[data-status='completed']::before {
+        background: var(--ph-success);
+        box-shadow: none;
+      }
+
+      &[data-here] {
+        color: var(--ph-ink);
+
+        &::before {
+          background: var(--ph-action);
+          box-shadow: none;
+        }
+      }
+    }
+  }
+
+  /* ── Skills ── */
+  .skills-import {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .skills-import-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .skill-draft-kicker {
+    display: none;
+  }
+
+  /* ── Permissions ── */
+  .approvals-notice {
+    margin-bottom: 20px;
+  }
+
+  .approvals-pending-details {
+    margin: -8px 0 28px;
+
+    > summary {
+      min-height: 40px;
+      font-size: 13px;
+      line-height: 40px;
+      color: var(--ph-muted);
+      cursor: pointer;
+    }
+  }
+
+  .approvals-add {
+    padding: 16px 0;
+  }
+
+  .approvals-add-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  /* ── System ── */
+  .usage-page {
+    display: grid;
+    gap: 0;
+    padding: 0;
+  }
+
+  .usage-page > section {
+    margin-top: 20px;
+  }
+
+  .usage-page h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 530;
+    color: var(--ph-muted);
+  }
+
+  .usage-page > .sk-actions {
+    margin-top: 20px;
+  }
+
+  [data-state='warn'],
+  [data-state='bad'] {
+    color: var(--ph-warning);
+  }
+}
+
+/* The page list sits beside a wide enough page. */
+@media (min-width: 1180px) {
+  :root .scenic-shell.friendly-shell .settings-window.settings-view {
+    .settings-nav {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      height: 0;
+    }
+
+    .settings-nav-up {
+      display: none;
+    }
+
+    .settings-nav-list {
+      position: absolute;
+      top: 0;
+      right: calc(100% + 24px);
+      display: block;
+      width: 176px;
+      padding-top: 20px;
+
+      > ul > li > button,
+      .settings-nav-parts button {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 10px;
+        border-radius: var(--ph-radius);
+        font-size: 14px;
+        text-align: start;
+        color: var(--ph-muted);
+
+        &:hover {
+          color: var(--ph-ink);
+        }
+      }
+
+      > ul > li > button[aria-current='page'] {
+        background: var(--set-group);
+        font-weight: 530;
+        color: var(--ph-ink);
+      }
+
+      .settings-nav-parts button {
+        min-height: 32px;
+        padding-inline-start: 38px;
+        font-size: 13px;
+      }
+
+      h2 {
+        margin: 20px 0 4px;
+        padding: 0 10px;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--ph-muted);
+      }
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  :root .scenic-shell.friendly-shell .settings-window.settings-view {
+    padding-inline: 16px;
+    scrollbar-gutter: auto;
+
+    .settings-view-column {
+      padding-top: 8px;
+    }
+
+    .sk-card {
+      padding: 0 14px;
+    }
+
+    .sk-more-body .sk-card {
+      padding: 0;
+    }
+
+    /* Everything a thumb presses. */
+    .settings-window-page
+      :is(
+        .ui-button,
+        .ui-button.is-quiet,
+        .settings-item-action,
+        select,
+        .field,
+        .sk-inline-form input.field
+      ) {
+      min-height: 44px;
+    }
+
+    /* A choice of values gets the row's full width. */
+    .sk-row-main:has(.sk-segmented, .accent-choices, select + .ui-button),
+    .sk-line:has(.sk-segmented) {
+      flex-wrap: wrap;
+      gap: 10px;
+
+      > :is(.sk-row-text, .sk-line-text) {
+        flex: 1 0 100%;
+      }
+
+      > :is(.sk-row-control, .sk-segmented) {
+        width: 100%;
+        max-width: none;
+      }
+    }
+
+    .sk-row-control > select.field:has(+ .ui-button) {
+      flex: 1;
+      max-width: none;
+    }
+
+    .sk-segmented {
+      width: 100%;
+
+      button {
+        flex: 1;
+        height: 44px;
+        min-width: 0;
+        padding: 0 6px;
+      }
+    }
+
+    .theme-cards {
+      gap: 8px;
+    }
+
+    .theme-card-picture {
+      height: 92px;
+      padding: 10px;
+    }
+  }
+}
