@@ -128,10 +128,6 @@ fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<
             .attachments
             .as_ref()
             .is_some_and(|items| !items.is_empty())
-        || content
-            .metadata
-            .as_ref()
-            .is_some_and(|items| !items.is_empty())
     {
         return None;
     }
@@ -146,7 +142,47 @@ fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(bytes);
     }
+    if let Some(meta) = content.metadata.as_ref().filter(|m| !m.is_empty()) {
+        for field in complete_output_scope(meta, &call.id)? {
+            digest.update((field.len() as u64).to_be_bytes());
+            digest.update(field.as_bytes());
+        }
+    }
     Some(digest.finalize().into())
+}
+
+// Only a complete inline capture has stable text. Its call ID must match this
+// receipt, but varies across calls. All other metadata still ends the streak.
+fn complete_output_scope<'a>(
+    meta: &'a BTreeMap<String, DataValue>,
+    call_id: &str,
+) -> Option<[&'a str; 3]> {
+    let DataValue::Object(scope) = meta.get("toolOutputScope")? else {
+        return None;
+    };
+    if meta.len() != 1
+        || scope.len() != 6
+        || scope.get("version") != Some(&DataValue::Number(1.0))
+        || scope.get("captureComplete") != Some(&DataValue::Bool(true))
+    {
+        return None;
+    }
+    let field = |key: &str| match scope.get(key)? {
+        DataValue::String(id)
+            if id.len() <= 512 && !id.trim().is_empty() && !id.chars().any(char::is_control) =>
+        {
+            Some(id.as_str())
+        }
+        _ => None,
+    };
+    let workspace = field("workspace")?;
+    if field("toolCallId")? != call_id
+        || workspace.len() != 64
+        || !workspace.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some([workspace, field("agentId")?, field("runId")?])
 }
 
 #[derive(PartialEq, Eq)]
@@ -484,6 +520,73 @@ mod tests {
                 "changed evidence starts a new exact streak"
             );
         }
+    }
+
+    #[test]
+    fn scoped_success_keeps_the_identity_of_the_capture_but_not_the_call_number() {
+        let scoped = |id: &str| {
+            let mut result = success("unchanged");
+            let scope = BTreeMap::from([
+                ("version".into(), DataValue::Number(1.0)),
+                ("captureComplete".into(), DataValue::Bool(true)),
+                ("agentId".into(), DataValue::String("agent".into())),
+                ("runId".into(), DataValue::String("run".into())),
+                ("workspace".into(), DataValue::String("a".repeat(64))),
+                ("toolCallId".into(), DataValue::String(id.into())),
+            ]);
+            result.data.as_mut().unwrap().metadata = Some(BTreeMap::from([(
+                "toolOutputScope".into(),
+                DataValue::Object(scope),
+            )]));
+            result
+        };
+        let mut guard = SuccessfulResultStreak::default();
+        for (i, id) in ["first", "second", "third", "fourth"].iter().enumerate() {
+            let call = ToolCall {
+                id: id.to_string(),
+                ..call()
+            };
+            assert_eq!(guard.observe(&call, &scoped(id), false), i == 2);
+        }
+        let call = call();
+        let result = scoped(&call.id);
+        let fingerprint = success_fingerprint(&call, &result).unwrap();
+        assert_ne!(
+            Some(fingerprint),
+            success_fingerprint(&call, &success("unchanged"))
+        );
+        for (key, value, valid) in [
+            ("workspace", DataValue::String("b".repeat(64)), true),
+            ("workspace", DataValue::String("g".repeat(64)), false),
+            ("runId", DataValue::String("other".into()), true),
+            ("agentId", DataValue::String("other".into()), true),
+            ("version", DataValue::Number(2.0), false),
+            ("captureComplete", DataValue::Bool(false), false),
+            ("toolCallId", DataValue::String("unrelated".into()), false),
+            ("runId", DataValue::String("x".repeat(1024)), false),
+            ("agentId", DataValue::String(String::new()), false),
+            ("extra", DataValue::Null, false),
+        ] {
+            let mut changed = result.clone();
+            let meta = changed.data.as_mut().unwrap().metadata.as_mut().unwrap();
+            let DataValue::Object(scope) = meta.get_mut("toolOutputScope").unwrap() else {
+                unreachable!()
+            };
+            scope.insert(key.into(), value);
+            let signature = success_fingerprint(&call, &changed);
+            assert_eq!(signature.is_some(), valid, "{key}");
+            assert_ne!(signature, Some(fingerprint), "{key}");
+        }
+        let mut hidden = result;
+        hidden
+            .data
+            .as_mut()
+            .unwrap()
+            .metadata
+            .as_mut()
+            .unwrap()
+            .insert("toolResultArtifact".into(), DataValue::Null);
+        assert_eq!(success_fingerprint(&call, &hidden), None);
     }
 
     #[test]

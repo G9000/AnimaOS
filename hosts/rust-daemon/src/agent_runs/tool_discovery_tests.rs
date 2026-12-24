@@ -47,6 +47,103 @@ fn bytes(config: &AgentConfig) -> usize {
 }
 
 #[tokio::test]
+async fn repeated_scoped_reads_advise_once_and_preserve_every_receipt() {
+    let mut steps = vec![Step::Tools(vec![call(
+        "find",
+        "search_tools",
+        "query",
+        "glob",
+    )])];
+    for id in ["list-1", "list-2", "list-3", "list-4"] {
+        steps.push(Step::Tools(vec![call(id, "glob", "pattern", "*.txt")]));
+    }
+    steps.push(Step::Text(vec!["No change."]));
+    let model = ScriptedModel::new(steps);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    configure(&coordinator, &id, true).await;
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("note.txt"), "unchanged").unwrap();
+    coordinator.state.write().await.workspace = Some(crate::control_plane_store::WorkspaceConfig {
+        root_path: workspace.path().into(),
+        company_name: "test".into(),
+        mission: String::new(),
+        values: Vec::new(),
+    });
+    let result = coordinator
+        .run(chat_request(
+            &id,
+            "chat:repeat",
+            "Check which notes are available.",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(result.result.status, "success");
+    let requests = model.requests();
+    assert_eq!(requests.len(), 6);
+    let reads = requests[5].messages.iter().filter(|message| {
+        message.role == anima_core::MessageRole::Tool
+            && message
+                .content
+                .metadata
+                .as_ref()
+                .is_some_and(|m| m.contains_key("toolOutputScope"))
+    });
+    assert_eq!(reads.count(), 4);
+    for (index, request) in requests.iter().enumerate() {
+        assert_eq!(
+            request
+                .system
+                .contains("This same tool call has returned the same result three times"),
+            index == 4,
+            "request {index}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn command_search_shows_both_lifetimes_when_available() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call(
+            "find",
+            "search_tools",
+            "query",
+            "run local script or command",
+        )]),
+        Step::Text(vec!["Ready."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let mut config = configure(&coordinator, &id, true).await;
+    config.tools = Some(
+        crate::tools::ToolRegistry::new()
+            .resolve_descriptors(
+                crate::permissions::PermissionMode::Operate
+                    .tool_names()
+                    .unwrap(),
+            )
+            .unwrap(),
+    );
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    coordinator
+        .run(chat_request(
+            &id,
+            "chat:commands",
+            "Find a way to run a program.",
+        ))
+        .await
+        .unwrap();
+    let configs = model.configs();
+    assert_eq!(configs.len(), 2);
+    assert!(!configs[0].allows_tool("bash"));
+    assert!(!configs[0].allows_tool("app_start"));
+    assert!(configs[1].allows_tool("bash"));
+    assert_eq!(configs[1].allows_tool("app_start"), cfg!(windows));
+}
+
+#[tokio::test]
 async fn helper_policy_arrives_with_the_discovered_helper_schema() {
     let model = ScriptedModel::new(vec![
         Step::Tools(vec![call("find", "describe_tool", "name", "spawn_helper")]),

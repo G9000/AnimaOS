@@ -146,9 +146,15 @@ While offline it makes no request and hides old rows; reconnect to load fresh hi
 
 ## Understand the Capabilities page
 
-Open **Capabilities** to browse registered tools and their prerequisites. Search
-includes browser and document tool groups. Tool registration does not grant an
-agent access; configure the relevant feature and explicitly select its tools.
+Open **Capabilities** to browse registered tools and their prerequisites. Check
+**Settings → Permissions** for the tools your agent can use. The catalog also
+lists tools that still need a grant or a connection.
+
+Under **Apps & terminals**, a shell command starts a new process with standard
+input closed. If a program asks questions, Anima can open an interactive
+terminal on a supported host and use the same session to read and reply.
+A new shell command cannot send input to the original process. Both methods
+follow the owner's execution policy. See [choosing a method](general-purpose-harness.md#choosing-a-method).
 
 **Partial implementation · setup required** describes supported voice features
 and reviewed MCP and skill bundles. Read each card for prerequisites.
@@ -356,8 +362,10 @@ The tool budget counts rounds, so a parallel batch uses one round. The default
 is eight. After the limit, Anima gets one final model turn with tools disabled to
 report confirmed results and unfinished work. A zero-round setting allows only
 that text reply. Stop, provider errors and failed action-record saves still end
-the run; an empty, truncated or rejected wrap-up does not retry. A completed
-wrap-up means its reply was saved, not that every requested action succeeded.
+the run. An empty, truncated or rejected wrap-up ends the run without a retry.
+If the model prints the previous tool request as a bare `<tool_call>` function
+block during wrap-up, Anima marks that reply incomplete. It never runs the text
+as a command. A saved answer alone cannot establish that the task succeeded.
 
 Those saved replies show **Tool limit reached** beneath the message, including
 older replies after reopening a chat. Review the tool results and remaining work;
@@ -374,10 +382,13 @@ error records. Changed attempts, successful calls and parallel batches reset the
 streak. It is advisory; it does not prove that no partial effects occurred.
 
 Three identical fresh single-call plain-text successes can also produce one
-factual hint per streak. Changed, structured, recovered and parallel results
-reset it. Tools keep executing normally and their results remain intact;
-identical output does not prove a lack of progress or effects. Necessary polling
-is still allowed within the existing budget and Stop controls.
+hint per streak. For example, the same command may repeatedly print a rejection
+and still exit successfully. Anima compares complete inline output within the
+same workspace, agent and run. The receipt for each call stays intact. Other
+metadata, incomplete captures, changed results, recovery and parallel calls
+reset the streak. Identical output alone cannot establish whether an action
+had an effect. Necessary polling still works within the usual budget and Stop
+controls.
 
 Anima can also notice a repeating sequence of two to four single-call results
 after three complete repetitions. It gives at most one cycle hint per run and

@@ -453,6 +453,9 @@ mod tests {
                 ("read the screen of a terminal session", "app_read"),
                 ("run a shell command", "bash"),
                 ("run a script", "bash"),
+                ("run local script or command", "bash"),
+                ("run an interactive program", "app_start"),
+                ("start a command and answer prompts", "app_start"),
             ] {
                 assert_eq!(
                     top(query, &entries)[0],

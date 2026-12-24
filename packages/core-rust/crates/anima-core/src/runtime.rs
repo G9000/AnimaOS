@@ -1109,7 +1109,10 @@ impl AgentRuntime {
                                 .tool_calls
                                 .as_ref()
                                 .is_some_and(|calls| !calls.is_empty())
-                        {
+                            || repeats_tool_markup(
+                                &response.content.text,
+                                &conversation[history_len..],
+                            ) {
                             Some(if budget_wrapup {
                                 "tool iteration limit exceeded"
                             } else {
@@ -2106,6 +2109,45 @@ fn content_with_tool_calls(mut content: Content, tool_calls: &[ToolCall]) -> Con
     );
     content.metadata = Some(metadata);
     content
+}
+
+// Some providers emit the last operation as bare markup once schemas vanish.
+// Reject only a standalone repeat in the final reply. Never dispatch text.
+fn repeats_tool_markup(reply: &str, turn: &[Message]) -> bool {
+    let text = reply.trim();
+    let Some(body) = text
+        .strip_prefix("<tool_call>")
+        .and_then(|s| s.strip_suffix("</tool_call>"))
+    else {
+        return false;
+    };
+    let Some((name, _)) = body
+        .trim()
+        .strip_prefix("<function=")
+        .and_then(|s| s.strip_suffix("</function>"))
+        .and_then(|s| s.split_once('>'))
+    else {
+        return false;
+    };
+    if body.contains("</tool_call>")
+        || turn.iter().any(|m| {
+            matches!(m.role, MessageRole::User | MessageRole::Tool) && m.content.text.contains(text)
+        })
+    {
+        return false;
+    }
+    let Some(DataValue::Array(calls)) = turn
+        .iter()
+        .rev()
+        .find(|m| m.role != MessageRole::Tool)
+        .filter(|m| m.role == MessageRole::Assistant)
+        .and_then(|m| m.content.metadata.as_ref()?.get("toolCalls"))
+    else {
+        return false;
+    };
+    calls.iter().any(|call| {
+        matches!(call, DataValue::Object(call) if matches!(call.get("name"), Some(DataValue::String(n)) if n == name))
+    })
 }
 
 fn recoverable_unconfigured_call(

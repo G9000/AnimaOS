@@ -2088,7 +2088,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "bash",
-                "Run a foreground shell command, installed program or script in the workspace. Use relative file paths. Standard input is closed. For input after a prompt, look for an interactive terminal session.",
+                "Run one shell command, installed program or script in the workspace. Use relative file paths. Standard input is closed. Every call starts a new process. For input after a prompt, look for an interactive terminal before launching.",
                 object_parameters(vec![
                     required_parameter(
                         "command",
@@ -2483,7 +2483,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_start",
-            "Start an interactive terminal program and show its initial screen. Requires a host that can terminate all child processes. Up to four sessions can be open at once. Idle sessions close after 30 minutes.",
+            "Run a local command, program or script in an interactive terminal. Start here when the next input depends on a prompt. Read the initial screen and reuse the session ID for replies. Requires a host that can terminate all child processes. Up to four sessions can be open at once. Idle sessions close after 30 minutes.",
             object_parameters(vec![
                 required_parameter(
                     "command",
@@ -2505,7 +2505,7 @@ fn register_live_session_tools(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             "app_send",
-            "Type text, press keys or do both in a terminal app session, then return its screen. Text is typed literally. Press Enter to submit.",
+            "Type text, press keys or do both in a terminal app session, then return its screen. To submit a line, send the literal text and keys [\"Enter\"] together.",
             object_parameters(vec![
                 id(),
                 optional_parameter("text", string_parameter("Text to type")),

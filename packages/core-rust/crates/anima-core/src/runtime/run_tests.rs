@@ -1019,6 +1019,12 @@ fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpa
         ),
         (
             ModelStopReason::End,
+            "<tool_call>\n<function=read>\n<parameter=path>note</parameter>\n</function>\n</tool_call>",
+            false,
+            "tool iteration limit exceeded",
+        ),
+        (
+            ModelStopReason::End,
             "  \n\t",
             false,
             "budget wrap-up returned empty text",
@@ -1087,6 +1093,31 @@ fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpa
             .metadata
             .as_ref()
             .is_some_and(|metadata| metadata.get("incomplete") == Some(&DataValue::Bool(true))));
+    }
+}
+
+#[test]
+fn budget_wrapup_keeps_examples_and_ordinary_markup_as_text() {
+    let literal = "<tool_call><function=read></function></tool_call>";
+    for answer in [
+        "Example: <tool_call><function=read></function></tool_call>",
+        "```xml\n<tool_call><function=read></function></tool_call>\n```",
+        "<tool_call>unavailable</tool_call>",
+        "<tool_call><function=other></function></tool_call>",
+        literal,
+    ] {
+        let model = BudgetBoundaryModel::new(vec![
+            Ok(budget_reply(ModelStopReason::ToolCall, "", true)),
+            Ok(budget_reply(ModelStopReason::End, answer, false)),
+        ]);
+        let mut runtime = AgentRuntime::new(budget_config(1), model.clone());
+        let result = block_on(runtime.run_with_context_and_tools(
+            Vec::new(),
+            text("Describe the file"),
+            |_, _, _| async { TaskResult::success(text(literal), 0) },
+        ));
+        assert_eq!(result.data.unwrap().text, answer);
+        assert_eq!(model.requests.lock().unwrap().len(), 2);
     }
 }
 
