@@ -415,7 +415,7 @@ Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Ge
 
 ## Layout
 
-Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left, the name of the open chat or place in the middle and Search on the right. It takes 64px on desktop and 60px below 768px, and messages scroll under its lower edge. Keep the conversation free of a header rule.
+Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left and Search on the right. It takes 64px on desktop and 60px below 768px. In Settings and Projects the name of the place sits in the middle, above a hairline. In a chat the bar has no fill or rule: messages run behind it to the top edge of the window and start clear of it when scrolled to the beginning. Where the controls sit over the words, below 1280px or beside an open preview, they take the same panel fill and edge as Jump to latest. A quiet agent gives its status line to the name of a side chat. That chat’s own actions open from Chat options beside Search, never from a row above the messages.
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 

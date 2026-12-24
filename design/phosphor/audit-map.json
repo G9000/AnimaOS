@@ -180,6 +180,7 @@
     "components/sessions/RunOutcomeCard.tsx": "screens/outcome",
     "components/sessions/RunRecovery.tsx": "screens/recovery",
     "components/sessions/SecondOpinion.tsx": "screens/opinion",
+    "components/sessions/ChatOptions.tsx": "screens/history",
     "components/sessions/SessionContinuity.tsx": "screens/history",
     "components/sessions/SessionSidebar.tsx": "screens/recent",
     "components/sessions/SessionView.tsx": "screens/history",

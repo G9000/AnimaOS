@@ -62,6 +62,7 @@ import { useOutcomeChecks } from './useOutcomeChecks';
 import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
+import { ChatOptions } from './ChatOptions';
 import { ContextNote, SessionContinuity } from './SessionContinuity';
 import { useSessionInteractions } from '../../hooks/useSessionInteractions';
 import { ClarificationCard, SideQuestionCard } from './InteractionCards';
@@ -70,6 +71,7 @@ import { ChatWorkflows } from './ChatWorkflows';
 import { PendingGoalChecks } from './AutomationNoticeCard';
 import {
   ConversationControls,
+  ConversationRevisions,
   type ConversationControlProps,
 } from './ConversationControls';
 import { ChatExportScope } from './ChatExportDownload';
@@ -249,6 +251,7 @@ export function sessionFooter(
 function SessionHeader({
   session,
   projectActions,
+  revisions,
   onRename,
   onToggleArchived,
   onExport,
@@ -258,6 +261,7 @@ function SessionHeader({
 }: {
   session: Session;
   projectActions: ReactNode;
+  revisions?: ReactNode;
   onRename: (title: string) => Promise<boolean>;
   onToggleArchived: () => void;
   onExport: () => void;
@@ -277,10 +281,9 @@ function SessionHeader({
   };
 
   return (
-    <header className="session-view-header">
+    <ChatOptions keepOpen={editing}>
       {editing && (
         <form
-          className="flex min-w-0 flex-1 items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             void onRename(title).then((saved) => {
@@ -299,10 +302,15 @@ function SessionHeader({
               if (event.key === 'Escape') cancel();
             }}
           />
-          <button type="submit" className={ghostBtnCls}>
+          <button type="submit" className={ghostBtnCls} data-stays="">
             Save
           </button>
-          <button type="button" className={ghostBtnCls} onClick={cancel}>
+          <button
+            type="button"
+            className={ghostBtnCls}
+            data-stays=""
+            onClick={cancel}
+          >
             Cancel
           </button>
         </form>
@@ -318,6 +326,7 @@ function SessionHeader({
         <button
           type="button"
           className={ghostBtnCls}
+          data-stays=""
           onClick={() => setEditing(true)}
         >
           Rename
@@ -347,7 +356,8 @@ function SessionHeader({
         </button>
       )}
       {projectActions}
-    </header>
+      {revisions}
+    </ChatOptions>
   );
 }
 
@@ -885,12 +895,26 @@ export function SessionView({
       aria-label={session?.title ?? 'New chat'}
       data-main-chat={session?.mainChat ? 'true' : undefined}
     >
-      {/* The main chat's header is the top bar; rename, export and usage
-       *  stay one / command away. */}
+      {/* The open chat's own actions sit in the top bar. For the main chat,
+       *  rename, export and usage stay one / command away. */}
       {session && session.mainChat !== true ? (
         <SessionHeader
           session={session}
           projectActions={projectActions}
+          revisions={
+            controls && (
+              <ConversationRevisions
+                key={`${session.agentId}:${session.id}`}
+                session={session}
+                messages={messages}
+                runs={runs.map((item) => item.run)}
+                enabled={!composer.disabled && !composer.offline}
+                revising={controls.revising}
+                onRevise={controls.onRevise}
+                onOpenSource={controls.onOpenSource}
+              />
+            )
+          }
           onRename={onRename}
           onToggleArchived={onToggleArchived}
           onExport={onExport}
@@ -899,74 +923,77 @@ export function SessionView({
           usageLine={sessionUsageLine(sessionDetails.usage)}
         />
       ) : projectActions ? (
-        <div className="session-view-header">{projectActions}</div>
+        <ChatOptions>{projectActions}</ChatOptions>
       ) : null}
-      {session && (
-        <SessionContinuity
-          key={`${session.agentId}\u0000${session.id}`}
-          session={session}
-        />
-      )}
-      {notice}
-      {session?.kind === 'chat' && actions?.automationCards && (
-        <PendingGoalChecks
-          session={session}
-          automations={actions.automationCards.automations}
-          onCancel={
-            actions.automationCards.online
-              ? actions.onUndoAutomation
-              : undefined
-          }
-        />
-      )}
-      {session && controls && (
-        <ConversationControls
-          key={`${session.agentId}:${session.id}`}
-          session={session}
-          messages={messages}
-          runs={runs.map((item) => item.run)}
-          enabled={!composer.disabled && !composer.offline}
-          {...controls}
-        />
-      )}
-      {historyAnchor && (
-        <div className="session-history-anchor">
-          <p role={historyAnchor.error ? 'alert' : 'status'}>
-            {historyAnchor.loading
-              ? 'Loading saved message…'
-              : (historyAnchor.error ??
-                'Viewing a saved message in its conversation.')}
-          </p>
-          {hasOlder && onLoadOlder && !historyAnchor.loading && (
+      {/* Notices start below the bar; the messages start behind it. */}
+      <div className="chat-notices">
+        {session && (
+          <SessionContinuity
+            key={`${session.agentId}\u0000${session.id}`}
+            session={session}
+          />
+        )}
+        {notice}
+        {session?.kind === 'chat' && actions?.automationCards && (
+          <PendingGoalChecks
+            session={session}
+            automations={actions.automationCards.automations}
+            onCancel={
+              actions.automationCards.online
+                ? actions.onUndoAutomation
+                : undefined
+            }
+          />
+        )}
+        {session && controls && (
+          <ConversationControls
+            key={`${session.agentId}:${session.id}`}
+            session={session}
+            runs={runs.map((item) => item.run)}
+            enabled={!composer.disabled && !composer.offline}
+            onQueuePatch={controls.onQueuePatch}
+            onCancel={controls.onCancel}
+          />
+        )}
+        {historyAnchor && (
+          <div className="session-history-anchor">
+            <p role={historyAnchor.error ? 'alert' : 'status'}>
+              {historyAnchor.loading
+                ? 'Loading saved message…'
+                : (historyAnchor.error ??
+                  'Viewing a saved message in its conversation.')}
+            </p>
+            {hasOlder && onLoadOlder && !historyAnchor.loading && (
+              <button
+                type="button"
+                className={ghostBtnCls}
+                disabled={loadingOlder}
+                onClick={onLoadOlder}
+              >
+                {historyAnchor.error
+                  ? 'Retry older messages'
+                  : 'Load older messages'}
+              </button>
+            )}
             <button
               type="button"
               className={ghostBtnCls}
-              disabled={loadingOlder}
-              onClick={onLoadOlder}
+              onClick={historyAnchor.onReturnToLatest}
             >
-              {historyAnchor.error
-                ? 'Retry older messages'
-                : 'Load older messages'}
+              Return to latest messages
             </button>
-          )}
-          <button
-            type="button"
-            className={ghostBtnCls}
-            onClick={historyAnchor.onReturnToLatest}
-          >
-            Return to latest messages
-          </button>
+          </div>
+        )}
+        {/* Mounted empty and filled when an error arrives, so it is
+         *  announced (S3b-E). */}
+        <div role="status">
+          {session?.compactionError ? (
+            <p className="px-4 pt-3 text-xs text-ink-3">
+              Earlier messages could not be summarized:{' '}
+              {session.compactionError.message}
+            </p>
+          ) : null}
         </div>
-      )}
-      {/* Mounted empty and filled when an error arrives, so it is
-       *  announced (S3b-E). */}
-      <div role="status">
-        {session?.compactionError ? (
-          <p className="px-4 pt-3 text-xs text-ink-3">
-            Earlier messages could not be summarized:{' '}
-            {session.compactionError.message}
-          </p>
-        ) : null}
       </div>
       {renderMessages()}
       {(!session || session.kind === 'chat') &&

@@ -1283,6 +1283,7 @@ describe('SessionView', () => {
       }),
     );
     renderView({ session: sessionFixture('room-7') });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(await screen.findByText('12.3k tokens · $0.04')).toBeVisible();
     expect(daemon.getSession).toHaveBeenCalledWith('agent-main', 'room-7');
   });
@@ -1293,6 +1294,7 @@ describe('SessionView', () => {
     );
     renderView({ session: sessionFixture('room-7') });
     await waitFor(() => expect(daemon.getSession).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(screen.queryByText(/tokens ·/)).not.toBeInTheDocument();
   });
 
@@ -1312,6 +1314,7 @@ describe('SessionView', () => {
       session: sessionFixture('room-7'),
       runs: [emptyLiveRun(working)],
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(await screen.findByText('100 tokens · $0.01')).toBeVisible();
     expect(daemon.getSession).toHaveBeenCalledTimes(1);
 
@@ -1352,6 +1355,7 @@ describe('SessionView', () => {
       hasOlder: true,
     });
 
+    await user.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(
       screen.getByText('Chat', { selector: '.session-kind-badge' }),
     ).toBeVisible();
@@ -1369,8 +1373,14 @@ describe('SessionView', () => {
     await user.clear(title);
     await user.type(title, 'Offsite{Enter}');
     expect(props.onRename).toHaveBeenCalledWith('Offsite');
+    // Saving a name leaves the options open; any other action closes them.
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     expect(props.onToggleArchived).toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'Export' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chat options' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Chat options' }));
     await user.click(screen.getByRole('button', { name: 'Export' }));
     expect(props.onExport).toHaveBeenCalled();
   });
@@ -1407,6 +1417,7 @@ describe('SessionView', () => {
       }),
       discordAvailable: true,
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(
       screen.getByText('Discord', { selector: '.session-kind-badge' }),
     ).toBeVisible();
@@ -1628,6 +1639,7 @@ describe('SessionView', () => {
       onEditAutomation: vi.fn(),
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(screen.getByText('Check-in · every 30 min')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Edit automation' }));
     expect(props.onEditAutomation).toHaveBeenCalledWith(automation);

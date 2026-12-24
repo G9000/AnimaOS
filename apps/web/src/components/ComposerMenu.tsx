@@ -19,7 +19,11 @@ export function ComposerMenu({
     const place = () => {
       const bounds = view.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();
-      const above = button.top - bounds.top;
+      // In a chat the view runs up behind the top bar.
+      const bar = document
+        .querySelector('.scenic-topbar')
+        ?.getBoundingClientRect().bottom;
+      const above = button.top - Math.max(bounds.top, bar ?? 0);
       const below = bounds.bottom - button.bottom;
       element.toggleAttribute('data-below', below > above);
       element.style.setProperty(

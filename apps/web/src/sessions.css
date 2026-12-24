@@ -257,42 +257,11 @@
   flex: 1;
   background: rgb(0 0 0 / 0.45);
 }
-.session-view-header {
-  display: flex;
-  flex-wrap: wrap;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--color-line);
-  padding: 4px var(--chat-gutter, 16px);
-}
 .session-kind-badge {
-  margin-right: auto;
   overflow-wrap: anywhere;
   color: var(--color-ink-3);
   font-size: 13px;
   font-weight: 500;
-}
-.session-view-header button {
-  min-height: var(--control-height);
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--color-ink-2);
-  font-size: 13px;
-}
-.session-view-header button:hover {
-  background: var(--control-fill-hover);
-  color: var(--color-ink);
-}
-@media (max-width: 767px) {
-  .session-view-header form {
-    flex-basis: 100%;
-  }
-  .session-view-header input {
-    font-size: 16px;
-  }
 }
 .session-footer-note {
   display: flex;
