@@ -156,16 +156,18 @@ export function SkillDraftCard({
       <header className="skill-draft-header">
         <strong>{name.text}</strong>
         <code>/{draft.slug}</code>
-        <span className="skill-draft-source">
-          {SOURCE_LABELS[draft.source]}
-        </span>
+        {!learningSource && (
+          <span className="skill-draft-source">
+            {SOURCE_LABELS[draft.source]}
+          </span>
+        )}
         {sourceChat && onOpenSession && (
           <button
             type="button"
             className="studio-tool-button"
             onClick={() => onOpenSession(sourceChat)}
           >
-            {learningSource ? 'Open source task' : 'Open the chat'}
+            {learningSource ? 'See the task' : 'Open the chat'}
           </button>
         )}
       </header>
@@ -221,14 +223,6 @@ export function SkillDraftCard({
           </details>
         </>
       )}
-      {learningSource && (
-        <p className="skill-draft-warning" role="note">
-          Created from unverified learning advice in review{' '}
-          {learningSource.reviewId}, source run {learningSource.sourceRunId},
-          evidence {learningSource.evidenceDigest.slice(0, 12)}. Review and
-          approve this draft separately.
-        </p>
-      )}
       {originalSkillText != null && (
         <details>
           <summary>Original package instructions and metadata</summary>
@@ -238,6 +232,12 @@ export function SkillDraftCard({
       )}
       {description.text && (
         <p className="skill-draft-description">{description.text}</p>
+      )}
+      {learningSource && (
+        <p className="skill-draft-source" role="note">
+          It wrote this after looking back at a task. Read the steps before you
+          keep it.
+        </p>
       )}
       {note && (
         <p className="skill-draft-warning" role="note">

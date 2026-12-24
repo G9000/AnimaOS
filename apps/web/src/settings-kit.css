@@ -424,40 +424,75 @@
   margin-top: 20px;
 }
 
-/* Learning review (Skills · How it learns): the switch card, then recent
- * reviews as rows of one card. */
+/* How it learns (Skills): the switch, then what it learned as opening rows. */
 .learning-review {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.learning-review-history {
+.learning-review > * {
+  margin: 0;
+}
+
+.learning-review-more {
+  align-self: flex-start;
+  margin-inline-start: -10px;
+}
+
+/* The row says the lesson in one line; opening it says all of it. */
+.learning-review-row > details:not([open]) .sk-row-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.learning-lesson {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.learning-review-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.learning-review-history-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-ink-2, var(--color-ink));
-}
-
-.learning-review-list {
-  max-height: 420px;
-  overflow-y: auto;
-}
-
-.learning-review-body {
-  padding-top: 12px;
+.learning-lesson + .learning-lesson {
+  padding-top: 14px;
   border-top: 1px solid var(--sk-hairline);
+}
+
+.learning-lesson-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.learning-lesson-outcome {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-ink-2);
+}
+
+.learning-lesson-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.learning-make-skill {
+  align-self: flex-start;
+}
+
+.learning-evidence {
+  max-height: 240px;
+  margin: 8px 0;
+  overflow: auto;
+  font: 12px/1.5 var(--font-mono);
+  color: var(--color-ink-3);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .learning-review-error {

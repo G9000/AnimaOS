@@ -1844,3 +1844,123 @@ async fn m39_linked_draft_and_explicitly_edited_approval_survive_fresh_snapshot_
     assert_eq!(fixture.model.calls.load(Ordering::SeqCst), 1);
     fixture.assert_source_unchanged().await;
 }
+
+async fn decide_skill_draft(
+    fixture: &Fixture,
+    draft: &Value,
+    action: &str,
+) -> axum::response::Response {
+    send(
+        &fixture.app,
+        "POST",
+        &format!(
+            "/api/skill-drafts/{}/{action}",
+            draft["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await
+}
+
+async fn first_proposal(app: &axum::Router, fixture: &Fixture, review: &Value) -> Value {
+    json_body(send(app, "GET", &fixture.review_uri(review), None).await).await["review"]
+        ["proposals"][0]
+        .clone()
+}
+
+/// The skill draft is where a linked lesson is decided: once it is, nothing
+/// about that lesson still waits for the owner.
+#[tokio::test]
+async fn deciding_a_linked_skill_draft_settles_the_lesson_it_came_from() {
+    for (action, decision) in [("approve", "acknowledged"), ("reject", "dismissed")] {
+        let (fixture, review) = learning_skill_fixture().await;
+        let draft = learning_skill_draft(&fixture, &review, learning_skill_input(&review)).await;
+        assert_eq!(
+            first_proposal(&fixture.app, &fixture, &review).await["decision"],
+            "pending"
+        );
+        let decided = decide_skill_draft(&fixture, &draft, action).await;
+        assert_eq!(decided.status(), StatusCode::OK, "{action}");
+        let proposal = first_proposal(&fixture.app, &fixture, &review).await;
+        assert_eq!(proposal["decision"], decision, "{action}");
+        assert_eq!(proposal["decisionVersion"], 1, "{action}");
+        assert_eq!(proposal["skillDraftId"], draft["id"], "{action}");
+        // The same save holds the skill and the lesson.
+        let config = ControlPlaneStoreConfig::Json(fixture.root.join("control-plane.json"));
+        let saved = load_control_plane_snapshot(&config).await.unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(&saved.learning_reviews).unwrap()[0]["proposals"][0]["decision"],
+            decision,
+            "{action}"
+        );
+        fixture.assert_source_unchanged().await;
+    }
+}
+
+#[tokio::test]
+async fn a_skill_decision_that_is_not_saved_leaves_its_lesson_waiting() {
+    for action in ["approve", "reject"] {
+        let (fixture, review) = learning_skill_fixture().await;
+        let draft = learning_skill_draft(&fixture, &review, learning_skill_input(&review)).await;
+        let blocked = fixture.root.join("decision-blocked-parent");
+        std::fs::write(&blocked, b"not a directory").unwrap();
+        fixture
+            .state
+            .write()
+            .await
+            .set_control_plane_store(Some(ControlPlaneStoreConfig::Json(
+                blocked.join("control-plane.json"),
+            )));
+        let refused = decide_skill_draft(&fixture, &draft, action).await;
+        assert_eq!(
+            refused.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{action}"
+        );
+        let proposal = first_proposal(&fixture.app, &fixture, &review).await;
+        assert_eq!(proposal["decision"], "pending", "{action}");
+        assert_eq!(proposal["decisionVersion"], 0, "{action}");
+        assert!(
+            pending_skill_drafts(&fixture.app)
+                .await
+                .iter()
+                .any(|waiting| waiting["id"] == draft["id"]),
+            "{action}"
+        );
+    }
+}
+
+/// Files saved before lessons followed their draft hold decided drafts whose
+/// lesson still waits; loading them settles it.
+#[tokio::test]
+async fn loading_settles_lessons_whose_skill_draft_was_already_decided() {
+    use crate::skills::DraftStatus;
+    for (status, decision, version) in [
+        (Some(DraftStatus::Approved), "acknowledged", 1),
+        (Some(DraftStatus::Rejected), "dismissed", 1),
+        (Some(DraftStatus::Pending), "pending", 0),
+        // Only decided drafts are ever cleared out.
+        (None, "dismissed", 1),
+    ] {
+        let (fixture, review) = learning_skill_fixture().await;
+        learning_skill_draft(&fixture, &review, learning_skill_input(&review)).await;
+        let config = ControlPlaneStoreConfig::Json(fixture.root.join("control-plane.json"));
+        let mut snapshot = load_control_plane_snapshot(&config).await.unwrap().unwrap();
+        match status {
+            Some(DraftStatus::Pending) => {}
+            Some(status) => {
+                let now = snapshot.skill_drafts[0].created_at_ms + 1;
+                snapshot.skill_drafts[0].decide(status, now);
+            }
+            None => snapshot.skill_drafts.clear(),
+        }
+        let mut restored = DaemonState::with_model_adapter(AdviceModel::new(None));
+        restored.set_history(fixture.state.read().await.history.clone());
+        restored.restore_control_plane_snapshot(snapshot).unwrap();
+        restored.set_control_plane_store(Some(config));
+        let app = router(Arc::new(RwLock::new(restored)), DaemonConfig::default());
+        let proposal = first_proposal(&app, &fixture, &review).await;
+        assert_eq!(proposal["decision"], decision, "{status:?}");
+        assert_eq!(proposal["decisionVersion"], version, "{status:?}");
+    }
+}

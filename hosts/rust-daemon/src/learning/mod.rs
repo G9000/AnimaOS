@@ -5,6 +5,7 @@ mod evidence;
 mod records;
 mod refinement;
 mod service;
+mod settlement;
 mod skill_evidence;
 mod skill_source;
 #[cfg(test)]

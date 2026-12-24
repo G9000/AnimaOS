@@ -1,6 +1,7 @@
 import type {
   ActionReceipt,
   Approval,
+  LearningProposal,
   LearningReview,
   Run,
 } from '@animaos/sdk';
@@ -32,7 +33,7 @@ export type NeedsYouItem =
       id: string;
       atMs: number;
       review: LearningReview;
-      suggestion: string;
+      proposal: LearningProposal;
     };
 
 const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> =
@@ -43,7 +44,7 @@ const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> =
   };
 
 /** The queue, newest first: approvals, pairing requests, broken chat apps
- *  and skills waiting for a decision. */
+ *  and lessons waiting for a decision. */
 export function needsYouItems({
   approvals,
   telegram,
@@ -90,7 +91,7 @@ export function needsYouItems({
         id: `proposal:${review.id}:${proposal.id}`,
         atMs: review.finishedAtMs ?? review.reservedAtMs,
         review,
-        suggestion: proposal.suggestion,
+        proposal,
       });
     }
   }

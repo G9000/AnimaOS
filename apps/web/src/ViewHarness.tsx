@@ -93,6 +93,7 @@ import {
 import { decideApproval, pendingApprovalCount } from './lib/approvals';
 import { pendingApprovals } from './lib/session-events';
 import { useNeedsYou } from './hooks/useNeedsYou';
+import { learningReviewsChanged } from './lib/inbox-events';
 import { usePresenceSignals } from './lib/presence';
 import { NeedsYouPanel } from './components/inbox/NeedsYouPanel';
 import { WeeklyReport } from './components/report/WeeklyReport';
@@ -911,8 +912,16 @@ export function ViewHarness() {
     approvals: approvalsWaiting,
     telegram: integrations.connectors,
     sessions: sessions.sessions,
-    refreshKey: `${live.state.skillsVersion}:${live.state.epoch}`,
+    refreshKey: String(live.state.epoch),
   });
+  // Keeping or discarding a skill settles the lesson it came from.
+  const { skillsVersion } = live.state;
+  const seenSkillsVersion = useRef(skillsVersion);
+  useEffect(() => {
+    if (seenSkillsVersion.current === skillsVersion) return;
+    seenSkillsVersion.current = skillsVersion;
+    learningReviewsChanged();
+  }, [skillsVersion]);
   const activeConnector =
     activeSession?.kind === 'telegram'
       ? (integrations.connectors.find(
@@ -2262,7 +2271,10 @@ export function ViewHarness() {
                           sessionId,
                         })
                       }
-                      openPage={(page) => navigate({ kind: 'page', page })}
+                      openPage={(page, section) =>
+                        navigate({ kind: 'page', page, section })
+                      }
+                      decideLesson={needsYou.decideLesson}
                       done={needsYou.done}
                       onShowDone={() => void needsYou.loadDone()}
                       onClose={close}
@@ -2538,6 +2550,12 @@ export function ViewHarness() {
                 <LearningReviewPanel
                   agentId={agent.id}
                   api={learningApi}
+                  onOpenSkills={() =>
+                    // New skills lead this same section.
+                    document
+                      .getElementById('settings-skills')
+                      ?.scrollIntoView({ block: 'start' })
+                  }
                   disabled={settingsBusy || mcpBusy}
                 />
               }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { LearningPolicy, LearningReview, Run } from '@animaos/sdk';
@@ -6,7 +6,7 @@ import type { LearningPolicy, LearningReview, Run } from '@animaos/sdk';
 import type { AgentDetail } from '../../lib/types';
 import { buildTranscript } from '../../lib/transcript';
 import { emptyLiveRun } from '../../lib/session-events';
-import { onOpenInbox } from '../../lib/inbox-events';
+import { learningReviewsChanged, onOpenInbox } from '../../lib/inbox-events';
 import { nextReviewTime, taskReviewView } from '../../lib/task-reviews';
 import { runFixture } from '../../test/live';
 import { MessageList } from '../ChatScreen';
@@ -147,7 +147,7 @@ describe('task review line', () => {
     api.listReviews.mockResolvedValue([
       review({ trigger: 'manual', state: 'queued' }),
     ]);
-    await user.click(screen.getByRole('button', { name: 'Review task' }));
+    await user.click(screen.getByRole('button', { name: 'Look back' }));
     expect(api.requestReview).toHaveBeenCalledWith(agent.id, run.id);
     expect(await screen.findByText('Looking back at this task…')).toBeVisible();
   });
@@ -159,7 +159,7 @@ describe('task review line', () => {
       await screen.findByText(/Task reviews are used for now · next one/),
     ).toBeVisible();
     expect(
-      screen.queryByRole('button', { name: 'Review task' }),
+      screen.queryByRole('button', { name: 'Look back' }),
     ).not.toBeInTheDocument();
   });
 
@@ -174,7 +174,7 @@ describe('task review line', () => {
         throw new Error('Task reviews are used up for now (2 per 24 hours)');
       }),
     });
-    const offer = await screen.findByRole('button', { name: 'Review task' });
+    const offer = await screen.findByRole('button', { name: 'Look back' });
     api.policy.mockResolvedValue(used);
     await user.click(offer);
     expect(
@@ -187,7 +187,7 @@ describe('task review line', () => {
     const api = renderList(policy({ mode: 'free' }));
     await waitFor(() => expect(api.listReviews).toHaveBeenCalled());
     expect(
-      screen.queryByRole('button', { name: 'Review task' }),
+      screen.queryByRole('button', { name: 'Look back' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Task learning review')).toBeNull();
   });
@@ -236,6 +236,47 @@ describe('task review line', () => {
     await user.click(screen.getByRole('button', { name: 'Open Inbox' }));
     expect(opened).toHaveBeenCalledTimes(1);
     stop();
+  });
+});
+
+describe('a skill made from a task', () => {
+  const made = {
+    ...lesson,
+    memoryId: null,
+    skillDraftId: 'skd_1',
+    skillCandidate: { slug: 'verify-career-listings', expected_hash: null },
+  };
+
+  it('waits only until the skill is decided, then says what it learned', async () => {
+    const api = renderList(policy({ mode: 'free' }), [
+      review({
+        proposals: [{ ...made, decision: 'pending', decisionVersion: 0 }],
+      }),
+    ]);
+    expect(
+      await screen.findByText('Made a new skill from this'),
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Look at it' })).toHaveAttribute(
+      'href',
+      '#/models/skills',
+    );
+
+    // Kept, by the owner or by the agent itself.
+    api.listReviews.mockResolvedValue([review({ proposals: [made] })]);
+    act(() => learningReviewsChanged());
+    expect(
+      await screen.findByText('Learned a skill: Verify career listings'),
+    ).toBeVisible();
+    expect(screen.queryByText(/waits for/)).toBeNull();
+  });
+
+  it('says nothing about a skill that was not kept', () => {
+    expect(
+      taskReviewView(
+        review({ proposals: [{ ...made, decision: 'dismissed' }] }),
+        policy(),
+      ),
+    ).toEqual({ kind: 'none' });
   });
 });
 

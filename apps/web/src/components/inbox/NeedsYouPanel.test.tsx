@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Approval } from '@animaos/sdk';
+import type { Approval, LearningProposal, LearningReview } from '@animaos/sdk';
 
 import type { TelegramConnector } from '../../lib/daemon-api';
 import type { NeedsYouItem } from '../../lib/needs-you';
@@ -43,6 +43,7 @@ function renderPanel(
     approvePairing: vi.fn().mockResolvedValue(true),
     openSession: vi.fn(),
     openPage: vi.fn(),
+    decideLesson: vi.fn().mockResolvedValue(null),
     done: { state: 'loading' } as DoneToday,
     onShowDone: vi.fn(),
     onClose: vi.fn(),
@@ -116,6 +117,53 @@ describe('NeedsYouPanel', () => {
     const done = screen.getByRole('list', { name: 'Done today' });
     expect(within(done).getByText('Changed a file')).toBeVisible();
     expect(within(done).getByText('anima.toml')).toBeVisible();
+  });
+
+  it('settles a memory edit in place and sends a new skill to where its steps are', async () => {
+    const user = userEvent.setup();
+    const proposal: LearningProposal = {
+      id: 'p-1',
+      observation: 'You asked for kilometres twice.',
+      suggestion: 'Use metric units.',
+      anchors: ['input'],
+      decision: 'pending',
+      decisionVersion: 0,
+      coreEdit: { action: 'add', block: 'user', text: 'Prefers metric units' },
+    };
+    const skill: LearningProposal = {
+      ...proposal,
+      id: 'p-2',
+      coreEdit: null,
+      skillDraftId: 'skd_1',
+      skillCandidate: { slug: 'verify-listings', expected_hash: null },
+    };
+    const review = { id: 'r-1', agentId: 'agent-1' } as LearningReview;
+    const props = renderPanel({
+      items: [
+        { kind: 'review', id: 'one', atMs: Date.now(), review, proposal },
+        {
+          kind: 'review',
+          id: 'two',
+          atMs: Date.now(),
+          review,
+          proposal: skill,
+        },
+      ],
+    });
+    expect(
+      screen.getByText('Add to About you: Prefers metric units'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Remember it' }));
+    expect(props.decideLesson).toHaveBeenCalledWith(
+      review,
+      proposal,
+      'acknowledged',
+    );
+    expect(props.onClose).not.toHaveBeenCalled();
+
+    expect(screen.getByText('Verify listings')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Look at it' }));
+    expect(props.openPage).toHaveBeenCalledWith('models', 'skills');
   });
 
   it('says plainly when nothing waits', () => {

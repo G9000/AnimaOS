@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Approval, LearningReview, Session } from '@animaos/sdk';
+import type {
+  Approval,
+  LearningDecision,
+  LearningProposal,
+  LearningReview,
+  Session,
+} from '@animaos/sdk';
 
 import type { DoneToday } from '../components/inbox/NeedsYouPanel';
 import { daemon, type TelegramConnector } from '../lib/daemon-api';
-import { onLearningReviewsChanged } from '../lib/inbox-events';
+import {
+  learningReviewsChanged,
+  onLearningReviewsChanged,
+} from '../lib/inbox-events';
 import { doneActions, needsYouItems } from '../lib/needs-you';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
@@ -30,7 +39,7 @@ export function useNeedsYou({
   approvals: readonly Approval[];
   telegram: readonly TelegramConnector[];
   sessions: readonly Session[];
-  /** Changes when skills or the stream's epoch change: reviews are re-read. */
+  /** Changes with the stream's epoch: reviews are re-read. */
   refreshKey: string;
 }) {
   const [reviews, setReviews] = useState<LearningReview[]>([]);
@@ -64,6 +73,33 @@ export function useNeedsYou({
   const items = useMemo(
     () => needsYouItems({ approvals, telegram, reviews }),
     [approvals, telegram, reviews],
+  );
+
+  /** Settles one lesson; resolves to a readable error or `null`. */
+  const decideLesson = useCallback(
+    async (
+      review: LearningReview,
+      proposal: LearningProposal,
+      decision: LearningDecision,
+    ): Promise<string | null> => {
+      try {
+        await daemon.decideLearningProposal(
+          review.agentId,
+          review.id,
+          proposal.id,
+          { decision, expectedVersion: proposal.decisionVersion },
+        );
+        return null;
+      } catch (cause) {
+        return cause instanceof Error
+          ? cause.message
+          : 'That was not saved. Try again.';
+      } finally {
+        // Decided here or already decided elsewhere: read it again.
+        learningReviewsChanged();
+      }
+    },
+    [],
   );
 
   const sessionsRef = useLatest(sessions);
@@ -106,5 +142,5 @@ export function useNeedsYou({
     }
   }, [agentId, online, sessionsRef]);
 
-  return { items, done, loadDone };
+  return { items, done, loadDone, decideLesson };
 }

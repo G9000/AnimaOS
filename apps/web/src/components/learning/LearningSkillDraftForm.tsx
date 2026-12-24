@@ -1,11 +1,10 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   LearningProposal,
   LearningReview,
   Skill,
   SkillDraft,
-  SkillDraftStatus,
 } from '@animaos/sdk';
 import { DaemonHttpError } from '@animaos/sdk';
 import type { LearningReviewApi } from './LearningReviewPanel';
@@ -18,6 +17,8 @@ interface SkillFields {
   expectedHash: string | null;
 }
 
+/** Writes a skill from a lesson. It then waits in Skills like any other new
+ *  skill: nothing here saves or turns one on. */
 export function LearningSkillDraftForm({
   agentId,
   review,
@@ -26,18 +27,14 @@ export function LearningSkillDraftForm({
   disabled,
   onCreated,
   onSavingChange,
-  onOpenSkills,
-  children,
 }: {
   agentId: string;
   review: LearningReview;
   proposal: LearningProposal;
-  api?: LearningReviewApi;
+  api: LearningReviewApi;
   disabled: boolean;
   onCreated: (draft: SkillDraft) => void;
   onSavingChange?: (saving: boolean) => boolean;
-  onOpenSkills?: () => void;
-  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -46,10 +43,6 @@ export function LearningSkillDraftForm({
   const [loadingSkill, setLoadingSkill] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState(proposal.skillDraftId ?? null);
-  const [createdStatus, setCreatedStatus] = useState<SkillDraftStatus | null>(
-    null,
-  );
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
   const selection = useRef(0);
   const lifetime = useRef(0);
@@ -62,15 +55,11 @@ export function LearningSkillDraftForm({
     };
   }, [agentId, review.id, proposal.id]);
 
-  useResetOnChange([proposal.skillDraftId], () => {
-    if (proposal.skillDraftId) setDraftId(proposal.skillDraftId);
-  });
-
   useResetOnChange([api, open], () => {
-    if (open && api) setLoading(true);
+    if (open) setLoading(true);
   });
   useEffect(() => {
-    if (!open || !api) return;
+    if (!open) return;
     const controller = new AbortController();
     void api
       .listSkills({ signal: controller.signal })
@@ -98,7 +87,7 @@ export function LearningSkillDraftForm({
       return;
     }
     const skill = skills.find((item) => item.slug === slug);
-    if (!api || !skill) return;
+    if (!skill) return;
     setSelectedSkill(null);
     setFields(initialFields(proposal));
     setLoadingSkill(true);
@@ -108,7 +97,7 @@ export function LearningSkillDraftForm({
       if (!detail.skill || detail.file?.hash == null) {
         setSelectedSkill(null);
         setError(
-          'The current skill file could not be read. Refresh Skills and review it before creating a draft.',
+          'That skill’s file could not be read. Look at it in Skills first.',
         );
         return;
       }
@@ -131,7 +120,7 @@ export function LearningSkillDraftForm({
   };
 
   const create = async () => {
-    if (!api || saving || disabled || loading || loadingSkill) return;
+    if (saving || disabled || loading || loadingSkill) return;
     if (onSavingChange && !onSavingChange(true)) return;
     const requestLifetime = lifetime.current;
     setSaving(true);
@@ -154,8 +143,6 @@ export function LearningSkillDraftForm({
         },
       );
       if (lifetime.current === requestLifetime) {
-        setDraftId(draft.id);
-        setCreatedStatus(draft.status);
         setOpen(false);
         onCreated(draft);
       }
@@ -163,7 +150,7 @@ export function LearningSkillDraftForm({
       if (lifetime.current === requestLifetime)
         setError(
           cause instanceof DaemonHttpError && cause.status === 409
-            ? 'The review evidence or selected skill changed. Your edits are kept; read the review again before creating another draft.'
+            ? 'The task or that skill changed since. Your edits are kept: open the lesson again, then retry.'
             : errorMessage(cause),
         );
     } finally {
@@ -183,152 +170,111 @@ export function LearningSkillDraftForm({
     if (key === 'slug' && selectedSkill?.slug !== value) setSelectedSkill(null);
   };
 
+  const blocked = disabled || saving || loadingSkill;
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="ui-button is-quiet learning-make-skill"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        Make it a skill
+      </button>
+    );
   return (
-    <section className="rounded-lg border border-line bg-black/10 p-3">
-      {children}
-      {draftId ? (
-        <div className="mt-3 rounded-lg border border-line bg-white/[0.02] p-3">
-          <p className="text-sm text-ink">
-            {createdStatus === 'pending'
-              ? 'Pending skill draft created. It still needs your separate review and approval.'
-              : createdStatus
-                ? `Linked skill draft status: ${createdStatus}. Open Skills to review it.`
-                : 'A skill draft is linked to this advice. Open Skills to check its current status.'}
-          </p>
-          {onOpenSkills ? (
-            <button
-              type="button"
-              className="studio-tool-button mt-2"
-              onClick={onOpenSkills}
-            >
-              Open skill draft in Skills
-            </button>
-          ) : null}
-        </div>
-      ) : proposal.decision !== 'dismissed' && api ? (
-        <div className="mt-3">
-          {!open ? (
-            <button
-              type="button"
-              className="studio-tool-button"
-              disabled={disabled}
-              onClick={() => setOpen(true)}
-            >
-              Create skill draft
-            </button>
-          ) : (
-            <form
-              aria-label="Create skill draft from learning advice"
-              className="space-y-3 rounded-lg border border-line bg-white/[0.02] p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void create();
-              }}
-            >
-              <p className="text-sm text-ink-2">
-                This creates a pending draft only. The skill will not be saved
-                or enabled until you review and approve it in Skills.
-              </p>
-              <label className="flex flex-col gap-1 text-sm text-ink">
-                Base skill
-                <select
-                  value={selectedSkill?.slug ?? ''}
-                  disabled={disabled || loading || saving}
-                  onChange={(event) => void chooseSkill(event.target.value)}
-                >
-                  <option value="">New skill</option>
-                  {skills.map((skill) => (
-                    <option key={skill.slug} value={skill.slug}>
-                      {skill.name} (/{skill.slug})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {loading ? <p role="status">Loading skills…</p> : null}
-              {loadingSkill ? (
-                <p role="status">Loading selected skill…</p>
-              ) : null}
-              <label className="flex flex-col gap-1 text-sm text-ink">
-                Skill slug
-                <input
-                  required
-                  value={fields.slug}
-                  disabled={disabled || saving || loadingSkill}
-                  onChange={(event) => update('slug', event.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-ink">
-                Skill name
-                <input
-                  required
-                  value={fields.name}
-                  disabled={disabled || saving || loadingSkill}
-                  onChange={(event) => update('name', event.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-ink">
-                Skill description
-                <input
-                  required
-                  value={fields.description}
-                  disabled={disabled || saving || loadingSkill}
-                  onChange={(event) =>
-                    update('description', event.target.value)
-                  }
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-ink">
-                Skill instructions
-                <textarea
-                  required
-                  rows={8}
-                  value={fields.body}
-                  disabled={disabled || saving || loadingSkill}
-                  onChange={(event) => update('body', event.target.value)}
-                />
-              </label>
-              {fields.expectedHash ? (
-                <p className="text-xs text-ink-3">
-                  Based on the selected skill version{' '}
-                  {fields.expectedHash.slice(0, 12)}.
-                </p>
-              ) : null}
-              {error ? (
-                <p role="alert" className="text-sm text-danger">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  className="studio-tool-button"
-                  disabled={
-                    disabled ||
-                    saving ||
-                    loading ||
-                    loadingSkill ||
-                    !fields.slug.trim() ||
-                    !fields.name.trim() ||
-                    !fields.description.trim() ||
-                    !fields.body.trim()
-                  }
-                >
-                  {saving ? 'Creating draft…' : 'Create pending skill draft'}
-                </button>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  disabled={saving}
-                  onClick={() => setOpen(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+    <form
+      aria-label="Make this lesson a skill"
+      className="skill-editor"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void create();
+      }}
+    >
+      <label className="skill-field">
+        <span>Start from</span>
+        <select
+          value={selectedSkill?.slug ?? ''}
+          disabled={disabled || loading || saving}
+          onChange={(event) => void chooseSkill(event.target.value)}
+        >
+          <option value="">A new skill</option>
+          {skills.map((skill) => (
+            <option key={skill.slug} value={skill.slug}>
+              {skill.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {loading ? <p role="status">Reading your skills…</p> : null}
+      {loadingSkill ? <p role="status">Reading that skill…</p> : null}
+      <label className="skill-field">
+        <span>Name</span>
+        <input
+          required
+          value={fields.name}
+          disabled={blocked}
+          onChange={(event) => update('name', event.target.value)}
+        />
+      </label>
+      <label className="skill-field">
+        <span>Folder name</span>
+        <input
+          required
+          value={fields.slug}
+          disabled={blocked}
+          onChange={(event) => update('slug', event.target.value)}
+        />
+      </label>
+      <label className="skill-field">
+        <span>When to use it</span>
+        <input
+          required
+          value={fields.description}
+          disabled={blocked}
+          onChange={(event) => update('description', event.target.value)}
+        />
+      </label>
+      <label className="skill-field">
+        <span>Instructions</span>
+        <textarea
+          required
+          rows={8}
+          value={fields.body}
+          disabled={blocked}
+          onChange={(event) => update('body', event.target.value)}
+        />
+      </label>
+      {error ? (
+        <p role="alert" className="skills-error">
+          {error}
+        </p>
       ) : null}
-    </section>
+      <div className="skill-actions">
+        <button
+          type="button"
+          className="studio-tool-button"
+          disabled={saving}
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="studio-tool-button"
+          disabled={
+            blocked ||
+            loading ||
+            !fields.slug.trim() ||
+            !fields.name.trim() ||
+            !fields.description.trim() ||
+            !fields.body.trim()
+          }
+        >
+          {saving ? 'Adding…' : 'Add to Skills'}
+        </button>
+      </div>
+    </form>
   );
 }
 

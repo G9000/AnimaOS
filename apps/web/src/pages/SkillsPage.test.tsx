@@ -109,10 +109,13 @@ describe('SkillsPage', () => {
     const card = await screen.findByRole('region', {
       name: 'Skill draft: Source checking',
     });
-    expect(within(card).getByText(/review review-1/)).toBeVisible();
-    expect(within(card).getByText(/source run run-source/)).toBeVisible();
+    expect(
+      within(card).getByText(/wrote this after looking back at a task/),
+    ).toBeVisible();
+    // Its record's ids say nothing to the owner.
+    expect(card).not.toHaveTextContent(/review-1|run-source/);
     await user.click(
-      within(card).getByRole('button', { name: 'Open source task' }),
+      within(card).getByRole('button', { name: 'See the task' }),
     );
     expect(view.onOpenSession).toHaveBeenCalledWith({
       agentId: 'agent-main',

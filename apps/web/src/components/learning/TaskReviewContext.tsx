@@ -16,7 +16,10 @@ import type {
 } from '@animaos/sdk';
 
 import { daemon } from '../../lib/daemon-api';
-import { learningReviewsChanged } from '../../lib/inbox-events';
+import {
+  learningReviewsChanged,
+  onLearningReviewsChanged,
+} from '../../lib/inbox-events';
 import type { TaskReviewApi } from '../../lib/task-reviews';
 import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
@@ -103,13 +106,16 @@ export function TaskReviewProvider({
     return () => controller.abort();
   }, [agentId, active, tick, apiRef]);
 
+  // A lesson decided elsewhere, or a skill made from one, changes its line.
+  useEffect(() => onLearningReviewsChanged(refresh, running), [refresh]);
+
   // Keep re-reading while a review runs, and tell the Inbox when one settles.
   useEffect(() => {
     let changed = false;
     for (const review of reviews)
       if (pending(review)) running.current.add(review.id);
       else if (running.current.delete(review.id)) changed = true;
-    if (changed) learningReviewsChanged();
+    if (changed) learningReviewsChanged(running);
     if (!active || !reviews.some(pending)) return;
     const timer = window.setTimeout(refresh, POLL_MS);
     return () => window.clearTimeout(timer);
@@ -173,7 +179,7 @@ export function TaskReviewProvider({
         setReviews((current) =>
           current.map((item) => (item.id === next.id ? next : item)),
         );
-        learningReviewsChanged();
+        learningReviewsChanged(running);
         return null;
       } catch (cause) {
         refresh();

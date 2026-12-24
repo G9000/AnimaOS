@@ -56,7 +56,8 @@
     filter: grayscale(1) var(--ph-inactive-filter);
   }
 
-  button {
+  /* What opens from the bar brings its own buttons. */
+  button:not(:where(.needs-you-popover *)) {
     border-radius: var(--ph-radius);
     color: var(--ph-ink);
     cursor: pointer;
@@ -99,7 +100,7 @@
   align-items: center;
   gap: 8px;
 
-  button {
+  button:not(:where(.needs-you-popover *)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;

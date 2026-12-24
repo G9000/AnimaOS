@@ -3498,6 +3498,8 @@ impl DaemonState {
             },
             anima_core::primitives::now_millis(),
         );
+        // Earlier versions left the lesson behind a decided draft waiting.
+        self.learning.settle_decided_drafts(&self.skills);
         crate::community_bundles::restore_records(self);
         crate::skills::experience::reconcile_restored(&mut self.skills, &self.runs);
         self.schedule_fires = crate::schedules::FireLog::restored(snapshot.schedule_fires);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LearningProposal, LearningReview, Run } from '@animaos/sdk';
 
+import { formatHashRoute } from '../../lib/hash-route';
 import { openInbox } from '../../lib/inbox-events';
 import {
   autoReviews,
@@ -10,13 +11,20 @@ import {
 import { AlertIcon, ClockIcon, InboxIcon, SparkIcon } from '../icons';
 import { useTaskReviews, type TaskReviews } from './TaskReviewContext';
 
-const quiet = 'ml-auto flex max-w-2xl items-center gap-2 text-xs text-ink-3';
+const quiet = 'flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3';
 const link =
   'inline-flex items-center gap-1 font-medium text-ink-2 hover:text-ink hover:underline disabled:opacity-60';
 
+const SKILLS = formatHashRoute({
+  kind: 'page',
+  page: 'models',
+  section: 'skills',
+});
+
 /** The review line under a finished task: what looking back found, kept
- *  lessons with Undo (Free), suggestions waiting in the Inbox (Strict), or
- *  an offer to look back while the budget allows. */
+ *  lessons with Undo (Free), suggestions waiting in the Inbox (Strict), a
+ *  skill it kept or that waits, or an offer to look back while the budget
+ *  allows. */
 export function TaskReviewAction({ run }: { run: Run }) {
   const reviews = useTaskReviews();
   const [busy, setBusy] = useState(false);
@@ -56,7 +64,7 @@ export function TaskReviewAction({ run }: { run: Run }) {
         <div
           role="group"
           aria-label="Task learning review"
-          className="ml-auto flex max-w-2xl flex-col items-end gap-1"
+          className="flex flex-col gap-1"
         >
           {view.lessons.map((lesson) => (
             <KeptLesson
@@ -80,6 +88,29 @@ export function TaskReviewAction({ run }: { run: Run }) {
             <InboxIcon size={12} />
             Open Inbox
           </button>
+        </p>
+      );
+    case 'skillWaits':
+      return (
+        <p role="status" aria-label="Task learning review" className={quiet}>
+          <SparkIcon size={13} />
+          <span className="text-ink-2">Made a new skill from this</span>
+          · waits for your OK
+          <a href={SKILLS} className={link}>
+            Look at it
+          </a>
+        </p>
+      );
+    case 'skillKept':
+      return (
+        <p role="status" aria-label="Task learning review" className={quiet}>
+          <SparkIcon size={13} />
+          <span className="text-ink-2">
+            Learned a skill{view.name ? `: ${view.name}` : ''}
+          </span>
+          <a href={SKILLS} className={link}>
+            See it
+          </a>
         </p>
       );
     case 'nothing':
@@ -109,28 +140,27 @@ export function TaskReviewAction({ run }: { run: Run }) {
       return (
         <section
           aria-label="Task learning review"
-          className="ml-auto max-w-2xl"
+          className="flex flex-col gap-1"
         >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white/[0.02] px-3.5 py-2.5">
-            <p className="min-w-0 flex-1 text-sm text-ink-2">
-              Look back at this task for a lesson worth keeping?
-            </p>
-            {view.remaining !== null && view.limit !== null ? (
-              <span className="text-xs text-ink-3">
-                {view.remaining} of {view.limit} left
-              </span>
-            ) : null}
+          <p className={quiet}>
+            <SparkIcon size={13} />
+            <span>Anything worth learning from this?</span>
             <button
               type="button"
-              className="studio-tool-button"
+              className={link}
               onClick={() => void request()}
               disabled={busy}
             >
-              {busy ? 'Starting review…' : 'Review task'}
+              {busy ? 'Starting…' : 'Look back'}
             </button>
-          </div>
+            {view.remaining !== null && view.limit !== null ? (
+              <span>
+                {view.remaining} of {view.limit} left
+              </span>
+            ) : null}
+          </p>
           {error ? (
-            <p role="alert" className="mt-2 text-sm text-danger">
+            <p role="alert" className="text-xs text-danger">
               {error}
             </p>
           ) : null}

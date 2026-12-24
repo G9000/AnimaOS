@@ -375,6 +375,9 @@ impl SkillService {
         if let Some(history) = history {
             history.apply(&mut guard.skill_ledger, now_ms);
         }
+        // The lesson behind a decided draft is settled by the same save.
+        let state = &mut *guard;
+        let settled = state.learning.settle_decided_drafts(&state.skills);
         drop(guard);
         let Change {
             value,
@@ -408,6 +411,7 @@ impl SkillService {
                     // the next scan.
                     let mut guard = self.state.write().await;
                     undo(&mut guard.skills);
+                    guard.learning.reopen(&settled);
                     if let Some(previous) = prior_ledger {
                         guard.skill_ledger = previous;
                     }
@@ -429,6 +433,7 @@ impl SkillService {
                     request.with_bundle_candidate(bundles, generation, rows, skills, None)
                 else {
                     undo(&mut guard.skills);
+                    guard.learning.reopen(&settled);
                     if let Some(previous) = prior_ledger {
                         guard.skill_ledger = previous;
                     }
@@ -460,6 +465,7 @@ impl SkillService {
                 }
             } else {
                 undo(&mut guard.skills);
+                guard.learning.reopen(&settled);
                 if let Some(previous) = prior_ledger {
                     guard.skill_ledger = previous;
                 }
