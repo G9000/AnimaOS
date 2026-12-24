@@ -12,6 +12,7 @@ import {
   automationTimeZone,
   describeTrigger,
   formatWhenIn,
+  scheduleSentence,
 } from './automations';
 import type { ToolStep } from './transcript';
 
@@ -136,5 +137,31 @@ describe('automation labels', () => {
     expect(checkinScheduleId('schedule:schedule-1')).toBe('schedule-1');
     expect(checkinScheduleId('schedule:')).toBeNull();
     expect(checkinScheduleId('chat:1')).toBeNull();
+  });
+});
+
+describe('scheduleSentence', () => {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const cron = (expression: string, timeZone = here) =>
+    scheduleSentence({ type: 'cron', expression, timeZone });
+
+  it('says a schedule as a person would', () => {
+    expect(
+      scheduleSentence({ type: 'daily', hour: 9, minute: 5, timeZone: here }),
+    ).toBe('Every day at 09:05');
+    expect(cron('0 16 * * 5')).toBe('Every Friday at 16:00');
+    expect(cron('30 8 * * 1-5')).toBe('Weekdays at 08:30');
+    expect(cron('0 10 * * 0,6')).toBe('Weekends at 10:00');
+    expect(cron('0 10 * * 7')).toBe('Every Sunday at 10:00');
+  });
+
+  it('names the time zone only when it is another one', () => {
+    const other = here === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo';
+    expect(cron('0 16 * * 5', other)).toBe(`Every Friday at 16:00 (${other})`);
+  });
+
+  it('leaves out nothing of a schedule it has no words for', () => {
+    expect(cron('0 9 1 * *')).toContain('0 9 1 * *');
+    expect(cron('*/5 9 * * 1')).toContain('*/5 9 * * 1');
   });
 });

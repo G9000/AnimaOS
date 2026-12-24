@@ -1,10 +1,5 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render } from '../test/render-open';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkflowTemplate } from '@animaos/sdk';
 import { WorkflowTemplates } from './WorkflowTemplates';
@@ -47,14 +42,12 @@ it('runs a pinned template with fresh input keys and renders input as safe text'
   const view = render(
     <WorkflowTemplates agentId="alpha" online onRun={onRun} />,
   );
-  fireEvent.change(await screen.findByLabelText('Template to run'), {
-    target: { value: 'brief' },
-  });
-  expect(screen.getByRole('button', { name: 'Run template' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Input topic'), {
+  await screen.findByLabelText('topic');
+  expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('topic'), {
     target: { value: '<script>alert(1)</script>' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Run template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
   await waitFor(() => expect(onRun).toHaveBeenCalled());
   expect(api.runWorkflowTemplate.mock.calls[0]).toEqual([
     'alpha',
@@ -65,10 +58,14 @@ it('runs a pinned template with fresh input keys and renders input as safe text'
       inputs: { topic: '<script>alert(1)</script>' },
     },
   ]);
+  // The list is read again after a start; fill it in afresh.
+  fireEvent.change(await screen.findByLabelText('topic'), {
+    target: { value: 'Second' },
+  });
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Run template' })).toBeEnabled(),
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Run template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
   await waitFor(() => expect(api.runWorkflowTemplate).toHaveBeenCalledTimes(2));
   expect(api.runWorkflowTemplate.mock.calls[0][2].requestKey).not.toBe(
     api.runWorkflowTemplate.mock.calls[1][2].requestKey,
@@ -81,13 +78,11 @@ it('persists the exact uncertain run request across remount and template edits',
     .mockRejectedValueOnce(new Error('Response lost'))
     .mockResolvedValue({ id: 'saved' });
   const view = render(<WorkflowTemplates agentId="alpha" online />);
-  fireEvent.change(await screen.findByLabelText('Template to run'), {
-    target: { value: 'brief' },
-  });
-  fireEvent.change(screen.getByLabelText('Input topic'), {
+  await screen.findByLabelText('topic');
+  fireEvent.change(screen.getByLabelText('topic'), {
     target: { value: 'Alpha' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Run template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Response lost');
   view.unmount();
   api.listWorkflowTemplates.mockResolvedValue([{ ...template, revision: 3 }]);
@@ -104,8 +99,7 @@ it('persists the exact uncertain run request across remount and template edits',
 it('saves a named parameterized template and leaves fields disabled offline', async () => {
   api.saveWorkflowTemplate.mockResolvedValue(template);
   const view = render(<WorkflowTemplates agentId="alpha" online />);
-  await screen.findByLabelText('Template to run');
-  fireEvent.click(screen.getByRole('button', { name: 'New template' }));
+  await screen.findByLabelText('Template slug');
   fireEvent.change(screen.getByLabelText('Template slug'), {
     target: { value: 'weekly' },
   });
@@ -135,7 +129,11 @@ it('saves a named parameterized template and leaves fields disabled offline', as
     ),
   );
   view.rerender(<WorkflowTemplates agentId="alpha" online={false} />);
-  expect(screen.getByRole('button', { name: 'Run template' })).toBeDisabled();
+  // Offline, nothing can be saved or started.
+  for (const button of screen.queryAllByRole('button', {
+    name: /^(Start|Save template)$/,
+  }))
+    expect(button).toBeDisabled();
 });
 
 it('notifies the originating agent of a successful run after the source view is replaced', async () => {
@@ -151,13 +149,11 @@ it('notifies the originating agent of a successful run after the source view is 
   const view = render(
     <WorkflowTemplates key="alpha" agentId="alpha" online onRun={onAlphaRun} />,
   );
-  fireEvent.change(await screen.findByLabelText('Template to run'), {
-    target: { value: 'brief' },
-  });
-  fireEvent.change(screen.getByLabelText('Input topic'), {
+  await screen.findByLabelText('topic');
+  fireEvent.change(screen.getByLabelText('topic'), {
     target: { value: 'Alpha' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Run template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
   expect(api.runWorkflowTemplate).toHaveBeenCalledWith(
     'alpha',
     'brief',

@@ -1,6 +1,12 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useLatest } from '../../hooks/useLatest';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { PhosphorIcon } from '../PhosphorIcon';
 import { McpOAuthAccount } from './McpOAuthAccount';
 import './mcp.css';
@@ -99,6 +105,7 @@ export function McpConnectionsPanel({
   onGrantsChanged,
   onBusyChanged,
   onPermissionsUncertain,
+  onServers,
   api = mcpOwnerApi,
 }: {
   agentId: string;
@@ -110,6 +117,8 @@ export function McpConnectionsPanel({
   onGrantsChanged?: (toolNames: string[]) => void | Promise<void>;
   onBusyChanged?: (busy: boolean) => void;
   onPermissionsUncertain?: () => void;
+  /** How many servers are saved, and whether one has an error. */
+  onServers?: (servers: { count: number; trouble: boolean }) => void;
   api?: McpOwnerApi;
 }) {
   const lifetime = useConnectorLifetime(agentId, online, connectionEpoch);
@@ -302,12 +311,17 @@ export function McpConnectionsPanel({
     connectionType === 'stdio'
       ? launchIssue(label, executable, launchArgs)
       : null;
+  const count = connections.length;
+  const trouble = connections.some((row) => row.enabled && row.error);
+  const reportServers = useLatest(onServers);
+  useEffect(() => {
+    if (!loading) reportServers.current?.({ count, trouble });
+  }, [loading, count, trouble, reportServers]);
   const showAddForm = adding || (!loading && !error && connections.length === 0);
   return (
-    <section aria-label="External tools (MCP)" className="mcp-panel">
+    <section aria-label="Tool servers" className="mcp-panel">
       <header className="mcp-head">
         <div>
-          <h2 id="mcp-servers" tabIndex={-1} className="mcp-title">External tools (MCP)</h2>
           <p className="mcp-lede">
             Servers that give this agent more tools. A new server starts off;
             you connect it when you are ready. Whether its tools need your

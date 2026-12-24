@@ -1,11 +1,5 @@
-import {
-  fireEvent,
-  act,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, act, screen, waitFor, within } from '@testing-library/react';
+import { render, renderClosed, row, toggleRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatGptClient, type ChatGptModelsSnapshot } from '@animaos/sdk';
@@ -41,16 +35,28 @@ vi.mock('./personality/PersonalityEditor', () => ({
   PersonalityEditor: ({
     agentId,
     disabled,
+    compactProfile = false,
   }: {
     agentId: string;
     disabled: boolean;
+    compactProfile?: boolean;
   }) => (
     <section
-      aria-label="Active personality editor"
+      aria-label={
+        compactProfile ? 'Personality rows' : 'Active personality editor'
+      }
       data-agent-id={agentId}
       data-disabled={String(disabled)}
     />
   ),
+}));
+// Its reads and runs are covered in TaskRegressionPanel.test.tsx.
+const comparison = vi.hoisted(() => vi.fn());
+vi.mock('./task-regressions/TaskRegressionPanel', () => ({
+  TaskRegressionPanel: (props: { agentId: string }) => {
+    comparison(props);
+    return <section aria-label="Sample tasks" data-agent-id={props.agentId} />;
+  },
 }));
 // WorkspaceContextPanel.test.tsx covers its grant-specific request lifecycle.
 vi.mock('./personality/WorkspaceContextPanel', () => ({
@@ -73,9 +79,42 @@ it('renders the active personality editor instead of editing an inactive legacy 
   ).not.toBeInTheDocument();
 });
 
-it('offers an idle task comparison entry in the existing agent profile', () => {
-  renderPanel(agent(), { sections: ['profile'] });
-  expect(screen.getByRole('button', { name: 'Compare on saved tasks' })).toHaveAttribute('aria-expanded', 'false');
+it('reads the sample tasks only once the owner opens them, and closes them for another agent', async () => {
+  comparison.mockClear();
+  const view = renderClosed(
+    <SettingsPanel
+      agent={agent()}
+      providers={providers}
+      saving={false}
+      resetting={false}
+      saveError={null}
+      resetError={null}
+      saveSettings={vi.fn(async () => true)}
+      resetAgent={vi.fn()}
+      sections={['model']}
+    />,
+  );
+  expect(row('Try changes on sample tasks').open).toBe(false);
+  expect(comparison).not.toHaveBeenCalled();
+  toggleRow('Try changes on sample tasks');
+  expect(
+    await screen.findByRole('region', { name: 'Sample tasks' }),
+  ).toHaveAttribute('data-agent-id', 'agent-main');
+  view.rerender(
+    <SettingsPanel
+      agent={agent({ id: 'agent-next' })}
+      providers={providers}
+      saving={false}
+      resetting={false}
+      saveError={null}
+      resetError={null}
+      saveSettings={vi.fn(async () => true)}
+      resetAgent={vi.fn()}
+      sections={['model']}
+    />,
+  );
+  expect(row('Try changes on sample tasks').open).toBe(false);
+  expect(screen.queryByRole('region', { name: 'Sample tasks' })).toBeNull();
 });
 
 const providers: DaemonProvider[] = [
@@ -249,21 +288,7 @@ function renderPanel(
   };
 
   const view = render(<SettingsPanel {...props} />);
-  revealFoldedControls(view.container);
   return { ...view, props };
-}
-
-/** The page folds the name fields behind Change and the individual
- *  abilities behind Specific permissions; open both, as the owner would. */
-function revealFoldedControls(container: HTMLElement) {
-  const identity = container.querySelector<HTMLButtonElement>(
-    '.profile-identity-row > .settings-item-action[aria-expanded="false"]',
-  );
-  if (identity && !identity.disabled) fireEvent.click(identity);
-  for (const details of container.querySelectorAll<HTMLDetailsElement>(
-    'details.settings-tools-advanced',
-  ))
-    details.open = true;
 }
 
 /** Choosing an access level keeps the separate conversation-reading grant
@@ -524,10 +549,8 @@ describe('model resilience settings', () => {
       }),
       { saveSettings, sections: ['model'] },
     );
-    expect(screen.getByRole('heading', { name: 'API keys' })).toBeVisible();
-    expect(
-      screen.getByRole('heading', { name: 'Side-task model' }),
-    ).toBeVisible();
+    expect(row('API keys')).toBeVisible();
+    expect(row('Side-task model')).toBeVisible();
     expect(screen.getByLabelText('Fallback 1 model')).toHaveValue(
       'claude-haiku-4-5',
     );
@@ -908,11 +931,13 @@ describe('M49 Settings subscription models', () => {
     await act(async () =>
       complete(metadata({ models: [{ id: 'old-account-model' }] })),
     );
-    // Switching agents closes the name editor and shows the new identity.
-    expect(await screen.findByText('Other owner')).toBeVisible();
+    // Switching agents shows the new identity.
     expect(
-      screen.queryByRole('textbox', { name: 'Name' }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole('heading', { name: 'Other owner' }),
+    ).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(
+      'Other owner',
+    );
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(
       'Other.Exact',
     );
@@ -997,7 +1022,7 @@ describe('SettingsPanel access', () => {
       }), {
         saveSettings,
         isMainAgent,
-        sections: isMainAgent ? ['access', 'builtins'] : ['profile', 'builtins'],
+        sections: ['access', 'builtins'],
       });
       await user.click(screen.getByText('Specific permissions'));
       const allowHistoryRead = screen.getByRole('checkbox', {
@@ -1024,7 +1049,7 @@ describe('SettingsPanel access', () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ workspaceRole: 'helper', toolNames: ['read_file'] }), {
-      sections: ['profile', 'builtins'],
+      sections: ['access', 'builtins'],
       saveSettings,
     });
     await user.click(screen.getByText('Specific permissions'));
@@ -1369,15 +1394,12 @@ describe('SettingsPanel access', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
 
     view.rerender(<SettingsPanel {...view.props} sections={['model']} />);
-    // The main model shows as one item; its controls open under Change model.
     expect(screen.getByTestId('main-model')).toBeVisible();
-    fireEvent.click(screen.getByText('Change'));
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeVisible();
     expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
 
     view.rerender(<SettingsPanel {...view.props} sections={['profile']} />);
-    revealFoldedControls(view.container);
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeVisible();
     expect(
       screen.getByRole('region', { name: 'Active personality editor' }),
@@ -1488,13 +1510,11 @@ describe('SettingsPanel access', () => {
     renderPanel(agent(), { saveSettings, sections: ['access', 'builtins'] });
     await user.click(screen.getByRole('radio', { name: /^Run commands/ }));
     expect(
-      screen.getByText(
-        'Helpers get the same access as Nova. Commands run in a Docker sandbox.',
-      ),
+      screen.getByText(/^Helpers get the same access as Nova\./),
     ).toBeVisible();
     expect(
-      screen.getByRole('link', { name: 'Change in Runtime' }),
-    ).toHaveAttribute('href', '#/runtime');
+      screen.getByRole('link', { name: 'See where commands run' }),
+    ).toHaveAttribute('href', '#/system/runs');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({
@@ -1770,9 +1790,7 @@ it('keeps avatar and name controls beside the active personality editor', async 
     sections: ['profile'],
     saveSettings,
   });
-  expect(
-    screen.getByRole('button', { name: 'Change agent avatar' }),
-  ).toBeVisible();
+  expect(screen.getByLabelText('Agent picture file')).toBeInTheDocument();
   expect(
     screen.getByRole('region', { name: 'Active personality editor' }),
   ).toBeVisible();
@@ -1783,17 +1801,6 @@ it('keeps avatar and name controls beside the active personality editor', async 
   await waitFor(() =>
     expect(saveSettings).toHaveBeenCalledWith({ name: 'Alice' }),
   );
-});
-
-it('keeps profile drafts when switching models is unavailable during unsaved changes', () => {
-  renderPanel(agent(), { sections: ['profile'] });
-  fireEvent.change(screen.getByLabelText('Name'), {
-    target: { value: 'Unsaved Nova' },
-  });
-  const link = screen.getByRole('link', { name: 'Change' });
-  expect(link).toHaveAttribute('aria-disabled', 'true');
-  expect(fireEvent.click(link)).toBe(false);
-  expect(screen.getByLabelText('Name')).toHaveValue('Unsaved Nova');
 });
 
 describe('reusable work permissions', () => {
@@ -1880,15 +1887,11 @@ describe('reusable work permissions', () => {
 describe('the workspace steward', () => {
   it('offers no delete action for the steward, but does for other agents', () => {
     const { unmount } = renderPanel(agent(), { sections: ['profile'] });
-    expect(
-      screen.getByRole('heading', { name: 'Delete Nova' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Delete Nova')).toBeVisible();
     unmount();
     renderPanel(agent({ name: 'Steward', isSteward: true }), {
       sections: ['profile'],
     });
-    expect(
-      screen.queryByRole('heading', { name: 'Delete Steward' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Delete Steward')).toBeNull();
   });
 });

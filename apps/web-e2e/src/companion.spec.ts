@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './console/fixtures/api';
 import { createState } from './console/fixtures/state';
-import { about, openConsole, send } from './console/fixtures/journeys';
+import { about, openConsole, pickFromMenu, send } from './console/fixtures/journeys';
 
 for (const viewport of [
   { width: 1280, height: 900 },
@@ -18,11 +18,14 @@ for (const viewport of [
     await expect(
       page.getByText('What matters most today?', { exact: true }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Open settings' }).click();
+    await pickFromMenu(page, 'Settings');
     const settings = page.getByRole('region', { name: 'Settings', exact: true });
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('heading', { name: 'Profile', exact: true })).toBeAttached();
-    await settings.getByRole('button', { name: 'Open companion chat' }).click();
+    // A phone starts from the list of pages.
+    if (viewport.width < 768)
+      await settings.getByRole('button', { name: /^You and Anima/ }).click();
+    await expect(settings.getByRole('heading', { name: 'You and Anima', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(page.getByText('What matters most today?', { exact: true })).toBeInViewport();
     fixture.assertClean();
   });

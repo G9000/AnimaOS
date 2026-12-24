@@ -1,27 +1,30 @@
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
+import { openRow } from './fixtures/journeys';
 import { AGENT, createState, session } from './fixtures/state';
 
-test('Settings search makes room for the query and restores the shortcut on Escape', async ({ page }) => {
+test('a phone lists every page with how it stands, and comes back to the list', async ({ page }) => {
   const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
-  await page.setViewportSize({ width: 1100, height: 720 });
-  await page.goto('/#/appearance');
-  const search = page.getByRole('searchbox', { name: 'Search settings' });
-  const shortcut = page.locator('.settings-search kbd');
-  await expect(shortcut).toBeVisible();
-  const idleWidth = (await search.boundingBox())!.width;
-  await search.fill('Permissions');
-  await expect(shortcut).toBeHidden();
-  expect((await search.boundingBox())!.width).toBeGreaterThan(idleWidth);
-  await search.press('Escape');
-  await expect(search).toHaveValue('');
-  await expect(shortcut).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings');
+  const list = page.getByRole('list', { name: 'Settings pages' });
+  await expect(list.getByRole('button')).toHaveCount(8);
+  for (const name of ['You and Anima', 'Memory', 'Permissions', 'Connections', 'Automations', 'Work', 'Model and skills', 'System']) {
+    const entry = list.getByRole('button', { name: new RegExp(`^${name}`) });
+    expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await entry.click();
+    await expect(page.getByRole('region', { name: 'Settings', exact: true }).getByRole('heading', { name, exact: true, level: 2 }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'All settings' }).click();
+    await expect(list).toBeVisible();
+  }
   fixture.assertClean();
 });
 
-test('Tool icons stay with their labels when descriptions wrap', async ({ page }) => {
+test('Tool rows keep their switch and count beside the name at every width', async ({ page }) => {
   const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
+  // The name of the page this used to be.
   await page.goto('/#/capabilities');
+  await openRow(page, 'Built-in tools');
   const tool = page.getByRole('switch', { name: 'Files & documents', exact: true });
   await expect(tool).toBeVisible();
   const groups = page.locator('.settings-tool-group');
@@ -29,17 +32,11 @@ test('Tool icons stay with their labels when descriptions wrap', async ({ page }
     await page.setViewportSize({ width, height: 720 });
     const bounds = await groups.evaluateAll((rows) =>
       rows.map((row) => {
-        const icon = row.querySelector('svg.ph-icon[aria-hidden="true"]');
-        const title = row.querySelector('.sk-row-title')!;
-        const text = document.createRange();
-        text.selectNodeContents(title);
-        const firstLine = text.getClientRects()[0];
-        const box = icon?.getBoundingClientRect();
-        const count = row.querySelector('.sk-meta')!.getBoundingClientRect();
-        const toggle = row.querySelector('[role="switch"]')!.getBoundingClientRect();
+        const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+        const text = box('.sk-row-text'), count = box('.sk-meta'), toggle = box('[role="switch"]');
         return {
-          size: box?.width,
-          offset: box ? Math.abs(box.y + box.height / 2 - firstLine.y - firstLine.height / 2) : null,
+          textWidth: text.width,
+          clear: text.right <= Math.min(count.left, toggle.left),
           countBelowSwitch: count.top >= toggle.bottom,
           overflow: row.scrollWidth - row.clientWidth,
         };
@@ -47,9 +44,9 @@ test('Tool icons stay with their labels when descriptions wrap', async ({ page }
     );
     expect(bounds.length).toBeGreaterThan(0);
     for (const row of bounds) {
-      expect(row.size).toBe(16);
-      expect(row.offset).toBeLessThan(3);
+      expect(row.clear).toBe(true);
       expect(row.countBelowSwitch).toBe(width <= 560);
+      expect(row.textWidth).toBeGreaterThan(120);
       expect(row.overflow).toBeLessThanOrEqual(1);
     }
   }
@@ -61,23 +58,20 @@ test('Tool icons stay with their labels when descriptions wrap', async ({ page }
   fixture.assertClean();
 });
 
-test('Settings actions keep their names, keyboard behavior and icons on a phone', async ({ page }) => {
+test('Settings actions keep their names and keyboard behavior on a phone', async ({ page }) => {
   const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.goto('/#/automations');
-  for (const [section, actions] of [
-    ['automations', ['New automation', 'Add heartbeat']],
-    ['skills', ['New skill']],
+  for (const [path, section] of [
+    ['automations', 'On a schedule'],
+    ['models/skills', 'Skills'],
   ] as const) {
-    await page.locator('.settings-mobile-navigation select').selectOption(section);
-    for (const name of actions) {
-      const action = page.getByRole('button', { name, exact: true });
-      await expect(action.locator('svg.ph-icon[aria-hidden="true"]')).toBeVisible();
-      await action.scrollIntoViewIfNeeded();
-      await expect(action).toBeInViewport({ ratio: 1 });
-    }
+    await page.goto(`/#/${path}`);
+    const create = page.getByRole('region', { name: section }).getByRole('button', { name: 'New', exact: true });
+    await create.scrollIntoViewIfNeeded();
+    await expect(create).toBeInViewport({ ratio: 1 });
+    expect((await create.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
-  const create = page.getByRole('button', { name: 'New skill', exact: true });
+  const create = page.getByRole('region', { name: 'Skills' }).getByRole('button', { name: 'New', exact: true });
   await create.focus();
   await page.keyboard.press('Enter');
   const editor = page.getByRole('form', { name: 'Skill editor' });
@@ -87,37 +81,46 @@ test('Settings actions keep their names, keyboard behavior and icons on a phone'
   fixture.assertClean();
 });
 
-test('Profile keeps audio icons with their labels and sample controls within reach', async ({ page }) => {
+test('the theme pictures fill their choices and stay inside the section', async ({ page }) => {
+  await installConsoleFixture(page, undefined, { chatSuite: {} });
+  await page.goto('/#/you/look');
+  const themes = page.getByRole('radiogroup', { name: 'Theme' });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const group = (await themes.boundingBox())!;
+    const pictures = themes.locator('.theme-card-picture');
+    await expect(pictures).toHaveCount(3);
+    for (const picture of await pictures.all()) {
+      const box = (await picture.boundingBox())!;
+      expect(box.width).toBeGreaterThan(group.width / 4);
+      expect(box.y).toBeGreaterThanOrEqual(group.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(group.y + group.height);
+    }
+  }
+  await themes.getByRole('radio', { name: 'Light' }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance-theme', 'light');
+});
+
+test('voice settings keep their controls and the sample within reach at every width', async ({ page }) => {
   const fixture = await installConsoleFixture(page, undefined, { chatSuite: {} });
-  await page.goto('/#/profile');
-  const voice = page.getByRole('region', { name: 'Voice input' });
-  const mic = voice.getByRole('combobox', { name: 'Chat microphone' });
-  await mic.selectOption('local');
-  const sample = page.getByRole('region', { name: 'Local voice preview' });
-  const panel = page.locator('.settings-window-page');
-  for (const width of [1120, 768, 390, 320]) {
+  await page.goto('/#/you/voice');
+  const more = await openRow(page, 'More voice options');
+  const engine = more.getByRole('combobox', { name: 'Turn speech into text' });
+  await engine.selectOption('local');
+  const sample = more.getByRole('region', { name: 'Local voice preview' });
+  const view = page.locator('.settings-view');
+  for (const width of [1280, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
-    const title = voice.getByText('Chat microphone', { exact: true });
-    const icon = title.locator('svg.ph-icon');
-    await expect(page.locator('.profile-playback .settings-item-icon .ph-icon')).toBeVisible();
-    if (width < 768) await expect(page.locator('.settings-mobile-navigation .ph-icon')).toBeVisible();
-    await expect(icon).toBeVisible();
-    await expect(icon).toHaveAttribute('aria-hidden', 'true');
-    const labelBox = (await title.boundingBox())!;
-    const iconBox = (await icon.boundingBox())!;
-    expect(iconBox.y + iconBox.height / 2).toBeCloseTo(labelBox.y + labelBox.height / 2, 0);
     for (const name of ['Check local model', 'Record sample']) {
       const action = sample.getByRole('button', { name, exact: true });
-      await expect(action.locator('svg.ph-icon')).toBeVisible();
       await action.scrollIntoViewIfNeeded();
       await expect(action).toBeInViewport({ ratio: 1 });
       if (width < 768) expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
-    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
-  await mic.selectOption('off');
+  await engine.selectOption('browser');
   await expect(sample).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Preview', exact: true }).locator('svg.ph-icon')).toBeVisible();
   fixture.assertClean();
 });
 
@@ -135,7 +138,7 @@ test('a mounted orb follows the owner and system motion choices without a reload
       }
     };
   });
-  await page.goto('/#/appearance');
+  await page.goto('/#/you/chat');
   const orb = page.locator('.agent-switch-trigger .halo-orb');
   await expect(orb).toBeVisible();
   test.skip(await orb.getAttribute('data-fallback') === 'true', 'WebGL unavailable on this browser');
@@ -146,7 +149,7 @@ test('a mounted orb follows the owner and system motion choices without a reload
     return frames !== element.getAttribute('data-frames');
   });
   await expect.poll(isMoving).toBe(true);
-  const reduce = page.getByRole('switch', { name: /Reduce motion/ });
+  const reduce = page.getByRole('switch', { name: 'Keep the orb still' });
   await reduce.click();
   await expect(reduce).toBeChecked();
   await expect.poll(isMoving).toBe(false);
@@ -177,10 +180,10 @@ test('deep links reveal the active settings item and long log entries fit the pa
   await page.route('**/api/logs/stream*', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
   );
-  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto('/#/logs');
-  const active = page.locator('.settings-window-nav [aria-current="page"]');
-  await expect(active).toHaveAccessibleName('Logs');
+  const active = page.locator('.settings-nav [aria-current="page"]');
+  await expect(active).toHaveAccessibleName('System');
   await expect(active).toBeInViewport({ ratio: 1 });
   const panel = page.locator('.system-log');
   await expect(panel.getByText(line.message)).toBeVisible();
@@ -225,28 +228,22 @@ test('the agent list wraps long model names and keeps phone actions in reach', a
   await expect(page).toHaveURL(/#\/new-agent$/);
 });
 
-test('the phone section picker stays visible, resets scroll and keeps all skill actions in reach', async ({ page }) => {
+test('a phone opens each page at its top and a link to a part at that part', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 610 });
   await installConsoleFixture(page, undefined, { chatSuite: {} });
-  await page.goto('/#/appearance');
-  const picker = page.getByRole('combobox', { name: 'Settings section' });
-  await expect(picker).toHaveValue('appearance');
-  const content = page.locator('.settings-window-page');
-  await content.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBeGreaterThan(50);
-  await expect(picker).toBeInViewport();
-  await page.setViewportSize({ width: 320, height: 360 });
-  await picker.selectOption('profile');
-  const mic = page.getByLabel('Chat microphone');
-  await mic.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await expect(mic).toBeInViewport();
-  await expect(picker).toBeInViewport({ ratio: 1 });
-  await page.setViewportSize({ width: 320, height: 610 });
-  await picker.selectOption('skills');
-  await expect(page.getByRole('heading', { name: 'Your skills' })).toBeInViewport();
-  expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
-  await expect(page.getByText('Import skill folder', { exact: true })).toBeInViewport({ ratio: 1 });
-  expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goto('/#/you');
+  const view = page.locator('.settings-view');
+  await expect(page.getByRole('region', { name: 'Look' })).toBeAttached();
+  await view.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBeGreaterThan(50);
+  await page.evaluate(() => { location.hash = '#/models'; });
+  await expect(page.getByRole('heading', { name: 'Model and skills' })).toBeInViewport();
+  expect(await view.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.evaluate(() => { location.hash = '#/models/skills'; });
+  await expect(page.getByRole('heading', { name: 'Skills', exact: true })).toBeInViewport({ ratio: 1 });
+  const row = await openRow(page, 'Import a skill');
+  await row.scrollIntoViewIfNeeded();
+  expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('pending approvals stay reachable on a narrow light screen and Escape returns to the inbox trigger', async ({ page }) => {
@@ -265,7 +262,10 @@ test('pending approvals stay reachable on a narrow light screen and Escape retur
   await page.addInitScript(() => localStorage.setItem('anima.appearance', JSON.stringify({ theme: 'light' })));
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.goto('/');
-  const trigger = page.getByRole('button', { name: /Inbox, 1 need you/ });
+  // The chat's own box asks here, so the request waits in the inbox only
+  // from somewhere else.
+  await page.goto('/#/you');
+  const trigger = page.getByRole('button', { name: 'Inbox, 1 waiting' });
   await trigger.click();
   const inbox = page.getByRole('dialog', { name: 'Inbox' });
   await expect(inbox).toBeInViewport({ ratio: 1 });
@@ -281,9 +281,8 @@ test('pending approvals stay reachable on a narrow light screen and Escape retur
 test('phone permission labels give each checkbox a full tap target and keep edits local', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const fixture = await installConsoleFixture(page, createState(), { chatSuite: {} });
-  await page.goto('/#/capabilities');
-  await page.getByText('Specific permissions', { exact: true }).click();
-  const section = page.locator('.settings-tools-advanced');
+  await page.goto('/#/permissions');
+  const section = await openRow(page, 'Specific permissions');
   const checks = section.getByRole('checkbox');
   const history = section.getByRole('checkbox', { name: 'Allow reading conversation context' });
   await expect(history).toBeVisible();
@@ -309,30 +308,27 @@ test('phone permission labels give each checkbox a full tap target and keep edit
 test('an incomplete inventory leaves navigation working and command notes fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 610 });
   await installConsoleFixture(page, undefined, { chatSuite: {} });
-  await page.goto('/#/capabilities');
-  await page.getByText('Registered tools and runtime details').click();
+  await page.goto('/#/permissions');
+  await openRow(page, 'Every tool');
   await expect(page.getByText('The daemon returned an incomplete tool list.')).toBeVisible();
-  await page.locator('.settings-mobile-navigation select').selectOption('runtime');
-  const commands = page.getByRole('region', { name: 'Command line' });
+  await page.getByRole('button', { name: 'All settings' }).click();
+  await page.getByRole('button', { name: /^System/ }).click();
+  const commands = await openRow(page, 'From a terminal');
   await expect(commands.getByText('anima logs --follow')).toBeVisible();
   expect(await commands.evaluate((el) => Array.from(el.querySelectorAll('*'))
-    .every((node) => node.clientWidth === 0 || node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+    // The arrow is still turning, so its corners may stick out a little.
+    .filter((node) => node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 4)
+    .map((node) => node.outerHTML.slice(0, 120)))).toEqual([]);
 });
 
-test('mobile model settings keep the first control next to its description', async ({ page }) => {
+test('the main model says which it is, and opens to its controls, on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const origin = 'https://anima-console.test';
   await installConsoleFixture(page, undefined, { origin });
   await page.goto(origin + '/#/model');
-
-  const heading = page.getByRole('heading', { name: 'Main model', exact: true });
-  const section = page.locator('section.sk-section').filter({ has: heading });
-  await expect(section.locator('.settings-model-summary')).toBeVisible();
-  const gap = await section.evaluate((element) => {
-    const description = element.querySelector('.sk-section-desc')!;
-    const summary = element.querySelector('.settings-model-summary')!;
-    return summary.getBoundingClientRect().top - description.getBoundingClientRect().bottom;
-  });
-  expect(gap).toBeGreaterThanOrEqual(0);
-  expect(gap).toBeLessThan(24);
+  await expect(page.getByTestId('main-model')).toContainText('test-model');
+  const row = await openRow(page, 'Main model');
+  const provider = row.getByRole('combobox', { name: 'Provider' });
+  await expect(provider).toBeInViewport({ ratio: 1 });
+  expect((await provider.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
 import { createState, session } from './fixtures/state';
+import { pickFromMenu } from './fixtures/journeys';
 
 function recent(name: string, lastActivityAtMs: number) {
   return {
@@ -59,10 +60,7 @@ test('the empty main chat offers only this agent’s recent conversations and ed
   await expect(
     page.getByText('Previous conversation.', { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Main chat', exact: true })
-    .first()
-    .click();
+  await pickFromMenu(page, 'Main chat');
   await expect(list).toBeVisible();
   expect(state.runs).toHaveLength(0);
   fixture.assertClean();
@@ -151,9 +149,9 @@ test('a narrow advanced composer keeps the full line and an editable starter acr
   state.messages[chat.id] = [];
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 610 });
-  await page.goto('/#/appearance');
-  await page.getByRole('switch', { name: /Advanced input/ }).click();
-  await page.getByRole('button', { name: 'Open companion chat' }).click();
+  await page.goto('/#/you/chat');
+  await page.getByRole('switch', { name: /^Show Do, Plan and the model/ }).click();
+  await page.getByRole('button', { name: 'Close settings' }).click();
   const field = page.getByPlaceholder('Message Anima…');
   await expect(field).toBeEditable();
   const bounds = await field.boundingBox();
@@ -165,10 +163,10 @@ test('a narrow advanced composer keeps the full line and an editable starter acr
   await expect(field).toHaveValue('Help me plan my day');
   await expect(page.getByRole('group', { name: 'Conversation starters' })).toHaveCount(0);
   await field.fill('My own version');
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await pickFromMenu(page, 'Projects');
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create project' })).toBeInViewport();
-  await page.getByRole('button', { name: 'Back to chat' }).click();
+  await page.getByRole('button', { name: 'Close projects' }).click();
   await expect(field).toHaveValue('My own version');
   expect(state.runs).toHaveLength(0);
 });

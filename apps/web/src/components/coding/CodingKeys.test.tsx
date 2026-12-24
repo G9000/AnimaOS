@@ -32,7 +32,7 @@ describe('CodingKeys', () => {
     expect(toggle('OpenAI API key')).toBeEnabled();
     expect(toggle('Gemini API key')).toBeDisabled();
     expect(
-      screen.getByText(/Keys come from Settings › Model\. A key that isn't saved can't be turned on\./),
+      screen.getByText(/Keys come from Settings › Model and skills\. A key that isn't saved can't be turned on\./),
     ).toBeVisible();
   });
 

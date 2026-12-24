@@ -341,9 +341,7 @@ it('shows a load failure with an explicit retry without presenting history or te
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Store unavailable',
   );
-  expect(
-    screen.getByRole('button', { name: 'Refresh workflows' }),
-  ).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
   expect(
     screen.queryByText('No workflows yet for this agent.'),
   ).not.toBeInTheDocument();
@@ -401,6 +399,7 @@ it('requires acknowledgement before recording a verified result from chat', asyn
 });
 
 it('refreshes the still-mounted chat when the owner creates a workflow under Work', async () => {
+  vi.spyOn(daemon, 'listWorkflowTemplates').mockResolvedValue([]);
   let created = false;
   vi.spyOn(daemon, 'listWorkflows').mockImplementation(async () =>
     created ? [run()] : [],
@@ -421,9 +420,9 @@ it('refreshes the still-mounted chat when the owner creates a workflow under Wor
   );
   const chat = screen.getByTestId('chat-surface');
   const work = within(screen.getByTestId('work-surface'));
-  await work.findByText('No workflows yet for this agent.');
+  await work.findByText(/Nothing step by step yet/);
   expect(chat).toBeEmptyDOMElement();
-  fireEvent.click(work.getByRole('button', { name: 'New workflow' }));
+  fireEvent.click(work.getByRole('button', { name: 'New' }));
   fireEvent.change(work.getByLabelText('Workflow title'), {
     target: { value: 'New workflow' },
   });
@@ -443,6 +442,7 @@ it('refreshes the still-mounted chat when the owner creates a workflow under Wor
 });
 
 it('refreshes only the originating agent chat after a creation resolves following a Work agent switch', async () => {
+  vi.spyOn(daemon, 'listWorkflowTemplates').mockResolvedValue([]);
   const beta = { ...agent, id: 'beta', name: 'Beta' };
   let created = false;
   let finish!: () => void;
@@ -474,8 +474,8 @@ it('refreshes only the originating agent chat after a creation resolves followin
     </>,
   );
   const work = within(screen.getByTestId('work-surface'));
-  await work.findByText('No workflows yet for this agent.');
-  fireEvent.click(work.getByRole('button', { name: 'New workflow' }));
+  await work.findByText(/Nothing step by step yet/);
+  fireEvent.click(work.getByRole('button', { name: 'New' }));
   fireEvent.change(work.getByLabelText('Workflow title'), {
     target: { value: 'Alpha work' },
   });
@@ -490,7 +490,7 @@ it('refreshes only the originating agent chat after a creation resolves followin
   fireEvent.change(work.getByRole('combobox', { name: 'Agent' }), {
     target: { value: 'beta' },
   });
-  await work.findByText('No workflows yet for this agent.');
+  await work.findByText(/Nothing step by step yet/);
   const betaReads = list.mock.calls.filter(([id]) => id === 'beta').length;
   await act(async () => finish());
   expect(

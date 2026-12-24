@@ -9,44 +9,9 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .sk-section-title,
-    .settings-form .settings-group-title,
-    .settings-form.settings-profile .settings-group-title,
-    .runtime-section h2,
-    .usage-chart-section h3,
-    .usage-table-section h3,
-    .mcp-title,
-    .connections-section-heading h2,
-    .health-recent-logs-head h2,
-    .settings-health-page .system-header h2,
-    .settings-workflows-head h2,
-    .memory-facts-head h4,
-    .memory-group > h4[id],
-    .tools-section-head h3
-  ) {
+  :is(.sk-section-title, .usage-chart-section h3, .usage-table-section h3, .tools-section-head h3) {
   margin: 0;
   font: 580 0.9375rem/1.4 var(--ph-sans);
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--friendly-ink);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  :is(
-    .automations-group-title,
-    .learning-review-history-title,
-    .mcp-add-title,
-    .memory-core-title,
-    .memory-group > h4:not([id]),
-    .tools-group h4,
-    .mcp-tools h4,
-    .anima-app-card .system-card-head h3
-  ) {
-  margin: 0;
-  font: 570 var(--ph-control-text)/1.4 var(--ph-sans);
   letter-spacing: 0;
   text-transform: none;
   color: var(--friendly-ink);
@@ -58,122 +23,35 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .sk-page,
-    .skills-page,
-    .automations-page,
-    .connections-stack,
-    .tools-page,
-    .system-page,
-    .settings-form
-  ) {
+  :is(.sk-page, .skills-page, .tools-page, .system-page, .settings-form) {
   gap: 32px;
 }
 
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .sk-section,
-    .skills-section,
-    .mcp-panel,
-    .connections-section,
-    .usage-chart-section,
-    .usage-table-section,
-    .runtime-section,
-    .automations-section,
-    .settings-form .settings-group
-  ) {
+  :is(.sk-section, .mcp-panel, .usage-chart-section, .usage-table-section) {
   gap: 12px;
 }
 
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.sk-section-head, .mcp-head, .connections-section-heading) {
+  :is(.sk-section-head, .mcp-head) {
   align-items: flex-start;
 }
 
 /* A 32px button beside a 21px heading line: the heading drops 5px so the
  * two share a centre line. */
-@media (min-width: 701px) {
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    :is(
-      .sk-section-head:has(> .sk-section-action) > .sk-section-text,
-      .mcp-head:has(> .mcp-head-actions) > :first-child,
-      .connections-section-heading:has(> .connections-add) > :first-child
-    ) {
-    padding-top: 5px;
-  }
-}
 
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.mcp-lede, .runtime-help, .settings-group-help) {
+  .mcp-lede {
   max-width: 66ch;
   margin: 3px 0 0;
   font-size: 13px;
   line-height: 1.55;
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .runtime-section h2 + p,
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-group-title
-  + .settings-group-help {
-  margin-top: -6px;
-}
-
-/* Nothing on a page is inset from the page's own column. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  :is(
-    .settings-appearance-page > .settings-workspace-identity,
-    .settings-health-page > .settings-form
-  ) {
-  padding-inline: 0;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .workspace-identity-card {
-  padding: 16px;
-}
-
-/* The sidebar's presence block, reused here, keeps none of its sidebar
- * inset or rules: it is the card's one row. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .workspace-identity-card
-  .studio-presence {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .workspace-identity-card
-  .studio-presence
-  p.tracking-tight {
-  font: 500 14px/1.45 var(--font-sans);
-  letter-spacing: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .workspace-identity-card
-  .studio-presence
-  span.uppercase {
-  border-color: var(--control-line);
-  font-size: 11px;
   color: var(--friendly-muted);
 }
 
@@ -182,18 +60,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .skill-draft-steps,
-    .skill-draft details,
-    .mcp-tool-details,
-    .mcp-manage,
-    .mcp-edit,
-    .mcp-manage-body details,
-    .usage-breakdowns,
-    .bundle-row details,
-    .oauth-card details,
-    .settings-workflows details
-  )
+  :is(.skill-draft-steps, .skill-draft details, .mcp-tool-details, .mcp-manage, .mcp-edit, .mcp-manage-body details, .bundle-row details, .oauth-card details)
   > summary {
   display: flex;
   min-height: var(--control-height);
@@ -209,18 +76,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .skill-draft-steps,
-    .skill-draft details,
-    .mcp-tool-details,
-    .mcp-manage,
-    .mcp-edit,
-    .mcp-manage-body details,
-    .usage-breakdowns,
-    .bundle-row details,
-    .oauth-card details,
-    .settings-workflows details
-  )
+  :is(.skill-draft-steps, .skill-draft details, .mcp-tool-details, .mcp-manage, .mcp-edit, .mcp-manage-body details, .bundle-row details, .oauth-card details)
   > summary::-webkit-details-marker {
   display: none;
 }
@@ -228,18 +84,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .skill-draft-steps,
-    .skill-draft details,
-    .mcp-tool-details,
-    .mcp-manage,
-    .mcp-edit,
-    .mcp-manage-body details,
-    .usage-breakdowns,
-    .bundle-row details,
-    .oauth-card details,
-    .settings-workflows details
-  )
+  :is(.skill-draft-steps, .skill-draft details, .mcp-tool-details, .mcp-manage, .mcp-edit, .mcp-manage-body details, .bundle-row details, .oauth-card details)
   > summary::before {
   content: '';
   flex: none;
@@ -255,18 +100,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .skill-draft-steps,
-    .skill-draft details,
-    .mcp-tool-details,
-    .mcp-manage,
-    .mcp-edit,
-    .mcp-manage-body details,
-    .usage-breakdowns,
-    .bundle-row details,
-    .oauth-card details,
-    .settings-workflows details
-  )[open]
+  :is(.skill-draft-steps, .skill-draft details, .mcp-tool-details, .mcp-manage, .mcp-edit, .mcp-manage-body details, .bundle-row details, .oauth-card details)[open]
   > summary::before {
   margin: 0 2px 3px 1px;
   transform: rotate(45deg);
@@ -275,19 +109,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .skill-draft-steps,
-    .skill-draft details,
-    .mcp-tool-details,
-    .mcp-manage,
-    .mcp-edit,
-    .mcp-manage-body details,
-    .usage-breakdowns,
-    .bundle-row details,
-    .oauth-card details,
-    .settings-workflows details,
-    .sk-disclosure
-  )
+  :is(.skill-draft-steps, .skill-draft details, .mcp-tool-details, .mcp-manage, .mcp-edit, .mcp-manage-body details, .bundle-row details, .oauth-card details, .sk-disclosure)
   > summary:hover {
   color: var(--friendly-ink);
 }
@@ -298,19 +120,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .automation-meta,
-    .work-status,
-    .usage-table thead th,
-    .tools-status,
-    .tools-group header > span,
-    .oauth-label,
-    .runtime-facts dt,
-    .runtime-section dt,
-    .settings-model-route label,
-    .files-preview-head h2,
-    .runtime-option-running
-  ) {
+  :is(.work-status, .usage-table thead th, .tools-status, .tools-group header > span, .oauth-label, .settings-model-route label) {
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 400;
@@ -332,21 +142,6 @@
 
 :root .scenic-shell.friendly-shell .settings-window :is(.files-search, .logs-search) input[type='search'] {
   padding-inline-start: 38px;
-}
-
-.settings-window :is(.usage-card-label, .system-card-head h3, .runtime-section h2):has(> .ph-icon) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .runtime-section
-  :is(dt, .runtime-fact-label) {
-  font-size: 13px;
-  color: var(--friendly-muted);
 }
 
 /* ── Skills ── */
@@ -485,90 +280,6 @@
   color: var(--friendly-ink);
 }
 
-/* Your skills: each row is name and status, what it does, then its slash
- * name and Manage on one line; when it last improved and its switch sit at
- * the right, level with the name. */
-:root .scenic-shell.friendly-shell .settings-window .skills-table tbody tr + tr {
-  border-top: 1px solid var(--sk-hairline);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-table
-  tbody
-  tr
-  + tr
-  > * {
-  border-top: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-table
-  th[scope='row'] {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: baseline;
-  gap: 4px 14px;
-  padding: 14px 0 14px 16px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-table
-  th[scope='row']
-  > :is(.skills-row-head, .skills-description) {
-  grid-column: 1 / -1;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .skills-row-name {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .skills-description {
-  line-height: 1.55;
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .skills-slug {
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .skills-row-manage {
-  margin-top: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-row-manage[open] {
-  gap: 10px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-row-manage[open] {
-  grid-column: 1 / -1;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .skills-table td {
-  padding: 15px 0 14px 20px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .skills-table
-  td.skills-on {
-  padding: 15px 16px 14px 16px;
-}
-
 /* How it learns: the reviews list is a group inside the section. */
 :root .scenic-shell.friendly-shell .settings-window .learning-review {
   gap: 20px;
@@ -612,10 +323,6 @@
 
 :root .scenic-shell.friendly-shell .settings-window .mcp-panel.mcp-bundles {
   margin-top: 20px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .tools-inventory-details {
-  margin: 12px 0 0;
 }
 
 :root .scenic-shell.friendly-shell .settings-window .mcp-server {
@@ -713,81 +420,6 @@
   width: auto;
 }
 
-/* ── Automations ── */
-:root .scenic-shell.friendly-shell .settings-window .automations-group {
-  gap: 8px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .automations-list {
-  border-color: var(--sk-hairline);
-  border-radius: var(--settings-card-radius);
-  background: var(--settings-card, var(--color-panel-2));
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .automations-list
-  > li
-  + li {
-  border-top-color: var(--sk-hairline);
-}
-
-/* A row: name and where it reports, its schedule, when it last ran, then
- * what it is asked to do. The actions sit at the right of the first lines. */
-:root .scenic-shell.friendly-shell .settings-window .automation-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 20px;
-  padding: 14px 16px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .automation-actions {
-  grid-column: 2;
-  align-self: start;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .automation-name {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .automation-schedule {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .automation-meta {
-  grid-column: 1 / -1;
-  grid-row: auto;
-  max-width: none;
-  line-height: 1.5;
-  text-align: left;
-  color: var(--friendly-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .automation-actions
-  .studio-tool-button {
-  height: var(--control-height);
-}
-
-/* What it is asked to do is a sentence, so it reads as one. */
-:root .scenic-shell.friendly-shell .settings-window .automation-prompt {
-  max-height: 3.2em;
-  margin-top: 6px;
-  padding: 0;
-  background: none;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--color-ink-2);
-  white-space: pre-wrap;
-}
-
 :root .scenic-shell.friendly-shell .settings-window .automation-note {
   width: fit-content;
   margin-top: 4px;
@@ -798,83 +430,8 @@
   color: var(--friendly-muted);
 }
 
-/* ── Work ── */
-:root .scenic-shell.friendly-shell .settings-window .work-status-filters {
-  width: fit-content;
-  max-width: 100%;
-}
-
-@media (max-width: 480px) {
-  :root .scenic-shell.friendly-shell .settings-window .work-status-filters {
-    width: 100%;
-  }
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-row {
-  padding: 12px 16px;
-}
-
 :root .scenic-shell.friendly-shell .settings-window .work-status {
   font-weight: 500;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-row-who
-  > span:not(.agent-avatar) {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--friendly-muted);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-row-who .agent-avatar {
-  width: 20px;
-  height: 20px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-row-who > button {
-  min-height: var(--control-height);
-  margin-left: 4px;
-  padding: 0 9px;
-  border-radius: var(--settings-control-radius);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--friendly-muted);
-  text-decoration: none;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-row-who
-  > button:hover {
-  background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--friendly-ink);
-}
-
-/* ── Diagnostics ──
- * The app's own facts are a card like the checks under it. */
-:root .scenic-shell.friendly-shell .settings-window .anima-app-card {
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--sk-hairline);
-  border-radius: var(--settings-card-radius);
-  background: var(--settings-card, var(--color-panel-2));
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .anima-app-card
-  .system-card-head
-  h3 {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .anima-app-actions {
-  margin-top: 4px;
 }
 
 :root .scenic-shell.friendly-shell .settings-window .system-header {
@@ -890,86 +447,14 @@
   display: contents;
 }
 
-/* Refresh and the copy buttons belong to the list of checks between them. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .system-page
-  > .system-header
-  + .system-cards {
-  margin-top: -20px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .system-page
-  > .system-cards
-  + .health-actions {
-  margin-top: -20px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .health-recent-logs {
-  gap: 12px;
-  margin-top: 0;
-}
-
 /* Logs: the toolbar belongs to the log under it. */
 :root .scenic-shell.friendly-shell .settings-window .system-logs-page {
   gap: 16px;
 }
 
-/* The level filter is the same segmented control as everywhere else. */
-:root .scenic-shell.friendly-shell .settings-window .health-log-filters {
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--control-radius);
-  background: var(--segmented-track);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .health-log-filters
-  > button {
-  min-height: var(--control-height);
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  font: 500 13px/1 var(--font-sans);
-  color: var(--control-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .health-log-filters
-  > button[aria-pressed='true'] {
-  background: var(--segmented-thumb);
-  box-shadow: var(--segmented-thumb-shadow);
-  color: var(--control-ink);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .health-recent-logs-head {
-  align-items: center;
-  min-height: var(--control-height);
-}
-
 /* ── Usage ── */
 :root .scenic-shell.friendly-shell .settings-window .usage-table thead th {
   color: var(--friendly-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .usage-breakdowns
-  > summary {
-  font-weight: 400;
 }
 
 /* ── Connections ──
@@ -987,18 +472,6 @@
   .settings-window-page
   > .ui-button:first-child {
   margin-bottom: 20px;
-}
-
-/* ── Profile ── */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .profile-setting-row
-  > strong.settings-item-text {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--friendly-ink);
 }
 
 /* ── Skills: writing or reviewing one ──
@@ -1153,12 +626,8 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.approvals-page, .settings-model-columns) {
+  .approvals-page {
   gap: 32px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-stack {
-  gap: 24px;
 }
 
 /* Long descriptions end on a full word pair, not one stray word. */
@@ -1178,13 +647,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .mcp-tool-alias,
-    .settings-field-note,
-    .settings-model-more .settings-field-note,
-    .logs-live,
-    .studio-presence .uppercase
-  ) {
+  :is(.mcp-tool-alias, .settings-field-note, .logs-live) {
   font-family: var(--font-sans);
   font-size: 12px;
   letter-spacing: 0;
@@ -1199,20 +662,11 @@
   font-family: var(--font-sans);
 }
 
-/* A file's name and path are both literals. */
-:root .scenic-shell.friendly-shell .settings-window .files-row-path {
-  font-family: var(--font-mono);
-}
-
 /* Row titles drawn by older pages take the row-title size. */
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .runtime-option-text > strong,
-    .settings-list .settings-item-text > h4,
-    .oauth-head h3
-  ) {
+  :is(.settings-list .settings-item-text > h4, .oauth-head h3) {
   margin: 0;
   font: 500 14px/1.45 var(--font-sans);
   letter-spacing: 0;
@@ -1223,20 +677,14 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(
-    .settings-danger button,
-    .oauth-save,
-    .oauth-remove,
-    .logs-action,
-    .profile-avatar-change
-  ) {
+  :is(.oauth-save, .oauth-remove, .logs-action) {
   font-weight: 500;
 }
 
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.settings-danger button, .oauth-save, .oauth-remove, .oauth-copy) {
+  :is(.oauth-save, .oauth-remove, .oauth-copy) {
   height: var(--control-height);
   min-height: 0;
 }
@@ -1267,332 +715,11 @@
   padding: 0;
 }
 
-:root .scenic-shell.friendly-shell .settings-window .usage-limit-edit {
-  min-height: var(--control-height);
-  padding: 0 10px;
-  font: 500 13px/1 var(--font-sans);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-model-more
-  > summary {
-  top: 16px;
-  height: var(--control-height);
-  font-weight: 500;
-}
-
-/* Open, Change looks pressed in the neutral way, not ringed in pink. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-model-more[open]
-  > summary {
-  border-color: var(--control-line-hover);
-  background: var(--control-fill-hover);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-model-more
-  .settings-field-note {
-  margin: 2px 0 10px;
-}
-
-/* Runtime is read-only. Keep current and unavailable locations in a list
- * and separate each command from its explanation so it can be copied. */
-.runtime-section {
-  min-width: 0;
-  container: runtime / inline-size;
-}
-
-.runtime-options,
-.runtime-facts,
-.runtime-cli {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-block: 1px solid var(--hairline);
-}
-
-.runtime-option,
-.runtime-fact,
-.runtime-cli li {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 4px 16px;
-  padding: 12px 16px;
-  color: var(--color-ink-3);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.runtime-option + li,
-.runtime-fact + div,
-.runtime-cli li + li {
-  border-top: 1px solid var(--hairline);
-}
-
-.runtime-option {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: 12px;
-}
-
-.runtime-option > svg {
-  margin-top: 2px;
-}
-
-.runtime-option-text p {
-  margin: 3px 0 0;
-  max-width: 62ch;
-}
-
-.runtime-option-state {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  font-size: 12px;
-}
-
-.runtime-option.is-current .runtime-option-state {
-  color: var(--color-ink);
-  font-weight: 500;
-}
-
-.runtime-option-running {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.runtime-option-running::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-danger);
-}
-
-.runtime-option-running[data-running='true']::before {
-  background: var(--color-mint);
-}
-
-.runtime-cli code {
-  font: 12px/1.6 var(--font-mono);
-  color: var(--color-ink);
-  user-select: all;
-}
-
-.runtime-fact dd {
-  margin: 0;
-  color: var(--color-ink);
-}
-
-@container runtime (max-width: 480px) {
-  .runtime-option {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .runtime-option-state {
-    grid-column: 2;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 10px;
-  }
-
-  .runtime-cli li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .runtime-fact {
-    grid-template-columns: minmax(76px, 30%) minmax(0, 1fr);
-  }
-}
-
-/* ── Usage ──
- * The opened breakdowns are separate tables with the same columns. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .usage-breakdowns
-  > .usage-table-section
-  + .usage-table-section {
-  margin-top: 24px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .usage-breakdowns
-  .usage-table {
-  width: 100%;
-  table-layout: fixed;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .usage-breakdowns
-  .usage-table
-  :is(th, td):first-child {
-  width: 34%;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .usage-card {
-  padding: 16px;
-}
-
-/* ── Work ──
- * Status and agent share one line above the list; More reads as a tab. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-stack
-  > [role='tabpanel'] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 8px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-stack
-  > [role='tabpanel']
-  > * {
-  flex: 1 0 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-stack
-  > [role='tabpanel']
-  > .work-status-filters {
-  flex: 0 0 auto;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-stack
-  > [role='tabpanel']
-  > .work-status-filters
-  + .work-toolbar {
-  flex: 1 1 220px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-more-views > button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-height);
-  padding: 0 10px;
-  border-radius: var(--settings-control-radius);
-  font: 500 13px/1 var(--font-sans);
-  color: var(--control-muted);
-}
-
-.work-more-views > button[aria-expanded='true'] > .ph-icon:last-child {
-  transform: rotate(180deg);
-}
-
-.work-more-views [role='menuitemradio'] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-more-views
-  > button:hover,
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-more-views
-  > button[aria-expanded='true'] {
-  background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--friendly-ink);
-}
-
-:root .scenic-shell.friendly-shell .settings-window .work-more-views button {
-  height: var(--control-height);
-  padding: 0 10px;
-  font-size: 13px;
-}
-
 :root
   .scenic-shell.friendly-shell
   .settings-window
   .work-status[data-status='cancelled'] {
   color: var(--friendly-muted);
-}
-
-/* ── Files ──
- * Refresh sits on the search line instead of floating above it. */
-:root .scenic-shell.friendly-shell .settings-window-page > .files-page {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
-  gap: 16px 8px;
-}
-
-:root .scenic-shell.friendly-shell .settings-window-page > .files-page > * {
-  grid-column: 1 / -1;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window-page
-  > .files-page
-  > .files-head {
-  grid-row: 1;
-  grid-column: 2;
-  margin: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window-page
-  > .files-page
-  > .files-head
-  + * {
-  grid-row: 1;
-  grid-column: 1;
-}
-
-/* An automation is a record too: its actions are quiet. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .automation-row
-  .automation-actions
-  .studio-tool-button {
-  min-height: var(--control-height);
-  padding: 0 9px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--control-muted);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .automation-row
-  .automation-actions
-  .studio-tool-button:hover:not(:disabled) {
-  background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--friendly-ink);
 }
 
 /* ── Connections: OAuth setup ──
@@ -1617,35 +744,6 @@
 :root .scenic-shell.friendly-shell .settings-window .oauth-guide {
   padding: 0;
   border: 0;
-}
-
-/* ── Tools ──
- * The opened inventory lines up with the page, not inset inside it. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .tools-inventory-details
-  > .tools-page {
-  padding: 0;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .tools-inventory-details
-  .tools-head {
-  margin-bottom: -20px;
-}
-
-/* A fold's opened children skip the fold's own gap (they sit in the
- * details content slot), so the card after the list keeps its distance. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-tools-advanced
-  > .sk-card
-  + .sk-row {
-  margin-top: 12px;
 }
 
 /* ── Model ──
@@ -1692,27 +790,6 @@
   border-color: var(--control-line-hover);
   background: var(--control-fill-hover);
   color: var(--friendly-ink);
-}
-
-/* Reset and Delete use the danger recipe. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-list
-  > .settings-danger
-  > button {
-  border-color: color-mix(in srgb, var(--color-danger) 36%, transparent);
-  background: transparent;
-  color: var(--color-danger);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-list
-  > .settings-danger
-  .settings-item-icon {
-  color: var(--color-danger);
 }
 
 /* Task status: running reads as ink, waiting as amber, done as mint. */
@@ -1788,60 +865,6 @@
 /* ── Narrow windows ──
  * A row's actions drop under its text instead of squeezing it. */
 @media (max-width: 900px) {
-  :root .scenic-shell.friendly-shell .settings-window .automation-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .automation-row > * {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .automation-actions {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    order: 1;
-    margin-top: 8px;
-    margin-left: -9px;
-  }
-
-  /* Work: status and agent share the first line; the task reads full width
-   * under them. */
-  :root .scenic-shell.friendly-shell .settings-window .work-row,
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .work-row[data-section='Tasks'] {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  :root .scenic-shell.friendly-shell .settings-window .work-row-who {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .work-row:not([data-section='Tasks'])
-    .work-row-who {
-    grid-column: 1 / -1;
-    justify-self: stretch;
-  }
-
-  :root
-    .scenic-shell.friendly-shell
-    .settings-window
-    .work-row
-    > :is(.work-row-text, .work-row-detail) {
-    grid-column: 1 / -1;
-  }
-
-  /* When a skill last improved is the least useful column on a phone. */
-  :root .scenic-shell.friendly-shell .settings-window .skills-table td.skills-when {
-    display: none;
-  }
 
   :root
     .scenic-shell.friendly-shell

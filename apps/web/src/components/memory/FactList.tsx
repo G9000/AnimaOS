@@ -16,6 +16,7 @@ import {
   formatCount,
 } from './memory-ui';
 import { RevealedText } from './RevealedText';
+import { SettingsMore } from '../settings/SettingsKit';
 
 export interface FactListProps {
   facts: readonly MemoryFact[];
@@ -32,7 +33,7 @@ export function FactList({
   onDone,
 }: FactListProps) {
   return (
-    <ul className="memory-list">
+    <ul className="sk-rows">
       {facts.map((fact) => (
         <FactRow
           key={fact.id}
@@ -63,72 +64,67 @@ function FactRow({
   const canSave = trimmed !== '' && trimmed !== fact.value && !tooLong && !busy;
 
   return (
-    <li className="memory-item">
-      <div className="memory-item-body">
-        <div className="memory-meta">
-          <span className="memory-label">
-            <RevealedText text={described.label} />
-          </span>
-          {!active && <span className="memory-replaced">{REPLACED_LABEL}</span>}
+    <SettingsMore
+      as="li"
+      eager
+      title={<RevealedText text={described.value} />}
+      description={
+        <>
+          <RevealedText text={described.label} />
+          {!active && <> · {REPLACED_LABEL}</>}
+          {' · '}
           <time dateTime={new Date(fact.observedAt).toISOString()}>
             {formatWhen(fact.observedAt)}
           </time>
-        </div>
-        {mode === 'edit' ? (
-          <form
-            className="memory-form"
-            aria-label="Edit fact"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (!canSave) return;
-              setBusy(true);
-              const kept = await onReplace(fact, trimmed);
-              setBusy(false);
-              if (!kept) return;
-              setMode('view');
-              onDone();
-            }}
-          >
-            <label className="memory-field">
-              Fact
-              <textarea
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            </label>
-            <small className="memory-hint">{FACT_EDIT_HINT}</small>
-            {tooLong && (
-              <p className="memory-error" role="alert">
-                {formatCount(length, MAX_FACT_VALUE_CHARS)}
-              </p>
-            )}
-            <InvisibleCharacters text={value} onStrip={setValue} />
-            <div className="memory-actions">
-              <button
-                type="submit"
-                className="studio-tool-button"
-                disabled={!canSave}
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                className="studio-tool-button"
-                onClick={() => {
-                  setValue(fact.value ?? '');
-                  setMode('view');
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        ) : (
-          <p className="memory-content">
-            <RevealedText text={described.value} />
-          </p>
-        )}
-      </div>
+        </>
+      }
+    >
+      {mode === 'edit' && (
+        <form
+          className="memory-form"
+          aria-label="Edit fact"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (!canSave) return;
+            setBusy(true);
+            const kept = await onReplace(fact, trimmed);
+            setBusy(false);
+            if (!kept) return;
+            setMode('view');
+            onDone();
+          }}
+        >
+          <label className="memory-field">
+            Fact
+            <textarea
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </label>
+          <small className="memory-hint">{FACT_EDIT_HINT}</small>
+          {tooLong && (
+            <p className="memory-error" role="alert">
+              {formatCount(length, MAX_FACT_VALUE_CHARS)}
+            </p>
+          )}
+          <InvisibleCharacters text={value} onStrip={setValue} />
+          <div className="memory-actions">
+            <button type="submit" className="ui-button" disabled={!canSave}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="ui-button"
+              onClick={() => {
+                setValue(fact.value ?? '');
+                setMode('view');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       {mode === 'forget' && (
         <ConfirmRow
           prompt={DELETE_FACT_PROMPT}
@@ -149,7 +145,7 @@ function FactRow({
           {fact.value !== null && (
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               onClick={() => setMode('edit')}
             >
               Edit
@@ -157,13 +153,13 @@ function FactRow({
           )}
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             onClick={() => setMode('forget')}
           >
             Forget
           </button>
         </div>
       )}
-    </li>
+    </SettingsMore>
   );
 }

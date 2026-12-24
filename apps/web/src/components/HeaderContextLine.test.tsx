@@ -69,8 +69,9 @@ describe('header context line', () => {
     );
     // The header owns it: the thread keeps no disclosure of its own.
     expect(screen.queryByText('What anima kept')).not.toBeInTheDocument();
-    expect(screen.getByText(/214 earlier messages summarized/)).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Show summary' }));
+    const link = screen.getByRole('button', { name: 'Show summary' });
+    expect(link).toHaveAttribute('title', '214 earlier messages summarized');
+    await userEvent.click(link);
     const panel = screen.getByRole('dialog', { name: 'What anima kept' });
     expect(panel).toHaveTextContent('short summaries with a link');
     await userEvent.keyboard('{Escape}');
@@ -85,9 +86,6 @@ describe('header context line', () => {
         <SessionContinuity session={session({ mainChat: true })} />
       </HeaderContextProvider>,
     );
-    expect(
-      screen.queryByText(/earlier messages summarized/),
-    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Show summary' }),
     ).not.toBeInTheDocument();
@@ -105,7 +103,7 @@ describe('header context line', () => {
         <SessionContinuity session={session()} />
       </HeaderContextProvider>,
     );
-    expect(screen.getByText(/earlier messages summarized/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Show summary' })).toBeVisible();
     view.rerender(
       <HeaderContextProvider>
         <HeaderContextLine />
@@ -113,7 +111,7 @@ describe('header context line', () => {
       </HeaderContextProvider>,
     );
     expect(
-      screen.queryByText(/earlier messages summarized/),
+      screen.queryByRole('button', { name: 'Show summary' }),
     ).not.toBeInTheDocument();
   });
 });

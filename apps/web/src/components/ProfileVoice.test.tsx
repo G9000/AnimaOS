@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
+import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,14 +44,16 @@ describe('ProfileVoice', () => {
     stubSpeech();
     const user = userEvent.setup();
     render(<ProfileVoice agentName="Nova" />);
-    const engine = screen.getByLabelText('Chat microphone');
+    const mic = screen.getByLabelText('Microphone');
     await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
-    await user.selectOptions(engine, 'off');
+    await user.selectOptions(mic, 'off');
     expect(readVoiceSettings()).toMatchObject({ dictationEngine: 'off', language: 'ms' });
     expect(screen.queryByLabelText('Spoken language')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Record sample' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
-    await user.selectOptions(engine, 'local');
+    // Any microphone turns it back on, with what was set before.
+    await user.selectOptions(mic, 'System default');
+    expect(readVoiceSettings().dictationEngine).toBe('auto');
     expect(screen.getByLabelText('Spoken language')).toHaveValue('ms');
   });
 
@@ -67,14 +70,14 @@ describe('ProfileVoice', () => {
       },
     });
     const { unmount } = render(<ProfileVoice agentName="Nova" />);
-    expect(screen.getByLabelText('Chat microphone')).toHaveValue('auto');
-    await user.selectOptions(screen.getByLabelText('Chat microphone'), 'local');
+    expect(screen.getByLabelText('Turn speech into text')).toHaveValue('auto');
+    await user.selectOptions(screen.getByLabelText('Turn speech into text'), 'local');
     await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
     expect(await screen.findByRole('option', { name: 'Desk microphone' })).toBeVisible();
     expect(screen.queryByRole('option', { name: 'Camera' })).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Microphone input'), 'desk');
-    await user.click(screen.getByRole('switch', { name: 'Clean up automatically' }));
-    fireEvent.change(screen.getByLabelText('Personal dictionary'), { target: { value: 'tea three code = T3 Code' } });
+    await user.selectOptions(screen.getByLabelText('Microphone'), 'desk');
+    await user.click(screen.getByRole('switch', { name: 'Tidy up what you say' }));
+    fireEvent.change(screen.getByLabelText('Words to spell your way'), { target: { value: 'tea three code = T3 Code' } });
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(readVoiceSettings()).toMatchObject({
       language: 'ms', microphoneId: 'desk', autoClean: true,
@@ -101,11 +104,11 @@ describe('ProfileVoice', () => {
     stubSpeech();
     const user = userEvent.setup();
     render(<ProfileVoice agentName="Nova" />);
-    expect(screen.getByText("This computer's default voice")).toBeVisible();
-    await user.selectOptions(screen.getByLabelText('Voice'), 'lumen');
+    expect(screen.getByRole('combobox', { name: 'Voice' })).toHaveValue('');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Voice' }), 'lumen');
     expect(readPreferredVoice()).toBe('lumen');
-    expect(screen.getByText('Lumen · en-GB')).toBeVisible();
-    await user.selectOptions(screen.getByLabelText('Voice'), '');
+    expect(screen.getByRole('combobox', { name: 'Voice' })).toHaveValue('lumen');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Voice' }), '');
     expect(readPreferredVoice()).toBeNull();
   });
 
@@ -113,7 +116,7 @@ describe('ProfileVoice', () => {
     const { speak, cancel } = stubSpeech();
     const user = userEvent.setup();
     render(<ProfileVoice agentName="Nova" />);
-    await user.selectOptions(screen.getByLabelText('Voice'), 'ember');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Voice' }), 'ember');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(speak).toHaveBeenCalledOnce();
     const utterance = speak.mock.calls[0][0];

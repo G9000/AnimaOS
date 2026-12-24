@@ -1,7 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { render, row } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgent } from '@ui-sdk/react/agent';
 import {
+  type AgentAutonomy,
   DaemonHttpError,
   DEFAULT_APPROVAL_POLICY,
   type Approval,
@@ -13,7 +16,6 @@ import { EMPTY_LIVE_STATE, type LiveState } from '../lib/session-events';
 import { approvalFixture } from '../test/live';
 import { sessionFixture } from '../test/sessions';
 import { ApprovalsPage } from './ApprovalsPage';
-
 
 const gitRule: ApprovalRule = {
   id: 'rule_1',
@@ -113,9 +115,7 @@ describe('ApprovalsPage', () => {
       decision: 'allow_once',
       revision: 1,
     });
-    expect(
-      await within(card).findByText('Allowed once. Continuing…'),
-    ).toBeVisible();
+    expect(await within(card).findByText('Allowed. Continuing…')).toBeVisible();
     expect(
       vi
         .mocked(daemon.listApprovals)
@@ -237,8 +237,7 @@ describe('ApprovalsPage', () => {
     );
     renderPage();
 
-    // Recent decisions are on the page, not folded away.
-    const decided = screen.getByRole('region', { name: 'Recent decisions' });
+    const decided = row('Recent decisions');
     expect(await within(decided).findByText('Always allowed')).toBeVisible();
     await user.click(
       within(decided).getByRole('button', { name: 'Show older' }),
@@ -280,40 +279,28 @@ describe('ApprovalsPage', () => {
       mode: 'free',
       smartCheck: false,
       denyPatterns: [],
-      policy: { write: 'allow', exec: 'allow', network: 'allow', delegate: 'allow' },
+      policy: {
+        write: 'allow',
+        exec: 'allow',
+        network: 'allow',
+        delegate: 'allow',
+      },
     });
     renderPage();
-    // Autonomy has its own page, reached from More under the rules.
-    const openAutonomy = async () => {
-      await user.click(
-        screen.getByRole('button', { name: /When it checks with you/ }),
-      );
-    };
-    await openAutonomy();
-    expect(
-      await screen.findByRole('radio', { name: /^Before every change/ }),
-    ).toBeChecked();
-    await user.click(screen.getByRole('button', { name: /Permissions/ }));
+    const mode = (name: string) => screen.getByRole('radio', { name });
+    await waitFor(() => expect(mode('Before every change')).toBeChecked());
 
-    const exec = screen.getByRole('group', {
+    const exec = screen.getByRole('radiogroup', {
       name: 'Default decision for Runs commands',
     });
-    const block = within(exec).getByRole('button', { name: 'Block' });
+    const block = within(exec).getByRole('radio', { name: 'Block' });
     await waitFor(() => expect(block).toBeEnabled());
     await user.click(block);
-    await openAutonomy();
-    await waitFor(() =>
-      expect(screen.getByText('Custom').parentElement).toHaveAttribute(
-        'aria-current',
-        'true',
-      ),
-    );
+    expect(await screen.findByText('Your own mix, set below')).toBeVisible();
     expect(read).toHaveBeenCalledTimes(2);
 
     const policyReads = vi.mocked(daemon.approvalPolicy).mock.calls.length;
-    await user.click(
-      screen.getByRole('radio', { name: /^Only for risky things/ }),
-    );
+    await user.click(mode('Only for risky things'));
     await waitFor(() =>
       expect(vi.mocked(daemon.approvalPolicy).mock.calls.length).toBe(
         policyReads + 1,
@@ -335,32 +322,28 @@ describe('ApprovalsPage', () => {
     const add = vi.spyOn(daemon, 'addApprovalRule').mockResolvedValue(added);
     renderPage();
 
-    const exec = await screen.findByRole('group', {
+    const exec = await screen.findByRole('radiogroup', {
       name: 'Default decision for Runs commands',
     });
-    const block = within(exec).getByRole('button', { name: 'Block' });
+    const block = within(exec).getByRole('radio', { name: 'Block' });
     await waitFor(() => expect(block).toBeEnabled());
     await user.click(block);
     expect(setPolicy).toHaveBeenCalledWith('agent-main', {
       ...DEFAULT_APPROVAL_POLICY,
       exec: 'deny',
     });
-    await waitFor(() => expect(block).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(block).toBeChecked());
 
-    const rules = screen.getByRole('region', { name: 'What needs your OK' });
+    const rules = screen.getByRole('region', { name: 'Your exceptions' });
     expect(
       within(rules).getByText('bash commands starting with “git status”'),
     ).toBeVisible();
-    await user.click(
-      within(rules).getByRole('button', {
-        name: 'Add an exception for Runs commands',
-      }),
-    );
+    await user.click(within(rules).getByRole('button', { name: 'Add' }));
     const form = within(rules).getByRole('form', {
-      name: 'Add a rule for Runs commands',
+      name: 'Add an exception',
     });
     await user.type(within(form).getByLabelText('Match value'), 'npm test');
-    await user.click(within(form).getByRole('button', { name: 'Add rule' }));
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
     expect(add).toHaveBeenCalledWith('agent-main', {
       tool: 'bash',
       matcher: { kind: 'command_prefix', value: 'npm test' },
@@ -392,10 +375,10 @@ describe('ApprovalsPage', () => {
     );
     renderPage();
 
-    const network = await screen.findByRole('group', {
+    const network = await screen.findByRole('radiogroup', {
       name: 'Default decision for Uses the internet',
     });
-    const ask = within(network).getByRole('button', { name: 'Ask me first' });
+    const ask = within(network).getByRole('radio', { name: 'Ask' });
     await waitFor(() => expect(ask).toBeEnabled());
     await user.click(ask);
 
@@ -408,13 +391,10 @@ describe('ApprovalsPage', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(
-      await screen.findByRole('button', {
-        name: 'Add an exception for Runs commands',
-      }),
-    );
+    await screen.findByText('bash commands starting with “git status”');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
     const form = screen.getByRole('form', {
-      name: 'Add a rule for Runs commands',
+      name: 'Add an exception',
     });
     const warning = /A rule this broad lets your companion run almost anything/;
     await user.type(within(form).getByLabelText('Match value'), 'npm test');
@@ -427,5 +407,73 @@ describe('ApprovalsPage', () => {
       'Any call of this tool',
     );
     expect(within(form).getByText(warning)).toBeVisible();
+  });
+
+  it('blocks a command for good and unblocks it, refusing empty and repeated ones', async () => {
+    const user = userEvent.setup();
+    let current: AgentAutonomy = {
+      mode: 'strict',
+      smartCheck: false,
+      smartPolicy: '',
+      denyPatterns: ['rm -rf build/*'],
+      policy: DEFAULT_APPROVAL_POLICY,
+    };
+    vi.mocked(daemon.autonomy).mockImplementation(async () => current);
+    const save = vi
+      .spyOn(daemon, 'setAutonomy')
+      .mockImplementation(async (_id, patch) => {
+        current = { ...current, ...patch } as AgentAutonomy;
+        return current;
+      });
+    renderPage();
+    const list = within(
+      screen.getByRole('region', { name: 'Your exceptions' }),
+    );
+    expect(await list.findByText('rm -rf build/*')).toBeVisible();
+
+    await user.click(list.getByRole('button', { name: 'Add' }));
+    const form = within(list.getByRole('form', { name: 'Add an exception' }));
+    await user.click(form.getByRole('radio', { name: 'Never run' }));
+    const input = form.getByRole('textbox', { name: 'Command to block' });
+    const add = form.getByRole('button', { name: 'Add' });
+    await user.click(add);
+    expect(form.getByRole('alert')).toHaveTextContent(
+      'Type a command to block.',
+    );
+    await user.type(input, 'rm -rf build/*');
+    expect(form.queryByRole('alert')).toBeNull();
+    await user.click(add);
+    expect(form.getByRole('alert')).toHaveTextContent(
+      'That command is already blocked.',
+    );
+    expect(save).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, ' npm publish* ');
+    await user.click(add);
+    expect(save).toHaveBeenCalledWith('agent-main', {
+      denyPatterns: ['rm -rf build/*', 'npm publish*'],
+    });
+    expect(await list.findByText('npm publish*')).toBeVisible();
+    // Saved, so the form is gone.
+    expect(list.queryByRole('form')).toBeNull();
+
+    await user.click(
+      list.getByRole('button', { name: 'Unblock rm -rf build/*' }),
+    );
+    expect(save).toHaveBeenLastCalledWith('agent-main', {
+      denyPatterns: ['npm publish*'],
+    });
+    await waitFor(() => expect(list.queryByText('rm -rf build/*')).toBeNull());
+  });
+
+  it('keeps the choices about asking out of an agent’s own reach', async () => {
+    const agent = createAgent({ allow: () => true });
+    renderPage();
+    await screen.findByText('bash commands starting with “git status”');
+    const labels = agent.snapshot().map((entry) => entry.label);
+    expect(
+      labels.filter((label) => /Default decision|asks you/.test(label)),
+    ).toEqual([]);
   });
 });

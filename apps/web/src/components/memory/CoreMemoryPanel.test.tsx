@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -42,11 +43,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function section(name: string) {
-  return screen.getByRole('region', { name });
+  return screen.getByRole('group', { name });
 }
 
 describe('CoreMemoryPanel', () => {
-  it('shows both blocks with their entries and a usage bar of used out of limit', async () => {
+  it('shows both blocks with their entries and how much of each is used', async () => {
     vi.mocked(daemon.coreMemory).mockResolvedValue(
       memory(
         [['u1', 'Prefers metric units']],
@@ -58,20 +59,18 @@ describe('CoreMemoryPanel', () => {
     );
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('region', { name: 'About you' });
+    const about = await screen.findByRole('group', { name: 'About you' });
     expect(within(about).getByText('Prefers metric units')).toBeVisible();
     expect(
-      within(about).getByRole('meter', { name: 'About you usage' }),
-    ).toHaveAttribute('aria-valuenow', '20');
-    expect(
-      within(about).getByRole('meter', { name: 'About you usage' }),
-    ).toHaveAttribute('aria-valuemax', '1500');
-    expect(within(about).getByText('20 / 1,500 characters')).toBeVisible();
+      within(about).getByText(/20 \/ 1,500 characters used/),
+    ).toBeVisible();
 
     const notes = section('Agent notes');
     expect(within(notes).getByText('The build needs bun')).toBeVisible();
     expect(within(notes).getByText('Deploys go through CI')).toBeVisible();
-    expect(within(notes).getByText('40 / 2,500 characters')).toBeVisible();
+    expect(
+      within(notes).getByText(/40 \/ 2,500 characters used/),
+    ).toBeVisible();
     expect(daemon.coreMemory).toHaveBeenCalledWith('agent-1', {
       signal: expect.any(AbortSignal),
     });
@@ -83,7 +82,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('region', { name: 'About you' });
+    const about = await screen.findByRole('group', { name: 'About you' });
     const add = within(about).getByRole('button', { name: 'Add' });
     expect(add).toBeDisabled();
     await user.type(
@@ -100,7 +99,9 @@ describe('CoreMemoryPanel', () => {
       ),
     );
     expect(await within(about).findByText('Lives in Lisbon')).toBeVisible();
-    expect(within(about).getByText('15 / 1,500 characters')).toBeVisible();
+    expect(
+      within(about).getByText(/15 \/ 1,500 characters used/),
+    ).toBeVisible();
     expect(
       within(about).getByRole('textbox', { name: 'Add to About you' }),
     ).toHaveValue('');
@@ -127,7 +128,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const notes = await screen.findByRole('region', { name: 'Agent notes' });
+    const notes = await screen.findByRole('group', { name: 'Agent notes' });
     await user.click(within(notes).getAllByRole('button', { name: 'Edit' })[0]);
     const form = within(notes).getByRole('form', { name: 'Edit entry' });
     const save = within(form).getByRole('button', { name: 'Save' });
@@ -163,7 +164,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('region', { name: 'About you' });
+    const about = await screen.findByRole('group', { name: 'About you' });
     await user.click(within(about).getByRole('button', { name: 'Delete' }));
     expect(daemon.removeCoreEntry).not.toHaveBeenCalled();
     await user.click(within(about).getByRole('button', { name: 'Keep' }));
@@ -178,7 +179,11 @@ describe('CoreMemoryPanel', () => {
         'u1',
       ),
     );
-    expect(await within(about).findByText('Nothing here yet.')).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(about).queryByText('Prefers metric units'),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('shows a server refusal inline, in its own block, and keeps the draft', async () => {
@@ -190,7 +195,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('region', { name: 'About you' });
+    const about = await screen.findByRole('group', { name: 'About you' });
     await user.type(
       within(about).getByRole('textbox', { name: 'Add to About you' }),
       'Something long',
@@ -214,7 +219,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const notes = await screen.findByRole('region', { name: 'Agent notes' });
+    const notes = await screen.findByRole('group', { name: 'Agent notes' });
     await user.type(
       within(notes).getByRole('textbox', { name: 'Add to Agent notes' }),
       text,

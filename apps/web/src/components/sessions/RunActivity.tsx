@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { isTerminalRunStatus, type Automation } from '@animaos/sdk';
 
 import { isActiveRun, type LiveRun } from '../../lib/session-events';
@@ -13,7 +13,9 @@ import {
 } from '../../lib/transcript';
 import type { ChatMessage } from '../../lib/types';
 import { pixelOrb } from '../PixelArt';
-import { ApprovalCard } from './ApprovalCard';
+import { ApprovalCard, ComposerApprovalId } from './ApprovalCard';
+import { ApprovalRecord } from './ApprovalRecord';
+import { DecidedApprovals, decidedForSteps } from '../../lib/decided-approvals';
 import { AutomationNoticeCard } from './AutomationNoticeCard';
 import { HelperCard } from './HelperCard';
 import { PlanNoteCard } from './PlanCard';
@@ -167,7 +169,8 @@ export function ToolBlock({
     elapsedMs ?? steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0);
   const stepCount = `${count} ${count === 1 ? 'step' : 'steps'}`;
   const awaitingApproval = pendingApprovals !== undefined;
-  const activity = awaitingApproval ? 'Waiting for approval' : 'Working';
+  const activity = awaitingApproval ? 'Waiting for your OK' : 'Working';
+  const decided = decidedForSteps(useContext(DecidedApprovals), steps);
   const title = active ? activity : `Worked for ${formatElapsed(total)}`;
   const meta = active
     ? count === 0
@@ -233,6 +236,9 @@ export function ToolBlock({
           working={active}
           onStop={active ? onStop : undefined}
         />
+      ))}
+      {decided.map((approval) => (
+        <ApprovalRecord key={approval.id} approval={approval} />
       ))}
       {!showWork && active && !awaitingApproval && (
         <div
@@ -357,7 +363,9 @@ export function RunActivity({
   const active = isActiveRun(run);
   const awaitingApproval =
     active && (run.status === 'awaiting_approval' || live.approvals.length > 0);
-  const singleRequest = live.approvals.length === 1 ? live.approvals[0] : null;
+  const inBox = useContext(ComposerApprovalId);
+  // The message box is asking: the chat need not say so as well.
+  const askedInBox = live.approvals.some((approval) => approval.id === inBox);
   const [{ showWork }] = useAppearancePreferences();
   const elapsed = useElapsed(
     run.startedAtMs,
@@ -464,10 +472,8 @@ export function RunActivity({
        *  screen reader announces the phase when it starts (S3b-E). */}
       <div role="status">
         {awaitingApproval && (
-          <p className={showWork ? 'sr-only' : 'run-phase'}>
-            {!showWork && singleRequest?.tool === 'bash' && singleRequest.class === 'exec'
-              ? 'Can I run this command?'
-              : 'Waiting for your approval…'}
+          <p className={showWork || askedInBox ? 'sr-only' : 'run-phase'}>
+            Waiting for your OK
           </p>
         )}
         {!awaitingApproval && live.phase === 'compacting' && (

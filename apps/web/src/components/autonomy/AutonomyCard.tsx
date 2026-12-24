@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   daemon,
@@ -9,11 +9,10 @@ import {
   type AgentAutonomy,
   type AutonomyPatch,
 } from '../../lib/daemon-api';
-import { PhosphorIcon } from '../PhosphorIcon';
 import { Switch } from '../ui-bits';
 import {
-  SettingsCard,
-  SettingsEmpty,
+  SettingsChoice,
+  SettingsLine,
   SettingsRow,
   SettingsSection,
 } from '../settings/SettingsKit';
@@ -71,33 +70,26 @@ export function denyPatternProblem(
   return null;
 }
 
-/**
- * How much the agent asks (spec 2026-10-19): Free or Strict, Custom when
- * the class rules below match neither, the optional smart check, the
- * owner's own blocked commands, and what asks in every mode.
- */
-export function AutonomyCard({
-  agentId,
-  revision = 0,
-  onModeChanged,
-}: {
-  agentId: string;
+export interface AutonomyView {
+  autonomy: AgentAutonomy | null;
+  error: string | null;
+  saving: boolean;
+  save: (patch: AutonomyPatch) => Promise<boolean>;
+}
+
+/** How much the agent asks (spec 2026-10-19), read and saved in one place
+ *  for the parts of the Permissions page that show it. */
+export function useAutonomy(
+  agentId: string,
   /** Bumped when the class rules changed elsewhere: read it again. */
-  revision?: number;
+  revision = 0,
   /** A preset changed the class rules: whoever shows them reads them again. */
-  onModeChanged?: () => void;
-}) {
+  onModeChanged?: () => void,
+): AutonomyView {
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [guidance, setGuidance] = useState('');
-  const guidanceId = useId();
   const generation = useRef(0);
-  const savedGuidance = autonomy?.smartPolicy ?? '';
-
-  useResetOnChange([savedGuidance], () => setGuidance(savedGuidance));
 
   useResetOnChange([agentId, revision], () => setError(null));
   useEffect(() => {
@@ -112,11 +104,7 @@ export function AutonomyCard({
     );
   }, [agentId, revision]);
 
-  useResetOnChange([agentId], () => {
-    setAutonomy(null);
-    setDraft('');
-    setProblem(null);
-  });
+  useResetOnChange([agentId], () => setAutonomy(null));
 
   const save = async (patch: AutonomyPatch): Promise<boolean> => {
     if (!autonomy || saving) return false;
@@ -137,210 +125,96 @@ export function AutonomyCard({
     }
   };
 
-  const addPattern = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!autonomy) return;
-    const reason = denyPatternProblem(draft, autonomy.denyPatterns);
-    setProblem(reason);
-    if (reason) return;
-    if (await save({ denyPatterns: [...autonomy.denyPatterns, draft.trim()] }))
-      setDraft('');
-  };
+  return { autonomy, error, saving, save };
+}
 
-  const removePattern = (pattern: string) => {
-    if (!autonomy) return;
-    setProblem(null);
-    void save({
-      denyPatterns: autonomy.denyPatterns.filter((item) => item !== pattern),
-    });
-  };
-
+/** Free or Strict; neither is pressed when the rules below are the owner's
+ *  own mix. */
+export function AutonomyMode({ autonomy, error, saving, save }: AutonomyView) {
+  const mode = MODES.find((item) => item.value === autonomy?.mode);
   return (
-    <div className="sk-page autonomy">
-      <SettingsSection
-        id="approvals-autonomy"
-        title="When it checks with you"
-        description="How much anima asks before it acts. Everything it does shows up in Work, and you can stop it any time."
-      >
-        {error && (
-          <p className="approvals-error" role="alert">
-            {error}
-          </p>
-        )}
-        {autonomy === null ? (
-          !error && (
-            <SettingsCard>
-              <SettingsEmpty>Reading autonomy…</SettingsEmpty>
-            </SettingsCard>
-          )
-        ) : (
-          <div
-            className="sk-card autonomy-modes"
-            role="radiogroup"
-            aria-label="How much it asks"
-          >
-            {MODES.map((mode) => (
-              <label
-                key={mode.value}
-                className={`sk-row sk-choice${autonomy.mode === mode.value ? ' is-selected' : ''}`}
-              >
-                <div className="sk-row-main">
-                  <span className="sk-row-text">
-                    <PhosphorIcon name={mode.value === 'free' ? 'secure' : 'lock'} />
-                    <span className="sk-row-title">{mode.label}</span>
-                    <span className="sk-row-desc">{mode.summary}</span>
-                  </span>
-                  {mode.value === 'free' && (
-                    <span className="sk-badge is-accent">Recommended</span>
-                  )}
-                  <input
-                    type="radio"
-                    name={`autonomy-${agentId}`}
-                    value={mode.value}
-                    checked={autonomy.mode === mode.value}
-                    disabled={saving}
-                    onChange={() => void save({ mode: mode.value })}
-                  />
-                </div>
-              </label>
-            ))}
-            <div
-              className="sk-row sk-row-text autonomy-custom"
-              data-selected={autonomy.mode === 'custom' || undefined}
-              aria-current={autonomy.mode === 'custom' || undefined}
-            >
-              <PhosphorIcon name="sliders" />
-              <span className="sk-row-title">Custom</span>
-              <span className="sk-row-desc">
-                Appears when you've set your own rules. Pick one of the above to
-                reset.
-              </span>
-            </div>
-          </div>
-        )}
-      </SettingsSection>
+    <SettingsRow
+      title="When it asks you"
+      description={
+        autonomy
+          ? (mode?.summary ?? 'Your own mix, set below')
+          : (error ?? 'Reading…')
+      }
+      control={
+        <SettingsChoice
+          label="When it asks you"
+          ownerOnly
+          options={MODES}
+          value={mode?.value ?? null}
+          disabled={!autonomy || saving}
+          onChange={(next) => {
+            if (next !== autonomy?.mode) void save({ mode: next });
+          }}
+        />
+      }
+    />
+  );
+}
 
-      {autonomy && (
-        <>
-          <SettingsSection
-            id="autonomy-smart"
-            title="Smart check"
-            description="Let anima's model approve risky commands it judges safe. Each one costs an extra model call."
-          >
-            <SettingsCard>
-              <SettingsRow
-                icon="spark"
-                title="Use the smart check"
-                control={
-                  <Switch
-                    checked={autonomy.smartCheck}
-                    disabled={saving}
-                    label="Smart check"
-                    agentConfirmation="Change the agent’s smart check setting."
-                    onChange={(on) => void save({ smartCheck: on })}
-                  />
-                }
-              >
-                {autonomy.smartCheck && (
-                  <div className="autonomy-guidance">
-                    <label className="sk-row-desc" htmlFor={guidanceId}>
-                      Guidance for the smart check
-                    </label>
-                    <textarea
-                      id={guidanceId}
-                      className="field"
-                      value={guidance}
-                      rows={3}
-                      maxLength={MAX_SMART_POLICY_CHARS}
-                      disabled={saving}
-                      placeholder="Deleting build folders is fine. Never approve anything that touches production."
-                      onChange={(event) => setGuidance(event.target.value)}
-                      onBlur={() => {
-                        if (guidance.trim() !== savedGuidance)
-                          void save({ smartPolicy: guidance });
-                      }}
-                    />
-                  </div>
-                )}
-              </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
-
-          <SettingsSection
-            id="autonomy-blocked"
-            title="Always blocked"
-            description={`Commands matching these never run, in any mode. Use * and ? as wildcards; up to ${MAX_DENY_PATTERNS}. Deleting system folders, formatting disks and similar are always blocked too.`}
-          >
-            <SettingsCard>
-              {autonomy.denyPatterns.length > 0 && (
-                <ul
-                  className="autonomy-list"
-                  aria-labelledby="autonomy-blocked"
-                >
-                  {autonomy.denyPatterns.map((pattern) => (
-                    <li key={pattern} className="autonomy-list-row">
-                      <code>{pattern}</code>
-                      <button
-                        type="button"
-                        className="ui-button is-quiet"
-                        aria-label={`Unblock ${pattern}`}
-                        disabled={saving}
-                        onClick={() => removePattern(pattern)}
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <form
-                className="autonomy-add"
-                aria-label="Block a command"
-                onSubmit={(event) => void addPattern(event)}
-              >
-                <input
-                  className="field"
-                  aria-label="Command to block"
-                  value={draft}
-                  placeholder="npm publish*"
-                  maxLength={MAX_DENY_PATTERN_CHARS + 1}
-                  aria-invalid={problem ? true : undefined}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    setProblem(null);
-                  }}
-                />
-                <button type="submit" className="ui-button" disabled={saving}>
-                  <PhosphorIcon name="plus" />
-                  Add
-                </button>
-              </form>
-            </SettingsCard>
-            {problem && (
-              <p className="approvals-error" role="alert">
-                {problem}
-              </p>
-            )}
-          </SettingsSection>
-
-          <SettingsSection
-            id="autonomy-always-asks"
-            title="Always asks, in any mode"
-            description="Never skipped. You can relax one at a time."
-          >
-            <SettingsCard as="ul" label="Always asks, in any mode">
-              {ALWAYS_ASKS.map((item) => (
-                <SettingsRow
-                  as="li"
-                  key={item}
-                  title={item}
-                  control={<span className="autonomy-asks">Asks</span>}
-                />
-              ))}
-            </SettingsCard>
-          </SettingsSection>
-        </>
+/** Lets a model approve risky commands it judges safe, and its guidance. */
+export function SmartCheck({ autonomy, saving, save }: AutonomyView) {
+  const savedGuidance = autonomy?.smartPolicy ?? '';
+  const [guidance, setGuidance] = useState(savedGuidance);
+  const guidanceId = useId();
+  useResetOnChange([savedGuidance], () => setGuidance(savedGuidance));
+  if (!autonomy) return null;
+  return (
+    <SettingsSection
+      title="Smart check"
+      part="smart-check"
+      now={autonomy.smartCheck ? 'On' : 'Off'}
+      description="Let the model approve risky commands it judges safe. Each one costs an extra model call."
+    >
+      <SettingsLine label="Use the smart check">
+        <Switch
+          checked={autonomy.smartCheck}
+          disabled={saving}
+          label="Smart check"
+          agentConfirmation="Change the agent’s smart check setting."
+          onChange={(on) => void save({ smartCheck: on })}
+        />
+      </SettingsLine>
+      {autonomy.smartCheck && (
+        <div className="autonomy-guidance">
+          <label htmlFor={guidanceId}>Guidance for the smart check</label>
+          <textarea
+            id={guidanceId}
+            className="field"
+            value={guidance}
+            rows={3}
+            maxLength={MAX_SMART_POLICY_CHARS}
+            disabled={saving}
+            placeholder="Deleting build folders is fine. Never approve anything that touches production."
+            onChange={(event) => setGuidance(event.target.value)}
+            onBlur={() => {
+              if (guidance.trim() !== savedGuidance)
+                void save({ smartPolicy: guidance });
+            }}
+          />
+        </div>
       )}
-    </div>
+    </SettingsSection>
+  );
+}
+
+/** What asks in every mode. */
+export function AlwaysAsks() {
+  return (
+    <SettingsSection
+      title="What always asks"
+      now={`${ALWAYS_ASKS.slice(0, 2).join(', ')} and ${ALWAYS_ASKS.length - 2} more`}
+      description="These ask you in every mode."
+    >
+      <ul className="sk-lines" aria-label="What always asks">
+        {ALWAYS_ASKS.map((item) => (
+          <SettingsLine as="li" key={item} label={item} />
+        ))}
+      </ul>
+    </SettingsSection>
   );
 }

@@ -2,11 +2,12 @@ import { test, expect } from '@playwright/test';
 import type { Approval } from '@animaos/sdk';
 import { openConsole, send, about } from './fixtures/journeys';
 
-for (const decision of ['Allow once', 'Deny', 'Start plan'])
+for (const decision of ['Run it', 'Don’t run it', 'Start plan'])
   test(`pending approval: ${decision} settles once`, async ({ page }) => {
     const fixture = await openConsole(page),
       run = await send(page, fixture);
     const plan = decision === 'Start plan';
+    const refused = decision === 'Don’t run it';
     const approval: Approval = {
       id: 'approval_1',
       agentId: run.agentId,
@@ -52,51 +53,40 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
     ).toBe('none');
     await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(card).toHaveCSS('border-top-width', '0px');
-    if (decision === 'Deny') {
+    if (refused) {
       await page.setViewportSize({ width: 320, height: 570 });
       await expect(card.getByText('git status', { exact: true })).toBeVisible();
-      const more = card.getByRole('button', { name: 'More options' });
-      const allow = card.getByRole('button', { name: 'Allow once' });
-      expect((await more.boundingBox())!.y).toBeCloseTo(
-        (await allow.boundingBox())!.y,
-        0,
+      // The box shows the whole request; the conversation does not repeat it.
+      await expect(page.getByText('git status', { exact: true })).toHaveCount(
+        1,
       );
-      // The full request stays in the conversation; the box decides.
-      const request = page.getByRole('region', {
-        name: 'Approval request: bash',
-      });
-      await request.getByRole('button', { name: 'Details' }).click();
-      const details = page.getByRole('dialog', { name: 'Command details' });
-      await expect(details.getByLabel('Arguments')).toHaveText(
-        approval.arguments,
-      );
-      await expect(
-        details.getByRole('button', { name: 'Allow once' }),
-      ).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(details).toHaveCount(0);
-      await expect(
-        request.getByRole('button', { name: 'Details' }),
-      ).toBeFocused();
-      await more.click();
-      const options = page.getByRole('dialog', { name: 'Approval options' });
-      await expect(options).toBeInViewport({ ratio: 1 });
-      await expect(
-        options.getByRole('button', { name: 'Close' }),
-      ).toBeFocused();
-      await options.getByLabel('Note (optional)').fill('Leave it for now');
-      await page.keyboard.press('Escape');
-      await expect(options).toHaveCount(0);
-      await expect(more).toBeFocused();
-      await expect(card.getByText(/Note: Leave it for now/)).toBeVisible();
+      const less = card.getByRole('button', { name: 'Ask less often' });
+      await less.click();
+      await expect(less).toHaveAttribute('aria-expanded', 'true');
+      for (const name of [
+        /Don’t ask again in this chat/,
+        /Always allow this/,
+      ]) {
+        const option = card.getByRole('button', { name });
+        await option.scrollIntoViewIfNeeded();
+        await expect(option).toBeInViewport({ ratio: 1 });
+        expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await less.click();
+      for (const name of ['Run it', 'Don’t run it', 'Stop everything'])
+        await expect(
+          card.getByRole('button', { name, exact: true }),
+        ).toBeInViewport({ ratio: 1 });
       expect(
         fixture.calls.some((call) => call.path.endsWith('/decision')),
       ).toBe(false);
     }
     await expect(
-      page.getByText(
-        plan ? 'Waiting for your approval…' : 'Can I run this command?',
-      ),
+      page
+        .getByText(plan ? 'Waiting for your OK' : 'Run this command?', {
+          exact: true,
+        })
+        .first(),
     ).toBeVisible();
     await expect(page.locator('.tool-block-live')).toHaveCount(0);
     const author = page.locator('.run-activity .chat-agent-name');
@@ -110,12 +100,11 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
         () => fixture.calls.filter((c) => c.path.endsWith('/decision')).length,
       )
       .toBe(1);
-    if (decision === 'Deny') {
+    if (refused) {
       expect(
         fixture.calls.find((call) => call.path.endsWith('/decision'))?.body,
       ).toEqual({
         decision: 'deny',
-        note: 'Leave it for now',
         revision: 1,
       });
     }
@@ -126,9 +115,9 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
       stepId: `${run.id}:1`,
       toolCallId: 'call_1',
       name: approval.tool,
-      status: decision === 'Deny' ? 'error' : 'success',
+      status: refused ? 'error' : 'success',
       durationMs: 1,
-      resultPreview: decision === 'Deny' ? 'Denied by owner' : 'Clean tree',
+      resultPreview: refused ? 'Denied by owner' : 'Clean tree',
       truncated: false,
       recovered: false,
     });
@@ -137,6 +126,10 @@ for (const decision of ['Allow once', 'Deny', 'Start plan'])
     await expect(
       page.getByText('Approval handled.', { exact: true }),
     ).toBeVisible();
+    if (!plan)
+      await expect(
+        page.getByText(refused ? /^You said no at/ : /^You allowed this at/),
+      ).toBeVisible();
     fixture.assertClean();
   });
 test('Stop preserves partial reply and reload never replays a run', async ({

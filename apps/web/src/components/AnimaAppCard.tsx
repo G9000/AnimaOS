@@ -11,6 +11,7 @@ import {
 
 import { systemApi } from '../lib/daemon-api';
 import { RevealedText } from './memory/RevealedText';
+import { SettingsMore, SettingsRow } from './settings/SettingsKit';
 
 export const ANIMA_APP_POLL_MS = 2_000;
 export const ANIMA_STOPPED =
@@ -169,7 +170,11 @@ export function AnimaAppCard({
         ? client.action(action, options)
         : client.action(action));
       if (unmounted.current) return;
-      if (ENDS_SERVER.has(action) || action === 'restart' || action === 'update') {
+      if (
+        ENDS_SERVER.has(action) ||
+        action === 'restart' ||
+        action === 'update'
+      ) {
         away.current = action;
       }
       apply(next);
@@ -184,7 +189,10 @@ export function AnimaAppCard({
         // The server went away before it could answer.
         away.current = action;
         setStopped(true);
-      } else if (action === 'update' && cause instanceof DaemonConnectionError) {
+      } else if (
+        action === 'update' &&
+        cause instanceof DaemonConnectionError
+      ) {
         // The update may already be underway. Reconnect before offering another action.
         away.current = action;
         setReconnecting(true);
@@ -196,36 +204,35 @@ export function AnimaAppCard({
     }
   }
 
-  if (stopped) {
+  if (stopped)
     return (
-      <section className="system-card anima-app-card" aria-label="Anima app">
-        <p className="system-card-summary" role="status">
-          {ANIMA_STOPPED}
-        </p>
-      </section>
+      <SettingsRow
+        title="The Anima app"
+        description={<span role="status">{ANIMA_STOPPED}</span>}
+      />
     );
-  }
 
   if (!status) {
     if (unavailable || !error) return null;
     return (
-      <section className="system-card anima-app-card" aria-label="Anima app">
-        <p className="system-error" role="alert">
-          {error}
-        </p>
-      </section>
+      <SettingsRow
+        title="The Anima app"
+        description={
+          <span role="alert" className="settings-late">
+            {error}
+          </span>
+        }
+      />
     );
   }
 
-  if (status.supervised === false) {
+  if (status.supervised === false)
     return (
-      <section className="system-card anima-app-card" aria-label="Anima app">
-        <p className="system-card-summary">
-          {withV(status.version)} (running without the Anima app)
-        </p>
-      </section>
+      <SettingsRow
+        title="The Anima app"
+        description={`${withV(status.version)} (running without the Anima app)`}
+      />
     );
-  }
 
   const { state } = status;
   const settling =
@@ -236,11 +243,25 @@ export function AnimaAppCard({
   const cancelling = status.pending === 'cancel';
 
   return (
-    <section className="system-card anima-app-card" aria-label="Anima app">
-      <div className="system-card-head">
-        <h3>Anima app</h3>
-        <span className="system-card-state">{stateLabel(status)}</span>
-      </div>
+    <SettingsMore
+      eager
+      part="updates"
+      className="anima-app-row"
+      title="The Anima app"
+      description={
+        state.kind === 'crashed' ||
+        status.workspaceProblem ||
+        status.update.lastError ? (
+          <span className="settings-late">
+            {state.kind === 'crashed' ? 'Crashed' : 'Needs you to look at it'}
+          </span>
+        ) : status.update.available ? (
+          `Update available: ${withV(status.update.available)}`
+        ) : (
+          `${withV(status.version)}, ${stateLabel(status).toLowerCase()}`
+        )
+      }
+    >
       <dl className="anima-app-facts">
         <dt>Version</dt>
         <dd>{withV(status.version)}</dd>
@@ -260,11 +281,6 @@ export function AnimaAppCard({
         <p className="system-error">
           <RevealedText text={state.message} /> Starting again in{' '}
           {state.retryInSecs} seconds.
-        </p>
-      )}
-      {status.update.available && (
-        <p className="system-note">
-          Update available: {withV(status.update.available)}
         </p>
       )}
       {status.update.lastError && (
@@ -298,10 +314,10 @@ export function AnimaAppCard({
           {AFTER_DRAIN[state.action] && (
             <p className="system-note">{AFTER_DRAIN[state.action]}.</p>
           )}
-          <div className="anima-app-actions">
+          <div className="sk-actions">
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               disabled={busy}
               onClick={() => void run(state.action, { force: true })}
             >
@@ -314,7 +330,7 @@ export function AnimaAppCard({
             ) : (
               <button
                 type="button"
-                className="studio-tool-button"
+                className="ui-button"
                 disabled={busy}
                 onClick={() => void run('cancel')}
               >
@@ -324,11 +340,11 @@ export function AnimaAppCard({
           </div>
         </div>
       ) : (
-        <div className="anima-app-actions">
+        <div className="sk-actions">
           {status.update.available ? (
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               disabled={!idle}
               onClick={() => void run('update')}
             >
@@ -337,7 +353,7 @@ export function AnimaAppCard({
           ) : (
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               disabled={!idle}
               onClick={() => void run('check-update')}
             >
@@ -346,7 +362,7 @@ export function AnimaAppCard({
           )}
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             disabled={!idle}
             onClick={() => void run('restart')}
           >
@@ -354,7 +370,7 @@ export function AnimaAppCard({
           </button>
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             disabled={!idle}
             onClick={() => void run('stop')}
           >
@@ -372,6 +388,6 @@ export function AnimaAppCard({
           {error}
         </p>
       )}
-    </section>
+    </SettingsMore>
   );
 }

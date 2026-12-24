@@ -98,12 +98,6 @@
 .studio-sidebar-note.has-agent-chats > span:last-child {
   display: none;
 }
-.studio-sidebar {
-  background: var(--ph-canvas);
-  color: var(--color-ink);
-  width: 254px;
-  border: 0;
-}
 .studio-brand {
   display: flex;
   align-items: center;
@@ -131,43 +125,6 @@
   color: var(--ph-muted);
   writing-mode: vertical-rl;
 }
-.studio-presence {
-  margin: 0 16px;
-  padding: 18px 10px;
-  border-top: 1px solid var(--color-line);
-  border-bottom: 1px solid var(--color-line);
-}
-.studio-presence > .min-w-0 > :first-child {
-  flex-wrap: wrap;
-  gap: 2px 6px;
-}
-.studio-presence h1 {
-  font-size: 18px;
-}
-.studio-navigation {
-  padding: 28px 16px;
-  gap: 6px;
-  overflow-y: auto;
-}
-.studio-navigation > * {
-  flex-shrink: 0;
-}
-.studio-navigation > p {
-  margin-bottom: 10px;
-  font-size: 10px;
-}
-.studio-nav-item {
-  min-height: 45px;
-  padding: 12px 15px;
-  font-size: 13px;
-  border-radius: var(--control-radius);
-  gap: 12px;
-}
-.studio-navigation .studio-nav-item[aria-current='page'] {
-  background: var(--ph-field-active);
-  color: var(--ph-focus);
-  box-shadow: none;
-}
 .studio-sidebar-note {
   margin: 0 24px 28px;
   padding-top: 20px;
@@ -190,14 +147,6 @@
   font-size: 11px;
   line-height: 1.7;
   color: var(--ph-muted);
-}
-.studio-sidebar > :last-child {
-  padding: 15px 22px;
-}
-.studio-sidebar > :last-child button {
-  border: 0;
-  min-height: 40px;
-  font-size: 13px;
 }
 .studio-main {
   display: flex;
@@ -390,9 +339,6 @@
   }
 }
 @media (max-width: 1100px) {
-  .studio-sidebar {
-    width: 220px;
-  }
   .studio-brand {
     padding-inline: 20px;
   }
@@ -404,10 +350,6 @@
   .studio-frame {
     border: 0;
     border-radius: 0;
-  }
-  .studio-mobile-presence {
-    min-height: 65px;
-    background: var(--ph-canvas);
   }
   .studio-topbar {
     min-height: 49px;
@@ -441,12 +383,6 @@
     padding: 5px;
     box-shadow: var(--elevation-popover);
   }
-  .studio-nav-item {
-    font-size: 12px;
-    gap: 7px;
-    min-height: 43px;
-    padding: 10px 8px;
-  }
   .studio-stat {
     padding: 15px 12px;
   }
@@ -473,12 +409,3 @@
 }
 
 /* Keep all five destinations legible on the compact mobile dock. */
-@media (max-width: 767px) {
-  .safe-bottom-dock .studio-nav-item {
-    flex-basis: 0;
-    flex-direction: column;
-    gap: 3px;
-    padding: 6px 2px;
-    font-size: 10px;
-  }
-}

@@ -12,7 +12,7 @@ import {
   type WorkflowRun,
 } from '@animaos/sdk';
 import { ownerFetch } from '../../lib/owner-fetch';
-import { ChevronIcon, SearchIcon } from '../icons';
+import { SettingsMore } from '../settings/SettingsKit';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { AccountRuleEditor } from './AccountRuleEditor';
 import { SourceSearchSettings } from './SourceSearchSettings';
@@ -50,45 +50,25 @@ export function ConnectedAccountsPanel({
   api?: AccountsApi;
   onGrantsChanged?: (toolNames: string[]) => void | Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
   const scope = useRenderScope(agentId, online, epoch);
   return (
-    <section
-      className="connections-section space-y-4"
-      aria-label="Connected account search and workflows"
+    <SettingsMore
+      part="search"
+      title="Search your accounts"
+      description="What it may search, and what starts when something changes"
     >
-      <div className="sk-card">
-        <button
-          type="button"
-          className="sk-row sk-nav"
-          aria-label="Search and account workflows"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          <span className="sk-row-text">
-            <SearchIcon size={16} />
-            <span className="sk-row-title">Search and account workflows</span>
-            <span className="sk-row-desc">
-              Search across connected accounts and set what it may do with
-              them.
-            </span>
-          </span>
-          <ChevronIcon size={14} className="sk-nav-caret" />
-        </button>
-      </div>
-      {open &&
-        (online ? (
-          <AccountContents
-            key={scope.generation}
-            agentId={agentId}
-            api={api}
-            disabled={disabled}
-            onGrantsChanged={onGrantsChanged}
-          />
-        ) : (
-          <p role="status">Reconnect to search accounts and manage rules.</p>
-        ))}
-    </section>
+      {online ? (
+        <AccountContents
+          key={scope.generation}
+          agentId={agentId}
+          api={api}
+          disabled={disabled}
+          onGrantsChanged={onGrantsChanged}
+        />
+      ) : (
+        <p role="status">Reconnect to search accounts and manage rules.</p>
+      )}
+    </SettingsMore>
   );
 }
 
@@ -221,7 +201,10 @@ function AccountContents({
   }
   const blocked = disabled || busy || loading;
   const eligibleSources = sources.filter((s) => s.enabled && s.available);
-  const ruleSources = eligibleSources.filter((source) => !source.capabilities || source.capabilities.workflowEventKinds.length > 0);
+  const ruleSources = eligibleSources.filter(
+    (source) =>
+      !source.capabilities || source.capabilities.workflowEventKinds.length > 0,
+  );
   const selectedFilter = eligibleSources.some(
     (s) => s.connectorId === sourceFilter,
   )
@@ -246,7 +229,6 @@ function AccountContents({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Search your accounts</h2>
         <p className="mt-1 text-xs text-ink-3">
           Choose what your companion can search in this workspace. Enabled
           accounts refresh about every two minutes while AnimaOS is running.
@@ -266,7 +248,7 @@ function AccountContents({
       )}
       {!loading && sources.length === 0 && (
         <p className="text-xs text-ink-3">
-          Connect a mail, Drive or Calendar account in Services to get started.
+          Connect a mail, Drive or Calendar account above to get started.
         </p>
       )}
       <div className="space-y-3">
@@ -321,28 +303,43 @@ function AccountContents({
                 {source.error}
               </p>
             )}
-            {source.enabled && source.settings && source.settingsRevision && source.capabilities && (
-              <SourceSearchSettings
-                key={`${source.connectorId}:${source.generation}:${source.settingsRevision}`}
-                source={source}
-                disabled={blocked}
-                onSave={(settings) => {
-                  if (settings.historyDepth === 'recent' || settings.attachmentText === 'metadataOnly') {
-                    setHits(null);
-                    setItem(null);
-                  }
-                  void run(async () => {
-                    const next = await api.connectedSearch.setSource(agentId, source.connectorId, {
-                      enabled: true,
-                      expectedGeneration: source.generation,
-                      expectedSettingsRevision: source.settingsRevision,
-                      settings,
-                    });
-                    if (alive.current) acceptSources(currentSources.current.map((item) => item.connectorId === next.connectorId ? next : item));
-                  }, 'Search settings saved.');
-                }}
-              />
-            )}
+            {source.enabled &&
+              source.settings &&
+              source.settingsRevision &&
+              source.capabilities && (
+                <SourceSearchSettings
+                  key={`${source.connectorId}:${source.generation}:${source.settingsRevision}`}
+                  source={source}
+                  disabled={blocked}
+                  onSave={(settings) => {
+                    if (
+                      settings.historyDepth === 'recent' ||
+                      settings.attachmentText === 'metadataOnly'
+                    ) {
+                      setHits(null);
+                      setItem(null);
+                    }
+                    void run(async () => {
+                      const next = await api.connectedSearch.setSource(
+                        agentId,
+                        source.connectorId,
+                        {
+                          enabled: true,
+                          expectedGeneration: source.generation,
+                          expectedSettingsRevision: source.settingsRevision,
+                          settings,
+                        },
+                      );
+                      if (alive.current)
+                        acceptSources(
+                          currentSources.current.map((item) =>
+                            item.connectorId === next.connectorId ? next : item,
+                          ),
+                        );
+                    }, 'Search settings saved.');
+                  }}
+                />
+              )}
           </article>
         ))}
       </div>
@@ -468,7 +465,9 @@ function AccountContents({
                 {providerName(hit.provider)} · indexed {date(hit.indexedAtMs)}
                 {hit.truncated ? ' · shortened text' : ''}
                 {hit.contentRole === 'attachment' ? ' · attachment' : ''}
-                {hit.extractionStatus && hit.extractionStatus !== 'ready' ? ` · ${hit.extractionStatus}` : ''}
+                {hit.extractionStatus && hit.extractionStatus !== 'ready'
+                  ? ` · ${hit.extractionStatus}`
+                  : ''}
               </p>
             </article>
           ))}
@@ -508,10 +507,14 @@ function AccountContents({
             </p>
           )}
           {item.extractionStatus && item.extractionStatus !== 'ready' && (
-            <p className="text-xs text-ink-3">Some content could not be included: {item.extractionStatus}.</p>
+            <p className="text-xs text-ink-3">
+              Some content could not be included: {item.extractionStatus}.
+            </p>
           )}
           {item.omissions && item.omissions.length > 0 && (
-            <p className="text-xs text-ink-3">The retained text covers only supported parts of this document.</p>
+            <p className="text-xs text-ink-3">
+              The retained text covers only supported parts of this document.
+            </p>
           )}
           {safeSourceUrl(item.sourceUrl) && (
             <a
@@ -538,8 +541,8 @@ function AccountContents({
           fresh baseline. Polling covers retained content and can miss activity
           between refreshes. Workflow approval steps still apply.
         </p>
-        <a href="#/work" className="text-xs text-accent underline">
-          Manage saved workflows and review runs
+        <a href="#/automations/steps" className="text-xs text-accent underline">
+          See your step by step work
         </a>
         <div>
           <button
@@ -553,7 +556,7 @@ function AccountContents({
         </div>
         {!templates.length && !loading && (
           <p className="text-xs text-ink-3">
-            Save a workflow under Work before creating an account rule.
+            Save steps to use again under Automations first.
           </p>
         )}
         {editor && (

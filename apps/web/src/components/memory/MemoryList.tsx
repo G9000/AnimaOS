@@ -8,7 +8,6 @@ import type {
 import { MAX_MEMORY_EDIT_CHARS } from '@animaos/sdk';
 
 import { formatWhen } from '../../lib/approvals';
-import { PhosphorIcon } from '../PhosphorIcon';
 import {
   DELETE_MEMORY_PROMPT,
   MEMORY_TYPE_LABELS,
@@ -26,15 +25,10 @@ import {
   formatCount,
 } from './memory-ui';
 import { RevealedText } from './RevealedText';
+import { SettingsMore } from '../settings/SettingsKit';
 
 const TRAIL_FAILED = 'Couldn’t load the trail.';
 const TRAIL_EMPTY = 'Nothing else cites this memory.';
-const MEMORY_ICONS = {
-  fact: 'memory',
-  observation: 'eye',
-  task_result: 'check',
-  reflection: 'idea',
-} as const;
 
 export interface MemoryListProps {
   memories: readonly MemoryEntry[];
@@ -56,7 +50,7 @@ export function MemoryList({
   onDone,
 }: MemoryListProps) {
   return (
-    <ul className="memory-list">
+    <ul className="sk-rows">
       {memories.map((memory) => (
         <MemoryRow
           key={memory.id}
@@ -87,7 +81,6 @@ function MemoryRow({
   onDone,
 }: { memory: MemoryEntry } & Omit<MemoryListProps, 'memories'>) {
   const [mode, setMode] = useState<Mode>('view');
-  const [expanded, setExpanded] = useState(false);
   const [deleteSnapshot, setDeleteSnapshot] = useState<MemoryEntry | null>(
     null,
   );
@@ -113,13 +106,20 @@ function MemoryRow({
     setTrail(trace ? { state: 'ready', trace } : { state: 'failed' });
   };
 
-  // A long memory shows its first lines until asked for the rest.
-  const long =
-    displayedMemory.content.length > 280 ||
-    (displayedMemory.content.match(/\n/g)?.length ?? 0) > 3;
-
   return (
-    <li className="memory-item">
+    <SettingsMore
+      as="li"
+      eager
+      title={<RevealedText text={displayedMemory.content} />}
+      description={
+        <>
+          {MEMORY_TYPE_LABELS[displayedMemory.type]} ·{' '}
+          <time dateTime={new Date(displayedMemory.createdAt).toISOString()}>
+            {formatWhen(displayedMemory.createdAt)}
+          </time>
+        </>
+      }
+    >
       {mode === 'edit' ? (
         <MemoryEditor
           memory={memory}
@@ -134,46 +134,18 @@ function MemoryRow({
           onCancel={() => setMode('view')}
         />
       ) : (
-        <div className="memory-item-body">
-          <span className="memory-item-icon" aria-hidden>
-            <PhosphorIcon name={MEMORY_ICONS[displayedMemory.type]} />
-          </span>
-          <p
-            className={`memory-content${long && !expanded ? ' is-clamped' : ''}`}
-          >
-            <RevealedText text={displayedMemory.content} />
-          </p>
-          {long && (
-            <button
-              type="button"
-              className="memory-more"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? 'Show less' : 'Show all'}
-            </button>
+        <p>
+          {importanceLabel(displayedMemory.importance)} importance
+          {!!displayedMemory.tags?.length && (
+            <span className="memory-tags" aria-label="Tags" role="list">
+              {displayedMemory.tags.map((tag) => (
+                <span key={tag} className="memory-chip" role="listitem">
+                  <RevealedText text={tag} />
+                </span>
+              ))}
+            </span>
           )}
-          <div className="memory-meta">
-            <span className="memory-label">
-              {MEMORY_TYPE_LABELS[displayedMemory.type]}
-            </span>
-            <span>
-              {importanceLabel(displayedMemory.importance)} importance
-            </span>
-            <time dateTime={new Date(displayedMemory.createdAt).toISOString()}>
-              {formatWhen(displayedMemory.createdAt)}
-            </time>
-            {displayedMemory.tags && displayedMemory.tags.length > 0 && (
-              <ul className="memory-tags" aria-label="Tags">
-                {displayedMemory.tags.map((tag) => (
-                  <li key={tag} className="memory-chip">
-                    <RevealedText text={tag} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
+        </p>
       )}
       {mode === 'delete' && (
         <ConfirmRow
@@ -206,7 +178,7 @@ function MemoryRow({
           ) : (
             <button
               type="button"
-              className="ui-button is-quiet"
+              className="ui-button"
               onClick={() => setMode('edit')}
             >
               Edit
@@ -214,7 +186,7 @@ function MemoryRow({
           )}
           <button
             type="button"
-            className="ui-button is-quiet"
+            className="ui-button"
             onClick={() => {
               setDeleteSnapshot(memory);
               setMode('delete');
@@ -224,7 +196,7 @@ function MemoryRow({
           </button>
           <button
             type="button"
-            className="ui-button is-quiet"
+            className="ui-button"
             aria-expanded={trail !== null}
             onClick={() => void toggleTrail()}
           >
@@ -233,7 +205,7 @@ function MemoryRow({
         </div>
       )}
       {trail && <TrailView trail={trail} memory={memory} facts={facts} />}
-    </li>
+    </SettingsMore>
   );
 }
 
@@ -390,14 +362,10 @@ function MemoryEditor({
         />
       </label>
       <div className="memory-actions">
-        <button
-          type="submit"
-          className="ui-button is-quiet"
-          disabled={!canSave}
-        >
+        <button type="submit" className="ui-button" disabled={!canSave}>
           Save
         </button>
-        <button type="button" className="ui-button is-quiet" onClick={onCancel}>
+        <button type="button" className="ui-button" onClick={onCancel}>
           Cancel
         </button>
       </div>

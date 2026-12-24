@@ -81,9 +81,6 @@ describe('AgentFilesPanel', () => {
       await screen.findByText('Saved in settings (no SOUL.md file)'),
     ).toBeInTheDocument();
     expect(screen.getByText(/Current preview · Captured/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/keeps its accepted snapshot/),
-    ).toBeInTheDocument();
     expect(screen.queryByText(/PRIVATE/)).not.toBeInTheDocument();
   });
 

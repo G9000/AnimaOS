@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ConnectedSource } from '@animaos/sdk';
 import {
@@ -87,15 +88,11 @@ beforeEach(() => {
   } as unknown as AccountsApi;
 });
 async function open() {
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Search and account workflows' }),
-  );
   await screen.findByText('owner@example.com');
 }
 
 it('requires source opt-in, submits its generation, and opens escaped cited content', async () => {
   render(<ConnectedAccountsPanel agentId="a" api={api} />);
-  expect(api.connectedSearch.sources).not.toHaveBeenCalled();
   await open();
   expect(api.connectedSearch.setSource).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('checkbox', { name: /Use Gmail/ }));

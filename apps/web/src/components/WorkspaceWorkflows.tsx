@@ -11,6 +11,11 @@ import {
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 import { WorkflowTemplates } from './WorkflowTemplates';
+import {
+  SettingsCard,
+  SettingsMore,
+  SettingsSection,
+} from './settings/SettingsKit';
 import { useLatest } from '../hooks/useLatest';
 import { useRenderScope } from '../hooks/useRenderScope';
 import { WorkflowAttemptInspector } from './workflows/WorkflowAttemptInspector';
@@ -101,11 +106,9 @@ function definitionError(draft: WorkflowInput): string | null {
 export function WorkspaceWorkflows({
   agents,
   online,
-  onCountChange,
 }: {
   agents: readonly AgentDetail[];
   online: boolean;
-  onCountChange?: (count: number | null) => void;
 }) {
   const [selection, setSelection] = useState('');
   const agentId = agents.some((agent) => agent.id === selection)
@@ -113,44 +116,35 @@ export function WorkspaceWorkflows({
     : (agents[0]?.id ?? '');
   const membership = JSON.stringify(agents.map((agent) => agent.id).sort());
   return (
-    <div className="space-y-5">
-      <p className="text-sm leading-relaxed text-ink-3">
-        Saved tasks, approval checkpoints, and questions run in order. Each task
-        uses the agent’s current permissions.
-      </p>
-      <label className="block space-y-2 text-sm">
-        Agent
-        <select
-          className="field"
-          aria-label="Agent"
-          value={agentId}
-          onChange={(event) => {
-            onCountChange?.(null);
-            setSelection(event.target.value);
-          }}
-          disabled={!agents.length}
-        >
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}
-            </option>
-          ))}
-        </select>
-      </label>
+    <>
+      {agents.length > 1 && (
+        <label className="sk-field">
+          Agent
+          <select
+            className="field"
+            aria-label="Agent"
+            value={agentId}
+            onChange={(event) => setSelection(event.target.value)}
+          >
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {agentId ? (
         <WorkflowAgentView
           key={agentId}
           agentId={agentId}
           membership={membership}
           online={online}
-          onCountChange={onCountChange}
         />
       ) : (
-        <p className="text-sm text-ink-3">
-          Create an agent to start a workflow.
-        </p>
+        <p>Create an agent to start step by step work.</p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -160,14 +154,12 @@ export function WorkflowAgentView({
   online,
   surface = 'work',
   refreshKey,
-  onCountChange,
 }: {
   agentId: string;
   membership: string;
   online: boolean;
   surface?: 'work' | 'chat';
   refreshKey?: string | number;
-  onCountChange?: (count: number | null) => void;
 }) {
   const draftKey = `anima:workflow-draft:${agentId}`;
   const commandKey = `anima:workflow-command:${agentId}`;
@@ -194,7 +186,6 @@ export function WorkflowAgentView({
     stored<Command>(commandKey),
   );
   const [refresh, setRefresh] = useState(0);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [newWorkflowOpen, setNewWorkflowOpen] = useState(false);
   const contextKey = JSON.stringify([agentId, membership, online]);
   const context = useRenderScope(contextKey);
@@ -221,10 +212,6 @@ export function WorkflowAgentView({
     !online || !current || current.loading || !current.workflows || saving;
   const validContext = () =>
     mounted.current && contextRef.current === context && online;
-
-  useEffect(() => {
-    if (current?.workflows) onCountChange?.(current.workflows.length);
-  }, [current?.workflows, onCountChange]);
 
   useEffect(() => {
     const update = (event: Event) => {
@@ -261,7 +248,8 @@ export function WorkflowAgentView({
       count += 1;
       setLoaded((previous) => ({
         context,
-        listVersion: previous?.context === context ? previous.listVersion : undefined,
+        listVersion:
+          previous?.context === context ? previous.listVersion : undefined,
         workflows: previous?.context === context ? previous.workflows : null,
         error: null,
         loading: true,
@@ -374,93 +362,54 @@ export function WorkflowAgentView({
     ];
     edit({ steps });
   };
+  // A card is made again with every step it takes; it stays open meanwhile.
+  const [openIds, setOpenIds] = useState<readonly string[]>([]);
   const validation = definitionError(draft);
   const error =
     actionError?.context === context ? actionError.message : current?.error;
 
   const chat = surface === 'chat';
-  const activity = useGoalActivity(agentId, online && !chat && current?.workflows?.length ? current.listVersion ?? null : null);
+  const activity = useGoalActivity(
+    agentId,
+    online && !chat && current?.workflows?.length
+      ? (current.listVersion ?? null)
+      : null,
+  );
   const visibleWorkflows = (current?.workflows ?? []).filter(
     (workflow) =>
       !chat ||
       (workflow.status !== 'completed' && workflow.status !== 'cancelled'),
   );
   if (chat && !visibleWorkflows.length && !pending && !error) return null;
-  const Container = chat ? 'section' : 'div';
-
-  return (
-    <Container
-      aria-label={chat ? 'Active workflows' : undefined}
-      className={chat ? 'space-y-5' : 'settings-workflows'}
+  const refreshButton = (
+    <button
+      type="button"
+      className={chat ? buttonClass : 'ui-button'}
+      disabled={!online || saving || current?.loading}
+      onClick={() => {
+        if (validContext()) setRefresh((value) => value + 1);
+      }}
     >
-      {!chat && (
-        <header className="settings-workflows-head">
-          <h2>Workflows</h2>
-          <button
-            type="button"
-            className="studio-tool-button"
-            disabled={!online || saving || current?.loading}
-            aria-expanded={newWorkflowOpen}
-            onClick={() => setNewWorkflowOpen((open) => !open)}
-          >
-            <PhosphorIcon name={newWorkflowOpen ? 'close' : 'plus'} />
-            {newWorkflowOpen ? 'Close' : 'New workflow'}
-          </button>
-        </header>
-      )}
-      {chat && visibleWorkflows.length > 0 && (
-        <h2 className="text-base font-semibold">Active workflows</h2>
-      )}
-      {!chat && (
-        <details
-          onToggle={(event) => setTemplatesOpen(event.currentTarget.open)}
-        >
-          <summary className="cursor-pointer rounded-xl border border-line px-4 py-3 text-sm font-semibold">
-            Reusable templates
-          </summary>
-          {templatesOpen && (
-            <div className="pt-4">
-              <WorkflowTemplates
-                agentId={agentId}
-                online={online}
-                workflows={current?.workflows ?? []}
-                refreshKey={refreshKey}
-                onRun={() => notifyWorkflowChange(agentId)}
-              />
-            </div>
-          )}
-        </details>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={!online || saving || current?.loading}
-          onClick={() => {
-            if (validContext()) setRefresh((value) => value + 1);
-          }}
-        >
-          <PhosphorIcon name="again" />
-          Refresh workflows
-        </button>
-        {current?.paused && (
-          <p className="text-sm text-ink-3">
-            Automatic refresh paused. Use Refresh workflows to check again.
-          </p>
-        )}
-      </div>
+      <PhosphorIcon name="again" />
+      Refresh
+    </button>
+  );
+  const troubles = (
+    <>
       {!online ? (
-        <p role="status">Offline. Reconnect to load workflows.</p>
+        <p role="status">Offline. Reconnect to load this.</p>
       ) : (
-        (!current || current.loading) && <p role="status">Loading workflows…</p>
+        (!current || (current.loading && !current.workflows)) && (
+          <p role="status">Loading…</p>
+        )
       )}
       {error && (
-        <p
-          role="alert"
-          className="inline-error"
-        >
+        <p role="alert" className="inline-error">
           {error}
         </p>
+      )}
+      {current?.paused && (
+        <p>It stopped checking by itself. Refresh to check again.</p>
       )}
       {pending && (
         <div className="space-y-3 rounded-xl border border-line p-4 text-sm">
@@ -488,7 +437,73 @@ export function WorkflowAgentView({
           </button>
         </div>
       )}
-      {surface === 'work' && newWorkflowOpen && (
+    </>
+  );
+  const cards =
+    online &&
+    visibleWorkflows.map((workflow) => (
+      <WorkflowCard
+        key={`${workflow.id}:${workflow.revision}`}
+        agentId={agentId}
+        workflow={workflow}
+        goal={activity.linked('workflow', workflow.id)}
+        disabled={disabled || !!pending}
+        asRow={!chat}
+        open={openIds.includes(workflow.id)}
+        onOpenChange={(open) =>
+          setOpenIds((ids) => {
+            const others = ids.filter((id) => id !== workflow.id);
+            return open ? [...others, workflow.id] : others;
+          })
+        }
+        onResume={(input) =>
+          void mutate({ type: 'resume', id: workflow.id, input })
+        }
+        onCancel={() =>
+          void mutate({
+            type: 'cancel',
+            id: workflow.id,
+            input: { revision: workflow.revision },
+          })
+        }
+      />
+    ));
+
+  if (chat)
+    return (
+      <section aria-label="Active workflows" className="space-y-5">
+        {visibleWorkflows.length > 0 && (
+          <h2 className="text-base font-semibold">Active workflows</h2>
+        )}
+        <div className="flex flex-wrap items-center gap-3">{refreshButton}</div>
+        {troubles}
+        {cards}
+      </section>
+    );
+
+  const idle = online && current?.workflows && !current.loading && !error;
+  return (
+    <SettingsSection
+      title="Step by step"
+      part="steps"
+      description="Work done in order. It stops for your OK or an answer where you say so."
+      action={
+        <>
+          {(error || current?.paused) && refreshButton}
+          <button
+            type="button"
+            className="ui-button is-quiet"
+            disabled={!online || saving}
+            aria-expanded={newWorkflowOpen}
+            onClick={() => setNewWorkflowOpen((open) => !open)}
+          >
+            {newWorkflowOpen ? 'Close' : 'New'}
+          </button>
+        </>
+      }
+    >
+      {troubles}
+      {newWorkflowOpen && (
         <form
           className="settings-workflow-form"
           onSubmit={(event) => {
@@ -615,36 +630,21 @@ export function WorkflowAgentView({
           </button>
         </form>
       )}
-      {!chat &&
-        online &&
-        current?.workflows?.length === 0 &&
-        !current.loading && (
-          <p className="rounded-2xl border border-dashed border-line p-8 text-sm text-ink-3">
-            No workflows yet for this agent.
-          </p>
-        )}
-      {activity.unavailable && <p className="text-sm text-ink-3">Goal progress unavailable. Refresh workflows to try again.</p>}
-      {online &&
-        visibleWorkflows.map((workflow) => (
-          <WorkflowCard
-            key={`${workflow.id}:${workflow.revision}`}
-            agentId={agentId}
-            workflow={workflow}
-            goal={activity.linked('workflow', workflow.id)}
-            disabled={disabled || !!pending}
-            onResume={(input) =>
-              void mutate({ type: 'resume', id: workflow.id, input })
-            }
-            onCancel={() =>
-              void mutate({
-                type: 'cancel',
-                id: workflow.id,
-                input: { revision: workflow.revision },
-              })
-            }
-          />
-        ))}
-    </Container>
+      {activity.unavailable && (
+        <p>Goal progress is not available. Refresh to try again.</p>
+      )}
+      <SettingsCard>
+        {cards}
+        <WorkflowTemplates
+          agentId={agentId}
+          online={online}
+          workflows={current?.workflows ?? []}
+          refreshKey={refreshKey}
+          onRun={() => notifyWorkflowChange(agentId)}
+          empty={Boolean(idle) && visibleWorkflows.length === 0}
+        />
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 
@@ -653,6 +653,9 @@ function WorkflowCard({
   workflow,
   goal,
   disabled,
+  asRow,
+  open,
+  onOpenChange,
   onResume,
   onCancel,
 }: {
@@ -660,6 +663,10 @@ function WorkflowCard({
   workflow: WorkflowRun;
   goal?: ChatGoal;
   disabled: boolean;
+  /** One opening row of the Automations page, not a card in the chat. */
+  asRow: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onResume: (input: WorkflowResumeInput) => void;
   onCancel: () => void;
 }) {
@@ -686,22 +693,30 @@ function WorkflowCard({
     (item) => item.status === 'cancelled',
   ).length;
   const remaining = workflow.steps.length - finished - stopped;
-  return (
-    <article
-      aria-label={workflow.title}
-      className="settings-workflow-card space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6"
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-lg font-semibold">{workflow.title}</h3>
-        <span className="text-sm text-ink-3">
-          {workflow.paused && !terminal ? 'Paused' : labels[workflow.status]}
-        </span>
-      </div>
-      <p className="text-sm text-ink-3">
-        {finished} of {workflow.steps.length} steps finished · {remaining}{' '}
-        remaining
-        {stopped > 0 && ` · ${stopped} stopped`}
-      </p>
+  const at = Math.min(workflow.currentStep + 1, workflow.steps.length);
+  const of = `${at} of ${workflow.steps.length}`;
+  const now = terminal ? (
+    workflow.status === 'completed' ? (
+      'Finished'
+    ) : (
+      'Cancelled'
+    )
+  ) : workflow.paused ? (
+    `Paused at step ${of}`
+  ) : workflow.status === 'running' ? (
+    `Step ${of}: ${step?.title ?? ''}`
+  ) : (
+    <span className="settings-late">
+      Step {of}{' '}
+      {workflow.status === 'awaiting_approval'
+        ? 'needs your OK'
+        : workflow.status === 'awaiting_input'
+          ? 'needs an answer'
+          : 'needs you to check it'}
+    </span>
+  );
+  const details = (
+    <>
       {workflow.paused && !terminal && (
         <p className="text-sm text-ink-3">
           Paused. No new task will start. A task already started may finish.
@@ -733,10 +748,12 @@ function WorkflowCard({
         (step.status === 'pending' || step.status === 'running') && (
           <p className="text-sm text-ink-3">Waiting for an execution slot</p>
         )}
-      <ol className="space-y-3">
+      <ol className="workflow-steps space-y-3">
         {workflow.steps.map((saved, index) => (
           <li
             key={saved.id}
+            data-status={saved.status}
+            data-here={(!terminal && index === workflow.currentStep) || undefined}
             className="space-y-2 rounded-xl border border-line p-4"
           >
             <p className="text-sm font-semibold">
@@ -974,6 +991,45 @@ function WorkflowCard({
           </ol>
         </details>
       )}
+    </>
+  );
+  if (asRow)
+    return (
+      <SettingsMore
+        eager
+        className="workflow-row"
+        title={workflow.title}
+        description={now}
+        defaultOpen={open}
+        onOpenChange={onOpenChange}
+      >
+        <article aria-label={workflow.title} className="workflow-body">
+          <p>
+            {finished} of {workflow.steps.length} steps finished · {remaining}{' '}
+            remaining
+            {stopped > 0 && ` · ${stopped} stopped`}
+          </p>
+          {details}
+        </article>
+      </SettingsMore>
+    );
+  return (
+    <article
+      aria-label={workflow.title}
+      className="settings-workflow-card space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-lg font-semibold">{workflow.title}</h3>
+        <span className="text-sm text-ink-3">
+          {workflow.paused && !terminal ? 'Paused' : labels[workflow.status]}
+        </span>
+      </div>
+      <p className="text-sm text-ink-3">
+        {finished} of {workflow.steps.length} steps finished · {remaining}{' '}
+        remaining
+        {stopped > 0 && ` · ${stopped} stopped`}
+      </p>
+      {details}
     </article>
   );
 }

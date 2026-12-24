@@ -1,3 +1,4 @@
+import { openRow } from './fixtures/journeys';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type {
   RunOutcome,
@@ -171,9 +172,9 @@ for (const [name, viewport] of [
 
     // Exercise the real settings route and checkbox rather than injecting the
     // preference through localStorage or calling the component's implementation.
-    await page.evaluate(() => { location.hash = '#/appearance'; });
-    await page.getByRole('switch', { name: /Advanced input/ }).click();
-    await page.getByRole('button', { name: 'Open companion chat' }).click();
+    await page.evaluate(() => { location.hash = '#/you/chat'; });
+    await page.getByRole('switch', { name: /^Show Do, Plan and the model/ }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await page.locator('summary').filter({ hasText: /^Success criteria$/ }).click();
     await page.getByRole('checkbox', { name: 'Check this result' }).check();
     await page.getByPlaceholder('Message Anima…').fill('Prepare a summary in the workspace.');
@@ -276,12 +277,10 @@ test('saved-task form keeps the oracle private and dispatches only on explicit R
   });
   await open();
   expect(fixture.calls.filter((call) => call.path.startsWith('/api/task-regression'))).toEqual([]);
-  await page.evaluate(() => { location.hash = '#/profile'; });
-  const entry = page.getByRole('button', { name: 'Compare on saved tasks', exact: true });
-  await expect(entry).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => { location.hash = '#/models'; });
+  await expect(page.getByText('Try changes on sample tasks')).toBeVisible();
   expect(fixture.calls.filter((call) => call.path.startsWith('/api/task-regression'))).toEqual([]);
-  await entry.click();
-  const panel = page.getByRole('group', { name: 'Saved task comparisons' });
+  const panel = await openRow(page, 'Try changes on sample tasks');
   await expect(panel.getByRole('textbox', { name: 'Candidate model', exact: true })).toHaveValue('test-model');
   await panel.getByRole('button', { name: 'Create task suite' }).click();
   await expect(panel.getByLabel('Synthetic suite JSON')).toBeHidden();

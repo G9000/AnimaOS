@@ -1,9 +1,19 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { getConfig, screen, waitFor, within } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { daemon, type AgentAutonomy } from '../../lib/daemon-api';
-import { AutonomyCard, denyPatternProblem } from './AutonomyCard';
+import { SettingsRows } from '../settings/SettingsKit';
+import {
+  ALWAYS_ASKS,
+  AlwaysAsks,
+  AutonomyMode,
+  denyPatternProblem,
+  SmartCheck,
+  useAutonomy,
+} from './AutonomyCard';
 
 const FREE: AgentAutonomy = {
   mode: 'free',
@@ -40,35 +50,76 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
   return save;
 }
 
+/** The parts of the Permissions page that read and set autonomy. */
+function AutonomyCard({
+  agentId,
+  revision,
+  onModeChanged,
+}: {
+  agentId: string;
+  revision?: number;
+  onModeChanged?: () => void;
+}) {
+  const view = useAutonomy(agentId, revision, onModeChanged);
+  return (
+    <SettingsRows>
+      <AutonomyMode {...view} />
+      <SmartCheck {...view} />
+      <AlwaysAsks />
+    </SettingsRows>
+  );
+}
+
+const mode = (name: string) => screen.getByRole('radio', { name });
+const free = 'Only for risky things';
+const strict = 'Before every change';
+
 describe('AutonomyCard', () => {
   it('switches between the preset modes and tells whoever shows the rules', async () => {
     const user = userEvent.setup();
     const save = mockDaemon();
     const onModeChanged = vi.fn();
     render(<AutonomyCard agentId="agent-1" onModeChanged={onModeChanged} />);
-    const free = await screen.findByRole('radio', { name: /^Only for risky things/ });
-    expect(free).toBeChecked();
-    expect(screen.getByText('Recommended')).toBeVisible();
-    await user.click(screen.getByRole('radio', { name: /^Before every change/ }));
-    await waitFor(() =>
-      expect(screen.getByRole('radio', { name: /^Before every change/ })).toBeChecked(),
-    );
+    await waitFor(() => expect(mode(free)).toBeChecked());
+    expect(screen.getByText(/Dangerous things still ask/)).toBeVisible();
+    await user.click(mode(strict));
+    await waitFor(() => expect(mode(strict)).toBeChecked());
+    expect(
+      screen.getByText('Asks before it changes or runs anything.'),
+    ).toBeVisible();
     expect(save).toHaveBeenCalledWith('agent-1', { mode: 'strict' });
     expect(onModeChanged).toHaveBeenCalledOnce();
   });
 
-  it('shows Custom when the owner set their own rules, and reads again on a new revision', async () => {
+  it('shows an own mix as neither choice, and reads again on a new revision', async () => {
     vi.spyOn(daemon, 'autonomy')
       .mockResolvedValueOnce(FREE)
       .mockResolvedValue({ ...FREE, mode: 'custom' });
     const { rerender } = render(<AutonomyCard agentId="agent-1" />);
-    expect(await screen.findByRole('radio', { name: /^Only for risky things/ })).toBeChecked();
-    const custom = () => screen.getByText('Custom').parentElement!;
-    expect(custom()).not.toHaveAttribute('aria-current');
+    await waitFor(() => expect(mode(free)).toBeChecked());
     rerender(<AutonomyCard agentId="agent-1" revision={1} />);
-    await waitFor(() => expect(custom()).toHaveAttribute('aria-current', 'true'));
-    expect(screen.getByRole('radio', { name: /^Only for risky things/ })).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: /^Before every change/ })).not.toBeChecked();
+    expect(await screen.findByText('Your own mix, set below')).toBeVisible();
+    expect(mode(free)).not.toBeChecked();
+    expect(mode(strict)).not.toBeChecked();
+  });
+
+  it('keeps how much an agent asks out of the agent’s own reach', async () => {
+    const save = mockDaemon();
+    const agent = createAgent({ allow: () => true });
+    render(<AutonomyCard agentId="agent-1" />);
+    await waitFor(() => expect(mode(free)).toBeChecked());
+    expect(agent.snapshot().map((entry) => entry.label)).not.toContain(
+      'When it asks you',
+    );
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [
+          { ref: 'When it asks you', action: 'setValue', args: ['strict'] },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('turns the smart check on', async () => {
@@ -79,7 +130,7 @@ describe('AutonomyCard', () => {
     expect(smart).toHaveAttribute('aria-checked', 'false');
     expect(
       screen.getByText(
-        "Let anima's model approve risky commands it judges safe. Each one costs an extra model call.",
+        'Let the model approve risky commands it judges safe. Each one costs an extra model call.',
       ),
     ).toBeVisible();
     await user.click(smart);
@@ -111,61 +162,12 @@ describe('AutonomyCard', () => {
     ).toBeNull();
   });
 
-  it('adds and removes blocked commands, refusing empty, long and repeated ones', async () => {
-    const user = userEvent.setup();
-    const save = mockDaemon();
-    render(<AutonomyCard agentId="agent-1" />);
-    const blocked = await screen.findByRole('list', { name: 'Always blocked' });
-    expect(within(blocked).getByText('rm -rf build/*')).toBeVisible();
-    const input = screen.getByRole('textbox', { name: 'Command to block' });
-    const add = screen.getByRole('button', { name: 'Add' });
-
-    await user.type(input, '   ');
-    await user.click(add);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Type a command to block.',
-    );
-    await user.clear(input);
-    await user.type(input, 'rm -rf build/*');
-    await user.click(add);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'That command is already blocked.',
-    );
-    expect(save).not.toHaveBeenCalled();
-
-    await user.clear(input);
-    await user.type(input, ' npm publish* ');
-    await user.click(add);
-    expect(save).toHaveBeenCalledWith('agent-1', {
-      denyPatterns: ['rm -rf build/*', 'npm publish*'],
-    });
-    expect(await within(blocked).findByText('npm publish*')).toBeVisible();
-    expect(input).toHaveValue('');
-
-    await user.click(
-      screen.getByRole('button', { name: 'Unblock rm -rf build/*' }),
-    );
-    expect(save).toHaveBeenLastCalledWith('agent-1', {
-      denyPatterns: ['npm publish*'],
-    });
-    await waitFor(() =>
-      expect(within(blocked).queryByText('rm -rf build/*')).toBeNull(),
-    );
-  });
-
-  it('lists what always asks, in any mode', async () => {
+  it('lists what always asks, in any mode', () => {
     mockDaemon();
     render(<AutonomyCard agentId="agent-1" />);
-    const asks = await screen.findByRole('list', {
-      name: 'Always asks, in any mode',
-    });
-    for (const item of [
-      'Sending email',
-      'Calendar changes',
-      'Editing AGENTS.md or CLAUDE.md',
-      'Installing bundles or MCP servers',
-      'Handing keys to apps',
-    ])
+    const asks = screen.getByRole('list', { name: 'What always asks' });
+    expect(ALWAYS_ASKS).toContain('Sending email');
+    for (const item of ALWAYS_ASKS)
       expect(within(asks).getByText(item)).toBeVisible();
   });
 
@@ -174,9 +176,9 @@ describe('AutonomyCard', () => {
       Object.assign(new Error('conflict'), { status: 409 }),
     );
     render(<AutonomyCard agentId="helper-1" />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Helpers follow their companion's autonomy.",
-    );
+    expect(
+      await screen.findByText("Helpers follow their companion's autonomy."),
+    ).toBeVisible();
   });
 });
 

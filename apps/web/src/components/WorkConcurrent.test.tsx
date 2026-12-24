@@ -1,11 +1,11 @@
-import { startTransition, Suspense, useLayoutEffect, useState } from 'react';
+import { startTransition, Suspense, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentTasks, WorkflowRun } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
-import { AgentProactiveView, AgentTasksView } from './AgentWork';
-import { WorkspaceHub } from './WorkspaceHub';
+import { WorkPage } from '../pages/WorkPage';
+import { AgentTasksView } from './AgentWork';
 import { WorkspaceWorkflows } from './WorkspaceWorkflows';
 
 const agents: AgentDetail[] = [
@@ -43,7 +43,15 @@ function WorkHarness({ surface }: { surface: 'tasks' | 'hub' | 'workflows' }) {
         {surface === 'tasks' ? (
           <AgentTasksView agentId="alpha" name="Alpha" online={!next} />
         ) : surface === 'hub' ? (
-          <WorkspaceHub agents={agents} online={!next} initialSection="Tasks" />
+          <WorkPage
+            agent={agents[0]}
+            agents={agents}
+            online={!next}
+            epoch={0}
+            disabled={false}
+            onOpenChat={() => undefined}
+            onUseFile={async () => undefined}
+          />
         ) : (
           <WorkspaceWorkflows agents={agents} online={!next} />
         )}
@@ -66,7 +74,11 @@ async function interruptRender() {
   expect(screen.queryByText('Loading next view')).not.toBeInTheDocument();
 }
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(daemon, 'listWorkflowTemplates').mockResolvedValue([]);
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockReturnValue(new Promise(() => {}));
+});
 afterEach(() => vi.restoreAllMocks());
 
 it('keeps the committed task editor read live through an interrupted disconnect', async () => {
@@ -93,33 +105,5 @@ it('keeps the committed workflow read live through an interrupted disconnect', a
   render(<WorkHarness surface="workflows" />);
   await interruptRender();
   await act(async () => pending.resolve([]));
-  expect(screen.getByText('No workflows yet for this agent.')).toBeVisible();
-});
-
-it('clears the previous agent schedule error before committing the next agent view', async () => {
-  const pending = deferred<{ schedules: [] }>();
-  vi.spyOn(daemon, 'listSchedules')
-    .mockRejectedValueOnce(new Error('Previous agent error'))
-    .mockReturnValue(pending.promise);
-  vi.spyOn(daemon, 'listConnectors').mockResolvedValue({ connectors: [] });
-  const observed: Array<string | null> = [];
-  function Harness() {
-    const [next, setNext] = useState(false);
-    useLayoutEffect(() => {
-      if (next) observed.push(screen.queryByRole('alert')?.textContent ?? null);
-    }, [next]);
-    return (
-      <>
-        <button onClick={() => setNext(true)}>Switch agent</button>
-        <AgentProactiveView agentId={next ? 'beta' : 'alpha'} name="Agent" />
-      </>
-    );
-  }
-  render(<Harness />);
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Previous agent error',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Switch agent' }));
-  expect(observed).toEqual([null]);
-  await act(async () => pending.resolve({ schedules: [] }));
+  expect(await screen.findByText(/Nothing step by step yet/)).toBeVisible();
 });

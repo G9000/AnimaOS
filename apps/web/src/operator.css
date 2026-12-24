@@ -10,11 +10,6 @@ button.bg-accent {
   border: 0;
   border-radius: 0;
 }
-.studio-sidebar {
-  width: 210px;
-  border-right: 1px solid var(--color-line);
-  background: var(--ph-panel);
-}
 .studio-brand {
   min-height: 60px;
   padding: 16px;
@@ -31,37 +26,8 @@ button.bg-accent {
   letter-spacing: 1px;
   writing-mode: horizontal-tb;
 }
-.studio-sidebar .studio-presence {
-  margin: 12px;
-  padding: 12px;
-}
-.studio-navigation {
-  padding: 10px;
-  gap: 3px;
-}
-.studio-navigation .studio-nav-item {
-  border-radius: var(--control-radius);
-  padding: 9px 12px;
-  font-size: 13px;
-  min-height: 36px;
-}
-.studio-navigation .studio-nav-item[aria-current='page'] {
-  background: rgb(var(--color-accent-rgb) / 0.086);
-  color: var(--ph-focus);
-  box-shadow: inset 3px 0 var(--color-accent);
-}
-.safe-bottom-dock .studio-nav-item[aria-current='page'] {
-  background: var(--ph-field-active);
-  color: var(--ph-focus);
-}
-.safe-bottom-dock .studio-nav-item {
-  color: var(--color-ink-3);
-}
 .studio-sidebar-note {
   margin: 10px 16px;
-}
-.studio-sidebar > :last-child {
-  padding: 10px;
 }
 .studio-agent-chats {
   margin: 12px 10px;
@@ -71,8 +37,7 @@ button.bg-accent {
   padding: 8px 20px;
   background: var(--ph-panel);
 }
-.studio-tool-button,
-.studio-command-trigger {
+.studio-tool-button {
   min-height: var(--control-height);
   border-radius: var(--control-radius);
 }
@@ -504,9 +469,6 @@ button.bg-accent {
   margin-inline: auto;
 }
 @media (max-width: 1050px) {
-  .studio-sidebar {
-    width: 185px;
-  }
   .studio-edition {
     display: none;
   }
@@ -523,9 +485,6 @@ button.bg-accent {
 @media (max-width: 767px) {
   .studio-topbar {
     padding: 8px 12px;
-  }
-  .studio-mobile-presence {
-    min-height: 52px;
   }
   .operator-heading {
     padding: 12px 14px;
@@ -573,8 +532,5 @@ button.bg-accent {
   .operator-notice {
     padding: 8px 14px;
     font-size: 12px;
-  }
-  .studio-navigation[data-placement='bottom-dock'] {
-    border-radius: var(--panel-radius);
   }
 }

@@ -93,7 +93,7 @@ function DictationInput(props: InputProps) {
   const help = showHelp && !checking && !disabled && (
     <div className="voice-capture-bar" role="alert">
       <span>{message}</span>
-      <a href="#/profile">Voice settings</a>
+      <a href="#/you/voice">Voice settings</a>
       <button type="button" onClick={() => setShowHelp(false)}>
         Dismiss
       </button>
@@ -265,7 +265,7 @@ function MicrophoneButton({
     return (
       <a
         className={compact ? 'composer-icon' : undefined}
-        href="#/profile"
+        href="#/you/voice"
         title={help + '. Open voice settings'}
         aria-label={help + '. Open voice settings'}
       >
@@ -321,7 +321,7 @@ function MicrophoneButton({
         Local dictation is unavailable here. Your browser may send audio to its
         online speech service.
       </span>
-      <a href="#/profile">Voice settings</a>
+      <a href="#/you/voice">Voice settings</a>
       <button
         type="button"
         onClick={() => {

@@ -24,6 +24,8 @@ export interface StudioCommand {
   icon?: ReactNode;
   group: string;
   run: () => void;
+  /** More words a search finds it by. */
+  words?: string;
 }
 
 export function CommandMenu({
@@ -70,7 +72,7 @@ export function CommandMenu({
     memoryFailed: boolean;
   } | null>(null);
   const results = commands.filter((command) =>
-    `${command.title} ${command.description} ${command.group}`
+    `${command.title} ${command.description} ${command.group} ${command.words ?? ''}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );

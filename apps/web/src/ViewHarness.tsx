@@ -58,12 +58,18 @@ import { useTranscriptActions } from './hooks/useTranscriptActions';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AutomationsPage } from './pages/AutomationsPage';
 import { MemoryPage } from './pages/MemoryPage';
-import { MemorySearchStatus } from './components/memory/MemorySearchStatus';
 import { SkillsPage } from './pages/SkillsPage';
-import { HealthPage } from './pages/HealthPage';
-import { LogsPage } from './pages/LogsPage';
-import { UsagePage } from './pages/UsagePage';
-import { RuntimePage } from './pages/RuntimePage';
+import { SystemPage } from './pages/SystemPage';
+import { WorkPage } from './pages/WorkPage';
+import { AppearancePage } from './components/AppearancePage';
+import { NotificationsPage } from './components/NotificationsPage';
+import { ProfileVoice } from './components/ProfileVoice';
+import { WorkspaceIdentity } from './components/WorkspaceIdentity';
+import { WorkspaceWorkflows } from './components/WorkspaceWorkflows';
+import { WorkspaceCapabilities } from './components/WorkspaceCapabilities';
+import { SettingsMore } from './components/settings/SettingsKit';
+import { useSettingsNow } from './hooks/useSettingsNow';
+import { isSettingsPage, type SettingsPageId } from './lib/settings-pages';
 import {
   SESSION_MESSAGES_LIVE_POLL_MS,
   SESSION_MESSAGES_POLL_MS,
@@ -87,6 +93,7 @@ import {
 import { decideApproval, pendingApprovalCount } from './lib/approvals';
 import { pendingApprovals } from './lib/session-events';
 import { useNeedsYou } from './hooks/useNeedsYou';
+import { usePresenceSignals } from './lib/presence';
 import { NeedsYouPanel } from './components/inbox/NeedsYouPanel';
 import { WeeklyReport } from './components/report/WeeklyReport';
 import { checkinScheduleId } from './lib/automations';
@@ -295,6 +302,13 @@ const listAttachableFiles = async () =>
   (await daemon.listWorkspaceFiles()).files.filter((file) =>
     ATTACHABLE_FILE.test(file.name),
   );
+
+/** What the message box suggests on a Settings page. */
+const ASK_ON_PAGE: Partial<Record<string, string>> = {
+  memory: 'Add a memory',
+  permissions: 'Ask what it may do',
+  automations: 'Say what to do, and when',
+} satisfies Partial<Record<SettingsPageId, string>>;
 
 export function ViewHarness() {
   // Once the companion's stream is open, polls slow down and events drive
@@ -873,7 +887,8 @@ export function ViewHarness() {
   );
   const discordIntegrations = useDiscordIntegrations(
     agentId,
-    (route.kind === 'page' && route.page === 'connectors') ||
+    (route.kind === 'page' &&
+      ['connections', 'automations', 'settings'].includes(route.page)) ||
       activeSession?.kind === 'discord',
     connection === 'online',
     live.state.epoch,
@@ -889,6 +904,7 @@ export function ViewHarness() {
     [agents],
   );
   useApprovalNotifications(approvalsWaiting, approvalAgentName);
+  const { askingApprovalId } = usePresenceSignals();
   const needsYou = useNeedsYou({
     agentId,
     online: connection === 'online',
@@ -1015,6 +1031,8 @@ export function ViewHarness() {
   };
 
   const conversationHidden = availablePage(route) !== null || route.kind === 'project';
+  // Settings keep the message box, so a change can be asked for there.
+  const settingsShown = route.kind === 'page' && (route.page === 'settings' || isSettingsPage(route.page));
   useConversationLifecycle({
     agentId,
     activeSession,
@@ -1028,9 +1046,9 @@ export function ViewHarness() {
   // companion reads its record first so a save starts from the current one.
   const editingPage =
     route.kind === 'page' &&
-    (route.page === 'profile' ||
-      route.page === 'model' ||
-      route.page === 'approvals')
+    (route.page === 'you' ||
+      route.page === 'models' ||
+      route.page === 'permissions')
       ? route.page
       : null;
   const refreshAgentsRef = useRef(refreshAgents);
@@ -1048,6 +1066,26 @@ export function ViewHarness() {
     },
     [refreshWorkspace],
   );
+  const settingsNow = useSettingsNow({
+    agent,
+    agents,
+    enabled:
+      connection === 'online' &&
+      route.kind === 'page' &&
+      route.page === 'settings',
+    epoch: live.state.epoch,
+    automationsOn: automations.loaded
+      ? automations.automations.filter((item) => item.enabled).length
+      : null,
+    channels: {
+      connected:
+        (telegramConnector?.approvedChat ? 1 : 0) +
+        (discordIntegrations.connectors.some((item) => item.status === 'ready')
+          ? 1
+          : 0),
+      trouble: needsYou.items.filter((item) => item.kind === 'fix').length,
+    },
+  });
 
   const saveSettings = async (patch: AgentUpdateInput): Promise<boolean> => {
     if (
@@ -1477,7 +1515,7 @@ export function ViewHarness() {
    *  argument, every model and the agent's default are in Settings. */
   const chooseChatModel = (argument = '') => {
     if (!activeSession || !argument.trim()) {
-      navigate({ kind: 'page', page: 'model' });
+      navigate({ kind: 'page', page: 'models', section: 'model' });
       return;
     }
     try {
@@ -1528,7 +1566,7 @@ export function ViewHarness() {
     showCommands: () => setDraft('/'),
     search: setSessionQuery,
     chooseModel: chooseChatModel,
-    openTools: () => navigate({ kind: 'page', page: 'capabilities' }),
+    openTools: () => navigate({ kind: 'page', page: 'permissions', section: 'tools' }),
     review: startReview,
     share: () => {
       if (reviewsChat(activeSession)) setSharing(activeSession);
@@ -1538,6 +1576,10 @@ export function ViewHarness() {
     exportSession,
   });
   const { stopRun } = commands;
+  const showRecentChats = useCallback(() => {
+    setSessionQuery('');
+    setShowArchived(false);
+  }, []);
   const openSession = (session: Session) =>
     commands.openTarget({ agentId: session.agentId, sessionId: session.id });
   /** A session, at one of its messages when given (a Discord note's "Open
@@ -1628,8 +1670,12 @@ export function ViewHarness() {
     [agent?.id],
   );
 
-  const openComposerPage = (page: 'appearance' | 'approvals') =>
-    navigate({ kind: 'page', page });
+  const openComposerPage = (page: 'look' | 'permissions') =>
+    navigate(
+      page === 'look'
+        ? { kind: 'page', page: 'you', section: 'look' }
+        : { kind: 'page', page },
+    );
 
   if (connection === 'unknown' || (connection === 'online' && !loaded)) {
     return <ConnectingState />;
@@ -1670,6 +1716,8 @@ export function ViewHarness() {
   // A save or reset holds the window on its page; an external tool grant
   // keeps running when the owner leaves Connections.
   const settingsBusy = savingSettings || resetting || newAgentWorkspaceEditing;
+  const connectionsLocked =
+    savingSettings || resetting || mcpBusy || agent.workspaceRole === 'helper';
   const settingsPage = (
     sections: Parameters<typeof SettingsPanel>[0]['sections'],
   ) => (
@@ -1744,7 +1792,7 @@ export function ViewHarness() {
   };
   const composerShortcuts = async (intent: ComposerIntent) => {
     if (intent.kind === 'permissions') {
-      openComposerPage('approvals');
+      openComposerPage('permissions');
       return null;
     }
     if (intent.kind === 'look') {
@@ -1817,7 +1865,7 @@ export function ViewHarness() {
         version: live.state.skillsVersion,
         epoch: live.state.epoch,
         enabled: connection === 'online',
-        onReview: () => navigate({ kind: 'page', page: 'skills' }),
+        onReview: () => navigate({ kind: 'page', page: 'models', section: 'skills' }),
       }}
       messages={routeSessionId ? chatMessages : []}
       knownAttachments={sends.knownRunAttachments}
@@ -1845,7 +1893,10 @@ export function ViewHarness() {
         draft,
         literalDraft: chat.literalDraft,
         conversationKey: activeChatKey,
-        voiceDisabled: conversationHidden,
+        voiceDisabled: conversationHidden && !settingsShown,
+        placeholder: settingsShown
+          ? (ASK_ON_PAGE[route.page] ?? 'Ask for any change')
+          : undefined,
         nativeVoice:
           agentId && (!activeSession || activeSession.kind === 'chat')
             ? {
@@ -1921,7 +1972,7 @@ export function ViewHarness() {
                     };
                   })()
                 : {}),
-              onMore: () => navigate({ kind: 'page', page: 'model' }),
+              onMore: () => navigate({ kind: 'page', page: 'models', section: 'model' }),
               moreLabel: 'All models in Settings'
             }
           : undefined,
@@ -1933,7 +1984,12 @@ export function ViewHarness() {
         // Usable while the companion works: messages queue (spec §15.3).
         disabled: resetting || sessionLoading || waitingForMain || daemonTooOld,
         offline: connection === 'offline',
-        onSend: commands.send,
+        onSend: (...message) => {
+          // The answer arrives in the chat. A command that opens a page
+          // still does: it runs after this.
+          if (settingsShown) navigate(conversationRoute);
+          commands.send(...message);
+        },
         documentEditContext: chat.resend?.documentEditContext,
         outcome: chat.resend?.text === draft &&
           JSON.stringify(chat.resend.attachmentIds ?? []) === JSON.stringify(savedAttachmentIds)
@@ -2187,7 +2243,13 @@ export function ViewHarness() {
           inbox={
             agent
               ? {
-                  count: needsYou.items.length,
+                  // The bar counts what waits off screen.
+                  count: needsYou.items.filter(
+                    (item) =>
+                      conversationHidden ||
+                      item.kind !== 'approve' ||
+                      item.approval.id !== askingApprovalId,
+                  ).length,
                   render: (close) => (
                     <NeedsYouPanel
                       items={needsYou.items}
@@ -2211,46 +2273,78 @@ export function ViewHarness() {
               : null
           }
           locked={settingsBusy}
-          profile={settingsPage(['profile'])}
-          model={settingsPage(['model'])}
-          chatTools={
-            <ChatReadiness
-              agent={agent}
-              session={conversationRoute.kind === 'home' ? mainChat.session : viewedSession}
-              online={connection === 'online' && live.status !== 'reconnecting'}
-              epoch={live.state.epoch}
-              runId={activeRun?.id}
-              busy={settingsBusy || mcpBusy}
-              navigate={navigate}
-            />
-          }
-          builtinTools={settingsPage(['builtins'])}
-          runtime={
-            <RuntimePage
-              agent={agent}
-              workspace={workspace}
-              online={connection === 'online'}
-            />
-          }
-          onChangeWorkspaceAvatar={changeWorkspaceAvatar}
-          onPickPrompt={(prompt) =>
-            setDraft((current) =>
-              current.trim() ? `${current}\n\n${prompt}` : prompt,
-            )
-          }
-          connectors={(mode) => (
-            <ConnectorsView
-              mode={mode}
+          settings={{
+            you: (
+              <>
+                {settingsPage(['profile'])}
+                <ProfileVoice agentName={agent.name} />
+                <AppearancePage>
+                  {workspace?.configured && workspace.workspace && (
+                    <WorkspaceIdentity
+                      workspace={workspace.workspace}
+                      uploadPicture={changeWorkspaceAvatar}
+                      onRenamed={refreshWorkspace}
+                    />
+                  )}
+                </AppearancePage>
+                <NotificationsPage />
+              </>
+            ),
+            memory: (
+            <MemoryPage
               agentId={agent.id}
               agentName={agent.name}
               online={connection === 'online'}
               epoch={live.state.epoch}
-              disabled={
-                savingSettings ||
-                resetting ||
-                mcpBusy ||
-                agent.workspaceRole === 'helper'
+            />
+            ),
+            permissions: (
+            <ApprovalsPage
+              agentId={agent.id}
+              live={live.state}
+              streamOpen={live.status === 'open'}
+              sessions={sessions.sessions}
+              onOpenSession={(approval) =>
+                commands.openTarget({
+                  agentId: approval.agentId,
+                  sessionId: approval.sessionId,
+                })
               }
+              access={
+                <>
+                  {settingsPage(['access', 'builtins'])}
+                  <ChatReadiness
+                    agent={agent}
+                    session={
+                      conversationRoute.kind === 'home'
+                        ? mainChat.session
+                        : viewedSession
+                    }
+                    online={
+                      connection === 'online' && live.status !== 'reconnecting'
+                    }
+                    epoch={live.state.epoch}
+                    runId={activeRun?.id}
+                    busy={settingsBusy || mcpBusy}
+                    navigate={navigate}
+                  />
+                  <SettingsMore
+                    title="Every tool"
+                    description="The full list, and what this version supports"
+                  >
+                    <WorkspaceCapabilities online={connection === 'online'} />
+                  </SettingsMore>
+                </>
+              }
+            />
+            ),
+            connections: (
+            <ConnectorsView
+              agentId={agent.id}
+              agentName={agent.name}
+              online={connection === 'online'}
+              epoch={live.state.epoch}
+              disabled={connectionsLocked}
               mcpPermissionsUncertain={mcpPermissionsUnknownRef.current}
               mcpPermissionsBusy={mcpBusy}
               onMcpBusyChanged={(busy) => {
@@ -2373,27 +2467,12 @@ export function ViewHarness() {
                 />
               }
             />
-          )}
-          approvals={
-            <ApprovalsPage
-              agentId={agent.id}
-              agentName={agent.name}
-              live={live.state}
-              streamOpen={live.status === 'open'}
-              sessions={sessions.sessions}
-              onOpenSession={(approval) =>
-                commands.openTarget({
-                  agentId: approval.agentId,
-                  sessionId: approval.sessionId,
-                })
-              }
-              access={settingsPage(['access'])}
-            />
-          }
-          automations={
+            ),
+            automations: (
             <AutomationsPage
               view={automations}
               agentId={agent.id}
+              agentName={agent.name}
               version={live.state.automationsVersion}
               online={connection === 'online'}
               telegramConnectorId={
@@ -2416,42 +2495,34 @@ export function ViewHarness() {
               focusId={automationFocus}
               onFocusHandled={clearAutomationFocus}
               onShowInChat={showAutomationInChat}
+              steps={
+                <WorkspaceWorkflows
+                  agents={[agent]}
+                  online={connection === 'online'}
+                />
+              }
             />
-          }
-          memory={
-            <MemoryPage
-              agentId={agent.id}
-              online={connection === 'online'}
-              epoch={live.state.epoch}
-            />
-          }
-          usage={
-            <UsagePage
-              agentId={null}
-              online={connection === 'online'}
-              epoch={live.state.epoch}
-              sessionId={null}
-              allAgents
-              agents={agents}
-            />
-          }
-          logs={<LogsPage online={connection === 'online'} />}
-          health={
-            <>
-              <HealthPage
+            ),
+            work: (
+              <WorkPage
+                agent={agent}
+                agents={agents}
                 online={connection === 'online'}
                 epoch={live.state.epoch}
+                disabled={connectionsLocked}
+                onOpenChat={(id) => {
+                  if (id !== agent.id) selectAgent(id);
+                  navigate({ kind: 'home' });
+                }}
+                onUseFile={async (file) => {
+                  await workspaceFiles.attach(file);
+                  navigate(conversationRoute);
+                }}
               />
-              <div className="settings-form">
-                <MemorySearchStatus
-                  agentId={agent.id}
-                  online={connection === 'online'}
-                  epoch={live.state.epoch}
-                />
-              </div>
-            </>
-          }
-          skills={
+            ),
+            models: (
+              <>
+                {settingsPage(['model'])}
             <SkillsPage
               version={live.state.skillsVersion}
               epoch={live.state.epoch}
@@ -2471,6 +2542,23 @@ export function ViewHarness() {
                 />
               }
             />
+              </>
+            ),
+            system: (
+              <SystemPage
+                agent={agent}
+                agents={agents}
+                workspace={workspace}
+                online={connection === 'online'}
+                epoch={live.state.epoch}
+              />
+            ),
+          }}
+          settingsNow={settingsNow}
+          onPickPrompt={(prompt) =>
+            setDraft((current) =>
+              current.trim() ? `${current}\n\n${prompt}` : prompt,
+            )
           }
           pendingApprovals={pendingApprovalCount(
             live.state.approvals,
@@ -2479,7 +2567,9 @@ export function ViewHarness() {
           )}
           pendingSkills={pendingSkillCounts[agent.id] ?? 0}
           sessions={sessions.sessions}
+          openChat={activeSession}
           onOpenSession={openSession}
+          onChatListClosed={showRecentChats}
           workspaceState={workspace}
           sidebar={sidebar}
           conversation={sessionView}

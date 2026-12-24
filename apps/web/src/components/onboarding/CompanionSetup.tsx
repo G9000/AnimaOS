@@ -732,7 +732,7 @@ export function CompanionSetup({
       if (!mounted.current) return;
       if (missed.length > 0)
         setKnowHowNote({
-          note: `${result.agent?.state?.name ?? name.trim()} is ready, but know-how for ${missed.join(', ')} didn't install. You can add it later in Settings › Tools › Community bundles.`,
+          note: `${result.agent?.state?.name ?? name.trim()} is ready, but know-how for ${missed.join(', ')} didn't install. You can add it later in Settings › Connections › Bundles.`,
           agent: result.agent,
         });
       else finishCreated(result.agent);
@@ -1598,7 +1598,7 @@ export function CompanionSetup({
                 {codingAppsError ? (
                   <p className="onboarding__hint">
                     Couldn't check for coding apps. You can add their know-how
-                    later in Settings › Tools.
+                    later in Settings › Connections.
                   </p>
                 ) : codingApps === null ? (
                   <p className="onboarding__hint">Looking for coding apps…</p>

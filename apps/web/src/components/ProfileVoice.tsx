@@ -5,7 +5,11 @@ import {
   savePreferredVoice,
 } from '../lib/voice-preference';
 import { saveVoiceSettings, useVoiceSettings } from '../lib/voice-settings';
-import { PhosphorIcon } from './PhosphorIcon';
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from './settings/SettingsKit';
 import { VoiceInputSettings } from './voice/VoiceInputSettings';
 
 function synthesisOrNull(): SpeechSynthesis | null {
@@ -19,13 +23,7 @@ function synthesisOrNull(): SpeechSynthesis | null {
 }
 
 /** Browser playback preferences and device-wide microphone controls. */
-export function ProfileVoice({
-  agentName,
-  inheritedFrom,
-}: {
-  agentName: string;
-  inheritedFrom?: string;
-}) {
+export function ProfileVoice({ agentName }: { agentName: string }) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(
     () => synthesisOrNull()?.getVoices() ?? [],
   );
@@ -46,7 +44,7 @@ export function ProfileVoice({
   }, []);
 
   const synthesis = synthesisOrNull();
-  const canChoose = !inheritedFrom && synthesis && voices.length > 0;
+  const canChoose = synthesis && voices.length > 0;
   const voice = voices.find((item) => item.voiceURI === chosen) ?? null;
   const defaultVoice = voices.find((item) => item.default) ?? null;
   const voiceSummary = voice
@@ -75,86 +73,69 @@ export function ProfileVoice({
   };
 
   return (
-    <>
-      <div className="settings-item profile-setting-row profile-playback">
-        <span className="settings-item-icon" aria-hidden="true">
-          <PhosphorIcon name="speaker" />
-        </span>
-        <div className="settings-item-text">
-          {canChoose ? (
-            <label htmlFor="settings-voice">Voice</label>
-          ) : (
-            <strong>Voice</strong>
-          )}
-          {inheritedFrom ? (
-            <small>
-              Same as {inheritedFrom} · {voiceSummary}
-            </small>
-          ) : canChoose ? (
-            <select
-              id="settings-voice"
-              className="profile-voice-select"
-              title={voiceSummary}
-              value={voice ? chosen : ''}
-              onChange={(event) => {
-                setChosen(event.target.value);
-                savePreferredVoice(event.target.value || null);
-              }}
-            >
-              <option value="">
-                {defaultVoice
-                  ? `${defaultVoice.name} · ${defaultVoice.lang}`
-                  : "This computer's default voice"}
-              </option>
-              {voices.map((item) => (
-                <option key={item.voiceURI} value={item.voiceURI}>
-                  {item.name} · {item.lang}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <small>
-              {synthesis
-                ? "This computer's default voice"
-                : 'Speech playback is unavailable in this browser'}
-            </small>
-          )}
-        </div>
-        {!inheritedFrom && (
-          <Button
-            type="button"
-            className="settings-item-action profile-voice-preview"
-            disabled={!synthesis}
-            onClick={preview}
-          >
-            <PhosphorIcon name={playing ? 'stop' : 'play'} />
-            {playing ? 'Stop' : 'Preview'}
-          </Button>
-        )}
-      </div>
-      {!inheritedFrom && (
-        <label className="settings-item settings-preference-row profile-setting-row">
-          <span className="settings-item-icon" aria-hidden="true">
-            <PhosphorIcon name="chat" />
-          </span>
-          <span className="settings-item-text">
-            <strong>Read replies aloud</strong>
-            <small>Only when you spoke first</small>
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={voiceSettings.readRepliesAfterSpeech}
-            onChange={(event) =>
-              saveVoiceSettings({
-                readRepliesAfterSpeech: event.target.checked,
-              })
-            }
-            aria-label="Read replies aloud, only when you spoke first"
-          />
-        </label>
-      )}
-      {!inheritedFrom && <VoiceInputSettings settings={voiceSettings} />}
-    </>
+    <SettingsSection title="Voice" part="voice" note="For all agents">
+      <SettingsCard>
+        <SettingsRow
+          className="profile-playback"
+          title="Voice"
+          description={
+            synthesis
+              ? 'For replies it reads aloud'
+              : 'Speech playback is unavailable in this browser'
+          }
+          control={
+            <>
+              {canChoose && (
+                <select
+                  id="settings-voice"
+                  aria-label="Voice"
+                  className="field"
+                  title={voiceSummary}
+                  value={voice ? chosen : ''}
+                  onChange={(event) => {
+                    setChosen(event.target.value);
+                    savePreferredVoice(event.target.value || null);
+                  }}
+                >
+                  <option value="">This computer’s own</option>
+                  {voices.map((item) => (
+                    <option key={item.voiceURI} value={item.voiceURI}>
+                      {item.name} · {item.lang}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <Button
+                type="button"
+                className="ui-button"
+                disabled={!synthesis}
+                onClick={preview}
+              >
+                {playing ? 'Stop' : 'Preview'}
+              </Button>
+            </>
+          }
+        />
+        <SettingsRow
+          as="label"
+          title="Read replies aloud"
+          description="Only when you spoke first"
+          control={
+            <input
+              type="checkbox"
+              role="switch"
+              checked={voiceSettings.readRepliesAfterSpeech}
+              onChange={(event) =>
+                saveVoiceSettings({
+                  readRepliesAfterSpeech: event.target.checked,
+                })
+              }
+              aria-label="Read replies aloud, only when you spoke first"
+            />
+          }
+        />
+        <VoiceInputSettings settings={voiceSettings} />
+      </SettingsCard>
+    </SettingsSection>
   );
 }

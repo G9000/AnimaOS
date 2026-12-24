@@ -7,7 +7,6 @@ import {
   DELETE_ENTITY_PROMPT,
   DELETE_FACT_PROMPT,
   DELETE_MEMORY_PROMPT,
-  ENTITIES_EMPTY,
   ENTITY_GONE,
   FACT_EDIT_HINT,
   FACT_GONE,
@@ -162,7 +161,6 @@ describe('memory helpers', () => {
     expect(FACTS_EMPTY).toBe(
       'Nothing about you is saved yet. Tell your companion what matters to you.',
     );
-    expect(ENTITIES_EMPTY).toBe('No people or things yet.');
     expect(MEMORY_GONE).toBe('That memory is already gone.');
     expect(FACT_GONE).toBe('That fact is already gone.');
     expect(ENTITY_GONE).toBe('That is already gone.');

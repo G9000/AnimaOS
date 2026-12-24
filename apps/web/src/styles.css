@@ -23,6 +23,7 @@
 @import './friendly.css';
 @import './settings-pages.css';
 @import './components/voice/voice.css';
+@import './settings-view.css';
 
 @source '../../packages/ui/src/**/*.{ts,tsx}';
 
@@ -369,14 +370,6 @@ select.field {
   }
 }
 
-/* Code-native agent presence */
-.agent-orb-core {
-  background: var(--color-accent);
-  box-shadow:
-    0 0 18px rgb(var(--color-accent-rgb) / 0.9),
-    0 0 36px rgb(var(--color-accent-rgb) / 0.36);
-}
-
 /* Motion */
 @keyframes msg-in {
   from {
@@ -519,7 +512,6 @@ select.field {
 .skills-error,
 .approvals-error,
 .automations-error,
-.usage-error,
 .system-error {
   margin: 0;
   padding: 8px 12px;

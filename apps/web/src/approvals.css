@@ -115,179 +115,310 @@ textarea.approval-card-input {
   font-size: 13px;
 }
 
-/* In a conversation the request belongs to the current reply. */
-.approval-inline {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+/* A request in the chat or the message box: the question, all of it, and
+ * answers named by what they do. */
+.approval-ask {
+  display: grid;
+  gap: 14px;
   min-width: 0;
-  gap: 6px;
+  padding: 16px;
+  color: var(--ph-ink);
+  font-size: var(--ph-control-text);
+  line-height: 20px;
   overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+  }
+
+  button {
+    border: 0;
+    border-radius: var(--ph-radius);
+    color: inherit;
+    font-size: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ph-focus);
+      outline-offset: 2px;
+    }
+  }
 }
 
-.approval-inline > .approval-card-arguments {
-  max-width: 100%;
-  padding: 0;
-  background: none;
-  color: var(--color-ink);
-  font-size: 13px;
+/* A request the message box is not showing waits in the conversation. */
+.run-activity .approval-ask {
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
 }
 
-.approval-inline > .approval-card-details,
-.approval-inline > .approval-card-raw {
-  max-width: 100%;
+.approval-ask-head {
+  color: var(--ph-sub);
+
+  h2 {
+    margin: 0 0 2px;
+    color: var(--ph-ink);
+    font-size: 1.125rem;
+    font-weight: 560;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+  }
+
+  .approval-ask-reason {
+    color: var(--ph-warning);
+  }
 }
 
-.approval-inline .approval-card-reason {
-  color: var(--color-danger);
-}
-
-.approval-command,
-.approval-quick-actions,
-.approval-command button,
-.approval-choice {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.approval-command,
-.approval-quick-actions {
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-
-.approval-command {
-  color: var(--friendly-muted);
-}
-
-.approval-command code {
-  color: var(--friendly-ink);
-  font: 400 13px/1.7 var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.approval-quick-actions,
-.approval-dialog .approval-card-actions {
-  margin-inline: -8px;
-}
-
-.approval-command button,
-.approval-choice,
-.approval-dialog header > button {
-  padding: 0 8px;
-  min-height: 38px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--control-radius);
-  color: var(--friendly-muted);
-  font: 500 14px/1.4 var(--font-sans);
-  cursor: pointer;
-}
-
-.approval-command button {
-  min-height: 30px;
-  font-size: 12px;
-}
-
-.approval-command button:hover,
-.approval-choice:hover:not(:disabled),
-.approval-dialog header > button:hover {
-  background: var(--control-fill-hover);
-  color: var(--friendly-ink);
-}
-
-.approval-choice[data-decision='allow_once'] {
-  color: var(--chat-signal);
-  font-weight: 600;
-}
-
-.approval-choice:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.approval-dialog {
-  margin: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--window-radius);
-  width: min(
-    450px,
-    100vw - var(--safe-area-left) - var(--safe-area-right) - 24px
-  );
-  max-height: calc(
-    100dvh - var(--safe-area-top) - var(--safe-area-bottom) - 32px
-  );
-  background: var(--friendly-surface);
-  color: var(--friendly-ink);
-  box-shadow: var(--friendly-shadow);
+.approval-request {
+  max-height: min(220px, 30dvh);
+  padding: 14px;
   overflow: auto;
-  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: var(--ph-radius);
+  background: var(--ph-canvas);
+  color: var(--ph-ink);
+
+  /* A command is never cut short: its end can matter most. */
+  pre {
+    margin: 0;
+    font: 400 0.9375rem/1.5 var(--ph-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  pre code {
+    padding: 0;
+    background: none;
+    font: inherit;
+  }
+
+  dl {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+  }
+
+  dt {
+    color: var(--ph-muted);
+    font-size: var(--ph-caption-size);
+  }
+
+  dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  details {
+    margin-top: 10px;
+  }
+
+  summary {
+    color: var(--ph-muted);
+    font-size: var(--ph-caption-size);
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ph-focus);
+    outline-offset: 4px;
+  }
 }
 
-.approval-dialog::backdrop {
-  background: rgb(0 0 0 / 0.54);
-}
-
-.approval-dialog-body {
+.approval-ask-actions {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 20px 20px;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  > span {
+    flex: 1;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--ph-touch);
+    padding: 0 16px;
+    background: var(--ph-raised);
+    font-weight: 530;
+    white-space: nowrap;
+
+    &:hover:not(:disabled) {
+      background: var(--ph-line-strong);
+    }
+  }
+
+  button[data-decision='allow_once'] {
+    background: var(--ph-action);
+    color: var(--ph-on-action);
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+      background: var(--ph-action-hover);
+    }
+  }
+
+  button[aria-expanded='true'] .ph-icon {
+    rotate: 180deg;
+  }
+
+  button[data-quiet] {
+    padding: 0 12px;
+    background: none;
+    color: var(--ph-sub);
+
+    &:hover {
+      background: var(--ph-raised);
+      color: var(--ph-ink);
+    }
+  }
 }
 
-.approval-dialog-body > header:first-child {
+.approval-ask-less {
+  display: grid;
+  gap: 4px;
+
+  > button {
+    display: grid;
+    padding: 10px 12px;
+    background: var(--ph-raised);
+    text-align: left;
+
+    &:hover:not(:disabled) {
+      background: var(--ph-line-strong);
+    }
+
+    &[data-quiet] {
+      justify-self: start;
+      min-height: var(--ph-touch);
+      align-items: center;
+      background: none;
+      color: var(--ph-sub);
+    }
+  }
+
+  small {
+    color: var(--ph-sub);
+    font-size: var(--ph-caption-size);
+  }
+
+  > p {
+    padding: 4px 12px;
+  }
+}
+
+.approval-ask-note {
+  color: var(--ph-sub);
+}
+
+.approval-ask-warning {
+  color: var(--ph-warning);
+}
+
+.approval-ask-error {
+  color: var(--ph-error);
+}
+
+.approval-ask-words {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-right: -8px;
-}
+  margin: 0 -16px -16px;
+  padding: 4px 7px 4px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--ph-focus) 30%, transparent);
 
-.approval-dialog h2 {
-  font: 560 17px/1.4 var(--font-sans);
-  letter-spacing: -0.02em;
-}
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--ph-ink);
+    font-size: max(16px, 1rem);
+    caret-color: var(--ph-focus);
 
-.approval-dialog h3 {
-  margin-top: 4px;
-  font-size: 14px;
-  font-weight: 550;
-}
+    &::placeholder {
+      color: var(--ph-placeholder);
+      opacity: 1;
+    }
 
-.approval-dialog .approval-card-arguments {
-  padding: 0;
-  background: transparent;
-  color: var(--friendly-ink);
-}
-
-.approval-dialog textarea.approval-card-input {
-  border: 0;
-  border-bottom: 1px solid var(--control-line-hover);
-  border-radius: 0;
-  padding-inline: 0;
-  background: transparent;
-}
-
-.approval-dialog .approval-card-actions {
-  gap: 4px;
-}
-
-.approval-dialog :is(.approval-card-input, .approval-card-matcher) {
-  min-width: 0;
-}
-
-@container (max-width: 382px) {
-  .approval-quick-actions {
-    gap: 0;
+    &:is(:focus, :focus-visible) {
+      outline: 0;
+      box-shadow: none;
+    }
   }
-  .approval-quick-actions .approval-choice {
-    gap: 4px;
-    font-size: 13px;
+
+  &:focus-within {
+    border-top-color: var(--ph-focus);
   }
-  .approval-quick-actions .approval-options-label {
-    display: none;
+
+  .composer-send {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* What was answered stays as one line that opens the request. */
+.approval-record {
+  color: var(--ph-muted);
+  font-size: var(--ph-caption-size);
+
+  > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    border-radius: var(--ph-radius);
+    list-style: none;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--ph-ink);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ph-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  &[open] > summary .ph-icon {
+    rotate: 180deg;
+  }
+
+  .approval-request {
+    margin-block: 4px 8px;
+    background: var(--ph-field);
+  }
+
+  > p {
+    margin: 0 0 8px;
+  }
+}
+
+@container (max-width: 560px) {
+  .approval-ask {
+    padding: 14px;
+  }
+
+  .approval-ask-words {
+    margin: 0 -14px -14px;
+  }
+
+  .approval-ask-actions {
+    > span {
+      display: none;
+    }
+
+    button {
+      flex: 1 0 calc(50% - 4px);
+    }
   }
 }
 
@@ -326,7 +457,6 @@ textarea.approval-card-input {
   color: var(--color-danger);
   font-size: 13px;
 }
-.nav-badge,
 .session-approval-badge {
   min-width: 18px;
   border-radius: var(--chip-radius);
@@ -337,16 +467,6 @@ textarea.approval-card-input {
   font-weight: 600;
   line-height: 18px;
   text-align: center;
-}
-.nav-badge {
-  margin-left: auto;
-}
-/* Autonomy (spec 2026-10-19): Free / Strict / Custom, the smart check and
- * the floor. */
-.autonomy-modes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 8px;
 }
 .autonomy-mode {
   position: relative;
@@ -399,16 +519,6 @@ textarea.approval-card-input {
   font-size: 12px;
   font-weight: 500;
 }
-.autonomy-smart {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--control-radius);
-  padding: 12px 14px;
-  background: rgb(var(--ink-rgb) / 0.02);
-}
 .autonomy-smart-title {
   color: var(--color-ink);
   font-size: 13px;
@@ -445,49 +555,6 @@ textarea.approval-card-input {
   font-size: 13px;
   font-weight: 600;
 }
-.autonomy-list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius);
-}
-.autonomy-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  color: var(--color-ink-2);
-  font-size: 13px;
-}
-.autonomy-list li + li {
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.06);
-}
-.autonomy-list code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-.autonomy-asks {
-  color: var(--ph-focus);
-  font-size: 13px;
-}
-.autonomy-add {
-  display: flex;
-  gap: 8px;
-}
-.autonomy-add input {
-  min-width: 0;
-  flex: 1;
-  border: 1px solid var(--color-line);
-  border-radius: var(--control-radius);
-  padding: 4px 8px;
-  background: var(--color-panel);
-  color: var(--color-ink);
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
 
 /* Permissions on the settings kit: one row per kind of action, its rules
  * and Add rule under it. */
@@ -495,66 +562,6 @@ textarea.approval-card-input {
   display: flex;
   flex-direction: column;
   gap: 32px;
-}
-
-.approvals-rule-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.approvals-rule-list > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  min-height: 32px;
-  padding: 0 4px 0 10px;
-  border-radius: var(--control-radius);
-  background: rgb(0 0 0 / 0.14);
-  font-size: 13px;
-}
-
-:root[data-appearance-theme='light'] .approvals-rule-list > li {
-  background: rgb(23 23 26 / 0.035);
-}
-
-.approvals-rule-list code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--color-ink);
-}
-
-.approvals-rule-covers {
-  flex: 1;
-  min-width: 0;
-  color: var(--color-ink-3);
-}
-
-.approvals-add-rule {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.approvals-add-rule > .field {
-  width: auto;
-  min-width: 140px;
-  height: 32px;
-  font-size: 13px;
-}
-
-.approvals-add-rule > input.field {
-  flex: 1;
-}
-
-.approvals-add-rule > .approval-card-warning {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 .approvals-decided code {

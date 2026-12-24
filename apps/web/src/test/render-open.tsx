@@ -1,31 +1,50 @@
 import type { ReactElement } from 'react';
 import {
+  fireEvent,
   render as baseRender,
   type RenderOptions,
   type RenderResult,
 } from '@testing-library/react';
 
-/** Service drawers start closed; tests that work inside one start with it
- *  open, along with the sections folded inside it. */
-function openRows(root: ParentNode = document) {
-  root
-    .querySelectorAll<HTMLElement>(
-      '.connections-row dialog, .connections-row details',
-    )
-    .forEach((element) => element.setAttribute('open', ''));
+const seen = new WeakSet<HTMLDetailsElement>();
+
+/** Settings rows start closed; tests that work inside one start with it
+ *  open, along with what is folded inside it. Each opens once, so a test can
+ *  still close one. */
+export function openRows(root: ParentNode = document) {
+  // Opening a row can bring more rows.
+  for (let more = true; more;) {
+    more = false;
+    root
+      .querySelectorAll<HTMLDetailsElement>('.sk-more details')
+      .forEach((row) => {
+        if (seen.has(row)) return;
+        seen.add(row);
+        more = true;
+        if (row.open) return;
+        row.open = true;
+        // jsdom does not tell React that a row opened.
+        fireEvent(row, new Event('toggle'));
+      });
+  }
 }
 
-let watching = false;
+let watching: MutationObserver | null = null;
 function watchRows() {
   if (watching) return;
-  watching = true;
-  new MutationObserver(() => openRows()).observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  watching = new MutationObserver(() => openRows());
+  watching.observe(document.body, { childList: true, subtree: true });
 }
 
-/** `render` that opens every connection drawer, now and as rows appear. */
+/** The plain `render`, with rows as the owner first sees them, in a file
+ *  whose other tests open them all. */
+export function renderClosed(ui: ReactElement): RenderResult {
+  watching?.disconnect();
+  watching = null;
+  return baseRender(ui);
+}
+
+/** `render` that opens every settings row, now and as rows appear. */
 export function render(
   ui: ReactElement,
   options?: RenderOptions,
@@ -39,4 +58,30 @@ export function render(
     openRows();
   };
   return view;
+}
+
+/** The opening row with this title. */
+export function row(title: string | RegExp): HTMLDetailsElement {
+  const rows = [
+    ...document.querySelectorAll<HTMLDetailsElement>('.sk-more > details'),
+  ];
+  const found = rows.find((item) => {
+    const text = item.querySelector(
+      ':scope > summary .sk-row-title',
+    )?.textContent;
+    return typeof title === 'string' ? text === title : title.test(text ?? '');
+  });
+  if (!found)
+    throw new Error(
+      `No row "${title}" among: ${rows.map((item) => item.querySelector('summary')?.textContent).join(' | ')}`,
+    );
+  return found;
+}
+
+/** Opens a closed row, or closes an open one, as a click on it does. */
+export function toggleRow(title: string | RegExp) {
+  const item = row(title);
+  seen.add(item);
+  item.open = !item.open;
+  fireEvent(item, new Event('toggle'));
 }

@@ -1,3 +1,4 @@
+import { openRow } from './fixtures/journeys';
 import { expect, test, type Page } from '@playwright/test';
 import type {
   WorkflowAttemptEvidence,
@@ -78,20 +79,18 @@ async function continuityFixture(page: Page, uncertain = false) {
 }
 
 async function openWorkflows(page: Page) {
-  await page.goto('/#/work');
-  const work = page.getByRole('region', { name: 'Work', exact: true });
-  await work.getByRole('tab', { name: /^Workflows/ }).click();
-  return work.getByRole('article', { name: 'Prepare the launch report', exact: true });
+  await page.goto('/#/automations');
+  return openRow(page, 'Prepare the launch report');
 }
 
-async function expectNoWorkOverflow(page: Page) {
+async function expectNoOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => {
-    const work = document.querySelector<HTMLElement>('.work-page');
+    const view = document.querySelector<HTMLElement>('.settings-view');
     return {
       page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
-      work: work !== null && work.scrollWidth <= work.clientWidth + 1,
+      view: view !== null && view.scrollWidth <= view.clientWidth + 1,
     };
-  })).toEqual({ page: true, work: true });
+  })).toEqual({ page: true, view: true });
 }
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
@@ -107,12 +106,10 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await card.getByRole('button', { name: 'Pause work', exact: true }).click();
       await expect(card.getByText('Paused. No new task will start. A task already started may finish.', { exact: true })).toBeVisible();
       await expect(card.getByRole('button', { name: 'Approve checkpoint', exact: true })).toBeDisabled();
-      await expectNoWorkOverflow(page);
+      await expectNoOverflow(page);
 
       await page.reload();
-      const work = page.getByRole('region', { name: 'Work', exact: true });
-      await work.getByRole('tab', { name: /^Workflows/ }).click();
-      card = work.getByRole('article', { name: 'Prepare the launch report', exact: true });
+      card = await openRow(page, 'Prepare the launch report');
       await expect(card.getByRole('button', { name: 'Continue work', exact: true })).toBeEnabled();
       await expect(card.getByRole('button', { name: 'Approve checkpoint', exact: true })).toBeDisabled();
       expect(control.decisions).toEqual([{ revision: 4, action: 'pause' }]);
@@ -125,7 +122,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(card.getByText(/Revision 5: continue/)).toBeVisible();
       expect(control.decisions).toEqual([{ revision: 4, action: 'pause' }, { revision: 5, action: 'continue' }]);
       expect(control.workflow.steps[2]).toMatchObject({ status: 'pending', jobId: null, attempts: [] });
-      await expectNoWorkOverflow(page);
+      await expectNoOverflow(page);
       control.assertClean();
     });
 
@@ -150,7 +147,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
       await expect(retry).toBeDisabled();
       expect(control.inspections).toHaveLength(2);
       expect(control.decisions).toEqual([]);
-      await expectNoWorkOverflow(page);
+      await expectNoOverflow(page);
       control.assertClean();
     });
   });

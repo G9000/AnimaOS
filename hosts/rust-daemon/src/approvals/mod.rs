@@ -214,7 +214,7 @@ impl ApprovalMatcher {
     }
 }
 
-/// A standing "Always allow" (spec §7.2), managed on the Approvals page.
+/// A standing "Always allow" (spec §7.2), managed on the Permissions page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApprovalRule {
@@ -224,7 +224,7 @@ pub(crate) struct ApprovalRule {
     pub(crate) matcher: ApprovalMatcher,
     pub(crate) created_at_ms: u64,
     /// The approval whose "Always allow" created it; `null` for a rule the
-    /// owner added on the Approvals page.
+    /// owner added on the Permissions page.
     #[serde(default)]
     pub(crate) from_approval_id: Option<String>,
 }

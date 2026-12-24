@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
-import { createState, session } from './fixtures/state';
+import { AGENT, createState, session } from './fixtures/state';
+import { openRow, pickFromMenu } from './fixtures/journeys';
 
 test('onboarding pairs the Phosphor eye plate with two workspace actions', async ({
   page,
@@ -72,7 +73,7 @@ test('the empty chat greets its owner and marks focus with a neutral border when
   fixture.assertClean();
 });
 
-test('Memory keeps every tab visible and preserves the selected filter across widths', async ({
+test('Memory reads as one page and keeps the chosen filter across widths', async ({
   page,
 }) => {
   await installConsoleFixture(page, createState(), { chatSuite: {} });
@@ -80,51 +81,40 @@ test('Memory keeps every tab visible and preserves the selected filter across wi
   await page.route('**/api/agents/*/core-memory', (route) =>
     route.fulfill({ json: { user: empty, notes: empty } }),
   );
+  const memory = (id: string, type: string, content: string) => ({
+    id, agentId: AGENT, agentName: 'Anima', type, content, importance: 0.5,
+    createdAt: Date.now(), tags: [], scope: 'shared',
+  });
   await page.route('**/api/memories/**', (route) => {
     const kind = new URL(route.request().url()).pathname.split('/').at(-1)!;
     return route.fulfill({
-      json: { [kind === 'recent' ? 'memories' : kind]: [] },
+      json: kind === 'recent'
+        ? { memories: [
+            memory('m1', 'fact', 'The workshop is on Tuesday.'),
+            memory('m2', 'task_result', 'The brief was sent.'),
+          ] }
+        : { [kind]: [] },
     });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open memory' }).click();
+  await pickFromMenu(page, 'Memory');
   await expect(page).toHaveURL(/#\/memory$/);
-  await page.setViewportSize({ width: 320, height: 650 });
-  const tabs = page.getByRole('tablist', { name: 'Memory' }).getByRole('tab');
-  await expect(tabs).toHaveCount(4);
-  for (const tab of await tabs.all()) {
-    await expect(tab).toBeInViewport({ ratio: 1 });
-  }
-  await tabs.first().focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.nth(1)).toBeFocused();
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('ArrowLeft');
-  await expect(tabs.first()).toBeFocused();
+  const current = page.locator('.settings-nav [aria-current="page"]');
+  await expect(current).toHaveAccessibleName('Memory');
+  await expect(page.getByRole('region', { name: 'About you' })).toBeVisible();
+  await expect(page.getByText('The brief was sent.')).toBeVisible();
   const type = page.getByRole('combobox', { name: 'Filter memories by type' });
   const sort = page.getByRole('combobox', { name: 'Sort memories' });
-  await expect(type).toBeVisible();
-  await expect(sort).toBeVisible();
-  expect((await type.boundingBox())!.y).toBeCloseTo(
-    (await sort.boundingBox())!.y,
-    0,
-  );
   await type.selectOption({ label: 'Fact' });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByText('The brief was sent.')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 650 });
   await expect(type).toHaveValue('fact');
-  await expect(page.locator('.settings-artwork')).toBeVisible();
-  const current = page.locator('.settings-window-nav [aria-current="page"]');
-  await expect(current).toHaveAccessibleName('Memory');
-  await expect(current).toHaveCSS('color', 'rgb(251, 134, 190)');
-  const picker = page.getByRole('button', { name: 'Settings agent: Anima' });
-  await picker.press('Enter');
-  const menu = page.getByRole('menu', { name: 'Choose an agent for settings' });
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  await expect(menu.getByRole('menuitemradio', { name: 'Anima' })).toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(picker).toBeFocused();
-  await expect(type).toHaveValue('fact');
+  for (const control of [type, sort]) {
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.getByText('The workshop is on Tuesday.')).toBeVisible();
 });
 
 for (const [theme, customAccent, fill] of [
@@ -152,9 +142,10 @@ for (const [theme, customAccent, fill] of [
     await expect(send).toHaveCSS('height', '44px');
     await expect(send).toBeInViewport({ ratio: 1 });
 
-    await page.getByRole('button', { name: 'Open settings' }).click();
-    await page.getByRole('combobox', { name: 'Settings section' }).selectOption('appearance');
-    const motion = page.getByRole('switch', { name: 'Reduce motion' });
+    await pickFromMenu(page, 'Settings');
+    await page.getByRole('button', { name: /^You and Anima/ }).click();
+    await openRow(page, 'More about the chat');
+    const motion = page.getByRole('switch', { name: 'Keep the orb still' });
     await motion.press('Space');
     await expect(motion).toBeChecked();
     await expect(motion).toHaveCSS('outline-color', line);

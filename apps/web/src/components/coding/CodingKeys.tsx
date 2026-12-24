@@ -69,7 +69,9 @@ export function CodingKeys({ agentId }: { agentId: string }) {
   return (
     <SettingsSection
       id="coding-keys"
-      title="Keys for coding apps"
+      title="Coding app keys"
+      part="coding-keys"
+      now="Keys the coding apps it runs can use"
       description="Coding apps normally use their own sign-in. Turn a key on to hand it to the apps anima starts for this agent. anima never sees the value."
     >
       {error && (
@@ -111,7 +113,7 @@ export function CodingKeys({ agentId }: { agentId: string }) {
         </SettingsCard>
       )}
       <p className="sk-meta coding-keys-note">
-        Keys come from Settings › Model. A key that isn't saved can't be turned
+        Keys come from Settings › Model and skills. A key that isn't saved can't be turned
         on.
       </p>
     </SettingsSection>

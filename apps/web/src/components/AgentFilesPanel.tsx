@@ -10,8 +10,7 @@ import { PhosphorIcon } from './PhosphorIcon';
 import {
   SettingsCard,
   SettingsEmpty,
-  SettingsRow,
-  SettingsSection,
+  SettingsLine,
 } from './settings/SettingsKit';
 
 type PreviewLoader = (
@@ -107,20 +106,11 @@ export function AgentFilesPanel({
     state.agentId === agentId ? state : { status: 'loading' as const };
   const refresh = () => setAttempt((value) => value + 1);
   return (
-    <SettingsSection
-      id="agent-files"
-      className="agent-files"
-      title="Project rules it reads"
-      description="AGENTS.md, CLAUDE.md or Cursor rules in the workspace folder are added to its instructions. Edit them in the folder; new replies read the current files, while a reply in progress keeps its accepted snapshot."
-      action={
-        visible.status === 'ready' && (
-          <button type="button" className="ui-button" onClick={refresh}>
-            <PhosphorIcon name="again" />
-            Refresh
-          </button>
-        )
-      }
-    >
+    <div className="agent-files">
+      <p className="sk-note">
+        Change them in your folder. New replies follow the current files; a
+        reply in progress keeps the ones it started with.
+      </p>
       {visible.status === 'loading' && (
         <SettingsCard>
           <p role="status" className="sk-empty">
@@ -144,8 +134,17 @@ export function AgentFilesPanel({
           </button>
         </div>
       )}
-      {visible.status === 'ready' && <PreviewDetails preview={visible.preview} />}
-    </SettingsSection>
+      {visible.status === 'ready' && (
+        <>
+          <PreviewDetails preview={visible.preview} />
+          <div className="sk-actions">
+            <button type="button" className="ui-button" onClick={refresh}>
+              Refresh
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -165,66 +164,49 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
   const found = preview.entries.filter((entry) => entry.state !== 'missing');
   return (
     <>
-      <SettingsCard>
-        <SettingsRow
-          icon="user"
-          title="Personality"
-          control={
-            <span className="sk-meta">
-              {IDENTITY_LABELS[preview.identitySource]}
-            </span>
-          }
-        />
-        <SettingsRow
-          icon="book"
-          title="Project rules"
-          control={
-            <span className="sk-meta">
-              {preview.projectSourceKind
-                ? PROJECT_SOURCE_LABELS[preview.projectSourceKind]
-                : 'None found'}
-            </span>
-          }
-        />
-        <SettingsRow
-          icon="hash"
-          title="Added to every reply"
-          control={
-            <span className="sk-meta">
-              About {preview.estimatedTokens.toLocaleString()} tokens
-            </span>
-          }
-        />
-      </SettingsCard>
-      <SettingsCard as="ul" label="Files found">
+      <ul className="sk-lines" aria-label="Files found">
         {found.length === 0 ? (
           <li>
             <SettingsEmpty>No rule files found in the workspace.</SettingsEmpty>
           </li>
         ) : (
           found.map((entry, index) => (
-            <SettingsRow
+            <SettingsLine
               as="li"
               key={`${entry.relativePath}-${index}`}
-              className="agent-file"
-              icon="doc"
-              title={<code className="agent-file-path">{entry.relativePath}</code>}
+              label={
+                <code className="agent-file-path">{entry.relativePath}</code>
+              }
               description={
                 used(entry)
                   ? `${entry.admittedCharCount.toLocaleString()} characters`
                   : undefined
               }
-              control={
-                <span
-                  className={`sk-badge${entry.state === 'blocked' ? ' is-danger' : used(entry) ? ' is-ok' : ''}`}
-                >
-                  {STATE_LABELS[entry.state] ?? entry.state}
-                </span>
-              }
-            />
+            >
+              <span
+                className={
+                  entry.state === 'blocked' ? 'settings-late' : undefined
+                }
+              >
+                {STATE_LABELS[entry.state] ?? entry.state}
+              </span>
+            </SettingsLine>
           ))
         )}
-      </SettingsCard>
+      </ul>
+      <SettingsLine label="Project rules come from">
+        <span>
+          {preview.projectSourceKind
+            ? PROJECT_SOURCE_LABELS[preview.projectSourceKind]
+            : 'None found'}
+        </span>
+      </SettingsLine>
+      <SettingsLine label="Its own words are">
+        <span>{IDENTITY_LABELS[preview.identitySource]}</span>
+      </SettingsLine>
+      <SettingsLine label="Added to every reply">
+        <span>About {preview.estimatedTokens.toLocaleString()} tokens</span>
+      </SettingsLine>
       <details className="sk-disclosure agent-files-technical">
         <summary>Technical details</summary>
         <div className="agent-files-technical-body">

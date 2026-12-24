@@ -156,8 +156,8 @@ async function perform(
           }
           if (run.status === 'awaiting_approval') {
             const card = page.getByLabel('Approval needed: write_file', { exact: true });
-            await card.getByRole('button', { name: 'Allow once', exact: true }).click();
-            inputs.push('Allow once for file write');
+            await card.getByRole('button', { name: 'Save file', exact: true }).click();
+            inputs.push('Save file');
           }
           return ['queued', 'running', 'awaiting_approval'].includes(run.status)
             ? 'pending'

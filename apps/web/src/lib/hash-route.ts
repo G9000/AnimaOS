@@ -1,27 +1,32 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** The pages of spec §15.1; later milestones build the ones this release hides. */
+import { SETTINGS_PAGE_IDS } from './settings-pages';
+
+/** Settings is one list and eight pages; agents and their setup sit beside it. */
 export const HASH_PAGES = [
   'agents',
   'new-agent',
-  'profile',
-  'model',
-  'appearance',
-  'notifications',
-  'runtime',
-  'approvals',
-  'automations',
-  'memory',
-  'skills',
-  'work',
-  'files',
-  'connectors',
-  'usage',
-  'logs',
-  'health',
-  'capabilities',
+  'settings',
+  ...SETTINGS_PAGE_IDS,
 ] as const;
 export type HashPage = (typeof HASH_PAGES)[number];
+
+/** Where the pages of earlier releases went, so saved links keep working. */
+const MOVED_PAGES: Readonly<Record<string, readonly [HashPage, string?]>> = {
+  profile: ['you'],
+  appearance: ['you', 'look'],
+  notifications: ['you', 'notifications'],
+  approvals: ['permissions'],
+  capabilities: ['permissions', 'tools'],
+  connectors: ['connections'],
+  files: ['work', 'files'],
+  model: ['models'],
+  skills: ['models', 'skills'],
+  usage: ['system', 'cost'],
+  runtime: ['system', 'runs'],
+  health: ['system'],
+  logs: ['system', 'log'],
+};
 
 export type HashRoute =
   | { kind: 'home' }
@@ -34,13 +39,21 @@ export type HashRoute =
       /** An exact saved message, loaded as a bounded historical window. */
       messageId?: string;
     }
-  | { kind: 'page'; page: HashPage };
+  | {
+      kind: 'page';
+      page: HashPage;
+      /** The part of the page to open at, as in `#/you/look`. */
+      section?: string;
+    };
+
+const PAGE_SECTION = /^[a-z][a-z-]{0,39}$/;
 
 /** Session ids (spec §3.1); agent ids fit the same pattern. */
 const ROUTE_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 
 /** `#/s/<sessionId>`, `#/s/<agentId>/<sessionId>` for another agent's
- *  session, or `#/<page>`; anything else is a new chat. */
+ *  session, or `#/<page>` with an optional `/<part>`; anything else is a
+ *  new chat. */
 export function parseHashRoute(hash: string): HashRoute {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
   const queryAt = raw.indexOf('?');
@@ -85,10 +98,17 @@ export function parseHashRoute(hash: string): HashRoute {
     }
     return { kind: 'home' };
   }
-  const page = path.replace(/^\/+/, '');
-  return (HASH_PAGES as readonly string[]).includes(page)
-    ? { kind: 'page', page: page as HashPage }
-    : { kind: 'home' };
+  const [name, part, ...rest] = path.replace(/^\/+/, '').split('/');
+  const moved = Object.hasOwn(MOVED_PAGES, name) ? MOVED_PAGES[name] : null;
+  const page = moved?.[0] ?? name;
+  if (rest.length > 0 || !(HASH_PAGES as readonly string[]).includes(page))
+    return { kind: 'home' };
+  const section = moved?.[1] ?? part;
+  return {
+    kind: 'page',
+    page: page as HashPage,
+    ...(section && PAGE_SECTION.test(section) ? { section } : {}),
+  };
 }
 
 export function formatHashRoute(route: HashRoute): string {
@@ -107,7 +127,7 @@ export function formatHashRoute(route: HashRoute): string {
           : '')
       );
     case 'page':
-      return `#/${route.page}`;
+      return `#/${route.page}${route.section ? `/${route.section}` : ''}`;
   }
 }
 

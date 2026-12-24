@@ -91,12 +91,12 @@ tools plus know-how (skills); no app has a built-in integration.
 - **Keys.** Coding apps use their own sign-in by default. Per agent, the owner
   may hand them `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
   `CLAUDE_CODE_OAUTH_TOKEN` or `OPENROUTER_API_KEY` (Settings › Permissions ›
-  Keys for coding apps); values come from the daemon's own environment and
+  Coding app keys); values come from the daemon's own environment and
   never pass through the model. Off by default.
 - **Know-how.** The bundles in [`bundles/coding-agents`](../../bundles/coding-agents)
   teach an agent to drive Claude Code, Codex, OpenCode and Gemini CLI, and
-  how to hand off and check coding work. Install them in Settings › Tools ›
-  Community bundles, or pick the **Coder** starting point in onboarding,
+  how to hand off and check coding work. Install them in Settings › Connections ›
+  Bundles, or pick the **Coder** starting point in onboarding,
   which offers the ones for apps it finds on this computer.
 - **Containment.** Windows background commands and Linux with a delegated
   cgroup v2 contain every descendant. macOS and Linux without delegation use
@@ -1787,7 +1787,7 @@ counts, digests and threat IDs only. `mode: current_preview` and `capturedAtMs`
 explicitly describe a current load, which can differ from an active run's snapshot.
 Refresh does not reload an active run.
 
-Settings > Profile edits the active personality through owner-only, no-store
+Settings › You and Anima › In its own words edits the active personality through owner-only, no-store
 `GET /api/agents/{agent_id}/personality` and `PUT` at the same path. Reads return
 `{ source, path, content, revision, maxChars }`; saves accept `{ content, revision }`.
 The source is the admitted workspace/profile SOUL file, or the shared rendering of

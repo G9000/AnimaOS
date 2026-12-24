@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,7 +26,7 @@ describe('appearance page', () => {
     expect(screen.getByRole('radio', { name: /Default/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Comfortable/ })).toBeChecked();
     expect(
-      screen.getByRole('switch', { name: 'Reduce motion' }),
+      screen.getByRole('switch', { name: 'Keep the orb still' }),
     ).not.toBeChecked();
   });
 
@@ -33,7 +34,7 @@ describe('appearance page', () => {
     render(<AppearancePage />);
     await userEvent.click(screen.getByRole('radio', { name: /Match system/ }));
     expect(screen.getByRole('radio', { name: /Match system/ })).toBeChecked();
-    expect(screen.getByText('Follows your computer theme')).toBeVisible();
+    expect(readAppearancePreferences().theme).toBe('system');
     expect(screen.queryByText(/now dark/)).toBeNull();
   });
 
@@ -48,7 +49,7 @@ describe('appearance page', () => {
       accent: 'custom',
       customAccent: '#14b8a6',
     });
-    expect(screen.getByText('Custom · #14b8a6')).toBeVisible();
+    expect(screen.getByText('Your own, #14b8a6')).toBeVisible();
     expect(screen.getByRole('radio', { name: 'Anima pink' })).not.toBeChecked();
 
     await user.click(screen.getByRole('radio', { name: 'Sage' }));
@@ -69,9 +70,19 @@ describe('appearance page', () => {
     await user.click(screen.getByRole('radio', { name: 'Lavender' }));
     await user.click(screen.getByRole('radio', { name: /Large/ }));
     await user.click(screen.getByRole('radio', { name: /Compact/ }));
-    await user.click(screen.getByRole('switch', { name: 'Reduce motion' }));
-    await user.click(screen.getByRole('switch', { name: 'Advanced input' }));
-    await user.click(screen.getByRole('switch', { name: 'Show work' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Keep the orb still' }),
+    );
+    await user.click(
+      screen.getByRole('switch', {
+        name: 'Show Do, Plan and the model in the message box',
+      }),
+    );
+    await user.click(
+      screen.getByRole('switch', {
+        name: 'Show each step while an agent works',
+      }),
+    );
 
     expect(
       JSON.parse(localStorage.getItem('anima.appearance') ?? '{}'),
@@ -106,7 +117,11 @@ describe('appearance page', () => {
       expect(from).toHaveAttribute('tabindex', '-1');
     }
 
-    for (const name of ['Reduce motion', 'Advanced input', 'Show work']) {
+    for (const name of [
+      'Keep the orb still',
+      'Show Do, Plan and the model in the message box',
+      'Show each step while an agent works',
+    ]) {
       const option = screen.getByRole('switch', { name });
       option.focus();
       await user.keyboard(' ');
@@ -119,12 +134,16 @@ describe('appearance page', () => {
   it('lets people toggle a setting by its description', async () => {
     const user = userEvent.setup();
     render(<AppearancePage />);
-    const option = screen.getByRole('switch', { name: 'Advanced input' });
-    const note = 'Show Do, Plan and the model picker in chat';
+    const option = screen.getByRole('switch', {
+      name: 'Show Do, Plan and the model in the message box',
+    });
+    const note = 'For choosing how each message runs';
     expect(option).toHaveAccessibleDescription(note);
     await user.click(screen.getByText(note));
     expect(option).toBeChecked();
-    await user.click(screen.getByText('Advanced input'));
+    await user.click(
+      screen.getByText('Show Do, Plan and the model in the message box'),
+    );
     expect(option).not.toBeChecked();
   });
 
@@ -144,19 +163,21 @@ describe('appearance page', () => {
       ['Theme', 'Match system'],
       ['Accent', 'Sage'],
       ['Text size', 'Small'],
-      ['Density', 'Compact'],
+      ['Spacing', 'Compact'],
     ].map(([ref, label]) => {
       const entry = controls.find((control) => control.label === ref);
       const item = entry?.items?.find((option) => option.label === label);
       expect(item, label).toBeDefined();
       return { ref, action: 'setValue', args: [item!.value] };
     });
-    const switches = ['Reduce motion', 'Advanced input', 'Show work'].map(
-      (ref) => {
-        expect(controls.some((entry) => entry.label === ref)).toBe(true);
-        return { ref, action: 'setChecked', args: [true] };
-      },
-    );
+    const switches = [
+      'Keep the orb still',
+      'Show Do, Plan and the model in the message box',
+      'Show each step while an agent works',
+    ].map((ref) => {
+      expect(controls.some((entry) => entry.label === ref)).toBe(true);
+      return { ref, action: 'setChecked', args: [true] };
+    });
     await act(async () => {
       const result = await agent.act({ steps: [...values, ...switches] });
       expect(result.ok, result.error?.message).toBe(true);

@@ -356,7 +356,7 @@ export function useSessionCommands(
         help: () => current.showCommands(),
         search: (words) => current.search(words),
         model: (argument) => current.chooseModel(argument),
-        usage: () => current.navigate({ kind: 'page', page: 'usage' }),
+        usage: () => current.navigate({ kind: 'page', page: 'system', section: 'cost' }),
       };
       const { session, activeRun } = current;
       if (!session) return result;

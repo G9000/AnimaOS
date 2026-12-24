@@ -9,6 +9,7 @@ import {
   type WorkflowTemplateRunInput,
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
+import { SettingsEmpty, SettingsMore } from './settings/SettingsKit';
 
 const button =
   'rounded-xl border border-line px-4 py-3 text-sm disabled:opacity-50';
@@ -91,17 +92,18 @@ export function WorkflowTemplates({
   workflows = [],
   onRun,
   refreshKey,
+  empty = false,
 }: {
   agentId: string;
   online: boolean;
   workflows?: readonly WorkflowRun[];
   onRun?: () => void;
   refreshKey?: string | number;
+  /** Nothing else is in the card, so an empty list says so. */
+  empty?: boolean;
 }) {
   const commandKey = `anima:template-command:${agentId}`;
   const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
-  const [selection, setSelection] = useState('');
-  const [inputs, setInputs] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<WorkflowTemplateInput | null>(null);
   const [pending, setPending] = useState<Command | null>(() =>
     restore(commandKey),
@@ -111,7 +113,6 @@ export function WorkflowTemplates({
   const [refresh, setRefresh] = useState(0);
   const epoch = useRef(0);
   const busyRef = useRef(false);
-  const selected = templates?.find((item) => item.slug === selection);
   const invalidateEpoch = useCallback(() => {
     epoch.current += 1;
   }, []);
@@ -191,431 +192,436 @@ export function WorkflowTemplates({
         position === index ? { ...item, ...patch } : item,
       ),
     });
-  const choose = (slug: string) => {
-    setSelection(slug);
-    setInputs({});
-  };
-  const requiredMissing = selected?.parameters.some(
-    (parameter) => parameter.default == null && !inputs[parameter.name]?.trim(),
-  );
-  const valuesTooLarge =
-    Object.values(inputs).some((value) => bytes(value) > 8192) ||
-    Object.values(inputs).reduce((total, value) => total + bytes(value), 0) >
-      16384;
   return (
-    <section
-      aria-label="Reusable workflow templates"
-      className="space-y-4 rounded-2xl border border-line p-5"
-    >
-      <h3 className="text-base font-semibold">Reusable workflow templates</h3>
-      <p className="text-sm text-ink-3">
-        Save ordered steps once. Use {'${name}'} for named inputs and{' '}
-        {'$${name}'} for literal text. Each run keeps its own inputs, template
-        revision, results, and owner checkpoints.
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
+    <>
+      {empty && templates?.length === 0 && (
+        <SettingsEmpty>
+          Nothing step by step yet. Ask for it in the chat, or press New.
+        </SettingsEmpty>
       )}
-      {!online && <p role="status">Offline. Reconnect to use templates.</p>}
-      {online && templates === null && <p role="status">Loading templates…</p>}
-      {pending && (
-        <div className="space-y-2 rounded-xl border border-line p-3">
-          <p className="text-sm">
-            The response was not confirmed. Retry the same saved template
-            request before starting another.
-          </p>
-          <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs">
-            {JSON.stringify(pending.input, null, 2)}
-          </pre>
-          <button
-            type="button"
-            className={button}
-            disabled={!online || templates === null || busy}
-            onClick={() => void submit(pending)}
-          >
-            Retry exact template request
-          </button>
+      {(error || pending) && (
+        <div className="sk-row">
+          {error && (
+            <p role="alert" className="inline-error">
+              {error}
+            </p>
+          )}
+          {pending && (
+            <div className="space-y-2 rounded-xl border border-line p-3">
+              <p className="text-sm">
+                The response was not confirmed. Retry the same saved template
+                request before starting another.
+              </p>
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs">
+                {JSON.stringify(pending.input, null, 2)}
+              </pre>
+              <button
+                type="button"
+                className={button}
+                disabled={!online || templates === null || busy}
+                onClick={() => void submit(pending)}
+              >
+                Retry exact template request
+              </button>
+            </div>
+          )}
         </div>
       )}
-      <label className="block space-y-2 text-sm">
-        Template to run
-        <select
-          className="field"
-          value={selection}
-          disabled={disabled}
-          onChange={(event) => choose(event.target.value)}
+      {templates?.map((template) => (
+        <SettingsMore
+          key={template.slug}
+          title={template.title}
+          description={`Saved to use again, ${template.steps.length} ${template.steps.length === 1 ? 'step' : 'steps'}`}
+          cue="Start"
         >
-          <option value="">Choose a template</option>
-          {templates?.map((template) => (
-            <option key={template.slug} value={template.slug}>
-              {template.title} · revision {template.revision}
-            </option>
-          ))}
-        </select>
-      </label>
-      {selected && (
-        <div className="space-y-3">
-          <p className="text-xs text-ink-3">
-            {selected.slug} · revision {selected.revision} ·{' '}
-            {selected.steps.length} steps
-          </p>
-          {selected.parameters.map((parameter) => (
-            <label key={parameter.name} className="block space-y-2 text-sm">
-              Input {parameter.name}
-              <input
-                className="field"
-                value={inputs[parameter.name] ?? ''}
-                disabled={disabled}
-                placeholder={parameter.default ?? 'Required'}
-                onChange={(event) =>
-                  setInputs((previous) => ({
-                    ...previous,
-                    [parameter.name]: event.target.value,
-                  }))
-                }
-              />
-              {parameter.default != null && (
-                <span className="block text-xs text-ink-3">
-                  Default: {parameter.default}
-                </span>
-              )}
-            </label>
-          ))}
-          <details>
-            <summary className="cursor-pointer text-sm">
-              Review template steps
-            </summary>
-            {selected.steps.map((item) => (
-              <div key={item.id} className="space-y-1 py-2 text-sm">
-                <p>
-                  {item.title} · {item.kind}
-                </p>
-                <pre className="whitespace-pre-wrap break-words">
-                  {item.prompt}
-                </pre>
-              </div>
-            ))}
-          </details>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={button}
-          disabled={disabled || !selected || requiredMissing || valuesTooLarge}
-          onClick={() =>
-            selected &&
-            void submit({
-              type: 'run',
-              slug: selected.slug,
-              input: {
-                revision: selected.revision,
-                requestKey: crypto.randomUUID(),
-                inputs,
-              },
-            })
-          }
-        >
-          Run template
-        </button>
-        <button
-          type="button"
-          className={button}
-          disabled={disabled}
-          onClick={() => setDraft(fresh())}
-        >
-          New template
-        </button>
-        {selected && (
-          <button
-            type="button"
-            className={button}
+          <TemplateBody
+            template={template}
             disabled={disabled}
-            onClick={() =>
-              setDraft({
-                slug: selected.slug,
-                revision: selected.revision,
-                title: selected.title,
-                parameters: selected.parameters.map((item) => ({ ...item })),
-                steps: selected.steps.map((item) => ({ ...item })),
+            onStart={(inputs) =>
+              void submit({
+                type: 'run',
+                slug: template.slug,
+                input: {
+                  revision: template.revision,
+                  requestKey: crypto.randomUUID(),
+                  inputs,
+                },
               })
             }
+            onEdit={() =>
+              setDraft({
+                slug: template.slug,
+                revision: template.revision,
+                title: template.title,
+                parameters: template.parameters.map((item) => ({ ...item })),
+                steps: template.steps.map((item) => ({ ...item })),
+              })
+            }
+          />
+        </SettingsMore>
+      ))}
+      <SettingsMore
+        key={draft ? `${draft.slug}:${draft.revision}` : 'closed'}
+        title={
+          draft?.revision
+            ? `Change “${draft.title}”`
+            : 'Save steps to use again'
+        }
+        description={
+          draft ? undefined : 'Asks for what differs each time you start them'
+        }
+        defaultOpen={draft !== null}
+        onOpenChange={(open) => {
+          if (open) setDraft((current) => current ?? fresh());
+        }}
+      >
+        {draft && (
+          <form
+            className="sk-fields"
+            aria-label="Steps to use again"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!invalid(draft)) void submit({ type: 'save', input: draft });
+            }}
           >
-            Edit template
-          </button>
-        )}
-      </div>
-      {draft && (
-        <form
-          className="space-y-3 border-t border-line pt-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!invalid(draft)) void submit({ type: 'save', input: draft });
-          }}
-        >
-          <h4 className="font-semibold">
-            {draft.revision
-              ? `Edit revision ${draft.revision}`
-              : 'New reusable template'}
-          </h4>
-          <fieldset className="space-y-3" disabled={disabled}>
-            {workflows.length > 0 && (
-              <label className="block space-y-2 text-sm">
-                Copy steps from workflow
-                <select
-                  className="field"
-                  value=""
-                  onChange={(event) => {
-                    const source = workflows.find(
-                      (item) => item.id === event.target.value,
-                    );
-                    if (source)
-                      edit({
-                        title: source.title,
-                        steps: source.steps.map(
-                          ({ id, title, kind, prompt }) => ({
-                            id,
-                            title,
-                            kind,
-                            prompt,
-                          }),
-                        ),
-                      });
-                  }}
-                >
-                  <option value="">Choose saved workflow</option>
-                  {workflows.map((workflow) => (
-                    <option key={workflow.id} value={workflow.id}>
-                      {workflow.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="block space-y-2 text-sm">
-              Template slug
-              <input
-                className="field"
-                value={draft.slug}
-                disabled={draft.revision > 0}
-                maxLength={64}
-                onChange={(event) => edit({ slug: event.target.value })}
-              />
-            </label>
-            <label className="block space-y-2 text-sm">
-              Template title
-              <input
-                className="field"
-                value={draft.title}
-                maxLength={320}
-                onChange={(event) => edit({ title: event.target.value })}
-              />
-            </label>
-            {draft.parameters.map((parameter, index) => (
-              <div
-                key={index}
-                className="space-y-2 rounded-xl border border-line p-3"
-              >
+            <p>
+              Use {'${name}'} for something you fill in each time, and{' '}
+              {'$${name}'} for the plain text.
+            </p>
+            <fieldset className="space-y-3" disabled={disabled}>
+              {workflows.length > 0 && (
                 <label className="block space-y-2 text-sm">
-                  Parameter {index + 1} name
-                  <input
+                  Copy steps from workflow
+                  <select
                     className="field"
-                    value={parameter.name}
-                    maxLength={64}
-                    onChange={(event) =>
-                      edit({
-                        parameters: draft.parameters.map((item, position) =>
-                          position === index
-                            ? { ...item, name: event.target.value }
-                            : item,
-                        ),
-                      })
-                    }
-                  />
+                    value=""
+                    onChange={(event) => {
+                      const source = workflows.find(
+                        (item) => item.id === event.target.value,
+                      );
+                      if (source)
+                        edit({
+                          title: source.title,
+                          steps: source.steps.map(
+                            ({ id, title, kind, prompt }) => ({
+                              id,
+                              title,
+                              kind,
+                              prompt,
+                            }),
+                          ),
+                        });
+                    }}
+                  >
+                    <option value="">Choose saved workflow</option>
+                    {workflows.map((workflow) => (
+                      <option key={workflow.id} value={workflow.id}>
+                        {workflow.title}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label className="flex gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={parameter.default != null}
-                    onChange={(event) =>
-                      edit({
-                        parameters: draft.parameters.map((item, position) =>
-                          position === index
-                            ? {
-                                ...item,
-                                default: event.target.checked ? '' : null,
-                              }
-                            : item,
-                        ),
-                      })
-                    }
-                  />
-                  Parameter {index + 1} has default
-                </label>
-                {parameter.default != null && (
+              )}
+              <label className="block space-y-2 text-sm">
+                Template slug
+                <input
+                  className="field"
+                  value={draft.slug}
+                  disabled={draft.revision > 0}
+                  maxLength={64}
+                  onChange={(event) => edit({ slug: event.target.value })}
+                />
+              </label>
+              <label className="block space-y-2 text-sm">
+                Template title
+                <input
+                  className="field"
+                  value={draft.title}
+                  maxLength={320}
+                  onChange={(event) => edit({ title: event.target.value })}
+                />
+              </label>
+              {draft.parameters.map((parameter, index) => (
+                <div
+                  key={index}
+                  className="space-y-2 rounded-xl border border-line p-3"
+                >
                   <label className="block space-y-2 text-sm">
-                    Parameter {index + 1} default
+                    Parameter {index + 1} name
                     <input
                       className="field"
-                      value={parameter.default}
+                      value={parameter.name}
+                      maxLength={64}
                       onChange={(event) =>
                         edit({
                           parameters: draft.parameters.map((item, position) =>
                             position === index
-                              ? { ...item, default: event.target.value }
+                              ? { ...item, name: event.target.value }
                               : item,
                           ),
                         })
                       }
                     />
                   </label>
-                )}
-                <button
-                  type="button"
-                  className={button}
-                  onClick={() =>
-                    edit({
-                      parameters: draft.parameters.filter(
-                        (_, position) => position !== index,
-                      ),
-                    })
-                  }
-                >
-                  Remove parameter {index + 1}
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className={button}
-              disabled={draft.parameters.length >= 16}
-              onClick={() =>
-                edit({
-                  parameters: [
-                    ...draft.parameters,
-                    { name: '', default: null },
-                  ],
-                })
-              }
-            >
-              Add parameter
-            </button>
-            {draft.steps.map((item, index) => (
-              <div
-                key={item.id}
-                className="space-y-2 rounded-xl border border-line p-3"
-              >
-                <label className="block space-y-2 text-sm">
-                  Template step {index + 1} kind
-                  <select
-                    className="field"
-                    value={item.kind}
-                    onChange={(event) =>
-                      editStep(index, {
-                        kind: event.target.value as WorkflowStepInput['kind'],
+                  <label className="flex gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={parameter.default != null}
+                      onChange={(event) =>
+                        edit({
+                          parameters: draft.parameters.map((item, position) =>
+                            position === index
+                              ? {
+                                  ...item,
+                                  default: event.target.checked ? '' : null,
+                                }
+                              : item,
+                          ),
+                        })
+                      }
+                    />
+                    Parameter {index + 1} has default
+                  </label>
+                  {parameter.default != null && (
+                    <label className="block space-y-2 text-sm">
+                      Parameter {index + 1} default
+                      <input
+                        className="field"
+                        value={parameter.default}
+                        onChange={(event) =>
+                          edit({
+                            parameters: draft.parameters.map(
+                              (item, position) =>
+                                position === index
+                                  ? { ...item, default: event.target.value }
+                                  : item,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() =>
+                      edit({
+                        parameters: draft.parameters.filter(
+                          (_, position) => position !== index,
+                        ),
                       })
                     }
                   >
-                    <option value="task">Task</option>
-                    <option value="approval">Approval checkpoint</option>
-                    <option value="input">Question</option>
-                  </select>
-                </label>
-                <label className="block space-y-2 text-sm">
-                  Template step {index + 1} title
-                  <input
-                    className="field"
-                    value={item.title}
-                    onChange={(event) =>
-                      editStep(index, { title: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="block space-y-2 text-sm">
-                  Template step {index + 1} prompt
-                  <textarea
-                    className="field min-h-24"
-                    value={item.prompt}
-                    onChange={(event) =>
-                      editStep(index, { prompt: event.target.value })
-                    }
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={draft.steps.length === 1}
-                  onClick={() =>
-                    edit({
-                      steps: draft.steps.filter(
-                        (_, position) => position !== index,
-                      ),
-                    })
-                  }
-                >
-                  Remove template step {index + 1}
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className={button}
-              disabled={draft.steps.length >= 16}
-              onClick={() => edit({ steps: [...draft.steps, step()] })}
-            >
-              Add template step
-            </button>
-          </fieldset>
-          <p className="text-xs text-ink-3">
-            Up to 16 steps and 16 parameters. Each input is plain text, up to
-            8192 UTF-8 bytes; all inputs together fit 16384 bytes. Save retains
-            up to 16 revisions.
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className={button}
-              disabled={disabled || invalid(draft)}
-            >
-              Save template
-            </button>
-            <button
-              type="button"
-              className={button}
-              disabled={busy}
-              onClick={() => setDraft(null)}
-            >
-              Close editor
-            </button>
-          </div>
-          {draft.revision > 0 && (
-            <details>
-              <summary className="cursor-pointer text-sm text-danger">
-                Remove template from picker
-              </summary>
-              <p className="py-2 text-sm">
-                Existing runs and saved retry records remain available.
-              </p>
+                    Remove parameter {index + 1}
+                  </button>
+                </div>
+              ))}
               <button
                 type="button"
                 className={button}
-                disabled={disabled}
+                disabled={draft.parameters.length >= 16}
                 onClick={() =>
-                  void submit({
-                    type: 'delete',
-                    slug: draft.slug,
-                    input: { revision: draft.revision },
+                  edit({
+                    parameters: [
+                      ...draft.parameters,
+                      { name: '', default: null },
+                    ],
                   })
                 }
               >
-                Delete template
+                Add parameter
               </button>
-            </details>
-          )}
-        </form>
-      )}
-    </section>
+              {draft.steps.map((item, index) => (
+                <div
+                  key={item.id}
+                  className="space-y-2 rounded-xl border border-line p-3"
+                >
+                  <label className="block space-y-2 text-sm">
+                    Template step {index + 1} kind
+                    <select
+                      className="field"
+                      value={item.kind}
+                      onChange={(event) =>
+                        editStep(index, {
+                          kind: event.target.value as WorkflowStepInput['kind'],
+                        })
+                      }
+                    >
+                      <option value="task">Task</option>
+                      <option value="approval">Approval checkpoint</option>
+                      <option value="input">Question</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-2 text-sm">
+                    Template step {index + 1} title
+                    <input
+                      className="field"
+                      value={item.title}
+                      onChange={(event) =>
+                        editStep(index, { title: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="block space-y-2 text-sm">
+                    Template step {index + 1} prompt
+                    <textarea
+                      className="field min-h-24"
+                      value={item.prompt}
+                      onChange={(event) =>
+                        editStep(index, { prompt: event.target.value })
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={draft.steps.length === 1}
+                    onClick={() =>
+                      edit({
+                        steps: draft.steps.filter(
+                          (_, position) => position !== index,
+                        ),
+                      })
+                    }
+                  >
+                    Remove template step {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className={button}
+                disabled={draft.steps.length >= 16}
+                onClick={() => edit({ steps: [...draft.steps, step()] })}
+              >
+                Add template step
+              </button>
+            </fieldset>
+            <p className="text-xs text-ink-3">
+              Up to 16 steps and 16 parameters. Each input is plain text, up to
+              8192 UTF-8 bytes; all inputs together fit 16384 bytes. Save
+              retains up to 16 revisions.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className={button}
+                disabled={disabled || invalid(draft)}
+              >
+                Save template
+              </button>
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => setDraft(null)}
+              >
+                Close editor
+              </button>
+            </div>
+            {draft.revision > 0 && (
+              <details>
+                <summary className="cursor-pointer text-sm text-danger">
+                  Remove template from picker
+                </summary>
+                <p className="py-2 text-sm">
+                  Existing runs and saved retry records remain available.
+                </p>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={disabled}
+                  onClick={() =>
+                    void submit({
+                      type: 'delete',
+                      slug: draft.slug,
+                      input: { revision: draft.revision },
+                    })
+                  }
+                >
+                  Delete template
+                </button>
+              </details>
+            )}
+          </form>
+        )}
+      </SettingsMore>
+    </>
+  );
+}
+
+/** One saved set of steps: what to fill in, the steps, and Start. */
+function TemplateBody({
+  template,
+  disabled,
+  onStart,
+  onEdit,
+}: {
+  template: WorkflowTemplate;
+  disabled: boolean;
+  onStart: (inputs: Record<string, string>) => void;
+  onEdit: () => void;
+}) {
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const values = Object.values(inputs);
+  const missing = template.parameters.some(
+    (parameter) => parameter.default == null && !inputs[parameter.name]?.trim(),
+  );
+  const tooLarge =
+    values.some((value) => bytes(value) > 8192) ||
+    values.reduce((total, value) => total + bytes(value), 0) > 16384;
+  return (
+    <>
+      <ol className="workflow-steps">
+        {template.steps.map((item) => (
+          <li key={item.id}>
+            <span>{item.title}</span>
+            <small>
+              {item.kind === 'approval'
+                ? 'Your OK'
+                : item.kind === 'input'
+                  ? 'Asks you'
+                  : item.prompt}
+            </small>
+          </li>
+        ))}
+      </ol>
+      {template.parameters.map((parameter) => (
+        <label key={parameter.name} className="sk-field">
+          {parameter.name}
+          <input
+            className="field"
+            value={inputs[parameter.name] ?? ''}
+            disabled={disabled}
+            placeholder={parameter.default ?? 'Needed'}
+            onChange={(event) =>
+              setInputs((previous) => ({
+                ...previous,
+                [parameter.name]: event.target.value,
+              }))
+            }
+          />
+        </label>
+      ))}
+      <div className="sk-actions">
+        <button
+          type="button"
+          className="ui-button is-primary"
+          disabled={disabled || missing || tooLarge}
+          onClick={() => onStart(inputs)}
+        >
+          Start
+        </button>
+        <button
+          type="button"
+          className="ui-button"
+          disabled={disabled}
+          onClick={onEdit}
+        >
+          Change or remove
+        </button>
+      </div>
+      {tooLarge && <p role="alert">That is too long to start with.</p>}
+    </>
   );
 }

@@ -56,7 +56,7 @@ describe('per-agent workspace context settings', () => {
     render(<WorkspaceContextPanel agentId="a" load={async () => independent} />);
     expect(await screen.findByText('Independent agent')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open connection settings' }))
-      .toHaveAttribute('href', '#/capabilities');
+      .toHaveAttribute('href', '#/permissions/tools');
   });
 
   it.each(['companion', 'shared'] as const)(

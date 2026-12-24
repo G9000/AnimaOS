@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Approval, OfficeInventory, OfficeInventoryPage, Run } from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
-import { about, send } from './fixtures/journeys';
+import { about, send, openRow } from './fixtures/journeys';
 import { AGENT, createState, queuedRun } from './fixtures/state';
 
 // All documents and credentials below are synthetic. No daemon or account is used.
@@ -117,10 +117,10 @@ for (const [size, viewport] of [
       };
       return route.fulfill({ json: { path, content: '', truncated: cursor === null, previewKind: 'office_content', sha256: sourceHash, officeContent: pageData } });
     });
-    await page.goto('/#/files');
+    await page.goto('/#/work/files');
     await fixture.waitForStream();
-    await page.getByRole('button', { name: /edited\.xlsx/ }).click();
-    const preview = page.getByRole('region', { name: 'File preview' });
+    await openRow(page, 'edited.xlsx');
+    const preview = page.getByRole('region', { name: 'Preview of edited.xlsx' });
     await expect(preview).toContainText('needs external recalculation');
     await expect(preview).toContainText('1 of 2 content items shown');
     await expect(preview).toContainText('layout is not rendered');

@@ -4,6 +4,7 @@ import type { AgentRelationship, MemoryEntity } from '@animaos/sdk';
 import { DELETE_ENTITY_PROMPT } from '../../lib/memory';
 import { ConfirmRow } from './memory-ui';
 import { RevealedText } from './RevealedText';
+import { SettingsLine, SettingsMore } from '../settings/SettingsKit';
 
 const KIND_LABELS: Record<MemoryEntity['kind'], string> = {
   user: 'Person',
@@ -43,7 +44,7 @@ export function EntityList({
 }: EntityListProps) {
   return (
     <>
-      <ul className="memory-list" aria-label="People and things">
+      <ul className="sk-rows" aria-label="People and things">
         {entities.map((entity) => (
           <EntityRow
             key={entityKey(entity)}
@@ -56,27 +57,30 @@ export function EntityList({
         ))}
       </ul>
       {relationships.length > 0 && (
-        <section className="memory-group" aria-label="Connections">
-          <h4>Connections</h4>
-          <ul className="memory-list">
+        <SettingsMore title="How they are connected" eager>
+          <ul className="sk-lines" aria-label="Connections">
             {relationships.map((relationship) => (
-              <li key={relationship.id} className="memory-item">
-                <span className="memory-content">
-                  <RevealedText text={relationship.sourceAgentName} />
-                  {' → '}
-                  <RevealedText text={relationship.targetAgentName} />
-                  {' · '}
-                  <RevealedText text={relationship.relationshipType} />
-                </span>
-                {relationship.summary && (
-                  <span className="memory-meta">
+              <SettingsLine
+                as="li"
+                key={relationship.id}
+                label={
+                  <>
+                    <RevealedText text={relationship.sourceAgentName} />
+                    {' → '}
+                    <RevealedText text={relationship.targetAgentName} />
+                    {' · '}
+                    <RevealedText text={relationship.relationshipType} />
+                  </>
+                }
+                description={
+                  relationship.summary && (
                     <RevealedText text={relationship.summary} />
-                  </span>
-                )}
-              </li>
+                  )
+                }
+              />
             ))}
           </ul>
-        </section>
+        </SettingsMore>
       )}
     </>
   );
@@ -98,31 +102,29 @@ function EntityRow({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
-    <li className="memory-item">
-      <div className="memory-item-body">
-        <div className="memory-meta">
-          <strong className="memory-content">
-            <RevealedText text={entity.name} />
-          </strong>
-          <span className="memory-label">{KIND_LABELS[entity.kind]}</span>
-        </div>
-        {entity.aliases.length > 0 && (
-          <span className="memory-meta">
-            Also called{' '}
-            {entity.aliases.map((alias, index) => (
-              <span key={`${index}:${alias}`}>
-                {index > 0 && ', '}
-                <RevealedText text={alias} />
-              </span>
-            ))}
-          </span>
-        )}
-        {entity.summary && (
-          <span className="memory-meta">
-            <RevealedText text={entity.summary} />
-          </span>
-        )}
-      </div>
+    <SettingsMore
+      as="li"
+      eager
+      title={<RevealedText text={entity.name} />}
+      description={
+        entity.summary ? (
+          <RevealedText text={entity.summary} />
+        ) : (
+          KIND_LABELS[entity.kind]
+        )
+      }
+    >
+      {entity.aliases.length > 0 && (
+        <p>
+          Also called{' '}
+          {entity.aliases.map((alias, index) => (
+            <span key={`${index}:${alias}`}>
+              {index > 0 && ', '}
+              <RevealedText text={alias} />
+            </span>
+          ))}
+        </p>
+      )}
       {error && (
         <p className="memory-error" role="alert">
           {error}
@@ -131,7 +133,7 @@ function EntityRow({
       {confirming ? (
         <ConfirmRow
           prompt={DELETE_ENTITY_PROMPT}
-          confirmLabel="Remove"
+          confirmLabel="Forget"
           onConfirm={async () => {
             if (busy) return;
             setBusy(true);
@@ -147,16 +149,16 @@ function EntityRow({
         <div className="memory-actions">
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             onClick={() => setConfirming(true)}
           >
-            Remove
+            Forget
           </button>
           {entity.kind === 'user' && (
             <small className="memory-note">{USER_ENTITY_NOTE}</small>
           )}
         </div>
       )}
-    </li>
+    </SettingsMore>
   );
 }

@@ -1,59 +1,66 @@
-import type { RefObject } from 'react';
+import { useId, type ReactNode, type RefObject } from 'react';
+import type { Session } from '@animaos/sdk';
+import { useDaemonImage } from '../hooks/useDaemonImage';
 import { useMenuButton } from '../hooks/useMenuButton';
-import type { AgentDetail } from '../lib/types';
 import { companionAgents } from '../lib/active-agent';
+import { APPEARANCE_ACCENT_HEX } from '../lib/appearance-preferences';
+import { workspaceAvatarUrl } from '../lib/daemon-api';
+import type { PresenceMode } from '../lib/presence';
+import { sessionKey } from '../lib/session-groups';
+import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
-import { AnimaWordmark, PhosphorIcon } from './PhosphorIcon';
+import { AnimaWordmark, PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { HaloOrb } from './halo/HaloOrb';
 import { presenceLook } from './halo/presence-look';
-import type { PresenceMode } from '../lib/presence';
-import { APPEARANCE_ACCENT_HEX } from '../lib/appearance-preferences';
-import {
-  AgentsIcon,
-  BrainIcon,
-  ChevronIcon,
-  DownloadIcon,
-  GearIcon,
-  HistoryIcon,
-  PlusIcon,
-} from './icons';
 
-const AVATAR_ACCENTS = [
-  '#E94DAB',
-  '#4FD1C5',
-  '#F2B44B',
-  '#8C93FF',
-  '#7FCB8A',
-  '#FF6B5B',
-];
+function agentName(name: string) {
+  return name.trim().toLowerCase() === 'anima' ? (
+    <AnimaWordmark alt={name} />
+  ) : (
+    name
+  );
+}
 
-/** Coins shown in the stack before the rest collapse into "+N". */
-const MAX_COINS = 4;
+/** What another agent is doing, said only when it is worth a look. */
+function agentNote(agent: AgentDetail, online: boolean): string | null {
+  if (!online) return 'Offline';
+  if (agent.status === 'Running') return 'Working';
+  if (agent.status === 'Failed') return 'Needs attention';
+  if (agent.status === 'Terminated') return 'Stopped';
+  return null;
+}
 
-/** The header names who you are talking with: a ringed avatar, the name and
- *  what it is doing, then the other agents as a stack of coins. The name opens
- *  the agent's menu (other conversations, import, memory, settings); the
- *  coins open the list that switches agent. */
+function WorkspacePicture({ hasAvatar }: { hasAvatar: boolean }) {
+  const { src } = useDaemonImage(hasAvatar ? workspaceAvatarUrl(0) : null);
+  return src ? <img src={src} alt="" /> : null;
+}
+
+/** Who you are talking with and, behind it, the one menu for getting
+ *  anywhere: the main chat, recent chats, the console's places, and the
+ *  other agents. */
 export function AgentSwitcher({
   agent,
   agents,
   online,
   status,
-  compactStatus,
   busy,
-  onSelect,
-  onNewAgent,
-  onManageAgents,
-  locked = false,
-  title,
-  subtitle,
-  needsYou = false,
   presence = 'calm',
   appearanceAccent = APPEARANCE_ACCENT_HEX.pink,
-  onOpenConversations,
-  onImport,
+  locked = false,
+  inMainChat = false,
+  onOpenMainChat,
+  chats = [],
+  activeChat = null,
+  onOpenChat,
+  onSeeAllChats,
+  onOpenProjects,
   onOpenMemory,
   onOpenSettings,
+  place = null,
+  workspaceName = null,
+  hasWorkspacePicture = false,
+  onSelect,
+  onNewAgent,
   menuTriggerRef,
 }: {
   agent: AgentDetail;
@@ -61,273 +68,191 @@ export function AgentSwitcher({
   online: boolean;
   /** What the agent is doing now, from its presence. */
   status: string;
-  compactStatus?: string;
   /** The agent is doing something. */
   busy: boolean;
-  onSelect?: (agentId: string) => void;
-  onNewAgent: () => void;
-  onManageAgents: () => void;
-  locked?: boolean;
-  /** A side thread's title, shown in place of the agent's name. */
-  title?: string;
-  /** What the thread is, under its title. */
-  subtitle?: string;
-  /** Something is waiting on the owner: a mark on the avatar. */
-  needsYou?: boolean;
-  /** What the agent is doing: its avatar orb moves and glows to match. */
+  /** What the agent is doing: its orb moves and glows to match. */
   presence?: PresenceMode;
   /** The accent in effect, as `#rrggbb`. */
   appearanceAccent?: string;
-  onOpenConversations?: () => void;
-  onImport?: () => void;
-  onOpenMemory?: () => void;
-  onOpenSettings?: () => void;
-  /** The name button, so the opener of a panel can take focus back. */
+  /** Settings hold their page while a change settles. */
+  locked?: boolean;
+  inMainChat?: boolean;
+  onOpenMainChat: () => void;
+  /** The most recent other chats, newest first. */
+  chats?: readonly Session[];
+  /** The open chat's key, when it is not the main chat. */
+  activeChat?: string | null;
+  onOpenChat?: (session: Session) => void;
+  onSeeAllChats?: () => void;
+  onOpenProjects?: () => void;
+  onOpenMemory: () => void;
+  onOpenSettings: () => void;
+  /** Where the owner is when it is not a chat. */
+  place?: 'projects' | 'memory' | 'settings' | null;
+  workspaceName?: string | null;
+  hasWorkspacePicture?: boolean;
+  onSelect?: (agentId: string) => void;
+  onNewAgent: () => void;
+  /** The button, so the opener of a panel can take focus back. */
   menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const actionsMenu = useMenuButton(menuTriggerRef);
-  const agentsMenu = useMenuButton();
-  const companions = companionAgents(agents);
-  const others = companions.filter((item) => item.id !== agent.id);
-  const accentFor = (id: string) => {
-    const index = Math.max(
-      0,
-      companions.findIndex((item) => item.id === id),
-    );
-    return AVATAR_ACCENTS[index % AVATAR_ACCENTS.length];
-  };
-  const thread = title !== undefined;
+  const menu = useMenuButton(menuTriggerRef);
+  const chatsId = useId();
+  const agentsId = useId();
   const look = presenceLook(presence, appearanceAccent);
-  const coins = others.slice(0, MAX_COINS);
-  const hidden = others.length - coins.length;
-
-  const choose = (id: string) => {
-    agentsMenu.close();
-    if (id !== agent.id) onSelect?.(id);
-  };
-  const manage = (action: () => void) => () => {
-    agentsMenu.close();
+  const pick = (action: () => void) => () => {
+    menu.close();
     action();
   };
-  const menuItems = [
-    onOpenConversations && {
-      label: 'Other conversations',
-      icon: <HistoryIcon size={14} />,
-      run: onOpenConversations,
-    },
-    onImport && {
-      label: 'Import a conversation',
-      icon: <DownloadIcon size={14} />,
-      run: onImport,
-    },
-    onOpenMemory && {
-      label: `What ${agent.name} remembers`,
-      icon: <BrainIcon size={14} />,
-      run: onOpenMemory,
-    },
-    onOpenSettings && {
-      label: `${agent.name}'s settings`,
-      icon: <GearIcon size={14} />,
-      run: onOpenSettings,
-    },
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const item = (
+    label: ReactNode,
+    run: () => void,
+    {
+      icon,
+      current = false,
+      held = false,
+      name,
+    }: {
+      icon?: PhosphorIconName;
+      current?: boolean;
+      held?: boolean;
+      name?: string;
+    } = {},
+  ) => (
+    <button
+      type="button"
+      role="menuitem"
+      aria-label={name}
+      aria-current={current ? 'page' : undefined}
+      disabled={held && locked}
+      onClick={pick(run)}
+    >
+      {icon && <PhosphorIcon name={icon} size={16} />}
+      <span>{label}</span>
+    </button>
+  );
 
   return (
     <div className="agent-switch">
-      <h1 className="sr-only">{agent.name}</h1>
-      <div className="agent-switch-who">
-        <button
-          {...actionsMenu.triggerProps}
-          type="button"
-          className="agent-switch-trigger"
-          aria-label={`${agent.name}, menu`}
-        >
-          <span className={`agent-switch-ring${thread ? ' is-thread' : ''}`}>
-            <AgentAvatar
-              id={agent.id}
-              name={agent.name}
-              size={38}
-              fallback={
-                <HaloOrb
-                  accent={thread ? accentFor(agent.id) : look.accent}
-                  energy={thread ? 0.6 : look.energy}
-                  className="agent-switch-orb"
-                />
-              }
-            />
-            {needsYou && <i className="agent-switch-notch" aria-hidden />}
+      <button
+        {...menu.triggerProps}
+        type="button"
+        className="agent-switch-trigger"
+        aria-label={`${agent.name}, menu`}
+      >
+        <AgentAvatar
+          id={agent.id}
+          name={agent.name}
+          size={32}
+          fallback={<HaloOrb accent={look.accent} energy={look.energy} />}
+        />
+        <span className="agent-switch-text">
+          <span className="agent-switch-name" title={agent.name}>
+            {agentName(agent.name)}
           </span>
-          <span className="agent-switch-text">
-            <span className="agent-switch-name">
-              <span className="scenic-wordmark" title={title ?? agent.name}>
-                {!thread && agent.name.trim().toLowerCase() === 'anima' ? (
-                  <AnimaWordmark alt={agent.name} />
-                ) : (
-                  title ?? agent.name
-                )}
-              </span>
-              <ChevronIcon size={12} />
-            </span>
-            <span
-              className={`companion-status ${online ? 'is-online' : 'is-offline'}${busy && !thread ? ' is-busy' : ''}`}
-              role="status"
-              title={thread ? subtitle : status}
-            >
-              {thread ? subtitle : compactStatus ?? status}
-            </span>
-          </span>
-        </button>
-        {actionsMenu.open && (
-          <div
-            {...actionsMenu.menuProps}
-            className="agent-menu"
-            aria-label={`${agent.name} menu`}
+          <span
+            className={`agent-switch-status${online ? '' : ' is-offline'}${busy ? ' is-busy' : ''}`}
+            role="status"
+            title={status}
           >
-            {menuItems.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className="agent-menu-item"
-                onClick={() => {
-                  actionsMenu.close();
-                  item.run();
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
+            {status}
+          </span>
+        </span>
+        <PhosphorIcon name="down" />
+      </button>
+      {menu.open && (
+        <div
+          {...menu.menuProps}
+          className="agent-switch-menu"
+          aria-label={`${agent.name} menu`}
+        >
+          <div role="group" aria-label="Main chat">
+            {item('Main chat', onOpenMainChat, {
+              icon: 'chat',
+              current: inMainChat,
+            })}
           </div>
-        )}
-      </div>
-      <i className="agent-switch-divider" aria-hidden />
-      <div className="agent-switch-others">
-        <button
-          {...agentsMenu.triggerProps}
-          type="button"
-          className="agent-stack"
-          aria-label={`${agent.name}, switch agent`}
-          title="Switch or add an agent"
-        >
-          {coins.map((item) => (
-            <span key={item.id} className="agent-coin" title={item.name}>
-              <AgentAvatar
-                id={item.id}
-                name={item.name}
-                size={20}
-                fallback={
-                  <HaloOrb
-                    accent={accentFor(item.id)}
-                    energy={0.4}
-                    className="agent-switch-orb"
-                  />
-                }
-              />
-            </span>
-          ))}
-          {hidden > 0 && (
-            <span className="agent-coin is-more">+{hidden}</span>
+          {onSeeAllChats && (
+            <div role="group" aria-labelledby={chatsId}>
+              <div className="agent-switch-heading">
+                <span id={chatsId}>Chats</span>
+                {item('See all', onSeeAllChats, {
+                  held: true,
+                  name: 'See all chats',
+                })}
+              </div>
+              {chats.map((chat) => {
+                const key = sessionKey(chat);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="menuitem"
+                    aria-current={key === activeChat ? 'page' : undefined}
+                    title={chat.title}
+                    onClick={pick(() => onOpenChat?.(chat))}
+                  >
+                    <span>{chat.title}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
-          {others.length === 0 && <AgentsIcon size={17} />}
-        </button>
-        {agentsMenu.open && (
-          <div
-            {...agentsMenu.menuProps}
-            className="agent-switch-menu"
-            aria-label="Your agents"
-          >
-            <p className="agent-switch-heading" aria-hidden>
-              Your agents
-            </p>
-            {companions.map((item) => {
-              const active = item.id === agent.id;
-              const rowStatus = !online
-                ? 'Offline'
-                : active
-                  ? status
-                  : item.status === 'Running'
-                    ? 'Working'
-                    : item.status === 'Failed'
-                      ? 'Needs attention'
-                      : item.status === 'Terminated'
-                        ? 'Stopped'
-                        : 'Ready';
-              const state = !online
-                ? 'offline'
-                : rowStatus === 'Waiting for your OK' ||
-                    rowStatus === 'Needs attention'
-                  ? 'attention'
-                  : (active ? busy : item.status === 'Running')
-                    ? 'working'
-                    : 'ready';
-              const description =
-                rowStatus === 'Ready' ? item.bio?.trim() : null;
+          <div role="group" aria-label="Places">
+            {onOpenProjects &&
+              item('Projects', onOpenProjects, {
+                icon: 'folder',
+                current: place === 'projects',
+                held: true,
+              })}
+            {item('Memory', onOpenMemory, {
+              icon: 'memory',
+              current: place === 'memory',
+              held: true,
+            })}
+            {item('Settings', onOpenSettings, {
+              icon: 'settings',
+              current: place === 'settings',
+              held: true,
+            })}
+          </div>
+          <div role="group" aria-labelledby={agentsId}>
+            <div className="agent-switch-heading">
+              <WorkspacePicture hasAvatar={hasWorkspacePicture} />
+              <span id={agentsId}>
+                {workspaceName ? `Agents in ${workspaceName}` : 'Agents'}
+              </span>
+              {item('New agent', onNewAgent, { held: true })}
+            </div>
+            {companionAgents(agents).map((other) => {
+              const active = other.id === agent.id;
+              const note = active ? null : agentNote(other, online);
               return (
                 <button
-                  key={item.id}
+                  key={other.id}
                   type="button"
                   role="menuitemradio"
                   aria-checked={active}
-                  className="agent-switch-item"
-                  onClick={() => choose(item.id)}
+                  title={other.bio?.trim() || undefined}
+                  onClick={pick(() => {
+                    if (!active) onSelect?.(other.id);
+                  })}
                 >
                   <AgentAvatar
-                    id={item.id}
-                    name={item.name}
-                    size={30}
-                    fallback={
-                      <HaloOrb
-                        accent={accentFor(item.id)}
-                        energy={0.5}
-                        className="agent-switch-orb"
-                      />
-                    }
+                    id={other.id}
+                    name={other.name}
+                    size={24}
+                    fallback={<HaloOrb energy={0.4} />}
                   />
-                  <span className="agent-switch-text">
-                    <span className="agent-switch-item-name">{item.name}</span>
-                    <span className="agent-switch-item-status">
-                      <i
-                        className="agent-switch-status-dot"
-                        data-state={state}
-                        aria-hidden
-                      />
-                      <span>
-                        {rowStatus}
-                        {description ? ` · ${description}` : ''}
-                      </span>
-                    </span>
-                  </span>
-                  {active && (
-                    <PhosphorIcon name="check" className="agent-switch-check" />
-                  )}
+                  <span>{other.name}</span>
+                  {note && <small>{note}</small>}
+                  {active && <PhosphorIcon name="check" />}
                 </button>
               );
             })}
-            <div className="agent-switch-rule" role="separator" />
-            <button
-              type="button"
-              role="menuitem"
-              className="agent-switch-item is-action"
-              disabled={locked}
-              onClick={manage(onNewAgent)}
-            >
-              <PlusIcon size={14} />
-              <span>New agent</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="agent-switch-item is-action"
-              disabled={locked}
-              onClick={manage(onManageAgents)}
-            >
-              <GearIcon size={14} />
-              <span>Manage agents</span>
-            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

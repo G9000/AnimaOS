@@ -2,11 +2,11 @@ import {
   act,
   fireEvent,
   getConfig,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
+import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,9 +18,7 @@ import {
   DELETE_ENTITY_PROMPT,
   DELETE_FACT_PROMPT,
   DELETE_MEMORY_PROMPT,
-  ENTITIES_EMPTY,
   FACTS_EMPTY,
-  FACTS_EMPTY_BESIDE_CORE,
   FACT_EDIT_HINT,
   MEMORY_EMPTY,
   MEMORY_PAGE_LIMIT,
@@ -46,9 +44,16 @@ const HIDDEN_REFUSAL =
 
 function renderPage(props: { online?: boolean } = {}) {
   return render(
-    <MemoryPage agentId="agent-main" online={props.online ?? true} epoch={1} />,
+    <MemoryPage
+      agentId="agent-main"
+      agentName="Nova"
+      online={props.online ?? true}
+      epoch={1}
+    />,
   );
 }
+
+const part = (name: string) => screen.getByRole('region', { name });
 
 const deleted = {
   id: 'm1',
@@ -144,7 +149,12 @@ describe('MemoryPage: M78 context freshness', () => {
     ]);
     try {
       page.rerender(
-        <MemoryPage agentId="agent-main" online={false} epoch={1} />,
+        <MemoryPage
+          agentId="agent-main"
+          agentName="Nova"
+          online={false}
+          epoch={1}
+        />,
       );
       expect(screen.getByText(COMPANION_UNREACHABLE)).toBeVisible();
       expect(screen.queryByText('Old editable memory')).toBeNull();
@@ -152,7 +162,9 @@ describe('MemoryPage: M78 context freshness', () => {
       expectReadBatches(1);
 
       // The same agent and epoch must still have a new online context.
-      page.rerender(<MemoryPage agentId="agent-main" online epoch={1} />);
+      page.rerender(
+        <MemoryPage agentId="agent-main" agentName="Nova" online epoch={1} />,
+      );
       expectReadBatches(2);
       expect(screen.queryByText('Old editable memory')).toBeNull();
       expectNoEditableRows();
@@ -175,7 +187,9 @@ describe('MemoryPage: M78 context freshness', () => {
     vi.mocked(daemon.recentMemories).mockResolvedValueOnce([
       memoryFixture('old-agent-memory', { content: 'Previous agent memory' }),
     ]);
-    const page = render(<MemoryPage agentId="agent-old" online epoch={1} />);
+    const page = render(
+      <MemoryPage agentId="agent-old" agentName="Nova" online epoch={1} />,
+    );
     expect(await screen.findByText('Previous agent memory')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
     const releaseOld = deferNextBatch([
@@ -190,7 +204,9 @@ describe('MemoryPage: M78 context freshness', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       expectReadBatches(2);
       expect(daemon.recentMemories).toHaveBeenLastCalledWith('agent-old', 200);
-      page.rerender(<MemoryPage agentId="agent-new" online epoch={1} />);
+      page.rerender(
+        <MemoryPage agentId="agent-new" agentName="Nova" online epoch={1} />,
+      );
       expectReadBatches(3);
       expect(daemon.recentMemories).toHaveBeenLastCalledWith('agent-new', 200);
       expect(screen.queryByText('Previous agent memory')).toBeNull();
@@ -218,38 +234,26 @@ describe('MemoryPage: M78 context freshness', () => {
 });
 
 describe('MemoryPage: memories', () => {
-  it('links each tab to its own panel, with one tab stop and arrow navigation', async () => {
-    const user = userEvent.setup();
+  it('shows everything on one page, each kind under its own title', async () => {
+    vi.mocked(daemon.recentMemories).mockResolvedValue([
+      memoryFixture('m1', { content: 'Likes tea' }),
+    ]);
+    vi.mocked(daemon.listFacts).mockResolvedValue([
+      factFixture('f1', { value: 'Lisbon' }),
+    ]);
+    vi.mocked(daemon.listMemoryEntities).mockResolvedValue([
+      entityFixture('e1', { name: 'Ada' }),
+    ]);
     renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-    const list = screen.getByRole('tablist', { name: 'Memory' });
-    const tabs = within(list).getAllByRole('tab');
-    const panels = tabs.map((tab) => tab.getAttribute('aria-controls'));
-    expect(new Set(panels).size).toBe(4);
-    for (const [index, id] of panels.entries()) {
-      expect(document.getElementById(id!)).toHaveAttribute(
-        'aria-labelledby',
-        tabs[index].id,
-      );
-    }
-    tabs[0].focus();
-    for (const [key, index] of [
-      ['ArrowRight', 1],
-      ['End', 3],
-      ['ArrowLeft', 2],
-      ['Home', 0],
-    ] as const) {
-      await user.keyboard(`{${key}}`);
-      expect(tabs[index]).toHaveFocus();
-      expect(tabs[index]).toHaveAttribute('aria-selected', 'true');
-      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[index]]);
-      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', panels[index]);
-    }
-    await user.tab();
-    expect(list).not.toContainElement(document.activeElement as HTMLElement);
+    expect(await screen.findByText('3 things remembered')).toBeVisible();
+    expect(within(part('About you')).getByText('Lisbon')).toBeVisible();
+    expect(within(part('People and things')).getByText('Ada')).toBeVisible();
+    expect(
+      within(part('What Nova noticed')).getByText('Likes tea'),
+    ).toBeVisible();
   });
 
-  it('exposes named Memory controls and accepts a search and a tab change', async () => {
+  it('exposes named Memory controls and accepts a search', async () => {
     const agent = createAgent();
     renderPage();
     await screen.findByText(MEMORY_EMPTY);
@@ -264,26 +268,21 @@ describe('MemoryPage: memories', () => {
     const labels = controls.map((entry) => entry.label);
     for (const label of labels) expect(label).toBeTruthy();
     for (const name of [
-      'Memory',
-      'Search memories',
-      'Search',
+      'Find a memory',
+      'Find',
       'Refresh',
-      'Export',
+      'Whose memories',
+      'Save file',
     ]) {
       expect(labels).toContain(name);
     }
-    const about = controls
-      .find((entry) => entry.label === 'Memory')
-      ?.items?.find((item) => item.label === 'About you');
-    expect(about).toBeDefined();
-    const search = controls.find((entry) => entry.label === 'Search');
+    const find = controls.find((entry) => entry.label === 'Find');
     const result = await getConfig().asyncWrapper(() =>
       agent.act({
         steps: [
           { ref: 'Refresh', action: 'press' },
-          { ref: 'Search memories', action: 'setValue', args: ['tea'] },
-          { ref: search!.ref, action: 'press' },
-          { ref: 'Memory', action: 'setValue', args: [about!.value] },
+          { ref: 'Find a memory', action: 'setValue', args: ['tea'] },
+          { ref: find!.ref, action: 'press' },
         ],
       }),
     );
@@ -293,29 +292,30 @@ describe('MemoryPage: memories', () => {
       'agent-main',
       200,
     );
-    expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
+    expect(await screen.findByText(MEMORY_SEARCH_EMPTY)).toBeVisible();
   });
 
-  it('counts what each tab holds without changing its name', async () => {
+  it('counts everything it remembers, one thing as one', async () => {
+    vi.mocked(daemon.recentMemories).mockResolvedValue([
+      memoryFixture('m1', { content: 'Likes tea' }),
+    ]);
+    renderPage();
+    expect(await screen.findByText('1 thing remembered')).toBeVisible();
     vi.mocked(daemon.recentMemories).mockResolvedValue([
       memoryFixture('m1', { content: 'Likes tea' }),
       memoryFixture('m2', { content: 'Needs bun' }),
     ]);
-    renderPage();
-    await screen.findByText('Likes tea');
-    const tab = screen.getByRole('tab', { name: 'Memories' });
-    expect(tab).toHaveTextContent('Memories2');
-    expect(screen.getByRole('tab', { name: 'About you' })).toHaveTextContent(
-      'About you0',
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('2 things remembered')).toBeVisible();
   });
 
   it('shows the empty state when nothing is remembered', async () => {
     renderPage();
     expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
+    expect(screen.getByText(FACTS_EMPTY)).toBeVisible();
     expect(
-      screen.getByRole('heading', { name: 'What your companion remembers' }),
-    ).toBeVisible();
+      screen.queryByRole('region', { name: 'People and things' }),
+    ).toBeNull();
   });
 
   it('keeps always-on entries out of the Memories list', async () => {
@@ -329,9 +329,7 @@ describe('MemoryPage: memories', () => {
     expect(await screen.findByText('Likes tea')).toBeVisible();
     expect(screen.queryByText('Prefers metric')).toBeNull();
     expect(screen.queryByText('Needs bun')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Memories' })).toHaveTextContent(
-      'Memories1',
-    );
+    expect(screen.getByText('1 thing remembered')).toBeVisible();
   });
 
   it('marks a full page of memories as more', async () => {
@@ -341,10 +339,9 @@ describe('MemoryPage: memories', () => {
       ),
     );
     renderPage();
-    await screen.findByText('Memory 0');
-    expect(screen.getByRole('tab', { name: 'Memories' })).toHaveTextContent(
-      `Memories${MEMORY_PAGE_LIMIT}+`,
-    );
+    expect(
+      await screen.findByText(`${MEMORY_PAGE_LIMIT}+ things remembered`),
+    ).toBeVisible();
   });
 
   it('lists memories with type, importance, tags, and date', async () => {
@@ -361,7 +358,7 @@ describe('MemoryPage: memories', () => {
     const item = (await screen.findByText('Likes green tea')).closest(
       'li',
     ) as HTMLElement;
-    expect(within(item).getByText('Reflection')).toBeVisible();
+    expect(within(item).getByText(/^Reflection/)).toBeVisible();
     expect(within(item).getByText('High importance')).toBeVisible();
     expect(within(item).getByText('drink')).toBeVisible();
     expect(within(item).getByText('habit')).toBeVisible();
@@ -395,7 +392,7 @@ describe('MemoryPage: memories', () => {
     const order = () =>
       screen
         .getAllByRole('listitem')
-        .map((item) => item.querySelector('.memory-content')?.textContent)
+        .map((item) => item.querySelector('.sk-row-title')?.textContent)
         .filter(Boolean);
     // Newest first by default.
     expect(order()).toEqual(['Alpha', 'Charlie', 'Bravo']);
@@ -427,12 +424,8 @@ describe('MemoryPage: memories', () => {
     renderPage();
     await screen.findByText('Recent one');
 
-    const box = screen.getByRole('searchbox', { name: 'Search memories' });
-    await user.type(box, 'unsubmitted draft');
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(box).toHaveFocus();
-    expect(box).toHaveValue('');
-    expect(daemon.searchMemories).not.toHaveBeenCalled();
+    const box = screen.getByRole('searchbox', { name: 'Find a memory' });
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
     await user.type(box, ' tea {Enter}');
     expect(await screen.findByText('Likes tea')).toBeVisible();
     expect(daemon.searchMemories).toHaveBeenCalledWith(
@@ -440,32 +433,67 @@ describe('MemoryPage: memories', () => {
       'agent-main',
       200,
     );
-    // Most relevant is offered while a search is active.
-    expect(
-      within(screen.getByRole('combobox', { name: 'Sort memories' })).getByRole(
-        'option',
-        { name: 'Most relevant' },
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Showing what matches “tea”')).toBeVisible();
 
     await user.clear(box);
     await user.type(box, 'zzz');
-    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(screen.getByRole('button', { name: 'Find' }));
     expect(await screen.findByText(MEMORY_SEARCH_EMPTY)).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(await screen.findByText('Recent one')).toBeVisible();
     expect(box).toHaveFocus();
-    expect(
-      screen.queryByRole('option', { name: 'Most relevant' }),
-    ).not.toBeInTheDocument();
 
     // Submitting nothing is the recent list too.
     await user.type(box, 'tea{Enter}');
     await screen.findByText('Likes tea');
     await user.clear(box);
-    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(screen.getByRole('button', { name: 'Find' }));
     expect(await screen.findByText('Recent one')).toBeVisible();
+  });
+
+  it('offers most relevant first only while searching', async () => {
+    const user = userEvent.setup();
+    const two = [
+      memoryFixture('m1', { content: 'Likes tea' }),
+      memoryFixture('m2', { content: 'Tea at four' }),
+    ];
+    vi.mocked(daemon.recentMemories).mockResolvedValue(two);
+    vi.mocked(daemon.searchMemories).mockResolvedValue(
+      two.map((memory) => ({ ...memory, score: 0.9 })),
+    );
+    renderPage();
+    await screen.findByText('Likes tea');
+    const relevant = () =>
+      screen.queryByRole('option', { name: 'Most relevant' });
+    expect(relevant()).toBeNull();
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Find a memory' }),
+      'tea{Enter}',
+    );
+    await screen.findByText('Showing what matches “tea”');
+    await waitFor(() => expect(relevant()).toBeInTheDocument());
+  });
+
+  it('searches facts and people on the page as well', async () => {
+    const user = userEvent.setup();
+    vi.mocked(daemon.listFacts).mockResolvedValue([
+      factFixture('f1', { value: 'Lisbon' }),
+      factFixture('f2', { value: 'Green tea' }),
+    ]);
+    vi.mocked(daemon.listMemoryEntities).mockResolvedValue([
+      entityFixture('e1', { name: 'Ada', summary: 'Drinks tea' }),
+      entityFixture('e2', { name: 'Bo' }),
+    ]);
+    renderPage();
+    await user.type(
+      await screen.findByRole('searchbox', { name: 'Find a memory' }),
+      'tea{Enter}',
+    );
+    await waitFor(() => expect(screen.queryByText('Lisbon')).toBeNull());
+    expect(screen.getByText('Green tea')).toBeVisible();
+    expect(screen.getByText('Ada')).toBeVisible();
+    expect(screen.queryByText('Bo')).toBeNull();
   });
 
   describe('editing and deleting', () => {
@@ -609,7 +637,7 @@ describe('MemoryPage: memories', () => {
       );
       expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
       await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Memories' })).toHaveFocus(),
+        expect(document.querySelector('.memory-count')).toHaveFocus(),
       );
     });
 
@@ -704,7 +732,7 @@ describe('MemoryPage: memories', () => {
 
       finishDelete(deleted);
       await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Memories' })).toHaveFocus(),
+        expect(document.querySelector('.memory-count')).toHaveFocus(),
       );
     });
 
@@ -723,7 +751,6 @@ describe('MemoryPage: memories', () => {
   });
 
   it('shows hidden characters as markers', async () => {
-    const user = userEvent.setup();
     vi.mocked(daemon.recentMemories).mockResolvedValue([
       memoryFixture('m1', {
         content: `Likes${ZWSP}tea`,
@@ -749,20 +776,14 @@ describe('MemoryPage: memories', () => {
       within(item).getAllByText('This text contains 1 invisible character'),
     ).toHaveLength(2);
 
-    await user.click(screen.getByRole('tab', { name: 'About you' }));
     expect(
       await screen.findByText(`Short${HIDDEN_MARKER}answers`),
     ).toBeVisible();
-    expect(
-      screen.getByText('This text contains 1 invisible character'),
-    ).toBeVisible();
-
-    await user.click(screen.getByRole('tab', { name: 'People & things' }));
     expect(await screen.findByText(`Ana${HIDDEN_MARKER}`)).toBeVisible();
     expect(screen.getByText(`Friends${HIDDEN_MARKER}`)).toBeVisible();
     expect(
       screen.getAllByText('This text contains 1 invisible character'),
-    ).toHaveLength(2);
+    ).toHaveLength(5);
   });
 
   it('the editor can remove invisible characters', async () => {
@@ -910,7 +931,9 @@ describe('MemoryPage: memories', () => {
       expect(screen.getByRole('region', { name: 'Facts' })).toHaveTextContent(
         'favorite drink: Green tea',
       );
-      expect(screen.queryByText('Unrelated')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('region', { name: 'Facts' }),
+      ).not.toHaveTextContent('Unrelated');
 
       await user.click(toggle);
       expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -976,27 +999,26 @@ describe('MemoryPage: memories', () => {
 });
 
 describe('MemoryPage: About you', () => {
-  it('shows About you and Agent notes on their own tabs', async () => {
-    const user = userEvent.setup();
+  it('keeps notes about you with you, and its own notes with what it noticed', async () => {
+    const entry = (id: string, content: string) => ({
+      used: content.length,
+      limit: 1500,
+      entries: [{ id, content, flagged: [] }],
+    });
+    vi.mocked(daemon.coreMemory).mockResolvedValue({
+      user: entry('u1', 'Prefers metric'),
+      notes: entry('n1', 'Needs bun'),
+    });
     renderPage();
-
-    await user.click(screen.getByRole('tab', { name: 'About you' }));
+    await screen.findByText('Prefers metric');
+    expect(within(part('About you')).getByText('Prefers metric')).toBeVisible();
     expect(
-      await screen.findByRole('heading', { name: 'Always remembered' }),
+      within(part('What Nova noticed')).getByText('Needs bun'),
     ).toBeVisible();
-    expect(
-      await screen.findByRole('region', { name: 'About you' }),
-    ).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Agent notes' })).toBeNull();
+    expect(within(part('About you')).queryByText('Needs bun')).toBeNull();
     expect(daemon.coreMemory).toHaveBeenCalledWith('agent-main', {
       signal: expect.any(AbortSignal),
     });
-
-    await user.click(screen.getByRole('tab', { name: 'Agent notes' }));
-    expect(
-      await screen.findByRole('region', { name: 'Agent notes' }),
-    ).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'About you' })).toBeNull();
   });
 
   it('Refresh reads the always-on blocks again', async () => {
@@ -1015,8 +1037,7 @@ describe('MemoryPage: About you', () => {
   async function openAbout() {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-    await user.click(screen.getByRole('tab', { name: 'About you' }));
+    await screen.findByRole('region', { name: 'About you' });
     return user;
   }
 
@@ -1025,7 +1046,7 @@ describe('MemoryPage: About you', () => {
     expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
   });
 
-  it('counts About you entries on the tab and drops the empty claim', async () => {
+  it('counts the always-on entries and drops the empty claim', async () => {
     vi.mocked(daemon.coreMemory).mockResolvedValue({
       user: {
         used: 14,
@@ -1035,16 +1056,11 @@ describe('MemoryPage: About you', () => {
       notes: { used: 0, limit: 2500, entries: [] },
     });
     await openAbout();
-    await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'About you' })).toHaveTextContent(
-        'About you1',
-      ),
-    );
-    expect(await screen.findByText(FACTS_EMPTY_BESIDE_CORE)).toBeVisible();
+    expect(await screen.findByText('1 thing remembered')).toBeVisible();
     expect(screen.queryByText(FACTS_EMPTY)).toBeNull();
   });
 
-  it('groups preferences apart and edits a fact by replacing it', async () => {
+  it('puts preferences first and edits a fact by replacing it', async () => {
     vi.mocked(daemon.listFacts).mockResolvedValue([
       factFixture('f1', {
         predicate: 'communication_preference',
@@ -1054,16 +1070,12 @@ describe('MemoryPage: About you', () => {
     ]);
     const user = await openAbout();
 
-    const preferences = await screen.findByRole('region', {
-      name: 'Preferences',
-    });
-    expect(
-      within(preferences).getByText('Prefers short answers'),
-    ).toBeVisible();
-    expect(
-      within(preferences).getByText('communication preference'),
-    ).toBeVisible();
-    const told = screen.getByRole('region', { name: 'Things you’ve told me' });
+    await screen.findByText('Lisbon');
+    const about = within(part('About you')).getAllByRole('listitem');
+    // Preferences come first.
+    expect(about[0]).toHaveTextContent('Prefers short answers');
+    expect(about[0]).toHaveTextContent('communication preference');
+    const told = about[1];
     expect(within(told).getByText('Lisbon')).toBeVisible();
 
     await user.click(within(told).getByRole('button', { name: 'Edit' }));
@@ -1138,7 +1150,7 @@ describe('MemoryPage: About you', () => {
     expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
   });
 
-  it('replaced facts are labelled and read-only after “Show replaced facts”', async () => {
+  it('replaced facts are labelled and read-only after “Show replaced”', async () => {
     vi.mocked(daemon.listFacts).mockImplementation(async (options) =>
       options.includeInactive
         ? [
@@ -1149,18 +1161,16 @@ describe('MemoryPage: About you', () => {
     );
     const user = await openAbout();
     await screen.findByText('Prefers short answers');
-    expect(screen.queryByText(REPLACED_LABEL)).not.toBeInTheDocument();
+    expect(part('About you')).not.toHaveTextContent(`· ${REPLACED_LABEL}`);
 
-    await user.click(
-      screen.getByRole('checkbox', { name: 'Show replaced facts' }),
-    );
+    await user.click(screen.getByRole('checkbox', { name: 'Show replaced' }));
     const old = (await screen.findByText('Old value')).closest(
       'li',
     ) as HTMLElement;
     expect(daemon.listFacts).toHaveBeenLastCalledWith(
       expect.objectContaining({ includeInactive: true }),
     );
-    expect(within(old).getByText(REPLACED_LABEL)).toBeVisible();
+    expect(old).toHaveTextContent(REPLACED_LABEL);
     expect(within(old).queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -1187,15 +1197,9 @@ describe('MemoryPage: People & things', () => {
   async function openPeople() {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-    await user.click(screen.getByRole('tab', { name: 'People & things' }));
+    await screen.findByRole('region', { name: 'People and things' });
     return user;
   }
-
-  it('shows the empty state', async () => {
-    await openPeople();
-    expect(await screen.findByText(ENTITIES_EMPTY)).toBeVisible();
-  });
 
   it('lists entities and relationships and removes an entity after asking', async () => {
     vi.mocked(daemon.listMemoryEntities).mockResolvedValue([
@@ -1218,10 +1222,9 @@ describe('MemoryPage: People & things', () => {
 
     const list = await screen.findByRole('list', { name: 'People and things' });
     const ada = within(list).getByText('Ada').closest('li') as HTMLElement;
-    expect(within(ada).getByText('Thing')).toBeVisible();
     expect(within(ada).getByText('Countess')).toBeVisible();
     expect(within(ada).getByText('A friend')).toBeVisible();
-    const connections = screen.getByRole('region', { name: 'Connections' });
+    const connections = screen.getByRole('list', { name: 'Connections' });
     expect(connections).toHaveTextContent('You → Ada · knows');
     expect(within(connections).getByText('Met in 2020')).toBeVisible();
     // Deleting the user entity is soft, and the page says so.
@@ -1231,16 +1234,16 @@ describe('MemoryPage: People & things', () => {
       ),
     ).toBeVisible();
 
-    await user.click(within(ada).getByRole('button', { name: 'Remove' }));
+    await user.click(within(ada).getByRole('button', { name: 'Forget' }));
     expect(screen.getByText(DELETE_ENTITY_PROMPT)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Keep' }));
     expect(daemon.deleteMemoryEntity).not.toHaveBeenCalled();
 
-    await user.click(within(ada).getByRole('button', { name: 'Remove' }));
+    await user.click(within(ada).getByRole('button', { name: 'Forget' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Confirm' })).getByRole(
         'button',
-        { name: 'Remove' },
+        { name: 'Forget' },
       ),
     );
     await waitFor(() =>
@@ -1258,11 +1261,11 @@ describe('MemoryPage: People & things', () => {
     );
     const user = await openPeople();
 
-    await user.click(await screen.findByRole('button', { name: 'Remove' }));
+    await user.click(await screen.findByRole('button', { name: 'Forget' }));
     await user.click(
       within(screen.getByRole('group', { name: 'Confirm' })).getByRole(
         'button',
-        { name: 'Remove' },
+        { name: 'Forget' },
       ),
     );
     const alert = await screen.findByRole('alert');
@@ -1274,33 +1277,13 @@ describe('MemoryPage: People & things', () => {
 });
 
 describe('MemoryPage: page', () => {
-  it('uses the keyboard to navigate Export and restores focus on Escape', async () => {
-    const user = userEvent.setup();
+  it('keeps a copy of the memories for this agent or all agents', async () => {
     renderPage();
     await screen.findByText(MEMORY_EMPTY);
-    const trigger = screen.getByRole('button', { name: 'Export' });
-    trigger.focus();
-    await user.keyboard('{Enter}{End}');
-    expect(
-      screen.getByRole('menuitem', { name: 'Markdown, all agents' }),
-    ).toHaveAttribute('data-highlighted');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-  });
-
-  it('offers an Export menu for this agent or all agents', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-
-    await user.click(screen.getByRole('button', { name: 'Export' }));
-    expect(
-      screen.getByRole('menuitem', { name: 'JSON, this agent' }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('menuitem', { name: 'Markdown, all agents' }),
-    ).toBeVisible();
+    const copy = within(part('Keep a copy'));
+    expect(copy.getByRole('radio', { name: 'This agent' })).toBeChecked();
+    expect(copy.getByRole('radio', { name: 'All agents' })).toBeVisible();
+    expect(copy.getByRole('button', { name: 'Save file' })).toBeEnabled();
   });
 
   it('leaves the daemon-wide index check to Diagnostics', async () => {
@@ -1314,7 +1297,7 @@ describe('MemoryPage: page', () => {
   it('offline shows the unreachable text and no lists', () => {
     renderPage({ online: false });
     expect(screen.getByText(COMPANION_UNREACHABLE)).toBeVisible();
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(daemon.recentMemories).not.toHaveBeenCalled();
   });
 
@@ -1355,64 +1338,5 @@ describe('MemoryPage: page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  });
-
-  it('a refused entity removal does not follow the owner to another tab', async () => {
-    const user = userEvent.setup();
-    vi.mocked(daemon.listMemoryEntities).mockResolvedValue([
-      entityFixture('e1', { kind: 'agent', name: 'Helper' }),
-    ]);
-    vi.mocked(daemon.deleteMemoryEntity).mockRejectedValue(
-      new DaemonHttpError(409, { error: 'Still has memories' }),
-    );
-    renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-    await user.click(screen.getByRole('tab', { name: 'People & things' }));
-    await user.click(await screen.findByRole('button', { name: 'Remove' }));
-    await user.click(
-      within(screen.getByRole('group', { name: 'Confirm' })).getByRole(
-        'button',
-        { name: 'Remove' },
-      ),
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Still has memories',
-    );
-
-    await user.click(screen.getByRole('tab', { name: 'Memories' }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('the selected tab survives a remount through session storage', async () => {
-    const user = userEvent.setup();
-    const first = renderPage();
-    await screen.findByText(MEMORY_EMPTY);
-    await user.click(screen.getByRole('tab', { name: 'About you' }));
-    expect(screen.getByRole('tab', { name: 'About you' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(sessionStorage.getItem('anima.memory.tab')).toBe('about');
-    first.unmount();
-
-    renderPage();
-    expect(
-      await screen.findByRole('tab', { name: 'About you' }),
-    ).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
-  });
-
-  it('still renders when storage throws', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    renderPage();
-    expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
-    await user.click(screen.getByRole('tab', { name: 'People & things' }));
-    expect(await screen.findByText(ENTITIES_EMPTY)).toBeVisible();
   });
 });

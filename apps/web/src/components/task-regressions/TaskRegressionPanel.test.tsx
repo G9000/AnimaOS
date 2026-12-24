@@ -116,9 +116,6 @@ describe('owner task comparison', () => {
     async (sourceSystem) => {
       api.configuration.mockResolvedValue({ ...config, system: sourceSystem });
       render(<TaskRegressionPanel agentId="agent-one" />);
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Compare on saved tasks' }),
-      );
       expect(
         await screen.findByLabelText('Candidate instructions'),
       ).toHaveValue(sourceSystem ?? '');
@@ -145,9 +142,6 @@ describe('owner task comparison', () => {
 
   it('preserves an intentional empty override when existing source instructions are cleared', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     expect(await screen.findByLabelText('Candidate instructions')).toHaveValue(
       'Baseline instructions',
     );
@@ -163,13 +157,8 @@ describe('owner task comparison', () => {
     expect(api.compare.mock.calls[0][0].candidate).toHaveProperty('system', '');
   });
 
-  it('loads only after expanding, captures configuration, and starts only on the explicit selected-model action', async () => {
+  it('captures configuration and starts only on the explicit selected-model action', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    expect(api.suites).not.toHaveBeenCalled();
-    expect(api.configuration).not.toHaveBeenCalled();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     expect(await screen.findByLabelText('Candidate model')).toHaveValue(
       'baseline-model',
     );
@@ -221,9 +210,6 @@ describe('owner task comparison', () => {
 
   it('creates one complete file task from the default simple form while keeping expected results private', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(screen.getByRole('button', { name: 'Create task suite' }));
     expect(screen.getByLabelText('Task instructions')).toBeVisible();
@@ -287,9 +273,6 @@ describe('owner task comparison', () => {
 
   it('requires a name for sample input contents instead of silently dropping them', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(screen.getByRole('button', { name: 'Create task suite' }));
     fireEvent.click(screen.getByText('Sample input (optional)'));
@@ -306,9 +289,6 @@ describe('owner task comparison', () => {
 
   it('keeps version hashes folded and shows the provider and paid-credit notice before the explicit run action', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     expect(
       screen.getByText(/Baseline: test-provider \/ baseline-model/),
@@ -333,9 +313,6 @@ describe('owner task comparison', () => {
 
   it('supports multi-task and mock-effect JSON only through Advanced and reports invalid JSON locally', async () => {
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(screen.getByRole('button', { name: 'Create task suite' }));
     const editor = screen.getByLabelText('Synthetic suite JSON');
@@ -403,9 +380,6 @@ describe('owner task comparison', () => {
   it('reopens a saved report without starting models and can cancel a running comparison', async () => {
     api.report.mockResolvedValue(report());
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.change(screen.getByLabelText('Report ID'), {
       target: { value: 'report-one' },
@@ -430,17 +404,9 @@ describe('owner task comparison', () => {
         : Promise.resolve({ ...config, agentId: id, model: 'second-model' }),
     );
     const view = render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await waitFor(() => expect(api.configuration).toHaveBeenCalled());
     view.rerender(<TaskRegressionPanel agentId="agent-two" />);
-    expect(api.configuration).toHaveBeenCalledTimes(1);
     await act(async () => resolveFirst(config));
-    expect(screen.queryByLabelText('Candidate model')).toBeNull();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     expect(await screen.findByLabelText('Candidate model')).toHaveValue(
       'second-model',
     );
@@ -452,9 +418,6 @@ describe('owner task comparison', () => {
       new Error('Configuration changed. Capture it again.'),
     );
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(
       screen.getByRole('button', {
@@ -468,14 +431,11 @@ describe('owner task comparison', () => {
     expect(screen.queryByRole('article')).toBeNull();
   });
 
-  it('reuses an uncertain start key after folding, then gives a new explicit run its own key', async () => {
+  it('reuses an uncertain start key, then gives a new explicit run its own key', async () => {
     api.compare
       .mockRejectedValueOnce(new Error('Connection lost'))
       .mockResolvedValue(report({ status: 'completed', completedTrials: 2 }));
     render(<TaskRegressionPanel agentId="agent-one" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(
       screen.getByRole('button', {
@@ -486,12 +446,6 @@ describe('owner task comparison', () => {
       'Connection lost',
     );
     const firstKey = api.compare.mock.calls[0][0].requestKey;
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     fireEvent.click(
       screen.getByRole('button', {
@@ -513,9 +467,6 @@ describe('owner task comparison', () => {
   it('blocks starting from unsaved profile changes while keeping report cancellation available', async () => {
     api.report.mockResolvedValue(report());
     render(<TaskRegressionPanel agentId="agent-one" hasUnsavedChanges />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Compare on saved tasks' }),
-    );
     await screen.findByLabelText('Candidate model');
     expect(
       screen.getByRole('button', {

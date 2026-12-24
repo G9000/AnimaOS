@@ -16,7 +16,9 @@ it.skipIf(!process.env.ANIMA_CAPABILITY_SNAPSHOT)(
     );
     vi.mocked(daemon.capabilities).mockResolvedValueOnce(host);
     const { container } = render(<WorkspaceCapabilities online />);
-    expect(await screen.findByText(/registration does not grant/i)).toBeVisible();
+    expect(
+      await screen.findByText(/registration does not grant/i),
+    ).toBeVisible();
     const rows = Array.from(container.querySelectorAll('.tools-row'));
     expect(rows.length).toBeGreaterThan(0);
     expect(rows).toHaveLength(host.tools.length);
@@ -25,9 +27,14 @@ it.skipIf(!process.env.ANIMA_CAPABILITY_SNAPSHOT)(
       const name = row.querySelector('.tools-row-name')?.textContent ?? '';
       const tool = host.tools.find((item) => item.name === name);
       expect(tool).toBeDefined();
-      expect(row.querySelector('.tools-row-help')?.textContent).toBe(tool?.description);
+      expect(row.querySelector('.tools-row-help')?.textContent).toBe(
+        tool?.description,
+      );
       expect(
-        Array.from(row.querySelectorAll('.tools-row-needs span'), (node) => node.textContent),
+        Array.from(
+          row.querySelectorAll('.tools-row-needs span'),
+          (node) => node.textContent,
+        ),
       ).toEqual(tool?.requirements);
       seen.add(name);
     }
@@ -245,19 +252,45 @@ it('renders mixed implementation status and searchable browser and document grou
 it('reports an older backend as unadvertised without treating code checks as deployment proof', async () => {
   vi.mocked(daemon.capabilities).mockResolvedValue(inventory);
   render(<WorkspaceCapabilities online />);
-  expect(await screen.findByText(/does not advertise image history or PDF page preview support/i)).toBeVisible();
-  expect(screen.getByText(/code checks do not confirm features in the running backend/i)).toBeVisible();
+  expect(
+    await screen.findByText(
+      /does not advertise image history or PDF page preview support/i,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      /code checks do not confirm features in the running backend/i,
+    ),
+  ).toBeVisible();
 });
 
 it('separates instance support and configuration from observed outcomes', async () => {
-  vi.mocked(daemon.capabilities).mockResolvedValue({ ...inventory, runtime: {
-    instanceId: 'instance-one', observedAtMs: 100, daemonVersion: '0.1.0',
-    images: { ledgerVersion: 1, observationVersion: 1, configuration: { state: 'unconfigured', reason: 'Durable image storage is not configured.' } },
-    pdfPages: { version: 1 }, limits: 'Configuration does not prove provider health or completed outcomes.',
-  } });
+  vi.mocked(daemon.capabilities).mockResolvedValue({
+    ...inventory,
+    runtime: {
+      instanceId: 'instance-one',
+      observedAtMs: 100,
+      daemonVersion: '0.1.0',
+      images: {
+        ledgerVersion: 1,
+        observationVersion: 1,
+        configuration: {
+          state: 'unconfigured',
+          reason: 'Durable image storage is not configured.',
+        },
+      },
+      pdfPages: { version: 1 },
+      limits:
+        'Configuration does not prove provider health or completed outcomes.',
+    },
+  });
   render(<WorkspaceCapabilities online />);
   expect(await screen.findByText(/instance-one/)).toBeVisible();
   expect(screen.getByText(/Image history API supported/)).toBeVisible();
-  expect(screen.getByText(/Durable image storage is not configured/)).toBeVisible();
-  expect(screen.getByText(/Configuration does not prove provider health/)).toBeVisible();
+  expect(
+    screen.getByText(/Durable image storage is not configured/),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/Configuration does not prove provider health/),
+  ).toBeVisible();
 });

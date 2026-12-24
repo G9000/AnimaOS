@@ -12,6 +12,7 @@ import { daemon } from '../../lib/daemon-api';
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { ConfirmRow, formatCount } from './memory-ui';
 import { RevealedText } from './RevealedText';
+import { SettingsMore } from '../settings/SettingsKit';
 import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 
@@ -36,6 +37,7 @@ export function CoreMemoryPanel({
   epoch,
   reload = 0,
   blocks = ALL_BLOCKS,
+  filter = '',
   onChange,
 }: {
   agentId: string;
@@ -44,6 +46,8 @@ export function CoreMemoryPanel({
   reload?: number;
   /** Which blocks to show; both by default. */
   blocks?: readonly CoreMemoryBlockName[];
+  /** Shows only entries with this text, while the owner searches. */
+  filter?: string;
   /** Both blocks whenever they load or an edit lands. */
   onChange?: (memory: CoreMemory) => void;
 }) {
@@ -106,16 +110,7 @@ export function CoreMemoryPanel({
   };
 
   return (
-    <section
-      className="memory-group"
-      aria-labelledby="core-memory-heading"
-      aria-busy={memory === null && loadError === null}
-    >
-      <h4 id="core-memory-heading">Always remembered</h4>
-      <p className="memory-note">
-        Short notes your companion sees in every conversation. Edits follow the
-        same size limits the companion has.
-      </p>
+    <div className="sk-rows" aria-busy={memory === null && loadError === null}>
       {loadError && (
         <p className="memory-error" role="alert">
           {loadError}
@@ -133,6 +128,7 @@ export function CoreMemoryPanel({
               key={name}
               title={title}
               block={memory[name]}
+              filter={filter}
               error={errors[name]}
               warning={warnings[name]}
               onAdd={(text) =>
@@ -149,13 +145,14 @@ export function CoreMemoryPanel({
             />
           ),
         )}
-    </section>
+    </div>
   );
 }
 
 function BlockSection({
   title,
   block,
+  filter,
   error,
   warning,
   onAdd,
@@ -164,6 +161,7 @@ function BlockSection({
 }: {
   title: string;
   block: CoreMemoryBlock;
+  filter: string;
   error: string | undefined;
   warning: string | undefined;
   onAdd: (text: string) => Promise<boolean>;
@@ -172,27 +170,14 @@ function BlockSection({
 }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const percent =
-    block.limit > 0 ? Math.min(100, (block.used / block.limit) * 100) : 0;
+  const wanted = filter.toLowerCase();
+  const entries = block.entries.filter((entry) =>
+    entry.content.toLowerCase().includes(wanted),
+  );
   const text = draft.trim();
 
   return (
-    <section className="memory-group" aria-label={title}>
-      <h5 className="memory-core-title">{title}</h5>
-      <div
-        className="memory-usage"
-        role="meter"
-        aria-label={`${title} usage`}
-        aria-valuemin={0}
-        aria-valuemax={block.limit}
-        aria-valuenow={block.used}
-        aria-valuetext={`${formatCount(block.used, block.limit)} characters`}
-      >
-        <div className="memory-usage-fill" style={{ width: `${percent}%` }} />
-      </div>
-      <small className="memory-meta">
-        {formatCount(block.used, block.limit)} characters
-      </small>
+    <div role="group" aria-label={title} className="sk-rows">
       {error && (
         <p className="memory-error" role="alert">
           {error}
@@ -203,11 +188,9 @@ function BlockSection({
           {warning}
         </p>
       )}
-      {block.entries.length === 0 ? (
-        <p className="memory-empty">Nothing here yet.</p>
-      ) : (
-        <ul className="memory-list">
-          {block.entries.map((entry) => (
+      {entries.length > 0 && (
+        <ul className="sk-rows">
+          {entries.map((entry) => (
             <EntryRow
               key={entry.id}
               entry={entry}
@@ -217,39 +200,47 @@ function BlockSection({
           ))}
         </ul>
       )}
-      <form
-        className="memory-form"
-        aria-label={`Add to ${title}`}
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!text || busy) return;
-          setBusy(true);
-          const added = await onAdd(text);
-          setBusy(false);
-          if (added) setDraft('');
-        }}
-      >
-        <div className="sk-composer">
-          <textarea
-            className="sk-composer-input"
+      {!filter && (
+        <SettingsMore
+          title="Add a note"
+          description={`Kept in mind in every chat. ${formatCount(block.used, block.limit)} characters used`}
+          eager
+        >
+          <form
+            className="memory-form"
             aria-label={`Add to ${title}`}
-            placeholder="A short standalone note"
-            value={draft}
-            rows={2}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <div className="sk-composer-foot">
-            <button
-              type="submit"
-              className="ui-button"
-              disabled={!text || busy}
-            >
-              Add
-            </button>
-          </div>
-        </div>
-      </form>
-    </section>
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!text || busy) return;
+              setBusy(true);
+              const added = await onAdd(text);
+              setBusy(false);
+              if (added) setDraft('');
+            }}
+          >
+            <div className="sk-composer">
+              <textarea
+                className="sk-composer-input"
+                aria-label={`Add to ${title}`}
+                placeholder="A short standalone note"
+                value={draft}
+                rows={2}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <div className="sk-composer-foot">
+                <button
+                  type="submit"
+                  className="ui-button"
+                  disabled={!text || busy}
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+          </form>
+        </SettingsMore>
+      )}
+    </div>
   );
 }
 
@@ -269,8 +260,17 @@ function EntryRow({
   const canSave = trimmed !== '' && trimmed !== entry.content && !busy;
 
   return (
-    <li className="memory-item">
-      {mode === 'edit' ? (
+    <SettingsMore
+      as="li"
+      eager
+      title={<RevealedText text={entry.content} />}
+      description={
+        entry.flagged.length > 0
+          ? 'Not used until it is changed'
+          : 'In mind in every chat'
+      }
+    >
+      {mode === 'edit' && (
         <form
           className="memory-form"
           aria-label="Edit entry"
@@ -292,16 +292,12 @@ function EntryRow({
             />
           </label>
           <div className="memory-actions">
-            <button
-              type="submit"
-              className="studio-tool-button"
-              disabled={!canSave}
-            >
+            <button type="submit" className="ui-button" disabled={!canSave}>
               Save
             </button>
             <button
               type="button"
-              className="studio-tool-button"
+              className="ui-button"
               onClick={() => {
                 setValue(entry.content);
                 setMode('view');
@@ -311,18 +307,12 @@ function EntryRow({
             </button>
           </div>
         </form>
-      ) : (
-        <div className="memory-item-body">
-          <p className="memory-content">
-            <RevealedText text={entry.content} />
-          </p>
-          {entry.flagged.length > 0 && (
-            <small className="memory-hidden-note">
-              Your companion does not see this text: it matched{' '}
-              {entry.flagged.join(', ')}.
-            </small>
-          )}
-        </div>
+      )}
+      {entry.flagged.length > 0 && (
+        <p>
+          Your companion does not see this text: it matched{' '}
+          {entry.flagged.join(', ')}.
+        </p>
       )}
       {mode === 'delete' && (
         <ConfirmRow
@@ -342,7 +332,7 @@ function EntryRow({
         <div className="memory-actions">
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             onClick={() => {
               setValue(entry.content);
               setMode('edit');
@@ -352,14 +342,14 @@ function EntryRow({
           </button>
           <button
             type="button"
-            className="studio-tool-button"
+            className="ui-button"
             onClick={() => setMode('delete')}
           >
             Delete
           </button>
         </div>
       )}
-    </li>
+    </SettingsMore>
   );
 }
 

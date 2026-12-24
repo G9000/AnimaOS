@@ -3,50 +3,58 @@ import {
   showSystemNotification,
   useNotificationPermission,
 } from '../lib/system-notifications';
-import { PhosphorIcon } from './PhosphorIcon';
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from './settings/SettingsKit';
 
 const STATUS: Record<
   ReturnType<typeof useNotificationPermission>['permission'],
   string
 > = {
-  granted: 'On for this browser',
-  default: 'Off. Your browser will ask once.',
+  granted:
+    'On. When an agent needs your OK or scheduled work finishes, and you are elsewhere',
+  default:
+    'Off. When an agent needs your OK or scheduled work finishes. Your browser asks once',
   denied:
-    'Blocked by your browser. Allow notifications for this site in its settings, then come back.',
-  unsupported: 'This browser cannot show notifications.',
+    'Blocked by your browser. Allow notifications for this site in its settings, then come back',
+  unsupported: 'This browser cannot show notifications',
 };
 
-/** Desktop notifications for this browser: what anima tells you about while
- *  you are in another tab or app, and the permission it needs. */
+/** Notifications of this browser, and what reaches the owner without it. */
 export function NotificationsPage() {
   const { permission, request } = useNotificationPermission();
   const [tested, setTested] = useState<boolean | null>(null);
   return (
-    <div className="settings-form notifications-settings">
-      <section className="settings-group" aria-labelledby="notifications-desktop">
-        <h2 id="notifications-desktop" className="settings-group-title">
-          Desktop notifications
-        </h2>
-        <div className="settings-list">
-          <div className="settings-item">
-            <PhosphorIcon name="bell" />
-            <div className="settings-item-text">
-              <strong>Notify me when I am elsewhere</strong>
-              <small role="status">{STATUS[permission]}</small>
-            </div>
-            {permission === 'default' && (
+    <SettingsSection
+      title="Notifications"
+      part="notifications"
+      note="For all agents"
+    >
+      <SettingsCard>
+        <SettingsRow
+          title="On this computer"
+          description={
+            <span role="status">
+              {tested === false
+                ? 'The test did not show. Check that your system allows notifications from your browser.'
+                : STATUS[permission]}
+            </span>
+          }
+          control={
+            permission === 'default' ? (
               <button
                 type="button"
-                className="settings-item-action"
+                className="ui-button"
                 onClick={() => void request()}
               >
                 Turn on
               </button>
-            )}
-            {permission === 'granted' && (
+            ) : permission === 'granted' ? (
               <button
                 type="button"
-                className="settings-item-action"
+                className="ui-button"
                 onClick={() =>
                   setTested(
                     showSystemNotification('Notifications are on', {
@@ -58,47 +66,19 @@ export function NotificationsPage() {
               >
                 Send a test
               </button>
-            )}
-          </div>
-        </div>
-        {tested === false && (
-          <p role="alert" className="settings-group-help">
-            The test did not show. Check that notifications are allowed for
-            your browser in your system settings.
-          </p>
-        )}
-      </section>
-      <section className="settings-group" aria-labelledby="notifications-what">
-        <h2 id="notifications-what" className="settings-group-title">
-          What you hear about
-        </h2>
-        <div className="settings-list">
-          <div className="settings-item">
-            <PhosphorIcon name="secure" />
-            <div className="settings-item-text">
-              <strong>Approvals</strong>
-              <small>When an agent waits for you to allow or deny something.</small>
-            </div>
-          </div>
-          <div className="settings-item">
-            <PhosphorIcon name="calendar" />
-            <div className="settings-item-text">
-              <strong>Automations and reminders</strong>
-              <small>What scheduled work says in the main chat.</small>
-            </div>
-          </div>
-          <div className="settings-item">
-            <PhosphorIcon name="off" />
-            <div className="settings-item-text">
-              <strong>With anima closed</strong>
-              <small>
-                Not available yet. Notifications need anima open in a tab;
-                Telegram or Discord reach you when it is closed.
-              </small>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
+            ) : null
+          }
+        />
+        <SettingsRow
+          title="When anima is closed"
+          description="A connected chat app, such as Telegram, can still reach you"
+          control={
+            <a className="ui-button" href="#/connections">
+              Connections
+            </a>
+          }
+        />
+      </SettingsCard>
+    </SettingsSection>
   );
 }

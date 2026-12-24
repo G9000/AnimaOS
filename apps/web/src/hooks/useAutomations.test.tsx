@@ -178,4 +178,23 @@ describe('useAutomations', () => {
     expect(result.current.error).toBeNull();
     expect(daemon.listAutomations).toHaveBeenCalledTimes(2);
   });
+
+  it('shows neither the list nor the problem of the agent before', async () => {
+    let finish!: (value: []) => void;
+    vi.mocked(daemon.listAutomations)
+      .mockRejectedValueOnce(new DaemonHttpError(503, { error: 'Busy' }))
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { result, rerender } = renderHook(
+      (props: { agentId: string }) =>
+        useAutomations({ ...props, version: 0, epoch: 0, enabled: true }),
+      { initialProps: { agentId: 'alpha' } },
+    );
+    await waitFor(() => expect(result.current.error).toBe('Busy'));
+    rerender({ agentId: 'beta' });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loaded).toBe(false);
+    expect(result.current.automations).toEqual([]);
+    await act(async () => finish([]));
+    expect(result.current.loaded).toBe(true);
+  });
 });

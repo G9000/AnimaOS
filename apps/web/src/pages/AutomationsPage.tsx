@@ -1,8 +1,7 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Automation } from '@animaos/sdk';
 
-import { PhosphorIcon } from '../components/PhosphorIcon';
 import {
   AutomationEditor,
   type AutomationDraft,
@@ -11,6 +10,14 @@ import {
   AutomationHistory,
   type ShowInChat,
 } from '../components/automations/AutomationHistory';
+import {
+  SettingsCard,
+  SettingsEmpty,
+  SettingsMore,
+  SettingsRow,
+  SettingsSection,
+} from '../components/settings/SettingsKit';
+import { Switch } from '../components/ui-bits';
 import type { AutomationsView } from '../hooks/useAutomations';
 import { formatWhen } from '../lib/approvals';
 import {
@@ -23,7 +30,7 @@ import {
   AGENT_CREATED_NOTE,
   OUTCOME_LABELS,
   describeActiveHours,
-  describeTrigger,
+  scheduleSentence,
   localTimeZone,
 } from '../lib/automations';
 import { revealInvisible } from '../lib/skills';
@@ -31,6 +38,7 @@ import { revealInvisible } from '../lib/skills';
 export interface AutomationsPageProps {
   view: AutomationsView;
   agentId: string;
+  agentName: string;
   /** `LiveState.automationsVersion`, so an open history reads again. */
   version: number;
   online: boolean;
@@ -42,32 +50,36 @@ export interface AutomationsPageProps {
   onFocusHandled?: () => void;
   /** Goes to the main chat, at the automation's card when it is loaded. */
   onShowInChat: ShowInChat;
+  /** The step by step work, between the list and the check-in. */
+  steps?: ReactNode;
 }
 
-const CHIP_LABELS: Record<
+const DESTINATIONS: Record<
   Exclude<DestinationChip['kind'], 'discord'>,
   string
 > = {
-  main: 'Main chat',
-  origin: 'Originating chat',
+  main: 'your main chat',
+  origin: 'the chat it was made in',
   telegram: 'Telegram',
-  note: '+ note in main chat',
-  connector: 'Connected channel',
+  note: 'a note in your main chat',
+  connector: 'a connected channel',
 };
 
-function chipLabel(chip: DestinationChip): string {
+function destination(chip: DestinationChip): string {
   return chip.kind === 'discord'
     ? `Discord ${revealInvisible(chip.label).text}`
-    : CHIP_LABELS[chip.kind];
+    : DESTINATIONS[chip.kind];
 }
 
-/** Spec §15.4: automations with their next run, last outcome, and
- *  failures; create and edit; Run now, pause and resume, delete; history.
- *  Everything an automation says lands in the main chat; the rows say where
- *  else it also goes. */
+const rowId = (id: string) => `settings-automation-${id}`;
+
+/** What runs by itself: each automation as one row with its switch, and the
+ *  rest when opened. What one says always lands in the main chat; the opened
+ *  row says where else it goes. */
 export function AutomationsPage({
   view,
   agentId,
+  agentName,
   version,
   online,
   telegramConnectorId,
@@ -75,10 +87,10 @@ export function AutomationsPage({
   focusId = null,
   onFocusHandled,
   onShowInChat,
+  steps,
 }: AutomationsPageProps) {
-  const [editing, setEditing] = useState<{
-    automation: Automation | null;
-  } | null>(null);
+  /** The automation being changed, or 'new'. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -86,22 +98,20 @@ export function AutomationsPage({
     if (!focusId) return;
     const focused = view.automations.find((item) => item.id === focusId);
     if (focused?.goalCheck) setHistoryId(focused.id);
-    else if (focused) setEditing({ automation: focused });
+    else if (focused) setEditing(focused.id);
   });
   useEffect(() => {
-    if (focusId && view.automations.some((item) => item.id === focusId))
-      onFocusHandled?.();
+    if (!focusId || !view.automations.some((item) => item.id === focusId))
+      return;
+    const row = document.getElementById(rowId(focusId));
+    if (row instanceof HTMLDetailsElement) {
+      row.open = true;
+      row.scrollIntoView?.({ block: 'start' });
+    }
+    onFocusHandled?.();
   }, [focusId, view.automations, onFocusHandled]);
 
-  const hasHeartbeat = view.automations.some(
-    (item) => item.preset === 'heartbeat',
-  );
-  const history = historyId
-    ? (view.automations.find((item) => item.id === historyId) ?? null)
-    : null;
-
-  const save = async (draft: AutomationDraft) => {
-    const current = editing?.automation ?? null;
+  const save = async (current: Automation | null, draft: AutomationDraft) => {
     let saved = false;
     if (current) {
       saved = await view.update(current, {
@@ -111,7 +121,9 @@ export function AutomationsPage({
         prompt: draft.prompt,
         ...(draft.target ? { target: draft.target } : {}),
         activeHours: draft.activeHours,
-        ...(current.deliveryHours || draft.deliveryHours ? { deliveryHours: draft.deliveryHours } : {}),
+        ...(current.deliveryHours || draft.deliveryHours
+          ? { deliveryHours: draft.deliveryHours }
+          : {}),
         ...(draft.trigger ? { trigger: draft.trigger } : {}),
       });
     } else if (draft.trigger) {
@@ -127,213 +139,228 @@ export function AutomationsPage({
     if (saved) setEditing(null);
     return saved;
   };
+  const editor = (automation: Automation | null) => (
+    <AutomationEditor
+      key={automation?.id ?? 'new'}
+      automation={automation}
+      telegramConnectorId={telegramConnectorId}
+      discordDestinations={discordDestinations}
+      onSave={(draft) => save(automation, draft)}
+      onCancel={() => setEditing(null)}
+    />
+  );
 
-  const groups = groupAutomations(view.automations);
+  // The check-in has a row of its own, unless one of its runs needs the owner.
+  const heartbeat = view.automations.find(
+    (item) => item.preset === 'heartbeat' && !isInterrupted(item),
+  );
+  const groups = groupAutomations(
+    view.automations.filter((item) => item !== heartbeat),
+  );
+  const active = [
+    ...groups.needsReview,
+    ...groups.repeating,
+    ...groups.upcoming,
+  ];
   const chipContext = { telegramConnectorId, discordDestinations };
 
-  const row = (
-    automation: Automation,
-    group: 'review' | 'upcoming' | 'repeating' | 'done',
-  ) => {
+  const row = (automation: Automation, finished = false) => {
     // Names and prompts can be the companion's: invisible
     // characters are shown as markers, never rendered.
     const name = revealInvisible(automation.name).text;
     const prompt = revealInvisible(automation.prompt).text;
     const interrupted = isInterrupted(automation);
-    const finished = group === 'done';
+    const failures = automation.counters.consecutiveFailures;
+    const plain = !finished && !automation.goalCheck;
+    const places = destinationChips(automation, chipContext).map(destination);
+    const next = finished
+      ? automation.doneAtMs != null
+        ? `Done at ${formatWhen(automation.doneAtMs)}${automation.removesAtMs != null ? ` · clears ${formatWhen(automation.removesAtMs)}` : ''}`
+        : automation.enabled
+          ? `Snoozed until ${formatWhen(automation.nextDueAtMs)}`
+          : `Waiting for you since ${formatWhen(automation.lastFiredAtMs ?? 0)}`
+      : automation.goalCheck && !automation.enabled
+        ? automation.running
+          ? 'Checking now'
+          : 'Follow-up ended'
+        : automation.running
+          ? 'Running now'
+          : !automation.enabled
+            ? 'Paused'
+            : automation.trigger.type === 'event'
+              ? 'Waiting for event'
+              : `Next run ${formatWhen(automation.nextDueAtMs)}`;
     return (
-      <li key={automation.id}>
-        <article
-          className="automation-row"
-          aria-label={name}
-          data-enabled={automation.enabled || undefined}
-          data-done={finished || undefined}
-        >
-          <div className="automation-row-header">
-            <h4 className="automation-name">{name}</h4>
-            {automation.preset === 'heartbeat' && (
-              <span className="automation-badge">Heartbeat</span>
-            )}
-            {automation.running && (
-              <span className="automation-badge" data-running>
-                Running
-              </span>
-            )}
-            {!automation.enabled && !finished && (
-              <span className="automation-badge">Paused</span>
-            )}
-            <ul className="automation-chips" aria-label="Goes to">
-              {destinationChips(automation, chipContext).map((chip) => (
-                <li
-                  key={chip.kind}
-                  className="automation-chip"
-                  data-kind={chip.kind}
-                >
-                  {chipLabel(chip)}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="automation-schedule">
-            {describeTrigger(automation.trigger)}
-            {automation.activeHours &&
-              ` · ${describeActiveHours(automation.activeHours)}`}
-          </p>
-          {automation.deliveryHours && <p className="automation-meta">Reports deliver {describeActiveHours(automation.deliveryHours)}</p>}
-          {Boolean(automation.pendingReportCount) && <p className="automation-meta">{automation.pendingReportCount} waiting for delivery</p>}
-          <p className="automation-meta">
-            {automation.goalCheck && !automation.enabled
-              ? (automation.running ? 'Checking now' : 'Follow-up ended')
-              : finished
-              ? automation.doneAtMs != null
-                ? `Done at ${formatWhen(automation.doneAtMs)}${automation.removesAtMs != null ? ` · clears ${formatWhen(automation.removesAtMs)}` : ''}`
-                : automation.enabled
-                  ? `Snoozed until ${formatWhen(automation.nextDueAtMs)}`
-                  : `Waiting for you since ${formatWhen(automation.lastFiredAtMs ?? 0)}`
-              : automation.enabled
-                ? automation.trigger.type === 'event'
-                  ? 'Waiting for event'
-                  : `Next run ${formatWhen(automation.nextDueAtMs)}`
-                : 'Paused'}
-            {automation.lastOutcome &&
-              ` · Last: ${interrupted ? 'Needs review' : OUTCOME_LABELS[automation.lastOutcome.status]}`}
-            {automation.counters.consecutiveFailures > 0 &&
-              ` · ${automation.counters.consecutiveFailures} failed in a row`}
-          </p>
-          {automation.createdBy.kind === 'agent' && (
-            <p className="automation-note">{AGENT_CREATED_NOTE}</p>
+      <SettingsMore
+        key={automation.id}
+        as="li"
+        eager
+        part={`automation-${automation.id}`}
+        title={name}
+        className="automation-row"
+        description={
+          interrupted ? (
+            <span className="settings-late">Needs you to check it</span>
+          ) : failures > 0 ? (
+            <span className="settings-late">
+              {failures === 1
+                ? 'The last run failed'
+                : `The last ${failures} runs failed`}
+            </span>
+          ) : finished ? (
+            next
+          ) : (
+            `${scheduleSentence(automation.trigger)}${automation.enabled || automation.goalCheck ? '' : ' · Paused'}`
+          )
+        }
+        control={
+          plain ? (
+            <Switch
+              label={name}
+              checked={automation.enabled}
+              disabled={!online}
+              agentConfirmation="Turn this automation on or off."
+              onChange={(enabled) => void view.setEnabled(automation, enabled)}
+            />
+          ) : undefined
+        }
+      >
+        <article aria-label={name}>
+          {editing === automation.id ? (
+            editor(automation)
+          ) : (
+            <>
+              <pre className="automation-prompt">{prompt}</pre>
+              <p>
+                {/* The row above says when, unless something is wrong. */}
+                {!finished &&
+                  (interrupted || failures > 0) &&
+                  `${scheduleSentence(automation.trigger)}. `}
+                {next}.
+                {automation.lastOutcome &&
+                  !interrupted &&
+                  ` Last time: ${OUTCOME_LABELS[automation.lastOutcome.status]}.`}
+                {places.length > 0 && ` Goes to ${places.join(' and ')}.`}
+              </p>
+              {automation.activeHours && (
+                <p>Only {describeActiveHours(automation.activeHours)}.</p>
+              )}
+              {automation.deliveryHours && (
+                <p>
+                  Reports deliver{' '}
+                  {describeActiveHours(automation.deliveryHours)}.
+                </p>
+              )}
+              {Boolean(automation.pendingReportCount) && (
+                <p>{automation.pendingReportCount} waiting for delivery</p>
+              )}
+              {automation.createdBy.kind === 'agent' && (
+                <p>{AGENT_CREATED_NOTE}</p>
+              )}
+              {interrupted && (
+                <p>
+                  <strong>Needs review</strong>. The interrupted run may have
+                  completed some effects. Check what it did in the main chat,
+                  and anything it touched, before you run it again or turn it
+                  on.
+                </p>
+              )}
+              {confirming === automation.id ? (
+                <div className="sk-actions">
+                  <span>
+                    {automation.goalCheck
+                      ? 'Cancel this follow-up? Its replies stay in the chat it was made in.'
+                      : 'Remove it? Its cards stay in the main chat.'}
+                  </span>
+                  <button
+                    type="button"
+                    className="ui-button"
+                    onClick={() => {
+                      setConfirming(null);
+                      void view.remove(automation);
+                    }}
+                  >
+                    Yes, remove
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button"
+                    onClick={() => setConfirming(null)}
+                  >
+                    Keep
+                  </button>
+                </div>
+              ) : (
+                <div className="sk-actions">
+                  {plain && (
+                    <>
+                      <button
+                        type="button"
+                        className="ui-button"
+                        disabled={!online || automation.running}
+                        onClick={() => void view.runNow(automation)}
+                      >
+                        Run now
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-button"
+                        disabled={!online}
+                        onClick={() => setEditing(automation.id)}
+                      >
+                        Change
+                      </button>
+                    </>
+                  )}
+                  {!plain && (
+                    <button
+                      type="button"
+                      className="ui-button"
+                      onClick={() =>
+                        onShowInChat({ automationId: automation.id })
+                      }
+                    >
+                      Show in chat
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ui-button"
+                    aria-expanded={historyId === automation.id}
+                    onClick={() =>
+                      setHistoryId((open) =>
+                        open === automation.id ? null : automation.id,
+                      )
+                    }
+                  >
+                    {interrupted ? 'Review interrupted run' : 'Earlier runs'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button"
+                    disabled={!online}
+                    onClick={() => setConfirming(automation.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              {historyId === automation.id && (
+                <AutomationHistory
+                  agentId={agentId}
+                  automation={automation}
+                  version={version}
+                  online={online}
+                  onClose={() => setHistoryId(null)}
+                  onShowInChat={onShowInChat}
+                />
+              )}
+            </>
           )}
-          <pre className="automation-prompt">{prompt}</pre>
-          {interrupted && (
-            <p className="automation-note">
-              <strong>Needs review</strong>. The interrupted run may have
-              completed some effects. Check what it did in the main chat, and
-              anything it touched, before using Run now or Resume.
-            </p>
-          )}
-          <div className="automation-actions">
-            {!finished && !automation.goalCheck && (
-              <>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  disabled={!online || automation.running}
-                  onClick={() => void view.runNow(automation)}
-                >
-                  <PhosphorIcon name="play" />
-                  Run now
-                </button>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  disabled={!online}
-                  onClick={() =>
-                    void view.setEnabled(automation, !automation.enabled)
-                  }
-                >
-                  <PhosphorIcon name={automation.enabled ? 'pause' : 'play'} />
-                  {automation.enabled ? 'Pause' : 'Resume'}
-                </button>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  disabled={!online}
-                  onClick={() => setEditing({ automation })}
-                >
-                  <PhosphorIcon name="pencil" />
-                  Edit
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              className="studio-tool-button"
-              onClick={() => setHistoryId(automation.id)}
-            >
-              <PhosphorIcon name="history" />
-              History
-            </button>
-            {interrupted && (
-              <button
-                type="button"
-                className="studio-tool-button"
-                onClick={() => setHistoryId(automation.id)}
-              >
-                <PhosphorIcon name="eye" />
-                Review interrupted run
-              </button>
-            )}
-            {(finished || automation.goalCheck) && (
-              <button
-                type="button"
-                className="studio-tool-button"
-                onClick={() => onShowInChat({ automationId: automation.id })}
-              >
-                <PhosphorIcon name="chat" />
-                Show in chat
-              </button>
-            )}
-            {confirming === automation.id ? (
-              <>
-                <span className="automations-empty">
-                  {automation.goalCheck ? 'Cancel this follow-up? Its replies stay in the originating chat.' : 'Delete it? Its cards stay in the main chat.'}
-                </span>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  onClick={() => {
-                    setConfirming(null);
-                    void view.remove(automation);
-                  }}
-                >
-                  Confirm delete
-                </button>
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  onClick={() => setConfirming(null)}
-                >
-                  Keep
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="studio-tool-button"
-                disabled={!online}
-                onClick={() => setConfirming(automation.id)}
-              >
-                <PhosphorIcon name="trash" />
-                Delete
-              </button>
-            )}
-          </div>
         </article>
-      </li>
+      </SettingsMore>
     );
   };
-
-  const section = (
-    id: string,
-    title: string,
-    note: string | null,
-    items: Automation[],
-    kind: 'review' | 'upcoming' | 'repeating' | 'done',
-  ) =>
-    items.length > 0 && (
-      <section
-        className="automations-group"
-        aria-labelledby={`automations-${id}`}
-      >
-        <h3 id={`automations-${id}`} className="automations-group-title">
-          {title}
-        </h3>
-        {note && <p className="automations-group-note">{note}</p>}
-        <ul className="automations-list">
-          {items.map((automation) => row(automation, kind))}
-        </ul>
-      </section>
-    );
 
   return (
     <div className="automations-page">
@@ -342,99 +369,67 @@ export function AutomationsPage({
           {view.error}
         </p>
       )}
-      <section
-        className="automations-section"
-        aria-labelledby="automations-heading"
-      >
-        <div className="sk-section-head automations-header">
-          <div className="sk-section-text">
-            <h2 id="automations-heading" className="sk-section-title">
-              Your automations
-            </h2>
-            <p className="sk-section-desc">
-              Reminders, check-ins and routines. Results land in the main chat.
-            </p>
-          </div>
-          <div className="sk-section-action">
+      <SettingsSection
+        title="On a schedule"
+        action={
           <button
             type="button"
-            className="ui-button is-primary"
+            className="ui-button is-quiet"
             disabled={!online}
-            onClick={() => setEditing({ automation: null })}
+            onClick={() => setEditing('new')}
           >
-            <PhosphorIcon name="plus" />
-            New automation
+            New
           </button>
-          <button
-            type="button"
-            className="ui-button"
-            disabled={!online || hasHeartbeat}
-            onClick={() => void view.createHeartbeat(localTimeZone())}
-          >
-            <PhosphorIcon name="pulse" />
-            Add heartbeat
-          </button>
-          </div>
-        </div>
-        {editing && (
-          <AutomationEditor
-            key={editing.automation?.id ?? 'new'}
-            automation={editing.automation}
-            telegramConnectorId={telegramConnectorId}
-            discordDestinations={discordDestinations}
-            onSave={save}
-            onCancel={() => setEditing(null)}
-          />
-        )}
-        {view.loaded && view.automations.length === 0 ? (
-          <div className="sk-card">
-            <p className="sk-empty automations-empty">
-              No automations yet. Create one, add the heartbeat, or ask your
-              companion to schedule something.
-            </p>
-          </div>
+        }
+      >
+        {editing === 'new' && editor(null)}
+        {active.length > 0 ? (
+          <SettingsCard as="ul" label="On a schedule">
+            {active.map((automation) => row(automation))}
+          </SettingsCard>
         ) : (
-          <>
-            {section(
-              'review',
-              'Needs review',
-              null,
-              groups.needsReview,
-              'review',
-            )}
-            {section(
-              'upcoming',
-              'Upcoming',
-              'One-time. Each one clears itself a day after it’s done.',
-              groups.upcoming,
-              'upcoming',
-            )}
-            {section(
-              'repeating',
-              'Repeating',
-              null,
-              groups.repeating,
-              'repeating',
-            )}
-            {section(
-              'done',
-              'Done',
-              'Kept for a day so you can find them, then removed. The card in the chat stays.',
-              groups.done,
-              'done',
-            )}
-          </>
+          view.loaded && (
+            <SettingsCard>
+              <SettingsEmpty>
+                Nothing yet. Tell {agentName} what to do and when, like “every
+                Friday at four, write my weekly report”.
+              </SettingsEmpty>
+            </SettingsCard>
+          )
         )}
-      </section>
-      {history && (
-        <AutomationHistory
-          agentId={agentId}
-          automation={history}
-          version={version}
-          online={online}
-          onClose={() => setHistoryId(null)}
-          onShowInChat={onShowInChat}
-        />
+      </SettingsSection>
+      {steps}
+      <SettingsSection title="On its own">
+        <SettingsCard as="ul" label="On its own">
+          {heartbeat ? (
+            row(heartbeat)
+          ) : (
+            <SettingsRow
+              as="li"
+              title="Check in now and then"
+              description="Looks around every so often and only speaks up if something matters"
+              control={
+                <Switch
+                  label="Check in now and then"
+                  checked={false}
+                  disabled={!online || !view.loaded}
+                  agentConfirmation="Start the check-in."
+                  onChange={() => void view.createHeartbeat(localTimeZone())}
+                />
+              }
+            />
+          )}
+        </SettingsCard>
+      </SettingsSection>
+      {groups.done.length > 0 && (
+        <SettingsSection
+          title="Done"
+          description="Kept for a day so you can find them. The card in the chat stays."
+        >
+          <SettingsCard as="ul" label="Done">
+            {groups.done.map((automation) => row(automation, true))}
+          </SettingsCard>
+        </SettingsSection>
       )}
     </div>
   );

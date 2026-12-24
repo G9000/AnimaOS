@@ -102,7 +102,7 @@ it('shows local checks, source, approval and reasons, and searches scoped tools'
   fireEvent.click(mail.getByRole('button', { name: /open connections/i }));
   expect(props.navigate).toHaveBeenCalledWith({
     kind: 'page',
-    page: 'connectors',
+    page: 'connections',
   });
   const search = screen.getByRole('searchbox', { name: /search chat tools/i });
   fireEvent.change(search, { target: { value: 'workspace files' } });
@@ -114,7 +114,7 @@ it('shows local checks, source, approval and reasons, and searches scoped tools'
   expect(get).toHaveBeenCalledTimes(1);
 });
 
-it('preserves stale and revoked evidence in an active turn and targets only its server or permissions', async () => {
+it('preserves stale and revoked evidence in an active turn and leads to the servers or the permissions', async () => {
   get.mockResolvedValue({
     ...snapshot,
     basis: 'active_turn',
@@ -144,28 +144,22 @@ it('preserves stale and revoked evidence in an active turn and targets only its 
       ],
     },
   });
-  render(
-    <>
-      <ChatReadiness {...props} />
-      <article id="mcp-server-server-1" tabIndex={-1}>
-        Other server
-      </article>
-      <article id="mcp-server-server-2" tabIndex={-1}>
-        Selected server
-      </article>
-    </>,
-  );
+  render(<ChatReadiness {...props} />);
   expect(await screen.findByText(/0 of 2 available/)).toBeVisible();
   expect(screen.getByText(/current turn/i)).toBeVisible();
   expect(screen.getByText(/stale/i)).toBeVisible();
   expect(screen.getByText(/not permitted/i)).toBeVisible();
   expect(screen.getByText('Owner policy denies this tool.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /review mcp/i }));
-  expect(screen.getByText('Selected server')).toHaveFocus();
+  expect(props.navigate).toHaveBeenCalledWith({
+    kind: 'page',
+    page: 'connections',
+    section: 'servers',
+  });
   fireEvent.click(screen.getByRole('button', { name: /open permissions/i }));
   expect(props.navigate).toHaveBeenCalledWith({
     kind: 'page',
-    page: 'approvals',
+    page: 'permissions',
   });
   expect(get).toHaveBeenCalledTimes(1);
 });

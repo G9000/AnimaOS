@@ -373,7 +373,7 @@ it('rechecks failed discovery without recording and never switches a local failu
   );
   expect(screen.getByRole('link', { name: 'Voice settings' })).toHaveAttribute(
     'href',
-    '#/profile',
+    '#/you/voice',
   );
   await userEvent.click(
     await screen.findByRole('button', { name: 'Retry dictation check' }),

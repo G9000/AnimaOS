@@ -1,10 +1,5 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { render, row } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
@@ -61,6 +56,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** One skill's row, once the list has loaded. */
+const skillRow = (name: string) => waitFor(() => row(name));
+
 describe('SkillsPage', () => {
   it('puts the skill to keep first, then the skills, then how it learns', async () => {
     render(
@@ -72,13 +70,13 @@ describe('SkillsPage', () => {
         learning={<p>Review switch</p>}
       />,
     );
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
     expect(screen.getByText('New skill to keep')).toBeVisible();
     const order = [
       screen.getByRole('region', { name: 'New skills to keep' }),
-      screen.getByRole('region', { name: 'Your skills' }),
-      screen.getByRole('region', { name: 'How it learns' }),
-      screen.getByText('Recently decided'),
+      row('Notes'),
+      screen.getByText('Review switch'),
+      row('Recently decided'),
     ];
     for (const [index, element] of order.slice(1).entries()) {
       expect(
@@ -130,23 +128,14 @@ describe('SkillsPage', () => {
       .mockResolvedValue(skillFixture('notes', { enabled: false }));
     renderPage();
 
-    const list = await screen.findByRole('region', { name: 'Your skills' });
-    const notes = within(list).getByRole('rowheader', { name: 'Notes' });
+    const notes = await skillRow('Notes');
     expect(within(notes).getByText('/notes')).toBeVisible();
-    expect(within(notes).getByText('Active')).toBeVisible();
-    expect(
-      within(within(list).getByRole('rowheader', { name: 'Plan' })).getByText(
-        'Changed on disk — review it',
-      ),
-    ).toBeVisible();
+    expect(row('Plan')).toHaveTextContent('Its file changed');
     // The switch sits on the skill's row, beside its name.
-    await user.click(
-      within(list).getByRole('switch', { name: 'Notes is on' }),
-    );
+    await user.click(screen.getByRole('switch', { name: 'Notes' }));
     await waitFor(() => expect(daemon.listSkills).toHaveBeenCalledTimes(2));
     expect(toggle).toHaveBeenCalledWith('notes', false);
-    await user.click(screen.getByText('Recently decided'));
-    expect(screen.getByText('Old idea')).toBeVisible();
+    expect(within(row('Recently decided')).getByText('Old idea')).toBeVisible();
   });
 
   it('renders untrusted draft text as text', async () => {
@@ -283,13 +272,9 @@ describe('SkillsPage', () => {
         'SKILL.md must start with front matter between --- lines',
       ),
     ).toBeVisible();
-    expect(
-      within(broken).getByRole('button', { name: 'Keep' }),
-    ).toBeDisabled();
+    expect(within(broken).getByRole('button', { name: 'Keep' })).toBeDisabled();
     await waitFor(() => expect(daemon.listSkills).toHaveBeenCalledTimes(2));
-    expect(
-      within(found).getByRole('button', { name: 'Keep' }),
-    ).toBeEnabled();
+    expect(within(found).getByRole('button', { name: 'Keep' })).toBeEnabled();
   });
 
   it('lists at most 20 file drafts and counts the rest', async () => {
@@ -353,9 +338,9 @@ describe('SkillsPage', () => {
       .spyOn(daemon, 'saveSkill')
       .mockResolvedValue(skillFixture('weekly-review'));
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
 
-    await user.click(screen.getByRole('button', { name: 'New skill' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'Skill editor' });
     await user.type(
       within(form).getByRole('textbox', { name: 'Name' }),
@@ -417,9 +402,9 @@ describe('SkillsPage', () => {
       }),
     );
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
 
-    await user.click(screen.getByRole('button', { name: 'New skill' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'Skill editor' });
     await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Hi');
     await user.type(
@@ -435,7 +420,7 @@ describe('SkillsPage', () => {
     expect(save).toHaveBeenCalled();
     expect(await screen.findByText(/its own way/)).toBeVisible();
     expect(
-      screen.getByText(/New skills to keep.*found in the skills folder/),
+      screen.getByText(/waits above, as a draft found in the skills folder/),
     ).toBeVisible();
   });
 
@@ -445,13 +430,9 @@ describe('SkillsPage', () => {
       .spyOn(daemon, 'approveSkill')
       .mockResolvedValue(skillFixture('plan'));
     renderPage();
-    const plan = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Plan' });
+    const plan = await skillRow('Plan');
 
-    await user.click(
-      within(plan).getByRole('button', { name: 'Review' }),
-    );
+    await user.click(within(plan).getByRole('button', { name: 'Review' }));
     const review = await screen.findByRole('region', {
       name: 'Review changes to Plan',
     });
@@ -473,11 +454,9 @@ describe('SkillsPage', () => {
     const user = userEvent.setup();
     const save = vi.spyOn(daemon, 'saveSkill');
     renderPage();
-    const plan = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Plan' });
+    const plan = await skillRow('Plan');
 
-    await user.click(within(plan).getByRole('button', { name: 'Edit' }));
+    await user.click(within(plan).getByRole('button', { name: 'Change' }));
 
     const review = await screen.findByRole('region', {
       name: 'Review changes to Plan',
@@ -499,10 +478,8 @@ describe('SkillsPage', () => {
       .spyOn(daemon, 'saveSkill')
       .mockResolvedValue(skillFixture('notes'));
     renderPage();
-    const notes = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Notes' });
-    await user.click(within(notes).getByRole('button', { name: 'Edit' }));
+    const notes = await skillRow('Notes');
+    await user.click(within(notes).getByRole('button', { name: 'Change' }));
     expect(
       await screen.findByText(/will recreate.*no supporting files/i),
     ).toBeVisible();
@@ -533,11 +510,9 @@ describe('SkillsPage', () => {
       },
     });
     renderPage();
-    const notes = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Notes' });
+    const notes = await skillRow('Notes');
 
-    await user.click(within(notes).getByRole('button', { name: 'Edit' }));
+    await user.click(within(notes).getByRole('button', { name: 'Change' }));
 
     const form = await screen.findByRole('form', { name: 'Skill editor' });
     expect(
@@ -557,9 +532,9 @@ describe('SkillsPage', () => {
       }),
     );
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
 
-    await user.click(screen.getByRole('button', { name: 'New skill' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'Skill editor' });
     await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Hi');
     await user.type(
@@ -580,9 +555,9 @@ describe('SkillsPage', () => {
     const user = userEvent.setup();
     const save = vi.spyOn(daemon, 'saveSkill');
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
 
-    await user.click(screen.getByRole('button', { name: 'New skill' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'Skill editor' });
     await user.type(
       within(form).getByRole('textbox', { name: 'Name' }),
@@ -610,9 +585,9 @@ describe('SkillsPage', () => {
   it('reveals invisible characters in the editor preview', async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
 
-    await user.click(screen.getByRole('button', { name: 'New skill' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     const form = screen.getByRole('form', { name: 'Skill editor' });
     fireEvent.change(
       within(form).getByRole('textbox', { name: 'Instructions' }),
@@ -690,12 +665,8 @@ describe('SkillsPage', () => {
         throw new DaemonHttpError(409, { error: 'The file changed' });
       });
     renderPage();
-    const plan = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Plan' });
-    await user.click(
-      within(plan).getByRole('button', { name: 'Review' }),
-    );
+    const plan = await skillRow('Plan');
+    await user.click(within(plan).getByRole('button', { name: 'Review' }));
     const review = await screen.findByRole('region', {
       name: 'Review changes to Plan',
     });
@@ -728,11 +699,9 @@ describe('SkillsPage', () => {
       },
     });
     renderPage();
-    const notes = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Notes' });
+    const notes = await skillRow('Notes');
 
-    await user.click(within(notes).getByRole('button', { name: 'Edit' }));
+    await user.click(within(notes).getByRole('button', { name: 'Change' }));
 
     expect(
       await screen.findByRole('form', { name: 'Skill editor' }),
@@ -745,18 +714,16 @@ describe('SkillsPage', () => {
       new DaemonHttpError(404, { error: 'No skill in /notes' }),
     );
     renderPage();
-    const notes = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Notes' });
+    const notes = await skillRow('Notes');
 
-    await user.click(within(notes).getByRole('button', { name: 'Edit' }));
+    await user.click(within(notes).getByRole('button', { name: 'Change' }));
     expect(await screen.findByText('No skill in /notes')).toBeVisible();
 
     vi.mocked(daemon.skill).mockResolvedValue({
       skill: skillFixture('notes'),
       file: null,
     });
-    await user.click(within(notes).getByRole('button', { name: 'Edit' }));
+    await user.click(within(notes).getByRole('button', { name: 'Change' }));
     await waitFor(() =>
       expect(screen.queryByText('No skill in /notes')).toBeNull(),
     );
@@ -775,11 +742,9 @@ describe('SkillsPage', () => {
       },
     });
     renderPage();
-    const plan = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Plan' });
+    const plan = await skillRow('Plan');
 
-    await user.click(within(plan).getByRole('button', { name: 'Edit' }));
+    await user.click(within(plan).getByRole('button', { name: 'Change' }));
 
     const review = await screen.findByRole('region', {
       name: 'Review changes to Plan',
@@ -793,18 +758,15 @@ describe('SkillsPage', () => {
       .spyOn(daemon, 'deleteSkill')
       .mockResolvedValue({ trashPath: '.anima-trash/skills/notes-1' });
     renderPage();
-    const notes = within(
-      await screen.findByRole('region', { name: 'Your skills' }),
-    ).getByRole('rowheader', { name: 'Notes' });
+    const notes = await skillRow('Notes');
 
-    await user.click(within(notes).getByText('Manage'));
-    await user.click(within(notes).getByRole('button', { name: 'Delete' }));
+    await user.click(within(notes).getByRole('button', { name: 'Remove' }));
     expect(remove).not.toHaveBeenCalled();
     expect(
       within(notes).getByText(/moves to the workspace trash/),
     ).toBeVisible();
     await user.click(
-      within(notes).getByRole('button', { name: 'Delete' }),
+      within(notes).getByRole('button', { name: 'Yes, remove' }),
     );
     expect(remove).toHaveBeenCalledWith('notes');
     await waitFor(() => expect(daemon.listSkills).toHaveBeenCalledTimes(2));
@@ -821,7 +783,7 @@ describe('SkillsPage', () => {
       .spyOn(daemon, 'importSkill')
       .mockResolvedValue(skillDraftFixture('skd_9', { source: 'import' }));
     renderPage();
-    await screen.findByRole('region', { name: 'Your skills' });
+    await screen.findByRole('region', { name: 'Skills' });
     const file = new File(['---\nname: n\n---\n\nb'], 'SKILL.md', {
       type: 'text/markdown',
     });
@@ -843,33 +805,66 @@ describe('SkillsPage', () => {
       await screen.findByText('Skills need a configured workspace'),
     ).toBeVisible();
     expect(
-      screen.queryByRole('button', { name: 'New skill' }),
+      screen.queryByRole('button', { name: 'New' }),
     ).not.toBeInTheDocument();
   });
 });
 
 it('reviews a learned skill merge before saving and restores an archived skill', async () => {
-  const source = skillFixture('minutes', { name: 'Minutes', agentCreated: true, instructionsHash: 'same' });
-  const target = skillFixture('notes', { name: 'Notes', instructionsHash: 'same' });
+  const source = skillFixture('minutes', {
+    name: 'Minutes',
+    agentCreated: true,
+    instructionsHash: 'same',
+  });
+  const target = skillFixture('notes', {
+    name: 'Notes',
+    instructionsHash: 'same',
+  });
   vi.mocked(daemon.listSkills).mockImplementation(async () => [source, target]);
-  vi.mocked(daemon.skill).mockImplementation(async slug => {
+  vi.mocked(daemon.skill).mockImplementation(async (slug) => {
     const skill = slug === source.slug ? source : target;
-    return { skill, file: { hash: skill.approvedHash, name: skill.name, description: skill.description,
-      body: 'Write meeting notes.', problem: null, files: [] } };
+    return {
+      skill,
+      file: {
+        hash: skill.approvedHash,
+        name: skill.name,
+        description: skill.description,
+        body: 'Write meeting notes.',
+        problem: null,
+        files: [],
+      },
+    };
   });
   const save = vi.spyOn(daemon, 'saveSkill').mockResolvedValue(target);
-  const setEnabled = vi.spyOn(daemon, 'setSkillEnabled').mockImplementation(async (_slug, enabled) => {
-    source.enabled = enabled;
-    return { ...source };
-  });
+  const setEnabled = vi
+    .spyOn(daemon, 'setSkillEnabled')
+    .mockImplementation(async (_slug, enabled) => {
+      source.enabled = enabled;
+      return { ...source };
+    });
   renderPage();
-  const review = await screen.findByRole('region', { name: 'Skill maintenance' });
+  await skillRow('Minutes');
+  const review = row('Tidy up learned skills');
   expect(review).toHaveTextContent('No recorded use');
-  await userEvent.click(within(review).getByRole('button', { name: 'Review merge into Notes' }));
+  await userEvent.click(
+    within(review).getByRole('button', { name: 'Review merge into Notes' }),
+  );
   expect(save).not.toHaveBeenCalled();
-  await userEvent.click(await screen.findByRole('button', { name: 'Save skill' }));
-  expect(save).toHaveBeenCalledWith('notes', expect.objectContaining({ expectedHash: target.approvedHash }));
-  await userEvent.click(within(review).getByRole('button', { name: 'Archive' }));
-  await userEvent.click(await within(review).findByRole('button', { name: 'Restore' }));
-  expect(setEnabled.mock.calls).toEqual([['minutes', false], ['minutes', true]]);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Save skill' }),
+  );
+  expect(save).toHaveBeenCalledWith(
+    'notes',
+    expect.objectContaining({ expectedHash: target.approvedHash }),
+  );
+  await userEvent.click(
+    within(review).getByRole('button', { name: 'Archive' }),
+  );
+  await userEvent.click(
+    await within(review).findByRole('button', { name: 'Restore' }),
+  );
+  expect(setEnabled.mock.calls).toEqual([
+    ['minutes', false],
+    ['minutes', true],
+  ]);
 });

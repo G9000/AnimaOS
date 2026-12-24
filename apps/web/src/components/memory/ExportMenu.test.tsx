@@ -1,11 +1,12 @@
-import { getConfig, render, screen, waitFor } from '@testing-library/react';
+import { getConfig, screen, waitFor } from '@testing-library/react';
+import { render } from '../../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
 
 import { daemon } from '../../lib/daemon-api';
-import { ExportMenu, exportFilename } from './ExportMenu';
+import { exportFilename, MemoryCopy } from './ExportMenu';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,24 +30,7 @@ function stubDownload() {
   return { create, downloads };
 }
 
-describe('ExportMenu', () => {
-  it('offers JSON or Markdown for this agent or all agents', async () => {
-    const user = userEvent.setup();
-    render(<ExportMenu agentId="agent-1" />);
-
-    await user.click(screen.getByRole('button', { name: 'Export' }));
-    expect(
-      screen.getAllByRole('menuitem').map((item) => item.textContent),
-    ).toEqual([
-      'JSON, this agent',
-      'Markdown, this agent',
-      'JSON, all agents',
-      'Markdown, all agents',
-    ]);
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).toBeNull();
-  });
-
+describe('MemoryCopy', () => {
   it('downloads this agent as Markdown through the SDK blob', async () => {
     const { create, downloads } = stubDownload();
     const blob = new Blob(['# export'], { type: 'text/markdown' });
@@ -54,12 +38,12 @@ describe('ExportMenu', () => {
       .spyOn(daemon, 'exportMemories')
       .mockResolvedValue(blob);
     const user = userEvent.setup();
-    render(<ExportMenu agentId="agent-1" />);
+    render(<MemoryCopy agentId="agent-1" />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Markdown, this agent' }),
-    );
+    // This agent, as something to read, unless the owner says otherwise.
+    expect(screen.getByRole('radio', { name: 'This agent' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Easy to read' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save file' }));
 
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(exportMemories).toHaveBeenCalledWith({
@@ -78,12 +62,11 @@ describe('ExportMenu', () => {
       .spyOn(daemon, 'exportMemories')
       .mockResolvedValue(new Blob(['{}']));
     const user = userEvent.setup();
-    render(<ExportMenu agentId="agent-1" />);
+    render(<MemoryCopy agentId="agent-1" />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'JSON, all agents' }),
-    );
+    await user.click(screen.getByRole('radio', { name: 'All agents' }));
+    await user.click(screen.getByRole('radio', { name: 'For other apps' }));
+    await user.click(screen.getByRole('button', { name: 'Save file' }));
 
     await waitFor(() => expect(downloads).toHaveLength(1));
     expect(exportMemories).toHaveBeenCalledWith({ format: 'json' });
@@ -99,12 +82,14 @@ describe('ExportMenu', () => {
       .mockResolvedValue(new Blob(['{}']));
     let approve = false;
     const agent = createAgent({ allow: (step) => !step.confirm || approve });
-    render(<ExportMenu agentId="agent-1" />);
+    render(<MemoryCopy agentId="agent-1" />);
     const download = () =>
       getConfig().asyncWrapper(() =>
         agent.act({
           steps: [
-            { ref: 'Export', action: 'press', args: ['JSON, all agents'] },
+            { ref: 'Whose memories', action: 'setValue', args: ['all'] },
+            { ref: 'File', action: 'setValue', args: ['json'] },
+            { ref: 'Save file', action: 'press' },
           ],
         }),
       );
@@ -124,12 +109,9 @@ describe('ExportMenu', () => {
       new DaemonHttpError(404, { error: 'not found' }),
     );
     const user = userEvent.setup();
-    render(<ExportMenu agentId="agent-1" />);
+    render(<MemoryCopy agentId="agent-1" />);
 
-    await user.click(screen.getByRole('button', { name: 'Export' }));
-    await user.click(
-      screen.getByRole('menuitem', { name: 'JSON, this agent' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Save file' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('not found');
     expect(downloads).toEqual([]);

@@ -91,6 +91,50 @@ export function describeTrigger(trigger: AutomationTrigger): string {
   }
 }
 
+const DAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+/** Which days a cron day field means, when it is one people say. */
+function cronDays(field: string): string | null {
+  if (field === '*') return 'Every day';
+  if (field === '1-5') return 'Weekdays';
+  if (field === '0,6' || field === '6,0') return 'Weekends';
+  return /^[0-7]$/.test(field) ? `Every ${DAYS[Number(field) % 7]}` : null;
+}
+
+/** A trigger as a row says it: "Every Friday at 16:00". The zone shows only
+ *  when it is not this browser's. */
+export function scheduleSentence(trigger: AutomationTrigger): string {
+  const at = (days: string, hour: number, minute: number, zone: string) =>
+    `${days} at ${pad(hour)}:${pad(minute)}${zone === localTimeZone() ? '' : ` (${zone})`}`;
+  if (trigger.type === 'daily')
+    return at('Every day', trigger.hour, trigger.minute, trigger.timeZone);
+  if (trigger.type === 'cron') {
+    const [minute, hour, day, month, week, ...rest] = trigger.expression
+      .trim()
+      .split(/\s+/);
+    const days = week === undefined ? null : cronDays(week);
+    if (
+      days &&
+      rest.length === 0 &&
+      day === '*' &&
+      month === '*' &&
+      /^\d{1,2}$/.test(minute) &&
+      /^\d{1,2}$/.test(hour)
+    )
+      return at(days, Number(hour), Number(minute), trigger.timeZone);
+  }
+  const words = describeTrigger(trigger);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function describeActiveHours(hours: ActiveHours): string {
   const days = [...hours.days].sort((left, right) => left - right);
   const key = days.join(',');

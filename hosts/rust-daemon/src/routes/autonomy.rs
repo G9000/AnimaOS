@@ -103,7 +103,7 @@ pub(super) async fn put_autonomy(
     };
     if input.mode == Some(AutonomyMode::Custom) {
         return rejected(ApiError::bad_request(
-            "Custom comes from choosing rules on the Approvals page".to_string(),
+            "Custom comes from choosing rules on the Permissions page".to_string(),
         ));
     }
     let deny_patterns = match input.deny_patterns.as_deref().map(validate_deny_patterns) {

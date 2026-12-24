@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Run } from '@animaos/sdk';
 import { installConsoleFixture } from './api';
 import { createState } from './state';
@@ -35,4 +35,26 @@ export function about(run: Run) {
     seq: 0,
     at: 12,
   };
+}
+
+/** Goes somewhere through the agent's menu in the top bar. */
+export async function pickFromMenu(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /, menu$/ }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** A Settings row by its title, opened as a click on it does. */
+export async function openRow(
+  scope: Page | Locator,
+  title: string,
+): Promise<Locator> {
+  const text = `:text-is(${JSON.stringify(title)})`;
+  const row = scope.locator(
+    `.sk-more > details:has(> summary .sk-row-title${text}, > summary .sk-row-title ${text})`,
+  );
+  await expect(row).toHaveCount(1);
+  if (!(await row.evaluate((item) => (item as HTMLDetailsElement).open)))
+    await row.locator('> summary').click();
+  await expect(row).toHaveAttribute('open', '');
+  return row;
 }

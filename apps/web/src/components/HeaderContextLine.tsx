@@ -36,15 +36,12 @@ export function HeaderContextLine() {
     <div className="header-context" ref={root}>
       {summary && (
         <>
-          <span className="header-context-note">
-            {count.toLocaleString()} earlier{' '}
-            {count === 1 ? 'message' : 'messages'} summarized
-          </span>
           <button
             type="button"
             className="header-context-link"
             aria-expanded={open}
             aria-haspopup="dialog"
+            title={`${count.toLocaleString()} earlier ${count === 1 ? 'message' : 'messages'} summarized`}
             onClick={() => setOpen((value) => !value)}
           >
             {open ? 'Hide summary' : 'Show summary'}

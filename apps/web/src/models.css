@@ -2,10 +2,6 @@
  * fallbacks, helpers and routes, API keys, and the side-task model. Only
  * what the kit does not cover lives here. */
 
-.settings-window .settings-form.settings-model-page {
-  gap: 32px;
-}
-
 /* Save and Discard show only when there is something to save. */
 .model-actions {
   display: flex;
@@ -26,105 +22,10 @@
   display: none;
 }
 
-/* ── Main model: one row in a card, Change on the right ── */
-.settings-model-block {
-  position: relative;
-}
-
-.settings-model-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 64px;
-  padding: 14px 112px 14px 16px;
-}
-
-.settings-model-mark {
-  display: grid;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 50%;
-  background: rgb(var(--ink-rgb) / 0.07);
-  color: var(--color-ink-2);
-}
-
-.settings-model-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.settings-model-text strong {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-ink);
-  overflow-wrap: anywhere;
-}
-
-.settings-model-text span {
-  font-size: 13px;
-  color: var(--color-ink-3);
-}
-
-.settings-model-more > summary {
-  position: absolute;
-  top: 17px;
-  right: 16px;
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill);
-  font-size: 13px;
-  color: var(--control-ink, var(--color-ink));
-  cursor: pointer;
-  list-style: none;
-}
-
-.settings-model-more > summary::-webkit-details-marker {
-  display: none;
-}
-
-.settings-model-more > summary:hover {
-  border-color: var(--control-line-hover, var(--control-line));
-  background: var(--control-fill-hover, var(--control-fill));
-}
-
-.settings-model-more[open] > summary {
-  border-color: var(--color-accent);
-}
-
-/* Open, Change becomes the card's second part: provider and model. */
-.settings-model-more[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-}
-
-.settings-model-change,
-.settings-model-more[open] > div {
+.settings-model-change {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.settings-model-more .settings-field-note {
-  margin: 0;
-}
-
-.settings-model-more .chatgpt-connection {
-  border-color: var(--sk-hairline);
-  border-radius: var(--panel-radius);
-}
-
-.settings-model-more .ui-button {
-  align-self: flex-start;
 }
 
 /* ── Fallbacks: numbered rows ── */

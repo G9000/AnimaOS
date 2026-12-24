@@ -1,10 +1,11 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
+  render,
 } from '@testing-library/react';
+import { row, toggleRow } from '../test/render-open';
 import { afterEach, expect, it, vi } from 'vitest';
 import { daemon } from '../lib/daemon-api';
 import { PhosphorIcon } from './PhosphorIcon';
@@ -21,7 +22,13 @@ const files = [
   { path: 'plan.txt', name: 'plan.txt', sizeBytes: 2000, modifiedAtMs: 1000 },
 ];
 
-it('distinguishes file types without adding icon names to the file buttons', async () => {
+/** Opens a file's row, which reads it. */
+async function openFile(name: string) {
+  await waitFor(() => row(name));
+  toggleRow(name);
+}
+
+it('distinguishes file types without adding icon names to the rows', async () => {
   const samples = [
     ['Cover.PNG', 'image'],
     ['interview.wav', 'speaker'],
@@ -31,16 +38,19 @@ it('distinguishes file types without adding icon names to the file buttons', asy
     ['README', 'doc'],
   ] as const;
   vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
-    files: samples.map(([name]) => ({ ...files[0], name, path: `work/${name}` })),
+    files: samples.map(([name]) => ({
+      ...files[0],
+      name,
+      path: `work/${name}`,
+    })),
     truncated: false,
   });
   render(<WorkspaceFiles online />);
-  expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeVisible();
+  await waitFor(() => row('Cover.PNG'));
+  fireEvent.click(screen.getByRole('button', { name: 'See all' }));
   for (const [name, glyph] of samples) {
-    const row = await screen.findByRole('button', {
-      name: (label) => label.includes(`work/${name}`),
-    });
-    const icon = row.querySelector('svg');
+    const file = row(name);
+    const icon = file.querySelector('.sk-more-icon svg');
     expect(icon).toHaveAttribute('aria-hidden', 'true');
     const reference = render(<PhosphorIcon name={glyph} />);
     expect(icon?.querySelector('image')).toHaveAttribute(
@@ -54,55 +64,210 @@ it('distinguishes file types without adding icon names to the file buttons', asy
 it('shows receipt-backed Office content in pages and refuses a changed fingerprint', async () => {
   const path = 'reports/edited.xlsx';
   const source = 'a'.repeat(64);
-  const page = { version: 1 as const, format: 'xlsx' as const, source_sha256: source, source: { kind: 'workspace', display_name: path }, targets: [{ id: 'cell1', label: 'Total', editable: true, value: { kind: 'text' as const, text: '<script>safe</script>' } }], coverage: { total_targets: 2, returned_targets: 1, complete: false }, retained_hyperlink_count: 1, limitations: ['Layout is not rendered'], next_cursor: 'next' };
-  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({ files: [{ path, name: 'edited.xlsx', sizeBytes: 100, modifiedAtMs: null }], truncated: false });
-  const read = vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValueOnce({ path, content: '', truncated: true, previewKind: 'office_content', sha256: source, officeContent: page }).mockResolvedValueOnce({ path, content: '', truncated: false, previewKind: 'office_content', sha256: 'b'.repeat(64), officeContent: { ...page, source_sha256: 'b'.repeat(64), targets: [{ ...page.targets[0], id: 'cell2', label: 'Changed data' }], coverage: { total_targets: 2, returned_targets: 1, complete: true }, next_cursor: null } });
+  const page = {
+    version: 1 as const,
+    format: 'xlsx' as const,
+    source_sha256: source,
+    source: { kind: 'workspace', display_name: path },
+    targets: [
+      {
+        id: 'cell1',
+        label: 'Total',
+        editable: true,
+        value: { kind: 'text' as const, text: '<script>safe</script>' },
+      },
+    ],
+    coverage: { total_targets: 2, returned_targets: 1, complete: false },
+    retained_hyperlink_count: 1,
+    limitations: ['Layout is not rendered'],
+    next_cursor: 'next',
+  };
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files: [{ path, name: 'edited.xlsx', sizeBytes: 100, modifiedAtMs: null }],
+    truncated: false,
+  });
+  const read = vi
+    .spyOn(daemon, 'readWorkspaceFile')
+    .mockResolvedValueOnce({
+      path,
+      content: '',
+      truncated: true,
+      previewKind: 'office_content',
+      sha256: source,
+      officeContent: page,
+    })
+    .mockResolvedValueOnce({
+      path,
+      content: '',
+      truncated: false,
+      previewKind: 'office_content',
+      sha256: 'b'.repeat(64),
+      officeContent: {
+        ...page,
+        source_sha256: 'b'.repeat(64),
+        targets: [{ ...page.targets[0], id: 'cell2', label: 'Changed data' }],
+        coverage: { total_targets: 2, returned_targets: 1, complete: true },
+        next_cursor: null,
+      },
+    });
   const view = render(<WorkspaceFiles online />);
-  fireEvent.click(await screen.findByRole('button', { name: /reports\/edited.xlsx/ }));
+  await openFile('edited.xlsx');
   expect(await screen.findByText(/<script>safe<\/script>/)).toBeVisible();
   expect(view.container.querySelector('script')).toBeNull();
   expect(screen.getByText('Layout is not rendered')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Load more content' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/changed/i);
   expect(screen.queryByText('Changed data')).toBeNull();
-  expect(read).toHaveBeenCalledWith(path, expect.objectContaining({ cursor: 'next', signal: expect.any(AbortSignal) }));
+  expect(read).toHaveBeenCalledWith(
+    path,
+    expect.objectContaining({
+      cursor: 'next',
+      signal: expect.any(AbortSignal),
+    }),
+  );
 });
 
 it('loads the next receipt-backed Office page without replacing the first', async () => {
-  const path = 'report.docx'; const sha256 = 'a'.repeat(64);
-  const page = { version: 1 as const, format: 'docx' as const, source_sha256: sha256, source: { kind: 'workspace', display_name: path }, targets: [{ id: 'one', label: 'First', editable: true, value: { kind: 'text' as const, text: 'Page one' } }], coverage: { total_targets: 2, returned_targets: 1, complete: false }, retained_hyperlink_count: 0, limitations: [], next_cursor: 'cursor' };
-  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({ files: [{ path, name: path, sizeBytes: 100, modifiedAtMs: null }], truncated: false });
-  const read = vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValueOnce({ path, content: '', truncated: true, previewKind: 'office_content', sha256, officeContent: page }).mockResolvedValueOnce({ path, content: '', truncated: false, previewKind: 'office_content', sha256, officeContent: { ...page, targets: [{ ...page.targets[0], id: 'two', label: 'Second', value: { kind: 'text', text: 'Page two' } }], coverage: { total_targets: 2, returned_targets: 1, complete: true }, next_cursor: null } });
+  const path = 'report.docx';
+  const sha256 = 'a'.repeat(64);
+  const page = {
+    version: 1 as const,
+    format: 'docx' as const,
+    source_sha256: sha256,
+    source: { kind: 'workspace', display_name: path },
+    targets: [
+      {
+        id: 'one',
+        label: 'First',
+        editable: true,
+        value: { kind: 'text' as const, text: 'Page one' },
+      },
+    ],
+    coverage: { total_targets: 2, returned_targets: 1, complete: false },
+    retained_hyperlink_count: 0,
+    limitations: [],
+    next_cursor: 'cursor',
+  };
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files: [{ path, name: path, sizeBytes: 100, modifiedAtMs: null }],
+    truncated: false,
+  });
+  const read = vi
+    .spyOn(daemon, 'readWorkspaceFile')
+    .mockResolvedValueOnce({
+      path,
+      content: '',
+      truncated: true,
+      previewKind: 'office_content',
+      sha256,
+      officeContent: page,
+    })
+    .mockResolvedValueOnce({
+      path,
+      content: '',
+      truncated: false,
+      previewKind: 'office_content',
+      sha256,
+      officeContent: {
+        ...page,
+        targets: [
+          {
+            ...page.targets[0],
+            id: 'two',
+            label: 'Second',
+            value: { kind: 'text', text: 'Page two' },
+          },
+        ],
+        coverage: { total_targets: 2, returned_targets: 1, complete: true },
+        next_cursor: null,
+      },
+    });
   render(<WorkspaceFiles online />);
-  fireEvent.click(await screen.findByRole('button', { name: /report.docx/ }));
+  await openFile('report.docx');
   expect(await screen.findByText(/Page one/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Load more content' }));
   expect(await screen.findByText(/Page two/)).toBeVisible();
   expect(screen.getByText(/Page one/)).toBeVisible();
   expect(screen.getByText(/2 of 2 content items shown/)).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Load more content' })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Load more content' }),
+  ).toBeNull();
   expect(read).toHaveBeenCalledTimes(2);
 });
 
 it('retires a pending Office page when a different file is selected', async () => {
-  const path = 'report.docx'; const sha256 = 'a'.repeat(64);
-  const page = { version: 1 as const, format: 'docx' as const, source_sha256: sha256, source: { kind: 'workspace', display_name: path }, targets: [{ id: 'one', label: 'First', editable: true, value: { kind: 'text' as const, text: 'Page one' } }], coverage: { total_targets: 2, returned_targets: 1, complete: false }, retained_hyperlink_count: 0, limitations: [], next_cursor: 'cursor' };
-  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({ files: [{ path, name: path, sizeBytes: 100, modifiedAtMs: null }, files[1]], truncated: false });
-  let finish!: (value: Awaited<ReturnType<typeof daemon.readWorkspaceFile>>) => void;
-  const read = vi.spyOn(daemon, 'readWorkspaceFile').mockImplementation((requested, options) => {
-    if (requested === 'plan.txt') return Promise.resolve({ path: requested, content: 'Other file', truncated: false });
-    if (options?.cursor) return new Promise((resolve) => { finish = resolve; });
-    return Promise.resolve({ path, content: '', truncated: true, previewKind: 'office_content', sha256, officeContent: page });
+  const path = 'report.docx';
+  const sha256 = 'a'.repeat(64);
+  const page = {
+    version: 1 as const,
+    format: 'docx' as const,
+    source_sha256: sha256,
+    source: { kind: 'workspace', display_name: path },
+    targets: [
+      {
+        id: 'one',
+        label: 'First',
+        editable: true,
+        value: { kind: 'text' as const, text: 'Page one' },
+      },
+    ],
+    coverage: { total_targets: 2, returned_targets: 1, complete: false },
+    retained_hyperlink_count: 0,
+    limitations: [],
+    next_cursor: 'cursor',
+  };
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files: [{ path, name: path, sizeBytes: 100, modifiedAtMs: null }, files[1]],
+    truncated: false,
   });
+  let finish!: (
+    value: Awaited<ReturnType<typeof daemon.readWorkspaceFile>>,
+  ) => void;
+  const read = vi
+    .spyOn(daemon, 'readWorkspaceFile')
+    .mockImplementation((requested, options) => {
+      if (requested === 'plan.txt')
+        return Promise.resolve({
+          path: requested,
+          content: 'Other file',
+          truncated: false,
+        });
+      if (options?.cursor)
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return Promise.resolve({
+        path,
+        content: '',
+        truncated: true,
+        previewKind: 'office_content',
+        sha256,
+        officeContent: page,
+      });
+    });
   render(<WorkspaceFiles online />);
-  fireEvent.click(await screen.findByRole('button', { name: /report.docx/ }));
+  await openFile('report.docx');
   expect(await screen.findByText(/Page one/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Load more content' }));
   const signal = read.mock.calls[1][1]?.signal;
-  fireEvent.click(screen.getByRole('button', { name: /plan.txt/ }));
+  toggleRow('plan.txt');
   expect(await screen.findByText('Other file')).toBeVisible();
   expect(signal?.aborted).toBe(true);
-  await act(async () => finish({ path, content: '', truncated: false, previewKind: 'office_content', sha256, officeContent: { ...page, targets: [{ ...page.targets[0], label: 'Late page' }], coverage: { total_targets: 2, returned_targets: 1, complete: true }, next_cursor: null } }));
+  await act(async () =>
+    finish({
+      path,
+      content: '',
+      truncated: false,
+      previewKind: 'office_content',
+      sha256,
+      officeContent: {
+        ...page,
+        targets: [{ ...page.targets[0], label: 'Late page' }],
+        coverage: { total_targets: 2, returned_targets: 1, complete: true },
+        next_cursor: null,
+      },
+    }),
+  );
   expect(screen.queryByText('Late page')).toBeNull();
 });
 
@@ -136,21 +301,14 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
       );
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     render(<WorkspaceFiles online />);
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: new RegExp(`reports/finished\\.${extension}`),
-      }),
-    );
+    await openFile(`finished.${extension}`);
     expect(
       await screen.findByRole('heading', { name: 'Quarterly report' }),
     ).toBeVisible();
     expect(screen.getByRole('table')).toHaveTextContent('North42');
-    expect(screen.getByText('Content preview')).toBeVisible();
     expect(screen.getByText(/open the downloaded file.*layout/i)).toBeVisible();
     expect(download).not.toHaveBeenCalled();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Download current file' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(path, expect.any(AbortSignal)),
     );
@@ -171,9 +329,7 @@ it('keeps document preview content inert and does not load external images', asy
     previewKind: 'document',
   });
   const view = render(<WorkspaceFiles online />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/preview.docx/ }),
-  );
+  await openFile('preview.docx');
   expect(await screen.findByRole('heading', { name: 'Preview' })).toBeVisible();
   expect(view.container.querySelector('script')).toBeNull();
   expect(view.container.querySelector('img')).toBeNull();
@@ -181,8 +337,14 @@ it('keeps document preview content inert and does not load external images', asy
 });
 
 it('searches real paths and renders escaped, read-only truncated previews', async () => {
+  const more = ['a', 'b', 'c', 'd'].map((name) => ({
+    path: `${name}.txt`,
+    name: `${name}.txt`,
+    sizeBytes: 1,
+    modifiedAtMs: 100,
+  }));
   vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
-    files,
+    files: [...files, ...more],
     truncated: true,
   });
   const read = vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValue({
@@ -191,20 +353,21 @@ it('searches real paths and renders escaped, read-only truncated previews', asyn
     truncated: true,
   });
   render(<WorkspaceFiles online />);
-  expect(
-    await screen.findByRole('button', { name: /notes\/brief.md/ }),
-  ).toBeVisible();
-  fireEvent.change(screen.getByRole('searchbox'), {
+  // The newest few first; the rest and the search come with See all.
+  await waitFor(() => row('a.txt'));
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+  expect(screen.getByText(/file list is truncated/i)).toBeVisible();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search files' }), {
     target: { value: 'notes/' },
   });
-  expect(
-    screen.queryByRole('button', { name: /plan.txt/ }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /notes\/brief.md/ }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  toggleRow('brief.md');
   expect(await screen.findByText('<script>danger</script>')).toBeVisible();
   expect(read).toHaveBeenCalledWith('notes/brief.md');
   expect(screen.getByText(/preview is truncated/i)).toBeVisible();
-  expect(screen.getByText(/file list is truncated/i)).toBeVisible();
 });
 
 it('ignores a late preview after selecting another file', async () => {
@@ -225,10 +388,8 @@ it('ignores a late preview after selecting another file', async () => {
         }),
   );
   render(<WorkspaceFiles online />);
-  fireEvent.click(
-    await screen.findByRole('button', { name: /notes\/brief.md/ }),
-  );
-  fireEvent.click(screen.getByRole('button', { name: /plan.txt/ }));
+  await openFile('brief.md');
+  toggleRow('plan.txt');
   expect(await screen.findByText('New preview')).toBeVisible();
   await act(async () =>
     finish({
@@ -246,7 +407,7 @@ it('avoids requests offline and recovers from listing failure', async () => {
     .mockRejectedValueOnce(new Error('Unavailable'))
     .mockResolvedValue({ files: [], truncated: false });
   const { rerender } = render(<WorkspaceFiles online={false} />);
-  expect(screen.getByText(/connect to the daemon/i)).toBeVisible();
+  expect(screen.getByText('Reconnect to see the files.')).toBeVisible();
   expect(list).not.toHaveBeenCalled();
   rerender(<WorkspaceFiles online />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
@@ -278,16 +439,14 @@ it('m68_downloads_a_selected_report_only_after_the_owner_clicks', async () => {
   );
   render(<WorkspaceFiles online />);
 
-  const file = await screen.findByRole('button', {
-    name: /reports\/annual 2026\.csv/,
-  });
+  await waitFor(() => row('annual 2026.csv'));
   expect(download).not.toHaveBeenCalled();
-  fireEvent.click(file);
+  toggleRow('annual 2026.csv');
   expect(await screen.findByText(/month,total/)).toBeVisible();
   expect(download).not.toHaveBeenCalled();
 
   const downloadButton = screen.getByRole('button', {
-    name: 'Download current file',
+    name: 'Download',
   });
   expect(downloadButton).toBeEnabled();
   fireEvent.click(downloadButton);
@@ -323,17 +482,13 @@ it('m68_retires_a_late_download_when_the_owner_selects_another_file', async () =
     .mockReturnValue('blob:m68-stale');
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/first\.csv/ }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  await openFile('first.csv');
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(
     await screen.findByRole('button', { name: 'Downloading…' }),
   ).toBeDisabled();
   const signal = download.mock.calls[0][1]!;
-  fireEvent.click(screen.getByRole('button', { name: /reports\/second\.md/ }));
+  toggleRow('second.md');
   expect(signal.aborted).toBe(true);
 
   await act(async () => {
@@ -359,13 +514,9 @@ it('m68_keeps_download_errors_separate_from_preview_and_allows_retry', async () 
     .mockResolvedValueOnce(new Blob(['report']));
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/retry\.csv/ }),
-  );
+  await openFile('retry.csv');
   expect(await screen.findByText('Preview is still available')).toBeVisible();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Download unavailable',
   );
@@ -399,12 +550,8 @@ it('m68_aborts_and_ignores_a_download_that_finishes_after_going_offline', async 
     .mockReturnValue('blob:m68-offline');
   const view = render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/offline\.md/ }),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  await openFile('offline.md');
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   const signal = download.mock.calls[0][1]!;
   view.rerender(<WorkspaceFiles online={false} />);
   expect(signal.aborted).toBe(true);
@@ -413,7 +560,7 @@ it('m68_aborts_and_ignores_a_download_that_finishes_after_going_offline', async 
     finish(new Blob(['late bytes'], { type: 'application/octet-stream' }));
   });
   expect(create).not.toHaveBeenCalled();
-  expect(screen.getByText(/connect to the daemon/i)).toBeVisible();
+  expect(screen.getByText('Reconnect to see the files.')).toBeVisible();
 });
 
 it('m68_downloads_independently_of_preview_and_retires_its_object_url', async () => {
@@ -436,19 +583,43 @@ it('m68_downloads_independently_of_preview_and_retires_its_object_url', async ()
     .mockImplementation(() => {});
   render(<WorkspaceFiles online />);
 
-  fireEvent.click(
-    await screen.findByRole('button', { name: /reports\/plan\.txt/ }),
-  );
+  await openFile('plan.txt');
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Preview unavailable',
   );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Download current file' }),
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:m68-report'));
 
   expect(create).toHaveBeenCalledWith(expect.any(Blob));
   expect(click).toHaveBeenCalledOnce();
   expect(click.mock.instances[0]).toHaveProperty('download', 'plan.txt');
   expect(revoke).toHaveBeenCalledWith('blob:m68-report');
+});
+
+it('puts a file into the message being written, and says when it could not', async () => {
+  vi.spyOn(daemon, 'listWorkspaceFiles').mockResolvedValue({
+    files,
+    truncated: false,
+  });
+  vi.spyOn(daemon, 'readWorkspaceFile').mockResolvedValue({
+    path: 'plan.txt',
+    content: 'Plan',
+    truncated: false,
+  });
+  const onUse = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Too large to attach'))
+    .mockResolvedValue(undefined);
+  render(<WorkspaceFiles online onUse={onUse} />);
+  await openFile('plan.txt');
+  const use = await screen.findByRole('button', { name: 'Use in chat' });
+  fireEvent.click(use);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Too large to attach',
+  );
+  fireEvent.click(use);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(onUse).toHaveBeenLastCalledWith(
+    expect.objectContaining({ path: 'plan.txt' }),
+  );
 });
