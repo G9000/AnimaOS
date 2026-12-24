@@ -1166,7 +1166,8 @@
   width: 14px;
 }
 
-@media (max-width: 1100px) {
+/* Only with a clear margin beside the column, also next to a preview. */
+@container conversation (max-width: 1080px) {
   .scenic-shell .day-rail {
     display: none;
   }
@@ -1206,9 +1207,6 @@
 }
 
 @media (max-width: 767px) {
-  .scenic-shell .session-usage-line {
-    display: none;
-  }
 }
 
 /* ── Main chat ── */
@@ -3059,25 +3057,6 @@ details.settings-item > :not(summary) {
   .settings-window .system-log-row .system-log-target {
     overflow-wrap: anywhere;
   }
-}
-
-/* ── Navigation bar ──
- * The design: a ringed avatar with the name and what it is doing; a rule;
- * the other agents as a stack of coins. The name opens the agent's menu, the
- * coins switch agent. On the right, "Needs you" when something waits, and
- * search. History and settings live in the name menu. */
-
-.scenic-shell
-  .main-chat-conversation-controls[data-main-chat='true']:has(
-    > details:only-child:not([open])
-  ) {
-  display: none;
-}
-
-.scenic-shell
-  .main-chat-conversation-controls[data-main-chat='true']
-  > details:first-child:not([open]) {
-  display: none;
 }
 
 /* The design uses the day scrubber in place of a visible browser scrollbar. */

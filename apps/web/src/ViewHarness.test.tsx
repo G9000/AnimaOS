@@ -3530,7 +3530,8 @@ it('shows a failed header action in the session view', async () => {
 
   // On mobile the sidebar sits in a closed drawer, so the view says it too.
   const view = await screen.findByRole('region', { name: 'Old plan' });
-  await user.click(within(view).getByRole('button', { name: 'Archive' }));
+  await user.click(screen.getByRole('button', { name: 'Chat options' }));
+  await user.click(screen.getByRole('button', { name: 'Archive' }));
   expect(await within(view).findByRole('alert')).toHaveTextContent(
     'archive refused',
   );
@@ -4633,13 +4634,15 @@ it.each(['Plan Saturday again', ' /rename Task title ', '/btw quoted input'])(
         notice: 'The original chat is preserved.',
       };
     });
-    await user.click(screen.getByText('Conversation controls'));
+    await user.click(screen.getByRole('button', { name: 'Chat options' }));
+    await user.click(screen.getByText('Branch, undo or retry'));
     await user.click(
       screen.getByRole('button', { name: 'Retry latest prompt' }),
     );
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Message Nova…')).toHaveValue(prompt),
     );
+    await user.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(
       screen.getByRole('button', { name: 'Open original chat' }),
     ).toBeVisible();

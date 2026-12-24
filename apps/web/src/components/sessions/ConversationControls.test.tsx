@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveAppearancePreferences } from '../../lib/appearance-preferences';
 import { sessionFixture } from '../../test/sessions';
 import { runFixture } from '../../test/live';
-import { ConversationControls } from './ConversationControls';
+import { ConversationControls, ConversationRevisions } from './ConversationControls';
 
 beforeEach(() => saveAppearancePreferences({ showWork: true }));
 afterEach(() => saveAppearancePreferences({ showWork: false }));
@@ -33,7 +33,7 @@ describe('ConversationControls', () => {
     const revise = vi.fn();
     const openSource = vi.fn();
     render(
-      <ConversationControls
+      <ConversationRevisions
         session={sessionFixture('revision', { parentSessionId: 'source' })}
         messages={[]}
         runs={[]}
@@ -42,7 +42,7 @@ describe('ConversationControls', () => {
         onOpenSource={openSource}
       />,
     );
-    fireEvent.click(screen.getByText('Conversation controls'));
+    fireEvent.click(screen.getByText('Branch, undo or retry'));
     fireEvent.click(
       screen.getByRole('button', { name: 'Retry latest prompt' }),
     );

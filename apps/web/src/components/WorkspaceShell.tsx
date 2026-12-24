@@ -55,7 +55,7 @@ import {
 } from './icons';
 import { ImportConversationDialog } from './sessions/ImportConversationDialog';
 import { onOpenInbox } from '../lib/inbox-events';
-import { HeaderContextProvider } from '../lib/header-context';
+import { HeaderContextProvider, HeaderOptionsSlot } from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
 import { accentHex, useDocumentAppearance } from '../lib/appearance-preferences';
 
@@ -472,7 +472,8 @@ export function WorkspaceShell({
     !menuChats.some((chat) => sessionKey(chat) === sessionKey(sideThread))
   )
     menuChats.splice(MAX_MENU_CHATS - 1, 1, sideThread);
-  // The bar's middle names what is on screen.
+  // Names what is on screen: in the bar's middle, or to screen readers only
+  // while messages run behind it.
   const placeName = projectShown
     ? 'Projects'
     : page !== null
@@ -481,12 +482,6 @@ export function WorkspaceShell({
         (lastConversation.kind === 'session' && !currentSession
           ? 'Chat'
           : 'Main chat'));
-  const chatApp =
-    chatShown && sideThread?.kind === 'telegram'
-      ? 'Telegram'
-      : chatShown && sideThread?.kind === 'discord'
-        ? 'Discord'
-        : null;
   const statusSignals = {
     online: connection === 'online',
     presence,
@@ -675,9 +670,8 @@ export function WorkspaceShell({
                 agents={agents}
                 online={connection === 'online'}
                 status={
-                  // A phone has no room for the bar's middle: a quiet agent
+                  // Messages run behind the bar's middle: a quiet agent
                   // gives its status line to the open chat's name.
-                  !desktopNavigation &&
                   chatShown &&
                   sideThread &&
                   connection === 'online' &&
@@ -738,9 +732,13 @@ export function WorkspaceShell({
                 {projectShown ? (
                   <p>{placeName}</p>
                 ) : (
-                  <h1 title={placeName}>{placeName}</h1>
+                  <h1
+                    className={chatShown ? 'sr-only' : undefined}
+                    title={chatShown ? undefined : placeName}
+                  >
+                    {placeName}
+                  </h1>
                 )}
-                {chatApp && <span>{chatApp}</span>}
                 {chatShown && <HeaderContextLine />}
               </div>
               <nav className="studio-topbar-actions" aria-label="Console">
@@ -775,6 +773,7 @@ export function WorkspaceShell({
                     <span>{projectShown ? 'Close projects' : 'Close settings'}</span>
                   </button>
                 )}
+                {chatShown && <HeaderOptionsSlot />}
                 {(page === null || docked) && (
                   <button
                     type="button"

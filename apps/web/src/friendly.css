@@ -27,8 +27,29 @@
   padding: 0 16px;
   border-bottom: 1px solid var(--hairline);
 
+  /* Messages run up behind the bar to the edge of the window. Only its
+   * controls are solid, and only they take the pointer. */
   &[data-chat] {
+    position: absolute;
+    inset: var(--safe-area-top, 0px) 0 auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     border-bottom: 0;
+    pointer-events: none;
+
+    > * > * {
+      pointer-events: auto;
+    }
+
+    .agent-switch-trigger,
+    .header-context-link,
+    .chat-options > button,
+    .studio-topbar-actions > button:not(.needs-you-button) {
+      border: 1px solid var(--bar-control-edge, transparent);
+
+      &:not(:hover, [aria-expanded='true']) {
+        background: var(--bar-control-fill, var(--ph-canvas));
+      }
+    }
   }
 
   .ph-icon {
@@ -304,19 +325,9 @@
     padding: 0 8px;
   }
 
-  /* The menu marks the open chat; only its summary still needs a line. */
-  .scenic-place {
+  /* The menu marks where you are; only a chat's summary needs room here. */
+  .scenic-topbar:not([data-chat]) .scenic-place {
     display: none;
-
-    &:has(.header-context) {
-      display: flex;
-      grid-area: 2 / 1 / auto / -1;
-      padding-bottom: 4px;
-    }
-
-    > :not(.header-context) {
-      display: none;
-    }
   }
 
   .studio-topbar-actions button:not(.needs-you-button) {
@@ -349,6 +360,145 @@
     width: 100%;
     max-width: calc(var(--chat-width) + 2 * var(--chat-gutter));
     margin-inline: auto;
+  }
+}
+
+/* ── The chat behind the bar ── */
+
+/* Holds the bar's height, so a notice starts below it, and hands the same
+ * height back to the messages, which start at the top of the window. */
+.friendly-shell .chat-notices {
+  padding-top: var(--scenic-topbar-h);
+  margin-bottom: calc(-1 * var(--scenic-topbar-h));
+  pointer-events: none;
+
+  > * {
+    background: var(--ph-canvas);
+    pointer-events: auto;
+  }
+
+  &:has(~ .studio-conversation-body .chat-empty-heading) {
+    margin-bottom: 0;
+  }
+}
+
+.friendly-shell
+  .studio-message-scroller:not(:has(.chat-empty-heading)) {
+  padding-top: var(--scenic-topbar-h);
+  scroll-padding-top: var(--scenic-topbar-h);
+}
+
+/* A preview beside the chat keeps its own header clear of the controls. */
+.friendly-shell
+  .workspace-artifact-layout:not([data-fullscreen='true'])
+  > .workspace-artifact-slot {
+  padding-top: var(--scenic-topbar-h);
+}
+
+.chat-options {
+  position: relative;
+}
+
+.studio-topbar-actions .chat-options-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  width: min(256px, 100vw - 88px);
+  max-height: calc(100dvh - var(--scenic-topbar-h) - 24px);
+  padding: 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  box-shadow: var(--elevation-window);
+
+  > span {
+    padding: 6px 10px 2px;
+    color: var(--ph-muted);
+    font-size: var(--ph-caption-size);
+    line-height: 18px;
+
+    + span {
+      padding-top: 0;
+    }
+
+    + button {
+      margin-top: 5px;
+    }
+  }
+
+  > button {
+    justify-content: flex-start;
+    width: 100%;
+    height: 40px;
+    margin: 0;
+    padding: 0 10px;
+    color: var(--ph-ink);
+  }
+
+  details {
+    padding: 0 10px;
+    color: var(--ph-sub);
+    font-size: 13px;
+
+    &[open] {
+      padding-bottom: 8px;
+    }
+
+    summary {
+      color: var(--ph-ink);
+      font-size: var(--ph-control-text);
+      font-weight: 530;
+      line-height: 40px;
+    }
+
+    :is(button, select) {
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 40px;
+      border: 1px solid var(--ph-action-edge);
+    }
+  }
+
+  form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    padding: 4px 4px 8px;
+  }
+
+  input {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: var(--ph-touch);
+    padding: 0 10px;
+    font-size: max(16px, var(--ph-control-text));
+  }
+
+  form button {
+    height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--ph-action-edge);
+  }
+}
+
+/* Without a clear margin beside the column, the controls float over the
+ * words, so they take the same fill and edge as Jump to latest. */
+.scenic-topbar:has(
+  + .studio-view .workspace-artifact-layout[data-open='true']
+) {
+  --bar-control-fill: var(--ph-panel);
+  --bar-control-edge: var(--color-line-strong);
+}
+
+@media (max-width: 1279px) {
+  .scenic-topbar {
+    --bar-control-fill: var(--ph-panel);
+    --bar-control-edge: var(--color-line-strong);
   }
 }
 

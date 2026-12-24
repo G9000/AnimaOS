@@ -172,6 +172,7 @@
 "UI sources","apps/web/src/components/sessions/BrowserDestinationControls.tsx","Browser Destination Controls","index.html#screens/websites","Example"
 "UI sources","apps/web/src/components/sessions/BrowserTaskControls.tsx","Browser Task Controls","index.html#screens/browser-policy","Example"
 "UI sources","apps/web/src/components/sessions/ChatExportDownload.tsx","Chat Export Download","index.html#screens/export","Example"
+"UI sources","apps/web/src/components/sessions/ChatOptions.tsx","Chat Options","index.html#screens/history","Example"
 "UI sources","apps/web/src/components/sessions/ChatWorkflows.tsx","Chat Workflows","index.html#screens/workflows","Example"
 "UI sources","apps/web/src/components/sessions/ContinuationStatus.tsx","Continuation Status","index.html#screens/thinking","Example"
 "UI sources","apps/web/src/components/sessions/ConversationControls.tsx","Conversation Controls","index.html#screens/mode","Example"

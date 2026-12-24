@@ -173,6 +173,7 @@ const phCoverage = [
   ["UI sources","apps/web/src/components/sessions/BrowserDestinationControls.tsx","Browser Destination Controls","screens/websites","Example"],
   ["UI sources","apps/web/src/components/sessions/BrowserTaskControls.tsx","Browser Task Controls","screens/browser-policy","Example"],
   ["UI sources","apps/web/src/components/sessions/ChatExportDownload.tsx","Chat Export Download","screens/export","Example"],
+  ["UI sources","apps/web/src/components/sessions/ChatOptions.tsx","Chat Options","screens/history","Example"],
   ["UI sources","apps/web/src/components/sessions/ChatWorkflows.tsx","Chat Workflows","screens/workflows","Example"],
   ["UI sources","apps/web/src/components/sessions/ContinuationStatus.tsx","Continuation Status","screens/thinking","Example"],
   ["UI sources","apps/web/src/components/sessions/ConversationControls.tsx","Conversation Controls","screens/mode","Example"],

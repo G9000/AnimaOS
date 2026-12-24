@@ -59,7 +59,7 @@ test('settings keep one readable column, with the page list beside it when there
   fixture.assertClean();
 });
 
-test('chat scrolls between the navigation controls without covering messages', async ({
+test('chat runs behind the navigation controls to the top of the window', async ({
   page,
 }) => {
   const state = createState();
@@ -82,9 +82,19 @@ test('chat scrolls between the navigation controls without covering messages', a
     const viewport = (await scroller.boundingBox())!;
     const text = (await page.locator('.chat-turn').first().boundingBox())!;
     const jump = (await latest.boundingBox())!;
-    // The chat's name sits in the bar, so messages stop under it.
+    // Nothing cuts the messages: they reach the window's top edge.
+    expect(viewport.y).toBe(0);
     const bar = (await top.boundingBox())!;
-    expect(viewport.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    const agent = (await page.locator('.agent-switch').boundingBox())!;
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          Boolean(
+            document.elementFromPoint(x, y)?.closest('.studio-message-scroller'),
+          ),
+        [agent.x + agent.width + 12, bar.y + bar.height / 2],
+      ),
+    ).toBe(true);
     expect(
       jump.x >= text.x + text.width ||
         jump.y >= viewport.y + viewport.height - 1,
@@ -97,6 +107,12 @@ test('chat scrolls between the navigation controls without covering messages', a
       expect(identity.x + identity.width).toBeLessThan(text.x);
       expect(actions.x).toBeGreaterThan(text.x + text.width);
     }
+    // At the very start, the first message is clear of the controls.
+    await scroller.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const first = (await page.locator('.chat-turn').first().boundingBox())!;
+    expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     await latest.click();
     await expect
       .poll(() =>
@@ -105,6 +121,37 @@ test('chat scrolls between the navigation controls without covering messages', a
         ),
       )
       .toBeLessThan(2);
+  }
+  fixture.assertClean();
+});
+
+test('a side chat keeps its actions in the bar and its messages uncut', async ({
+  page,
+}) => {
+  const state = createState();
+  const side = { ...session('chat:side', 'Workshop'), messageCount: 35 };
+  state.sessions.push(side);
+  state.messages[side.id] = turns(0, 35);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/#/s/' + encodeURIComponent(side.id));
+  const scroller = page.locator('.studio-message-scroller');
+  await expect(page.locator('.chat-turn')).toHaveCount(35);
+  await expect(page.getByRole('button', { name: /^Anima, menu/ })).toContainText(
+    'Workshop',
+  );
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    expect((await scroller.boundingBox())!.y).toBe(0);
+    await page.getByRole('button', { name: 'Chat options' }).click();
+    const options = page.getByRole('group', { name: 'Chat options' });
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await options.getByText('Branch, undo or retry').click();
+    await expect(
+      options.getByRole('button', { name: 'Branch chat' }),
+    ).toBeVisible();
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(options).toHaveCount(0);
   }
   fixture.assertClean();
 });

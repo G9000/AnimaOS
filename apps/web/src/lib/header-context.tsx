@@ -16,12 +16,15 @@ export interface HeaderContextState {
   summary: SessionSummary | null;
   /** The main chat shows this as the first transcript card. */
   summaryInline: boolean;
+  /** Where the bar has room for the open chat's options. */
+  optionsSlot: HTMLElement | null;
 }
 
 interface Publisher {
   setDay: (day: string | null) => void;
   setSummary: (summary: SessionSummary | null) => void;
   setSummaryInline: (inline: boolean) => void;
+  setOptionsSlot: (slot: HTMLElement | null) => void;
 }
 
 const StateContext = createContext<HeaderContextState | null>(null);
@@ -31,13 +34,14 @@ export function HeaderContextProvider({ children }: { children: ReactNode }) {
   const [day, setDay] = useState<string | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [summaryInline, setSummaryInline] = useState(false);
+  const [optionsSlot, setOptionsSlot] = useState<HTMLElement | null>(null);
   const state = useMemo(
-    () => ({ day, summary, summaryInline }),
-    [day, summary, summaryInline],
+    () => ({ day, summary, summaryInline, optionsSlot }),
+    [day, summary, summaryInline, optionsSlot],
   );
   // Setters are stable, so publishing never re-renders the publisher.
   const publisher = useMemo(
-    () => ({ setDay, setSummary, setSummaryInline }),
+    () => ({ setDay, setSummary, setSummaryInline, setOptionsSlot }),
     [],
   );
   return (
@@ -50,6 +54,12 @@ export function HeaderContextProvider({ children }: { children: ReactNode }) {
 /** The published context, or null outside the shell. */
 export function useHeaderContextState(): HeaderContextState | null {
   return useContext(StateContext);
+}
+
+/** The bar's place for the open chat's options. */
+export function HeaderOptionsSlot() {
+  const publisher = useContext(PublisherContext);
+  return <div className="chat-options-slot" ref={publisher?.setOptionsSlot} />;
 }
 
 /** Publishes the day at the top of the conversation; clears it on unmount. */
