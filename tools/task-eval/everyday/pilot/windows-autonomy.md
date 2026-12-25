@@ -2,7 +2,7 @@
 
 **Keep [PR 110](https://github.com/G9000/AnimaOS/pull/110) in draft.** On Windows [85eba808](https://github.com/G9000/AnimaOS/commit/85eba808563a73b1bffe6851323e21bba4765e85), the local model passed every check on **16 of 16** original tasks with new inputs. It also passed **four of four** replays and **four of four** new conversations requiring an unpredictable reply. The [28 new records](windows-sessions.csv) include the four failed replays on the preceding build.
 
-The sealed release set has since run once on 5f501ec4. The model passed [5 of 10 unseen tasks](windows-unseen.md).
+The sealed release set has since run once on 5f501ec4. The model passed [5 of 10 unseen tasks](windows-unseen.md). A build of `main` had the same result.
 
 ## Recovery after a failure on d456f10d
 
