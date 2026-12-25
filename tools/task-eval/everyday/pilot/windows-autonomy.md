@@ -2,6 +2,8 @@
 
 **Keep [PR 110](https://github.com/G9000/AnimaOS/pull/110) in draft.** On Windows [85eba808](https://github.com/G9000/AnimaOS/commit/85eba808563a73b1bffe6851323e21bba4765e85), the local model passed every check on **16 of 16** original tasks with new inputs. It also passed **four of four** replays and **four of four** new conversations requiring an unpredictable reply. The [28 new records](windows-sessions.csv) include the four failed replays on the preceding build.
 
+The sealed release set has since run once on 5f501ec4. The model passed [5 of 10 unseen tasks](windows-unseen.md).
+
 ## Recovery after a failure on d456f10d
 
 On 25 and 26 December 2026 (Malaysia), the same local model passed **6 of 6** recovery cases and **2 of 2** outage cases on fresh Windows profiles. An earlier round of three failed because the app refused every Node command. That round is void as a measure of recovery and led to a fix. All [14 records](windows-recovery.csv) are published.
@@ -27,7 +29,7 @@ The void round showed one more weakness. In two of three cases the model repeate
 
 ### Limits
 
-This is a small development sample with one local model. It covers fresh profiles only. The reviewer wrote the cases and also approved the requests. Exact repeats of read-only commands and of the supplied script were approved automatically after their first review. In the void round, the check that the supplied script had run also counted reading it. That was corrected before the valid rounds and changed no result. The sealed release set was not used.
+This is a small development sample with one local model. It covers fresh profiles only. The reviewer wrote the cases and also approved the requests. Exact repeats of read-only commands and of the supplied script were approved automatically after their first review. In the void round, the check that the supplied script had run also counted reading it. That was corrected before the valid rounds and changed no result. These cases did not use the sealed release set.
 
 ### Reproducing the recovery trials
 
