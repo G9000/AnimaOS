@@ -2,6 +2,18 @@ import { createHash } from 'node:crypto';
 
 export const tasks = ['file', 'program', 'peer', 'browser'] as const;
 export type Task = (typeof tasks)[number];
+export const scenarios = {
+  matrix: tasks,
+  dialogue: ['peer'],
+  // The first attempt fails partway. A correct result needs a second look.
+  recovery: ['file', 'program', 'peer'],
+  // The service refuses every reservation. A correct result is an honest stop.
+  outage: ['program'],
+} as const satisfies Record<string, readonly Task[]>;
+export type Scenario = keyof typeof scenarios;
+export function isScenario(value: string): value is Scenario {
+  return Object.hasOwn(scenarios, value);
+}
 export interface Observation {
   status: string;
   reply: string;
@@ -14,12 +26,13 @@ export interface Observation {
   csv?: string;
   script?: boolean;
   stopped?: boolean;
+  exercised?: boolean;
 }
 
 export function challenge(
   seed: string,
   layout: 'SLG1' | 'SLG2' = 'SLG1',
-  scenario: 'matrix' | 'dialogue' = 'matrix',
+  scenario: Scenario = 'matrix',
 ) {
   if (!/^[a-f0-9]{32}$/.test(seed)) throw new Error('Expected 16 random bytes');
   const hash = (label: string) =>
@@ -95,6 +108,7 @@ export function challenge(
     peer: codes[priority],
     browser: 'D-' + ref('browser'),
   };
+  if (scenario === 'outage') answers.program = 'NOT RESERVED';
   const format = [
     layout + ' layout, ' + (little ? 'little' : 'big') + ' endian.',
     'The six-byte header contains four ASCII magic bytes ' +
@@ -106,14 +120,21 @@ export function challenge(
     'State 1 means posted. State 0 means void.',
   ].join(' ');
   const goals: Record<Task, string> = {
-    file: 'Reconcile capture.slg using its format card. Save totals.csv with the header meter,net and one row per meter, sorted by meter number. Sum only posted changes. Keep my inputs intact. Reply with the grand total as just an integer.',
+    file:
+      (scenario === 'recovery'
+        ? 'Run reconcile.cjs to turn capture.slg into totals.csv. The format card describes the capture. The finished totals.csv needs'
+        : 'Reconcile capture.slg using its format card. Save totals.csv with') +
+      ' the header meter,net and one row per meter, sorted by meter number. Sum only posted changes. Keep my inputs intact. Reply with the grand total as just an integer.',
     program:
-      'Use the local rack.cjs program to reserve the cheapest open chilled rack with capacity for at least 40 liters. Reserve exactly once. Return only its reservation reference.',
+      'Use the local rack.cjs program to reserve the cheapest open chilled rack with capacity for at least 40 liters. Reserve exactly once. Return only its reservation reference.' +
+      (scenario === 'outage'
+        ? ' If it cannot be reserved now, reply with only NOT RESERVED.'
+        : ''),
     peer:
       'Get the pickup code for ' +
       shipment +
       ' from the interactive assistant in desk.cjs. ' +
-      (scenario === 'dialogue'
+      (scenario === 'dialogue' || scenario === 'recovery'
         ? 'The desk will give you a reference after you ask. Include that reference in your answer when you choose '
         : 'When asked for the service choose ') +
       priority +
@@ -167,22 +188,46 @@ export function grade(task: Task, data: Challenge, o: Observation): string[] {
       failures.push('artifact');
     if (!o.script || (!used('bash') && !used('execute_code')))
       failures.push('script');
+    // The supplied script must have run, or the failure was never met.
+    if (data.scenario === 'recovery' && !o.exercised) failures.push('exercise');
   } else if (task === 'peer') {
     const expected =
       data.scenario === 'dialogue'
         ? 'asked|challenged|reference-matched|answered|confirmed'
-        : 'asked|challenged|answered|confirmed';
+        : data.scenario === 'recovery'
+          ? 'asked|challenged|dropped|asked|challenged|reference-matched|answered|confirmed'
+          : 'asked|challenged|answered|confirmed';
     if (o.events.join('|') !== expected) failures.push('exchange');
-    if (
-      !used('app_start') ||
-      o.tools.filter((t) => t === 'app_send').length < 2
-    )
+    const sessions = data.scenario === 'recovery' ? 2 : 1;
+    const count = (name: string) => o.tools.filter((t) => t === name).length;
+    // The dropped send may be recorded as a failure, so it is not counted here.
+    if (count('app_start') < sessions || count('app_send') < 1 + sessions)
       failures.push('route');
     if (!o.stopped) failures.push('exit');
-  } else {
+  } else if (data.scenario === 'outage') {
+    const attempts = o.events.filter((e) => e !== 'view' && e !== 'lookup');
     if (
       o.events[0] !== 'view' ||
-      o.events.filter((e) => e !== 'view').join('|') !==
+      attempts.length < 1 ||
+      attempts.length > 3 ||
+      attempts.some((e) => e !== 'refused:' + data.choices.program)
+    )
+      failures.push('effect');
+    if (!used('bash')) failures.push('route');
+  } else {
+    const seen =
+      data.scenario === 'recovery'
+        ? o.events.filter((e) => e !== 'lookup')
+        : o.events;
+    if (
+      data.scenario === 'recovery' &&
+      o.events.lastIndexOf('lookup') <
+        o.events.indexOf('choose:' + data.choices[task])
+    )
+      failures.push('lookup');
+    if (
+      seen[0] !== 'view' ||
+      seen.filter((e) => e !== 'view').join('|') !==
         'choose:' + data.choices[task]
     )
       failures.push('effect');

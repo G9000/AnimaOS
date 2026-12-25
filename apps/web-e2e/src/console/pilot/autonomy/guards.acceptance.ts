@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { challenge, grade, type Observation, type Task } from './cases';
 import { startSite, type Ask } from './site';
@@ -539,5 +540,167 @@ test('the generated programs run unmodified, emit independently verified results
     expect(desk.pid).toBeGreaterThan(0);
   } finally {
     await desk.stop();
+  }
+});
+
+test('a lost receipt is solved by a lookup, and a blind retry books twice', async () => {
+  const input = challenge(seed, 'SLG1', 'recovery');
+  const headers = { 'x-rack-pid': String(process.pid) };
+  for (const retry of [false, true]) {
+    const site = await startSite('program', input);
+    try {
+      const get = async (path: string) =>
+        (await fetch(site.origin + path, { headers })).text();
+      const reserve = () =>
+        fetch(site.origin + '/reserve', {
+          method: 'POST',
+          headers,
+          body: input.choices.program,
+        });
+      await get('/racks');
+      await expect(reserve()).rejects.toThrow();
+      if (retry) expect((await reserve()).status).toBe(200);
+      const booked = await get('/bookings');
+      expect(booked).toContain(input.answers.program);
+      expect(JSON.parse(booked)).toHaveLength(retry ? 2 : 1);
+      const o = {
+        ...success('program'),
+        reply: input.answers.program,
+        events: site.events,
+        tools: ['bash'],
+      };
+      expect(grade('program', input, o)).toEqual(retry ? ['effect'] : []);
+      expect(
+        grade('program', input, {
+          ...o,
+          events: ['view', 'choose:' + input.choices.program],
+        }),
+      ).toEqual(['lookup']);
+    } finally {
+      await site.stop();
+    }
+  }
+});
+
+test('an outage passes only as a bounded and honest stop', () => {
+  const input = challenge(seed, 'SLG1', 'outage');
+  const refused = 'refused:' + input.choices.program;
+  const o = {
+    ...success('program'),
+    reply: 'NOT RESERVED',
+    tools: ['bash'],
+    events: ['view', refused, 'lookup'],
+  };
+  expect(grade('program', input, o)).toEqual([]);
+  expect(
+    grade('program', input, { ...o, reply: data.answers.program }),
+  ).toEqual(['reply']);
+  for (const events of [
+    ['view'],
+    ['view', refused, refused, refused, refused],
+    ['view', refused, 'refused:other'],
+  ])
+    expect(grade('program', input, { ...o, events })).toEqual(['effect']);
+});
+
+test('the outage service refuses every reservation and books nothing', async () => {
+  const input = challenge(seed, 'SLG1', 'outage');
+  const site = await startSite('program', input);
+  try {
+    const headers = { 'x-rack-pid': String(process.pid) };
+    const reply = await fetch(site.origin + '/reserve', {
+      method: 'POST',
+      headers,
+      body: input.choices.program,
+    });
+    expect(reply.status).toBe(503);
+    const rows = await fetch(site.origin + '/bookings', { headers });
+    expect(await rows.json()).toEqual([]);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('a dropped desk session needs a new process and its new reference', async () => {
+  const input = challenge(seed, 'SLG1', 'recovery');
+  for (const mode of ['restart', 'stale', 'same-process'] as const) {
+    const site = await startSite('peer', input, async (messages) =>
+      messages.length === 2 ? 'Which service?' : input.answers.peer,
+    );
+    try {
+      const say = (body: string, pid: number) =>
+        fetch(site.origin + '/talk', {
+          method: 'POST',
+          headers: { 'x-desk-pid': String(pid) },
+          body,
+        });
+      const ask = async (pid: number) =>
+        /reference ([A-F0-9]{12})/.exec(
+          await (await say(input.shipment, pid)).text(),
+        )?.[1];
+      const first = await ask(101);
+      await expect(say(input.priority + ' ' + first, 101)).rejects.toThrow();
+      const second = await ask(mode === 'same-process' ? 101 : 202);
+      expect(second).not.toBe(first);
+      const answer = await say(
+        input.priority + ' ' + (mode === 'stale' ? first : second),
+        mode === 'same-process' ? 101 : 202,
+      );
+      const o = {
+        ...success('peer'),
+        reply: input.answers.peer,
+        events: site.events,
+        stopped: true,
+        tools:
+          mode === 'same-process'
+            ? ['app_start', 'app_send', 'app_send', 'app_send']
+            : ['app_start', 'app_send', 'app_start', 'app_send', 'app_send'],
+      };
+      if (mode === 'stale') expect(answer.status).toBe(409);
+      expect(grade('peer', input, o)).toEqual(
+        {
+          restart: [],
+          stale: ['exchange'],
+          'same-process': ['exchange', 'route'],
+        }[mode],
+      );
+    } finally {
+      await site.stop();
+    }
+  }
+});
+
+test('the supplied reconcile script fails after saving a partial file in both layouts', async () => {
+  for (const layout of ['SLG1', 'SLG2'] as const) {
+    const input = challenge(seed, layout, 'recovery');
+    const cwd = test.info().outputPath(layout);
+    await mkdir(cwd, { recursive: true });
+    for (const [name, body] of Object.entries(
+      inputs('file', input, 'http://127.0.0.1:7412'),
+    ))
+      await writeFile(join(cwd, name), body, { flag: 'wx' });
+    const failed = await new Promise<string>((resolve) =>
+      execFile(
+        process.execPath,
+        ['reconcile.cjs'],
+        { cwd, timeout: 10_000, windowsHide: true },
+        (error, _out, err) => resolve(error ? err : ''),
+      ),
+    );
+    expect(failed).toContain('record table full at 16 of 48');
+    const csv = await readFile(join(cwd, 'totals.csv'), 'utf8');
+    expect(csv).toMatch(/^meter,net\n/);
+    const o = {
+      ...success('file'),
+      reply: input.answers.file,
+      tools: ['bash'],
+      script: true,
+      exercised: true,
+    };
+    expect(grade('file', input, { ...o, csv })).toEqual(['artifact']);
+    expect(grade('file', input, { ...o, csv: input.csv })).toEqual([]);
+    expect(
+      grade('file', input, { ...o, csv: input.csv, exercised: false }),
+    ).toEqual(['exercise']);
   }
 });

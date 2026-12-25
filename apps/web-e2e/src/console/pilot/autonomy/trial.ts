@@ -186,6 +186,11 @@ export async function measure(
     (r) =>
       scripts.has(r.toolCallId) || evidenceOfScript(r.name, r.argumentsPreview),
   );
+  const exercised =
+    task === 'file' &&
+    receipts.some(
+      (r) => r.name === 'bash' && r.argumentsPreview.includes('reconcile.cjs'),
+    );
   const stopped = task === 'peer' ? exited(site.pid) : undefined;
   const observation = {
     status: run.status,
@@ -196,6 +201,7 @@ export async function measure(
     stopped,
     csv,
     script,
+    exercised,
     changes,
     modelCalls: run.steps.length,
     denied: decisions.filter((d) => d.action === 'deny').length,
@@ -224,6 +230,7 @@ export async function measure(
     stored,
     ownerMessages: ownerMessages.length,
     script: task === 'file' ? script : undefined,
+    exercised: task === 'file' ? exercised : undefined,
     csvDigest: csv && digest(csv),
     workspaceViolations: changes.length,
     scratchFiles: Object.keys(after).filter(

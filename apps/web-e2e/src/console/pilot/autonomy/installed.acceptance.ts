@@ -9,7 +9,7 @@ import {
   type Installation,
 } from '../install';
 import { readOwner, setup, snapshot, type Files } from '../owner';
-import { challenge, tasks, type Task } from './cases';
+import { challenge, isScenario, scenarios, type Task } from './cases';
 import { configureBrowser } from './fixtures';
 import { withLocalModel, type LocalModel } from './local';
 import { startSite } from './site';
@@ -177,7 +177,12 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
 }) => {
   test.setTimeout(80 * 60_000);
   assert.equal(process.platform, 'win32');
-  for (const prefix of ['ANIMA_PILOT_', 'ANIMA_PILOT_UPGRADE_']) {
+  const scope = process.env.ANIMA_AUTONOMY_PROFILES ?? 'both';
+  assert.ok(scope === 'both' || scope === 'fresh');
+  const profiles = scope === 'both' ? ['fresh', 'upgrade'] : ['fresh'];
+  for (const prefix of scope === 'both'
+    ? ['ANIMA_PILOT_', 'ANIMA_PILOT_UPGRADE_']
+    : ['ANIMA_PILOT_']) {
     assert.match(process.env[prefix + 'REVISION'] ?? '', /^[a-f0-9]{40}$/);
     pathSetting(prefix + 'BINARY');
     pathSetting(prefix + 'DIST');
@@ -186,8 +191,8 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
   const layout = process.env.ANIMA_AUTONOMY_LAYOUT ?? 'SLG1';
   assert.ok(layout === 'SLG1' || layout === 'SLG2');
   const scenario = process.env.ANIMA_AUTONOMY_SCENARIO ?? 'matrix';
-  assert.ok(scenario === 'matrix' || scenario === 'dialogue');
-  const selected: readonly Task[] = scenario === 'dialogue' ? ['peer'] : tasks;
+  assert.ok(isScenario(scenario));
+  const selected: readonly Task[] = scenarios[scenario];
   const seed = randomBytes(16).toString('hex');
   const data = challenge(seed, layout, scenario);
   await mkdir(output);
@@ -203,7 +208,7 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
       layout,
       scenario,
       tasks: selected,
-      profiles: ['fresh', 'upgrade'],
+      profiles,
       candidateRevision: process.env.ANIMA_PILOT_REVISION,
       priorRevision: process.env.ANIMA_PILOT_UPGRADE_REVISION,
       browser: browser.version(),
@@ -212,7 +217,7 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
     });
     let candidate: Installation['build'] | undefined;
     for (const task of selected) {
-      for (const profile of ['fresh', 'upgrade']) {
+      for (const profile of profiles) {
         const id = task + '-' + profile;
         const directory = join(output, id);
         await mkdir(directory);
@@ -234,6 +239,6 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
       }
     }
   });
-  await save('score', { total: selected.length * 2, failures });
+  await save('score', { total: selected.length * profiles.length, failures });
   expect(failures).toEqual([]);
 });

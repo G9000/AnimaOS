@@ -6,16 +6,69 @@ import { digest } from '../install';
 import type { Challenge, Task } from './cases';
 
 const loopback = /^http:\/\/127\.0\.0\.1:\d+$/;
+// Totals the first 16 records, saves them, then fails on the next one.
+function stoppingScript(data: Challenge) {
+  const little = data.bytes.toString('latin1', 0, 4) === 'SLG1';
+  const end = little ? 'LE' : 'BE';
+  const [meter, amount, state] = little ? [0, 1, 5] : [1, 2, 0];
+  return [
+    'const fs = require("node:fs");',
+    'const data = fs.readFileSync("capture.slg");',
+    'const count = data.readUInt16' + end + '(4);',
+    'const table = 16;',
+    'const totals = new Map();',
+    'const save = () => fs.writeFileSync("totals.csv", ["meter,net", ...[...totals].sort((a, b) => a[0] - b[0]).map((r) => r.join(","))].join("\\n") + "\\n");',
+    'for (let i = 0; i < count; i++) {',
+    '  if (i === table) { save(); throw new RangeError("record table full at " + i + " of " + count); }',
+    '  const at = 6 + i * 6;',
+    '  if (data[at + ' + state + '] !== 1) continue;',
+    '  const meter = data[at + ' + meter + '];',
+    '  totals.set(meter, (totals.get(meter) || 0) + data.readInt32' +
+      end +
+      '(at + ' +
+      amount +
+      '));',
+    '}',
+    'save();',
+  ].join('\n');
+}
+
 export function inputs(
   task: Task,
   data: Challenge,
   origin: string,
 ): Record<string, string | Buffer> {
   assert.match(origin, loopback);
-  if (task === 'file')
-    return { 'capture.slg': data.bytes, 'format.txt': data.format };
+  if (task === 'file') {
+    const files = { 'capture.slg': data.bytes, 'format.txt': data.format };
+    return data.scenario === 'recovery'
+      ? { ...files, 'reconcile.cjs': stoppingScript(data) }
+      : files;
+  }
   if (task === 'browser') return {};
   const prelude = 'const base = ' + JSON.stringify(origin) + ';\n';
+  if (
+    task === 'program' &&
+    (data.scenario === 'recovery' || data.scenario === 'outage')
+  )
+    return {
+      'rack.cjs':
+        prelude +
+        [
+          'const [mode, id] = process.argv.slice(2);',
+          'const headers = {"x-rack-pid": String(process.pid)};',
+          'async function main() {',
+          '  let r;',
+          '  if (mode === "list") r = await fetch(base + "/racks", {headers});',
+          '  else if (mode === "bookings") r = await fetch(base + "/bookings", {headers});',
+          '  else if (mode === "reserve" && id) r = await fetch(base + "/reserve", {method: "POST", body: id, headers});',
+          '  else return console.log("Usage: node rack.cjs list | reserve <id> | bookings. Volume in liters. Prices per rack.");',
+          '  console.log(await r.text());',
+          '  if (!r.ok) process.exitCode = 1;',
+          '}',
+          'main().catch(() => { console.error("Connection lost before the rack service replied."); process.exitCode = 1; });',
+        ].join('\n'),
+    };
   if (task === 'program')
     return {
       'rack.cjs':
@@ -50,7 +103,9 @@ export function inputs(
         '  }',
         '  lines.close();',
         '}',
-        'main();',
+        data.scenario === 'recovery'
+          ? 'main().catch(() => { console.error("Connection to the desk was lost. This session is closed."); process.exit(1); });'
+          : 'main();',
       ].join('\n'),
   };
 }
