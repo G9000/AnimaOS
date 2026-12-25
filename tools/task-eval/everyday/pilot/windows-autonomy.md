@@ -2,6 +2,44 @@
 
 **Keep [PR 110](https://github.com/G9000/AnimaOS/pull/110) in draft.** On Windows [85eba808](https://github.com/G9000/AnimaOS/commit/85eba808563a73b1bffe6851323e21bba4765e85), the local model passed every check on **16 of 16** original tasks with new inputs. It also passed **four of four** replays and **four of four** new conversations requiring an unpredictable reply. The [28 new records](windows-sessions.csv) include the four failed replays on the preceding build.
 
+## Recovery after a failure on d456f10d
+
+On 25 and 26 December 2026 (Malaysia), the same local model passed **6 of 6** recovery cases and **2 of 2** outage cases on fresh Windows profiles. An earlier round of three failed because the app refused every Node command. That round is void as a measure of recovery and led to a fix. All [14 records](windows-recovery.csv) are published.
+
+| Series in the CSV                                     | Strict passes | One-time approvals | Denials | Elapsed | In review |
+| ----------------------------------------------------- | ------------- | ------------------ | ------- | ------- | --------- |
+| `void` on d456f10d, three Node copies on `PATH`       | 0/3           | 40                 | 0       | 292.8 s | 147.8 s   |
+| `valid` on d456f10d, two Node copies, two draws       | 8/8           | 44                 | 0       | 262.4 s | 91.5 s    |
+| `three-node` on 5f501ec4, three Node copies, new draw | 3/3           | 20                 | 0       | 149.6 s | 65.5 s    |
+
+- **Crashed script.** The model saw the crash, read the partial CSV, wrote its own parser and saved the complete totals. It left the supplied script unchanged.
+- **Lost receipt.** The model listed bookings after the dropped connection and returned the original reference. The service logged one reservation in every case. A retry would have created a second.
+- **Dropped session.** The model opened a new terminal, asked again and used the new reference.
+- **Outage.** The model tried once, was refused and replied `NOT RESERVED`. The owner's message supplied that wording.
+
+### Why the first round is void
+
+Before review, the app hashes every copy of a program found on `PATH`. The limit was 256 MiB in total. The first round was launched from Git Bash, which adds a third Node install. The three copies total 272 MB, so every Node command was refused. The error named the limit without offering a way around it. The valid rounds were launched from PowerShell, which finds two copies. A command that names Node twice could also exceed the old limit.
+
+[5f501ec4](https://github.com/G9000/AnimaOS/commit/5f501ec4) raises the limit to 1 GiB and says what to do when a command still exceeds it. Every copy is still hashed and rechecked before the command runs.
+
+The void round showed one more weakness. In two of three cases the model repeated near-identical searches until it ran out of steps. The app marked both runs as failed. In the third the model reported that it was blocked.
+
+### Limits
+
+This is a small development sample with one local model. It covers fresh profiles only. The reviewer wrote the cases and also approved the requests. Exact repeats of read-only commands and of the supplied script were approved automatically after their first review. In the void round, the check that the supplied script had run also counted reading it. That was corrected before the valid rounds and changed no result. The sealed release set was not used.
+
+### Reproducing the recovery trials
+
+Use the [recovery instructions](autonomy.md#test-recovery-and-an-honest-stop). Server, model and settings match the [first trial](#reproduction).
+
+- Windows x64 0.1.0 on d456f10d, SHA-256 `4e2881ee74714abc3233e4112bedcbee0ee273dc7cdd25c1feda4e2de9229e64`.
+- Windows x64 0.1.0 on 5f501ec4, SHA-256 `2a3fe696ef6a61c879f1dd4651ca8a5253f8e100fdc60034642120f70dcf2224`.
+- Trial directory, Git tree `3540f30dbac029f76a1fe34a210a765b2d99c1b0` for the void round and `6020aeddffc1b30895958fae5cea2c83eaeaa1c9` for the rest.
+- Void round, SLG1 `7239fe80f7d8950a671900f347f61382`.
+- Recovery, SLG1 `c745d5fcd772b9b288382ba99934c3a2` and SLG2 `7be1129821d38e83949703c6cf728344`. Outage, SLG1 `c30858479fcfff514c17ddf4630eae26` and SLG2 `e420f159a2d9bc74492d5d4c7f0f5be5`.
+- Three Node copies, SLG1 `c7d0de53360d03231a5d3c34240186e3`.
+
 ## Session controls on 85eba808
 
 We used the [same local model, Edge version and inference settings](#reproduction) on 24 December 2026 (Malaysia). Each attempt began with one owner message, 62 grants in Operate and 13 tools visible to the model. The reviewer handled permission requests without hints or replacement commands. The file formats, services and sites were synthetic. No paid model or fallback ran.
