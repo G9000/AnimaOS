@@ -170,7 +170,11 @@ fn native_setup(
                 .browser_service
                 .as_ref()
                 .is_some_and(|s| s.runtime_available()))
-            .then_some("The browser runtime is unavailable on this daemon."),
+            .then_some(
+                state
+                    .browser_setup_problem
+                    .unwrap_or("The browser runtime is unavailable on this daemon."),
+            ),
         ),
         _ if crate::images::is_tool(name) => Setup {
             verified: false,

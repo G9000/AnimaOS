@@ -499,6 +499,28 @@ fn m46_transport_startup_config_is_strict_explicit_and_verifies_exact_program_ha
         BrowserErrorCode::Unavailable
     );
 }
+
+#[tokio::test]
+async fn a_changed_browser_file_turns_browser_tasks_off_with_the_reason() {
+    use super::super::config::{load_at_startup, SETUP_OUTDATED};
+    let root = tempfile::tempdir().unwrap();
+    let i = installation(root.path());
+    let config = json!({"schemaVersion":1,"installation":{"id":i.id,"nodeExecutable":i.node_executable,"nodeSha256":i.node_sha256,
+        "workerScript":i.worker_script,"workerSha256":i.worker_sha256,"browserExecutable":i.browser_executable,"browserSha256":i.browser_sha256},
+        "policies":[]});
+    let path = root.path().join("setup.json");
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    assert!(matches!(load_at_startup(None).await, Ok(None)));
+    assert!(matches!(
+        load_at_startup(Some(path.clone())).await,
+        Ok(Some(_))
+    ));
+    std::fs::write(&i.worker_script, b"changed by an update").unwrap();
+    assert_eq!(
+        load_at_startup(Some(path)).await.err(),
+        Some(SETUP_OUTDATED)
+    );
+}
 #[cfg(not(windows))]
 #[tokio::test]
 async fn m46_transport_unsupported_host_rejects_before_program_lookup_or_reservation() {

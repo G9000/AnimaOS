@@ -61,9 +61,18 @@ impl BrowserService {
         &self,
         agent: &str,
     ) -> Result<BrowserSetupView, BrowserServiceError> {
-        Self::owner(&*self.state()?.read().await, agent)?;
+        let state = self.state()?;
+        let state = state.read().await;
+        Self::owner(&state, agent)?;
         let available = self.runtime_available();
-        Ok(BrowserSetupView { available, reason: (!available).then(|| "Run browser setup, then restart AnimaOS to load the maintained full Chromium installation.".into()), setup_command: "bun run browser:setup".into() })
+        let reason = state.browser_setup_problem.unwrap_or(
+            "Run browser setup, then restart AnimaOS to load the maintained full Chromium installation.",
+        );
+        Ok(BrowserSetupView {
+            available,
+            reason: (!available).then(|| reason.into()),
+            setup_command: "bun run browser:setup".into(),
+        })
     }
 
     pub(crate) async fn create_destination(
