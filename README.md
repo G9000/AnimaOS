@@ -85,6 +85,10 @@ Rust build outputs share a 32 GiB budget under `target/cargo`. The wrapped build
 
 Use `bun run rust:cache:status` to inspect cache size. For an explicit full reset, stop programs/builds using the cache, then run `bun run rust:cache:clean`; later builds will recompile. The maximum managed cache budget is 32 GiB. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it; higher values, including inherited overrides, are capped at 32 GiB, and child commands receive the effective limit. Checks permit temporary overshoot between scans, and raw Cargo commands or explicitly selected external target directories are outside the wrapper's live monitoring.
 
+Each Git worktree has its own packages and build cache. Run `bun run worktrees:install-hook` once per clone to clean them up after every `git pull` or merge on `main`. The hook runs in the background and logs to `.git/anima-worktree-cleanup.log`. Use `bun run worktrees:status` to preview and `bun run worktrees:clean` to run it yourself.
+
+It covers worktrees under `~/.t3/worktrees/<repo>` and `.claude/worktrees`. It removes one only when its commits are on `main` or its exact commit was merged by a pull request, nothing is uncommitted, no program is using it, it has no ignored local files such as `.env`, and it has been idle for two hours. Branches stay, and `test-output` is copied to `test-output/removed-worktrees`. Any other worktree keeps its files and loses only `target/cargo` after 24 idle hours. Protect one with `git worktree lock <path>`.
+
 - **Run it on a server:** the [VPS deployment guide](deploy/vps/README.md) covers HTTPS, owner authentication, credentials, backups and current limits.
 - [General-purpose agent capabilities](docs/companion/general-purpose-harness.md) explains how an agent uses files, scripts, programs and other agents, and which permissions each step needs.
 - **Day-to-day setup:** [Anima daily-use setup](docs/companion/daily-use.md) covers identity files, memory, approvals, schedules and connectors.
