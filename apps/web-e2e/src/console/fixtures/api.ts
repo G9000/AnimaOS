@@ -434,12 +434,18 @@ export async function installConsoleFixture(
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (!['error', 'warning'].includes(message.type())) return;
-    // Chromium adds these timing notes itself when it draws WebGL in software,
-    // as it does on a machine without a GPU.
+    // Browsers add these notes themselves on a machine without a GPU: Chromium
+    // times its software WebGL, and Firefox has no WebGL, where the orb shows
+    // its static mark instead.
     if (
       /^\[\.WebGL-\w+\]GL Driver Message \(OpenGL, Performance,/.test(
         message.text(),
-      )
+      ) ||
+      message
+        .text()
+        .startsWith(
+          '[JavaScript Warning: "Failed to create WebGL context: WebGL creation failed:',
+        )
     )
       return;
     if (

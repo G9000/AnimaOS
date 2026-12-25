@@ -941,10 +941,42 @@ async fn a_queued_message_whose_stop_cannot_be_saved_still_runs() {
     assert_eq!(model.requests().len(), 1);
 }
 
+/// An agent in `workspace` whose owner lets it run `bash`.
+async fn shell_agent(coordinator: &AgentRunCoordinator, workspace: &std::path::Path) -> String {
+    let mut guard = coordinator.state.write().await;
+    guard.workspace = Some(crate::control_plane_store::WorkspaceConfig {
+        root_path: workspace.to_path_buf(),
+        company_name: "Acme".into(),
+        mission: "Ship carefully".into(),
+        values: vec![],
+    });
+    let mut config = super::test_support::companion_config("Shell");
+    config.tools = Some(
+        crate::tools::ToolRegistry::new()
+            .resolve_descriptors(["bash"])
+            .unwrap(),
+    );
+    let agent_id = guard.create_agent(config).unwrap().state.id;
+    // `exec` asks by default (spec §7.2); this owner lets it run.
+    guard.approvals.set_policy(
+        &agent_id,
+        crate::approvals::ApprovalPolicy::default().with(
+            crate::approvals::RiskClass::Exec,
+            crate::approvals::PolicyAction::Allow,
+        ),
+    );
+    agent_id
+}
+
 /// The bash polling loop kills its child when the run is stopped (spec
 /// §4.6), so a stop does not wait for a long command, not even for a process
 /// the command started that keeps its output open (fix round 1).
-#[cfg(unix)]
+///
+/// Windows only: an agent's native shell needs complete process containment,
+/// which only a Job Object gives, so other hosts refuse to start the command
+/// (see `an_uncontained_host_refuses_bash_before_it_starts`). The Unix kill
+/// itself is covered by `tools::tests::execute_bash_command_*`.
+#[cfg(windows)]
 #[tokio::test]
 async fn a_stop_kills_the_bash_command_its_run_waits_for() {
     let bash = ToolCall {
@@ -961,31 +993,7 @@ async fn a_stop_kills_the_bash_command_its_run_waits_for() {
     let workspace =
         std::env::temp_dir().join(format!("anima-daemon-stop-bash-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&workspace).unwrap();
-    let agent_id = {
-        let mut guard = coordinator.state.write().await;
-        guard.workspace = Some(crate::control_plane_store::WorkspaceConfig {
-            root_path: workspace.clone(),
-            company_name: "Acme".into(),
-            mission: "Ship carefully".into(),
-            values: vec![],
-        });
-        let mut config = super::test_support::companion_config("Shell");
-        config.tools = Some(
-            crate::tools::ToolRegistry::new()
-                .resolve_descriptors(["bash"])
-                .unwrap(),
-        );
-        let agent_id = guard.create_agent(config).unwrap().state.id;
-        // `exec` asks by default (spec §7.2); this owner lets it run.
-        guard.approvals.set_policy(
-            &agent_id,
-            crate::approvals::ApprovalPolicy::default().with(
-                crate::approvals::RiskClass::Exec,
-                crate::approvals::PolicyAction::Allow,
-            ),
-        );
-        agent_id
-    };
+    let agent_id = shell_agent(&coordinator, &workspace).await;
     let running = {
         let coordinator = coordinator.clone();
         let request = chat_request(&agent_id, "chat:bash", "sleep a while");
@@ -1036,6 +1044,47 @@ async fn a_stop_kills_the_bash_command_its_run_waits_for() {
     assert_eq!(model.requests().len(), 1);
     drop(guard);
     std::fs::remove_dir_all(workspace).ok();
+}
+
+/// Unix process groups and same-identity cgroups can be escaped, so a run's
+/// native shell is refused there and the command never executes.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_uncontained_host_refuses_bash_before_it_starts() {
+    let bash = ToolCall {
+        id: "bash-1".into(),
+        name: "bash".into(),
+        args: BTreeMap::from([(
+            "command".to_string(),
+            DataValue::String("echo ran > must-not-exist".into()),
+        )]),
+    };
+    let model = ScriptedModel::new(vec![Step::Tools(vec![bash]), Step::Text(vec!["done"])]);
+    let (coordinator, _) = coordinator_with(model.clone()).await;
+    let workspace = tempfile::tempdir().unwrap();
+    let agent_id = shell_agent(&coordinator, workspace.path()).await;
+
+    coordinator
+        .run(chat_request(&agent_id, "chat:bash", "write a file"))
+        .await
+        .unwrap();
+
+    let guard = coordinator.state.read().await;
+    let result = guard.agents[&agent_id]
+        .messages()
+        .iter()
+        .find(|message| message.role == MessageRole::Tool)
+        .expect("the refused command has a result")
+        .clone();
+    assert!(
+        result
+            .content
+            .text
+            .contains("Complete process containment is unavailable"),
+        "{}",
+        result.content.text
+    );
+    assert!(!workspace.path().join("must-not-exist").exists());
 }
 
 #[cfg(windows)]

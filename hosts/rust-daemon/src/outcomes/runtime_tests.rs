@@ -103,7 +103,9 @@ impl Fixture {
             values: vec![],
         });
         state.set_control_plane_store(Some(store.clone()));
-        state.checkpoint_root = Some(private.path().join("checkpoints"));
+        // Saved checkpoints exist only on Windows; the daemon refuses to start
+        // with a checkpoint root elsewhere, so native writes go straight to disk.
+        state.checkpoint_root = cfg!(windows).then(|| private.path().join("checkpoints"));
         let mut config = companion_config("Outcome regression");
         config.tools = Some(
             state

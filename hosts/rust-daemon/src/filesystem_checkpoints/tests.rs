@@ -21,7 +21,7 @@ fn domain_digest(domain: &[u8], value: &impl Serialize) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::test_support::private_tempdir().unwrap();
         #[cfg(windows)]
         {
             // The runner's TEMP can carry sandbox/package/shared-group ACEs.
