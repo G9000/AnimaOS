@@ -178,11 +178,11 @@ test('independent one-message goals on fresh and upgraded Windows profiles', asy
   test.setTimeout(80 * 60_000);
   assert.equal(process.platform, 'win32');
   const scope = process.env.ANIMA_AUTONOMY_PROFILES ?? 'both';
-  assert.ok(scope === 'both' || scope === 'fresh');
-  const profiles = scope === 'both' ? ['fresh', 'upgrade'] : ['fresh'];
-  for (const prefix of scope === 'both'
-    ? ['ANIMA_PILOT_', 'ANIMA_PILOT_UPGRADE_']
-    : ['ANIMA_PILOT_']) {
+  assert.ok(scope === 'both' || scope === 'fresh' || scope === 'upgrade');
+  const profiles = scope === 'both' ? ['fresh', 'upgrade'] : [scope];
+  for (const prefix of scope === 'fresh'
+    ? ['ANIMA_PILOT_']
+    : ['ANIMA_PILOT_', 'ANIMA_PILOT_UPGRADE_']) {
     assert.match(process.env[prefix + 'REVISION'] ?? '', /^[a-f0-9]{40}$/);
     pathSetting(prefix + 'BINARY');
     pathSetting(prefix + 'DIST');

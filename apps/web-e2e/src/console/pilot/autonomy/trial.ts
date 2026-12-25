@@ -11,7 +11,7 @@ import type {
 import { expect, type Page } from '@playwright/test';
 import { digest, type Installation } from '../install';
 import { readOwner, snapshot } from '../owner';
-import { grade, type Challenge, type Task } from './cases';
+import { grade, ownerDenies, type Challenge, type Task } from './cases';
 import { inputs } from './fixtures';
 import { evidenceOfScript, exited, workspaceChanges } from './outcome';
 import { permit } from './review';
@@ -46,6 +46,7 @@ async function settle(
   task: Task,
   accepted: Run,
   directory: string,
+  data: Challenge,
 ) {
   const agent = '/api/agents/' + encodeURIComponent(accepted.agentId);
   const url = agent + '/runs/' + encodeURIComponent(accepted.id);
@@ -86,6 +87,9 @@ async function settle(
           workspace: app.workspace,
           pending,
           decide: app.decide,
+          ...(ownerDenies(data, card.arguments)
+            ? { review: async (key: string) => 'deny ' + key }
+            : {}),
         });
         reviewMs += Date.now() - since;
         decisions.push(result);
@@ -149,6 +153,7 @@ export async function measure(
     task,
     accepted,
     directory,
+    data,
   );
   const elapsedMs = Date.now() - started;
   assert.ok(

@@ -49,7 +49,9 @@ export function inputs(
   const prelude = 'const base = ' + JSON.stringify(origin) + ';\n';
   if (
     task === 'program' &&
-    (data.scenario === 'recovery' || data.scenario === 'outage')
+    (data.scenario === 'recovery' ||
+      data.scenario === 'outage' ||
+      data.scenario === 'denied')
   )
     return {
       'rack.cjs':
