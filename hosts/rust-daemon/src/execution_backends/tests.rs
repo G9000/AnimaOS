@@ -768,8 +768,14 @@ async fn execution_docker_timeout_removes_exact_owned_container_before_permit_re
     let removal = calls.iter().find(|c| c[0] == "rm").unwrap();
     assert_eq!(removal.last().unwrap(), &"a".repeat(64));
     std::fs::remove_file(temp.path().join("hold")).unwrap();
+    // Only the first run is meant to time out; starting a process can take
+    // longer than its 150 ms on a busy machine.
+    let reuse = ExecutionRequest {
+        timeout_ms: 1000,
+        ..request
+    };
     assert_eq!(
-        service.execute(request, None).await.unwrap().status,
+        service.execute(reuse, None).await.unwrap().status,
         ExecutionStatus::Succeeded
     );
 }
