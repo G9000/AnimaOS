@@ -1,9 +1,12 @@
 #!/bin/sh
-# Clean up merged worktrees after main moves, without holding up the pull.
-[ "$(git symbolic-ref --short -q HEAD)" = main ] || exit 0
+# Clean up after a pull or merge in a repository's main folder, without holding it up.
+# Any branch counts: whether work is merged is always checked against origin/main.
+common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+[ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$common" ] || exit 0
 command -v bun >/dev/null 2>&1 || exit 0
-log="$(git rev-parse --git-common-dir)/anima-worktree-cleanup.log"
+log="$common/anima-worktree-cleanup.log"
+script="$(dirname "$0")/scripts/worktrees.ts"
 # Git points its variables at this checkout. The cleanup visits others.
 unset $(git rev-parse --local-env-vars)
-nohup bun tools/workspace-dev/scripts/worktrees.ts clean >"$log" 2>&1 </dev/null &
-echo "Cleaning up merged worktrees in the background. Results: $log"
+nohup bun "$script" clean >"$log" 2>&1 </dev/null &
+echo "Cleaning up merged worktrees and old Rust builds in the background. Results: $log"

@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { cleanWorktrees, type CleanupOptions } from './worktree-cleanup.js';
+import { cleanWorktrees, installHook, type CleanupOptions } from './worktree-cleanup.js';
 
 const roots: string[] = [];
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -55,7 +55,9 @@ async function repository() {
 }
 
 async function build(path: string) {
+  await mkdir(join(path, 'target', 'cargo', 'debug', '.fingerprint'), { recursive: true });
   await mkdir(join(path, 'target', 'cargo', 'debug', 'deps'), { recursive: true });
+  await writeFile(join(path, 'target', 'cargo', 'debug', 'app.exe'), 'program');
   await writeFile(join(path, 'target', 'cargo', 'debug', 'deps', 'a.rlib'), 'x');
 }
 
@@ -116,9 +118,10 @@ describe('worktree cleanup', { timeout: 60_000 }, () => {
     const path = await add('unmerged', 'unmerged');
     await build(path);
     expect((await run({ now: later(3) })).unmerged!.action).toBe('keep');
-    expect(await exists(join(path, 'target', 'cargo'))).toBe(true);
+    expect(await exists(join(path, 'target', 'cargo', 'debug', 'deps'))).toBe(true);
     expect((await run()).unmerged!.action).toBe('clear-cache');
-    expect(await exists(join(path, 'target', 'cargo'))).toBe(false);
+    expect(await exists(join(path, 'target', 'cargo', 'debug', 'deps'))).toBe(false);
+    expect(await exists(join(path, 'target', 'cargo', 'debug', 'app.exe'))).toBe(true);
     expect(await exists(join(path, 'unmerged.txt'))).toBe(true);
   });
 
@@ -161,6 +164,54 @@ describe('worktree cleanup', { timeout: 60_000 }, () => {
       await closed;
     }
     expect((await run()).done!.action).toBe('remove');
+  });
+
+  it('clears old Rust builds in the main folder, never its programs, notes or nested checkouts', async () => {
+    const { main, git, run } = await repository();
+    await build(main);
+    await writeFile(join(main, 'target', 'screenshot.png'), 'image');
+    const nested = join(main, 'target', 'nested');
+    git(main, 'worktree', 'add', '-q', nested, '-b', 'nested');
+    await build(nested);
+    const deps = join(main, 'target', 'cargo', 'debug', 'deps');
+
+    await run({ now: later(48) });
+    expect(await exists(deps)).toBe(true);
+    await run({ now: later(48), mainCacheLimitBytes: 0 });
+    expect(await exists(deps)).toBe(false);
+    await build(main);
+    await run({ now: later(8 * 24) });
+    expect(await exists(deps)).toBe(false);
+    for (const kept of ['cargo/debug/app.exe', 'screenshot.png', 'nested/target/cargo/debug/deps/a.rlib']) {
+      expect(await exists(join(main, 'target', kept)), kept).toBe(true);
+    }
+  });
+
+  it('saves notes from target and handles checkouts nested one folder deeper', async () => {
+    const { main, managed, git, add, run } = await repository();
+    await writeFile(join(main, '.gitignore'), 'target/\n');
+    git(main, 'commit', '-qam', 'ignore less');
+    const path = await add('repo', 'merged', join(managed, 'task-1'));
+    await build(path);
+    await writeFile(join(path, 'target', 'review.md'), 'notes');
+
+    expect((await run()).repo!.action).toBe('remove');
+    expect(await exists(join(managed, 'task-1'))).toBe(false);
+    const saved = join(main, '.git', 'removed-worktrees', 'task-1-repo', 'target');
+    expect(await readFile(join(saved, 'review.md'), 'utf8')).toBe('notes');
+    expect(await exists(join(saved, 'cargo'))).toBe(false);
+  });
+
+  it('installs into a repository with its own hooks folder without changing tracked files', async () => {
+    const { root, main, git } = await repository();
+    git(main, 'config', 'core.hooksPath', '.githooks');
+    const path = await installHook(main, join(root, 'tool'));
+    expect(path).toBe(join(main, '.githooks', 'post-merge'));
+    expect(await installHook(main, join(root, 'tool'))).toBe(path);
+    expect(await readFile(path, 'utf8')).toContain('/tool/tools/workspace-dev/post-merge"');
+    expect(git(main, 'status', '--porcelain')).toBe('');
+    await writeFile(path, '#!/bin/sh\necho mine\n');
+    await expect(installHook(main, join(root, 'tool'))).rejects.toThrow('Refusing to replace');
   });
 
   it('finishes a deletion an earlier cleanup could not', async () => {
