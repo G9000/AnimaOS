@@ -468,6 +468,10 @@ async fn outcome_retry_at_retained_capacity_replays_without_dispatch_and_rejects
     assert!(model.secondary_requests().is_empty());
 }
 
+// Outcome repairs write only through file checkpoints, which exist only on
+// Windows. `outcome_correction_without_checkpoints_keeps_the_first_saved_bytes`
+// covers the refusal on other hosts.
+#[cfg(windows)]
 #[tokio::test]
 async fn outcome_native_file_correction_checks_saved_bytes_and_keeps_one_execution_scope() {
     let model = ScriptedModel::new(vec![
@@ -862,6 +866,37 @@ async fn stop_during_correction_preserves_the_attempt_and_prevents_later_writes(
     fixture.assert_quiet_restore(&record).await;
 }
 
+#[cfg(not(windows))]
+#[tokio::test]
+async fn outcome_correction_without_checkpoints_keeps_the_first_saved_bytes() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![write("wrong-initial", WRONG)]),
+        Step::Text(vec!["done"]),
+        Step::Tools(vec![write("refused-correction", CORRECT)]),
+        Step::Text(vec!["done"]),
+    ]);
+    let fixture = Fixture::new(model.clone());
+    let record = fixture
+        .run(file_definition(OutcomeAcceptance::ReportOnly))
+        .await;
+    assert_eq!(record.status, RunStatus::Failed);
+    assert!(record.reply_message_id.is_none());
+    assert_eq!(
+        record.outcome.as_ref().unwrap().status,
+        OutcomeStatus::Exhausted
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("report.txt")).unwrap(),
+        WRONG
+    );
+    assert!(fixture
+        .failure_details(&record)
+        .await
+        .contains("Outcome repair requires native atomic checkpoint custody"));
+}
+
+// Windows only, like the other repairs that must write.
+#[cfg(windows)]
 #[tokio::test]
 async fn outcome_unmet_saved_bytes_exhaust_exactly_two_corrections_without_success() {
     let model = ScriptedModel::new(vec![

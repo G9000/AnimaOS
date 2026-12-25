@@ -1056,7 +1056,7 @@ async fn an_uncontained_host_refuses_bash_before_it_starts() {
         name: "bash".into(),
         args: BTreeMap::from([(
             "command".to_string(),
-            DataValue::String("echo ran > must-not-exist".into()),
+            DataValue::String("touch must-not-exist".into()),
         )]),
     };
     let model = ScriptedModel::new(vec![Step::Tools(vec![bash]), Step::Text(vec!["done"])]);
