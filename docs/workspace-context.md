@@ -57,6 +57,8 @@ If the garden is unavailable, revoked, restored or incompatible, the same chat c
 
 Ordinary local writes and full conversation turns are **not automatically uploaded**. Explicit `memory_share` selections enter a durable local queue; `memory_share_status` reports their current outcome. A queue acknowledgement confirms local storage only. Proposals remain pending until M.O.T.H.E.R owner review, and direct writes require their existing grants. Native memory saving and garden sharing are separate outcomes.
 
+Shared recall and sharing use only the exact tool definitions the owner reviewed, even when tool access is automatic. A M.O.T.H.E.R update can change those definitions. The recall error, the run's context and `memory_share` then name the changed tools, and the owner chooses **Review updated** for each one under **Settings → Connections → Tool servers**. Older reviews stay saved: the version the server offers now applies, or the newest review while it is offline. A share queued before a review keeps the review it was queued with and stays blocked instead of being sent under another.
+
 Disabling the provider removes automatic shared recall and persona loading. It does not revoke the MCP key or remove separately granted tools. Manage those separately when access should be removed entirely.
 
 ## Additive API contract

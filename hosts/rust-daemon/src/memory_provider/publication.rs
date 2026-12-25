@@ -255,10 +255,20 @@ impl PublicationService {
                     "Paired-device publication is unsupported".into(),
                 ));
             }
+            // A review changes the connection version, so work queued before it could never send.
+            let changed = guard
+                .mcp_manager
+                .as_ref()
+                .map(|manager| manager.changed_tools(row, &[remote_tool(selection.delivery)]))
+                .unwrap_or_default();
+            if !changed.is_empty() {
+                return Err(PublicationError::Invalid(crate::mcp::review_needed(
+                    &changed,
+                )));
+            }
+            let catalog = guard.mcp_publication.read().map_err(|_| unavailable())?;
             let descriptor = row
-                .reviewed_tools
-                .iter()
-                .find(|t| t.descriptor.remote_name == remote_tool(selection.delivery))
+                .reviewed_tool(remote_tool(selection.delivery), &catalog)
                 .ok_or_else(|| {
                     PublicationError::Invalid("Publication tool must be reviewed".into())
                 })?

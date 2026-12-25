@@ -1,6 +1,9 @@
 //! Personal garden facts must not be replaced by old assistant task-result claims.
 use super::*;
 
+#[path = "tool_review_tests.rs"]
+mod tool_review_tests;
+
 #[tokio::test]
 async fn multilingual_recall_bootstrap_never_guesses_topics_or_searches_private_records() {
     let pet = memory(

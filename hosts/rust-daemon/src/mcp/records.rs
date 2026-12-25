@@ -130,6 +130,31 @@ pub(crate) struct McpConnectionRecord {
     pub(crate) version: u64,
     pub(crate) reviewed_tools: Vec<ReviewedMcpTool>,
 }
+impl McpConnectionRecord {
+    /// The saved review that applies to `remote`. Reviewing a changed tool keeps
+    /// its older reviews, so the version the server offers now wins; while it is
+    /// offline, the newest review does.
+    pub(crate) fn reviewed_tool(
+        &self,
+        remote: &str,
+        catalog: &McpPublishedCatalog,
+    ) -> Option<&ReviewedMcpTool> {
+        let newest_first = || {
+            self.reviewed_tools
+                .iter()
+                .rev()
+                .filter(|tool| tool.descriptor.remote_name == remote)
+        };
+        newest_first()
+            .find(|tool| {
+                catalog
+                    .live
+                    .get(&(self.agent_id.clone(), tool.alias.clone()))
+                    .is_some_and(|live| live.connection_id == self.id && live.tool == **tool)
+            })
+            .or_else(|| newest_first().next())
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct McpRegistry {
@@ -440,6 +465,14 @@ impl std::fmt::Display for McpServiceError {
     }
 }
 impl std::error::Error for McpServiceError {}
+
+/// What the owner must do when a server update changed tools they had reviewed.
+pub(crate) fn review_needed(tools: &[&str]) -> String {
+    format!(
+        "M.O.T.H.E.R is connected, but these tools changed after the owner reviewed them: {}. The owner must open Settings → Connections → Tool servers and choose Review updated for each one. Trying again will not help until then.",
+        tools.join(", ")
+    )
+}
 
 pub(crate) fn valid_id(value: &str) -> bool {
     !value.trim().is_empty()

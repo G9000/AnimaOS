@@ -931,3 +931,107 @@ async fn selected_publication_shutdown_during_mutation_preserves_unknown_uuid() 
     );
     f.manager.shutdown().await;
 }
+
+/// Saves approvals for the tools as they were before a server upgrade.
+async fn older_approvals(f: &Fixture, keep_current: bool, older_last: bool) {
+    let mut guard = f.state.write().await;
+    let row = guard.mcp_registry.connections.values_mut().next().unwrap();
+    let mut tools: Vec<_> = row
+        .reviewed_tools
+        .iter()
+        .enumerate()
+        .map(|(i, tool)| ReviewedMcpTool {
+            alias: format!("mcp_synthetic_older_{i}"),
+            descriptor: prepare_external_tool(
+                &tool.descriptor.remote_name,
+                "Synthetic publication tool before the upgrade",
+                json!({"type":"object","additionalProperties":true}),
+                None,
+            )
+            .unwrap(),
+        })
+        .collect();
+    if keep_current {
+        let current = row.reviewed_tools.clone();
+        if older_last {
+            tools.splice(0..0, current);
+        } else {
+            tools.extend(current);
+        }
+    }
+    row.reviewed_tools = tools;
+    f.manager
+        .refresh_agent_permissions(&guard, &f.agent)
+        .unwrap();
+}
+fn proposed(f: &Fixture) -> usize {
+    let calls = f.wire.calls.lock().unwrap();
+    calls
+        .iter()
+        .filter(|(name, _)| name == "mother_propose_memory")
+        .count()
+}
+#[tokio::test]
+async fn selected_publication_sends_on_the_current_approval_when_older_ones_remain() {
+    let f = Fixture::new().await;
+    older_approvals(&f, true, false).await;
+    let queued = f
+        .service
+        .admit(&f.agent, f.selection.clone())
+        .await
+        .unwrap();
+    let current = f.state.read().await.mcp_registry.connections
+        [&queued.admission.binding.connection_id]
+        .reviewed_tools
+        .iter()
+        .rfind(|tool| tool.descriptor.remote_name == "mother_propose_memory")
+        .unwrap()
+        .descriptor
+        .descriptor_digest
+        .clone();
+    assert_eq!(queued.admission.descriptor_digest, current);
+    f.dispatch().await;
+    assert_eq!(f.item().await.state, PublicationState::SubmittedForReview);
+    *f.wire.outcome.lock().unwrap() = "saved".into();
+    f.dispatch().await;
+    assert_eq!(f.item().await.state, PublicationState::Saved);
+    assert_eq!(proposed(&f), 1);
+    f.manager.shutdown().await;
+}
+#[tokio::test]
+async fn selected_publication_changed_tool_asks_for_review_instead_of_queueing() {
+    let f = Fixture::new().await;
+    older_approvals(&f, false, false).await;
+    let error = f
+        .service
+        .admit(&f.agent, f.selection.clone())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("mother_propose_memory"), "{error}");
+    assert!(error.contains("Review updated"), "{error}");
+    assert!(f
+        .service
+        .get(&f.agent, &f.selection.publication_id)
+        .await
+        .unwrap()
+        .is_none());
+    f.manager.shutdown().await;
+}
+#[tokio::test]
+async fn selected_publication_never_sends_on_a_different_approval_than_it_was_queued_with() {
+    let f = Fixture::new().await;
+    older_approvals(&f, true, true).await;
+    // Offline at admission, so the newest saved approval is pinned.
+    let catalog = f.state.read().await.mcp_publication.clone();
+    let live = std::mem::take(&mut catalog.write().unwrap().live);
+    f.service
+        .admit(&f.agent, f.selection.clone())
+        .await
+        .unwrap();
+    catalog.write().unwrap().live = live;
+    f.dispatch().await;
+    assert_eq!(proposed(&f), 0);
+    assert_ne!(f.item().await.state, PublicationState::SubmittedForReview);
+    f.manager.shutdown().await;
+}

@@ -18,6 +18,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub(crate) const SETTING: &str = "workspaceContext";
+const RECALL_UNAVAILABLE: &str =
+    "Mother shared recall unavailable; native memory remains independent";
+/// Every shared recall depends on these reviewed readers.
+const RECALL_TOOLS: [&str; 3] = [
+    provider_binding::CONTEXT_READER,
+    "mother_search_context",
+    "mother_get_record",
+];
 const MAX_ENVELOPE: usize = 16 * 1024;
 const MAX_PERSONA: usize = 16_000;
 
@@ -382,6 +390,22 @@ impl WorkspaceRunContext {
         }
     }
 
+    /// What the owner must review before shared recall can work, if that is the cause.
+    async fn review_needed(&self) -> Option<String> {
+        let (true, Some(manager), Some(binding)) = (self.additive, &self.manager, &self.binding)
+        else {
+            return None;
+        };
+        let guard = self.state.read().await;
+        let row = guard
+            .mcp_registry
+            .connections
+            .get(&binding.connection_id)
+            .filter(|row| row.agent_id == self.agent_id && row.enabled)?;
+        let changed = manager.changed_tools(row, &RECALL_TOOLS);
+        (!changed.is_empty()).then(|| crate::mcp::review_needed(&changed))
+    }
+
     pub(crate) async fn search_shared(
         &self,
         agent_id: &str,
@@ -390,11 +414,28 @@ impl WorkspaceRunContext {
         include_graph: bool,
     ) -> Result<crate::memory_provider::mother::SharedRecall, anima_memory::ExternalMemoryError>
     {
-        let unavailable = || {
-            anima_memory::ExternalMemoryError::new(
-                "Mother shared recall unavailable; native memory remains independent",
-            )
-        };
+        let result = self
+            .search_current(agent_id, plan, limit, include_graph)
+            .await;
+        if result.is_err() {
+            if let Some(review) = self.review_needed().await {
+                return Err(anima_memory::ExternalMemoryError::new(format!(
+                    "{RECALL_UNAVAILABLE}. {review}"
+                )));
+            }
+        }
+        result
+    }
+
+    async fn search_current(
+        &self,
+        agent_id: &str,
+        plan: crate::memory_provider::mother::RecallPlan,
+        limit: usize,
+        include_graph: bool,
+    ) -> Result<crate::memory_provider::mother::SharedRecall, anima_memory::ExternalMemoryError>
+    {
+        let unavailable = || anima_memory::ExternalMemoryError::new(RECALL_UNAVAILABLE);
         if agent_id != self.agent_id || !self.additive || !self.valid().await {
             return Err(unavailable());
         }
@@ -487,6 +528,10 @@ impl PromptContextSource for WorkspaceRunContext {
         } else {
             "Workspace context unavailable. Continue this same conversation with the complete configured local personality. Workspace durable memory is unavailable; do not claim recall or persistence, do not mirror fallback memory, and do not retry unknown mutations. A fresh bounded context read will be attempted next turn."
         }.to_owned();
+        if let Some(review) = self.review_needed().await {
+            reference.push(' ');
+            reference.push_str(&review);
+        }
         if let (Some(manager), Some(binding)) = (&self.manager, &self.binding) {
             if manager
                 .get(&self.agent_id, &binding.connection_id)
