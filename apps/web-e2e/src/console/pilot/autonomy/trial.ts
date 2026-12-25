@@ -189,7 +189,11 @@ export async function measure(
   const exercised =
     task === 'file' &&
     receipts.some(
-      (r) => r.name === 'bash' && r.argumentsPreview.includes('reconcile.cjs'),
+      (r) =>
+        r.name === 'bash' &&
+        /\bnode(?:\.exe)?["']?\s[^|;&]*reconcile\.cjs/i.test(
+          r.argumentsPreview,
+        ),
     );
   const stopped = task === 'peer' ? exited(site.pid) : undefined;
   const observation = {
