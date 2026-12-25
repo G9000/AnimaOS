@@ -1353,6 +1353,42 @@ impl McpManager {
             .map(|(_, binding)| binding.tool.tool_descriptor())
     }
 
+    /// Which of `remotes` the owner reviewed, but the connected server now
+    /// offers only in a version they have not.
+    pub(crate) fn changed_tools(
+        &self,
+        row: &McpConnectionRecord,
+        remotes: &[&'static str],
+    ) -> Vec<&'static str> {
+        let Ok(live) = self.inner.live.lock() else {
+            return Vec::new();
+        };
+        let Some(connection) = live
+            .connections
+            .get(&row.id)
+            .filter(|connection| connection.session.is_some() && !connection.cancel.is_cancelled())
+        else {
+            return Vec::new();
+        };
+        remotes
+            .iter()
+            .copied()
+            .filter(|remote| {
+                let mut reviews = row
+                    .reviewed_tools
+                    .iter()
+                    .filter(|tool| tool.descriptor.remote_name == *remote)
+                    .peekable();
+                reviews.peek().is_some()
+                    && connection
+                        .candidates
+                        .iter()
+                        .find(|candidate| candidate.remote_name == *remote)
+                        .is_some_and(|offered| reviews.all(|tool| tool.descriptor != *offered))
+            })
+            .collect()
+    }
+
     pub(crate) fn workspace_context_aliases(
         &self,
         agent: &str,
@@ -1420,11 +1456,15 @@ impl McpManager {
                 .get(connection)
                 .filter(|row| row.agent_id == agent.id && row.enabled)
                 .ok_or(McpServiceError::Revoked)?;
-            let tool = row
-                .reviewed_tools
-                .iter()
-                .find(|tool| tool.descriptor.remote_name == remote)
-                .ok_or(McpServiceError::Revoked)?;
+            let tool = {
+                let catalog = self
+                    .inner
+                    .publication
+                    .read()
+                    .map_err(|_| McpServiceError::Unavailable)?;
+                row.reviewed_tool(remote, &catalog)
+                    .ok_or(McpServiceError::Revoked)?
+            };
             let call = ToolCall {
                 id: "workspace-context-reconnect".into(),
                 name: tool.alias.clone(),

@@ -146,11 +146,17 @@ impl McpManager {
                     && t.descriptor.descriptor_digest == admission.descriptor_digest
             })
             .ok_or("publication_authority_changed")?;
-        let tool = row
-            .reviewed_tools
-            .iter()
-            .find(|t| t.descriptor.remote_name == authority.remote)
-            .ok_or("publication_authority_changed")?;
+        let tool = if authority.remote == admission.remote_tool {
+            write
+        } else {
+            let catalog = self
+                .inner
+                .publication
+                .read()
+                .map_err(|_| "publication_authority_changed")?;
+            row.reviewed_tool(&authority.remote, &catalog)
+                .ok_or("publication_authority_changed")?
+        };
         let allowed_args = match authority.remote.as_str() {
             "mother_get_context" => json!({"limit":1}),
             "mother_get_receipt" => json!({"operationId":admission.operation_id}),
@@ -387,6 +393,8 @@ impl McpManager {
             .find(|b| {
                 b.connection_id == item.admission.binding.connection_id
                     && b.tool.descriptor.remote_name == remote
+                    && (remote != item.admission.remote_tool
+                        || b.tool.descriptor.descriptor_digest == item.admission.descriptor_digest)
             })
             .cloned()
             .ok_or("publication_authority_changed")?;
