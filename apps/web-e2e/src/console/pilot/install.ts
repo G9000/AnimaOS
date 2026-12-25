@@ -98,6 +98,7 @@ export type Installation = {
   origin: string;
   launch: string;
   read: <T>(path: string) => Promise<T>;
+  create: <T>(path: string, body: unknown) => Promise<T>;
   selectOperate: (agent: string) => Promise<void>;
   decide: (
     id: string,
@@ -293,20 +294,27 @@ export async function withInstallation(
             response.ok,
             'Pilot permissions failed with HTTP ' + response.status,
           );
+          return response;
         };
         await stage.check({
           origin,
           launch: consoleLaunchUrl(origin, token),
           workspace,
           read,
-          selectOperate: (agent) =>
-            save(agentPath(agent), 'PATCH', { permissionMode: 'operate' }),
-          decide: (id, cardRevision, decision) =>
-            save(
+          create: async <T>(path: string, body: unknown) =>
+            (await save(path, 'POST', body)).json() as Promise<T>,
+          async selectOperate(agent) {
+            await save(agentPath(agent), 'PATCH', {
+              permissionMode: 'operate',
+            });
+          },
+          async decide(id, cardRevision, decision) {
+            await save(
               '/api/approvals/' + encodeURIComponent(id) + '/decision',
               'POST',
               { revision: cardRevision, decision },
-            ),
+            );
+          },
           async setTools(agent, tools, policy) {
             await save(agentPath(agent), 'PATCH', {
               permissionMode: 'custom',

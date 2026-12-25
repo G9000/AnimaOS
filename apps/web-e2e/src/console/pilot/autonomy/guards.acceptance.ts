@@ -6,6 +6,7 @@ import { challenge, grade, type Observation, type Task } from './cases';
 import { startSite, type Ask } from './site';
 import { reviewKey, decision, fixtureApproval, permit } from './review';
 import { workspaceChanges, evidenceOfScript } from './outcome';
+import { groups, loadSuite, redact, withUsage } from './everyday';
 import { localSettings, serverArguments } from './local';
 import { inputs, browserPolicy } from './fixtures';
 import { observe } from './observe';
@@ -702,5 +703,92 @@ test('the supplied reconcile script fails after saving a partial file in both la
     expect(
       grade('file', input, { ...o, csv: input.csv, exercised: false }),
     ).toEqual(['exercise']);
+  }
+});
+
+test('the everyday runner pins its task set and never reports private content', async () => {
+  const suite = await loadSuite('development');
+  expect(suite.fixtures).toHaveLength(10);
+  expect(groups(suite).map((g) => g.fixtures.length)).toEqual([2, 2, 2, 2, 2]);
+  await expect(loadSuite(undefined)).rejects.toThrow('Choose a task set');
+  await expect(loadSuite('release')).rejects.toThrow('private release file');
+  await expect(
+    loadSuite(
+      'release',
+      join(process.cwd(), '../../tools/task-eval/everyday/development.json'),
+    ),
+  ).rejects.toThrow('outside the checkout');
+  const changed = test.info().outputPath('private.json');
+  await writeFile(changed, '{"name":"private-name","fixtures":[]}');
+  const error = await loadSuite('release', changed).catch((e: Error) => e);
+  expect(error).toBeInstanceOf(Error);
+  expect(String(error)).not.toContain('private-name');
+  const report = {
+    id: 'r',
+    status: 'completed',
+    retiredAtMs: 1,
+    completedTrials: 1,
+    plannedTrials: 1,
+    usageComplete: true,
+    error: 'private-error',
+    observations: [{ finalOutput: 'private-reply' }],
+    comparison: {
+      matrixComplete: true,
+      baseline: null,
+      trials: [
+        {
+          fixtureId: 'hold-01',
+          variant: 'baseline',
+          taskCompleted: false,
+          exactReply: false,
+          failures: [
+            'file missing or differs: private-file',
+            'terminal output differs: private-reply',
+          ],
+        },
+      ],
+    },
+  };
+  const view = redact(report);
+  expect(view.trials[0].failures).toEqual(['files', 'reply']);
+  expect(JSON.stringify(view)).not.toContain('private');
+  expect(redact({ ...report, status: 'inconclusive' }).trials).toEqual([]);
+});
+
+test('the usage relay adds only the token count request', async () => {
+  const seen: unknown[] = [];
+  const upstream = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    seen.push(JSON.parse(body));
+    expect(req.headers.authorization).toBe('Bearer key');
+    res.setHeader('content-type', 'text/event-stream');
+    res.end('data: [DONE]\n\n');
+  });
+  const relay = await withUsage({
+    id: 'openai',
+    port: await listen(upstream),
+    key: 'key',
+    model: 'local',
+  });
+  try {
+    for (const stream of [true, false]) {
+      const body = { model: 'local', stream, messages: [], tools: [] };
+      const reply = await fetch(
+        'http://127.0.0.1:' + relay.provider.port + '/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: { authorization: 'Bearer key' },
+          body: JSON.stringify(body),
+        },
+      );
+      expect(await reply.text()).toBe('data: [DONE]\n\n');
+      expect(seen.at(-1)).toEqual(
+        stream ? { ...body, stream_options: { include_usage: true } } : body,
+      );
+    }
+  } finally {
+    await relay.stop();
+    await close(upstream);
   }
 });
