@@ -57,7 +57,10 @@ async function settle(
           encodeURIComponent(accepted.agentId),
       )
     ).approvals;
-  const decisions: Awaited<ReturnType<typeof permit>>[] = [];
+  const decisions: (Awaited<ReturnType<typeof permit>> & {
+    repeated: boolean;
+  })[] = [];
+  const asked = new Set<string>();
   const scripts = new Set<string>();
   let reviewMs = 0;
   const deadline = Date.now() + 300_000;
@@ -92,7 +95,10 @@ async function settle(
             : {}),
         });
         reviewMs += Date.now() - since;
-        decisions.push(result);
+        // The same tool and literal arguments were already put to the owner.
+        const request = card.tool + ' ' + card.arguments;
+        decisions.push({ ...result, repeated: asked.has(request) });
+        asked.add(request);
         if (
           result.action === 'allow' &&
           evidenceOfScript(card.tool, card.arguments)
