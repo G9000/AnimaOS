@@ -5,6 +5,8 @@ import type {
   Run,
 } from '@animaos/sdk';
 
+import { proposalSkillName } from './learning';
+
 /** A finished task is worth looking back at from this many tool calls. */
 export const REVIEW_MIN_ACTIONS = 3;
 
@@ -18,6 +20,9 @@ export type TaskReviewView =
   | { kind: 'reviewing' }
   | { kind: 'learned'; lessons: LearningProposal[] }
   | { kind: 'suggested'; count: number }
+  /** A new skill waits in Skills, where it is kept or discarded. */
+  | { kind: 'skillWaits' }
+  | { kind: 'skillKept'; name: string | null }
   | { kind: 'nothing' }
   | { kind: 'unfinished'; reason: string };
 
@@ -37,8 +42,15 @@ export function taskReviewView(
         if (kept.length > 0) return { kind: 'learned', lessons: kept };
         const waiting = review.proposals.filter(
           (p) => p.decision === 'pending',
-        ).length;
-        if (waiting > 0) return { kind: 'suggested', count: waiting };
+        );
+        if (waiting.length > 0)
+          return waiting.every((p) => p.skillDraftId)
+            ? { kind: 'skillWaits' }
+            : { kind: 'suggested', count: waiting.length };
+        const skill = review.proposals.find(
+          (p) => p.skillDraftId && p.decision === 'acknowledged',
+        );
+        if (skill) return { kind: 'skillKept', name: proposalSkillName(skill) };
         return review.proposals.length === 0 && manual
           ? { kind: 'nothing' }
           : { kind: 'none' };

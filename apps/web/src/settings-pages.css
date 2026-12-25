@@ -193,6 +193,7 @@
 }
 
 :root .scenic-shell.friendly-shell .settings-window .skill-draft-source {
+  margin: 0;
   font-size: 13px;
   color: var(--friendly-muted);
 }
@@ -278,18 +279,6 @@
   border-color: var(--control-line-hover);
   background: var(--control-fill-hover);
   color: var(--friendly-ink);
-}
-
-/* How it learns: the reviews list is a group inside the section. */
-:root .scenic-shell.friendly-shell .settings-window .learning-review {
-  gap: 20px;
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .learning-review-history-head {
-  min-height: var(--control-height);
 }
 
 /* ── Tools ── */

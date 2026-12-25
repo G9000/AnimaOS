@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SkillDraft } from '@animaos/sdk';
 
 import { daemon } from '../../lib/daemon-api';
+import { learningReviewsChanged } from '../../lib/inbox-events';
 import { revealInvisible } from '../../lib/skills';
 import { SkillSupportingFiles } from '../skills/SkillSupportingFiles';
 
@@ -65,6 +66,7 @@ export function SessionSkillDrafts({
         );
       else await daemon.rejectSkillDraft(draft.id);
       setOutcomes((current) => ({ ...current, [draft.id]: outcome }));
+      learningReviewsChanged();
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : 'The skill was not saved.',
@@ -89,9 +91,7 @@ export function SessionSkillDrafts({
             className="learned-skill"
             aria-label={`New skill: ${draft.name}`}
           >
-            <p className="learned-skill-kicker">
-              New skill · learned in this chat
-            </p>
+            <p className="learned-skill-kicker">New skill from this chat</p>
             <h3>{revealInvisible(draft.name).text}</h3>
             {draft.description && (
               <p className="learned-skill-desc">
@@ -107,7 +107,7 @@ export function SessionSkillDrafts({
             ) : (
               <>
                 <details open={Boolean(draft.files?.length)}>
-                  <summary>Review full skill</summary>
+                  <summary>See the steps</summary>
                   <pre className="skill-body">
                     {revealInvisible(draft.body).text}
                   </pre>
@@ -128,7 +128,7 @@ export function SessionSkillDrafts({
                       disabled={busy !== null}
                       onClick={onReview}
                     >
-                      Review in Skills
+                      Open in Skills
                     </button>
                   )}
                   <button

@@ -80,7 +80,7 @@ export function SkillsPage({
     <SettingsMore
       part="learning"
       title="How it learns"
-      description="Looks back after a task and suggests skills or facts. Nothing changes until you say so"
+      description="Looks back after a task for something worth keeping"
     >
       {learning}
     </SettingsMore>

@@ -374,9 +374,9 @@
 /* The learning loop, where it happens: a skill anima wants to keep. */
 .session-skill-drafts {
   width: 100%;
-  max-width: 760px;
+  max-width: calc(var(--chat-width) + 2 * var(--chat-gutter));
   margin: 0 auto;
-  padding: 4px 24px 8px 66px;
+  padding: 4px var(--chat-gutter) 8px;
 }
 
 .learned-skill {
@@ -385,18 +385,15 @@
   gap: 8px;
   margin-top: 8px;
   padding: 16px;
-  border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
+  border: 1px solid var(--ph-line);
   border-radius: var(--control-radius);
   background: var(--ph-panel);
 }
 
 .learned-skill-kicker {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ph-link);
+  font-size: 12px;
+  color: var(--color-ink-3);
 }
 
 .learned-skill h3 {
@@ -416,6 +413,13 @@
 
 .learned-skill-outcome {
   color: var(--color-mint);
+}
+
+.learned-skill > details > summary {
+  width: fit-content;
+  font-size: 13px;
+  color: var(--color-ink-2);
+  cursor: pointer;
 }
 
 .learned-skill-actions {

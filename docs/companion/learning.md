@@ -4,7 +4,7 @@ The Rust daemon reviews useful task evidence and can turn a correction or workin
 
 ## Task reviews
 
-Free autonomy reviews eligible completed tasks automatically. Strict and Custom require the existing automatic-review opt-in, or an explicit **Review this task** request. Task reviews share a limit of two reservations per rolling 24 hours. Ordinary tasks need five settled durable tool calls. A skill load, an owner correction signal or a demonstrated repeatable method can make a shorter task eligible within the same budget. Success on a different tool after a failure does not qualify a short task.
+Free autonomy reviews eligible completed tasks automatically. Strict and Custom require the existing automatic-review opt-in, or an explicit **Look back** request. Task reviews share a limit of two reservations per rolling 24 hours. Ordinary tasks need five settled durable tool calls. A skill load, an owner correction signal or a demonstrated repeatable method can make a shorter task eligible within the same budget. Success on a different tool after a failure does not qualify a short task.
 
 The separate conversation review still runs after ten counted owner messages and proposes durable core-memory edits. Its existing limits and approval rules remain.
 
@@ -20,7 +20,7 @@ The reviewer must cite the owner input and the relevant receipts. A repair repla
 
 When no skill fits, two checked write and read-back sequences on distinct outputs can support a new reusable draft. New procedures and repairs supported only by owner attestation wait for owner approval. Strict and Custom also leave checked repairs pending. Free can activate a checked repair through the existing approval path with its previous package and undo entry. The daemon rechecks source eligibility, evidence, feedback, workspace, bundle restrictions and the complete package hash. A blocked change is visible as `skillError`. The review grants no tools, retries no action and never modifies a running task. Free mode skips automatic reflection saves for these skill reviews and failures.
 
-Completed reviews with an unfinished handoff are reconciled after restart. A linked pending Free draft can resume through the same fresh checks; a rejected/approved draft is never recreated. Review dismissal and version changes continue to fence installation.
+Completed reviews with an unfinished handoff are reconciled after restart. A linked pending Free draft can resume through the same fresh checks; a rejected/approved draft is never recreated. Keeping or discarding a linked draft settles the lesson it came from in the same save: a kept skill acknowledges it, a discarded one dismisses it. Loading a control plane settles lessons whose linked draft was already decided. Review dismissal and version changes continue to fence installation.
 
 The owner can inspect and approve/reject drafts in **Skills** and use the existing undo action for automatic changes. Skill observations never delete, archive, disable or change permissions automatically.
 

@@ -1,8 +1,18 @@
 import { useState } from 'react';
-import type { ApprovalDecision } from '@animaos/sdk';
+import type {
+  ApprovalDecision,
+  LearningDecision,
+  LearningProposal,
+  LearningReview,
+} from '@animaos/sdk';
 
 import type { ApprovalDecide } from '../../lib/approvals';
 import type { HashPage } from '../../lib/hash-route';
+import {
+  coreEditLine,
+  proposalKind,
+  proposalSkillName,
+} from '../../lib/learning';
 import {
   approvalHeadline,
   type DoneAction,
@@ -17,12 +27,22 @@ export type DoneToday =
   | { state: 'error'; message: string }
   | { state: 'ready'; actions: readonly DoneAction[] };
 
-const KIND_LABEL: Record<NeedsYouItem['kind'], string> = {
+const KIND_LABEL: Record<Exclude<NeedsYouItem['kind'], 'review'>, string> = {
   approve: 'Approve',
   pair: 'Approve',
   fix: 'Fix',
-  review: 'Review',
 };
+
+const LESSON_LABEL = {
+  skill: 'New skill',
+  memory: 'Memory',
+  advice: 'Suggestion',
+} as const;
+
+const kindLabel = (item: NeedsYouItem) =>
+  item.kind === 'review'
+    ? LESSON_LABEL[proposalKind(item.proposal)]
+    : KIND_LABEL[item.kind];
 
 function timeAgo(ms: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - ms) / 60_000));
@@ -53,6 +73,7 @@ export function NeedsYouPanel({
   approvePairing,
   openSession,
   openPage,
+  decideLesson,
   done,
   onShowDone,
   onClose,
@@ -62,7 +83,12 @@ export function NeedsYouPanel({
   decideApproval: ApprovalDecide;
   approvePairing: (connectorId: string, chatId: string) => Promise<unknown>;
   openSession: (agentId: string, sessionId: string) => void;
-  openPage: (page: HashPage) => void;
+  openPage: (page: HashPage, section?: string) => void;
+  decideLesson: (
+    review: LearningReview,
+    proposal: LearningProposal,
+    decision: LearningDecision,
+  ) => Promise<string | null>;
   done: DoneToday;
   onShowDone: () => void;
   onClose: () => void;
@@ -134,9 +160,7 @@ export function NeedsYouPanel({
                   data-kind={item.kind}
                 >
                   <div className="needs-you-meta">
-                    <span className="needs-you-kind">
-                      {KIND_LABEL[item.kind]}
-                    </span>
+                    <span className="needs-you-kind">{kindLabel(item)}</span>
                     <span>{timeAgo(item.atMs)}</span>
                   </div>
                   <ItemBody item={item} />
@@ -213,15 +237,30 @@ export function NeedsYouPanel({
                         Open Connections
                       </button>
                     )}
-                    {item.kind === 'review' && (
-                      <button
-                        type="button"
-                        className="needs-you-primary"
-                        onClick={() => go(() => openPage('models'))}
-                      >
-                        Review in Skills
-                      </button>
-                    )}
+                    {item.kind === 'review' &&
+                      (proposalKind(item.proposal) === 'skill' ? (
+                        <button
+                          type="button"
+                          className="needs-you-primary"
+                          onClick={() => go(() => openPage('models', 'skills'))}
+                        >
+                          Look at it
+                        </button>
+                      ) : (
+                        <LessonActions
+                          memory={item.proposal.coreEdit != null}
+                          disabled={busy === item.id}
+                          decide={(decision) =>
+                            void run(item.id, () =>
+                              decideLesson(
+                                item.review,
+                                item.proposal,
+                                decision,
+                              ),
+                            )
+                          }
+                        />
+                      ))}
                   </div>
                   {errors[item.id] && (
                     <p className="needs-you-error" role="alert">
@@ -281,6 +320,37 @@ export function NeedsYouPanel({
   );
 }
 
+/** A memory edit is saved or not; advice is only read. */
+function LessonActions({
+  memory,
+  disabled,
+  decide,
+}: {
+  memory: boolean;
+  disabled: boolean;
+  decide: (decision: LearningDecision) => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="needs-you-primary"
+        disabled={disabled}
+        onClick={() => decide('acknowledged')}
+      >
+        {memory ? 'Remember it' : 'Got it'}
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => decide('dismissed')}
+      >
+        {memory ? 'Don’t' : 'Dismiss'}
+      </button>
+    </>
+  );
+}
+
 function ItemBody({ item }: { item: NeedsYouItem }) {
   if (item.kind === 'approve') {
     const { title, detail } = approvalHeadline(item.approval);
@@ -309,10 +379,27 @@ function ItemBody({ item }: { item: NeedsYouItem }) {
         <span className="needs-you-detail">{item.detail}</span>
       </>
     );
+  const { proposal } = item;
+  const kind = proposalKind(proposal);
+  if (kind === 'skill')
+    return (
+      <>
+        <strong className="needs-you-title">
+          {proposalSkillName(proposal) ?? 'Something it learned to do'}
+        </strong>
+        <span className="needs-you-detail">
+          It isn’t used until you keep it.
+        </span>
+      </>
+    );
   return (
     <>
-      <strong className="needs-you-title">A skill to keep or drop</strong>
-      <span className="needs-you-detail">{item.suggestion}</span>
+      <strong className="needs-you-title">
+        {proposal.coreEdit
+          ? coreEditLine(proposal.coreEdit)
+          : proposal.suggestion}
+      </strong>
+      <span className="needs-you-detail">{proposal.observation}</span>
     </>
   );
 }

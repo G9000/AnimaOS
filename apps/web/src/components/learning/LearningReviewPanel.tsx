@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
-  LearningCoreEdit,
   LearningDecision,
   LearningPolicy,
   LearningProposal,
@@ -10,7 +9,20 @@ import type {
   SkillDetail,
   SkillDraft,
 } from '@animaos/sdk';
-import { PhosphorIcon } from '../PhosphorIcon';
+import { formatWhen } from '../../lib/approvals';
+import {
+  learningReviewsChanged,
+  onLearningReviewsChanged,
+} from '../../lib/inbox-events';
+import {
+  coreEditLine,
+  proposalKind,
+  proposalOutcome,
+  reviewTitle,
+  waitsForOwner,
+  worthListing,
+} from '../../lib/learning';
+import { SettingsCard, SettingsLine, SettingsMore } from '../settings/SettingsKit';
 import { LearningSkillDraftForm } from './LearningSkillDraftForm';
 import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
@@ -63,11 +75,8 @@ export function LearningReviewPanel({
 }) {
   const [policy, setPolicy] = useState<LearningPolicy | null>(null);
   const [reviews, setReviews] = useState<LearningReview[]>([]);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(api !== undefined);
   const generation = useRef(0);
@@ -76,9 +85,8 @@ export function LearningReviewPanel({
   useResetOnChange([agentId, api], () => {
     setPolicy(null);
     setReviews([]);
-    setExpanded(new Set());
+    setShowAll(false);
     setBusy(false);
-    setRefreshing(false);
     setError(null);
     setLoading(api !== undefined);
   });
@@ -114,17 +122,8 @@ export function LearningReviewPanel({
     };
   }, [agentId, api]);
 
-  const refreshReviews = async (
-    expectedGeneration = generation.current,
-    acquireBusy = false,
-  ) => {
+  const refreshReviews = async (expectedGeneration = generation.current) => {
     if (!api) return;
-    if (acquireBusy) {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      setRefreshing(true);
-    }
     try {
       const next = await api.listReviews(agentId);
       if (
@@ -135,14 +134,17 @@ export function LearningReviewPanel({
     } catch (cause) {
       if (generation.current === expectedGeneration)
         setError(errorMessage(cause));
-    } finally {
-      if (acquireBusy && generation.current === expectedGeneration) {
-        busyRef.current = false;
-        setBusy(false);
-        setRefreshing(false);
-      }
     }
   };
+  // A skill kept or discarded above settles the lesson it came from.
+  const refreshRef = useLatest(refreshReviews);
+  useEffect(
+    () => onLearningReviewsChanged(
+        () => void refreshRef.current(),
+        refreshRef,
+      ),
+    [refreshRef],
+  );
 
   const changePolicy = async (autoEnabled: boolean) => {
     if (!api || !policy || busyRef.current || disabled) return;
@@ -215,6 +217,7 @@ export function LearningReviewPanel({
         currentAgent.current === agentId
       )
         replaceReview(next);
+      learningReviewsChanged(refreshRef);
     } catch (cause) {
       if (generation.current === requestGeneration)
         setError(errorMessage(cause));
@@ -227,16 +230,9 @@ export function LearningReviewPanel({
     }
   };
 
+  /** Opening a review reads it again, so a decision has its latest version. */
   const readReview = async (reviewId: string) => {
     if (!api || busyRef.current) return;
-    const nextExpanded = new Set(expanded);
-    if (nextExpanded.has(reviewId)) {
-      nextExpanded.delete(reviewId);
-      setExpanded(nextExpanded);
-      return;
-    }
-    nextExpanded.add(reviewId);
-    setExpanded(nextExpanded);
     const requestGeneration = generation.current;
     busyRef.current = true;
     setBusy(true);
@@ -268,7 +264,32 @@ export function LearningReviewPanel({
     });
   }
 
+  function linkDraft(reviewId: string, proposalId: string, draftId: string) {
+    setReviews((current) =>
+      current.map((review) =>
+        review.id !== reviewId
+          ? review
+          : {
+              ...review,
+              proposals: review.proposals.map((proposal) =>
+                proposal.id === proposalId
+                  ? { ...proposal, skillDraftId: draftId }
+                  : proposal,
+              ),
+            },
+      ),
+    );
+  }
+
   const panelGeneration = generation.current;
+  const listed = reviews
+    .filter((review) => showAll || worthListing(review))
+    .sort(
+      (left, right) =>
+        Number(waitsForOwner(right)) - Number(waitsForOwner(left)),
+    );
+  const quietCount = reviews.filter((review) => !worthListing(review)).length;
+  const free = policy?.mode === 'free';
 
   return (
     <section
@@ -276,43 +297,29 @@ export function LearningReviewPanel({
       className="learning-review"
     >
       <h3 id="learning-review-heading" className="sr-only">
-        Learning review
+        How it learns
       </h3>
-      <div className="sk-card">
-        <div className="sk-row">
-          <div className="sk-row-main">
-            <div className="sk-row-text">
-              <PhosphorIcon name="idea" />
-              <label
-                htmlFor="learning-auto-review"
-                className="sk-row-title"
-              >
-                Automatically review completed tasks
-              </label>
-              <span id="learning-auto-review-help" className="sk-row-desc">
-                Reviews produce suggestions for you to inspect. They do not
-                change saved facts or skills.
-              </span>
-            </div>
-            <div className="sk-row-control">
-              <input
-                id="learning-auto-review"
-                type="checkbox"
-                role="switch"
-                aria-describedby="learning-auto-review-help"
-                checked={policy?.autoEnabled ?? false}
-                disabled={disabled || busy || loading || !api || policy === null}
-                onChange={(event) => void changePolicy(event.target.checked)}
-              />
-            </div>
-          </div>
-          {loading ? (
-            <p role="status" className="sk-row-desc">
-              Loading learning reviews…
-            </p>
-          ) : null}
-        </div>
-      </div>
+      {free ? (
+        // Working on its own includes this, so there is nothing to switch.
+        <p className="sk-note">
+          It looks back after longer tasks and keeps what it learns. You can
+          undo a lesson in the chat, and turn off a skill in this list.
+        </p>
+      ) : (
+        <SettingsLine
+          as="label"
+          label="Look back after each longer task"
+          description="What it finds waits here for you"
+        >
+          <input
+            type="checkbox"
+            role="switch"
+            checked={policy?.autoEnabled ?? false}
+            disabled={disabled || busy || loading || !api || policy === null}
+            onChange={(event) => void changePolicy(event.target.checked)}
+          />
+        </SettingsLine>
+      )}
 
       {error ? (
         <div role="alert" className="learning-review-error">
@@ -320,110 +327,61 @@ export function LearningReviewPanel({
         </div>
       ) : null}
 
-      <div className="learning-review-history" aria-label="Learning review history">
-        <div className="learning-review-history-head">
-          <span className="learning-review-history-title">Recent reviews</span>
-          <button
-            type="button"
-            className="ui-button"
-            disabled={!api || loading || busy}
-            onClick={() => void refreshReviews(generation.current, true)}
-          >
-            <PhosphorIcon name="again" />
-            {refreshing ? 'Refreshing reviews…' : 'Refresh reviews'}
-          </button>
-        </div>
-        <div className="sk-card learning-review-list">
-        {reviews.length === 0 && !loading ? (
-          <p className="sk-empty">No task reviews yet.</p>
-        ) : null}
-        {reviews.map((review) => (
-          <article key={review.id} className="sk-row learning-review-row">
-            <div className="sk-row-main">
-              <div className="sk-row-text">
-                <span className="sk-row-title">
-                  {review.trigger === 'conversation'
-                    ? 'Conversation review'
-                    : 'Task review'}
-                </span>
-                <span className="sk-row-desc">
-                  {review.state} · {review.proposals.length} suggestion
-                  {review.proposals.length === 1 ? '' : 's'}
-                </span>
-              </div>
-              <div className="sk-row-control">
-                <button
-                  type="button"
-                  className="ui-button"
-                  aria-expanded={expanded.has(review.id)}
-                  onClick={() => void readReview(review.id)}
-                  disabled={busy}
-                >
-                  {expanded.has(review.id) ? 'Hide review' : 'Read review'}
-                </button>
-                {review.state === 'queued' || review.state === 'running' ? (
+      {loading ? (
+        <p role="status" className="sk-note">
+          Reading what it learned…
+        </p>
+      ) : listed.length === 0 ? (
+        <p className="sk-note">Nothing learned yet.</p>
+      ) : (
+        <SettingsCard as="ul" label="What it learned">
+          {listed.map((review) => (
+            <SettingsMore
+              key={review.id}
+              as="li"
+              className="learning-review-row"
+              title={reviewTitle(review)}
+              description={<ReviewStanding review={review} />}
+              onOpenChange={(open) => {
+                if (open) void readReview(review.id);
+              }}
+              control={
+                review.state === 'queued' || review.state === 'running' ? (
                   <button
                     type="button"
                     className="ui-button is-quiet"
                     onClick={() => void cancel(review)}
                     disabled={disabled || busy}
                   >
-                    Cancel review
+                    Stop
                   </button>
-                ) : null}
-              </div>
-            </div>
-            {expanded.has(review.id) ? (
-              <div className="learning-review-body space-y-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">
-                    Evidence
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">
-                    {review.evidenceBrief}
-                  </p>
-                  <p className="mt-2 text-xs text-ink-3">
-                    Usage:{' '}
-                    {review.usage
-                      ? `${review.usage.totalTokens} tokens (${review.usage.promptTokens} prompt, ${review.usage.completionTokens} completion)`
-                      : 'not reported'}
-                    {review.usageComplete ? '' : ' · incomplete'}
-                  </p>
-                </div>
-                {review.error ? (
-                  <p role="status" className="text-sm text-ink-2">
-                    {review.error.message}
-                  </p>
-                ) : null}
-                {review.proposals.map((proposal) =>
-                  proposal.coreEdit ? (
-                    <CoreEditProposal
-                      key={proposal.id}
-                      proposal={proposal}
-                      edit={proposal.coreEdit}
-                      disabled={disabled || busy}
-                      onDecide={(decision) =>
-                        void decide(review, proposal.id, decision)
-                      }
-                    />
-                  ) : review.trigger === 'conversation' ? (
-                    // A conversation's lessons are not tied to one task, so
-                    // they cannot become a skill draft.
-                    <div
-                      key={proposal.id}
-                      className="rounded-lg border border-line p-3"
-                    >
-                      <LessonBody
-                        proposal={proposal}
-                        disabled={disabled || busy}
-                        onDecide={(decision) =>
-                          void decide(review, proposal.id, decision)
-                        }
-                      />
-                    </div>
-                  ) : (
+                ) : undefined
+              }
+            >
+              {review.state !== 'completed' && review.error ? (
+                <p role="status" className="sk-note">
+                  {review.error.message}
+                </p>
+              ) : null}
+              {review.proposals.map((proposal) => (
+                <Lesson
+                  key={proposal.id}
+                  proposal={proposal}
+                  titled={reviewTitle(review)}
+                  disabled={disabled || busy}
+                  onDecide={(decision) =>
+                    void decide(review, proposal.id, decision)
+                  }
+                  onOpenSkills={onOpenSkills}
+                >
+                  {/* A memory edit, or a lesson from a whole conversation, is
+                      not tied to one task and cannot become a skill. */}
+                  {!proposal.coreEdit &&
+                  !proposal.skillDraftId &&
+                  proposal.decision === 'pending' &&
+                  review.trigger !== 'conversation' &&
+                  api ? (
                     <LearningSkillDraftForm
-                      key={proposal.id}
                       agentId={agentId}
                       review={review}
                       proposal={proposal}
@@ -435,193 +393,156 @@ export function LearningReviewPanel({
                           currentAgent.current !== agentId
                         )
                           return;
-                        setReviews((current) =>
-                          current.map((item) =>
-                            item.id !== review.id
-                              ? item
-                              : {
-                                  ...item,
-                                  proposals: item.proposals.map(
-                                    (currentProposal) =>
-                                      currentProposal.id === proposal.id
-                                        ? {
-                                            ...currentProposal,
-                                            skillDraftId: draft.id,
-                                          }
-                                        : currentProposal,
-                                  ),
-                                },
-                          ),
-                        );
+                        linkDraft(review.id, proposal.id, draft.id);
                       }}
                       onSavingChange={(saving) => {
                         if (generation.current !== panelGeneration)
                           return false;
-                        if (saving) {
-                          if (busyRef.current) return false;
-                          busyRef.current = true;
-                          setBusy(true);
-                          return true;
-                        }
-                        busyRef.current = false;
-                        setBusy(false);
+                        if (saving && busyRef.current) return false;
+                        busyRef.current = saving;
+                        setBusy(saving);
                         return true;
                       }}
-                      onOpenSkills={onOpenSkills}
-                    >
-                      <LessonBody
-                        proposal={proposal}
-                        disabled={disabled || busy}
-                        onDecide={(decision) =>
-                          void decide(review, proposal.id, decision)
-                        }
-                      />
-                    </LearningSkillDraftForm>
-                  ),
-                )}
-              </div>
-            ) : null}
-          </article>
-        ))}
-        </div>
-      </div>
+                    />
+                  ) : null}
+                </Lesson>
+              ))}
+              <Evidence review={review} />
+            </SettingsMore>
+          ))}
+        </SettingsCard>
+      )}
+      {quietCount > 0 && !loading ? (
+        <button
+          type="button"
+          className="ui-button is-quiet learning-review-more"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((value) => !value)}
+        >
+          {showAll
+            ? 'Hide the ones that found nothing'
+            : `Show ${quietCount} that found nothing`}
+        </button>
+      ) : null}
     </section>
   );
 }
 
-function LessonBody({
-  proposal,
-  disabled,
-  onDecide,
-}: {
-  proposal: LearningProposal;
-  disabled: boolean;
-  onDecide: (decision: LearningDecision) => void;
-}) {
+/** "Waits for you · after a task · Dec 9, 06:58". */
+function ReviewStanding({ review }: { review: LearningReview }) {
+  const waiting = waitsForOwner(review);
+  const outcome = waiting
+    ? 'Waits for you'
+    : review.proposals.length > 0
+      ? proposalOutcome(review.proposals[0])
+      : null;
   return (
     <>
-      <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-        Unverified advice · not a saved fact or approved skill
-      </p>
-      <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">
-        Observation
-      </p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
-        {proposal.observation}
-      </p>
-      <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-ink-3">
-        Suggestion
-      </p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">
-        {proposal.suggestion}
-      </p>
-      <p className="mt-2 text-xs text-ink-3">
-        Evidence: {proposal.anchors.join(', ') || 'task record'}
-      </p>
-      {proposal.decision === 'pending' ? (
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            className="studio-tool-button"
-            disabled={disabled}
-            onClick={() => onDecide('acknowledged')}
-          >
-            Acknowledge
-          </button>
-          <button
-            type="button"
-            className="studio-tool-button"
-            disabled={disabled}
-            onClick={() => onDecide('dismissed')}
-          >
-            Dismiss
-          </button>
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-ink-3">{proposal.decision}</p>
-      )}
+      {outcome ? (
+        <>
+          <span className={waiting ? 'settings-late' : undefined}>
+            {outcome}
+          </span>
+          {' · '}
+        </>
+      ) : null}
+      {review.trigger === 'conversation'
+        ? 'From your conversation'
+        : 'From a task'}
+      {' · '}
+      {formatWhen(review.finishedAtMs ?? review.reservedAtMs)}
     </>
   );
 }
 
-const CORE_BLOCK_LABEL: Record<LearningCoreEdit['block'], string> = {
-  user: 'About you',
-  notes: 'Agent notes',
-};
-
-/** "Add to About you: …", "Replace in Agent notes: … → …", "Remove from …". */
-function coreEditLine(edit: LearningCoreEdit): string {
-  const label = CORE_BLOCK_LABEL[edit.block];
-  switch (edit.action) {
-    case 'add':
-      return `Add to ${label}: ${edit.text ?? ''}`;
-    case 'replace':
-      return `Replace in ${label}: ${edit.oldText ?? ''} → ${edit.text ?? ''}`;
-    case 'remove':
-      return `Remove from ${label}: ${edit.oldText ?? ''}`;
-  }
-}
-
-const CORE_DECISION_LABEL: Record<
-  Exclude<LearningProposal['decision'], 'pending'>,
-  string
-> = {
-  acknowledged: 'Applied to core memory',
-  dismissed: 'Rejected',
-  failed: 'Not applied',
-};
-
-/** A core-memory edit from a conversation review: accepting applies it. */
-function CoreEditProposal({
+/** One thing it learned: what, why, where it stands, and what can be done. */
+function Lesson({
   proposal,
-  edit,
+  titled,
   disabled,
   onDecide,
+  onOpenSkills,
+  children,
 }: {
   proposal: LearningProposal;
-  edit: LearningCoreEdit;
+  /** The row's title, which is not said twice. */
+  titled: string;
   disabled: boolean;
   onDecide: (decision: LearningDecision) => void;
+  onOpenSkills?: () => void;
+  children?: ReactNode;
 }) {
+  const edit = proposal.coreEdit;
+  const pending = proposal.decision === 'pending';
+  const skill = proposalKind(proposal) === 'skill';
+  const text = edit ? coreEditLine(edit) : proposal.suggestion;
+  const heading = text === titled ? null : text;
   return (
-    <div className="rounded-lg border border-line p-3">
-      <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">
-        Core memory edit
-      </p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
-        {coreEditLine(edit)}
-      </p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">
-        {proposal.observation}
-      </p>
-      {proposal.decision === 'pending' ? (
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            className="studio-tool-button"
-            disabled={disabled}
-            onClick={() => onDecide('acknowledged')}
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            className="studio-tool-button"
-            disabled={disabled}
-            onClick={() => onDecide('dismissed')}
-          >
-            Reject
-          </button>
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-ink-3">
-          {CORE_DECISION_LABEL[proposal.decision]}
-          {proposal.decision === 'failed' && edit.error
+    <div className="learning-lesson">
+      {heading ? <p className="learning-lesson-text">{heading}</p> : null}
+      <p className="sk-note">{proposal.observation}</p>
+      {proposal.skillError ? (
+        <p className="sk-note">
+          It could not make this a skill by itself: {proposal.skillError}
+        </p>
+      ) : null}
+      {pending ? null : (
+        <p className="learning-lesson-outcome">
+          {proposalOutcome(proposal)}
+          {proposal.decision === 'failed' && edit?.error
             ? `: ${edit.error}`
             : ''}
         </p>
       )}
+      {skill && pending ? (
+        // Decided where its steps can be read, not twice.
+        <div className="learning-lesson-actions">
+          <span className="sk-note">
+            It wrote a skill from this. Keep or discard it in Skills.
+          </span>
+          {onOpenSkills ? (
+            <button type="button" className="ui-button" onClick={onOpenSkills}>
+              Look at the skill
+            </button>
+          ) : null}
+        </div>
+      ) : pending ? (
+        <div className="learning-lesson-actions">
+          <button
+            type="button"
+            className="ui-button is-primary"
+            disabled={disabled}
+            onClick={() => onDecide('acknowledged')}
+          >
+            {edit ? 'Remember it' : 'Got it'}
+          </button>
+          <button
+            type="button"
+            className="ui-button"
+            disabled={disabled}
+            onClick={() => onDecide('dismissed')}
+          >
+            {edit ? 'Don’t' : 'Dismiss'}
+          </button>
+        </div>
+      ) : null}
+      {children}
     </div>
+  );
+}
+
+/** What the review read and what it cost, for whoever wants to check. */
+function Evidence({ review }: { review: LearningReview }) {
+  return (
+    <details className="sk-disclosure">
+      <summary>What it looked at</summary>
+      <pre className="learning-evidence">{review.evidenceBrief}</pre>
+      <p className="sk-note">
+        {review.usage
+          ? `Used ${review.usage.totalTokens.toLocaleString()} tokens${review.usageComplete ? '' : ' or more'}.`
+          : 'How much it used was not reported.'}
+      </p>
+    </details>
   );
 }
 
