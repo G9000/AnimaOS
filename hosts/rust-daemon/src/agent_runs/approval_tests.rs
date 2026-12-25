@@ -16,8 +16,9 @@ use super::AgentRunCoordinator;
 use crate::approvals::{
     ApprovalDecisionKind, ApprovalMatcher, ApprovalPolicy, ApprovalRule, ApprovalStatus,
     ApprovalTimeouts, MatcherKind, PolicyAction, ResolvedBy, RiskClass, Verdict,
-    APPROVAL_ALREADY_RESOLVED, APPROVAL_NOT_SAVED, APPROVAL_REVISION_STALE, APPROVAL_TIMEOUT_MS,
-    DENIED_BY_POLICY, HELPER_NEEDS_APPROVAL, TELEGRAM_APPROVAL_TIMEOUT_MS,
+    ALREADY_DENIED_BY_OWNER, APPROVAL_ALREADY_RESOLVED, APPROVAL_NOT_SAVED,
+    APPROVAL_REVISION_STALE, APPROVAL_TIMEOUT_MS, DENIED_BY_POLICY, HELPER_NEEDS_APPROVAL,
+    TELEGRAM_APPROVAL_TIMEOUT_MS,
 };
 use crate::runs::{RunSource, RunStatus};
 use crate::state::{OwnerDecision, Settlement};
@@ -1255,6 +1256,98 @@ async fn free_bash_agent(steps: Vec<Step>) -> (AgentRunCoordinator, String) {
         )
         .unwrap();
     (coordinator, agent_id)
+}
+
+#[tokio::test]
+async fn an_identical_call_the_owner_denied_is_not_asked_again() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![remember_call("call-1", "the plan")]),
+        Step::Tools(vec![remember_call("call-2", "the plan")]),
+        Step::Tools(vec![remember_call("call-3", "another plan")]),
+        Step::Text(vec!["Not saved"]),
+    ]);
+    let (coordinator, agent_id) =
+        approving_coordinator(model, ask_before_writes(), patient()).await;
+    let running = spawn_run(
+        &coordinator,
+        chat_request(&agent_id, "chat:repeat", "remember the plan"),
+    );
+
+    let first = pending_approvals(&coordinator, 1).await.remove(0);
+    assert!(first.arguments.contains("the plan"));
+    coordinator
+        .decide_approval(&first.id, decision(ApprovalDecisionKind::Deny, 1))
+        .await
+        .unwrap();
+    // The next request the owner sees is the different one, never the repeat.
+    let next = pending_approvals(&coordinator, 1).await.remove(0);
+    assert!(
+        next.arguments.contains("another plan"),
+        "{}",
+        next.arguments
+    );
+    coordinator
+        .decide_approval(&next.id, decision(ApprovalDecisionKind::AllowOnce, 1))
+        .await
+        .unwrap();
+    running.await.unwrap().unwrap();
+
+    let results = tool_results(&coordinator, &agent_id).await;
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].contains("Denied by owner"));
+    assert!(
+        results[1].contains(ALREADY_DENIED_BY_OWNER),
+        "{}",
+        results[1]
+    );
+    assert!(results[2].contains("stored memory: "), "{}", results[2]);
+}
+
+#[tokio::test]
+async fn a_denial_with_a_note_or_a_later_owner_message_allows_another_request() {
+    for note in [Some("check the date first"), None] {
+        let model = ScriptedModel::new(vec![
+            Step::Tools(vec![remember_call("call-1", "the plan")]),
+            Step::Tools(vec![remember_call("call-2", "other")]),
+            Step::Tools(vec![remember_call("call-3", "the plan")]),
+            Step::Text(vec!["Saved"]),
+        ]);
+        let (coordinator, agent_id) =
+            approving_coordinator(model, ask_before_writes(), patient()).await;
+        let running = spawn_run(
+            &coordinator,
+            chat_request(&agent_id, "chat:s", "remember the plan"),
+        );
+        let first = pending_approvals(&coordinator, 1).await.remove(0);
+        let mut no = decision(ApprovalDecisionKind::Deny, 1);
+        no.note = note.map(str::to_string);
+        coordinator.decide_approval(&first.id, no).await.unwrap();
+        let other = pending_approvals(&coordinator, 1).await.remove(0);
+        if note.is_none() {
+            // The owner changes their mind while the run is still going.
+            super::steer_tests::accept(
+                &coordinator,
+                super::steer_tests::message(
+                    &agent_id,
+                    "key-steer",
+                    "go ahead and save the plan after all",
+                    super::SessionRunMode::Steer,
+                ),
+            )
+            .await;
+        }
+        coordinator
+            .decide_approval(&other.id, decision(ApprovalDecisionKind::AllowOnce, 1))
+            .await
+            .unwrap();
+        let again = pending_approvals(&coordinator, 1).await.remove(0);
+        assert_eq!(again.arguments, first.arguments);
+        coordinator
+            .decide_approval(&again.id, decision(ApprovalDecisionKind::AllowOnce, 1))
+            .await
+            .unwrap();
+        running.await.unwrap().unwrap();
+    }
 }
 
 /// A Free agent with only `bash`, running `commands` one model turn each.
