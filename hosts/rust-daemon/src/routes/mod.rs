@@ -12,7 +12,6 @@ pub(crate) mod capabilities;
 mod chat_controls;
 mod chat_goals;
 mod chatgpt;
-mod coding;
 mod community_bundles;
 mod connected_search;
 mod connectors;
@@ -21,9 +20,7 @@ mod core_memory;
 mod discord;
 mod doctor;
 mod events;
-mod first_task;
 mod folder_picker;
-mod foreign_sessions;
 mod gcalendar;
 mod gdrive;
 mod goals;
@@ -34,8 +31,6 @@ mod jobs;
 mod learning_reviews;
 mod logs;
 mod mail;
-#[cfg(test)]
-pub(crate) use mail::generic_email_tests::router as mail_test_router;
 mod mcp;
 #[cfg(test)]
 mod mcp_tests;
@@ -59,14 +54,13 @@ mod chat_models;
 mod chat_results;
 mod chat_reviews;
 mod conversation_shares;
-mod document_edits;
-mod document_inspections;
 mod images;
 mod oauth_apps;
 mod oauth_callback;
 mod outcomes;
 mod owner_look;
 mod personality;
+mod process_sessions;
 mod profile;
 mod project_connected_sources;
 mod project_knowledge;
@@ -102,7 +96,7 @@ pub(crate) fn workspace_artifact_path_allowed(path: &str) -> bool {
 
 pub(crate) fn workspace_report_download_allowed(path: &str, text: &str) -> bool {
     workspace_files::validate_download_path(path).is_ok()
-        && crate::tools::generated_documents::format_from_path(path).is_none()
+        && crate::workspace_file_preview::format_from_path(path).is_none()
         && text.len() <= crate::attachments::MAX_TEXT_BYTES
         && workspace_files::validate_report_text(text).is_ok()
 }
@@ -158,7 +152,7 @@ use crate::runtime_model::provider_summaries_with_pool;
 #[openapi(
     paths(
         interactions::side_question, interactions::list, interactions::answer,
-        run_recovery::get, run_recovery::continue_run, outcomes::get, outcomes::accept, outcomes::close, outcomes::quote_comparison,
+        run_recovery::get, run_recovery::continue_run, outcomes::get, outcomes::accept, outcomes::close,
         automation_events::emit_event,
         api_health_entry,
         capabilities_entry,
@@ -238,7 +232,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         put_workspace_entry,
         get_workspace_avatar_entry,
         put_workspace_avatar_entry,
-        first_task::start,
         bootstrap_workspace_entry,
         inspect_workspace_entry,
         workspace_files_entry,
@@ -248,8 +241,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         resume_workspace_entry,
         gdrive::status,gdrive::connect,gdrive::disconnect,gdrive::callback,
         microsoft_files::status,microsoft_files::connect,microsoft_files::files,microsoft_files::selection,microsoft_files::disconnect,microsoft_files::callback,
-        document_edits::source,document_edits::review,document_edits::cancel,
-        document_inspections::inspect,document_inspections::get,document_inspections::page,
         connected_search::sources,connected_search::configure,connected_search::refresh,connected_search::search,connected_search::item,
         discord::list, discord::create, discord::check, discord::configure, discord::activate, discord::replace, discord::set_enabled, discord::restart, discord::retry, discord::suppress, discord::delete,
         connectors::list_connectors,
@@ -269,7 +260,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         mail::messages,
         mail::drafts,
         mail::create_draft,
-        mail::create_quote_draft,
         mail::approve,
         mail::reject,
         mail::callback,
@@ -315,9 +305,8 @@ use crate::runtime_model::provider_summaries_with_pool;
         memory_maintenance::policy, memory_maintenance::set_policy, memory_maintenance::sources,
         memory_maintenance::list, memory_maintenance::review, memory_maintenance::decide, memory_maintenance::undo,
         approvals::list_approvals, approvals::decide_approval, approvals::get_approval_policy,
-        approvals::put_approval_policy, autonomy::get_autonomy, autonomy::put_autonomy, coding::stop_app_session, coding::stop_acp_session, coding::cancel_acp_session,
-        coding::get_coding_keys, coding::put_coding_keys, coding::list_coding_apps,
-        foreign_sessions::list_foreign_sessions, foreign_sessions::preview_foreign_session, foreign_sessions::import_foreign_session, approvals::list_approval_rules, approvals::create_approval_rule,
+        approvals::put_approval_policy, autonomy::get_autonomy, autonomy::put_autonomy, process_sessions::stop_app_session, process_sessions::stop_acp_session, process_sessions::cancel_acp_session,
+        approvals::list_approval_rules, approvals::create_approval_rule,
         approvals::delete_approval_rule,
         skills::list_skills, skills::get_skill, skills::put_skill, skills::patch_skill,
         skills::delete_skill, skills::approve_skill,
@@ -378,7 +367,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         crate::community_bundles::McpComponentView,crate::community_bundles::SkillComponentView,
         crate::community_bundles::ReviewEnvelope,crate::community_bundles::BundleEnvelope,crate::community_bundles::BundlesEnvelope,crate::community_bundles::RemoveOutcome,
         self::contracts::MemoryDeleteRequest,
-        self::contracts::document_edits::DocumentEditOwnerQuery,
         self::contracts::MicrosoftFilesConnectInput, self::contracts::MicrosoftFilesSelectionInput,
         self::contracts::MicrosoftFilesDisconnectInput, self::contracts::MicrosoftFilesStatusResponse,
         self::contracts::MicrosoftFilesSelectionResponse, self::contracts::MicrosoftFileConnectorResponse,
@@ -388,7 +376,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         crate::agent_files::Availability, crate::agent_files::IdentitySource, crate::agent_files::ProjectSourceKind,
         crate::agent_files::AgentFileKind, crate::agent_files::AgentFileState, crate::agent_files::ReasonCode)),
     tags(
-        (name = "documents", description = "Exact owner-reviewed structural document edits"),
         (name = "projects", description = "Owner-selected shared project membership and bounded pinned context"),
         (name="community-bundles",description="Owner-reviewed declarative content and disabled MCP metadata"),
         (name = "mcp", description = "Owner-scoped reviewed external tools"),
@@ -434,7 +421,6 @@ struct AppState {
     discord: crate::connectors::discord::DiscordManager,
     drive: crate::connectors::drive::DriveManager,
     microsoft_files: crate::connectors::microsoft_files::MicrosoftFileManager,
-    document_edits: crate::document_edits::DocumentEditService,
     task_regressions: crate::task_regressions::TaskRegressionService,
     calendar: crate::connectors::gcalendar::CalendarManager,
     scheduler: SchedulerService,
@@ -1033,10 +1019,6 @@ fn router_with_services_with_policies_and_integrations(
         calendar.clone(),
         microsoft_files.clone(),
     );
-    let document_edits = crate::document_edits::DocumentEditService::new(
-        Arc::clone(&state),
-        agent_runs.control_plane_transactions(),
-    );
     let task_regressions = crate::task_regressions::TaskRegressionService::new(
         Arc::clone(&state),
         agent_runs.control_plane_transactions(),
@@ -1047,7 +1029,6 @@ fn router_with_services_with_policies_and_integrations(
             .try_write()
             .expect("search installation requires uncontended state");
         guard.connected_search_service = Some(connected_search.weak());
-        guard.document_edit_service = Some(document_edits.weak());
     }
     mail.start();
     connected_search.start();
@@ -1056,7 +1037,6 @@ fn router_with_services_with_policies_and_integrations(
     let app_state = AppState {
         task_regressions,
         connected_search,
-        document_edits,
         voice,
         speech,
         browser,
@@ -1096,11 +1076,6 @@ fn router_with_services_with_policies_and_integrations(
                 ),
         );
     let timed_routes = Router::new()
-        .route("/api/document-edits/source", get(document_edits::source))
-        .route("/api/document-inspections", axum::routing::post(document_inspections::inspect))
-        .route("/api/document-inspections/{report_sha256}", get(document_inspections::get))
-        .route("/api/document-inspections/{report_sha256}/pages/{page}", get(document_inspections::page))
-        .route("/api/document-edits/{proposal_id}", get(document_edits::review).delete(document_edits::cancel))
         .route("/api/projects", get(projects::list).post(projects::create))
         .route("/api/projects/manage", get(projects::manage))
         .route("/api/projects/{project_id}", get(projects::get).patch(projects::patch).delete(projects::remove))
@@ -1345,8 +1320,6 @@ fn router_with_services_with_policies_and_integrations(
             get(attachments::page),
         )
         .route("/api/agents/{agent_id}/runs/{run_id}", get(runs::get_run))
-        .route("/api/agents/{agent_id}/runs/{run_id}/quote-comparison", get(outcomes::quote_comparison))
-        .route("/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft", axum::routing::post(mail::create_quote_draft))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome", get(outcomes::get))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/accept", axum::routing::post(outcomes::accept))
         .route("/api/agents/{agent_id}/runs/{run_id}/outcome/close", axum::routing::post(outcomes::close))
@@ -1415,32 +1388,15 @@ fn router_with_services_with_policies_and_integrations(
         )
         .route(
             "/api/agents/{agent_id}/app-sessions/{session_id}/stop",
-            axum::routing::post(coding::stop_app_session),
+            axum::routing::post(process_sessions::stop_app_session),
         )
         .route(
             "/api/agents/{agent_id}/acp-sessions/{session_id}/stop",
-            axum::routing::post(coding::stop_acp_session),
+            axum::routing::post(process_sessions::stop_acp_session),
         )
         .route(
             "/api/agents/{agent_id}/acp-sessions/{session_id}/cancel",
-            axum::routing::post(coding::cancel_acp_session),
-        )
-        .route(
-            "/api/agents/{agent_id}/coding-keys",
-            get(coding::get_coding_keys).put(coding::put_coding_keys),
-        )
-        .route("/api/coding-apps", get(coding::list_coding_apps))
-        .route(
-            "/api/foreign-sessions",
-            get(foreign_sessions::list_foreign_sessions),
-        )
-        .route(
-            "/api/foreign-sessions/{handle}/preview",
-            get(foreign_sessions::preview_foreign_session),
-        )
-        .route(
-            "/api/agents/{agent_id}/foreign-sessions/{handle}/import",
-            axum::routing::post(foreign_sessions::import_foreign_session),
+            axum::routing::post(process_sessions::cancel_acp_session),
         )
         .route(
             "/api/agents/{agent_id}/approval-rules",
@@ -1553,7 +1509,6 @@ fn router_with_services_with_policies_and_integrations(
             axum::routing::post(system::action),
         )
         .route("/api/ready", get(ready_entry))
-        .route("/api/first-task", axum::routing::post(first_task::start))
         .route(
             "/api/workspace",
             get(get_workspace_entry).put(put_workspace_entry),
@@ -2464,10 +2419,17 @@ async fn list_agents_entry(State(state): State<AppState>, uri: Uri) -> AxumRespo
 async fn create_agent_entry(State(state): State<AppState>, request: AxumRequest) -> AxumResponse {
     match read_limited_body(request, state.config.max_request_bytes).await {
         Ok(body) => {
-            let _transaction = state.agent_runs.control_plane_transaction().await;
-            match agents::handle_create_agent(body, &state.daemon).await {
-                Ok(response) => json_response(StatusCode::CREATED, &response),
-                Err(error) => error.into_response(),
+            let operation = tokio::spawn(async move {
+                let _transaction = state.agent_runs.control_plane_transaction().await;
+                agents::handle_create_agent(body, &state.daemon).await
+            });
+            match operation.await {
+                Ok(Ok(response)) => json_response(StatusCode::CREATED, &response),
+                Ok(Err(error)) => error.into_response(),
+                Err(error) => {
+                    ApiError::service_unavailable(format!("agent creation failed: {error}"))
+                        .into_response()
+                }
             }
         }
         Err(response) => response,
@@ -3330,10 +3292,9 @@ async fn workspace_files_entry(
     get,
     path = "/api/workspace/file",
     tag = "workspace",
-    params(("path" = String, Query, description = "Relative workspace file path"),
-        ("cursor" = Option<String>, Query, description = "Hash-bound next structural Office content page")),
+    params(("path" = String, Query, description = "Relative workspace file path")),
     responses(
-        (status = 200, description = "Bounded text, generated-document content, or exact receipted structural Office preview", body = workspace_files::WorkspaceFileResponse),
+        (status = 200, description = "Bounded text, generated file content, or a verified download", body = workspace_files::WorkspaceFileResponse),
         (status = 400, description = "Excluded path or unsupported content", body = ErrorBody),
         (status = 404, description = "File not found", body = ErrorBody),
         (status = 409, description = "No configured workspace", body = ErrorBody)
@@ -3348,18 +3309,14 @@ async fn workspace_file_entry(State(state): State<AppState>, request: AxumReques
         }
         .into_response();
     }
-    let (path, cursor) = match request_query(request.uri()) {
+    let path = match request_query(request.uri()) {
         Ok(query) => match query.get("path") {
-            Some(path) => (path.clone(), query.get("cursor").cloned()),
+            Some(path) => path.clone(),
             None => return ApiError::bad_request_static("path is required").into_response(),
         },
         Err(()) => return ApiError::malformed_request().into_response(),
     };
-    let preview = if cursor.is_none() {
-        workspace_files::preview(&state.daemon, path).await
-    } else {
-        workspace_files::preview_with_cursor(&state.daemon, path, cursor).await
-    };
+    let preview = workspace_files::preview(&state.daemon, path).await;
     let mut response = match preview {
         Ok(file) => json_response(StatusCode::OK, &file),
         Err(error) => error.into_response(),
@@ -3380,9 +3337,9 @@ struct WorkspaceDownloadQuery {
     get,
     path = "/api/workspace/file/download",
     tag = "workspace",
-    params(("path" = String, Query, description = "Relative report, verified generated document, or exact server-receipted Office workspace path")),
+    params(("path" = String, Query, description = "Relative path of a workspace report or verified saved file")),
     responses(
-        (status = 200, description = "Current snapshot: UTF-8 reports up to 1 MiB, generated or exact receipted documents up to 4 MiB", content_type = "application/octet-stream"),
+        (status = 200, description = "UTF-8 reports up to 1 MiB or verified saved files up to 4 MiB", content_type = "application/octet-stream"),
         (status = 400, description = "Malformed query, excluded path or unsupported content", body = ErrorBody),
         (status = 403, description = "Local owner authorization required", body = ErrorBody),
         (status = 404, description = "File not found", body = ErrorBody),
@@ -3480,10 +3437,7 @@ mod tests {
     mod capabilities;
     mod core_memory;
     mod docs_contracts;
-    mod document_edit_permissions;
-    mod document_edits;
     mod events;
-    mod foreign_sessions;
     mod goals;
     mod jobs;
     mod learning_reviews;

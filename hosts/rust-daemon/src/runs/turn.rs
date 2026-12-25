@@ -103,6 +103,9 @@ fn current_admission(
     check_project: bool,
 ) -> Result<(), String> {
     validate(record)?;
+    if record.has_read_only_input() {
+        return Err("This saved request is read-only".into());
+    }
     if check_project {
         crate::projects::validate_queued_witness(state, record)
             .map_err(|_| "Project context changed; owner review is required".to_string())?;

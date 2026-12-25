@@ -1,7 +1,6 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import {
   useEffect,
-  useCallback,
   useMemo,
   useRef,
   useState,
@@ -14,14 +13,18 @@ import {
   type Session,
   type BrowserSelection,
   type UploadedAttachment,
-  validPreviewEditContext,
-  type PreviewEditContext,
   type OutcomeDefinition,
 } from '@animaos/sdk';
 
 import { useSaveToMemory } from '../../hooks/useSaveToMemory';
-import { DecidedApprovals, useDecidedApprovals } from '../../lib/decided-approvals';
-import { setPresenceSpeaking, setPresenceWaitingForAnswer } from '../../lib/presence';
+import {
+  DecidedApprovals,
+  useDecidedApprovals,
+} from '../../lib/decided-approvals';
+import {
+  setPresenceSpeaking,
+  setPresenceWaitingForAnswer,
+} from '../../lib/presence';
 import { useSessionDetails } from '../../hooks/useSessionUsage';
 import { describeTrigger } from '../../lib/automations';
 import type { ComposerIntent } from '../../lib/composer-intents';
@@ -40,8 +43,8 @@ import {
 } from './ApprovalCard';
 import { ownerNameFromSystem } from '../../lib/owner-name';
 import { ChatGreeting } from '../ConversationStarters';
-import { FirstTaskLauncher } from '../onboarding/FirstTaskGuide';
 import type { RecentChats } from '../ConversationStarters';
+import { PreviousLocalResult } from '../PreviousLocalResult';
 import type { ComposerModeState, ComposerModelState } from '../ComposerMode';
 import {
   buildHistory,
@@ -87,11 +90,8 @@ export interface SessionComposerState {
   sending: boolean;
   disabled: boolean;
   offline: boolean;
-  onSend: (text?: string, documentEditContext?: PreviewEditContext, outcome?: OutcomeDefinition | null) => void;
-  /** A recovered or revised edit remains visible until it is sent or discarded. */
-  documentEditContext?: PreviewEditContext;
+  onSend: (text?: string, outcome?: OutcomeDefinition | null) => void;
   outcome?: OutcomeDefinition;
-  onClearDocumentEditContext?: () => void;
   error: string | null;
   onDismissError: () => void;
   recovery?: {
@@ -417,74 +417,111 @@ export function SessionView({
     saveAgentId === agent.id ? agent.name : GENERIC_SAVE_AGENT_NAME;
   const sessionId = session?.id ?? null;
   const viewRef = useRef<HTMLElement | null>(null);
-  const [previewSelection, setPreviewSelection] = useState<PreviewEditContext | null>(null);
-  const [imageSelectionError, setImageSelectionError] = useState<string | null>(null);
+  const [imageSelectionError, setImageSelectionError] = useState<string | null>(
+    null,
+  );
   const [imageDraftFocus, setImageDraftFocus] = useState(0);
-  const selectedEditContext = previewSelection ?? composer.documentEditContext ?? null;
-  const selectionSubmitted = useRef(false);
-  const selectionGeneration = useRef(0);
-  const clearRecoveredEdit = composer.onClearDocumentEditContext;
-  useResetOnChange([session?.agentId, sessionId, session?.clearGeneration, composer.disabled, composer.offline], () => {
-    setPreviewSelection(null);
-    setImageSelectionError(null);
-    setImageDraftFocus(0);
-    selectionSubmitted.current = false;
-    selectionGeneration.current++;
-  });
-  const choosePreviewSelection = useCallback((context: PreviewEditContext | null) => {
-    selectionGeneration.current++;
-    setPreviewSelection(context && validPreviewEditContext(context) ? context : null);
-    if (!context) clearRecoveredEdit?.();
-  }, [clearRecoveredEdit]);
+  useResetOnChange(
+    [
+      session?.agentId,
+      sessionId,
+      session?.clearGeneration,
+      composer.disabled,
+      composer.offline,
+    ],
+    () => {
+      setImageSelectionError(null);
+      setImageDraftFocus(0);
+    },
+  );
   const chooseSavedImage = (attachment: UploadedAttachment): boolean => {
-    if (!session?.capabilities.send || composer.disabled || composer.offline || composer.sending || !composer.attachments?.onUseSaved) return false;
-    const otherImage = composer.attachments.items.some((item) => (item.kind === 'image' || item.attachment?.kind === 'image' || item.savedAttachmentId) && (item.attachment?.id ?? item.savedAttachmentId) !== attachment.id);
+    if (
+      !session?.capabilities.send ||
+      composer.disabled ||
+      composer.offline ||
+      composer.sending ||
+      !composer.attachments?.onUseSaved
+    )
+      return false;
+    const otherImage = composer.attachments.items.some(
+      (item) =>
+        (item.kind === 'image' ||
+          item.attachment?.kind === 'image' ||
+          item.savedAttachmentId) &&
+        (item.attachment?.id ?? item.savedAttachmentId) !== attachment.id,
+    );
     if (otherImage) {
-      setImageSelectionError('Remove the other selected image before choosing this version to edit.');
+      setImageSelectionError(
+        'Remove the other selected image before choosing this version to edit.',
+      );
       return false;
     }
     if (!composer.attachments.onUseSaved(attachment)) {
-      setImageSelectionError('This saved image could not be added. Remove an attachment and try again.');
+      setImageSelectionError(
+        'This saved image could not be added. Remove an attachment and try again.',
+      );
       return false;
     }
-    choosePreviewSelection(null);
     setImageSelectionError(null);
     setImageDraftFocus((value) => value + 1);
     return true;
   };
   useEffect(() => {
     if (!imageDraftFocus) return;
-    const frame = requestAnimationFrame(() => viewRef.current?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')?.focus());
+    const frame = requestAnimationFrame(() =>
+      viewRef.current
+        ?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')
+        ?.focus(),
+    );
     return () => cancelAnimationFrame(frame);
   }, [imageDraftFocus]);
-  const imageRefresh = useMemo(() => ({ messages, runs, contextRefreshKey }), [messages, runs, contextRefreshKey]);
+  const imageRefresh = useMemo(
+    () => ({ messages, runs, contextRefreshKey }),
+    [messages, runs, contextRefreshKey],
+  );
   const knownImageWork = useMemo(() => {
-    const imageTool = (name: unknown) => name === 'generate_image' || name === 'edit_image';
-    if (runs.some(({ run, tools }) => run.agentId === session?.agentId && run.sessionId === sessionId &&
-      (run.toolsStarted.some(imageTool) || run.actionReceipts?.some((receipt) => imageTool(receipt.name)) || tools.some((tool) => imageTool(tool.name))))) return true;
-    const imageCalls = new Set(messages.flatMap((message) => {
-      const calls = message.role === 'Assistant' ? message.content.metadata?.toolCalls : null;
-      return Array.isArray(calls) ? calls.flatMap((call: unknown) => {
-        if (!call || typeof call !== 'object' || !('name' in call) || !('id' in call)) return [];
-        return imageTool(call.name) && typeof call.id === 'string' ? [call.id] : [];
-      }) : [];
-    }));
-    return messages.some((message) => message.role === 'Tool' && typeof message.content.metadata?.toolCallId === 'string' && imageCalls.has(message.content.metadata.toolCallId));
+    const imageTool = (name: unknown) =>
+      name === 'generate_image' || name === 'edit_image';
+    if (
+      runs.some(
+        ({ run, tools }) =>
+          run.agentId === session?.agentId &&
+          run.sessionId === sessionId &&
+          (run.toolsStarted.some(imageTool) ||
+            run.actionReceipts?.some((receipt) => imageTool(receipt.name)) ||
+            tools.some((tool) => imageTool(tool.name))),
+      )
+    )
+      return true;
+    const imageCalls = new Set(
+      messages.flatMap((message) => {
+        const calls =
+          message.role === 'Assistant'
+            ? message.content.metadata?.toolCalls
+            : null;
+        return Array.isArray(calls)
+          ? calls.flatMap((call: unknown) => {
+              if (
+                !call ||
+                typeof call !== 'object' ||
+                !('name' in call) ||
+                !('id' in call)
+              )
+                return [];
+              return imageTool(call.name) && typeof call.id === 'string'
+                ? [call.id]
+                : [];
+            })
+          : [];
+      }),
+    );
+    return messages.some(
+      (message) =>
+        message.role === 'Tool' &&
+        typeof message.content.metadata?.toolCallId === 'string' &&
+        imageCalls.has(message.content.metadata.toolCallId),
+    );
   }, [messages, runs, session?.agentId, sessionId]);
-  useEffect(() => {
-    if (!selectedEditContext) return;
-    const generation = selectionGeneration.current;
-    // Wait for the draft chip and the phone's return to the conversation to commit.
-    const frame = requestAnimationFrame(() => {
-      if (selectionGeneration.current === generation) viewRef.current?.querySelector<HTMLTextAreaElement>('[data-workspace-composer]')?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [selectedEditContext]);
-  useEffect(() => {
-    if (!selectionSubmitted.current || composer.draft) return;
-    selectionSubmitted.current = false;
-    setPreviewSelection(null);
-  }, [composer.draft]);
   const exportScope = useMemo(
     () =>
       saveAgentId && sessionId ? { agentId: saveAgentId, sessionId } : null,
@@ -504,35 +541,49 @@ export function SessionView({
   });
   const [{ advancedInput }] = useAppearancePreferences();
   const checks = useOutcomeChecks({
-    scope: JSON.stringify([session?.agentId ?? agent.id, sessionId, session?.clearGeneration,
-      session?.projectId, session?.projectBindingRevision, composer.savedAttachmentCount,
-      composer.attachments?.items.map((item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId)]),
+    scope: JSON.stringify([
+      session?.agentId ?? agent.id,
+      sessionId,
+      session?.clearGeneration,
+      session?.projectId,
+      session?.projectBindingRevision,
+      composer.savedAttachmentCount,
+      composer.attachments?.items.map(
+        (item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId,
+      ),
+    ]),
     text: composer.draft,
     advanced: advancedInput,
-    eligible: !selectedEditContext && !browserTask?.selection &&
-      (!session || (session.kind === 'chat' && ['web', 'api'].includes(session.origin) && !session.parentRunId && session.capabilities.send)) &&
-      Boolean(composer.outcome || composer.literalDraft || !/^\s*\//.test(composer.draft)),
+    eligible:
+      !browserTask?.selection &&
+      (!session ||
+        (session.kind === 'chat' &&
+          ['web', 'api'].includes(session.origin) &&
+          !session.parentRunId &&
+          session.capabilities.send)) &&
+      Boolean(
+        composer.outcome ||
+        composer.literalDraft ||
+        !/^\s*\//.test(composer.draft),
+      ),
     disabled: composer.disabled || composer.offline || composer.sending,
     project: Boolean(session?.projectId),
     recovered: composer.outcome,
   });
-  const waitingRunKey = JSON.stringify(interactions.clarifications
-    .filter((request) => request.status === 'pending')
-    .map((request) => request.runId));
+  const waitingRunKey = JSON.stringify(
+    interactions.clarifications
+      .filter((request) => request.status === 'pending')
+      .map((request) => request.runId),
+  );
   useEffect(() => {
     setPresenceWaitingForAnswer(JSON.parse(waitingRunKey));
     return () => setPresenceWaitingForAnswer([]);
   }, [waitingRunKey]);
   const sendWithSideQuestion = (override?: string) => {
     const text = override ?? composer.draft;
-    if (selectedEditContext && override === undefined) {
-      if (!text.trim() || composer.disabled || composer.offline || composer.sending) return;
-      selectionSubmitted.current = true;
-      composer.onSend(text, selectedEditContext);
-      return;
-    }
     if (
-      !composer.literalDraft && !composer.outcome &&
+      !composer.literalDraft &&
+      !composer.outcome &&
       session?.kind === 'chat' &&
       /^\s*\/btw(?:\s|$)/.test(text)
     ) {
@@ -551,12 +602,14 @@ export function SessionView({
     }
     checks.submit((definition) => {
       if (definition === undefined) composer.onSend(override);
-      else composer.onSend(override, undefined, definition);
+      else composer.onSend(override, definition);
     });
   };
   const voiceKey =
     composer.conversationKey ??
     `${session?.agentId ?? agent.id}\u0000${sessionId ?? 'home'}`;
+  const [browserOpen, setBrowserOpen] = useState(false);
+  useResetOnChange([voiceKey, missing], () => setBrowserOpen(false));
   const readAloud = useReadAloud(
     voiceKey,
     missing ||
@@ -662,61 +715,74 @@ export function SessionView({
           .flatMap(({ approvals }) => approvals)
           .find(decidedInComposer)
       : undefined;
-  // Browser task and spoken replies are extra inputs: they live behind the
-  // composer's + button, or stand alone when the session has no composer.
+  // The browser panel opens from the composer's + button, or stands alone
+  // when the session has no composer.
+  const browserControls = browserTask &&
+    (!session || session.kind === 'chat') && (
+      <BrowserTaskControls
+        key={voiceKey}
+        onDismiss={
+          footer.kind === 'composer'
+            ? () => {
+                browserTask.onSelection(null);
+                setBrowserOpen(false);
+              }
+            : undefined
+        }
+        agentId={agent.id}
+        runId={
+          runs
+            .filter((item) =>
+              runs.some(
+                ({ run }) =>
+                  run.status === 'running' ||
+                  run.status === 'awaiting_approval',
+              )
+                ? item.run.status === 'running' ||
+                  item.run.status === 'awaiting_approval'
+                : item.run.status !== 'queued',
+            )
+            .reduce<(typeof runs)[number] | null>(
+              (latest, item) =>
+                !latest || item.run.createdAtMs > latest.run.createdAtMs
+                  ? item
+                  : latest,
+              null,
+            )?.run.id ?? null
+        }
+        disabled={
+          composer.disabled ||
+          composer.sending ||
+          Boolean(composer.runActive) ||
+          checks.enabled
+        }
+        offline={composer.offline}
+        attachments={browserTask.attachments}
+        selection={browserTask.selection}
+        onSelection={browserTask.onSelection}
+      />
+    );
   const sessionTools = (
     <>
-      {browserTask && (!session || session.kind === 'chat') && (
-        <BrowserTaskControls
-          key={voiceKey}
-          agentId={agent.id}
-          runId={
-            runs
-              .filter((item) =>
-                runs.some(
-                  ({ run }) =>
-                    run.status === 'running' ||
-                    run.status === 'awaiting_approval',
-                )
-                  ? item.run.status === 'running' ||
-                    item.run.status === 'awaiting_approval'
-                  : item.run.status !== 'queued',
-              )
-              .reduce<(typeof runs)[number] | null>(
-                (latest, item) =>
-                  !latest || item.run.createdAtMs > latest.run.createdAtMs
-                    ? item
-                    : latest,
-                null,
-              )?.run.id ?? null
-          }
-          disabled={
-            composer.disabled || composer.sending || Boolean(composer.runActive) || checks.enabled
-          }
-          offline={composer.offline}
-          attachments={browserTask.attachments}
-          selection={browserTask.selection}
-          onSelection={browserTask.onSelection}
-        />
-      )}
+      {browserControls}
       {session?.kind === 'chat' &&
         composer.nativeVoice?.agentId === session.agentId &&
         composer.nativeVoice.sessionId === session.id && (
           <details className="composer-speech-options">
             <summary>Spoken replies</summary>
             <NativeSpeech
-            agentId={session.agentId}
-            sessionId={session.id}
-            conversationKey={voiceKey}
-            messages={messages}
-            disabled={
-              missing ||
-              composer.disabled ||
-              composer.offline ||
-              composer.sending ||
-              Boolean(composer.runActive) ||
-              composer.voiceDisabled === true
-            }
+              agentId={session.agentId}
+              sessionId={session.id}
+              conversationKey={voiceKey}
+              messages={messages}
+              disabled={
+                missing ||
+                composer.disabled ||
+                composer.offline ||
+                composer.sending ||
+                Boolean(composer.runActive) ||
+                composer.voiceDisabled === true
+              }
             />
           </details>
         )}
@@ -750,7 +816,10 @@ export function SessionView({
         <>
           {inlineResults}
           {session?.kind === 'chat' && (
-            <div className="conversation-questions" aria-label="Conversation questions">
+            <div
+              className="conversation-questions"
+              aria-label="Conversation questions"
+            >
               {interactions.clarifications.map((request) => (
                 <ClarificationCard
                   key={request.id}
@@ -797,20 +866,28 @@ export function SessionView({
     />
   );
   const projectId = session?.projectId;
-  const projectActions = session && (onMoveToProject || (projectId && onOpenProject)) ? (
-    <>
-      {projectId && onOpenProject && (
-        <button type="button" onClick={() => onOpenProject(projectId)}>Open project</button>
-      )}
-      {onMoveToProject && (
-        <button type="button" onClick={onMoveToProject}>Move to project</button>
-      )}
-    </>
-  ) : null;
+  const projectActions =
+    session && (onMoveToProject || (projectId && onOpenProject)) ? (
+      <>
+        {projectId && onOpenProject && (
+          <button type="button" onClick={() => onOpenProject(projectId)}>
+            Open project
+          </button>
+        )}
+        {onMoveToProject && (
+          <button type="button" onClick={onMoveToProject}>
+            Move to project
+          </button>
+        )}
+      </>
+    ) : null;
   // Under a Settings page the box asks about that page, so nothing greets.
   const emptyChat =
-    !composer.placeholder && (!session || session.kind === 'chat') &&
-    !loadingHistory && !thinking && items.length === 0;
+    !composer.placeholder &&
+    (!session || session.kind === 'chat') &&
+    !loadingHistory &&
+    !thinking &&
+    items.length === 0;
   const view = (
     <section
       ref={viewRef}
@@ -861,7 +938,11 @@ export function SessionView({
           <PendingGoalChecks
             session={session}
             automations={actions.automationCards.automations}
-            onCancel={actions.automationCards.online ? actions.onUndoAutomation : undefined}
+            onCancel={
+              actions.automationCards.online
+                ? actions.onUndoAutomation
+                : undefined
+            }
           />
         )}
         {session && controls && (
@@ -889,7 +970,9 @@ export function SessionView({
                 disabled={loadingOlder}
                 onClick={onLoadOlder}
               >
-                {historyAnchor.error ? 'Retry older messages' : 'Load older messages'}
+                {historyAnchor.error
+                  ? 'Retry older messages'
+                  : 'Load older messages'}
               </button>
             )}
             <button
@@ -913,8 +996,24 @@ export function SessionView({
         </div>
       </div>
       {renderMessages()}
-      {session?.kind === 'chat' && <ImageGallery agentId={session.agentId} sessionId={session.id} clearGeneration={session.clearGeneration ?? 0} refreshKey={imageRefresh} knownImageWork={knownImageWork} enabled={!composer.offline && !missing} />}
-      {imageSelectionError && <p role="alert" className="px-4 text-sm text-danger">{imageSelectionError}</p>}
+      {(!session || session.kind === 'chat') &&
+        !loadingHistory &&
+        items.length === 0 && <PreviousLocalResult />}
+      {session?.kind === 'chat' && (
+        <ImageGallery
+          agentId={session.agentId}
+          sessionId={session.id}
+          clearGeneration={session.clearGeneration ?? 0}
+          refreshKey={imageRefresh}
+          knownImageWork={knownImageWork}
+          enabled={!composer.offline && !missing}
+        />
+      )}
+      {imageSelectionError && (
+        <p role="alert" className="px-4 text-sm text-danger">
+          {imageSelectionError}
+        </p>
+      )}
       {session?.kind === 'chat' && skillDrafts && (
         <SessionSkillDrafts
           sessionId={session.id}
@@ -980,9 +1079,16 @@ export function SessionView({
           }
           runActive={composer.runActive}
           onStop={composer.onStop}
-          onSteer={selectedEditContext || checks.enabled || composer.outcome ? undefined : composer.onSteer}
+          onSteer={
+            checks.enabled || composer.outcome ? undefined : composer.onSteer
+          }
           conversationKey={voiceKey}
           voiceDisabled={composer.voiceDisabled}
+          onBrowserTask={
+            browserControls && !browserOpen
+              ? () => setBrowserOpen(true)
+              : undefined
+          }
           nativeVoice={
             !session || session.kind === 'chat'
               ? composer.nativeVoice
@@ -998,7 +1104,11 @@ export function SessionView({
           modeChip={advancedInput}
           files={ownChat ? composer.files : undefined}
           shortcuts={
-            ownChat && !composer.literalDraft && !composer.outcome && !checks.enabled
+            ownChat &&
+            !browserTask?.selection &&
+            !composer.literalDraft &&
+            !composer.outcome &&
+            !checks.enabled
               ? composer.shortcuts
               : undefined
           }
@@ -1020,17 +1130,29 @@ export function SessionView({
           model={advancedInput ? composer.model : undefined}
           tools={
             <>
-              {emptyChat && !composer.draft && !composer.disabled &&
+              {emptyChat &&
+                !composer.draft &&
+                !composer.disabled &&
                 !composer.attachments?.items.length && (
                   <div className="chat-welcome">
                     <ChatGreeting
-                      name={agent.workspaceRole === 'helper' ? undefined : ownerNameFromSystem(agent.system)}
+                      name={
+                        agent.workspaceRole === 'helper'
+                          ? undefined
+                          : ownerNameFromSystem(agent.system)
+                      }
                     />
-                    <FirstTaskLauncher location="chat" />
                   </div>
                 )}
+              {browserOpen && browserControls && (
+                <div className="session-tools composer-browser-tools">
+                  {browserControls}
+                </div>
+              )}
               {checks.controls}
-              {session?.kind === 'chat' && !composer.outcome && !composer.literalDraft &&
+              {session?.kind === 'chat' &&
+                !composer.outcome &&
+                !composer.literalDraft &&
                 /^\s*\/btw\s+\S/.test(composer.draft) && (
                   <button
                     type="button"
@@ -1043,7 +1165,6 @@ export function SessionView({
                 )}
             </>
           }
-          context={selectedEditContext ? <section role="region" aria-label="Selected content for edit" className="mb-2 rounded-xl border border-line bg-panel p-3 text-sm"><div className="flex items-center justify-between gap-3"><strong className="min-w-0 break-words">{revealInvisible(selectedEditContext.source.path).text}</strong><button type="button" className={ghostBtnCls} aria-label="Remove selected content" onClick={() => choosePreviewSelection(null)}>Remove</button></div><p className="max-h-24 overflow-auto whitespace-pre-wrap break-words">{revealInvisible(selectedEditContext.selection.kind === 'html_text' ? selectedEditContext.selection.expected_text : selectedEditContext.selection.label).text}</p><p className="text-xs text-ink-3">Describe the change below. You will review the proposal before it is applied.</p></section> : undefined}
         />
       ) : (
         <div className="session-footer-note" role="note">
@@ -1074,24 +1195,35 @@ export function SessionView({
   return (
     <ChatExportScope.Provider value={exportScope}>
       <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
-      <DecidedApprovals.Provider value={decided}>
-      <ProjectKnowledgeChatScope agentId={session?.agentId ?? agent.id} projectId={session?.projectId ?? null} sessionId={sessionId ?? ''}
-        clearGeneration={session?.clearGeneration ?? 0} bindingRevision={session?.projectBindingRevision ?? 0}>
-      {session?.kind === 'chat' ? (
-        <WorkspaceArtifactLayout
-          agentId={session.agentId}
-          sessionId={session.id}
-          clearGeneration={session.clearGeneration ?? 0}
-          onEditSelection={session.capabilities.send && !composer.disabled && !composer.offline && !checks.enabled ? choosePreviewSelection : undefined}
-          onUseSavedImage={session.capabilities.send && !composer.disabled && !composer.offline && composer.attachments?.onUseSaved ? chooseSavedImage : undefined}
-        >
-          {view}
-        </WorkspaceArtifactLayout>
-      ) : (
-        view
-      )}
-      </ProjectKnowledgeChatScope>
-      </DecidedApprovals.Provider>
+        <DecidedApprovals.Provider value={decided}>
+          <ProjectKnowledgeChatScope
+            agentId={session?.agentId ?? agent.id}
+            projectId={session?.projectId ?? null}
+            sessionId={sessionId ?? ''}
+            clearGeneration={session?.clearGeneration ?? 0}
+            bindingRevision={session?.projectBindingRevision ?? 0}
+          >
+            {session?.kind === 'chat' ? (
+              <WorkspaceArtifactLayout
+                agentId={session.agentId}
+                sessionId={session.id}
+                clearGeneration={session.clearGeneration ?? 0}
+                onUseSavedImage={
+                  session.capabilities.send &&
+                  !composer.disabled &&
+                  !composer.offline &&
+                  composer.attachments?.onUseSaved
+                    ? chooseSavedImage
+                    : undefined
+                }
+              >
+                {view}
+              </WorkspaceArtifactLayout>
+            ) : (
+              view
+            )}
+          </ProjectKnowledgeChatScope>
+        </DecidedApprovals.Provider>
       </ComposerApprovalId.Provider>
     </ChatExportScope.Provider>
   );

@@ -515,7 +515,6 @@ async fn model_reads_require_live_grant_current_workspace_and_known_arguments() 
         registry,
         new_shared_process_manager_with_limit(DEFAULT_MAX_BACKGROUND_PROCESSES),
         Some(temp.path().into()),
-        None,
     )
     .with_team(coordinator, false)
     .with_tool_results(Some(store.clone()));

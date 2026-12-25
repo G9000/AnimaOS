@@ -162,6 +162,13 @@ afterEach(() => {
 });
 
 describe('toAgentDetail', () => {
+  it('uses the saved permission mode without inferring one from old tools', () => {
+    const current = snapshot();
+    expect(toAgentDetail(current).permissionMode).toBeUndefined();
+    current.state.config.permissionMode = 'read_only';
+    expect(toAgentDetail(current).permissionMode).toBe('read_only');
+  });
+
   it('maps only the helper role; standalone agents carry no rank', () => {
     const helper = snapshot();
     helper.state.config.settings = { additional: { workspaceRole: 'helper' } };
@@ -256,13 +263,31 @@ describe('daemon agent requests', () => {
 
 describe('daemon workspace requests', () => {
   it('requests the project-knowledge picker purpose without changing the workspace picker', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ rootPath: 'D:\\Research' }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        Response.json({ rootPath: 'D:\\Research' }),
+      );
     vi.stubGlobal('fetch', fetchMock);
-    expect(await daemon.pickWorkspaceFolder()).toEqual({ rootPath: 'D:\\Research' });
-    expect(await daemon.pickKnowledgeFolder()).toEqual({ rootPath: 'D:\\Research' });
-    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+    expect(await daemon.pickWorkspaceFolder()).toEqual({
+      rootPath: 'D:\\Research',
+    });
+    expect(await daemon.pickKnowledgeFolder()).toEqual({
+      rootPath: 'D:\\Research',
+    });
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        url,
+        init?.method,
+        init?.body,
+      ]),
+    ).toEqual([
       ['/api/workspace/pick-folder', 'POST', undefined],
-      ['/api/workspace/pick-folder?purpose=project_knowledge', 'POST', undefined],
+      [
+        '/api/workspace/pick-folder?purpose=project_knowledge',
+        'POST',
+        undefined,
+      ],
     ]);
   });
   const workspaceState = {
@@ -402,7 +427,7 @@ describe('daemon workspace requests', () => {
     expect(state.rootPathExists).toBe(false);
   });
 
-  it('generateProfile POSTs preset, intent, model, and workspace identity', async () => {
+  it('generateProfile POSTs intent, model, and workspace identity', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -419,7 +444,6 @@ describe('daemon workspace requests', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const input = {
-      presetId: 'operator',
       intent: 'Runs the back office',
       provider: 'anthropic',
       model: 'claude-sonnet-4',
@@ -455,7 +479,6 @@ describe('daemon workspace requests', () => {
 
     const error = await daemon
       .generateProfile({
-        presetId: 'operator',
         intent: 'Runs the back office',
         provider: 'anthropic',
         model: 'claude-sonnet-4',
@@ -495,7 +518,6 @@ describe('daemon workspace requests', () => {
       },
       agent: {
         name: 'Anima',
-        presetId: 'operator',
         bio: 'A precise operator.',
         system: 'You are precise.',
         model: 'claude-sonnet-4',
@@ -561,7 +583,10 @@ describe('daemon workspace requests', () => {
     expect(result.found).toBe(true);
     if (!result.found) throw new Error('Expected an existing workspace');
     expect(result.companyName).toBe('Acme');
-    expect(result.agents.map((agent) => agent.name)).toEqual(['Anima', 'Scout']);
+    expect(result.agents.map((agent) => agent.name)).toEqual([
+      'Anima',
+      'Scout',
+    ]);
     expect(result.providerAvailable).toBe(true);
   });
 
@@ -596,12 +621,19 @@ describe('daemon workspace requests', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(
         new Response(
-          JSON.stringify({ found: true, companyName: 'Acme', agents: [], providerAvailable: true }),
+          JSON.stringify({
+            found: true,
+            companyName: 'Acme',
+            agents: [],
+            providerAvailable: true,
+          }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
       ),
     );
-    await expect(daemon.inspectWorkspace('/srv/company')).rejects.toThrow(/incomplete/);
+    await expect(daemon.inspectWorkspace('/srv/company')).rejects.toThrow(
+      /incomplete/,
+    );
   });
 
   it('resumeWorkspace posts rootPath and returns the envelope', async () => {
@@ -793,6 +825,19 @@ describe('daemon session requests', () => {
       'DELETE /api/agents/agent%201/sessions/chat%3A1',
       'GET /api/agents/agent%201/sessions/chat%3A1/export',
     ]);
+  });
+
+  it('keeps the original assistant text when old history includes a retired display hint', () => {
+    const message = toChatMessage({
+      id: 'saved',
+      role: 'assistant',
+      text: 'Original result and evidence',
+      attachments: [],
+      metadata: { runId: 'run', quoteComparison: true },
+      createdAtMs: 3,
+    });
+    expect(message.content.text).toBe('Original result and evidence');
+    expect(message.content.metadata?.runId).toBe('run');
   });
 
   it('adapts session messages and folds check-in prompts into a system line', () => {
@@ -1103,29 +1148,26 @@ it('uses same-origin selected Drive status, consent and local disconnect transpo
   });
 });
 
-describe('coding apps', () => {
+describe('interactive sessions', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('stops, cancels and reads keys at the agent-scoped paths', async () => {
+  it('stops sessions and cancels a turn at agent-scoped paths', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockImplementation(async () => Response.json({ keys: [] }));
+      .mockImplementation(async () =>
+        Response.json({ stopped: true, treeGone: true, cancelled: true }),
+      );
     vi.stubGlobal('fetch', fetchMock);
     await daemon.stopAppSession('agent /?', 'app-3');
     await daemon.cancelAcpTurn('agent /?', 'acp-1');
     await daemon.stopAcpSession('agent /?', 'acp-1');
-    await daemon.setCodingKeys('agent /?', ['OPENAI_API_KEY']);
     expect(
       fetchMock.mock.calls.map(([url, init]) => [url, init?.method]),
     ).toEqual([
       ['/api/agents/agent%20%2F%3F/app-sessions/app-3/stop', 'POST'],
       ['/api/agents/agent%20%2F%3F/acp-sessions/acp-1/cancel', 'POST'],
       ['/api/agents/agent%20%2F%3F/acp-sessions/acp-1/stop', 'POST'],
-      ['/api/agents/agent%20%2F%3F/coding-keys', 'PUT'],
     ]);
-    expect(JSON.parse(fetchMock.mock.calls[3][1]!.body as string)).toEqual({
-      enabled: ['OPENAI_API_KEY'],
-    });
   });
 
   it('reads and changes how much an agent asks', async () => {

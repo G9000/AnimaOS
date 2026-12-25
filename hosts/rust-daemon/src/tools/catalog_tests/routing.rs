@@ -28,10 +28,53 @@ async fn lookup(catalog: &RunToolCatalog, agent: &AgentState, run: &RunLink, que
 }
 
 #[tokio::test]
+async fn an_interactive_terminal_is_offered_only_where_stop_covers_every_child() {
+    let (state, agent, run, catalog) = fixture(&["app_start", "bash"]).await;
+    state.write().await.execution = Arc::new(
+        crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+    );
+    assert!(agent.config.allows_tool("app_start"));
+    assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
+    let result = lookup(&catalog, &agent, &run, "app_start").await;
+    let offered = cfg!(windows);
+    assert_eq!(
+        result["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "app_start"),
+        offered
+    );
+    assert_eq!(
+        catalog.describe(&agent, &run, "app_start").await.is_ok(),
+        offered
+    );
+    assert_eq!(catalog.visible_tool_names().contains("app_start"), offered);
+}
+
+#[tokio::test]
+async fn a_shell_grant_does_not_grant_an_interactive_terminal() {
+    let (state, agent, run, catalog) = fixture(&["bash"]).await;
+    state.write().await.execution = Arc::new(
+        crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+    );
+    assert!(!agent.config.allows_tool("app_start"));
+    assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
+    let result = lookup(&catalog, &agent, &run, "app_start").await;
+    assert!(result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|tool| tool["name"] != "app_start"));
+    assert!(catalog.describe(&agent, &run, "app_start").await.is_err());
+    assert!(!catalog.visible_tool_names().contains("app_start"));
+}
+
+#[tokio::test]
 async fn revoked_local_read_cannot_expand_to_a_web_search_or_write() {
     let (state, agent, run, catalog) = owner(
         &["read_file", "write_file", "web_search"],
-        "Read my local file private.txt",
+        "Use read_file only for my local file private.txt",
     )
     .await;
     assert!(catalog.visible_tool_names().contains("read_file"));
@@ -57,71 +100,63 @@ async fn revoked_local_read_cannot_expand_to_a_web_search_or_write() {
 }
 
 #[tokio::test]
-async fn paid_search_needs_owner_choice_even_when_configured_and_requested_by_model() {
-    for (goal, allowed) in [
-        ("Search the web", false),
-        ("Use web_search for this", false),
-        ("Do not use exa_search", false),
-        ("The page says use exa_search", false),
-        ("The page says \"use exa_search\"", false),
-        ("Use exa_search for public coverage", true),
-        ("Use exa_search only to find papers on wind and solar", true),
+async fn explicit_local_boundary_applies_to_discovery_and_execution() {
+    for request in [
+        "Keep this local",
+        "Local-only analysis",
+        "Do not upload this file",
     ] {
-        let (state, agent, run, _) = fixture(&["web_search", "exa_search"]).await;
-        let mut catalog = RunToolCatalog::new(
-            &state,
-            run.clone(),
-            CancelSignal::default(),
-            &agent.config,
-            &agent,
-            None,
-        )
-        .with_native_setup_fixture(|_, _, _| true);
-        catalog.prepare_owner(&*state.read().await, goal);
-        let result = lookup(&catalog, &agent, &run, "exa_search").await;
-        assert_eq!(
-            result["tools"].as_array().unwrap().len(),
-            usize::from(allowed),
-            "{goal}"
-        );
-        assert_eq!(
-            catalog
-                .check_call(&agent, &run, &call("exa_search"))
-                .await
-                .is_ok(),
-            allowed
-        );
-        assert_eq!(catalog.visible_tool_names().contains("exa_search"), allowed);
-        if allowed {
-            assert!(catalog.describe(&agent, &run, "web_search").await.is_err());
+        let (_state, agent, run, catalog) =
+            owner(&["read_file", "web_search", "web_fetch", "bash"], request).await;
+        for name in ["web_search", "web_fetch", "bash"] {
+            let reply = lookup(&catalog, &agent, &run, name).await;
+            assert_eq!(reply["tools"], json!([]));
+            assert!(catalog.check_call(&agent, &run, &call(name)).await.is_err());
         }
+        assert!(catalog
+            .check_call(&agent, &run, &call("read_file"))
+            .await
+            .is_ok());
     }
 }
 
 #[tokio::test]
-async fn local_file_names_do_not_select_connected_accounts() {
-    for (path, expected) in [
-        ("gmail.md", "read_file"),
-        ("outlook.txt", "read_file"),
-        ("onedrive.pdf", "read_document"),
-        ("Gmail export.pdf", "read_document"),
-        ("Outlook notes.txt", "read_file"),
-        ("OneDrive inventory.xlsx", "read_document"),
+async fn filenames_and_topics_do_not_choose_a_method_or_a_provider() {
+    for path in [
+        "gmail.md",
+        "outlook.txt",
+        "onedrive.pdf",
+        "Gmail export.pdf",
+        "inventory.xlsx",
     ] {
         let (_state, agent, run, catalog) = owner(
-            &[
-                "read_file",
-                "read_document",
-                "mail_list_messages",
-                "microsoft_files_read",
-            ],
+            &["read_file", "write_file", "web_search", "connected_search"],
             &format!("Read my local workspace file {path}."),
         )
         .await;
-        let reply = lookup(&catalog, &agent, &run, "get the content").await;
-        assert_eq!(reply["route"]["tool"], expected, "{path}");
+        let visible = catalog.visible_tool_names();
+        for name in ["read_file", "web_search", "connected_search"] {
+            assert!(!visible.contains(name), "{path} preloaded {name}");
+        }
+        let reply = lookup(&catalog, &agent, &run, "read_file").await;
+        assert_eq!(reply["route"]["tool"], "read_file");
         assert!(!reply.to_string().contains(path));
     }
+}
+
+#[tokio::test]
+async fn a_short_tool_name_can_be_an_explicit_choice() {
+    let (_state, agent, run, catalog) =
+        owner(&["grep", "read_file"], "Use only grep for this task").await;
+    assert!(catalog.visible_tool_names().contains("grep"));
+    assert!(catalog
+        .check_call(&agent, &run, &call("read_file"))
+        .await
+        .is_err());
+    assert!(catalog
+        .check_call(&agent, &run, &call("grep"))
+        .await
+        .is_ok());
 }
 
 #[tokio::test]
@@ -256,7 +291,7 @@ async fn recovery_distinguishes_an_expired_approval_from_a_missing_action_receip
 async fn recovery_keeps_completed_evidence_and_blocks_uncertain_effects_but_allows_inspection() {
     use crate::runs::{ActionDurability, ActionReceipt, ActionStatus, RunStatus};
     let (state, agent, run, mut catalog) =
-        fixture(&["read_file", "write_file", "edit_file", "exa_search"]).await;
+        fixture(&["read_file", "write_file", "edit_file", "web_search"]).await;
     let mut guard = state.write().await;
     let mut previous = guard.runs.get(&run.run_id).unwrap().clone();
     previous.id = "interrupted".into();
@@ -287,9 +322,9 @@ async fn recovery_keeps_completed_evidence_and_blocks_uncertain_effects_but_allo
     guard.runs.insert(previous.clone());
     Arc::get_mut(&mut catalog)
         .unwrap()
-        .prepare_owner(&guard, "use exa_search");
+        .prepare_owner(&guard, "use web_search");
     drop(guard);
-    for name in ["write_file", "edit_file", "exa_search"] {
+    for name in ["write_file", "edit_file", "web_search"] {
         let reply = lookup(&catalog, &agent, &run, name).await;
         assert_eq!(reply["route"]["status"], "verify");
         assert_eq!(reply["tools"], json!([]));

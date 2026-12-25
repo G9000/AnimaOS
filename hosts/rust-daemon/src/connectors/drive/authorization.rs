@@ -107,7 +107,7 @@ impl DriveManager {
             );
             prior
         };
-        if let Err(error) = self.edit_record(previous, next.clone(), Some(false)).await {
+        if let Err(error) = self.edit_record(previous, next.clone()).await {
             let mut pending = self.inner.pending.lock().await;
             pending.remove(&nonce);
             for (key, p) in prior_pending {
@@ -252,8 +252,7 @@ impl DriveManager {
         }
         let mut intent = previous.clone();
         queue_cleanup(&mut intent, previous.generation.clone())?;
-        self.edit_record(Some(previous), intent.clone(), None)
-            .await?;
+        self.edit_record(Some(previous), intent.clone()).await?;
         if tokio::time::Instant::now() >= deadline {
             let _ = self.compensate_put(&intent).await;
             return Err(DriveError::Deadline);
@@ -281,10 +280,7 @@ impl DriveManager {
         next.account_label = identity.label;
         next.updated_at_ms = now_ms();
         next.cleanup_generations.retain(|g| g != &next.generation);
-        if let Err(error) = self
-            .edit_record(Some(intent.clone()), next.clone(), Some(true))
-            .await
-        {
+        if let Err(error) = self.edit_record(Some(intent.clone()), next.clone()).await {
             let _ = self.compensate_put(&intent).await;
             return Err(error);
         }
@@ -302,9 +298,7 @@ impl DriveManager {
         let mut failed = intent.clone();
         failed.status = DriveStatus::ReauthRequired;
         failed.updated_at_ms = now_ms();
-        let _ = self
-            .edit_record(Some(intent.clone()), failed, Some(false))
-            .await;
+        let _ = self.edit_record(Some(intent.clone()), failed).await;
         // Never rely on compensation persistence succeeding to clean the captured generation.
         self.inner
             .credentials
@@ -404,9 +398,7 @@ impl DriveManager {
                 let mut next = capture.clone();
                 next.status = DriveStatus::ReauthRequired;
                 next.updated_at_ms = now_ms();
-                manager
-                    .edit_record(Some(capture), next, Some(false))
-                    .await?;
+                manager.edit_record(Some(capture), next).await?;
             }
             result
         })

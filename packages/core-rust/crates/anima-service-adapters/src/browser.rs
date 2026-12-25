@@ -938,7 +938,7 @@ mod tests {
     #[test]
     fn m46_valid_scope_and_finite_operation_preserve_literal_values() {
         let scope = BrowserScope {
-            id: "quote-task_1".into(),
+            id: "export-task_1".into(),
             revision: 1,
             origin: "http://127.0.0.1:41873".into(),
             public_ipv4_pin: None,
@@ -946,14 +946,14 @@ mod tests {
             interactive: None,
             routes: vec![
                 BrowserRoute {
-                    id: "offers".into(),
+                    id: "resources".into(),
                     method: BrowserMethod::Get,
-                    path: "/offers".into(),
+                    path: "/resources".into(),
                 },
                 BrowserRoute {
-                    id: "quote".into(),
+                    id: "export".into(),
                     method: BrowserMethod::Post,
-                    path: "/quote".into(),
+                    path: "/export".into(),
                 },
             ],
             input_ids: vec!["request-csv_1".into()],
@@ -993,7 +993,7 @@ mod tests {
     }
     fn sample() -> BrowserScope {
         BrowserScope {
-            id: "quote-task_1".into(),
+            id: "export-task_1".into(),
             revision: 1,
             origin: "http://127.0.0.1:41873".into(),
             public_ipv4_pin: None,
@@ -1001,14 +1001,14 @@ mod tests {
             interactive: None,
             routes: vec![
                 BrowserRoute {
-                    id: "offers".into(),
+                    id: "resources".into(),
                     method: BrowserMethod::Get,
-                    path: "/offers".into(),
+                    path: "/resources".into(),
                 },
                 BrowserRoute {
-                    id: "quote".into(),
+                    id: "export".into(),
                     method: BrowserMethod::Post,
-                    path: "/quote".into(),
+                    path: "/export".into(),
                 },
             ],
             input_ids: vec!["request-csv_1".into()],
@@ -1046,11 +1046,11 @@ mod tests {
         BrowserObservation {
             current_url: None,
             document_generation: 1,
-            route_id: "offers".into(),
+            route_id: "resources".into(),
             nodes: vec![BrowserNode {
                 node: node(),
                 role: "button".into(),
-                label: "Quote A".into(),
+                label: "Resource A".into(),
             }],
             shortened: false,
             omitted_nodes: 0,
@@ -1079,7 +1079,7 @@ mod tests {
         let scope = sample();
         let mut operations = vec![
             BrowserOperation::Navigate {
-                route_id: "offers".into(),
+                route_id: "resources".into(),
             },
             BrowserOperation::Observe { screenshot: false },
             BrowserOperation::Observe { screenshot: true },
@@ -1124,7 +1124,7 @@ mod tests {
         }
         for operation in [
             BrowserOperation::Navigate {
-                route_id: "quote".into(),
+                route_id: "export".into(),
             },
             BrowserOperation::Navigate {
                 route_id: "foreign".into(),
@@ -1187,24 +1187,24 @@ mod tests {
                 BrowserErrorCode::Invalid,
             );
         }
-        for path in ["/", "/app.js", "/assets/quote-csv_1.csv", "/offers/"] {
+        for path in ["/", "/app.js", "/assets/export-csv_1.csv", "/resources/"] {
             let mut scope = sample();
             scope.routes[0].path = path.into();
             validate_scope(&scope).unwrap();
         }
         for path in [
-            "offers",
+            "resources",
             "//sink",
-            "/offers//child",
+            "/resources//child",
             "/.",
             "/..",
-            "/offers/../quote",
-            "/offers/./quote",
+            "/resources/../export",
+            "/resources/./export",
             "/%2e%2e",
-            "/offers?q=1",
-            "/offers#x",
-            "/offers\\quote",
-            "/offers:quote",
+            "/resources?q=1",
+            "/resources#x",
+            "/resources\\export",
+            "/resources:export",
             "/π",
             "/\0",
         ] {
@@ -1224,7 +1224,7 @@ mod tests {
         assert!(old_json.get("publicIpv4Pin").is_none());
         assert_eq!(
             scope_digest(&loopback).unwrap(),
-            "8a921f1b63fece7799c595fa856d71c03398ce6258f1ccff41022b6680a2a442"
+            "308b7ffb00e7a74e6495065d7b3fc18cbf80efc7a0fcb22a095a4aa875158500"
         );
         assert_eq!(
             scope_digest(&loopback).unwrap(),

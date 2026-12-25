@@ -46,6 +46,7 @@ impl Drop for PhysicalPermit {
 #[derive(Clone, Default)]
 pub(crate) struct ExecutionService {
     host_execution_allowed: bool,
+    local_owner_modes: bool,
     targets: Arc<BTreeMap<String, Arc<Target>>>,
     receipts: Arc<Mutex<BTreeMap<String, OwnedReceipt>>>,
     active: Arc<Mutex<BTreeMap<String, CancelSignal>>>,
@@ -104,18 +105,26 @@ impl ExecutionService {
             settled.await;
         }
     }
-    pub(crate) fn from_environment(workspace_root: Option<&Path>) -> Result<Self, String> {
+    pub(crate) fn for_listener(loopback: bool, operator: Option<bool>) -> Self {
+        Self {
+            host_execution_allowed: operator == Some(true),
+            local_owner_modes: loopback && operator.is_none(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn from_environment(
+        workspace_root: Option<&Path>,
+        loopback: bool,
+    ) -> Result<Self, String> {
         let host_opt_in = match std::env::var("ANIMAOS_ALLOW_HOST_EXECUTION") {
-            Err(std::env::VarError::NotPresent) => false,
-            Ok(value) if value == "1" => true,
-            Ok(value) if value == "0" => false,
+            Err(std::env::VarError::NotPresent) => None,
+            Ok(value) if value == "1" => Some(true),
+            Ok(value) if value == "0" => Some(false),
             _ => return Err("ANIMAOS_ALLOW_HOST_EXECUTION must be 0 or 1".into()),
         };
         let Some(path) = std::env::var_os(config::CONFIG_ENV) else {
-            return Ok(Self {
-                host_execution_allowed: host_opt_in,
-                ..Self::default()
-            });
+            return Ok(Self::for_listener(loopback, host_opt_in));
         };
         let path = std::path::PathBuf::from(path);
         if !config::absolute_file(&path) {
@@ -135,11 +144,11 @@ impl ExecutionService {
         if std::fs::metadata(&canonical).map_or(true, |m| m.len() > 65_536) {
             return Err("Execution profiles exceed 64 KiB".into());
         }
-        let mut service = Self::from_json(
+        let service = Self::from_operator_profile(
             &std::fs::read_to_string(&canonical)
                 .map_err(|_| "Execution profiles cannot be read")?,
+            host_opt_in,
         )?;
-        service.host_execution_allowed |= host_opt_in;
         if let Some(root) = workspace_root.and_then(|r| std::fs::canonicalize(r).ok()) {
             for target in service.targets.values() {
                 let paths: Vec<&Path> = match &target.profile.backend {
@@ -156,7 +165,14 @@ impl ExecutionService {
         }
         Ok(service)
     }
+    #[cfg(test)]
     pub(crate) fn from_json(json: &str) -> Result<Self, String> {
+        Self::from_operator_profile(json, None)
+    }
+    pub(super) fn from_operator_profile(
+        json: &str,
+        operator: Option<bool>,
+    ) -> Result<Self, String> {
         if json.len() > 65_536 {
             return Err("Execution profiles exceed 64 KiB".into());
         }
@@ -183,7 +199,10 @@ impl ExecutionService {
             }
         }
         Ok(Self {
-            host_execution_allowed: config.allow_host_execution,
+            host_execution_allowed: match (config.allow_host_execution, operator) {
+                (Some(false), _) | (_, Some(false)) => false,
+                (profile, flag) => profile.or(flag).unwrap_or(false),
+            },
             targets: Arc::new(targets),
             ..Self::default()
         })
@@ -191,8 +210,22 @@ impl ExecutionService {
     pub(crate) fn targets(&self) -> Vec<TargetSummary> {
         self.targets.values().map(|t| t.profile.summary()).collect()
     }
+    #[cfg(test)]
     pub(crate) fn allows_host_execution(&self) -> bool {
         self.host_execution_allowed
+    }
+
+    pub(crate) fn supports_host_execution(&self) -> bool {
+        self.host_execution_allowed || self.local_owner_modes
+    }
+
+    pub(crate) fn allows_host_execution_for(&self, config: &anima_core::AgentConfig) -> bool {
+        use crate::permissions::PermissionMode;
+        match PermissionMode::of(config) {
+            Some(PermissionMode::ReadOnly) => false,
+            Some(_) => self.supports_host_execution(),
+            None => self.host_execution_allowed,
+        }
     }
     pub(crate) fn approval_binding(
         &self,

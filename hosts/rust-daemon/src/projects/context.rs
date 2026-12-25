@@ -1030,7 +1030,7 @@ pub(crate) async fn load_context_for_query(
                 sources.push(row);
                 continue;
             }
-            let generated_file = matches!(&resource.target, ProjectResourceTarget::WorkspaceFile { path } if crate::tools::generated_documents::format_from_path(path).is_some());
+            let generated_file = matches!(&resource.target, ProjectResourceTarget::WorkspaceFile { path } if crate::workspace_file_preview::format_from_path(path).is_some());
             let plain_file = matches!(
                 &resource.target,
                 ProjectResourceTarget::WorkspaceFile { .. }

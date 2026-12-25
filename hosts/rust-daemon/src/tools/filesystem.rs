@@ -57,7 +57,7 @@ pub(super) fn execute_read_file(
             &file_path,
             offset,
             limit,
-            tool_call.args.contains_key("for_use") || context.quote_turn.is_some(),
+            tool_call.args.contains_key("for_use"),
         )
         .await
         {

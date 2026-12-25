@@ -50,7 +50,9 @@ function hexToken(source: string, token: string): string {
     if (!alias) break;
     name = alias;
   }
-  throw new Error(`Unresolved color --${token} through ${[...seen].join(' -> ')}`);
+  throw new Error(
+    `Unresolved color --${token} through ${[...seen].join(' -> ')}`,
+  );
 }
 
 function relativeLuminance(hex: string): number {
@@ -82,7 +84,9 @@ describe('Phosphor console visual contract', () => {
   const studio = read('studio.css');
   const tokens = read('../../../design/phosphor/tokens.css');
   const theme = read('phosphor.css');
-  const palette = [cssRule(styles, '@theme'), cssRule(tokens, '.ph-dark')].join('\n');
+  const palette = [cssRule(styles, '@theme'), cssRule(tokens, '.ph-dark')].join(
+    '\n',
+  );
   const color = (name: string) => hexToken(palette, 'color-' + name);
   const productionPaths = [
     ...productionSources(sourceRoot),
@@ -114,7 +118,9 @@ describe('Phosphor console visual contract', () => {
       mint: '#87d7a3',
     })) {
       expect(color(name)).toBe(value);
-      expect(documented).toContain(`  ${name}: "${value}"`);
+      expect(documented).toMatch(
+        new RegExp(`^  ${name}: (['"])${value}\\1$`, 'm'),
+      );
     }
     expect(hexToken(palette, 'ph-focus')).toBe('#fb86be');
   });
@@ -259,7 +265,11 @@ describe('Phosphor console visual contract', () => {
 
   it('keeps ordinary conversation surfaces and secondary hover neutral', () => {
     const chat = read('components/ChatScreen.tsx');
-    const turn = between(chat, 'function ChatTurn', 'function ThinkingIndicator');
+    const turn = between(
+      chat,
+      'function ChatTurn',
+      'function ThinkingIndicator',
+    );
     const suggestions = read('components/ConversationStarters.tsx');
 
     expect(turn).toContain('className="chat-body ');
@@ -271,5 +281,4 @@ describe('Phosphor console visual contract', () => {
     expect(suggestions).not.toContain('accent');
     expect(suggestions).not.toMatch(/255,\s*57,\s*127/);
   });
-
 });

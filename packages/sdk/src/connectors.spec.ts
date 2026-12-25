@@ -135,6 +135,7 @@ describe('connector transport', () => {
     expect(
       await connectors.rejectMailDraft('a', 'gmail', 'c /?', 'd /?'),
     ).toEqual(draft);
+    expect(requests[3].init?.body).toBeUndefined();
     await connectors.disconnectMail('a', 'gmail', 'c /?');
     const prefix = '/api/agents/a/connectors/mail/gmail/c%20%2F%3F';
     expect(requests.map(({ url }) => url)).toEqual([

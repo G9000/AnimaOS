@@ -3,7 +3,7 @@
 ## Set up a connection from chat
 
 Starting a local stdio MCP process from chat requires an exact owner approval,
-including in Free. The approval shows the saved executable, arguments and
+including in Full access. The approval shows the saved executable, arguments and
 connection version. It runs with the daemon user's OS access. HTTP setup keeps
 its ordinary connection approval policy.
 
@@ -11,7 +11,16 @@ In a direct owner web/API chat, Anima can offer to configure MCP before any serv
 
 You can also name a service and ask Anima to find its official setup instructions. With web search and fetching available to the agent, it researches the supported server configuration and continues setup within the current permissions. An empty search for a service-specific tool does not establish that adding its MCP server is unsupported. Missing browser sign-in, unavailable web access, and unsupported installer or authentication requirements are reported specifically.
 
-For example: “Connect my project MCP at `https://project.example/mcp` and let this agent use its project-reading tools.” Anima saves a disabled definition, explicitly enables and connects it, and validates discovery. Free exposes validated tools automatically; Strict requires exact review and grants. Custom follows its execution setting: Allow exposes tools automatically, Ask requires review/grants and call approval, and Deny blocks MCP tools. Saving is not a successful connection test; discovery makes no tool calls. Newly connected/granted tools enter the next owner message's tool catalog. Configuration, reviews, and grants survive chats and restarts; after a restart, ask Anima to reconnect the saved connection before using it.
+You can ask Anima to connect a server and grant its project-reading tools. Anima saves a disabled definition, enables and connects it, then validates discovery. Saving alone does not test the connection. Discovery makes no tool calls. Newly granted tools enter the next owner message's tool catalog. Configuration, reviews and grants survive restarts. Ask Anima to reconnect a saved connection after restarting.
+
+The [agent's permission mode](runtime-capabilities.md#agent-permissions) controls access to external tools.
+
+- **Read only** blocks MCP tools and chat setup.
+- **Operate** uses individually reviewed and granted tools and asks before execution.
+- **Full access** makes validated tools from enabled, connected servers available automatically.
+- **Custom** uses the reviewed tools in the agent's grants. Allowing execution skips routine prompts for those tools. Denying execution blocks MCP calls.
+
+Agents without a saved permission mode keep their previous behavior. Free and legacy Custom with execution allowed use automatic access. Strict and legacy Custom with execution set to Ask use reviewed grants.
 
 Configuration accepts one JSON server definition, optionally under `mcpServers`, `mcp_servers`, or `mcp.servers`. Supported definitions contain a Streamable HTTP `url` (or `endpoint`) or a trusted absolute Windows `.exe` `command` (or `executable`) with literal `args`. Unsupported options are rejected rather than silently removed. Existing limits below still apply, including no authentication fields in chat definitions, environment/cwd settings, shell/package launchers, arbitrary headers, or automatic reconnect. Start OAuth sign-in from the owner connection card.
 
@@ -19,7 +28,7 @@ Enter Bearer tokens for HTTPS or local loopback HTTP only through the existing *
 
 An ordinary Anima agent can use MCP tools through Streamable HTTP with optional Bearer or OAuth authentication, or an explicitly started trusted local Windows process. Both use the official Rust SDK, fixed `2025-11-25` protocol and the same agent permissions, Exec approval and action receipts. Saving, listing or restoring a connection starts no transport. Discovery and review make no tool calls. Trusted Windows processes and reviewed community bundles have scoped local acceptance.
 
-In review mode, the owner separately adds an exact reviewed alias to the agent's existing tool grants. Automatic access remains live and transient: it never writes reviews or grants. Switching to Strict or Custom Ask immediately requires actual saved reviews/grants, and Deny blocks access even when old grants exist. Mode/policy changes fence captured dispatch stamps, including a switch back to Free or a failed-save rollback. Every external tool uses the existing Exec approval category; server hints cannot lower its classification. Helpers inherit no MCP grants. The native dispatcher captures the exact descriptor, live connection generation and grant epoch before approval, then rechecks current policy and authority before dispatch and before accepting the result.
+In review mode, the owner adds an exact reviewed alias to the agent's grants. Automatic access lasts only while connected and never writes reviews or grants. Changing permission mode invalidates existing dispatch approvals, even after switching back or rolling back a failed save. Every external tool uses the Exec approval category. Helpers inherit no MCP grants. The native dispatcher captures the exact descriptor, live connection generation and grant epoch before approval, then rechecks current policy and authority before dispatch and before accepting the result.
 
 ## Owner API
 
@@ -93,12 +102,12 @@ The reusable `anima-mcp-oauth` crate wraps the official Rust MCP SDK authorizati
 
 All account routes use the existing owner authorization and `Cache-Control: no-store`, under `/api/agents/{agent_id}/mcp-connections/{connection_id}`:
 
-| Operation | Request | Result |
-| --- | --- | --- |
-| POST oauth/start | `expectedVersion`, optional public `clientId` | `authorizationUrl`, `attemptId`, `expiresAt` (Unix seconds) |
-| GET oauth/status | none | `state`, optional `attemptId`, `expiresAt`, static `error` |
-| POST oauth/cancel | `expectedVersion`, `attemptId` | Connection after canceling that exact attempt |
-| DELETE oauth | `expectedVersion` | Connection after local sign-out |
+| Operation         | Request                                       | Result                                                      |
+| ----------------- | --------------------------------------------- | ----------------------------------------------------------- |
+| POST oauth/start  | `expectedVersion`, optional public `clientId` | `authorizationUrl`, `attemptId`, `expiresAt` (Unix seconds) |
+| GET oauth/status  | none                                          | `state`, optional `attemptId`, `expiresAt`, static `error`  |
+| POST oauth/cancel | `expectedVersion`, `attemptId`                | Connection after canceling that exact attempt               |
+| DELETE oauth      | `expectedVersion`                             | Connection after local sign-out                             |
 
 Account states are `signed_out`, `pending`, `connected`, `needs_sign_in` and `failed`. `connected` describes saved account authentication; the separate connection `state` still determines MCP transport readiness. SDK methods are `startOAuth`, `getOAuthStatus`, `cancelOAuth` and `signOutOAuth`. Mutations are versioned and never automatically retried. Synthetic validation covers discovery, callback/PKCE/issuer checks, refresh rotation, vault capacity, lifecycle fencing and account UI; real-provider consent and actual OS-vault acceptance remain separate live checks.
 

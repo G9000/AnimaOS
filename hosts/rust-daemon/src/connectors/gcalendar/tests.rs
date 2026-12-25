@@ -16,7 +16,7 @@ use crate::connectors::gcalendar::store::{
 };
 use crate::connectors::gcalendar::{
     now_ms, CalendarError, CalendarEventDraft, CalendarManager, CalendarWriteOperation,
-    CalendarWriteState, GoogleOAuthConfig, CALENDAR_TOOL_NAMES,
+    CalendarWriteState, GoogleOAuthConfig,
 };
 use crate::connectors::oauth_apps::{
     InMemoryOAuthAppVault, OAuthAppCredentials, OAuthAppService, OAuthEnvironment, OAuthProvider,
@@ -58,6 +58,7 @@ struct FakeGoogleTransport {
     created: Mutex<Vec<CalendarEventDraft>>,
     updated: Mutex<Vec<CalendarEventDraft>>,
     deleted: Mutex<Vec<CalendarEventDraft>>,
+    searched: Mutex<Vec<String>>,
     apply_error: Mutex<Option<GoogleTransportError>>,
     exchange_entered: Mutex<Option<Arc<Semaphore>>>,
     exchange_gate: Mutex<Option<Arc<Semaphore>>>,
@@ -79,6 +80,7 @@ impl FakeGoogleTransport {
             created: Mutex::new(Vec::new()),
             updated: Mutex::new(Vec::new()),
             deleted: Mutex::new(Vec::new()),
+            searched: Mutex::new(Vec::new()),
             apply_error: Mutex::new(None),
             exchange_entered: Mutex::new(None),
             exchange_gate: Mutex::new(None),
@@ -137,6 +139,17 @@ impl GoogleCalendarTransport for FakeGoogleTransport {
         _time_max: &str,
     ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError> {
         Ok(self.events.lock().unwrap().clone())
+    }
+
+    async fn search_events(
+        &self,
+        _access_token: &str,
+        calendar_id: &str,
+        _time_min: &str,
+        _time_max: &str,
+    ) -> Result<Vec<crate::connected_search::IndexedDocument>, GoogleTransportError> {
+        self.searched.lock().unwrap().push(calendar_id.to_owned());
+        Ok(Vec::new())
     }
 
     async fn create_event(
@@ -841,7 +854,7 @@ async fn complete_connect_stores_tokens_activates_and_adds_calendar_tools() {
         .iter()
         .map(|tool| tool.name.clone())
         .collect::<Vec<_>>();
-    for name in CALENDAR_TOOL_NAMES {
+    for &name in crate::connectors::account_tools::CALENDAR {
         assert!(
             tool_names.iter().any(|tool| tool == name),
             "agent config should advertise {name}"
@@ -889,6 +902,75 @@ async fn list_events_requires_an_active_connector() {
         .expect("events should list");
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].title, "Standup");
+}
+
+async fn enable_search(fixture: &Fixture, id: &str) -> String {
+    let mut state = fixture.state.write().await;
+    let tools = state
+        .tool_registry
+        .resolve_descriptors(["connected_search"])
+        .unwrap();
+    state
+        .update_agent(
+            &fixture.agent_id,
+            anima_core::AgentConfigUpdate {
+                tools: Some(tools),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let source = crate::connected_search::source_authority(&state, &fixture.agent_id, id).unwrap();
+    state.connected_search.sources.insert(
+        id.into(),
+        crate::connected_search::SourceIndex::new(&source),
+    );
+    source.generation
+}
+
+#[tokio::test]
+async fn search_reads_only_current_selected_calendars_after_owner_opt_in() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let record = connect(&fixture).await;
+    fixture
+        .state
+        .write()
+        .await
+        .calendar_connectors
+        .get_mut(&record.id)
+        .unwrap()
+        .calendar_ids = vec!["selected".into()];
+    let generation = enable_search(&fixture, &record.id).await;
+    let search = |generation| {
+        fixture
+            .manager
+            .search_documents(&fixture.agent_id, &record.id, generation)
+    };
+    assert_eq!(
+        search("stale").await.unwrap_err(),
+        CalendarError::NotConnected
+    );
+    assert!(fixture.transport.searched.lock().unwrap().is_empty());
+    search(&generation).await.unwrap();
+    assert_eq!(
+        *fixture.transport.searched.lock().unwrap(),
+        vec!["selected"]
+    );
+    fixture
+        .state
+        .write()
+        .await
+        .calendar_connectors
+        .get_mut(&record.id)
+        .unwrap()
+        .calendar_ids = vec!["another".into()];
+    assert_eq!(
+        search(&generation).await.unwrap_err(),
+        CalendarError::NotConnected
+    );
+    assert_eq!(
+        *fixture.transport.searched.lock().unwrap(),
+        vec!["selected"]
+    );
 }
 
 #[tokio::test]
@@ -1105,7 +1187,7 @@ async fn disconnect_tombstones_connector_rejects_pending_and_strips_tools() {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    for name in CALENDAR_TOOL_NAMES {
+    for &name in crate::connectors::account_tools::CALENDAR {
         assert!(!tool_names.iter().any(|tool| tool == name));
     }
     drop(guard);

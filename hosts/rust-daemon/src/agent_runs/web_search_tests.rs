@@ -1,6 +1,6 @@
 //! Real native search -> coordinator -> owner HTTP/session/live projection.
 use super::test_support::{
-    add_chat, chat_request, companion_config, decision, events_until, patient, pending_approvals,
+    add_chat, chat_request, companion_config, decision, patient, pending_approvals,
 };
 use super::*;
 use crate::approvals::{ApprovalDecisionKind, ApprovalPolicy, PolicyAction, RiskClass};

@@ -90,6 +90,7 @@ pub(super) fn active_caller(
         || run.helper_completion.is_some()
         || !is_standalone(&agent)
         || !agent.config.allows_tool(tool)
+        || !crate::permissions::PermissionMode::permits(&agent.config, tool)
         || !state
             .live
             .runs()
@@ -334,7 +335,7 @@ impl AgentRunCoordinator {
                 .filter(|control| !control.cancel.is_cancelled() && !control.steering.is_closed())
                 .ok_or_else(|| "Helper steering inbox is closed".to_string())?;
             let steer = RunSteer {
-                document_edit_context: None,
+                archived_selection: None,
                 idempotency_key: key,
                 text: message,
                 attachment_ids: Vec::new(),
@@ -400,6 +401,7 @@ impl AgentRunCoordinator {
             .map(|message| message.message.content.text)
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn accept_async_helper(
         &self,
@@ -412,8 +414,15 @@ impl AgentRunCoordinator {
         starts: Arc<AtomicUsize>,
         worktree_repo: Option<String>,
     ) -> Result<String, String> {
+        let caller = self
+            .state
+            .read()
+            .await
+            .get_agent(&owner)
+            .ok_or("Companion no longer exists")?
+            .state;
         self.accept_async_helper_with_options(
-            owner,
+            caller,
             parent,
             tool_call_id,
             name,
@@ -430,7 +439,7 @@ impl AgentRunCoordinator {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn accept_async_helper_with_options(
         &self,
-        owner: String,
+        caller: AgentState,
         parent: RunLink,
         tool_call_id: String,
         name: String,
@@ -464,7 +473,7 @@ impl AgentRunCoordinator {
             };
             let result = coordinator
                 .accept_async_helper_owned(
-                    owner,
+                    caller,
                     parent,
                     tool_call_id,
                     name,
@@ -491,7 +500,7 @@ impl AgentRunCoordinator {
     #[allow(clippy::too_many_arguments)]
     async fn accept_async_helper_owned(
         &self,
-        owner: String,
+        caller: AgentState,
         parent: RunLink,
         tool_call_id: String,
         name: String,
@@ -502,6 +511,7 @@ impl AgentRunCoordinator {
         options: super::helper_options::HelperOptions,
         batch: bool,
     ) -> Result<(String, bool), String> {
+        let owner = caller.id;
         if name.trim().is_empty()
             || name.len() > 80
             || task.trim().is_empty()
@@ -596,7 +606,8 @@ impl AgentRunCoordinator {
                 .and_then(|s| s.delegation.clone())
                 .unwrap_or_default();
             policy.validate().map_err(str::to_owned)?;
-            let mut config = super::helper_config_in(&parent_agent, name, worktree.as_ref());
+            let mut config =
+                super::helper_config_in(&parent_agent, &caller.config, name, worktree.as_ref());
             options.apply(&parent_agent.config, &mut config)?;
             if options.route.is_none() {
                 super::inherit_launch_model(&guard, Some(&parent), &mut config);

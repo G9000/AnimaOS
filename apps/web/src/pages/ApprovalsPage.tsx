@@ -1,23 +1,20 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  DEFAULT_APPROVAL_POLICY,
   POLICY_CLASSES,
   type Approval,
   type ApprovalMatcherKind,
-  type ApprovalPolicyAction,
+  type ApprovalPolicy,
   type PolicyClass,
   type Session,
 } from '@animaos/sdk';
 
 import {
-  AlwaysAsks,
-  AutonomyMode,
   SmartCheck,
   denyPatternProblem,
   useAutonomy,
   type AutonomyView,
 } from '../components/autonomy/AutonomyCard';
-import { CodingKeys } from '../components/coding/CodingKeys';
+import { ACTION_LABELS } from '../components/settings/CustomPermissions';
 import { ApprovalCard } from '../components/sessions/ApprovalCard';
 import {
   SettingsCard,
@@ -30,7 +27,6 @@ import {
 } from '../components/settings/SettingsKit';
 import { useApprovals, type ApprovalsView } from '../hooks/useApprovals';
 import {
-  CLASS_LABELS,
   MATCHER_KIND_LABELS,
   MAX_MATCHER_VALUE_CHARS,
   approvalOutcome,
@@ -44,16 +40,6 @@ import {
 import { MAX_DENY_PATTERN_CHARS } from '../lib/daemon-api';
 import type { LiveState } from '../lib/session-events';
 import { sessionKey } from '../lib/session-groups';
-
-const ACTIONS: readonly {
-  value: ApprovalPolicyAction;
-  label: string;
-  tone: ApprovalPolicyAction;
-}[] = [
-  { value: 'allow', label: 'Allow', tone: 'allow' },
-  { value: 'ask', label: 'Ask', tone: 'ask' },
-  { value: 'deny', label: 'Block', tone: 'deny' },
-];
 
 const CLASS_ROWS: Record<PolicyClass, { title: string; description: string }> =
   {
@@ -246,8 +232,10 @@ export interface ApprovalsPageProps {
   /** The sessions list, for each card's "Open" button. */
   sessions: readonly Session[];
   onOpenSession: (approval: Approval) => void;
-  /** What the companion may use at all, as opening rows. */
-  access?: ReactNode;
+  /** The permission mode and tools, saved with the class rules in one go. */
+  access?: (policy: ApprovalPolicy | null) => ReactNode;
+  /** Further opening rows about what the companion can use. */
+  more?: ReactNode;
   /** Bumped when the policy changed elsewhere: read it again. */
   policyRevision?: number;
 }
@@ -260,29 +248,19 @@ export function ApprovalsPage({
   streamOpen,
   sessions,
   onOpenSession,
-  access = null,
+  access,
+  more = null,
   policyRevision = 0,
 }: ApprovalsPageProps) {
   const [adding, setAdding] = useState(false);
   const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
-  // An autonomy preset rewrites the class rules, and a class rule may turn
-  // the autonomy Custom: each side reads the other again after a change.
-  const [presetRevision, setPresetRevision] = useState(0);
-  const [classRevision, setClassRevision] = useState(0);
-  const approvals = useApprovals({
+  const view = useApprovals({
     agentId,
     streamApprovals: live.approvals,
     streamOpen,
     epoch: live.epoch,
-    policyRevision: policyRevision + presetRevision,
+    policyRevision,
   });
-  const view: ApprovalsView = {
-    ...approvals,
-    setPolicyAction: async (klass, action) => {
-      await approvals.setPolicyAction(klass, action);
-      setClassRevision((value) => value + 1);
-    },
-  };
   const titles = new Map(
     sessions.map((session) => [sessionKey(session), session.title]),
   );
@@ -294,9 +272,7 @@ export function ApprovalsPage({
     return failure;
   };
 
-  const autonomy = useAutonomy(agentId, policyRevision + classRevision, () =>
-    setPresetRevision((value) => value + 1),
-  );
+  const autonomy = useAutonomy(agentId, policyRevision);
   const denied = autonomy.autonomy?.denyPatterns ?? [];
 
   return (
@@ -357,30 +333,28 @@ export function ApprovalsPage({
           </div>
         </details>
       )}
-      <SettingsCard>
-        <AutonomyMode {...autonomy} />
-      </SettingsCard>
-      <SettingsSection id="approvals-rules" title="What it may do">
+      {access?.(view.policy)}
+      <SettingsSection
+        id="approvals-rules"
+        title="What it may do"
+        description="These rules apply now. The permission mode sets them; choose Custom to change one."
+      >
         <SettingsCard className="approvals-rules">
-          {POLICY_CLASSES.map((klass) => (
-            <SettingsRow
-              key={klass}
-              title={CLASS_ROWS[klass].title}
-              description={CLASS_ROWS[klass].description}
-              control={
-                <SettingsChoice
-                  label={`Default decision for ${CLASS_LABELS[klass]}`}
-                  ownerOnly
-                  options={ACTIONS}
-                  value={view.policy?.[klass] ?? DEFAULT_APPROVAL_POLICY[klass]}
-                  disabled={view.policy === null}
-                  onChange={(action) =>
-                    void view.setPolicyAction(klass, action)
-                  }
-                />
-              }
-            />
-          ))}
+          {POLICY_CLASSES.map((klass) => {
+            const decision = view.policy?.[klass];
+            return (
+              <SettingsRow
+                key={klass}
+                title={CLASS_ROWS[klass].title}
+                description={CLASS_ROWS[klass].description}
+                control={
+                  decision && (
+                    <span className="sk-badge">{ACTION_LABELS[decision]}</span>
+                  )
+                }
+              />
+            );
+          })}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection
@@ -408,11 +382,21 @@ export function ApprovalsPage({
           )}
           {view.rules.map((rule) => {
             const covers = describeMatcher(rule.tool, rule.matcher);
+            // Blocking a kind of action overrides its exceptions.
+            const klass = view.tools.find(
+              (item) => item.name === rule.tool,
+            )?.class;
+            const inactive =
+              klass !== undefined && view.policy?.[klass] === 'deny';
             return (
               <SettingsRow
                 key={rule.id}
                 title={covers}
-                description="Always allowed, without asking"
+                description={
+                  inactive
+                    ? 'Saved, but this kind of action is blocked now'
+                    : 'Always allowed, without asking'
+                }
                 control={
                   <button
                     type="button"
@@ -457,10 +441,8 @@ export function ApprovalsPage({
       </SettingsSection>
       <SettingsSection title="More">
         <SettingsRows>
-          {access}
+          {more}
           <SmartCheck key={agentId} {...autonomy} />
-          <CodingKeys agentId={agentId} />
-          <AlwaysAsks />
           <SettingsSection
             id="approvals-history"
             className="approvals-history"

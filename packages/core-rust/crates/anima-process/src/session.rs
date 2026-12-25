@@ -3,20 +3,25 @@
 //!
 //! - The screen is a `vt100` model, so a full-screen app reads as its visible
 //!   rows; the transcript is the plain text that scrolled past.
-//! - Unix: the app runs under [`Custody`] (its PTY child leads a new process
-//!   group, inside a cgroup leaf when delegated) and Stop retires the tree.
-//!   Terminal queries are answered here, since no terminal sits behind the
-//!   PTY. Windows: ConPTY answers queries itself; a ConPTY child cannot join a
-//!   Job Object without unsafe code, so Stop kills the tree with
-//!   `taskkill /T /F` and a descendant that left the tree is not contained.
+//! - Unix: the app runs under [`Custody`](crate::Custody) (its PTY child leads a
+//!   new process group, inside a cgroup leaf when delegated) and Stop retires
+//!   the tree. Windows: the app joins a Job Object before it runs and Stop ends
+//!   the job.
+//! - Terminal queries that reach us are answered here, since no terminal sits
+//!   behind the session.
+#[cfg(windows)]
+#[path = "session/conpty.rs"]
+mod backend;
+#[cfg(not(windows))]
+#[path = "session/pty.rs"]
+mod backend;
 mod keys;
 mod query;
 mod text;
 
 pub use keys::Key;
 
-use crate::{Containment, Custody};
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
+use crate::Containment;
 use serde::Serialize;
 use std::{
     io::{Read, Write},
@@ -69,6 +74,15 @@ impl AppSessionConfig {
             transcript_lines: 2_000,
         }
     }
+
+    /// `env`, naming the terminal type we model unless the caller did.
+    fn terminal_env(&self) -> impl Iterator<Item = (&str, &str)> {
+        let named = self.env.iter().any(|(name, _)| name == "TERM");
+        self.env
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .chain((!named).then_some(("TERM", "xterm-256color")))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -76,6 +90,27 @@ pub struct AppExit {
     pub code: u32,
     /// The signal that ended the app, when one did.
     pub signal: Option<String>,
+}
+
+impl AppExit {
+    fn unknown() -> Self {
+        Self {
+            code: u32::MAX,
+            signal: None,
+        }
+    }
+}
+
+/// A program running on a terminal, before the session takes it over.
+struct Launched {
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    pid: Option<u32>,
+    /// Blocks until the program itself exits.
+    wait: Box<dyn FnOnce() -> AppExit + Send>,
+    /// Runs once that exit is recorded.
+    after_exit: Box<dyn FnOnce() + Send>,
+    terminal: backend::Terminal,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -123,9 +158,6 @@ pub struct WaitFor {
 
 /// Bound on transcript text searched for `until`, besides the screen.
 const UNTIL_WINDOW: usize = 64 * 1024;
-/// Bound on waiting for a killed Windows app to report its exit.
-#[cfg(windows)]
-const WINDOWS_EXIT_LIMIT: Duration = Duration::from_secs(10);
 
 struct State {
     parser: vt100::Parser,
@@ -159,9 +191,7 @@ impl Shared {
 pub struct AppSession {
     shared: Arc<Shared>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
-    custody: Custody,
+    terminal: backend::Terminal,
     pid: Option<u32>,
 }
 
@@ -170,9 +200,13 @@ impl AppSession {
         Self::start_with_requirement(config, false)
     }
 
+    /// Check terminal backends without allocating a PTY, cgroup or child process.
+    /// The actual launch still checks the custody obtained for that session.
+    pub fn supports_contained_start() -> bool {
+        backend::supports_contained_start()
+    }
+
     /// Start only when detached descendants can also be retired by Stop.
-    /// ConPTY does not currently expose suspended Job assignment through the
-    /// safe portable-pty API, so Windows refuses this mode before spawning.
     pub fn start_contained(config: AppSessionConfig) -> std::io::Result<Self> {
         Self::start_with_requirement(config, true)
     }
@@ -181,52 +215,17 @@ impl AppSession {
         config: AppSessionConfig,
         require_strong: bool,
     ) -> std::io::Result<Self> {
-        let (mut custody, wrapper) = Custody::prepare(&config.program, config.args.clone());
-        if require_strong {
-            if cfg!(windows) {
-                return Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
-                    "Strong ConPTY containment is unavailable; use a contained background process or isolated execution target"));
-            }
-            custody.require_strong()?;
-        }
-        let size = PtySize {
-            rows: config.rows.max(2),
-            cols: config.cols.max(10),
-            pixel_width: 0,
-            pixel_height: 0,
-        };
-        let pair = portable_pty::native_pty_system()
-            .openpty(size)
-            .map_err(other)?;
-        let wrapper = wrapper.as_std();
-        let mut command = CommandBuilder::new(wrapper.get_program());
-        command.args(wrapper.get_args());
-        command.env_clear();
-        for (name, value) in &config.env {
-            command.env(name, value);
-        }
-        if command.get_env("TERM").is_none() {
-            command.env("TERM", "xterm-256color");
-        }
-        command.cwd(&config.cwd);
-        let mut child = pair.slave.spawn_command(command).map_err(other)?;
-        // The app holds the only slave handle, so reads end when it exits.
-        drop(pair.slave);
-        let pid = child.process_id();
-        if let Some(pid) = pid {
-            custody.attach_leader(pid);
-        }
-        let killer = child.clone_killer();
-        let reader = pair.master.try_clone_reader().map_err(other)?;
-        let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(other)?));
+        let (cols, rows) = (config.cols.max(10), config.rows.max(2));
+        let launched = backend::launch(&config, (cols, rows), require_strong)?;
+        let writer = Arc::new(Mutex::new(launched.writer));
 
         let now = Instant::now();
         let (changes, _) = watch::channel(0);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 parser: vt100::Parser::new(
-                    NonZeroU16::new(size.rows).expect("session rows are clamped above zero"),
-                    NonZeroU16::new(size.cols).expect("session columns are clamped above zero"),
+                    NonZeroU16::new(rows).expect("session rows are clamped above zero"),
+                    NonZeroU16::new(cols).expect("session columns are clamped above zero"),
                     config.scrollback_lines,
                 ),
                 transcript: text::Transcript::new(config.transcript_bytes, config.transcript_lines),
@@ -241,35 +240,26 @@ impl AppSession {
 
         let read_shared = Arc::clone(&shared);
         let reply_writer = Arc::clone(&writer);
+        let reader = launched.reader;
         std::thread::Builder::new()
             .name("app-session-read".into())
             .spawn(move || read_output(reader, &read_shared, &reply_writer))?;
         let wait_shared = Arc::clone(&shared);
+        let (wait, after_exit) = (launched.wait, launched.after_exit);
         std::thread::Builder::new()
             .name("app-session-wait".into())
             .spawn(move || {
-                let status = child.wait();
-                let exit = match status {
-                    Ok(status) => AppExit {
-                        code: status.exit_code(),
-                        signal: status.signal().map(str::to_string),
-                    },
-                    Err(_) => AppExit {
-                        code: u32::MAX,
-                        signal: None,
-                    },
-                };
+                let exit = wait();
                 wait_shared.state().exit = Some(exit);
                 wait_shared.changed();
+                after_exit();
             })?;
 
         Ok(Self {
             shared,
             writer,
-            master: Mutex::new(pair.master),
-            killer: Mutex::new(killer),
-            custody,
-            pid,
+            terminal: launched.terminal,
+            pid: launched.pid,
         })
     }
 
@@ -278,11 +268,7 @@ impl AppSession {
     }
 
     pub fn containment(&self) -> Containment {
-        if cfg!(windows) {
-            Containment::ProcessTree
-        } else {
-            self.custody.containment()
-        }
+        self.terminal.containment()
     }
 
     /// Types `text`, then presses `keys`.
@@ -340,16 +326,7 @@ impl AppSession {
 
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
         let (rows, cols) = (rows.max(2), cols.max(10));
-        self.master
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(other)?;
+        self.terminal.resize(cols, rows)?;
         self.shared.state().parser.screen_mut().set_size(
             NonZeroU16::new(rows).expect("resized rows are clamped above zero"),
             NonZeroU16::new(cols).expect("resized columns are clamped above zero"),
@@ -406,55 +383,11 @@ impl AppSession {
     }
 
     /// Ends the app and every process it started; true once they are proven
-    /// gone (Unix) or the app has exited after a tree kill (Windows).
+    /// gone.
     pub async fn stop(&self) -> bool {
-        #[cfg(unix)]
-        {
-            let mut changes = self.shared.changes.subscribe();
-            let shared = Arc::clone(&self.shared);
-            let reaped = async move {
-                loop {
-                    if shared.state().exit.is_some() {
-                        return true;
-                    }
-                    if changes.changed().await.is_err() {
-                        return false;
-                    }
-                }
-            };
-            if self.pid.is_none() {
-                let _ = self.killer.lock().unwrap_or_else(|p| p.into_inner()).kill();
-                return false;
-            }
-            self.custody.retire_group(reaped).await
-        }
-        #[cfg(windows)]
-        {
-            if let Some(pid) = self.pid {
-                let _ = tokio::process::Command::new("taskkill")
-                    .args(["/T", "/F", "/PID", &pid.to_string()])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .await;
-            }
-            let _ = self.killer.lock().unwrap_or_else(|p| p.into_inner()).kill();
-            let mut changes = self.shared.changes.subscribe();
-            let exited = async {
-                loop {
-                    if self.shared.state().exit.is_some() {
-                        return true;
-                    }
-                    if changes.changed().await.is_err() {
-                        return false;
-                    }
-                }
-            };
-            tokio::time::timeout(WINDOWS_EXIT_LIMIT, exited)
-                .await
-                .unwrap_or(false)
-        }
+        self.terminal
+            .stop(exit_recorded(Arc::clone(&self.shared)))
+            .await
     }
 }
 
@@ -462,8 +395,7 @@ impl Drop for AppSession {
     /// A session dropped without [`AppSession::stop`] still takes its tree down.
     fn drop(&mut self) {
         if self.shared.state().exit.is_none() {
-            self.custody.kill_now();
-            let _ = self.killer.lock().unwrap_or_else(|p| p.into_inner()).kill();
+            self.terminal.kill_now();
         }
     }
 }
@@ -480,11 +412,7 @@ fn read_output(
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        let pieces = if cfg!(windows) {
-            vec![query::Piece::Output(buffer[..read].to_vec())]
-        } else {
-            scanner.scan(&buffer[..read])
-        };
+        let pieces = scanner.scan(&buffer[..read]);
         let mut replies = Vec::new();
         {
             let mut state = shared.state();
@@ -525,6 +453,19 @@ fn apply_output(state: &mut State, bytes: &[u8]) {
     state.transcript.push(&text);
 }
 
+/// Resolves once the program's exit is recorded.
+async fn exit_recorded(shared: Arc<Shared>) -> bool {
+    let mut changes = shared.changes.subscribe();
+    loop {
+        if shared.state().exit.is_some() {
+            return true;
+        }
+        if changes.changed().await.is_err() {
+            return false;
+        }
+    }
+}
+
 fn screen_of(parser: &vt100::Parser) -> Screen {
     let screen = parser.screen();
     let (rows, cols) = screen.size();
@@ -543,6 +484,7 @@ fn screen_of(parser: &vt100::Parser) -> Screen {
     }
 }
 
+#[cfg(not(windows))]
 fn other(error: impl std::fmt::Display) -> std::io::Error {
     std::io::Error::other(error.to_string())
 }

@@ -9,15 +9,6 @@ export type {
 } from './agent-files.js';
 export { AttachmentsClient } from './attachments.js';
 export { ImagesClient } from './images.js';
-export { DocumentInspectionsClient } from './document-inspections.js';
-export type {
-  ArtifactInspectionReport,
-  InspectionSubject,
-  InspectionEnvelope,
-  InspectionPageRef,
-  InspectionRenderedPage,
-  RasterInk,
-} from './document-inspections.js';
 export type {
   ImageVersion,
   ImageOperation,
@@ -61,9 +52,6 @@ export type {
 export type { UploadedAttachment } from './attachments.js';
 export { WorkspaceClient } from './workspace.js';
 export type {
-  FirstTask,
-  FirstTaskInput,
-  FirstTaskResult,
   WorkspaceConfigRequest,
   WorkspaceConfigResponse,
   WorkspaceResponse,
@@ -137,7 +125,6 @@ export type {
 } from './sessions.js';
 export { RunsClient, isTerminalRunStatus } from './runs.js';
 export * from './outcomes.js';
-export * from './quote-comparisons.js';
 export { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
 export {
   ConnectedSearchClient,
@@ -151,28 +138,6 @@ export type {
   ProjectConnectedSourceChoices,
   ProjectAddConnectedSourceInput,
 } from './project-connected-sources.js';
-export {
-  previewEditMessage,
-  validPreviewEditContext,
-  type PreviewEditContext,
-} from './preview-context.js';
-export { DocumentEditsClient } from './document-edits.js';
-export type {
-  OfficeFormat,
-  OfficeCalculationState,
-  OfficeCellValue,
-  OfficeRange,
-  OfficeTargetValue,
-  OfficeTarget,
-  OfficeInventory,
-  OfficeChange,
-  OfficePreservation,
-  DocumentEditDestination,
-  DocumentEditSourceLabel,
-  DocumentEditReview,
-  OfficeInventoryPage,
-  DocumentEditCancellation,
-} from './document-edits.js';
 export type {
   Project,
   ProjectMember,
@@ -649,6 +614,7 @@ export type {
 
 export type {
   AgentConfig,
+  AgentPermissions,
   AgentSettings,
   DelegationPolicy,
   DelegationRoute,
@@ -657,6 +623,7 @@ export type {
   Attachment,
   Content,
   ExecutionLimits,
+  PermissionMode,
   TaskResult,
   TokenUsage,
   UUID,

@@ -41,28 +41,30 @@ const config = agent({
 
 ### `AgentConfig` fields
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | `string` | yes | Agent name; must not be empty |
-| `model` | `string` | yes | Model identifier, for example `gpt-4o-mini` |
-| `provider` | `string` | no | Provider id such as `openai`, `anthropic`, `google`, `ollama`, `openrouter` (see [Providers & Environment](/cli/providers/)). Omit to use the daemon default |
-| `system` | `string` | no | System prompt |
-| `bio`, `lore`, `style` | `string` | no | Character fields |
-| `knowledge`, `topics`, `adjectives` | `string[]` | no | Character fields |
-| `tools` | `AgentToolInput[]` | no | Daemon tool names or JSON descriptors (see [Tools](/sdk/agents/tools/)) |
-| `plugins` | `DaemonPluginDescriptor[]` | no | Plugin descriptors (`name`, `description`) |
-| `settings` | `AgentSettings` | no | Model parameters (below) |
+| Field                               | Type                       | Required | Description                                                                                                                                                  |
+| ----------------------------------- | -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`                              | `string`                   | yes      | Agent name; must not be empty                                                                                                                                |
+| `model`                             | `string`                   | yes      | Model identifier, for example `gpt-4o-mini`                                                                                                                  |
+| `provider`                          | `string`                   | no       | Provider id such as `openai`, `anthropic`, `google`, `ollama`, `openrouter` (see [Providers & Environment](/cli/providers/)). Omit to use the daemon default |
+| `system`                            | `string`                   | no       | System prompt                                                                                                                                                |
+| `bio`, `lore`, `style`              | `string`                   | no       | Character fields                                                                                                                                             |
+| `knowledge`, `topics`, `adjectives` | `string[]`                 | no       | Character fields                                                                                                                                             |
+| `permissionMode`                    | `PermissionMode`           | no       | [Select permissions](/sdk/approvals/#agent-permissions) with `read_only`, `operate`, `full_access` or `custom`                                               |
+| `permissionPolicy`                  | `ApprovalPolicy`           | no       | Custom decisions for write, execution, network and delegation                                                                                                |
+| `tools`                             | `AgentToolInput[]`         | no       | Explicit tool names or descriptors for Custom and legacy requests (see [Tools](/sdk/agents/tools/))                                                          |
+| `plugins`                           | `DaemonPluginDescriptor[]` | no       | Plugin descriptors (`name`, `description`)                                                                                                                   |
+| `settings`                          | `AgentSettings`            | no       | Model parameters (below)                                                                                                                                     |
 
 ### `AgentSettings`
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `temperature` | `number` | Sampling temperature |
-| `maxTokens` | `number` | Maximum tokens per response |
-| `timeoutMs` | `number` | Request timeout in milliseconds |
-| `maxRetries` | `number` | Retry count on transient failures |
-| `maxToolIterations` | `number` | Cap on tool-call rounds in one run (read by the daemon; not named in the SDK type, which has an index signature) |
-| `[key: string]` | `unknown` | Other keys are kept by the daemon |
+| Field               | Type      | Description                                                                                                      |
+| ------------------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `temperature`       | `number`  | Sampling temperature                                                                                             |
+| `maxTokens`         | `number`  | Maximum tokens per response                                                                                      |
+| `timeoutMs`         | `number`  | Request timeout in milliseconds                                                                                  |
+| `maxRetries`        | `number`  | Retry count on transient failures                                                                                |
+| `maxToolIterations` | `number`  | Cap on tool-call rounds in one run (read by the daemon; not named in the SDK type, which has an index signature) |
+| `[key: string]`     | `unknown` | Other keys are kept by the daemon                                                                                |
 
 Extra settings include `apiKey` and `baseUrl` for provider access, `contextBudgetTokens` for conversation history, `contextWindowTokens` for a smaller or custom model window, `autoCompact` for summaries, `toolDiscovery` for loading tool schemas on demand, and `completionReview`. See the daemon README for details.
 
@@ -75,20 +77,20 @@ console.log(snapshot.state.id);
 
 `create()` returns an `AgentSnapshot`:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `state` | `DaemonAgentState` | `id`, `name`, `status`, `config`, `createdAtMs`, `tokenUsage` |
-| `messageCount` | `number` | Messages in the daemon's hot tail (recent history; older messages live in the history store and are read through [sessions](/sdk/sessions/)) |
-| `messages` | `DaemonAgentMessage[]` | The hot-tail messages |
-| `eventCount` | `number` | Events emitted |
-| `lastTask` | `DaemonTaskResult \| null` | Result of the most recent task |
+| Field          | Type                       | Description                                                                                                                                  |
+| -------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`        | `DaemonAgentState`         | `id`, `name`, `status`, `config`, `createdAtMs`, `tokenUsage`                                                                                |
+| `messageCount` | `number`                   | Messages in the daemon's hot tail (recent history; older messages live in the history store and are read through [sessions](/sdk/sessions/)) |
+| `messages`     | `DaemonAgentMessage[]`     | The hot-tail messages                                                                                                                        |
+| `eventCount`   | `number`                   | Events emitted                                                                                                                               |
+| `lastTask`     | `DaemonTaskResult \| null` | Result of the most recent task                                                                                                               |
 
 `state.config` is the daemon's normalized view (`DaemonAgentConfig`): optional fields are `null` when unset, `tools` are full descriptors, and `settings` carries `maxToolIterations` and an `additional` map.
 
 ## List and Read Agents
 
 ```typescript
-const agents = await client.agents.list();          // full snapshots with messages
+const agents = await client.agents.list(); // full snapshots with messages
 const summaries = await client.agents.listSummaries(); // same, without `messages`
 const one = await client.agents.get('AGENT_ID');
 
@@ -99,13 +101,13 @@ for (const entry of summaries) {
 
 ### `AgentStatus`
 
-| Value | Meaning |
-|-------|---------|
-| `idle` | Waiting for input |
-| `running` | Currently processing a task |
-| `completed` | Last task finished successfully |
-| `failed` | Last task failed |
-| `terminated` | Agent was stopped |
+| Value        | Meaning                         |
+| ------------ | ------------------------------- |
+| `idle`       | Waiting for input               |
+| `running`    | Currently processing a task     |
+| `completed`  | Last task finished successfully |
+| `failed`     | Last task failed                |
+| `terminated` | Agent was stopped               |
 
 ### `TokenUsage`
 
@@ -132,8 +134,16 @@ if (run.result.status === 'success') {
 Pass a stable `roomId` to keep consecutive direct turns in one conversation:
 
 ```typescript
-await client.agents.run('AGENT_ID', { text: 'Plan the release' }, { roomId: 'release-planning' });
-await client.agents.run('AGENT_ID', { text: 'Expand the testing steps' }, { roomId: 'release-planning' });
+await client.agents.run(
+  'AGENT_ID',
+  { text: 'Plan the release' },
+  { roomId: 'release-planning' },
+);
+await client.agents.run(
+  'AGENT_ID',
+  { text: 'Expand the testing steps' },
+  { roomId: 'release-planning' },
+);
 ```
 
 ### `Content`
@@ -154,13 +164,16 @@ interface Attachment {
 
 ### `AgentRunResponse`
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `agent` | `AgentSnapshot` | Updated agent snapshot after the run |
-| `result` | `DaemonTaskResult` | Task execution result |
+| Field    | Type               | Description                          |
+| -------- | ------------------ | ------------------------------------ |
+| `agent`  | `AgentSnapshot`    | Updated agent snapshot after the run |
+| `result` | `DaemonTaskResult` | Task execution result                |
 
 <Aside type="note">
-  `agents.run()` is the compatibility path. The daemon answers `408` after `ANIMAOS_RS_RUN_REQUEST_TIMEOUT_SECS` (600 seconds by default) while an admitted run keeps going. The web console instead sends messages to a session and follows `/events`; see [Sessions & Runs](/sdk/sessions/).
+  `agents.run()` is the compatibility path. The daemon answers `408` after
+  `ANIMAOS_RS_RUN_REQUEST_TIMEOUT_SECS` (600 seconds by default) while an
+  admitted run keeps going. The web console instead sends messages to a session
+  and follows `/events`; see [Sessions & Runs](/sdk/sessions/).
 </Aside>
 
 ### Retrying a run safely
@@ -189,12 +202,16 @@ const updated = await client.agents.update('AGENT_ID', {
 await client.agents.remove('AGENT_ID');
 ```
 
-`AgentUpdateInput` accepts `name`, `model`, `provider`, `system`, `tools` and `fallbacks`; at least one field is required. An empty `provider` or `system` string restores the default, and `fallbacks: []` clears them. `fallbacks` are models tried in order when the primary fails before replying: at most three, none equal to the primary. `remove()` fails with `409` while one of the agent's runs is running.
+`AgentUpdateInput` accepts `name`, `model`, `provider`, `system`, `permissionMode`, `permissionPolicy`, `tools` and `fallbacks`. At least one field is required. An empty `provider` or `system` string restores the default, and `fallbacks: []` clears the fallback list. The daemon tries up to three distinct fallbacks in order when the primary fails before replying. `remove()` and mode changes return `409` while an agent has an active run.
 
 ## Peer Messages
 
 ```typescript
-const reply = await client.agents.sendMessage('SENDER_ID', 'RECIPIENT_ID', 'Review the release plan');
+const reply = await client.agents.sendMessage(
+  'SENDER_ID',
+  'RECIPIENT_ID',
+  'Review the release plan',
+);
 console.log(reply.agent.state.id, reply.result.data?.text);
 ```
 
@@ -235,7 +252,7 @@ const researcher = await client.agents.create(
     system: 'You are a thorough research assistant. Use tools to verify facts.',
     tools: ['memory_search', 'web_fetch'],
     settings: { temperature: 0.3, maxTokens: 4096 },
-  })
+  }),
 );
 
 const run = await client.agents.run(researcher.state.id, {

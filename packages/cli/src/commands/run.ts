@@ -2,7 +2,9 @@ import { Command } from 'commander';
 import { createCliDaemonClient, type CliDaemonClient } from '../client.js';
 import type { SwarmConfig } from '@animaos/sdk';
 import {
+  DAEMON_APPROVAL_HINT,
   DAEMON_PROVIDER_HELP,
+  SINGLE_AGENT_DEFAULTS,
   getErrorMessage,
   resolveDaemonModelSettings,
 } from './utils.js';
@@ -19,11 +21,11 @@ export interface RunOptions {
 export async function executeRunCommand(
   task: string,
   opts: RunOptions,
-  client: CliDaemonClient = createCliDaemonClient()
+  client: CliDaemonClient = createCliDaemonClient(),
 ): Promise<void> {
   if (opts.tui) {
     console.log(
-      'TUI mode is not available for daemon-backed runs yet. Falling back to plain text.\n'
+      'TUI mode is not available for daemon-backed runs yet. Falling back to plain text.\n',
     );
   }
 
@@ -42,18 +44,19 @@ export async function executeRunCommand(
 async function runSingleAgent(
   task: string,
   opts: RunOptions,
-  client: Pick<CliDaemonClient, 'agents'>
+  client: Pick<CliDaemonClient, 'agents'>,
 ): Promise<void> {
   const agent = await client.agents.create({
     name: opts.name,
     model: opts.model,
     provider: opts.provider,
-    system: 'You are a helpful task agent. Use tools when needed. Be concise.',
+    ...SINGLE_AGENT_DEFAULTS,
     settings: resolveDaemonModelSettings(opts.provider, opts.apiKey),
   });
+  console.log(`Agent "${opts.name}" running with ${opts.model}...`);
+  console.log(DAEMON_APPROVAL_HINT);
   const execution = await client.agents.run(agent.state.id, { text: task });
 
-  console.log(`Agent "${opts.name}" running with ${opts.model}...\n`);
   console.log('--- Result ---');
   if (execution.result.status === 'success') {
     const output =
@@ -70,20 +73,20 @@ async function runSingleAgent(
 
   const duration = execution.result.durationMs ?? 0;
   console.log(
-    `\nDuration: ${duration}ms | Tokens: ${execution.agent.state.tokenUsage.totalTokens}`
+    `\nDuration: ${duration}ms | Tokens: ${execution.agent.state.tokenUsage.totalTokens}`,
   );
 }
 
 async function runSwarm(
   task: string,
   opts: RunOptions,
-  client: Pick<CliDaemonClient, 'swarms'>
+  client: Pick<CliDaemonClient, 'swarms'>,
 ): Promise<void> {
   const swarm = await client.swarms.create(buildRunSwarmConfig(opts));
   const execution = await client.swarms.run(swarm.id, { text: task });
 
   console.log(
-    `Swarm running with strategy "${opts.strategy}" and model ${opts.model}...\n`
+    `Swarm running with strategy "${opts.strategy}" and model ${opts.model}...\n`,
   );
   console.log('--- Result ---');
   if (execution.result.status === 'success') {
@@ -101,7 +104,7 @@ async function runSwarm(
 
   const duration = execution.result.durationMs ?? 0;
   console.log(
-    `\nDuration: ${duration}ms | Tokens: ${execution.swarm.tokenUsage.totalTokens}`
+    `\nDuration: ${duration}ms | Tokens: ${execution.swarm.tokenUsage.totalTokens}`,
   );
 }
 
@@ -139,7 +142,7 @@ export const runCommand = new Command('run')
   .option('-n, --name <name>', 'Agent name (single-agent mode)', 'task-agent')
   .option(
     '-s, --strategy <strategy>',
-    'Swarm strategy: supervisor, dynamic, round-robin'
+    'Swarm strategy: supervisor, dynamic, round-robin',
   )
   .option('--api-key <key>', 'API key override')
   .option('--no-tui', 'Disable TUI, use plain text output')

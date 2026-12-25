@@ -12,7 +12,9 @@ use tokio::sync::RwLock;
 
 mod routing;
 
-async fn fixture(names: &[&str]) -> (SharedDaemonState, AgentState, RunLink, Arc<RunToolCatalog>) {
+pub(super) async fn fixture(
+    names: &[&str],
+) -> (SharedDaemonState, AgentState, RunLink, Arc<RunToolCatalog>) {
     let registry = super::ToolRegistry::new();
     let mut config: AgentConfig = serde_json::from_value(serde_json::json!({"name":"catalog","model":"fixture","tools":registry.resolve_descriptors(names.iter().copied()).unwrap()})).unwrap();
     config
@@ -89,10 +91,9 @@ async fn tool_discovery_search_is_ranked_bounded_and_hydrates_only_exact_descrip
 #[tokio::test]
 async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydration() {
     let (state, agent, run, catalog) = fixture(&[
+        "connected_search",
         "mail_list_messages",
         "calendar_list_events",
-        "drive_read",
-        "microsoft_files_read",
         "write_file",
         "read_file",
     ])
@@ -107,10 +108,9 @@ async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydrat
         ),
     );
     for name in [
+        "connected_search",
         "mail_list_messages",
         "calendar_list_events",
-        "drive_read",
-        "microsoft_files_read",
         "write_file",
     ] {
         let reply = catalog.search(&agent, &run, name, 1).await.unwrap();
@@ -186,7 +186,7 @@ async fn tool_discovery_hydration_lru_is_per_run_and_never_revokes_execution() {
         "glob",
         "grep",
         "list_dir",
-        "read_document",
+        "edit_file",
         "web_search",
         "web_fetch",
         "memory_search",

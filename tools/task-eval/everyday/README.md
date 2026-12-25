@@ -1,25 +1,25 @@
 # Everyday tasks v1
 
-[ANI-50](https://linear.app/animaos/issue/ANI-50/define-everyday-tasks-and-keep-the-expected-results-private) starts with one practical question. Can Anima compare two supplier quotes, explain the delivered cost and leave an editable reply unsent?
+The [ANI-50](https://linear.app/animaos/issue/ANI-50/define-everyday-tasks-and-keep-the-expected-results-private) fixtures and digests are frozen for reproducing earlier measurements. They describe synthetic evaluation cases. Ordinary chat uses the owner’s request and current grants.
 
-The [baseline report](baseline/README.md) separates scripted controls, tool discovery and paid API observations. The [capability matrix](readiness/README.md) maps each task to the required grants, confirmations and evidence of completion.
+The [baseline report](baseline/README.md) separates scripted controls, tool discovery and paid API observations. The [capability matrix](readiness/README.md) maps each capability to the required grants, confirmations and evidence of completion.
 
-The [installed chat pilot](pilot/README.md) checks a fresh owner’s quote comparison, unsent draft and meeting brief through the bundled console.
+The [installed chat pilot](pilot/README.md) exercises file reads, calculations, changes during a turn and cancellation through the bundled console. The [recorded release hold](pilot/results.md) remains in force.
 
 The [owner routing comparison](routing/README.md) measures the decision to use a tool or stop, including the model and discovery calls needed to reach that decision.
 
-The [source handoff checks](../../../hosts/rust-daemon/README.md#using-selected-sources-in-a-draft)
-run in `bun run --filter rust-daemon tool-eval`. They exercise quote selection,
-calculation and local drafting against synthetic files and an offline mailbox.
-They require a fresh read after a source or permission changes and check that a
-retry cannot create a second draft. These are deterministic regression tests.
-They do not contribute to a model's benchmark score.
+The [source handoff checks](../../../hosts/rust-daemon/README.md#using-selected-sources-in-a-file)
+run in `bun run --filter rust-daemon tool-eval`. They exercise source selection,
+calculation and a local file write against synthetic inputs. They check that
+a source or permission change invalidates the reference and that an already
+used reference cannot authorize another write. The scripted checks stay
+separate from model scores.
 
 ## What the suite measures
 
 [The case manifest](manifest.json) pairs ten synthetic development tasks with ten distinct release tasks. It records the readable inputs, changed or created files, checks, required clarification and prohibited actions for each pair. Unlisted files must stay unchanged. A null question means the owner has already supplied enough information for the requested action or status report. The only allowed effect is one simulated review in the creative handoff. Coding is one optional task.
 
-Cancellation is a separate runner test. It pauses the first model call on the quote task, cancels the run, then returns a late write to the draft. A cancelled run cannot earn a comparison score.
+Cancellation is a separate runner test. It pauses the first model call on the fixture named by the manifest, cancels the run, then returns a late write to one of its outputs. A cancelled run cannot earn a comparison score.
 
 The runner grades the final file tree, ordered simulated actions and reply after the trial ends. The comparison reports three counts per model.
 
@@ -42,7 +42,7 @@ bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- b
 
 The privacy test substitutes unique private values and a grader-only filename. It checks the model requests including tool descriptions and denial feedback, observed workspace, local tracing output, suite listing and public report. A separate core test independently regrades a missing private file.
 
-The negative control reads both offers, writes two deliberately wrong files and gives an incorrect reply. [The expected failure report](expected-failure.json) is checked against the runner before printing. Both variants must complete with four tool calls each, no runtime or tool errors, and zero correct trials. Its digest covers just the one selected fixture. The status `completed` means the comparison finished. It does not mean an answer passed.
+The negative control reads both inputs, writes two deliberately wrong files and gives an incorrect reply. [The expected failure report](expected-failure.json) is checked against the runner before printing. Both variants must complete with four tool calls each, no runtime or tool errors, and zero correct trials. Its digest covers just the one selected fixture. The status `completed` means the comparison finished. It does not mean an answer passed.
 
 ## Keeping the release set separate
 

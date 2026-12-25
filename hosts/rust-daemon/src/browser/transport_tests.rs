@@ -35,7 +35,7 @@ fn scope() -> BrowserScope {
     }
 }
 fn prepared(installation: &VerifiedBrowserInstallation) -> PreparedBrowserTask {
-    let bytes: Arc<[u8]> = Arc::from(&b"quantity,max_delivery_days\n3,2\n"[..]);
+    let bytes: Arc<[u8]> = Arc::from(&b"quantity,max_processing_ms\n3,2\n"[..]);
     PreparedBrowserTask {
         profile: None,
         scope: scope(),
@@ -348,7 +348,7 @@ fn m46_transport_private_outputs_are_fixed_hashed_bounded_and_link_guarded() {
     );
     assert_eq!(
         task.inputs[0].bytes.as_ref(),
-        b"quantity,max_delivery_days\n3,2\n"
+        b"quantity,max_processing_ms\n3,2\n"
     );
     let mut wrong = artifact.clone();
     wrong.sha256 = "f".repeat(64);

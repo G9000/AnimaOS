@@ -4,7 +4,8 @@ import type { CoreMemory, MailDraft } from '@animaos/sdk';
 import { useMemory } from './useMemory';
 import { connectorClient } from './useConnectorService';
 import { readAppearancePreferences } from '../lib/appearance-preferences';
-import { daemon, type AgentAutonomy } from '../lib/daemon-api';
+import { PERMISSION_MODES } from '../lib/agent-access';
+import { daemon } from '../lib/daemon-api';
 import type { SettingsPageId } from '../lib/settings-pages';
 import { useNotificationPermission } from '../lib/system-notifications';
 import type { AgentDetail } from '../lib/types';
@@ -16,16 +17,11 @@ const THEMES = {
   light: 'Light',
   system: 'Matches your system',
 } as const;
-const MODES: Partial<Record<AgentAutonomy['mode'], string>> = {
-  free: 'Asks only for risky things',
-  strict: 'Asks before every change',
-};
 const MAIL = ['gmail', 'outlook', 'email'] as const;
 
 interface Reads {
   key: string;
   core?: CoreMemory;
-  autonomy?: AgentAutonomy;
   connected?: number;
   trouble?: number;
   drafts?: number;
@@ -74,7 +70,6 @@ export function useSettingsNow({
     const skip = () => undefined;
     const now = new Date();
     daemon.coreMemory(agentId).then((core) => add({ core }), skip);
-    daemon.autonomy(agentId).then((autonomy) => add({ autonomy }), skip);
     daemon
       .usageSummary({
         from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
@@ -142,7 +137,12 @@ export function useSettingsNow({
           ? `Remembers ${many(remembered, 'thing')}`
           : 'Nothing remembered yet'
         : undefined,
-    permissions: read.autonomy && (MODES[read.autonomy.mode] ?? 'Your own mix'),
+    // A helper follows its companion's rules and has no mode of its own.
+    permissions:
+      agent.workspaceRole === 'helper'
+        ? undefined
+        : (PERMISSION_MODES.find(({ value }) => value === agent.permissionMode)
+            ?.label ?? 'Earlier settings'),
     connections:
       trouble > 0 ? (
         <span className="settings-late">

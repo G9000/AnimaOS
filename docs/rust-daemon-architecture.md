@@ -321,7 +321,7 @@ unchanged; completeness of semantic-only vector candidates remains unverified.
 | Family     | Examples                                                                         |
 | ---------- | -------------------------------------------------------------------------------- |
 | Memory     | `memory_search`, `memory_add`, `memory_update`, `recent_memories`                |
-| Web        | `web_fetch`, `exa_search`                                                        |
+| Web        | `web_fetch`, `web_search`                                                        |
 | Utility    | `get_current_time`, `calculate`                                                  |
 | Filesystem | `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit` |
 | Todo       | `todo_write`, `todo_read`                                                        |
@@ -363,11 +363,11 @@ Every daemon instance creates one shared `MemoryManager`.
 
 That memory store is used by:
 
-| Consumer                    | Why it needs memory                                        |
-| --------------------------- | ---------------------------------------------------------- |
-| Memory HTTP routes          | Create, search, and recent-memory APIs.                    |
-| `RecentMemoriesProvider`    | Injects recent memory context into runtime execution.      |
-| Agent run handler           | Persists final `task_result` memory on successful runs.    |
+| Consumer                 | Why it needs memory                                     |
+| ------------------------ | ------------------------------------------------------- |
+| Memory HTTP routes       | Create, search, and recent-memory APIs.                 |
+| `RecentMemoriesProvider` | Injects recent memory context into runtime execution.   |
+| Agent run handler        | Persists final `task_result` memory on successful runs. |
 
 This means HTTP memory APIs and runtime memory behavior are operating on the same in-process store.
 

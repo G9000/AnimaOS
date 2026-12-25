@@ -5,7 +5,9 @@ use std::io;
 use std::mem::size_of;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, OwnedHandle, RawHandle};
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, ERROR_MORE_DATA};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
     JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
@@ -16,7 +18,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_PROCESS_MEMORY,
 };
 
-use crate::handle::{current_process, owned_from_creation};
+use crate::handle::{current_process, owned_from_creation, wait, WaitOutcome};
+use crate::process::{Process, ProcessAccess};
 use crate::security::SecurityDescriptor;
 
 /// The limits a [`Job`] enforces.
@@ -194,12 +197,17 @@ impl Job {
         // points at outlive the call; no name is passed.
         let handle = unsafe { CreateJobObjectW(attributes_pointer, null()) };
         let job = Self(owned_from_creation(handle)?);
+        job.set_limits(limits)?;
+        Ok(job)
+    }
+
+    fn set_limits(&self, limits: &JobLimits) -> io::Result<()> {
         let raw = limits.to_raw();
         // SAFETY: the job handle is live; the buffer pointer and length
         // describe exactly the local limit structure.
         let set = unsafe {
             SetInformationJobObject(
-                job.raw(),
+                self.raw(),
                 JobObjectExtendedLimitInformation,
                 (&raw as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
                 size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
@@ -208,7 +216,7 @@ impl Job {
         if set == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(job)
+        Ok(())
     }
 
     /// Assigns `process` to the job. The handle needs `PROCESS_SET_QUOTA`
@@ -244,6 +252,86 @@ impl Job {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Terminates every process in the job and waits until each one has fully
+    /// ended. Returns whether that happened within `timeout`.
+    ///
+    /// [`terminate`](Self::terminate) returns before its processes have
+    /// finished, and the active count can reach zero while one is still
+    /// completing a write. This waits on the process handles instead. The job
+    /// accepts no new process afterwards, and is terminated even when this
+    /// fails to prove the outcome.
+    pub fn retire(&self, exit_code: u32, timeout: Duration) -> io::Result<bool> {
+        let deadline = Instant::now() + timeout;
+        let members = self.close_to_new_members();
+        self.terminate(exit_code)?;
+        for member in members? {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if wait(&member, Some(remaining))? == WaitOutcome::TimedOut {
+                return Ok(false);
+            }
+        }
+        // The count can trail the handles by a moment.
+        while self.active_process_count()? != 0 {
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(true)
+    }
+
+    /// Stops the job growing, then opens every process in it.
+    fn close_to_new_members(&self) -> io::Result<Vec<Process>> {
+        self.set_limits(&self.limits()?.active_processes(1))?;
+        let mut members = Vec::new();
+        for pid in self.all_process_ids()? {
+            match Process::open(pid, ProcessAccess::QueryLimitedAndSynchronize) {
+                // The ID may already name an unrelated process.
+                Ok(process) if self.contains(&process)? => members.push(process),
+                Ok(_) => {}
+                // It has left the process table, so it is gone.
+                Err(error) if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(members)
+    }
+
+    /// Every current member ID, however many there are.
+    fn all_process_ids(&self) -> io::Result<Vec<u32>> {
+        // Two DWORD counts fill the first eight bytes, then come the IDs.
+        let header = 8 / size_of::<usize>();
+        let mut capacity = 64;
+        loop {
+            let mut buffer = vec![0_usize; header + capacity];
+            // SAFETY: the handle is live, and the pointer and length describe
+            // the whole writable, pointer-aligned buffer.
+            let queried = unsafe {
+                QueryInformationJobObject(
+                    self.raw(),
+                    JobObjectBasicProcessIdList,
+                    buffer.as_mut_ptr().cast(),
+                    std::mem::size_of_val(buffer.as_slice()) as u32,
+                    null_mut(),
+                )
+            };
+            if queried == 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(ERROR_MORE_DATA as i32) && capacity < 1 << 20 {
+                    capacity *= 4;
+                    continue;
+                }
+                return Err(error);
+            }
+            // Unused slots stay zero, which is never a member ID.
+            return Ok(buffer[header..]
+                .iter()
+                .take_while(|pid| **pid != 0)
+                .map(|pid| *pid as u32)
+                .collect());
+        }
     }
 
     /// Reads the limits back from the kernel.
@@ -383,7 +471,11 @@ impl From<Job> for OwnedHandle {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
     use super::{Job, JobLimits};
+    use crate::Launch;
 
     #[test]
     fn limits_read_back_as_they_were_set() {
@@ -394,6 +486,27 @@ mod tests {
             .job_memory(512 * 1024 * 1024);
         let job = Job::create(&limits).unwrap();
         assert_eq!(job.limits().unwrap(), limits);
+    }
+
+    #[test]
+    fn retiring_a_large_job_ends_every_member_and_admits_no_more() {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let job = Job::create(&JobLimits::new().kill_on_close(true)).unwrap();
+        Launch::new(system.join("cmd.exe"))
+            .args(["/d", "/c"])
+            .arg("for /l %i in (1,1,70) do @start /b ping -n 60 127.0.0.1")
+            .spawn_in_job(&job)
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while job.active_process_count().unwrap() < 70 {
+            assert!(Instant::now() < deadline, "the members did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(job.all_process_ids().unwrap().len() >= 70);
+        let members = job.close_to_new_members().unwrap();
+        assert!(job.retire(1, Duration::from_secs(20)).unwrap());
+        assert!(members.iter().all(crate::handle::is_signaled));
+        assert!(job.retire(1, Duration::ZERO).unwrap(), "nothing is left");
     }
 
     #[test]

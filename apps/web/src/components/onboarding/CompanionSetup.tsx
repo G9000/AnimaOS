@@ -11,22 +11,27 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
-import { Textarea } from '@ui-sdk/react/textarea';
+import type { PermissionMode } from '@animaos/sdk';
 import {
   daemon,
-  installKnowHow,
   MODEL_SUGGESTIONS,
-  type CodingApp,
-  type CodingKnowHow,
   type DaemonProvider,
   type DaemonSnapshot,
   type DaemonWorkspaceState,
   type WorkspaceInspectFound,
 } from '../../lib/daemon-api';
 import {
-  toolNamesForProfile,
-  type AccessProfile,
+  DEFAULT_CUSTOM_POLICY,
+  DEFAULT_PERMISSION_MODE,
+  PERMISSION_MODES,
+  newCustomTools,
 } from '../../lib/agent-access';
+import {
+  CustomApprovalRules,
+  CustomCommandNotice,
+  CustomToolGrants,
+  PERMISSION_ICONS,
+} from '../settings/CustomPermissions';
 import { savePreferredVoice } from '../../lib/voice-preference';
 import {
   companionPersonality,
@@ -37,7 +42,7 @@ import { ChatGptConnection } from '../ChatGptConnection';
 import { ChatGptModelSelect } from '../ChatGptModelSelect';
 import { AnimaWordmark, PhosphorIcon } from '../PhosphorIcon';
 import { AddKeyForm } from '../models/AddKeyForm';
-import { FirstTaskLauncher } from './FirstTaskGuide';
+import { PreviousLocalResult } from '../PreviousLocalResult';
 import { ResumeCard } from './ResumeCard';
 import { MicCheck, VoiceCheck } from './VoiceCheck';
 import { OnboardingScene, type SceneStep as Step } from './OnboardingScene';
@@ -60,128 +65,12 @@ export interface CompanionSetupProps {
 type ModelSource = 'chatgpt' | 'key' | 'local';
 
 const FLOW: readonly Step[] = ['model', 'you', 'access', 'voice'];
-const STAGE_TIGHT = '(max-width: 1023px), (max-height: 780px)';
 
 const MEMORY_SUMMARY = {
   local: 'Keep its personality and memory in AnimaOS.',
   mother:
     'Pair your workspace, then review additive memory in Profile. Current pairing starts in legacy mode.',
 } as const;
-const ACCESS_ORDER: readonly AccessProfile[] = [
-  'observe',
-  'collaborate',
-  'operate',
-];
-type BrowserLevel = 'off' | 'read' | 'act' | 'files';
-const BROWSER_LEVELS: readonly {
-  value: BrowserLevel;
-  title: string;
-  summary: string;
-  tools: readonly string[];
-}[] = [
-  { value: 'off', title: 'Off', summary: 'No web at all.', tools: [] },
-  {
-    value: 'read',
-    title: 'Read pages',
-    summary: 'Search and read. The default.',
-    tools: ['browser_navigate', 'browser_observe'],
-  },
-  {
-    value: 'act',
-    title: 'Click and type',
-    summary: 'Fill forms, press buttons. Asks before submitting.',
-    tools: ['browser_navigate', 'browser_observe', 'browser_act'],
-  },
-  {
-    value: 'files',
-    title: 'Files too',
-    summary: 'Download and upload files.',
-    tools: [
-      'browser_navigate',
-      'browser_observe',
-      'browser_act',
-      'browser_transfer',
-    ],
-  },
-];
-const BROWSER_SUMMARY: Record<BrowserLevel, string> = {
-  off: 'No web access.',
-  read: 'Reads web pages. Can’t click or download.',
-  act: 'Click and type · asks before submitting.',
-  files: 'Click, type, download and upload files.',
-};
-
-/** What each level lets anima do, in plain words, before the owner picks. */
-const ACCESS_LEVELS: Record<
-  AccessProfile,
-  {
-    title: string;
-    summary: string;
-    icon: ReactNode;
-    can: readonly string[];
-    cannot: readonly string[];
-    warning?: string;
-  }
-> = {
-  observe: {
-    title: 'Look only',
-    summary: 'Reads, never touches.',
-    icon: <PhosphorIcon name="eye" />,
-    can: [
-      'Read files in its home folder',
-      'Search its memory and your past chats',
-      'Read your todos',
-    ],
-    cannot: ['Change or delete any file', 'Run programs or commands'],
-  },
-  collaborate: {
-    title: 'Edit files',
-    summary: 'Reads and writes in its folder. Runs nothing.',
-    icon: <PhosphorIcon name="pencil" />,
-    can: [
-      'Everything in Look only',
-      'Create and edit files in its home folder',
-      'Keep todos, reminders and automations',
-      'Remember things about you',
-    ],
-    cannot: ['Run commands or programs', 'Touch files outside its folder'],
-  },
-  operate: {
-    title: 'Run commands',
-    summary: 'Full hands on this computer.',
-    icon: <PhosphorIcon name="terminal" />,
-    can: [
-      'Everything in Edit files',
-      'Run terminal commands',
-      'Start background jobs and apps',
-      'Hand work to coding agents like Claude Code or Codex',
-    ],
-    cannot: ['Ignore your ground rules'],
-    warning:
-      'Commands can do anything you can. Pick this if you’d hand a capable intern your terminal.',
-  },
-};
-const ACCESS_NOTE =
-  'Always asks before deleting things, going outside its folder, or sending anything as you.';
-
-/** The "Coder" starting point: Operate, the coding apps' know-how, and a
- *  persona that hands implementation to them and verifies their work. */
-export const CODER_TEMPLATE = {
-  name: 'Coder',
-  purpose:
-    'Hands coding work to the coding apps on this computer, then reads the changes and runs the checks itself.',
-  instruction:
-    'For implementation, give an available coding app the goal, scope, constraints and checks. Protect unrelated edits. Review the diff and run the relevant checks yourself. Report any unverified work. Never enter credentials for the owner. If sign-in is needed, ask the owner to sign in.',
-} as const;
-
-type CodingApps = { apps: CodingApp[]; handoff: CodingKnowHow | null };
-
-function codingAppState(app: CodingApp): string {
-  if (app.found && !app.problem)
-    return app.version ? `Found · ${app.version}` : 'Found';
-  return app.problem ? 'Needs reinstall' : 'Not found';
-}
-
 const SOURCES: Record<
   ModelSource,
   { title: string; summary: string; icon: ReactNode }
@@ -361,38 +250,13 @@ export function CompanionSetup({
   const [source, setSource] = useState<ModelSource | null>(null);
   const [sourceChosen, setSourceChosen] = useState(false);
   const [modelScope, setModelScope] = useState({ revision: 0, pending: false });
-  const [access, setAccess] = useState<AccessProfile>('collaborate');
-  // How much it asks, separate from what it can use; new agents start Free.
-  const [autonomy, setAutonomy] = useState<'free' | 'strict'>('free');
-  const [coder, setCoder] = useState(false);
-  const [purpose, setPurpose] = useState('');
-  const [codingApps, setCodingApps] = useState<CodingApps | null>(null);
-  const [codingAppsError, setCodingAppsError] = useState(false);
-  // Set when the agent exists but some know-how did not install: a quiet
-  // note, then Continue.
-  const [knowHowNote, setKnowHowNote] = useState<{
-    note: string;
-    agent: DaemonSnapshot;
-  } | null>(null);
-  // A small window has no room on the stage for the approval card (under
-  // 900px wide it has no stage at all), so there the choice sits in the form.
-  const [narrow, setNarrow] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(STAGE_TIGHT).matches,
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
+    DEFAULT_PERMISSION_MODE,
   );
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(STAGE_TIGHT);
-    const update = () => setNarrow(query.matches);
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
+  const [customTools, setCustomTools] = useState(newCustomTools);
+  const [customPolicy, setCustomPolicy] = useState(DEFAULT_CUSTOM_POLICY);
   // Personality opens to show how it answers once the owner picks one.
   const [personalityOpen, setPersonalityOpen] = useState(false);
-  const [browser, setBrowser] = useState<BrowserLevel>('read');
-  const [browserOpen, setBrowserOpen] = useState(false);
   const [voiceURI, setVoiceURI] = useState<string | null>(null);
   const [speakingVoice, setSpeakingVoice] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<DaemonWorkspaceState | null>(null);
@@ -484,41 +348,9 @@ export function CompanionSetup({
     },
     [avatar],
   );
-  useResetOnChange([coder], () => {
-    if (coder) setCodingAppsError(false);
-  });
   useEffect(() => {
     headingRef.current?.focus();
   }, [step]);
-  useEffect(() => {
-    if (!coder) return;
-    let current = true;
-    daemon.codingApps().then(
-      (result) => {
-        if (current)
-          setCodingApps({ apps: result.apps, handoff: result.handoff ?? null });
-      },
-      () => {
-        if (current) setCodingAppsError(true);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [coder]);
-  const startFromCoder = () => {
-    setCoder(true);
-    setName(CODER_TEMPLATE.name);
-    setPurpose(CODER_TEMPLATE.purpose);
-    setAccess('operate');
-  };
-  const startBlank = () => {
-    setCoder(false);
-    setName('Anima');
-    setPurpose('');
-    setAccess('collaborate');
-  };
-
   const refreshProviders = async () => {
     if (retryingRef.current) return;
     retryingRef.current = true;
@@ -667,8 +499,6 @@ export function CompanionSetup({
       name,
       ownerName,
       personality,
-      purpose,
-      codingInstruction: coder ? CODER_TEMPLATE.instruction : undefined,
       mission: workspace?.workspace?.mission,
     });
     try {
@@ -688,11 +518,11 @@ export function CompanionSetup({
         provider,
         model: resolvedModel,
         system,
-        tools: [
-          ...toolNamesForProfile(access),
-          ...(BROWSER_LEVELS.find((level) => level.value === browser)?.tools ??
-            []),
-        ],
+        permissionMode,
+        ...(permissionMode === 'custom' && {
+          tools: customTools,
+          permissionPolicy: customPolicy,
+        }),
       };
       const result = workspace?.configured
         ? await daemon.createAgent(config)
@@ -706,7 +536,6 @@ export function CompanionSetup({
             },
             agent: {
               ...config,
-              presetId: 'chief-of-staff',
               bio: 'Your personal companion for everyday life and work.',
               adjectives: ['warm', 'dependable', 'honest'],
             },
@@ -719,23 +548,10 @@ export function CompanionSetup({
           .setAgentAvatar(agentId, avatar.file)
           .catch(() => undefined);
       }
-      if (agentId) {
-        // The daemon starts new agents Free; the choice is saved either way,
-        // and one that fails to save never blocks the new agent.
-        await daemon
-          .setAutonomy(agentId, { mode: autonomy })
-          .catch(() => undefined);
-      }
-      const missed =
-        agentId && coder ? await installCodingKnowHow(agentId) : [];
       if (keepVoice) savePreferredVoice(voiceURI);
       if (!mounted.current) return;
-      if (missed.length > 0)
-        setKnowHowNote({
-          note: `${result.agent?.state?.name ?? name.trim()} is ready, but know-how for ${missed.join(', ')} didn't install. You can add it later in Settings › Connections › Bundles.`,
-          agent: result.agent,
-        });
-      else finishCreated(result.agent);
+      if (memoryProvider === 'mother') setMotherAgent(result.agent);
+      else onCreated(result.agent);
     } catch (caught) {
       if (mounted.current) setError(errorText(caught));
     } finally {
@@ -743,42 +559,8 @@ export function CompanionSetup({
       if (mounted.current) setCreating(false);
     }
   };
-  const finishCreated = (agent: DaemonSnapshot) => {
-    if (memoryProvider === 'mother') {
-      setKnowHowNote(null);
-      setMotherAgent(agent);
-    } else onCreated(agent);
-  };
-  /** Installs know-how for every coding app that is found and starts,
-   *  plus the generic handoff; returns what did not install. A broken
-   *  install gets none: the agent could not use it anyway. */
-  const installCodingKnowHow = async (agentId: string): Promise<string[]> => {
-    const found =
-      codingApps?.apps.filter((app) => app.found && !app.problem) ?? [];
-    const bundles = [
-      ...found.map((app) => ({ label: app.name, manifest: app.manifestText })),
-      ...(codingApps?.handoff
-        ? [
-            {
-              label: 'handing off work',
-              manifest: codingApps.handoff.manifestText,
-            },
-          ]
-        : []),
-    ];
-    const missed: string[] = [];
-    for (const bundle of bundles) {
-      try {
-        await installKnowHow(agentId, bundle.manifest);
-      } catch {
-        missed.push(bundle.label);
-      }
-    }
-    if (codingAppsError) missed.push('the coding apps');
-    return missed;
-  };
   const next = async () => {
-    if (preview || knowHowNote || motherAgent) return;
+    if (preview || motherAgent) return;
     if (step === 'welcome' && workspaceReady) goTo('model');
     else if (step === 'model' && modelReady) goTo('you');
     else if (step === 'you' && youReady) goTo('access');
@@ -801,7 +583,7 @@ export function CompanionSetup({
     else if (step === 'voice') await submit(true);
   };
 
-  const flowIndex = motherAgent || knowHowNote ? -1 : FLOW.indexOf(step);
+  const flowIndex = motherAgent ? -1 : FLOW.indexOf(step);
   const busy = creating || resuming;
   const chatGpt = providers?.find((item) => item.id === 'chatgpt');
   const selectedProvider = providers?.find((item) => item.id === provider);
@@ -939,55 +721,6 @@ export function CompanionSetup({
     </Button>
   );
 
-  const autonomyChoice = (
-    <div className="onboarding__section">
-      <span
-        id="onboarding-autonomy-label"
-        className="onboarding__mono onboarding__mono--lead"
-      >
-        When it checks with you
-      </span>
-      <div
-        role="radiogroup"
-        aria-labelledby="onboarding-autonomy-label"
-        className="onboarding__options"
-      >
-        {(
-          [
-            {
-              value: 'free',
-              icon: <PhosphorIcon name="bolt" />,
-              title: (
-                <>
-                  Only for risky things
-                  <span className="onboarding__tag">Recommended</span>
-                </>
-              ),
-              summary:
-                'Works on its own and tells you what it did. Risky things still ask.',
-            },
-            {
-              value: 'strict',
-              icon: <PhosphorIcon name="secure" />,
-              title: 'Before every change',
-              summary: 'Asks before it changes or runs anything.',
-            },
-          ] as const
-        ).map((choice) => (
-          <Option
-            key={choice.value}
-            name="onboarding-autonomy"
-            checked={autonomy === choice.value}
-            onChange={() => setAutonomy(choice.value)}
-            title={choice.title}
-            summary={choice.summary}
-            icon={choice.icon}
-          />
-        ))}
-      </div>
-    </div>
-  );
-
   /** What opens under the chosen way of reaching a model. */
   const sourceDetail = (value: ModelSource): ReactNode => {
     if (value === 'chatgpt') {
@@ -1112,25 +845,6 @@ export function CompanionSetup({
       />
     );
     footer = null;
-  } else if (knowHowNote) {
-    body = (
-      <>
-        {heading('Almost there', 'One thing to know before you start.')}
-        <p className="onboarding__hint" role="status">
-          {knowHowNote.note}
-        </p>
-      </>
-    );
-    footer = (
-      <button
-        type="button"
-        className="onboarding__button onboarding__button--primary"
-        onClick={() => finishCreated(knowHowNote.agent)}
-      >
-        Continue
-        <PhosphorIcon name="right" />
-      </button>
-    );
   } else if (step === 'welcome') {
     body = (
       <>
@@ -1140,6 +854,7 @@ export function CompanionSetup({
             I'm at your command
           </h1>
         </div>
+        <PreviousLocalResult />
         {workspaceError && (
           <div role="alert" className="onboarding__section">
             <p className="onboarding__alert">{workspaceError}</p>
@@ -1298,7 +1013,6 @@ export function CompanionSetup({
             )}
           </>
         )}
-        {!embedded && <FirstTaskLauncher location="model" />}
       </>
     );
     footer = (
@@ -1331,31 +1045,6 @@ export function CompanionSetup({
         <div className="onboarding__section">
           <div className="onboarding__label-row">
             <span className="onboarding__label">Your agent</span>
-            <span className="onboarding__hint">
-              {coder ? (
-                <>
-                  Starting from Coder ·{' '}
-                  <button
-                    type="button"
-                    className="onboarding__link onboarding__link--small"
-                    onClick={startBlank}
-                  >
-                    Start blank
-                  </button>
-                </>
-              ) : (
-                <>
-                  Start from:{' '}
-                  <button
-                    type="button"
-                    className="onboarding__link onboarding__link--small"
-                    onClick={startFromCoder}
-                  >
-                    Coder
-                  </button>
-                </>
-              )}
-            </span>
           </div>
           <div className="onboarding__row onboarding__row--agent">
             <span className="onboarding__avatar">
@@ -1402,21 +1091,6 @@ export function CompanionSetup({
             </p>
           )}
         </div>
-        {(coder || purpose) && (
-          <div className="onboarding__section">
-            <label htmlFor="companion-purpose" className="onboarding__label">
-              What it's for
-            </label>
-            <Textarea
-              id="companion-purpose"
-              className="onboarding__input"
-              rows={3}
-              maxLength={600}
-              value={purpose}
-              onValueChange={setPurpose}
-            />
-          </div>
-        )}
         <div className="onboarding__section">
           <span id="onboarding-personality-label" className="onboarding__label">
             {memoryProvider === 'mother'
@@ -1469,7 +1143,7 @@ export function CompanionSetup({
               </p>
               {personality === 'driven' && (
                 <p className="onboarding__hint">
-                  Still only does what Access allows. Risky steps still ask.
+                  Your permissions apply to every personality.
                 </p>
               )}
             </div>
@@ -1525,178 +1199,69 @@ export function CompanionSetup({
       <>
         {heading(
           'Where anima works',
-          'Its home folder, and how much it can do there.',
+          'Choose a home folder and permissions for this agent.',
         )}
         {folderField(false)}
         {resumeCard ?? (
           <>
             <div className="onboarding__section">
               <span id="onboarding-access-label" className="onboarding__label">
-                What it can do
+                Permission mode
               </span>
               <div
                 role="radiogroup"
                 aria-labelledby="onboarding-access-label"
                 className="onboarding__options"
               >
-                {ACCESS_ORDER.map((value) => {
-                  const level = ACCESS_LEVELS[value];
-                  return (
-                    <Option
-                      key={value}
-                      name="onboarding-access"
-                      checked={access === value}
-                      onChange={() => setAccess(value)}
-                      title={
-                        <>
-                          {level.title}
-                          {value === 'collaborate' && (
-                            <span className="onboarding__tag">Recommended</span>
-                          )}
-                        </>
-                      }
-                      summary={level.summary}
-                      icon={level.icon}
-                      detail={
-                        access === value ? (
-                          <details className="ob-means">
-                            <summary>What that means</summary>
-                            <span className="onboarding__mono">Can</span>
-                            <ul className="ob-list" data-kind="can">
-                              {level.can.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            <span className="onboarding__mono">Can’t</span>
-                            <ul className="ob-list" data-kind="cannot">
-                              {level.cannot.map((line) => (
-                                <li key={line}>{line}</li>
-                              ))}
-                            </ul>
-                            {level.warning && (
-                              <p className="onboarding__notice">
-                                {level.warning}
-                              </p>
-                            )}
-                            <p className="onboarding__hint">{ACCESS_NOTE}</p>
-                          </details>
-                        ) : null
-                      }
-                    />
-                  );
-                })}
+                {PERMISSION_MODES.map(({ value, label, summary }) => (
+                  <Option
+                    key={value}
+                    name="onboarding-access"
+                    checked={permissionMode === value}
+                    onChange={() => setPermissionMode(value)}
+                    title={
+                      <>
+                        {label}
+                        {value === DEFAULT_PERMISSION_MODE && (
+                          <span className="onboarding__tag">Recommended</span>
+                        )}
+                      </>
+                    }
+                    summary={summary}
+                    icon={<PhosphorIcon name={PERMISSION_ICONS[value]} />}
+                  />
+                ))}
               </div>
             </div>
-            {coder && (
+            {permissionMode === 'full_access' && (
+              <p className="onboarding__notice">
+                Programs can read and change files outside the home folder.
+                Choose this only for an agent you trust.
+              </p>
+            )}
+            {permissionMode === 'custom' && (
               <div className="onboarding__section">
-                <span className="onboarding__label">
-                  Coding apps on this computer{' '}
-                  <span className="onboarding__hint">
-                    know-how installs for the ones found
-                  </span>
-                </span>
-                {codingAppsError ? (
-                  <p className="onboarding__hint">
-                    Couldn't check for coding apps. You can add their know-how
-                    later in Settings › Connections.
-                  </p>
-                ) : codingApps === null ? (
-                  <p className="onboarding__hint">Looking for coding apps…</p>
-                ) : (
-                  <ul
-                    className="coding-app-chips"
-                    aria-label="Coding apps on this computer"
-                  >
-                    {codingApps.apps.map((app) => {
-                      const state = codingAppState(app);
-                      return (
-                        <li
-                          key={app.id}
-                          className="coding-app-chip"
-                          data-state={
-                            app.found && !app.problem
-                              ? 'found'
-                              : app.problem
-                                ? 'problem'
-                                : 'missing'
-                          }
-                        >
-                          <span className="coding-app-chip-name">
-                            <span aria-hidden="true">
-                              {app.found && !app.problem
-                                ? '✓'
-                                : app.problem
-                                  ? '!'
-                                  : '○'}
-                            </span>{' '}
-                            {app.name}
-                          </span>
-                          <span className="coding-app-chip-state">{state}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                <CustomCommandNotice
+                  tools={customTools}
+                  policy={customPolicy}
+                />
+                <span className="onboarding__label">When to ask</span>
+                <CustomApprovalRules
+                  policy={customPolicy}
+                  onChange={(klass, action) =>
+                    setCustomPolicy((current) => ({
+                      ...current,
+                      [klass]: action,
+                    }))
+                  }
+                />
+                <span className="onboarding__label">Tools</span>
+                <CustomToolGrants
+                  tools={customTools}
+                  onChange={setCustomTools}
+                />
               </div>
             )}
-            <div className="onboarding__options">
-              <div
-                className="onboarding__choice onboarding__choice--browser"
-                data-open={browserOpen || undefined}
-              >
-                <div className="onboarding__option">
-                  <span className="onboarding__icon" aria-hidden="true">
-                    <PhosphorIcon name="globe" />
-                  </span>
-                  <span className="onboarding__option-text">
-                    <span className="onboarding__option-title">Browser</span>
-                    <span className="onboarding__option-desc">
-                      {BROWSER_SUMMARY[browser]}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="onboarding__action"
-                    aria-expanded={browserOpen}
-                    aria-controls="onboarding-browser-levels"
-                    onClick={() => setBrowserOpen((open) => !open)}
-                  >
-                    Customize
-                    <PhosphorIcon name="down" size={12} />
-                  </button>
-                </div>
-                {browserOpen && (
-                  <div
-                    id="onboarding-browser-levels"
-                    className="onboarding__detail"
-                  >
-                    <span
-                      id="onboarding-browser-label"
-                      className="onboarding__mono"
-                    >
-                      What it can do online
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-labelledby="onboarding-browser-label"
-                      className="onboarding__options onboarding__options--inner"
-                    >
-                      {BROWSER_LEVELS.map((level) => (
-                        <Option
-                          key={level.value}
-                          name="onboarding-browser"
-                          checked={browser === level.value}
-                          onChange={() => setBrowser(level.value)}
-                          title={level.title}
-                          summary={level.summary}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            {(narrow || embedded) && autonomyChoice}
           </>
         )}
       </>
@@ -1818,7 +1383,7 @@ export function CompanionSetup({
       </div>
       {!embedded && (
         <OnboardingScene
-          step={motherAgent ? 'memory' : knowHowNote ? 'you' : step}
+          step={motherAgent ? 'memory' : step}
           modelLabel={resolvedModel}
           sourceLabel={selectedProvider?.label ?? ''}
           rootPath={rootPath}
@@ -1836,9 +1401,6 @@ export function CompanionSetup({
                 </div>
               </div>
             </div>
-          )}
-          {step === 'access' && !narrow && !preview && (
-            <div className="ob-approval">{autonomyChoice}</div>
           )}
           {step === 'voice' && speakingVoice && (
             <div className="ob-playing">

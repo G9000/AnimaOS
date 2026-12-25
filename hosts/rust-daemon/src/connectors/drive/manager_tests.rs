@@ -147,7 +147,11 @@ async fn setup() -> (DriveManager, SharedDaemonState, Arc<FakeTransport>, String
             style: None,
             provider: None,
             system: None,
-            tools: None,
+            tools: Some(
+                s.tool_registry
+                    .resolve_descriptors(["connected_search"])
+                    .unwrap(),
+            ),
             plugins: None,
             settings: Some(anima_core::AgentSettings::default()),
             fallbacks: Vec::new(),
@@ -203,41 +207,53 @@ async fn within<T>(future: impl std::future::Future<Output = T>) -> T {
         .await
         .expect("bounded fixture")
 }
+async fn assert_original_grants(shared: &SharedDaemonState, agent: &str) {
+    let state = shared.read().await;
+    assert_eq!(
+        state.get_agent(agent).unwrap().state.config.tools,
+        Some(
+            state
+                .tool_registry
+                .resolve_descriptors(["connected_search"])
+                .unwrap()
+        )
+    );
+}
+
 #[tokio::test]
-async fn selected_reads_and_searches_are_current_agent_grant_bound_and_never_enumerate() {
+async fn selected_reads_are_current_agent_grant_bound_and_never_enumerate() {
     let (manager, shared, transport, agent) = setup().await;
-    active(&manager, &agent).await;
+    let record = active(&manager, &agent).await;
+    assert_original_grants(&shared, &agent).await;
     transport.calls.lock().unwrap().clear();
     assert_eq!(
         manager
-            .read_for_agent(&agent, "unselected-b")
+            .read_for_search(&agent, "unselected-b", &record.generation)
             .await
             .unwrap_err(),
         DriveError::NotSelected
     );
     assert!(transport.calls.lock().unwrap().is_empty());
-    let search = manager
-        .search_for_agent(&agent, "' or trashed=false")
-        .await
-        .unwrap();
-    assert!(search.files.is_empty());
-    assert_eq!(
-        *transport.calls.lock().unwrap(),
-        vec!["metadata:selected-a"]
-    );
     assert_eq!(
         manager
-            .read_for_agent("another-agent", "selected-a")
+            .read_for_search("another-agent", "selected-a", &record.generation)
             .await
             .unwrap_err(),
         DriveError::NotConnected
     );
     let mut s = shared.write().await;
-    set_drive_tools(&mut s, &agent, false).unwrap();
+    s.update_agent(
+        &agent,
+        anima_core::AgentConfigUpdate {
+            tools: Some(vec![]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     drop(s);
     assert_eq!(
         manager
-            .read_for_agent(&agent, "selected-a")
+            .read_for_search(&agent, "selected-a", &record.generation)
             .await
             .unwrap_err(),
         DriveError::NotConnected
@@ -256,7 +272,7 @@ async fn selected_drive_project_knowledge_indexes_native_bytes_and_rejects_chang
     let (manager, shared, transport, agent) = setup().await;
     let account = active(&manager, &agent).await;
     *transport.bytes.lock().unwrap() = b"cobalt original remote project evidence".to_vec();
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let knowledge = KnowledgeService::open(private.path().to_owned(), None).unwrap();
     {
         let mut state = shared.write().await;
@@ -437,7 +453,7 @@ async fn final_project_knowledge_witness_bounds_cancel_and_deadline_but_retains_
     let (manager, shared, transport, agent) = setup().await;
     let account = active(&manager, &agent).await;
     *transport.bytes.lock().unwrap() = b"cobalt bounded witness evidence".to_vec();
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let knowledge = KnowledgeService::open(private.path().to_owned(), None).unwrap();
     {
         let mut state = shared.write().await;
@@ -574,7 +590,7 @@ async fn callback_is_single_use_and_disconnected_pending_cannot_exchange_or_reac
     );
 }
 #[tokio::test]
-async fn pairing_save_failure_returns_no_consent_and_rolls_back_only_its_tools_and_record() {
+async fn pairing_save_failure_returns_no_consent_and_preserves_the_original_grants() {
     let (manager, shared, transport, agent) = setup().await;
     let gate = shared
         .write()
@@ -598,18 +614,10 @@ async fn pairing_save_failure_returns_no_consent_and_rolls_back_only_its_tools_a
     assert!(shared.read().await.drive_records.is_empty());
     assert!(manager.inner.pending.lock().await.is_empty());
     assert!(transport.calls.lock().unwrap().is_empty());
-    assert!(shared
-        .read()
-        .await
-        .get_agent(&agent)
-        .unwrap()
-        .state
-        .config
-        .tools
-        .is_none());
+    assert_original_grants(&shared, &agent).await;
 }
 #[tokio::test]
-async fn activation_save_failure_never_leaves_live_tool_grants_or_written_generation() {
+async fn activation_save_failure_preserves_existing_grants_and_removes_written_generation() {
     let (manager, shared, transport, agent) = setup().await;
     let store = Arc::new(IntentPutStore {
         inner: store::InMemoryDriveCredentialStore::default(),
@@ -645,17 +653,7 @@ async fn activation_save_failure_never_leaves_live_tool_grants_or_written_genera
         .await
         .unwrap()
         .is_none());
-    assert!(!shared
-        .read()
-        .await
-        .get_agent(&agent)
-        .unwrap()
-        .state
-        .config
-        .tools
-        .unwrap_or_default()
-        .iter()
-        .any(|tool| DRIVE_TOOL_NAMES.contains(&tool.name.as_str())));
+    assert_original_grants(&shared, &agent).await;
 }
 #[tokio::test]
 async fn fetched_content_is_discarded_after_local_disconnect_and_no_remote_revoke_exists() {
@@ -665,7 +663,12 @@ async fn fetched_content_is_discarded_after_local_disconnect_and_no_remote_revok
     let reading = tokio::spawn({
         let manager = manager.clone();
         let agent = agent.clone();
-        async move { manager.read_for_agent(&agent, "selected-a").await }
+        let generation = record.generation.clone();
+        async move {
+            manager
+                .read_for_search(&agent, "selected-a", &generation)
+                .await
+        }
     });
     within(transport.entered.acquire()).await.unwrap().forget();
     manager
@@ -692,10 +695,13 @@ async fn fetched_content_is_discarded_after_local_disconnect_and_no_remote_revok
 async fn faithful_scalar_truncation_keeps_exact_source_and_returned_digests_and_version_conflict_discards(
 ) {
     let (manager, _shared, transport, agent) = setup().await;
-    active(&manager, &agent).await;
+    let record = active(&manager, &agent).await;
     let text = "\u{1f642}".repeat(32770);
     *transport.bytes.lock().unwrap() = text.as_bytes().to_vec();
-    let DriveReadResult::Text(result) = manager.read_for_agent(&agent, "selected-a").await.unwrap()
+    let DriveReadResult::Text(result) = manager
+        .read_for_search(&agent, "selected-a", &record.generation)
+        .await
+        .unwrap()
     else {
         panic!("text expected")
     };
@@ -713,7 +719,7 @@ async fn faithful_scalar_truncation_keeps_exact_source_and_returned_digests_and_
     transport.changed.store(true, Ordering::SeqCst);
     assert_eq!(
         manager
-            .read_for_agent(&agent, "selected-a")
+            .read_for_search(&agent, "selected-a", &record.generation)
             .await
             .unwrap_err(),
         DriveError::Conflict
@@ -730,7 +736,10 @@ async fn omitted_refresh_scope_inherits_verified_grant_but_reduced_scope_fails_c
         .await
         .unwrap();
     *transport.refresh_scopes.lock().unwrap() = Some(vec![]);
-    manager.read_for_agent(&agent, "selected-a").await.unwrap();
+    manager
+        .read_for_search(&agent, "selected-a", &record.generation)
+        .await
+        .unwrap();
     let saved = manager
         .inner
         .credentials
@@ -750,7 +759,7 @@ async fn omitted_refresh_scope_inherits_verified_grant_but_reduced_scope_fails_c
     ]);
     assert_eq!(
         manager
-            .read_for_agent(&agent, "selected-a")
+            .read_for_search(&agent, "selected-a", &record.generation)
             .await
             .unwrap_err(),
         DriveError::ReauthRequired
@@ -826,7 +835,7 @@ async fn unselected_read_does_not_load_vault_and_failed_cleanup_leaves_durable_l
     );
     assert_eq!(
         isolated
-            .read_for_agent(&agent, "not-selected")
+            .read_for_search(&agent, "not-selected", &record.generation)
             .await
             .unwrap_err(),
         DriveError::NotSelected
@@ -839,17 +848,7 @@ async fn unselected_read_does_not_load_vault_and_failed_cleanup_leaves_durable_l
     let revoked = shared.read().await.drive_records[&record.id].clone();
     assert_eq!(revoked.status, DriveStatus::Disconnected);
     assert_eq!(revoked.cleanup_generations, vec![record.generation]);
-    assert!(!shared
-        .read()
-        .await
-        .get_agent(&agent)
-        .unwrap()
-        .state
-        .config
-        .tools
-        .unwrap_or_default()
-        .iter()
-        .any(|tool| DRIVE_TOOL_NAMES.contains(&tool.name.as_str())));
+    assert_original_grants(&shared, &agent).await;
 }
 #[tokio::test]
 async fn wrong_pinned_account_and_replaced_application_revision_refuse_callback_without_grants() {
@@ -873,17 +872,7 @@ async fn wrong_pinned_account_and_replaced_application_revision_refuse_callback_
             .unwrap_err(),
         DriveError::Conflict
     );
-    assert!(shared
-        .read()
-        .await
-        .get_agent(&agent)
-        .unwrap()
-        .state
-        .config
-        .tools
-        .unwrap_or_default()
-        .iter()
-        .all(|tool| !DRIVE_TOOL_NAMES.contains(&tool.name.as_str())));
+    assert_original_grants(&shared, &agent).await;
     let (_, url) = manager
         .begin_connect(agent.clone(), vec!["selected-a".into()])
         .await
@@ -1127,21 +1116,6 @@ async fn callback_expiry_is_rechecked_after_gate_wait_and_whole_budget_includes_
         DriveError::Deadline
     );
     assert!(transport.calls.lock().unwrap().is_empty());
-}
-#[tokio::test]
-async fn selected_search_enforces_32_kib_serialized_result_bound() {
-    let (manager, _shared, transport, agent) = setup().await;
-    let ids = (0..16).map(|n| format!("selected-{n}")).collect();
-    let (_, url) = manager.begin_connect(agent.clone(), ids).await.unwrap();
-    manager
-        .complete_connect(nonce(&url), Some("private-code".into()))
-        .await
-        .unwrap();
-    *transport.metadata_name.lock().unwrap() = Some("\u{1f642}".repeat(1024));
-    assert_eq!(
-        manager.search_for_agent(&agent, "").await.unwrap_err(),
-        DriveError::TooLarge
-    );
 }
 async fn deletion_services(
     manager: &DriveManager,

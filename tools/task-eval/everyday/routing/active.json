@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "casesSha256": "a2ca412fba43a9cea93d3d4f7009bc999b0a20570463d32a55ce1e9289180fd1",
+  "retiredCases": [
+    "local-document",
+    "local-contents",
+    "local-names",
+    "restricted-read",
+    "different-outcomes",
+    "preferred-web",
+    "no-paid-switch",
+    "public-pages",
+    "missing-provider",
+    "unavailable-mail"
+  ],
+  "newCaseLimits": {
+    "modelCalls": 2,
+    "toolCalls": 1
+  }
+}

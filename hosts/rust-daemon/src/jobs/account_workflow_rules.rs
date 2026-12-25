@@ -258,10 +258,7 @@ mod tests {
             .unwrap();
         let id = "mail-rule-source".to_string();
         let mut state = service.state.write().await;
-        let descriptor = state
-            .tool_registry
-            .descriptor("mail_list_messages")
-            .unwrap();
+        let descriptor = state.tool_registry.descriptor("connected_search").unwrap();
         state
             .update_agent(
                 &agent,

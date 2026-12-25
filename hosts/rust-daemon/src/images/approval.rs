@@ -30,7 +30,7 @@ impl ImageWitness {
             "sourceAttachmentId":self.source.as_ref().map(|s|&s.id),"sourceName":self.source.as_ref().map(|s|&s.name),"sourceSha256":self.source.as_ref().map(|s|&s.sha256),
             "provider":"openai","model":anima_service_adapters::IMAGE_MODEL,"size":"1024x1024","quality":"medium","count":1,
             "disclosure":"Send this prompt and the selected image, if any, to OpenAI using the saved API key. API charges apply. Save one new local version and preserve the original. Remote cancellation and refunds cannot be guaranteed."});
-        let DataValue::Object(args) = crate::tools::generated_documents::schema_data(value) else {
+        let DataValue::Object(args) = crate::tools::schema_data(value) else {
             unreachable!()
         };
         ToolCall {

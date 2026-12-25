@@ -26,7 +26,7 @@ pub enum Containment {
     JobObject,
     Cgroup,
     ProcessGroup,
-    /// Windows app sessions: the tree is killed as it stands at Stop; a
+    /// The tree is killed as it stands at Stop; a
     /// descendant whose parent already exited is missed.
     ProcessTree,
 }

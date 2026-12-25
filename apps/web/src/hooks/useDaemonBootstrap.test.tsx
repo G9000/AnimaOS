@@ -139,8 +139,9 @@ afterEach(() => {
 });
 
 describe('useDaemonBootstrap', () => {
-  it('M43 merges canonical tools into a same-batch current snapshot and fences an older poll without adding missing owners', async () => {
+  it('M43 merges canonical tools and permission mode into a same-batch current snapshot and fences an older poll without adding missing owners', async () => {
     const original = snapshot('main', 1, 'Original');
+    original.state.config.permissionMode = 'operate';
     const neighbor = snapshot('neighbor', 2);
     resolveBootstrap([original, neighbor]);
     const { result } = renderHook(() => useDaemonBootstrap());
@@ -166,13 +167,22 @@ describe('useDaemonBootstrap', () => {
     ];
     act(() => {
       result.current.acceptAgentSnapshot(latest);
-      result.current.acceptAgentTools('main', tools);
-      result.current.acceptAgentTools('missing-owner', tools);
+      result.current.acceptAgentPermissions('main', {
+        tools,
+        permissionMode: 'custom',
+      });
+      result.current.acceptAgentPermissions('missing-owner', {
+        tools,
+        permissionMode: 'custom',
+      });
     });
     expect(result.current.agents).toEqual([
       {
         ...latest,
-        state: { ...latest.state, config: { ...latest.state.config, tools } },
+        state: {
+          ...latest.state,
+          config: { ...latest.state.config, tools, permissionMode: 'custom' },
+        },
       },
       neighbor,
     ]);
@@ -181,6 +191,7 @@ describe('useDaemonBootstrap', () => {
       await refresh;
     });
     expect(result.current.agents[0].state.config.tools).toEqual(tools);
+    expect(result.current.agents[0].state.config.permissionMode).toBe('custom');
     expect(result.current.agents[0].state.name).toBe('Latest');
     expect(result.current.agents).toHaveLength(2);
     expect(result.current.agents[1]).toEqual(neighbor);

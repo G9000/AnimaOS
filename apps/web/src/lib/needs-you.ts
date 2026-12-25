@@ -36,12 +36,11 @@ export type NeedsYouItem =
       proposal: LearningProposal;
     };
 
-const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> =
-  {
-    credentialRequired: 'The bot token needs replacing.',
-    error: 'The bot stopped working. Restart it from Connections.',
-    degraded: 'Messages are getting through slowly or not at all.',
-  };
+const BROKEN_CONNECTOR: Partial<Record<TelegramConnector['status'], string>> = {
+  credentialRequired: 'The bot token needs replacing.',
+  error: 'The bot stopped working. Restart it from Connections.',
+  degraded: 'Messages are getting through slowly or not at all.',
+};
 
 /** The queue, newest first: approvals, pairing requests, broken chat apps
  *  and lessons waiting for a decision. */
@@ -127,7 +126,7 @@ export function approvalHeadline(approval: Approval): {
   };
 }
 
-/** Approvals a coding agent raised through ACP: not real tools, one per
+/** Approvals an external agent raised through ACP: not real tools, one per
  *  risk class of what it wants to do. */
 export const ACP_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   'acp_edit',
@@ -136,7 +135,7 @@ export const ACP_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   'acp_other',
 ]);
 
-/** "Codex wants to edit src/upload.ts", from the coding agent's own name
+/** "Codex wants to edit src/upload.ts", from the external agent's own name
  *  and title for the step; null when either is missing. */
 function codingAgentRequest(
   tool: string,
@@ -149,12 +148,12 @@ function codingAgentRequest(
   return `${agent} wants to ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
 }
 
-/** The coding agent's request in a few words, for an ACP approval. */
+/** The external agent's request in a few words, for an ACP approval. */
 export function codingAgentHeadline(approval: Approval): string | null {
   return codingAgentRequest(approval.tool, parseArguments(approval.arguments));
 }
 
-/** The parts of a coding agent's request an owner decides on, as labelled
+/** The parts of an external agent's request an owner decides on, as labelled
  *  rows; null for other approvals. Paths under a home folder read as ~. */
 export function codingAgentDetails(
   approval: Approval,
@@ -179,14 +178,15 @@ export function codingAgentDetails(
     const paths = args.locations
       .filter((path): path is string => typeof path === 'string')
       .map((path) => home(revealHiddenCharacters(path)));
-    if (paths.length > 0) rows.push({ label: 'Files', value: paths.join(', ') });
+    if (paths.length > 0)
+      rows.push({ label: 'Files', value: paths.join(', ') });
   }
   const session = text('sessionId');
   if (session) rows.push({ label: 'Session', value: session });
   return rows.length > 0 ? rows : null;
 }
 
-/** What the coding agent's step touches: its file, command or page, else
+/** What the external agent's step touches: its file, command or page, else
  *  the paths it lists. */
 function codingTarget(args: Record<string, unknown> | null): string {
   for (const key of ['file_path', 'command', 'url']) {
@@ -205,7 +205,6 @@ function codingTarget(args: Record<string, unknown> | null): string {
  *  bookkeeping is left out too; it is noise in a list of effects. */
 const QUIET_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
-  'read_document',
   'list_dir',
   'glob',
   'grep',
@@ -227,8 +226,6 @@ const QUIET_TOOLS: ReadonlySet<string> = new Set([
   'list_helper_runs',
   'calendar_list_events',
   'mail_list_messages',
-  'drive_search',
-  'drive_read',
   'search_conversations',
   'read_conversation_window',
   'load_skill',
@@ -248,14 +245,13 @@ const ACTION_LABELS: Record<string, string> = {
   app_start: 'Started an app',
   app_send: 'Typed into an app',
   app_stop: 'Stopped an app',
-  acp_start: 'Started a coding agent',
-  acp_prompt: 'Asked a coding agent',
-  acp_cancel: 'Interrupted a coding agent',
-  acp_stop: 'Stopped a coding agent',
+  acp_start: 'Started an external agent',
+  acp_prompt: 'Asked an external agent',
+  acp_cancel: 'Interrupted an external agent',
+  acp_stop: 'Stopped an external agent',
   execute_code: 'Ran code',
   web_fetch: 'Opened a web page',
   web_search: 'Searched the web',
-  exa_search: 'Searched the web',
   memory_add: 'Saved a memory',
   memory_update: 'Updated a memory',
   memory_remove: 'Forgot a memory',
@@ -272,9 +268,9 @@ const ACTION_LABELS: Record<string, string> = {
   complete_reminder: 'Marked a reminder done',
   snooze_reminder: 'Snoozed a reminder',
   mail_create_draft: 'Drafted an email',
-  calendar_create_event: 'Added a calendar event',
-  calendar_update_event: 'Moved a calendar event',
-  calendar_delete_event: 'Removed a calendar event',
+  calendar_create_event: 'Drafted a calendar event',
+  calendar_update_event: 'Drafted a calendar change',
+  calendar_delete_event: 'Drafted a calendar removal',
   send_message: 'Sent a message',
   broadcast_message: 'Sent a message to several agents',
   delegate_to_agent: 'Asked another agent',

@@ -1,9 +1,52 @@
+import type { ApprovalPolicy, PermissionMode } from '@animaos/sdk';
 import type { AgentDetail } from './types';
 
 export type AccessProfile = 'observe' | 'collaborate' | 'operate';
 export type DerivedAccessProfile = AccessProfile | 'custom';
 
-/** Kept separate from presets because arbitrary Python needs an explicit grant. */
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'operate';
+export const PERMISSION_MODES: readonly {
+  value: PermissionMode;
+  label: string;
+  summary: string;
+}[] = [
+  {
+    value: 'read_only',
+    label: 'Read only',
+    summary:
+      'Inspect files, search and read web pages. Cannot edit files or run commands.',
+  },
+  {
+    value: 'operate',
+    label: 'Operate',
+    summary:
+      'Edit files, run programs and use the browser. Ask before running commands on this computer, delegating work or taking sensitive actions.',
+  },
+  {
+    value: 'full_access',
+    label: 'Full access',
+    summary:
+      'Run programs with your computer account’s permissions and network access. Use the browser, other agents and all available tools on connected MCP servers without routine approvals.',
+  },
+  {
+    value: 'custom',
+    label: 'Custom',
+    summary: 'Choose individual tools and when to ask for approval.',
+  },
+];
+
+export const DEFAULT_CUSTOM_POLICY: ApprovalPolicy = {
+  write: 'ask',
+  exec: 'ask',
+  network: 'allow',
+  delegate: 'ask',
+};
+
+export function newCustomTools(): string[] {
+  return [...OPERATE_TOOLS, 'browser_navigate', 'browser_observe'];
+}
+
+/** The optional Python runtime depends on shell access in Custom. */
 export const PROGRAMMATIC_TOOL_ACCESS = {
   name: 'execute_code',
   label: 'Allow programmatic tool chains',
@@ -83,7 +126,6 @@ const COMMON_TOOLS = [
 const OBSERVE_TOOLS = [
   ...COMMON_TOOLS,
   'read_file',
-  'read_document_source',
   'list_dir',
   'glob',
   'grep',
@@ -94,7 +136,6 @@ const COLLABORATE_TOOLS = [
   ...OBSERVE_TOOLS,
   'memory_update',
   'write_file',
-  'write_document',
   'edit_file',
   'multi_edit',
   'todo_write',
@@ -150,7 +191,7 @@ export const ACCESS_PROFILES = {
   operate: {
     label: 'Operate',
     summary: 'Edits files, runs commands, uses apps and searches the web.',
-    risk: 'Can run shell commands, background work and apps such as coding agents. Rules still apply.',
+    risk: 'Can run shell commands, background work and apps such as external agents. Rules still apply.',
     tools: OPERATE_TOOLS,
   },
 } as const;

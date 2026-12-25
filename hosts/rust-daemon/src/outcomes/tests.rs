@@ -14,12 +14,12 @@ fn definition(criterion: OutcomeCriterion) -> OutcomeDefinition {
 #[test]
 fn file_existence_uses_current_bytes_even_for_empty_or_binary_files() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("report.xlsx");
+    let path = root.path().join("report.bin");
     let plan = definition(OutcomeCriterion::FileExists {
         id: "saved".into(),
-        path: "report.xlsx".into(),
+        path: "report.bin".into(),
     });
-    let observe = || verification::observe(&plan, Some(root.path()), "report.xlsx saved").remove(0);
+    let observe = || verification::observe(&plan, Some(root.path()), "report.bin saved").remove(0);
     let absent = observe();
     assert_eq!(absent.verdict, OutcomeVerdict::NotMet);
     assert!(absent.subject_sha256.is_none());
@@ -29,7 +29,7 @@ fn file_existence_uses_current_bytes_even_for_empty_or_binary_files() {
         assert_eq!(file.verdict, OutcomeVerdict::Met);
         assert_eq!(file.subject_sha256, Some(digest(&bytes)));
     }
-    std::fs::write(&path, vec![0; documents::MAX_DOCUMENT_BYTES + 1]).unwrap();
+    std::fs::write(&path, vec![0; verification::MAX_EXISTENCE_BYTES + 1]).unwrap();
     assert_eq!(observe().verdict, OutcomeVerdict::Inconclusive);
 }
 
@@ -118,7 +118,7 @@ fn outcome_repair_fence_blocks_confirmed_send_repetition_and_opaque_commands() {
         "browser",
         "mcp_send",
         "discover_tools",
-        "write_document",
+        "delete_file",
     ] {
         let call = ToolCall {
             id: "different-key".into(),
@@ -162,12 +162,12 @@ fn outcome_read_is_bounded_and_cannot_follow_a_parent_path() {
 fn outcome_freshness_rejects_report_substitution_with_identical_source_bytes() {
     use anima_core::outcomes::OutcomeObservation;
     let observed = OutcomeObservation {
-        criterion_id: "pages".into(),
+        criterion_id: "file".into(),
         verdict: OutcomeVerdict::Met,
         subject_sha256: Some("a".repeat(64)),
         report_sha256: Some("b".repeat(64)),
-        locator: Some("complete_rendering".into()),
-        detail: "Complete exported view".into(),
+        locator: Some("file-a".into()),
+        detail: "Saved output".into(),
     };
     let mut substituted = observed.clone();
     substituted.report_sha256 = Some("c".repeat(64));
@@ -176,16 +176,16 @@ fn outcome_freshness_rejects_report_substitution_with_identical_source_bytes() {
         &[substituted]
     ));
     let mut substituted = observed.clone();
-    substituted.locator = Some("recalculated_without_errors".into());
+    substituted.locator = Some("file-b".into());
     assert!(!verification::same_subjects(&[observed], &[substituted]));
 }
 
 #[test]
-fn outcome_raw_file_checks_do_not_inherit_generated_document_read_authority() {
+fn outcome_file_checks_require_independent_read_authority() {
     let mut config = crate::agent_runs::test_support::companion_config("scope");
     config.tools = Some(
         crate::tools::ToolRegistry::new()
-            .resolve_descriptors(["read_document_source"])
+            .resolve_descriptors(["write_file"])
             .unwrap(),
     );
     let criterion = OutcomeCriterion::FileText {

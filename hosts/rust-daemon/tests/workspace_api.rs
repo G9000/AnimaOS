@@ -201,7 +201,6 @@ fn bootstrap_body(root: &std::path::Path) -> serde_json::Value {
         },
         "agent": {
             "name": "Anima",
-            "presetId": "chief-of-staff",
             "bio": "A vigilant chief of staff.",
             "adjectives": ["vigilant", "concise", "proactive"],
             "style": "brief, numbered",
@@ -1698,7 +1697,6 @@ async fn bootstrap_validates_the_agent_before_mutation() {
         ("bio", serde_json::json!(" ")),
         ("model", serde_json::json!(" ")),
         ("tools", serde_json::json!([])),
-        ("presetId", serde_json::json!("missing-preset")),
         ("tools", serde_json::json!(["missing_tool"])),
     ] {
         let app = test_app();

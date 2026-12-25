@@ -22,7 +22,11 @@ import {
 } from './sessions/SecondOpinion';
 import type { SecondOpinions } from '../hooks/useSecondOpinions';
 import type { SaveOutcome, SavedState } from '../hooks/useSaveToMemory';
-import type { ActionReceipt, SessionSummary, WorkspaceFileEntry } from '@animaos/sdk';
+import type {
+  ActionReceipt,
+  SessionSummary,
+  WorkspaceFileEntry,
+} from '@animaos/sdk';
 import type { AgentDetail, ChatMessage } from '../lib/types';
 import { AlertIcon, SendIcon, StopIcon } from './icons';
 import { PhosphorIcon } from './PhosphorIcon';
@@ -52,7 +56,6 @@ import { PendingMessage, RunActivity, ToolBlock } from './sessions/RunActivity';
 import { useAppearancePreferences } from '../lib/appearance-preferences';
 import { RunOutcomeCard } from './sessions/RunOutcomeCard';
 import { OutcomeStatus } from './sessions/OutcomeStatus';
-import { QuoteComparisonTurn } from './sessions/QuoteComparisonTurn';
 import { AutomationMessageCard } from './sessions/AutomationMessageCard';
 import { TaskReviewAction } from './learning/TaskReviewAction';
 import { TaskReviewProvider } from './learning/TaskReviewContext';
@@ -71,15 +74,16 @@ import {
 } from '../lib/sent-history';
 import { SlashCommandMenu } from './sessions/SlashCommandMenu';
 import { toolLabel } from '../lib/tool-labels';
-import {
-  AttachmentDropZone,
-} from './attachments/AttachmentControls';
+import { AttachmentDropZone } from './attachments/AttachmentControls';
 import { AttachmentChips } from './attachments/AttachmentChips';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
 import { useComposerDictation } from '../hooks/useComposerDictation';
-import { NativeTranscription, type NativeVoiceScope } from './voice/NativeTranscription';
+import {
+  NativeTranscription,
+  type NativeVoiceScope,
+} from './voice/NativeTranscription';
 import { MicrophoneCapture } from './voice/MicrophoneCapture';
 import { ReadAloud } from './voice/ReadAloud';
 import type { ReadAloudController } from '../hooks/useReadAloud';
@@ -145,7 +149,8 @@ function MessageActions({ children }: { children: ReactNode }) {
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   function dismiss(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !expanded || !toggle.current?.offsetWidth) return;
+    if (event.key !== 'Escape' || !expanded || !toggle.current?.offsetWidth)
+      return;
     event.stopPropagation();
     setExpanded(false);
     toggle.current.focus();
@@ -217,8 +222,13 @@ const ChatTurn = memo(function ChatTurn({
       <div className={isUser ? 'chat-user-head' : 'chat-agent-head'}>
         {isUser ? (
           <span className="chat-user-name">You</span>
-        ) : agentName && (
-          <span className="chat-agent-name">{pixelOrb}{agentName}</span>
+        ) : (
+          agentName && (
+            <span className="chat-agent-name">
+              {pixelOrb}
+              {agentName}
+            </span>
+          )
         )}
         <span className="chat-time">{time}</span>
         {flag && <span className="message-flag">{flag}</span>}
@@ -277,7 +287,9 @@ const ChatTurn = memo(function ChatTurn({
 function ThinkingIndicator({ name }: { name: string }) {
   return (
     <div className="chat-thinking animate-fade-in">
-      <span className="chat-thinking-orb" aria-hidden>{pixelOrb}</span>
+      <span className="chat-thinking-orb" aria-hidden>
+        {pixelOrb}
+      </span>
       <div className="flex items-center gap-1.5" aria-hidden>
         {[0, 1, 2].map((i) => (
           <span
@@ -287,9 +299,7 @@ function ThinkingIndicator({ name }: { name: string }) {
           />
         ))}
       </div>
-      <span className="chat-thinking-label">
-        {name} is thinking
-      </span>
+      <span className="chat-thinking-label">{name} is thinking</span>
     </div>
   );
 }
@@ -335,7 +345,7 @@ function itemTime(item: TranscriptItem): number | null {
     ? item.message.created_at_ms
     : item.kind === 'receipts'
       ? item.createdAtMs
-    : null;
+      : null;
 }
 
 function ActionReceiptCard({
@@ -451,7 +461,6 @@ function dayDividers(transcript: readonly TranscriptItem[]): (string | null)[] {
  *  streams, so only the items that changed render again. */
 const TranscriptEntry = memo(function TranscriptEntry({
   item,
-  conversationKey,
   agentName,
   actions,
   agentId,
@@ -460,7 +469,6 @@ const TranscriptEntry = memo(function TranscriptEntry({
   turnTime,
 }: {
   item: TranscriptItem;
-  conversationKey?: string | null;
   agentName: string;
   /** When the reply this tool work leads into was sent. */
   turnTime?: number | null;
@@ -479,26 +487,6 @@ const TranscriptEntry = memo(function TranscriptEntry({
   );
   switch (item.kind) {
     case 'message':
-      if (
-        item.message.role === 'Assistant' &&
-        item.message.content.metadata?.quoteComparison === true
-      ) {
-        return (
-          <div className="chat-turn is-agent min-w-0 max-w-full">
-            <div className="chat-agent-head">
-              <span className="chat-agent-name">{pixelOrb}{agentName}</span>
-              <span className="chat-time">{formatTime(item.message.created_at_ms)}</span>
-            </div>
-            <div className="chat-body min-w-0 max-w-full break-words text-ink">
-              <QuoteComparisonTurn
-                agentId={agentId}
-                conversationKey={conversationKey}
-                message={item.message}
-              />
-            </div>
-          </div>
-        );
-      }
       return (
         <>
           <ChatTurn
@@ -583,7 +571,12 @@ const TranscriptEntry = memo(function TranscriptEntry({
     case 'learning-review':
       return <TaskReviewAction run={item.run} />;
     case 'outcome-check':
-      return <OutcomeStatus run={item.run} enabled={actions?.outcomeReviewEnabled ?? true} />;
+      return (
+        <OutcomeStatus
+          run={item.run}
+          enabled={actions?.outcomeReviewEnabled ?? true}
+        />
+      );
     case 'model-note':
       return <p className="model-note">{item.text}</p>;
     case 'pending':
@@ -672,22 +665,39 @@ export const MessageList = memo(function MessageList({
   const hasTail = tail != null;
   const firstMessageId = agent.messages[0]?.id;
   const requestedHead = useRef<string | null>(null);
-  const checkHistory = useCallback((scroller: HTMLDivElement) => {
-    if (!hasOlder || loadingOlder || !onLoadOlder || highlightMessageId || !firstMessageId) return;
-    const { clientHeight, scrollHeight, scrollTop } = scroller;
-    // Fill a short window even when there is no room to scroll up yet.
-    if (!clientHeight || (atBottom.current && scrollHeight - clientHeight > 80)) return;
-    if (scrollTop > Math.min(320, clientHeight / 2)) return;
-    if (requestedHead.current === firstMessageId) return;
-    requestedHead.current = firstMessageId;
-    onLoadOlder();
-  }, [hasOlder, loadingOlder, onLoadOlder, highlightMessageId, firstMessageId]);
+  const checkHistory = useCallback(
+    (scroller: HTMLDivElement) => {
+      if (
+        !hasOlder ||
+        loadingOlder ||
+        !onLoadOlder ||
+        highlightMessageId ||
+        !firstMessageId
+      )
+        return;
+      const { clientHeight, scrollHeight, scrollTop } = scroller;
+      // Fill a short window even when there is no room to scroll up yet.
+      if (
+        !clientHeight ||
+        (atBottom.current && scrollHeight - clientHeight > 80)
+      )
+        return;
+      if (scrollTop > Math.min(320, clientHeight / 2)) return;
+      if (requestedHead.current === firstMessageId) return;
+      requestedHead.current = firstMessageId;
+      onLoadOlder();
+    },
+    [hasOlder, loadingOlder, onLoadOlder, highlightMessageId, firstMessageId],
+  );
   const checkHistoryRef = useLatest(checkHistory);
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      viewport.current = { width: scroller.clientWidth, height: scroller.clientHeight };
+      viewport.current = {
+        width: scroller.clientWidth,
+        height: scroller.clientHeight,
+      };
       if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
       checkHistoryRef.current(scroller);
     });
@@ -743,15 +753,17 @@ export const MessageList = memo(function MessageList({
       };
       return;
     }
-    if (!latestAssistant || lastAutoRead.current.messageId === latestAssistant.id)
+    if (
+      !latestAssistant ||
+      lastAutoRead.current.messageId === latestAssistant.id
+    )
       return;
     lastAutoRead.current.messageId = latestAssistant.id;
     if (
       !voiceSettings.readRepliesAfterSpeech ||
       !readAloud?.supported ||
       readAloud.disabled ||
-      !consumeRecentSpokenInput(conversationKey) ||
-      latestAssistant.content.metadata?.quoteComparison === true
+      !consumeRecentSpokenInput(conversationKey)
     )
       return;
     readAloud.read(latestAssistant.id, latestAssistant.content.text);
@@ -933,7 +945,9 @@ export const MessageList = memo(function MessageList({
     if (!element) return;
     const height = element.scrollHeight - (tailRef.current?.offsetHeight ?? 0);
     const offset = (turn: Element) =>
-      turn.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+      turn.getBoundingClientRect().top -
+      element.getBoundingClientRect().top +
+      element.scrollTop;
     const previous = anchor.current;
     if (
       previous.firstId !== undefined &&
@@ -942,9 +956,10 @@ export const MessageList = memo(function MessageList({
     ) {
       // A day divider can appear above the old first turn while live replies
       // arrive below it. Measure that turn, not the change in total height.
-      element.scrollTop += previous.turn?.isConnected && previous.offset !== undefined
-        ? offset(previous.turn) - previous.offset
-        : height - previous.height;
+      element.scrollTop +=
+        previous.turn?.isConnected && previous.offset !== undefined
+          ? offset(previous.turn) - previous.offset
+          : height - previous.height;
     }
     const turn = loadingOlder
       ? element.querySelector('.studio-message-anchor > :not(.chat-day)')
@@ -993,9 +1008,12 @@ export const MessageList = memo(function MessageList({
             // changed, before its resize notification. It isn't a scroll up.
             const size = viewport.current;
             if (
-              atBottom.current && size &&
-              (size.width !== element.clientWidth || size.height !== element.clientHeight)
-            ) return;
+              atBottom.current &&
+              size &&
+              (size.width !== element.clientWidth ||
+                size.height !== element.clientHeight)
+            )
+              return;
             atBottom.current =
               element.scrollHeight - element.scrollTop - element.clientHeight <
               80;
@@ -1064,7 +1082,6 @@ export const MessageList = memo(function MessageList({
                       )}
                       <TranscriptEntry
                         item={item}
-                        conversationKey={conversationKey}
                         agentName={agent.name}
                         actions={actions}
                         agentId={agent.id}
@@ -1140,9 +1157,8 @@ export function Composer({
   nativeVoice,
   savedAttachmentCount = 0,
   voiceDisabled = false,
-  ephemeral = false,
   tools,
-  context,
+  onBrowserTask,
   mode,
   modeChip = true,
   model,
@@ -1186,14 +1202,11 @@ export function Composer({
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
-  /** Keep local task previews out of sent-message history and dictation. */
-  ephemeral?: boolean;
   nativeVoice?: NativeVoiceScope;
   savedAttachmentCount?: number;
   /** Additional session actions shown beside the composer. */
   tools?: ReactNode;
-  /** Current quoted selection, kept visible beside the editable draft. */
-  context?: ReactNode;
+  onBrowserTask?: () => void;
   /** Plan or Do for what is sent next; with `model`, the chip beside the
    *  message. */
   mode?: ComposerModeState;
@@ -1269,7 +1282,7 @@ export function Composer({
   const send = (text?: string) => {
     if (voice.active) return;
     if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
-    if (!ephemeral) pushSent(historyKey, text ?? draft);
+    pushSent(historyKey, text ?? draft);
     recallRef.current = { cursor: -1, stash: '' };
     intents.dismissNote();
     mentions.dismissError();
@@ -1295,7 +1308,9 @@ export function Composer({
   const canPick = !disabled && !sending && !offline;
   const planning = mode?.plan === true && mode.canPlan;
   const empty =
-    draft.trim().length === 0 && !attachments?.items.length && !savedAttachmentCount;
+    draft.trim().length === 0 &&
+    !attachments?.items.length &&
+    !savedAttachmentCount;
   const mentions = useWorkspaceMentions(
     taRef,
     attachments && canPick ? files : undefined,
@@ -1305,14 +1320,23 @@ export function Composer({
     draft,
     chatKey: historyKey,
     enabled:
-      canPick && !voice.active && !planning && !context &&
-      !attachments?.items.length && !savedAttachmentCount,
+      canPick &&
+      !voice.active &&
+      !planning &&
+      !attachments?.items.length &&
+      !savedAttachmentCount,
     apply: shortcuts,
   });
   const intent = dismissedFor === draft ? null : intents.intent;
   const showStarterArea =
-    showStarters && !voice.active && !transcriptionOpen && !disabled &&
-    !sending && !hasAttachments && !attachmentsBlocked && !context && !recovery;
+    showStarters &&
+    !voice.active &&
+    !transcriptionOpen &&
+    !disabled &&
+    !sending &&
+    !hasAttachments &&
+    !attachmentsBlocked &&
+    !recovery;
   const steerable = runActive && onSteer !== undefined;
   // The box asks for the decision. A message of the owner's own stays
   // visible under it and is never read as an answer.
@@ -1340,7 +1364,7 @@ export function Composer({
 
   const applyIntent = async (found: ComposerIntent) => {
     const text = draft;
-    if (!ephemeral) pushSent(historyKey, text);
+    pushSent(historyKey, text);
     recallRef.current = { cursor: -1, stash: '' };
     changeDraft('');
     if (!(await intents.run(found)) && taRef.current?.value === '')
@@ -1373,71 +1397,118 @@ export function Composer({
     const start = 'Start from an empty message';
     return [
       ...(attachments
-        ? [{
-            id: 'attach', icon: 'attach' as const, label: 'Attach files',
-            detail: 'Images, PDFs and documents', disabled: !canPick,
-            onSelect: () => fileInput.current?.click(),
-          }]
+        ? [
+            {
+              id: 'attach',
+              icon: 'attach' as const,
+              label: 'Attach files',
+              detail: 'Images, PDFs and documents',
+              disabled: !canPick,
+              onSelect: () => fileInput.current?.click(),
+            },
+          ]
         : []),
       ...(attachments && files
-        ? [{
-            id: 'workspace', icon: 'at' as const, label: 'Add from your workspace',
-            detail: 'Or type @ and a file name', disabled: !canPick || blocked,
-            onSelect: slash ? () => { startDraft('@'); mentions.setCaret(1); } : addMention,
-          }]
+        ? [
+            {
+              id: 'workspace',
+              icon: 'at' as const,
+              label: 'Add from your workspace',
+              detail: 'Or type @ and a file name',
+              disabled: !canPick || blocked,
+              onSelect: slash
+                ? () => {
+                    startDraft('@');
+                    mentions.setCaret(1);
+                  }
+                : addMention,
+            },
+          ]
         : []),
       ...(mode && !planning
-        ? [{
-            id: 'plan', icon: 'list' as const, label: 'Plan first',
-            detail: mode.canPlan
-              ? `See the steps before ${agentName} starts`
-              : 'Needs permission to edit files',
-            disabled: !mode.canPlan || blocked,
-            onSelect: () => {
-              mode.onChange(true);
-              taRef.current?.focus();
+        ? [
+            {
+              id: 'plan',
+              icon: 'list' as const,
+              label: 'Plan first',
+              detail: mode.canPlan
+                ? `See the steps before ${agentName} starts`
+                : 'Needs permission to edit files',
+              disabled: !mode.canPlan || blocked,
+              onSelect: () => {
+                mode.onChange(true);
+                taRef.current?.focus();
+              },
             },
-          }]
+          ]
         : []),
       ...(shortcuts
-        ? [{
-            id: 'remind', icon: 'calendar' as const, label: 'Set a reminder',
-            detail: needsEmpty ? start : 'Like “call Lena at 15:00”',
-            disabled: blocked || needsEmpty,
-            onSelect: () => startDraft('Remind me to '),
-          }]
+        ? [
+            {
+              id: 'remind',
+              icon: 'calendar' as const,
+              label: 'Set a reminder',
+              detail: needsEmpty ? start : 'Like “call Lena at 15:00”',
+              disabled: blocked || needsEmpty,
+              onSelect: () => startDraft('Remind me to '),
+            },
+          ]
         : []),
       ...(onOpenPage
         ? [
             {
-              id: 'look', icon: 'palette' as const, label: 'Change the look',
+              id: 'look',
+              icon: 'palette' as const,
+              label: 'Change the look',
               detail: 'Theme, accent and spacing',
               onSelect: () => onOpenPage('look'),
             },
             {
-              id: 'permissions', icon: 'secure' as const, label: 'Permissions',
+              id: 'permissions',
+              icon: 'secure' as const,
+              label: 'Permissions',
               detail: `What ${agentName} may do on its own`,
               onSelect: () => onOpenPage('permissions'),
             },
           ]
         : []),
       ...(nativeVoice && attachments && !voiceDisabled && !voice.active
-        ? [{
-            id: 'transcribe', icon: 'mic' as const, label: 'Transcribe audio',
-            detail: 'Turn a recording into text', disabled: !canPick,
-            onSelect: () => setTranscriptionOpen(true),
-          }]
+        ? [
+            {
+              id: 'transcribe',
+              icon: 'mic' as const,
+              label: 'Transcribe audio',
+              detail: 'Turn a recording into text',
+              disabled: !canPick,
+              onSelect: () => setTranscriptionOpen(true),
+            },
+          ]
+        : []),
+      ...(onBrowserTask
+        ? [
+            {
+              id: 'browser',
+              icon: 'globe' as const,
+              label: 'Use a browser',
+              detail: 'Open pages, click and fill in forms',
+              onSelect: onBrowserTask,
+            },
+          ]
         : []),
       ...(commands && !slash
-        ? [{
-            id: 'commands', icon: 'terminal' as const, label: 'Commands',
-            detail: needsEmpty ? start : 'Or type / in the message',
-            disabled: blocked || needsEmpty,
-            onSelect: () => {
-              changeDraft('/');
-              taRef.current?.focus();
+        ? [
+            {
+              id: 'commands',
+              icon: 'terminal' as const,
+              label: 'Commands',
+              detail: needsEmpty ? start : 'Or type / in the message',
+              disabled: blocked || needsEmpty,
+              onSelect: () => {
+                changeDraft('/');
+                taRef.current?.focus();
+              },
             },
-          }]
+          ]
         : []),
     ];
   };
@@ -1449,7 +1520,10 @@ export function Composer({
       : actionsFor(true).filter(
           (action) =>
             !action.disabled &&
-            action.label.toLowerCase().split(' ').some((word) => word.startsWith(slashed)),
+            action.label
+              .toLowerCase()
+              .split(' ')
+              .some((word) => word.startsWith(slashed)),
         );
   const suggestions = commands ? slashSuggestions(draft, commands) : [];
   const listable = !voice.active && dismissedFor !== draft && !blurred;
@@ -1457,9 +1531,14 @@ export function Composer({
   const menuOpen = listable && optionCount > 0;
   // Nothing matching closes the list, so the word is just text.
   const filesOpen =
-    listable && mentions.mention !== null &&
+    listable &&
+    mentions.mention !== null &&
     (mentions.status !== null || mentions.matches.length > 0);
-  const listSize = filesOpen ? mentions.matches.length : menuOpen ? optionCount : 0;
+  const listSize = filesOpen
+    ? mentions.matches.length
+    : menuOpen
+      ? optionCount
+      : 0;
   const activeOption = Math.min(activeIndex, Math.max(0, listSize - 1));
   const selectedFile = filesOpen ? mentions.matches[activeOption] : undefined;
   const selectedAction = menuOpen ? slashActions[activeOption] : undefined;
@@ -1467,7 +1546,9 @@ export function Composer({
     ? suggestions[activeOption - slashActions.length]
     : undefined;
   const listOpen = menuOpen || filesOpen;
-  const activeName = selectedAction ? `+${selectedAction.id}` : (selected?.name ?? null);
+  const activeName = selectedAction
+    ? `+${selectedAction.id}`
+    : (selected?.name ?? null);
   const pickAction = (action: ComposerAction) => {
     changeDraft('');
     action.onSelect();
@@ -1526,7 +1607,10 @@ export function Composer({
   };
 
   return (
-    <div className="studio-composer safe-composer" data-starting={showStarterArea || undefined}>
+    <div
+      className="studio-composer safe-composer"
+      data-starting={showStarterArea || undefined}
+    >
       <div className="composer-inner mx-auto w-full max-w-3xl">
         {recovery && (
           <div className="studio-draft-recovery">
@@ -1594,9 +1678,10 @@ export function Composer({
             onPick={pickFile}
           />
         )}
-        {context}
         {mentions.error && (
-          <p role="alert" className="text-xs text-danger">{mentions.error}</p>
+          <p role="alert" className="text-xs text-danger">
+            {mentions.error}
+          </p>
         )}
         {attachments?.error && (
           <p role="alert" className="text-xs text-danger">
@@ -1604,11 +1689,27 @@ export function Composer({
           </p>
         )}
         {transcriptionOpen && nativeVoice && attachments && (
-          <section aria-label="Transcribe audio" className="composer-transcription">
-            <MicrophoneCapture conversationKey={historyKey} disabled={!canPick || voiceDisabled} onAdd={attachments.onAdd} />
-            <NativeTranscription scope={nativeVoice} conversationKey={historyKey} items={attachments.items}
-              disabled={!canPick || voiceDisabled} onUse={voice.append} />
-            <button type="button" className="studio-tool-button" onClick={() => setTranscriptionOpen(false)}>
+          <section
+            aria-label="Transcribe audio"
+            className="composer-transcription"
+          >
+            <MicrophoneCapture
+              conversationKey={historyKey}
+              disabled={!canPick || voiceDisabled}
+              onAdd={attachments.onAdd}
+            />
+            <NativeTranscription
+              scope={nativeVoice}
+              conversationKey={historyKey}
+              items={attachments.items}
+              disabled={!canPick || voiceDisabled}
+              onUse={voice.append}
+            />
+            <button
+              type="button"
+              className="studio-tool-button"
+              onClick={() => setTranscriptionOpen(false)}
+            >
               <PhosphorIcon name="close" /> Close transcription
             </button>
           </section>
@@ -1651,9 +1752,14 @@ export function Composer({
             {approval && (
               <div
                 className="composer-approval"
-                onFocus={() => { askingFocus.current = true; }}
+                onFocus={() => {
+                  askingFocus.current = true;
+                }}
                 onBlur={(event) => {
-                  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                  if (
+                    event.relatedTarget &&
+                    !event.currentTarget.contains(event.relatedTarget)
+                  )
                     askingFocus.current = false;
                 }}
               >
@@ -1663,7 +1769,9 @@ export function Composer({
                 })}
               </div>
             )}
-            {((attachments?.items.length ?? 0) > 0 || (planning && !modeChip) || mentions.adding) && (
+            {((attachments?.items.length ?? 0) > 0 ||
+              (planning && !modeChip) ||
+              mentions.adding) && (
               <div className="composer-tray">
                 {attachments && (
                   <AttachmentChips
@@ -1720,7 +1828,6 @@ export function Composer({
                   // ↑ on the first line brings back the last message sent
                   // here, ↓ on the last line walks forward to the draft.
                   if (
-                    !ephemeral &&
                     !listSize &&
                     !composing &&
                     !disabled &&
@@ -1733,11 +1840,16 @@ export function Composer({
                     const field = e.currentTarget;
                     const up = e.key === 'ArrowUp';
                     const onEdge = up
-                      ? !field.value.slice(0, field.selectionStart).includes('\n')
+                      ? !field.value
+                          .slice(0, field.selectionStart)
+                          .includes('\n')
                       : !field.value.slice(field.selectionEnd).includes('\n');
                     const free =
                       recallRef.current.cursor !== -1 || draft.length === 0;
-                    if (onEdge && (up ? free : recallRef.current.cursor !== -1)) {
+                    if (
+                      onEdge &&
+                      (up ? free : recallRef.current.cursor !== -1)
+                    ) {
                       const items = loadSent(historyKey);
                       const step = up
                         ? recallOlder(items, recallRef.current, draft)
@@ -1781,12 +1893,17 @@ export function Composer({
                   if (e.key === 'Enter' && !e.shiftKey && !composing) {
                     e.preventDefault();
                     if (!canSend) return;
-                    if (intent && !e.metaKey && !e.ctrlKey) void applyIntent(intent);
+                    if (intent && !e.metaKey && !e.ctrlKey)
+                      void applyIntent(intent);
                     else if ((e.metaKey || e.ctrlKey) && steerable) onSteer?.();
                     else send();
                   }
                 }}
-                onFocus={() => { voice.onFocus(); setBlurred(false); setOpen(true); }}
+                onFocus={() => {
+                  voice.onFocus();
+                  setBlurred(false);
+                  setOpen(true);
+                }}
                 onBlur={() => setBlurred(true)}
                 rows={1}
                 aria-label={inputLabel}
@@ -1807,33 +1924,35 @@ export function Composer({
                 anchor={box}
                 fileInput={fileInput}
                 attachments={
-                  attachments && { disabled: !canPick, onAdd: attachments.onAdd }
+                  attachments && {
+                    disabled: !canPick,
+                    onAdd: attachments.onAdd,
+                  }
                 }
               />
               {/* While words are heard, the waveform takes the tools' place. */}
               <div ref={setVoiceStatus} className="composer-voice-status" />
-              {!ephemeral && (
-                <div className="composer-hint" aria-live="polite">
-                  {intent ? (
-                    <strong>
-                      <PhosphorIcon name={intent.icon} />
-                      <span>{intent.label}</span>
-                    </strong>
-                  ) : runActive && draft.trim() ? (
-                    <span>
-                      Sends next
-                      {steerable && (
-                        <span className="composer-hint-more">
-                          . {isMacPlatform() ? '⌘' : 'Ctrl'}+Enter adds it now
-                        </span>
-                      )}
-                    </span>
-                  ) : null}
-                </div>
-              )}
-              {!ephemeral && empty && !planning && !runActive && commands && (
+              <div className="composer-hint" aria-live="polite">
+                {intent ? (
+                  <strong>
+                    <PhosphorIcon name={intent.icon} />
+                    <span>{intent.label}</span>
+                  </strong>
+                ) : runActive && draft.trim() ? (
+                  <span>
+                    Sends next
+                    {steerable && (
+                      <span className="composer-hint-more">
+                        . {isMacPlatform() ? '⌘' : 'Ctrl'}+Enter adds it now
+                      </span>
+                    )}
+                  </span>
+                ) : null}
+              </div>
+              {empty && !planning && !runActive && commands && (
                 <span className="composer-hint composer-hint-keys" aria-hidden>
-                  Type / for actions{files && attachments ? ' or @ to add a file' : ''}
+                  Type / for actions
+                  {files && attachments ? ' or @ to add a file' : ''}
                 </span>
               )}
               <div
@@ -1863,7 +1982,7 @@ export function Composer({
                     <StopIcon size={16} />
                   </button>
                 )}
-                {!ephemeral && <DictationControl
+                <DictationControl
                   scope={nativeVoice}
                   statusTarget={voiceStatus}
                   compact
@@ -1874,7 +1993,7 @@ export function Composer({
                   onFinish={voice.finish}
                   onTranscript={voice.receive}
                   onInterim={voice.setInterim}
-                />}
+                />
                 {runActive && onStop && empty ? (
                   <button
                     type="button"

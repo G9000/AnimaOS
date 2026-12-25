@@ -203,7 +203,7 @@ describe('ordinary-run browser owner client', () => {
     );
     expect(client.browserScopes).toBeDefined();
     await client.browserScopes.save('agent/a', 'run/b', {
-      policyId: 'local_quotes',
+      policyId: 'local_exports',
       selectedInputIds: ['att-input'],
       enabled: false,
       expectedVersion: 2,
@@ -214,7 +214,7 @@ describe('ordinary-run browser owner client', () => {
     expect(requests).toHaveLength(2);
     expect(requests[0].init?.method).toBe('PUT');
     expect(JSON.parse(requests[0].init?.body as string)).toEqual({
-      policyId: 'local_quotes',
+      policyId: 'local_exports',
       selectedInputIds: ['att-input'],
       enabled: false,
       expectedVersion: 2,
@@ -233,7 +233,7 @@ describe('ordinary-run browser owner client', () => {
     );
     expect(client.browserScopes).toBeDefined();
     await client.browserScopes.save('a', 'r', {
-      policyId: 'quotes',
+      policyId: 'exports',
       selectedInputIds: [],
       enabled: true,
     });
@@ -244,7 +244,7 @@ describe('ordinary-run browser owner client', () => {
         text: 'choose "one" \\ literal\n',
         attachmentIds: ['att-input'],
         browserSelection: {
-          policyId: 'quotes',
+          policyId: 'exports',
           selectedInputIds: ['att-input'],
         },
       },
@@ -256,7 +256,10 @@ describe('ordinary-run browser owner client', () => {
     expect(JSON.parse(requests[1].init?.body as string)).toEqual({
       text: 'choose "one" \\ literal\n',
       attachmentIds: ['att-input'],
-      browserSelection: { policyId: 'quotes', selectedInputIds: ['att-input'] },
+      browserSelection: {
+        policyId: 'exports',
+        selectedInputIds: ['att-input'],
+      },
     });
     expect(requests[1].init?.headers).toMatchObject({
       'idempotency-key': 'same-message',

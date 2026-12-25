@@ -53,11 +53,13 @@ import {
   SearchIcon,
   XIcon,
 } from './icons';
-import { ImportConversationDialog } from './sessions/ImportConversationDialog';
 import { onOpenInbox } from '../lib/inbox-events';
 import { HeaderContextProvider, HeaderOptionsSlot } from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
-import { accentHex, useDocumentAppearance } from '../lib/appearance-preferences';
+import {
+  accentHex,
+  useDocumentAppearance,
+} from '../lib/appearance-preferences';
 
 /** Other chats the agent menu shows before "See all". */
 const MAX_MENU_CHATS = 3;
@@ -160,15 +162,12 @@ function SessionDrawer({
   onClose,
   onClosed,
   onNewChat,
-  onImport,
 }: {
   children: ReactNode;
   onClose: () => void;
   /** After it closed, however that happened. */
   onClosed?: () => void;
   onNewChat: () => void;
-  /** Opens the dialog that imports a Claude Code or Codex conversation. */
-  onImport?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useLatest(onClose);
@@ -231,11 +230,7 @@ function SessionDrawer({
       aria-modal="true"
       aria-label="History"
     >
-      <div
-        ref={panel}
-        tabIndex={-1}
-        className="session-drawer-panel"
-      >
+      <div ref={panel} tabIndex={-1} className="session-drawer-panel">
         <div className="session-drawer-head">
           <h2 className="session-drawer-title">History</h2>
           <button
@@ -255,16 +250,6 @@ function SessionDrawer({
           </button>
         </div>
         {children}
-        {onImport && (
-          <button
-            type="button"
-            className="session-drawer-import"
-            onClick={onImport}
-          >
-            <DownloadIcon size={14} />
-            Import from Claude Code or Codex
-          </button>
-        )}
       </div>
       <div className="session-drawer-backdrop" aria-hidden onClick={onClose} />
     </div>
@@ -300,9 +285,11 @@ export function agentStatusText({
   compact?: boolean;
 }): string {
   if (!online) return 'Offline';
-  if (waitingForAnswer) return compact ? 'Needs reply' : 'Waiting for your answer';
+  if (waitingForAnswer)
+    return compact ? 'Needs reply' : 'Waiting for your answer';
   if (presence === 'speaking') return 'Speaking';
-  if (presence === 'attention') return compact ? 'Needs OK' : 'Waiting for your OK';
+  if (presence === 'attention')
+    return compact ? 'Needs OK' : 'Waiting for your OK';
   if (compact && (presence === 'thinking' || workingHelpers)) return 'Working';
   const helpers =
     workingHelpers > 0
@@ -342,7 +329,6 @@ export function WorkspaceShell({
   searchMemories,
   onOpenMessage,
   inbox = null,
-  onOpenReport,
   onExportConversation,
   onShareConversation,
 }: {
@@ -399,8 +385,6 @@ export function WorkspaceShell({
     count: number;
     render: (close: () => void) => ReactNode;
   } | null;
-  /** Opens the weekly report. */
-  onOpenReport?: () => void;
   /** Downloads the conversation on screen as Markdown; absent when it
    *  cannot be exported. */
   onExportConversation?: () => void;
@@ -425,7 +409,6 @@ export function WorkspaceShell({
   const [commandsOpen, setCommandsOpen] = useState(false);
   const settingsRef = useSettingsPart(route, settingsAgent.id);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const desktopNavigation = useDesktopNavigation();
   const drawerShown = drawerOpen && sidebar !== null;
   const sessionsButtonRef = useRef<HTMLButtonElement>(null);
@@ -554,17 +537,6 @@ export function WorkspaceShell({
       group: 'Navigate',
       run: () => navigate({ kind: 'page', page: 'permissions' }),
     },
-    ...(onOpenReport
-      ? [
-          {
-            id: 'weekly-report',
-            title: 'Weekly report',
-            description: 'What it did this week, what it cost, what went wrong',
-            group: 'Navigate',
-            run: onOpenReport,
-          },
-        ]
-      : []),
     ...(onExportConversation
       ? [
           {
@@ -601,7 +573,9 @@ export function WorkspaceShell({
       id: `settings:${item.page}/${item.section}`,
       icon: (
         <PhosphorIcon
-          name={pages.find((entry) => entry.id === item.page)?.icon ?? 'settings'}
+          name={
+            pages.find((entry) => entry.id === item.page)?.icon ?? 'settings'
+          }
         />
       ),
       title: item.title,
@@ -762,15 +736,21 @@ export function WorkspaceShell({
                 {!chatShown && (
                   <button
                     type="button"
-                    aria-label={projectShown ? 'Close projects' : 'Close settings'}
+                    aria-label={
+                      projectShown ? 'Close projects' : 'Close settings'
+                    }
                     aria-describedby={
-                      locked && page !== null ? 'settings-window-locked' : undefined
+                      locked && page !== null
+                        ? 'settings-window-locked'
+                        : undefined
                     }
                     disabled={locked && page !== null}
                     onClick={openConversation}
                   >
                     <PhosphorIcon name="close" />
-                    <span>{projectShown ? 'Close projects' : 'Close settings'}</span>
+                    <span>
+                      {projectShown ? 'Close projects' : 'Close settings'}
+                    </span>
                   </button>
                 )}
                 {chatShown && <HeaderOptionsSlot />}
@@ -845,7 +825,8 @@ export function WorkspaceShell({
                           locked={locked}
                           onCreateAgent={
                             newAgent
-                              ? () => navigate({ kind: 'page', page: 'new-agent' })
+                              ? () =>
+                                  navigate({ kind: 'page', page: 'new-agent' })
                               : undefined
                           }
                           onSelectAgent={(id) => {
@@ -872,28 +853,9 @@ export function WorkspaceShell({
             setDrawerOpen(false);
             newChat();
           }}
-          onImport={() => {
-            setDrawerOpen(false);
-            setImportOpen(true);
-          }}
         >
           {sidebar}
         </SessionDrawer>
-      )}
-      {importOpen && (
-        <ImportConversationDialog
-          agentId={mainAgent.id}
-          agentName={mainAgent.name}
-          onClose={() => setImportOpen(false)}
-          onImported={(imported) => {
-            setImportOpen(false);
-            navigate({
-              kind: 'session',
-              agentId: mainAgent.id,
-              sessionId: imported.sessionId,
-            });
-          }}
-        />
       )}
       {commandsOpen && (
         <CommandMenu

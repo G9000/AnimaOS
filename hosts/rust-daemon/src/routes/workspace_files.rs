@@ -40,9 +40,6 @@ pub(super) struct WorkspaceFileResponse {
     preview_kind: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sha256: Option<String>,
-    #[serde(rename = "officeContent", skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Object)]
-    office_content: Option<crate::document_edits::projection::OfficeInventoryPage>,
 }
 
 async fn configured_root(state: &SharedDaemonState) -> Result<PathBuf, ApiError> {
@@ -66,14 +63,6 @@ pub(super) async fn preview(
     state: &SharedDaemonState,
     path: String,
 ) -> Result<WorkspaceFileResponse, ApiError> {
-    preview_with_cursor(state, path, None).await
-}
-
-pub(super) async fn preview_with_cursor(
-    state: &SharedDaemonState,
-    path: String,
-    cursor: Option<String>,
-) -> Result<WorkspaceFileResponse, ApiError> {
     let root = configured_root(state).await?;
     let preview_root = root.clone();
     let preview_path = path.clone();
@@ -81,43 +70,20 @@ pub(super) async fn preview_with_cursor(
         tokio::task::spawn_blocking(move || preview_file(&preview_root, &preview_path))
             .await
             .map_err(|_| ApiError::service_unavailable("Workspace file preview failed"))?;
-    if generated_or_text.is_ok() && cursor.is_none() {
-        return generated_or_text;
-    }
-    let service = state
-        .read()
-        .await
-        .document_edit_service
-        .as_ref()
-        .and_then(|service| service.upgrade());
-    if let Some(service) = service {
-        if matches!(
-            path.rsplit_once('.')
-                .map(|(_, extension)| extension.to_ascii_lowercase())
-                .as_deref(),
-            Some("docx" | "xlsx" | "pptx")
-        ) {
-            if let Some(page) = service
-                .published_preview(&path, cursor.as_deref())
-                .await
-                .map_err(|_| {
-                    ApiError::bad_request_static(
-                        "Published document preview is unavailable or changed",
-                    )
-                })?
-            {
-                return Ok(WorkspaceFileResponse {
-                    path, content: "Structural content preview. Open the downloaded document to review its layout.".into(),
-                    truncated: !page.coverage.complete, preview_kind: Some("office_content"),
-                    sha256: Some(page.source_sha256.clone()), office_content: Some(page),
-                });
-            }
+    if generated_or_text.is_err() {
+        if let Some(bytes) = crate::published_files::download(state, &path)
+            .await
+            .map_err(|_| ApiError::bad_request_static("Published file is unavailable or changed"))?
+        {
+            use sha2::{Digest, Sha256};
+            return Ok(WorkspaceFileResponse {
+                path,
+                content: "This previously saved file is available to download.".into(),
+                truncated: false,
+                preview_kind: Some("download"),
+                sha256: Some(hex::encode(Sha256::digest(&bytes))),
+            });
         }
-    }
-    if cursor.is_some() {
-        return Err(ApiError::bad_request_static(
-            "This preview has no additional content page",
-        ));
     }
     generated_or_text
 }
@@ -185,16 +151,7 @@ async fn download_snapshot(
             });
         }
         Err(original) => {
-            let service = state
-                .read()
-                .await
-                .document_edit_service
-                .as_ref()
-                .and_then(|service| service.upgrade());
-            let Some(service) = service else {
-                return Err(original);
-            };
-            tokio::time::timeout_at(deadline, service.published_download(&path))
+            tokio::time::timeout_at(deadline, crate::published_files::download(state, &path))
                 .await
                 .map_err(|_| ApiError::service_unavailable("Workspace download timed out"))?
                 .map_err(|_| {
@@ -266,7 +223,7 @@ fn capture_download(
             "This output belongs to another workspace",
         ));
     }
-    if crate::tools::generated_documents::format_from_path(relative).is_some() {
+    if crate::workspace_file_preview::format_from_path(relative).is_some() {
         return capture_generated(&workspace, relative).map(|(bytes, _)| bytes);
     }
     let bytes = workspace
@@ -309,10 +266,10 @@ fn capture_generated(
     workspace: &crate::tools::workspace_bytes::WorkspaceBytes,
     relative: &str,
 ) -> Result<(Vec<u8>, anima_document_content::DocumentSpec), ApiError> {
-    use crate::tools::{generated_documents, workspace_bytes::InstructionReadError};
+    use crate::tools::workspace_bytes::InstructionReadError;
     use anima_document_content::{inspect_generated_document, MAX_GENERATED_DOCUMENT_BYTES};
     validate_download_path(relative)?;
-    let format = generated_documents::format_from_path(relative)
+    let format = crate::workspace_file_preview::format_from_path(relative)
         .ok_or_else(|| ApiError::bad_request_static("Unsupported generated document format"))?;
     let bytes = workspace
         .read_file_snapshot_with_policy(relative, MAX_GENERATED_DOCUMENT_BYTES, |name, metadata| {
@@ -330,7 +287,7 @@ fn capture_generated(
             "Only verified Anima-generated documents can be previewed or downloaded",
         )
     })?;
-    if generated_documents::source_has_credentials(&document) {
+    if crate::workspace_file_preview::source_has_credentials(&document) {
         return Err(ApiError::bad_request_static(
             "Documents containing credential fields cannot be previewed or downloaded",
         ));
@@ -367,7 +324,7 @@ fn linked(metadata: &Metadata) -> bool {
 }
 
 fn excluded(name: &str) -> bool {
-    crate::tools::generated_documents::excluded_component(name)
+    crate::workspace_file_preview::excluded_component(name)
 }
 
 fn hidden(metadata: &Metadata) -> bool {
@@ -488,7 +445,7 @@ fn list_files(root: &Path) -> Result<WorkspaceFilesResponse, ApiError> {
 }
 
 fn preview_file(root: &Path, relative: &str) -> Result<WorkspaceFileResponse, ApiError> {
-    if crate::tools::generated_documents::format_from_path(relative).is_some() {
+    if crate::workspace_file_preview::format_from_path(relative).is_some() {
         let preview = crate::workspace_file_preview::capture(root, relative, MAX_PREVIEW_BYTES)
             .map_err(|error| match error {
                 crate::workspace_file_preview::PreviewError::Missing => ApiError::not_found(),
@@ -510,7 +467,6 @@ fn preview_file(root: &Path, relative: &str) -> Result<WorkspaceFileResponse, Ap
             truncated: preview.truncated,
             preview_kind: Some("document"),
             sha256: Some(preview.capture_sha256),
-            office_content: None,
         });
     }
     if relative.is_empty()
@@ -591,12 +547,11 @@ fn preview_file(root: &Path, relative: &str) -> Result<WorkspaceFileResponse, Ap
         truncated,
         preview_kind: None,
         sha256: None,
-        office_content: None,
     })
 }
 
 fn credential_fields(text: &str) -> bool {
-    crate::tools::generated_documents::credential_fields(text)
+    crate::workspace_file_preview::credential_fields(text)
 }
 
 fn open_regular_file(directory: &Dir, name: &str) -> Result<cap_std::fs::File, ApiError> {

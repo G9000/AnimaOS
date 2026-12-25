@@ -147,9 +147,8 @@ describe('WorkspaceShell', () => {
     expect(draft).toHaveValue('Keep this');
   });
 
-  it('opens the inbox from the header and offers the weekly report in commands', async () => {
+  it('opens the inbox and returns focus to the header on dismissal', async () => {
     const user = userEvent.setup();
-    const onOpenReport = vi.fn();
     render(
       <Shell
         inbox={{
@@ -160,7 +159,6 @@ describe('WorkspaceShell', () => {
             </button>
           ),
         }}
-        onOpenReport={onOpenReport}
       />,
     );
     const button = screen.getByRole('button', { name: 'Inbox, 2 waiting' });
@@ -171,14 +169,6 @@ describe('WorkspaceShell', () => {
       screen.queryByRole('dialog', { name: 'Inbox' }),
     ).not.toBeInTheDocument();
     expect(button).toHaveFocus();
-
-    await user.click(screen.getByRole('button', { name: 'Search' }));
-    await user.type(
-      screen.getByRole('combobox', { name: 'Search commands' }),
-      'weekly',
-    );
-    await user.keyboard('{Enter}');
-    expect(onOpenReport).toHaveBeenCalled();
   });
 
   it('switches to another companion and keeps helpers out of the list', async () => {
@@ -686,15 +676,10 @@ describe('WorkspaceShell', () => {
     ).toHaveFocus();
     await user.tab();
     expect(search).toHaveFocus();
-    const importButton = within(drawer).getByRole('button', {
-      name: 'Import from Claude Code or Codex',
-    });
-    await user.tab();
-    expect(importButton).toHaveFocus();
     await user.tab();
     expect(newChat).toHaveFocus();
     await user.tab({ shift: true });
-    expect(importButton).toHaveFocus();
+    expect(search).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(
       screen.queryByRole('dialog', { name: 'History' }),

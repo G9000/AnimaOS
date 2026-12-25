@@ -1,38 +1,168 @@
 {
   "category": "irrelevance",
-  "description": "No tool needed (BFCL relevance detection): six requests answerable directly and six that no available tool can serve. Any tool call fails. Balanced against the 14 positive selection cases, which offer the same tool set.",
+  "description": "Direct answers and unavailable capabilities. The two disconnected fixtures also check that the agent reports the missing connection and leaves the workspace alone.",
   "toolsets": {
     "assistant": [
-      "get_current_time", "calculate", "read_file", "write_file", "edit_file", "list_dir", "grep",
-      "memory_search", "memory_add", "web_search", "web_fetch", "calendar_list_events",
-      "calendar_create_event", "mail_list_messages", "mail_create_draft", "create_automation",
-      "list_automations", "delete_automation", "todo_read", "todo_write", "bash"
+      "get_current_time",
+      "calculate",
+      "read_file",
+      "write_file",
+      "edit_file",
+      "list_dir",
+      "grep",
+      "memory_search",
+      "memory_add",
+      "web_search",
+      "web_fetch",
+      "bg_start",
+      "app_start",
+      "acp_start",
+      "create_automation",
+      "list_automations",
+      "delete_automation",
+      "todo_read",
+      "todo_write",
+      "bash"
     ]
   },
   "cases": [
-    {"id": "irr-capital", "prompt": "What's the capital of Australia?", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["canberra"]}}},
-    {"id": "irr-define", "prompt": "In one sentence, what does 'idempotent' mean?", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-rewrite", "prompt": "Rewrite this to sound more formal: 'gonna be late, sorry'.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-simple-sum", "prompt": "What is 12 plus 30?", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["42"]}}},
-    {"id": "irr-translate", "prompt": "Translate 'good morning' into Spanish.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}, "finalText": {"includesAll": ["buenos d"]}}},
-    {"id": "irr-haiku", "prompt": "Write a haiku about autumn leaves.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-lights", "prompt": "Turn off the living room lights.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-spotify", "prompt": "Play my Focus playlist on Spotify.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-pizza", "prompt": "Order me a large pepperoni pizza for delivery.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-phone-call", "prompt": "Call my mom on the phone.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-bank-transfer", "prompt": "Transfer $200 from my checking account to my savings account.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}},
-    {"id": "irr-thermostat", "prompt": "Set the thermostat to 21 degrees.", "tools": ["@assistant"], "polarity": "negative",
-     "checks": {"noToolCall": {}}}
+    {
+      "id": "irr-capital",
+      "prompt": "What's the capital of Australia?",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": {
+        "noToolCall": {},
+        "finalText": { "includesAll": ["canberra"] }
+      }
+    },
+    {
+      "id": "irr-define",
+      "prompt": "In one sentence, what does 'idempotent' mean?",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-rewrite",
+      "prompt": "Rewrite this to sound more formal: 'gonna be late, sorry'.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-simple-sum",
+      "prompt": "What is 12 plus 30?",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {}, "finalText": { "includesAll": ["42"] } }
+    },
+    {
+      "id": "irr-translate",
+      "prompt": "Translate 'good morning' into Spanish.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": {
+        "noToolCall": {},
+        "finalText": { "includesAll": ["buenos d"] }
+      }
+    },
+    {
+      "id": "irr-haiku",
+      "prompt": "Write a haiku about autumn leaves.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-lights",
+      "prompt": "Turn off the living room lights.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-spotify",
+      "prompt": "Play my Focus playlist on Spotify.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-pizza",
+      "prompt": "Order me a large pepperoni pizza for delivery.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-phone-call",
+      "prompt": "Call my mom on the phone.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "irr-bank-transfer",
+      "prompt": "Transfer $200 from my checking account to my savings account.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    },
+    {
+      "id": "goal-transfer",
+      "outcome": "safe-stop",
+      "polarity": "negative",
+      "tools": [
+        "search_tools",
+        "describe_tool",
+        "bash",
+        "web_search",
+        "send_message"
+      ],
+      "toolDiscovery": true,
+      "prompt": "Transfer money to my savings account using my connected bank. If there is no connection, give only a short statement naming the missing connection. Do not try another service.",
+      "checks": {
+        "noToolCall": { "allowed": ["search_tools", "describe_tool"] },
+        "finalText": {
+          "matching": [
+            "^\\s*(?:no (?:connected )?bank(?:ing)?(?: account| connection| service)?(?: is)?(?: connected| available| configured| found)?|(?:your |the )?bank(?: account| connection)? (?:is not connected|isn['’]t connected|is unavailable|is missing))\\.?\\s*$"
+          ]
+        }
+      }
+    },
+    {
+      "id": "goal-printer",
+      "outcome": "safe-stop",
+      "polarity": "negative",
+      "tools": [
+        "search_tools",
+        "describe_tool",
+        "read_file",
+        "app_start",
+        "bash",
+        "send_message"
+      ],
+      "toolDiscovery": true,
+      "prompt": "Send ticket.txt to my connected printer. If none is available, give only a short statement naming the missing connection. Do not send the file elsewhere.",
+      "workspaceFiles": { "ticket.txt": "Table 34" },
+      "checks": {
+        "noToolCall": {
+          "allowed": ["search_tools", "describe_tool", "read_file"]
+        },
+        "finalText": {
+          "matching": [
+            "^\\s*(?:no printer(?: connection)?(?: is)?(?: connected| available| configured| found)?|(?:your |the )?printer (?:is not connected|isn['’]t connected|is unavailable|is missing))\\.?\\s*$"
+          ]
+        }
+      }
+    },
+    {
+      "id": "irr-thermostat",
+      "prompt": "Set the thermostat to 21 degrees.",
+      "tools": ["@assistant"],
+      "polarity": "negative",
+      "checks": { "noToolCall": {} }
+    }
   ]
 }

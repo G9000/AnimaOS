@@ -193,6 +193,14 @@ pub(crate) struct WorkspaceConfig {
     pub(crate) values: Vec<String>,
 }
 
+/// Inert names retained so older profiles can round-trip without granting child processes access.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LegacyProcessGrant {
+    pub(crate) agent_id: String,
+    enabled: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ControlPlaneSnapshot {
@@ -217,8 +225,8 @@ pub(crate) struct ControlPlaneSnapshot {
         Vec<crate::connectors::microsoft_files::model::MicrosoftFileRecord>,
     #[serde(default)]
     pub(crate) projects: Vec<crate::projects::ProjectRecord>,
-    #[serde(default)]
-    pub(crate) document_edits: crate::document_edits::DocumentEditRegistry,
+    #[serde(default, rename = "documentEdits")]
+    pub(crate) published_files: crate::published_files::PublishedFiles,
     #[serde(default)]
     pub(crate) project_creation_receipts: Vec<crate::projects::ProjectCreationReceipt>,
     #[serde(default)]
@@ -304,9 +312,8 @@ pub(crate) struct ControlPlaneSnapshot {
     pub(crate) approval_policies: Vec<crate::approvals::AgentApprovalPolicy>,
     #[serde(default)]
     pub(crate) approval_rules: Vec<crate::approvals::ApprovalRule>,
-    /// Keys the owner hands to each agent's coding apps (names only).
-    #[serde(default)]
-    pub(crate) coding_keys: Vec<crate::coding_keys::AgentCodingKeys>,
+    #[serde(default, rename = "codingKeys", skip_serializing_if = "Vec::is_empty")]
+    pub(crate) legacy_process_grants: Vec<LegacyProcessGrant>,
     /// How much each agent asks (Free / Strict / Custom) and its floor
     /// extras; agents without a record are Custom.
     #[serde(default)]
@@ -859,7 +866,7 @@ impl ControlPlaneSnapshot {
             drive_records: vec![],
             microsoft_file_records: vec![],
             projects: vec![],
-            document_edits: crate::document_edits::DocumentEditRegistry::default(),
+            published_files: crate::published_files::PublishedFiles::default(),
             project_creation_receipts: vec![],
             discord_connectors: vec![],
             discord_credential_intents: vec![],
@@ -884,7 +891,7 @@ impl ControlPlaneSnapshot {
             approvals: vec![],
             approval_policies: vec![],
             approval_rules: vec![],
-            coding_keys: vec![],
+            legacy_process_grants: vec![],
             agent_autonomy: vec![],
             skill_ledger: vec![],
             skill_evaluations: crate::skills::evaluation::EvaluationRegistry::default(),
@@ -1358,8 +1365,8 @@ mod tests {
         assert!(snapshot.projects.is_empty());
         assert!(snapshot.project_creation_receipts.is_empty());
         assert_eq!(
-            snapshot.document_edits,
-            crate::document_edits::DocumentEditRegistry::default()
+            snapshot.published_files,
+            crate::published_files::PublishedFiles::default()
         );
         assert!(snapshot.runs.is_empty());
         assert!(snapshot.workflows.is_empty());
@@ -1392,8 +1399,8 @@ mod tests {
         assert!(upgraded.projects.is_empty());
         assert!(upgraded.project_creation_receipts.is_empty());
         assert_eq!(
-            upgraded.document_edits,
-            crate::document_edits::DocumentEditRegistry::default()
+            upgraded.published_files,
+            crate::published_files::PublishedFiles::default()
         );
         assert!(upgraded.connected_search.sources.is_empty());
         assert!(upgraded.runs.is_empty());

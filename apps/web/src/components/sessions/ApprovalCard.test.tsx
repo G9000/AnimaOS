@@ -12,9 +12,16 @@ describe('ApprovalCard', () => {
     const approval = approvalFixture('inline');
     const onDecide = vi.fn().mockResolvedValue(null);
     render(
-      <ApprovalCard inline canPersist approval={approval} onDecide={onDecide} />,
+      <ApprovalCard
+        inline
+        canPersist
+        approval={approval}
+        onDecide={onDecide}
+      />,
     );
-    expect(screen.getByRole('heading', { name: 'Run this command?' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Run this command?' }),
+    ).toBeVisible();
     expect(screen.getByLabelText('Command').textContent).toBe('git status');
     expect(screen.getByText(/Waits until/)).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -35,7 +42,12 @@ describe('ApprovalCard', () => {
     });
     const onDecide = vi.fn().mockResolvedValue(null);
     render(
-      <ApprovalCard inline canPersist approval={approval} onDecide={onDecide} />,
+      <ApprovalCard
+        inline
+        canPersist
+        approval={approval}
+        onDecide={onDecide}
+      />,
     );
     const more = screen.getByRole('button', { name: 'Ask less often' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
@@ -87,13 +99,18 @@ describe('ApprovalCard', () => {
     { arguments: '{"command":' },
     { arguments: '{"command": "git status"}' },
     { arguments: '{"command":"git status"}', argumentsTruncated: true },
-  ])('shows a request it cannot lay out exactly as it was made (%j)', (change) => {
-    render(<ApprovalCard inline approval={approvalFixture('full', change)} />);
-    expect(screen.getByLabelText('Full request').textContent).toBe(
-      change.arguments,
-    );
-    expect(screen.queryByLabelText('Command')).toBeNull();
-  });
+  ])(
+    'shows a request it cannot lay out exactly as it was made (%j)',
+    (change) => {
+      render(
+        <ApprovalCard inline approval={approvalFixture('full', change)} />,
+      );
+      expect(screen.getByLabelText('Full request').textContent).toBe(
+        change.arguments,
+      );
+      expect(screen.queryByLabelText('Command')).toBeNull();
+    },
+  );
 
   it('shows every part of a request that is more than a command', () => {
     render(
@@ -139,41 +156,104 @@ describe('ApprovalCard', () => {
     expect(screen.getByLabelText('Command').textContent).toBe('git status');
   });
 
-  const imageArgs = { _anima_exact_image: true, prompt: '<img src=x> A blue bird', sourceAttachmentId: null, sourceName: null, sourceSha256: null, provider: 'openai', model: 'gpt-image-2.5-sunburst', size: '1024x1024', quality: 'medium', count: 1, disclosure: 'OpenAI API charges apply.' };
+  const imageArgs = {
+    _anima_exact_image: true,
+    prompt: '<img src=x> A blue bird',
+    sourceAttachmentId: null,
+    sourceName: null,
+    sourceSha256: null,
+    provider: 'openai',
+    model: 'gpt-image-2.5-sunburst',
+    size: '1024x1024',
+    quality: 'medium',
+    count: 1,
+    disclosure: 'OpenAI API charges apply.',
+  };
   it('offers an exact single-use image request with plain prompt and transfer disclosure', async () => {
-    const request = approvalFixture('image', { tool: 'generate_image', arguments: JSON.stringify(imageArgs), expiresAtMs: 4_000_000_000_000 });
+    const request = approvalFixture('image', {
+      tool: 'generate_image',
+      arguments: JSON.stringify(imageArgs),
+      expiresAtMs: 4_000_000_000_000,
+    });
     const onDecide = vi.fn().mockResolvedValue(null);
-    const { container } = render(<ApprovalCard approval={request} onDecide={onDecide} canPersist />);
-    expect(screen.getByLabelText('Image prompt')).toHaveTextContent('<img src=x> A blue bird');
+    const { container } = render(
+      <ApprovalCard approval={request} onDecide={onDecide} canPersist />,
+    );
+    expect(screen.getByLabelText('Image prompt')).toHaveTextContent(
+      '<img src=x> A blue bird',
+    );
     expect(container.querySelector('img')).toBeNull();
-    expect(screen.getByText(/sent to OpenAI/)).toHaveTextContent('API charges apply');
+    expect(screen.getByText(/sent to OpenAI/)).toHaveTextContent(
+      'API charges apply',
+    );
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Allow for this session' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Allow once and generate' }));
+    expect(
+      screen.queryByRole('button', { name: 'Allow for this session' }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Allow once and generate' }),
+    );
     expect(onDecide).toHaveBeenCalledWith(request, { decision: 'allow_once' });
   });
   it.each([
     { arguments: '{}' },
-    { arguments: JSON.stringify({ ...imageArgs, sourceAttachmentId: 'source' }) },
+    {
+      arguments: JSON.stringify({ ...imageArgs, sourceAttachmentId: 'source' }),
+    },
     { arguments: JSON.stringify({ ...imageArgs, extra: true }) },
     { arguments: JSON.stringify(imageArgs), argumentsTruncated: true },
   ])('blocks incomplete image approval without reusable grants', (change) => {
-    render(<ApprovalCard approval={approvalFixture('image', { tool: 'generate_image', ...change })} onDecide={vi.fn()} canPersist />);
+    render(
+      <ApprovalCard
+        approval={approvalFixture('image', {
+          tool: 'generate_image',
+          ...change,
+        })}
+        onDecide={vi.fn()}
+        canPersist
+      />,
+    );
     expect(screen.getByRole('alert')).toHaveTextContent('incomplete');
-    expect(screen.getByRole('button', { name: 'Allow once and generate' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Allow once and generate' }),
+    ).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   });
   it('previews the exact edit source through authenticated bytes and denies a failed preview', async () => {
     let finish!: (blob: Blob) => void;
-    const download = vi.spyOn(daemon, 'downloadAttachment').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:source');
-    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const request = approvalFixture('edit-image', { tool: 'edit_image', arguments: JSON.stringify({ ...imageArgs, sourceAttachmentId: 'source-id', sourceName: 'Original.png', sourceSha256: 'a'.repeat(64) }), expiresAtMs: 4_000_000_000_000 });
+    const download = vi.spyOn(daemon, 'downloadAttachment').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const create = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:source');
+    const revoke = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+    const request = approvalFixture('edit-image', {
+      tool: 'edit_image',
+      arguments: JSON.stringify({
+        ...imageArgs,
+        sourceAttachmentId: 'source-id',
+        sourceName: 'Original.png',
+        sourceSha256: 'a'.repeat(64),
+      }),
+      expiresAtMs: 4_000_000_000_000,
+    });
     const onDecide = vi.fn().mockResolvedValue(null);
-    const { unmount } = render(<ApprovalCard approval={request} onDecide={onDecide} />);
-    expect(screen.getByRole('button', { name: 'Allow once and edit' })).toBeDisabled();
-    expect(download).toHaveBeenCalledWith(request.agentId, 'source-id', { signal: expect.any(AbortSignal) });
+    const { unmount } = render(
+      <ApprovalCard approval={request} onDecide={onDecide} />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Allow once and edit' }),
+    ).toBeDisabled();
+    expect(download).toHaveBeenCalledWith(request.agentId, 'source-id', {
+      signal: expect.any(AbortSignal),
+    });
     const sourceReview = screen.getByLabelText('Selected input image');
     expect(sourceReview).toHaveTextContent('Original.png');
     expect(sourceReview).not.toHaveTextContent('source-id');
@@ -181,56 +261,38 @@ describe('ApprovalCard', () => {
     await act(async () => finish(new Blob(['png'], { type: 'image/png' })));
     const image = screen.getByRole('img', { name: 'Original.png' });
     expect(create).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Allow once and edit' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Allow once and edit' }),
+    ).toBeEnabled();
     fireEvent.error(image);
-    expect(screen.getByRole('button', { name: 'Allow once and edit' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Allow once and edit' }),
+    ).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Deny' }));
     expect(onDecide).toHaveBeenCalledWith(request, { decision: 'deny' });
     unmount();
     expect(revoke).toHaveBeenCalledWith('blob:source');
-    download.mockRestore(); create.mockRestore(); revoke.mockRestore();
+    download.mockRestore();
+    create.mockRestore();
+    revoke.mockRestore();
   });
   it('does not fetch image bytes for a read-only approval', () => {
     const download = vi.spyOn(daemon, 'downloadAttachment');
-    const request = approvalFixture('edit-image', { tool: 'edit_image', arguments: JSON.stringify({ ...imageArgs, sourceAttachmentId: 'source-id', sourceName: 'Original.png', sourceSha256: 'a'.repeat(64) }) });
+    const request = approvalFixture('edit-image', {
+      tool: 'edit_image',
+      arguments: JSON.stringify({
+        ...imageArgs,
+        sourceAttachmentId: 'source-id',
+        sourceName: 'Original.png',
+        sourceSha256: 'a'.repeat(64),
+      }),
+    });
     render(<ApprovalCard approval={request} />);
     expect(download).not.toHaveBeenCalled();
-    expect(screen.getByText('Image approval is available to the owner.')).toBeVisible();
+    expect(
+      screen.getByText('Image approval is available to the owner.'),
+    ).toBeVisible();
     download.mockRestore();
-  });
-  it('never falls back to reusable approval for malformed document requests', async () => {
-    const onDecide = vi.fn().mockResolvedValue(null);
-    render(<ApprovalCard approval={approvalFixture('document', { tool: 'apply_document_edit', arguments: '{}', expiresAtMs: 4_000_000_000_000 })} onDecide={onDecide} canPersist />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('incomplete');
-    expect(screen.getByRole('button', { name: 'Apply these changes' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Allow for this session' })).toBeNull();
-  });
-
-  it('does not fetch private document reviews when the card is read only', async () => {
-    const load = vi.spyOn(daemon.documentEdits, 'review');
-    try {
-      render(<ApprovalCard approval={approvalFixture('document', { tool: 'apply_document_edit', arguments: '{}' })} />);
-      expect(await screen.findByText('Document review is available to the owner.')).toBeVisible();
-      expect(load).not.toHaveBeenCalled();
-    } finally { load.mockRestore(); }
-  });
-
-  it('loads the exact owner review through the approval card before allowing a decision', async () => {
-    const hash = 'a'.repeat(64);
-    const source = 'b'.repeat(64);
-    const args = { _anima_exact_document_edit: true, proposal_id: 'p1', review_sha256: hash, candidate_sha256: 'c'.repeat(64), source_sha256: source, file_path: 'report.docx', expected_destination: { state: 'absent' } };
-    const inventory = { version: 1 as const, format: 'docx' as const, targets: [], retained_hyperlinks: [], limitations: [] };
-    const load = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version: 1, proposal_id: 'p1', review_sha256: hash, source: { kind: 'attachment', display_name: 'source.docx' }, source_sha256: source, file_path: 'report.docx', expected_destination: { state: 'absent' }, expires_at_ms: 4_000_000_000_000, preview_quality: 'structural_content', before: inventory, after: inventory, changes: [{ operation_index: 0, label: 'Text', before: 'old', after: 'new', derived: false }], preservation: { unchanged_parts: 2, edited_parts: 1, unchanged_bytes_verified: true, container_normalized: true } }));
-    const onDecide = vi.fn().mockResolvedValue(null);
-    const request = approvalFixture('document', { tool: 'apply_document_edit', arguments: JSON.stringify(args), expiresAtMs: 4_000_000_000_000 });
-    try {
-      render(<ApprovalCard approval={request} onDecide={onDecide} />);
-      expect(await screen.findByText('After: new')).toBeVisible();
-      expect(load).toHaveBeenCalledWith(`/api/document-edits/p1?agent_id=${encodeURIComponent(request.agentId)}&session_id=${encodeURIComponent(request.sessionId)}`, expect.objectContaining({ signal: expect.any(AbortSignal), credentials: 'same-origin', redirect: 'error' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Apply these changes' }));
-      expect(onDecide).toHaveBeenCalledWith(request, { decision: 'allow_once' });
-    } finally { load.mockRestore(); }
   });
   it('shows the call’s arguments as text, never as markup', () => {
     const approval = approvalFixture('apr_1', {
@@ -446,8 +508,8 @@ describe('ApprovalCard', () => {
   });
 });
 
-describe('ApprovalCard for a coding agent', () => {
-  it('shows what the coding agent wants as labelled rows and keeps the full request one click away', () => {
+describe('ApprovalCard for an external agent', () => {
+  it('shows what the external agent wants as labelled rows and keeps the full request one click away', () => {
     const approval = approvalFixture('apr_acp', {
       tool: 'acp_edit',
       class: 'write',
@@ -460,14 +522,22 @@ describe('ApprovalCard for a coding agent', () => {
       }),
     });
     render(<ApprovalCard canPersist approval={approval} />);
-    const card = screen.getByRole('region', { name: 'Approval needed: acp_edit' });
-    expect(within(card).getByText('Claude Agent wants to edit sum.js. It waits until you answer.')).toBeVisible();
+    const card = screen.getByRole('region', {
+      name: 'Approval needed: acp_edit',
+    });
+    expect(
+      within(card).getByText(
+        'Claude Agent wants to edit sum.js. It waits until you answer.',
+      ),
+    ).toBeVisible();
     expect(within(card).getByText('File')).toBeVisible();
     expect(within(card).getByText('~/work/calc/sum.js')).toBeVisible();
     expect(within(card).getByText('acp-1')).toBeVisible();
     const raw = within(card).getByText('Full request').closest('details');
     expect(raw).not.toHaveAttribute('open');
-    expect(within(card).getByLabelText('Arguments')).toHaveTextContent('"file_path"');
+    expect(within(card).getByLabelText('Arguments')).toHaveTextContent(
+      '"file_path"',
+    );
   });
 });
 
@@ -478,13 +548,9 @@ describe('ApprovalCard reason', () => {
         approval={approvalFixture('apr_1', { reason: 'dangerous_command' })}
       />,
     );
-    expect(
-      screen.getByText('This command is hard to undo.'),
-    ).toBeVisible();
+    expect(screen.getByText('This command is hard to undo.')).toBeVisible();
     rerender(<ApprovalCard approval={approvalFixture('apr_2')} />);
-    expect(
-      screen.queryByText('This command is hard to undo.'),
-    ).toBeNull();
+    expect(screen.queryByText('This command is hard to undo.')).toBeNull();
   });
 
   it('names the specific risk when the floor gave one', () => {
@@ -499,8 +565,6 @@ describe('ApprovalCard reason', () => {
     expect(
       screen.getByText('This command runs hidden (encoded) commands.'),
     ).toBeVisible();
-    expect(
-      screen.queryByText('This command is hard to undo.'),
-    ).toBeNull();
+    expect(screen.queryByText('This command is hard to undo.')).toBeNull();
   });
 });

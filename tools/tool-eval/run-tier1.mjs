@@ -16,9 +16,12 @@ const HARNESS_MINIMUMS = {
   'agent_runs::handoff_tests::': process.platform === 'win32' ? 25 : 24,
   'agent_runs::recovery::tests::recovery_requires_review_and_duplicate_requests_keep_one_successor': 1,
   'agent_runs::tool_discovery_tests::routing::': 1,
-  'tools::catalog_tests::routing::': 8,
+  'tools::catalog_tests::routing::': 10,
+  'tools::catalog::ranking::tests::incidental_descriptions_do_not_turn_chat_controls_into_workspace_tools': 1,
+  'tools::catalog::ranking::tests::saving_a_script_and_running_it_are_distinct_capabilities': 1,
   'tools::mcp_tests::tool_discovery_catalog_tests::route_matching_remote_names_': 1,
   'agent_runs::tool_scope::tests::handoff_parameters_': 1,
+  'state::retired_tools::tests::retired_names_have_no_call_handler_or_discoverable_schema': 1,
   'connected_search::tests::handoff_': 4,
   'live::tests::coalescing::handoff_': 1,
 };
@@ -39,8 +42,10 @@ const RUST = {
     'agent_runs::tool_discovery_tests::final_answer_after_discovery_omits_unavailable_actions',
     'agent_runs::tool_discovery_tests::helper_policy_arrives_with_the_discovered_helper_schema',
     'agent_runs::tool_discovery_tests::file_output_guidance_only_accompanies_the_visible_writer',
-    'agent_runs::tool_discovery_tests::github_setup_discovery_exposes_internal_revision_resolution_without_web_fetch',
-    'tools::github_skill::tests::github_import_is_a_write_with_no_execution_grant',
+    'agent_runs::tool_discovery_tests::owner_import_controls_are_discovered_without_a_service_specific_alias',
+    'state::tests::restore_removes_only_retired_grants_and_never_substitutes_another_tool',
+    'state::tests::restore_strips_removed_tools_from_managers_and_workers_without_replacing_empty_grants',
+    'state::approval_state::tests::retired_approval_is_history_only_and_cannot_grant_access_after_restore',
     'agent_runs::skill_tests::owner_setup_context_researches_before_declaring_an_integration_unavailable',
     'routes::profile::tests::profile_brief_keeps_owner_fields_distinct_from_the_generator_instructions',
     // Approval gating regression cases that already exist; run here by name.
@@ -56,19 +61,27 @@ const RUST = {
 
 const target = process.argv[2] ?? 'all';
 if (!['all', 'graders', ...Object.keys(RUST)].includes(target)) {
-  console.error(`usage: run-tier1.mjs [all|graders|${Object.keys(RUST).join('|')}]`);
+  console.error(
+    `usage: run-tier1.mjs [all|graders|${Object.keys(RUST).join('|')}]`,
+  );
   process.exit(2);
 }
 
 function run(command, args, env = {}) {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: { ...process.env, ...env },
+  });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
 function graders() {
   const dir = join(ROOT, 'tools/tool-eval/test');
-  const files = readdirSync(dir).filter((name) => name.endsWith('.test.mjs')).map((name) => join(dir, name));
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith('.test.mjs'))
+    .map((name) => join(dir, name));
   return run('node', ['--test', ...files]);
 }
 
@@ -81,17 +94,32 @@ const MIN_TESTS = {
   discovery: 5,
   harness: 5 + RUST.harness.length - 1 - Object.keys(HARNESS_MINIMUMS).length,
 };
-const REPORTS = { catalog: ['catalog'], discovery: ['discovery', 'everyday-discovery', 'routing'], harness: [] };
+const REPORTS = {
+  catalog: ['catalog'],
+  discovery: ['discovery', 'everyday-discovery', 'routing'],
+  harness: [],
+};
 
 function rust(names) {
-  const reportDir = resolve(ROOT, process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval');
-  const reports = names.flatMap((name) => REPORTS[name]).map((name) => join(reportDir, `${name}.json`));
+  const reportDir = resolve(
+    ROOT,
+    process.env.TOOL_EVAL_REPORT_DIR || '.cache/tool-eval',
+  );
+  const reports = names
+    .flatMap((name) => REPORTS[name])
+    .map((name) => join(reportDir, `${name}.json`));
   for (const file of reports) rmSync(file, { force: true });
   // `--exact` is not used: module filters select every test in that module.
   const filters = names.flatMap((name) => RUST[name]);
   const result = spawnSync(
     'bun',
-    ['tools/workspace-dev/scripts/run-rust-daemon-tests.ts', '--lib', '--', ...filters, '--nocapture'],
+    [
+      'tools/workspace-dev/scripts/run-rust-daemon-tests.ts',
+      '--lib',
+      '--',
+      ...filters,
+      '--nocapture',
+    ],
     {
       cwd: ROOT,
       stdio: ['inherit', 'pipe', 'inherit'],
@@ -103,13 +131,20 @@ function rust(names) {
   const output = result.stdout.toString();
   process.stdout.write(output);
   if (result.status !== 0) return result.status ?? 1;
-  const ran = [...output.matchAll(/test result: \w+\. (\d+) passed/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+  const ran = [...output.matchAll(/test result: \w+\. (\d+) passed/g)].reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
   let needed = names.reduce((sum, name) => sum + MIN_TESTS[name], 0);
   const missing = reports.filter((file) => !existsSync(file));
   if (names.includes('harness')) {
-    const passed = output.split(/\r?\n/).filter((line) => line.endsWith(' ... ok'));
+    const passed = output
+      .split(/\r?\n/)
+      .filter((line) => line.endsWith(' ... ok'));
     for (const [prefix, minimum] of Object.entries(HARNESS_MINIMUMS)) {
-      const count = passed.filter((line) => line.includes(`test ${prefix}`)).length;
+      const count = passed.filter((line) =>
+        line.includes(`test ${prefix}`),
+      ).length;
       if (count < minimum) missing.push(`${prefix} (${count}/${minimum})`);
       needed += count;
     }

@@ -642,23 +642,48 @@ export async function installConsoleFixture(
     if (options.chatSuite && get && path === '/api/skill-drafts')
       return json(route, { drafts: [] });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}`) {
-      const agent = state.agents.find(snapshot => snapshot.state.id === AGENT);
+      const agent = state.agents.find(
+        (snapshot) => snapshot.state.id === AGENT,
+      );
       return agent
         ? json(route, { agent })
         : json(route, { error: 'Unknown agent' }, 404);
     }
-    if (options.chatSuite && get && path === `/api/agents/${AGENT}/mcp-connections`)
+    if (
+      options.chatSuite &&
+      get &&
+      path === `/api/agents/${AGENT}/mcp-connections`
+    )
       return json(route, { connections: [] });
-    if (options.chatSuite && get && path === `/api/agents/${AGENT}/community-bundles`)
+    if (
+      options.chatSuite &&
+      get &&
+      path === `/api/agents/${AGENT}/community-bundles`
+    )
       return json(route, { bundles: [] });
+    if (options.chatSuite && get && path === `/api/agents/${AGENT}/core-memory`)
+      return json(route, {
+        user: { used: 0, limit: 1500, entries: [] },
+        notes: { used: 0, limit: 2500, entries: [] },
+      });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/personality`)
       return json(route, {
-        source: 'agent_config', path: null, content: 'Synthetic browser personality.',
-        revision: '0'.repeat(64), maxChars: 16_384,
+        source: 'agent_config',
+        path: null,
+        content: 'Synthetic browser personality.',
+        revision: '0'.repeat(64),
+        maxChars: 16_384,
       });
-    if (options.chatSuite && get && path === `/api/agents/${AGENT}/workspace-context`)
+    if (
+      options.chatSuite &&
+      get &&
+      path === `/api/agents/${AGENT}/workspace-context`
+    )
       return json(route, {
-        revision: 'r1', status: 'independent', binding: null, connections: [],
+        revision: 'r1',
+        status: 'independent',
+        binding: null,
+        connections: [],
       });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/workflows`)
       return json(route, { workflows: [] });
@@ -955,7 +980,10 @@ export async function installConsoleFixture(
         record = state.sessions.find((s) => s.id === id);
       if (!record) throw new Error(`Unknown session ${id}`);
       if (get && scoped[2] === 'goals')
-        return json(route, { clearGeneration: record.clearGeneration ?? 0, goals: [] });
+        return json(route, {
+          clearGeneration: record.clearGeneration ?? 0,
+          goals: [],
+        });
       if (get && scoped[2] === 'messages')
         return json(route, {
           messages: state.messages[id] ?? [],
@@ -989,7 +1017,6 @@ export async function installConsoleFixture(
               'plan',
               'timeZone',
               'browserSelection',
-              'documentEditContext',
             ].includes(k),
           ),
         ).toBe(true);

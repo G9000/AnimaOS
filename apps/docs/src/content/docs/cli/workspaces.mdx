@@ -14,7 +14,8 @@ This page covers the workflow that starts on disk: scaffold an agent workspace (
 
 <CardGrid>
   <Card title="Create">
-    Scaffold a single-agent workspace with `animaos create agent`, or list several agents in `anima.yaml` by hand.
+    Scaffold a single-agent workspace with `animaos create agent`, or list
+    several agents in `anima.yaml` by hand.
   </Card>
   <Card title="Refine">
     Edit `anima.yaml`, agent profiles and optional seed memories before running.
@@ -70,21 +71,21 @@ agents:
   - name: researcher
     bio: Finds and checks facts
     system: Research the assigned topic and return concise findings.
-    tools: [web_fetch, exa_search]
+    tools: [web_fetch, read_file]
   - name: writer
     bio: Writes clear articles
     system: Turn findings into a polished article.
     model: gpt-4o
 ```
 
-| Top-level key | Required | Default | Description |
-|---------------|----------|---------|-------------|
-| `name` | yes | | Workspace name |
-| `agents` | yes | | The agents, all equals; at least one, each with `name` and `system` |
-| `description` | no | empty | Free text |
-| `model` | no | `gpt-4o` | Default model for every agent |
-| `provider` | no | `openai` | Default provider (see [Providers](/cli/providers/)) |
-| `mission`, `values` | no | | Shown in the generated README |
+| Top-level key       | Required | Default  | Description                                                         |
+| ------------------- | -------- | -------- | ------------------------------------------------------------------- |
+| `name`              | yes      |          | Workspace name                                                      |
+| `agents`            | yes      |          | The agents, all equals; at least one, each with `name` and `system` |
+| `description`       | no       | empty    | Free text                                                           |
+| `model`             | no       | `gpt-4o` | Default model for every agent                                       |
+| `provider`          | no       | `openai` | Default provider (see [Providers](/cli/providers/))                 |
+| `mission`, `values` | no       |          | Shown in the generated README                                       |
 
 Each agent accepts `name`, `bio`, `system`, `lore`, `adjectives`, `topics`, `knowledge`, `style`, `model` (overrides the workspace model), `provider` (overrides the workspace provider) and `tools`. A missing `name` becomes `unnamed`; names matter because seed memories are matched to agents by name.
 
@@ -92,7 +93,7 @@ An old file with an `orchestrator` key and no `agents` is refused. There is no s
 
 ### Tools
 
-`tools` lists daemon tool names. Launch always gives every agent `memory_search` and `recent_memories` plus the memory plugin, and adds any of these you name: `memory_add`, `web_fetch`, `exa_search`, `get_current_time`, `calculate`, `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit`, `todo_write`, `todo_read`, `bash`, `bg_start`, `bg_output`, `bg_stop` and `bg_list` (`memory_recent` is accepted as an alias of `recent_memories`). Any other entry is ignored with a warning, so unknown names stay declarative. Naming a tool only requests it: the daemon's own checks and the tool's prerequisites (for example a configured workspace for file tools) still apply.
+`tools` lists daemon tool names. Launch always gives every agent `memory_search` and `recent_memories` plus the memory plugin, and adds any of these you name: `memory_add`, `web_fetch`, `get_current_time`, `calculate`, `read_file`, `list_dir`, `glob`, `grep`, `write_file`, `edit_file`, `multi_edit`, `todo_write`, `todo_read`, `bash`, `bg_start`, `bg_output`, `bg_stop` and `bg_list` (`memory_recent` is accepted as an alias of `recent_memories`). Any other entry is ignored with a warning, so unknown names stay declarative. Naming a tool only requests it: the daemon's own checks and the tool's prerequisites (for example a configured workspace for file tools) still apply.
 
 ## Launch a Workspace
 
@@ -121,7 +122,8 @@ How launch forms the temporary agency:
 - The team is formed on the first task and reused for the session. After an error, or after you save an agent in the TUI, the next task forms a fresh one. Saving in the TUI writes the agent back to `anima.yaml`; the team itself is never saved.
 
 <Aside type="tip">
-  Use `launch` when you want several agents on one task, saved history or the TUI. Use [`run`](/cli/daemon/) for a one-off result without a workspace.
+  Use `launch` when you want several agents on one task, saved history or the
+  TUI. Use [`run`](/cli/daemon/) for a one-off result without a workspace.
 </Aside>
 
 ## Seed Memories
@@ -130,17 +132,22 @@ If an agent has `agents/<slug>/memory/seed.json`, `launch` posts those memories 
 
 ```json
 [
-  { "type": "fact", "content": "The audience is senior engineers.", "importance": 0.9, "tags": ["audience"] },
+  {
+    "type": "fact",
+    "content": "The audience is senior engineers.",
+    "importance": 0.9,
+    "tags": ["audience"]
+  },
   { "type": "observation", "content": "Past articles ran about 800 words." }
 ]
 ```
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `type` | yes | `fact`, `observation`, `task_result` or `reflection` |
-| `content` | yes | Non-empty text |
-| `importance` | no | Number from 0 to 1 (default `0.5`) |
-| `tags` | no | Array of strings |
+| Field        | Required | Description                                          |
+| ------------ | -------- | ---------------------------------------------------- |
+| `type`       | yes      | `fact`, `observation`, `task_result` or `reflection` |
+| `content`    | yes      | Non-empty text                                       |
+| `importance` | no       | Number from 0 to 1 (default `0.5`)                   |
+| `tags`       | no       | Array of strings                                     |
 
 Invalid files stop the launch with an error naming the agent and entry. Posting failures, or an agent name that is not in the swarm, are reported as warnings and never block the launch. On success the CLI prints `Seeded N memories from agents/<slug>/memory/seed.json`.
 

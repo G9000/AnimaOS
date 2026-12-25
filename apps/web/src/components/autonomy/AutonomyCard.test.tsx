@@ -1,26 +1,23 @@
 import { getConfig, screen, waitFor, within } from '@testing-library/react';
 import { render } from '../../test/render-open';
 import userEvent from '@testing-library/user-event';
-import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { daemon, type AgentAutonomy } from '../../lib/daemon-api';
 import { SettingsRows } from '../settings/SettingsKit';
-import {
-  ALWAYS_ASKS,
-  AlwaysAsks,
-  AutonomyMode,
-  denyPatternProblem,
-  SmartCheck,
-  useAutonomy,
-} from './AutonomyCard';
+import { denyPatternProblem, SmartCheck, useAutonomy } from './AutonomyCard';
 
 const FREE: AgentAutonomy = {
   mode: 'free',
   smartCheck: false,
   smartPolicy: '',
   denyPatterns: ['rm -rf build/*'],
-  policy: { write: 'allow', exec: 'allow', network: 'allow', delegate: 'allow' },
+  policy: {
+    write: 'allow',
+    exec: 'allow',
+    network: 'allow',
+    delegate: 'allow',
+  },
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -31,20 +28,7 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
   const save = vi
     .spyOn(daemon, 'setAutonomy')
     .mockImplementation(async (_id, patch) => {
-      current = {
-        ...current,
-        ...patch,
-        ...(patch.mode === 'strict'
-          ? {
-              policy: {
-                write: 'ask',
-                exec: 'ask',
-                network: 'allow',
-                delegate: 'ask',
-              },
-            }
-          : {}),
-      };
+      current = { ...current, ...patch };
       return current;
     });
   return save;
@@ -54,72 +38,31 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
 function AutonomyCard({
   agentId,
   revision,
-  onModeChanged,
 }: {
   agentId: string;
   revision?: number;
-  onModeChanged?: () => void;
 }) {
-  const view = useAutonomy(agentId, revision, onModeChanged);
+  const view = useAutonomy(agentId, revision);
   return (
     <SettingsRows>
-      <AutonomyMode {...view} />
       <SmartCheck {...view} />
-      <AlwaysAsks />
+      {view.error && <p role="alert">{view.error}</p>}
     </SettingsRows>
   );
 }
 
-const mode = (name: string) => screen.getByRole('radio', { name });
-const free = 'Only for risky things';
-const strict = 'Before every change';
-
 describe('AutonomyCard', () => {
-  it('switches between the preset modes and tells whoever shows the rules', async () => {
-    const user = userEvent.setup();
-    const save = mockDaemon();
-    const onModeChanged = vi.fn();
-    render(<AutonomyCard agentId="agent-1" onModeChanged={onModeChanged} />);
-    await waitFor(() => expect(mode(free)).toBeChecked());
-    expect(screen.getByText(/Dangerous things still ask/)).toBeVisible();
-    await user.click(mode(strict));
-    await waitFor(() => expect(mode(strict)).toBeChecked());
-    expect(
-      screen.getByText('Asks before it changes or runs anything.'),
-    ).toBeVisible();
-    expect(save).toHaveBeenCalledWith('agent-1', { mode: 'strict' });
-    expect(onModeChanged).toHaveBeenCalledOnce();
-  });
-
-  it('shows an own mix as neither choice, and reads again on a new revision', async () => {
+  it('offers no second mode selector, and reads again on a new revision', async () => {
     vi.spyOn(daemon, 'autonomy')
       .mockResolvedValueOnce(FREE)
-      .mockResolvedValue({ ...FREE, mode: 'custom' });
+      .mockResolvedValue({ ...FREE, mode: 'custom', smartCheck: true });
     const { rerender } = render(<AutonomyCard agentId="agent-1" />);
-    await waitFor(() => expect(mode(free)).toBeChecked());
+    const smart = await screen.findByRole('switch', { name: 'Smart check' });
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(smart).toHaveAttribute('aria-checked', 'false');
     rerender(<AutonomyCard agentId="agent-1" revision={1} />);
-    expect(await screen.findByText('Your own mix, set below')).toBeVisible();
-    expect(mode(free)).not.toBeChecked();
-    expect(mode(strict)).not.toBeChecked();
-  });
-
-  it('keeps how much an agent asks out of the agent’s own reach', async () => {
-    const save = mockDaemon();
-    const agent = createAgent({ allow: () => true });
-    render(<AutonomyCard agentId="agent-1" />);
-    await waitFor(() => expect(mode(free)).toBeChecked());
-    expect(agent.snapshot().map((entry) => entry.label)).not.toContain(
-      'When it asks you',
-    );
-    const result = await getConfig().asyncWrapper(() =>
-      agent.act({
-        steps: [
-          { ref: 'When it asks you', action: 'setValue', args: ['strict'] },
-        ],
-      }),
-    );
-    expect(result.ok).toBe(false);
-    expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(smart).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
   it('turns the smart check on', async () => {
@@ -162,13 +105,12 @@ describe('AutonomyCard', () => {
     ).toBeNull();
   });
 
-  it('lists what always asks, in any mode', () => {
+  it('leaves the choice of mode to the permission modes', async () => {
     mockDaemon();
     render(<AutonomyCard agentId="agent-1" />);
-    const asks = screen.getByRole('list', { name: 'What always asks' });
-    expect(ALWAYS_ASKS).toContain('Sending email');
-    for (const item of ALWAYS_ASKS)
-      expect(within(asks).getByText(item)).toBeVisible();
+    await screen.findByRole('switch', { name: 'Smart check' });
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByText('Sending email')).toBeNull();
   });
 
   it('says a helper follows its companion', async () => {

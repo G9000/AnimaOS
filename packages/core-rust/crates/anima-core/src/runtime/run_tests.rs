@@ -590,6 +590,13 @@ async fn tool_selection_observes_revocation_during_prompt_context_before_sending
     runtime.set_model_tool_selector(Some(scope));
     runtime.add_tool_guidance(&["write"], "Write guidance".into());
     runtime.add_tool_guidance(&["private"], "Private guidance".into());
+    for name in ["write", "private", "absent"] {
+        runtime.set_model_tool_descriptor(ToolDescriptor {
+            name: name.into(),
+            description: "Turn-specific description".into(),
+            ..original.tools.as_ref().unwrap()[0].clone()
+        });
+    }
     let result = runtime
         .run_with_context_and_tools(Vec::new(), text("Read twice"), |_, _, _| async {
             TaskResult::success(text("Read completed"), 1)
@@ -603,6 +610,10 @@ async fn tool_selection_observes_revocation_during_prompt_context_before_sending
     for (index, (config, request)) in requests.iter().enumerate() {
         assert_eq!(config.allows_tool("read"), index < 2);
         assert_eq!(config.allows_tool("write"), index == 0);
+        assert!(!config.allows_tool("absent"));
+        if let Some(tool) = config.tools.iter().flatten().find(|t| t.name == "write") {
+            assert_eq!(tool.description, "Turn-specific description");
+        }
         assert_eq!(request.system.contains("Write guidance"), index == 0);
         assert!(!config.allows_tool("private"));
         assert!(!request.system.contains("Private guidance"));
@@ -1008,6 +1019,12 @@ fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpa
         ),
         (
             ModelStopReason::End,
+            "<tool_call>\n<function=read>\n<parameter=path>note</parameter>\n</function>\n</tool_call>",
+            false,
+            "tool iteration limit exceeded",
+        ),
+        (
+            ModelStopReason::End,
             "  \n\t",
             false,
             "budget wrap-up returned empty text",
@@ -1076,6 +1093,73 @@ fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpa
             .metadata
             .as_ref()
             .is_some_and(|metadata| metadata.get("incomplete") == Some(&DataValue::Bool(true))));
+    }
+}
+
+#[test]
+fn budget_wrapup_rejects_bare_calls_to_an_earlier_tool_in_the_same_turn() {
+    let mut second = budget_reply(ModelStopReason::ToolCall, "", true);
+    let call = &mut second.tool_calls.as_mut().unwrap()[0];
+    call.id = "boundary-stop".into();
+    call.name = "stop".into();
+    let model = BudgetBoundaryModel::new(vec![
+        Ok(budget_reply(ModelStopReason::ToolCall, "", true)),
+        Ok(second),
+        Ok(budget_reply(
+            ModelStopReason::End,
+            "<tool_call>\n<function=read>\n<parameter=path>note</parameter>\n</function>\n</tool_call>",
+            false,
+        )),
+    ]);
+    let mut config = budget_config(2);
+    let tools = config.tools.as_mut().unwrap();
+    let mut stop = tools[0].clone();
+    stop.name = "stop".into();
+    tools.push(stop);
+    let mut runtime = AgentRuntime::new(config, model.clone());
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Read, then stop"),
+        |_, _, _| async { TaskResult::success(text("done"), 0) },
+    ));
+    assert_eq!(result.status, TaskStatus::Error);
+    assert_eq!(
+        result.error.as_deref(),
+        Some("tool iteration limit exceeded")
+    );
+    assert_eq!(model.requests.lock().unwrap().len(), 3);
+    assert_eq!(
+        runtime
+            .messages()
+            .iter()
+            .filter(|message| message.role == MessageRole::Tool)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn budget_wrapup_keeps_examples_and_ordinary_markup_as_text() {
+    let literal = "<tool_call><function=read></function></tool_call>";
+    for answer in [
+        "Example: <tool_call><function=read></function></tool_call>",
+        "```xml\n<tool_call><function=read></function></tool_call>\n```",
+        "<tool_call>unavailable</tool_call>",
+        "<tool_call><function=other></function></tool_call>",
+        literal,
+    ] {
+        let model = BudgetBoundaryModel::new(vec![
+            Ok(budget_reply(ModelStopReason::ToolCall, "", true)),
+            Ok(budget_reply(ModelStopReason::End, answer, false)),
+        ]);
+        let mut runtime = AgentRuntime::new(budget_config(1), model.clone());
+        let result = block_on(runtime.run_with_context_and_tools(
+            Vec::new(),
+            text("Describe the file"),
+            |_, _, _| async { TaskResult::success(text(literal), 0) },
+        ));
+        assert_eq!(result.data.unwrap().text, answer);
+        assert_eq!(model.requests.lock().unwrap().len(), 2);
     }
 }
 

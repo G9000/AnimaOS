@@ -1,4 +1,3 @@
-import type { PresetProfile } from './agent-presets';
 import defaultPersonality from '../../../../packages/core-rust/crates/anima-core/src/default_personality.md?raw';
 
 export type ManagerInitiative = 'guided' | 'balanced' | 'proactive';
@@ -28,7 +27,7 @@ export function workspaceManagerProfile(context: {
   communication: ManagerCommunication;
   priorities: string;
   agencyBrief: string;
-}): PresetProfile {
+}) {
   return {
     bio: `The workspace manager for ${context.companyName.trim() || 'your workspace'}, keeping priorities, context, and specialist work organized.`,
     adjectives: ['calm', 'organized', 'transparent'],

@@ -6,7 +6,6 @@ import {
   connectorClient as client,
   useConnectorService,
 } from '../../hooks/useConnectorService';
-import { QuoteMailReview } from '../sessions/QuoteMailReview';
 import {
   SettingsCard,
   SettingsEmpty,
@@ -171,53 +170,49 @@ function AccountDrafts({
             )
           }
         >
-          {draft.quoteReview ? (
-            <QuoteMailReview
-              key={`${draft.id}.${draft.state}.${draft.quoteReview.version}`}
-              agentId={agentId}
-              draft={draft}
-              account={connection}
-              disabled={resource.busy}
-              onResolved={() => void resource.refresh()}
-              onRefresh={() => void resource.refresh()}
-            />
-          ) : (
-            <>
-              <p className="sk-pre">{draft.body}</p>
-              {draft.error && (
-                <p role="alert" className="inline-error">
-                  {draft.error}
-                </p>
-              )}
-              {draft.state === 'unknown' && (
-                <p>
-                  Delivery is uncertain. Check your sent mail before creating
-                  another draft.
-                </p>
-              )}
-              {draft.state === 'pending' && (
-                <div className="sk-actions">
-                  {deleting === draft.id ? (
-                    <>
-                      <span>Delete this draft? It cannot come back.</span>
-                      <button
-                        type="button"
-                        className="ui-button"
-                        disabled={resource.busy}
-                        onClick={() => settle(draft, false)}
-                      >
-                        Delete draft
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-button"
-                        onClick={() => setDeleting(null)}
-                      >
-                        Keep it
-                      </button>
-                    </>
-                  ) : (
-                    <>
+          <>
+            <p className="sk-pre">{draft.body}</p>
+            {draft.error && (
+              <p role="alert" className="inline-error">
+                {draft.error}
+              </p>
+            )}
+            {draft.state === 'unknown' && (
+              <p>
+                Delivery is uncertain. Check your sent mail before creating
+                another draft.
+              </p>
+            )}
+            {draft.state === 'pending' && draft.sendBlocked && (
+              <p>
+                This saved draft can no longer be verified, so it cannot be
+                sent. Delete it, or keep it for reference.
+              </p>
+            )}
+            {draft.state === 'pending' && (
+              <div className="sk-actions">
+                {deleting === draft.id ? (
+                  <>
+                    <span>Delete this draft? It cannot come back.</span>
+                    <button
+                      type="button"
+                      className="ui-button"
+                      disabled={resource.busy}
+                      onClick={() => settle(draft, false)}
+                    >
+                      Delete draft
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-button"
+                      onClick={() => setDeleting(null)}
+                    >
+                      Keep it
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {!draft.sendBlocked && (
                       <button
                         type="button"
                         className="ui-button is-primary"
@@ -226,23 +221,23 @@ function AccountDrafts({
                       >
                         Send
                       </button>
-                      <button
-                        type="button"
-                        className="ui-button"
-                        disabled={resource.busy}
-                        onClick={() => setDeleting(draft.id)}
-                      >
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              {!active && draft.state === 'pending' && (
-                <p>Sign in to {name} again under Connections to send it.</p>
-              )}
-            </>
-          )}
+                    )}
+                    <button
+                      type="button"
+                      className="ui-button"
+                      disabled={resource.busy}
+                      onClick={() => setDeleting(draft.id)}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {!active && draft.state === 'pending' && !draft.sendBlocked && (
+              <p>Sign in to {name} again under Connections to send it.</p>
+            )}
+          </>
         </SettingsMore>
       ))}
       {finished.length > 0 && (

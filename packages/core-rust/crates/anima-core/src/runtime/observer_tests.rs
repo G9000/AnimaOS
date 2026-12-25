@@ -356,7 +356,7 @@ fn autonomy_runaway_stream_is_dropped_when_the_adapter_ignores_the_sink_error() 
         }),
         &[],
     );
-    let mut run = Box::pin(runtime.run(text("Answer the question")));
+    let mut run = std::pin::pin!(runtime.run(text("Answer the question")));
     let waker = futures::task::noop_waker();
     let mut context = std::task::Context::from_waker(&waker);
     assert!(

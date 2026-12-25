@@ -63,7 +63,7 @@ fn command_request_requires_exact_state_and_preserves_literal_command() {
 
 #[tokio::test]
 async fn command_status_is_read_only_and_prepare_preserves_approved_source() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let installed = package();
@@ -119,7 +119,7 @@ async fn command_status_is_read_only_and_prepare_preserves_approved_source() {
 #[tokio::test]
 async fn command_status_invalidates_mutated_private_home_and_source_snapshot() {
     for changed in ["home/config.txt", "source/skills/fixture/fixture.txt"] {
-        let private = crate::document_edits::store::test_support::private_directory();
+        let private = crate::private_storage::test_support::private_directory();
         let workspace = tempfile::tempdir().unwrap();
         let root = private.path().join("runtimes");
         let prepared = execute(
@@ -163,7 +163,7 @@ async fn command_status_invalidates_mutated_private_home_and_source_snapshot() {
 
 #[tokio::test]
 async fn command_queue_wait_observes_cancellation_and_owns_no_files() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let locking = runtime::lease(&root).unwrap();
@@ -190,7 +190,7 @@ async fn command_queue_wait_observes_cancellation_and_owns_no_files() {
 
 #[tokio::test]
 async fn command_queue_deadline_includes_admission_wait() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let locking = runtime::lease(&root).unwrap();
@@ -219,7 +219,7 @@ async fn command_queue_deadline_includes_admission_wait() {
 
 #[tokio::test]
 async fn command_changed_shell_identity_and_invalid_manifest_require_preparation() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     execute(
@@ -255,7 +255,7 @@ async fn command_changed_shell_identity_and_invalid_manifest_require_preparation
 
 #[tokio::test]
 async fn command_unresolved_custody_blocks_reuse_and_remains_in_drain_accounting() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     execute(
@@ -301,7 +301,7 @@ async fn command_unresolved_custody_blocks_reuse_and_remains_in_drain_accounting
 #[test]
 fn command_seal_covers_permissions_and_replacement_identity() {
     use std::os::unix::fs::PermissionsExt;
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let path = private.path().join("entry.sh");
     std::fs::write(&path, "echo fixture").unwrap();
     let cancel = CancelSignal::new();
@@ -327,7 +327,7 @@ fn command_seal_covers_permissions_and_replacement_identity() {
 #[test]
 fn command_seal_accepts_internal_dependency_links_and_rejects_escape_and_cycles() {
     use std::os::unix::fs::symlink;
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let root = private.path();
     std::fs::create_dir_all(root.join("work/node_modules/.bin")).unwrap();
     std::fs::create_dir_all(root.join("work/node_modules/example")).unwrap();
@@ -355,7 +355,7 @@ fn command_seal_accepts_internal_dependency_links_and_rejects_escape_and_cycles(
 #[tokio::test]
 async fn command_mutable_root_cannot_alias_the_original_source_snapshot() {
     use std::os::unix::fs::symlink;
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     execute(
@@ -395,7 +395,7 @@ async fn command_mutable_root_cannot_alias_the_original_source_snapshot() {
 #[cfg(windows)]
 #[tokio::test]
 async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates_success() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -497,7 +497,7 @@ async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates
 #[cfg(windows)]
 #[tokio::test]
 async fn command_shell_receives_private_home_without_ambient_secrets_or_hooks() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -530,7 +530,7 @@ async fn command_shell_receives_private_home_without_ambient_secrets_or_hooks() 
 #[cfg(windows)]
 #[tokio::test]
 async fn command_fixed_shell_enables_extensions_and_disables_delayed_expansion() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -573,7 +573,7 @@ async fn command_fixed_shell_enables_extensions_and_disables_delayed_expansion()
 #[tokio::test]
 async fn command_storage_limit_retires_and_removes_only_its_owned_environment() {
     for fast_exit in [false, true] {
-        let private = crate::document_edits::store::test_support::private_directory();
+        let private = crate::private_storage::test_support::private_directory();
         let workspace = tempfile::tempdir().unwrap();
         let sentinel = private.path().join("owner-sentinel.txt");
         std::fs::write(&sentinel, "keep owner content").unwrap();
@@ -652,10 +652,10 @@ async fn command_storage_limit_retires_and_removes_only_its_owned_environment() 
 
 #[test]
 fn command_storage_cleanup_identity_failure_retains_the_reuse_fence() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let root = private.path();
     let directory = format!("r-{}", uuid::Uuid::new_v4().simple());
-    crate::document_edits::store::initialize_owned_directory(&root.join(&directory)).unwrap();
+    crate::private_storage::initialize_owned_directory(&root.join(&directory)).unwrap();
     let physical = runtime::PhysicalLease::admit(root, runtime::OPERATION_MARKER.into()).unwrap();
     let result = storage_failure(
         &private_handle(root).unwrap(),
@@ -682,7 +682,7 @@ fn command_storage_cleanup_identity_failure_retains_the_reuse_fence() {
 #[cfg(windows)]
 #[tokio::test]
 async fn command_stop_retires_descendants_and_leaves_no_successful_receipt() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -725,7 +725,7 @@ async fn command_stop_retires_descendants_and_leaves_no_successful_receipt() {
 #[cfg(windows)]
 #[tokio::test]
 async fn command_deadline_retires_descendants_and_preserves_invalidation() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -775,7 +775,7 @@ async fn command_deadline_retires_descendants_and_preserves_invalidation() {
 #[tokio::test]
 async fn command_revoked_authority_retires_process_without_a_receipt() {
     use std::sync::atomic::AtomicBool;
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -828,7 +828,7 @@ async fn command_revoked_authority_retires_process_without_a_receipt() {
 #[cfg(windows)]
 #[tokio::test]
 async fn command_missing_program_reports_actual_failure_and_recoverable_state() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let prepared = execute(
@@ -869,7 +869,7 @@ async fn command_missing_program_reports_actual_failure_and_recoverable_state() 
 #[tokio::test]
 #[ignore = "requires installed Node/npm and Bun; installs only the local zero-dependency fixture, no network"]
 async fn physical_command_node_npm_bun_sequence_preserves_originals_and_seals_dependencies() {
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
     let mut installed = package();

@@ -73,7 +73,7 @@ async fn capability_inventory_matches_registered_tools_without_granting_access()
     assert_eq!(value["persistence"]["controlPlane"], "ephemeral");
     assert_eq!(value["persistence"]["memory"], "ephemeral");
     assert_eq!(value["persistence"]["executionJournal"], false);
-    for id in ["camera", "smart-home", "coding-agents"] {
+    for id in ["camera", "smart-home"] {
         let extension = value["extensions"]
             .as_array()
             .unwrap()
@@ -87,7 +87,7 @@ async fn capability_inventory_matches_registered_tools_without_granting_access()
         .as_array()
         .unwrap()
         .iter()
-        .find(|tool| tool["name"] == "exa_search")
+        .find(|tool| tool["name"] == "web_search")
         .unwrap();
     assert!(!search["requirements"].as_array().unwrap().is_empty());
 }
@@ -126,11 +126,9 @@ async fn m75_capability_inventory_reports_supported_partial_slices_without_activ
     let extensions = value["extensions"].as_array().unwrap();
     for (id, expected_status) in [
         ("voice", "partial"),
-        ("document-engine", "partial"),
         ("community-bundles", "partial"),
         ("camera", "planned"),
         ("smart-home", "planned"),
-        ("coding-agents", "planned"),
     ] {
         let matching: Vec<_> = extensions.iter().filter(|item| item["id"] == id).collect();
         assert_eq!(matching.len(), 1, "{id}");
@@ -138,14 +136,14 @@ async fn m75_capability_inventory_reports_supported_partial_slices_without_activ
         let description = matching[0]["description"].as_str().unwrap();
         assert!(!description.is_empty() && description.len() <= 512, "{id}");
     }
-    assert_eq!(extensions.len(), 6);
+    assert_eq!(extensions.len(), 4);
     let tools = value["tools"].as_array().unwrap();
-    let document = tools
+    let file = tools
         .iter()
-        .find(|tool| tool["name"] == "read_document")
+        .find(|tool| tool["name"] == "read_file")
         .unwrap();
-    assert_eq!(document["category"], "documents");
-    let requirements = document["requirements"]
+    assert_eq!(file["category"], "workspace");
+    let requirements = file["requirements"]
         .as_array()
         .unwrap()
         .iter()
@@ -153,7 +151,7 @@ async fn m75_capability_inventory_reports_supported_partial_slices_without_activ
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase();
-    for prerequisite in ["workspace", "document", "opt-in", "grant"] {
+    for prerequisite in ["workspace", "grant"] {
         assert!(
             requirements.contains(prerequisite),
             "missing {prerequisite}: {requirements}"

@@ -116,7 +116,7 @@ also survives reload. Search has bounded results; narrow the query when more
 matches exist. Helper/delegated, hidden, system and pending-deletion messages are
 excluded from this search.
 
-## Plans, the inbox and the weekly report
+## Plans and the inbox
 
 Before a bigger job that changes things outside the chat, the companion calls
 `propose_plan` and waits. The plan shows in the chat as numbered steps, with the
@@ -130,10 +130,6 @@ plans, Telegram chats asking to pair, a Telegram bot that needs attention, and
 learned skills waiting for a decision. Its **Done today** tab lists what the
 companion changed today from its action receipts; reads and searches are left
 out. Nothing there can be undone yet.
-
-**Weekly report** (from the inbox or Ctrl K) shows the last seven days from the
-companion's own records: runs finished and failed, what it changed, model spend
-by day, and the memories it saved, each of which you can forget.
 
 ## Review an interrupted automation
 
@@ -150,14 +146,20 @@ While offline it makes no request and hides old rows; reconnect to load fresh hi
 
 ## Understand the Capabilities page
 
-Open **Capabilities** to browse registered tools and their prerequisites. Search
-includes browser and document tool groups. Tool registration does not grant an
-agent access; configure the relevant feature and explicitly select its tools.
+Open **Capabilities** to browse registered tools and their prerequisites. Check
+**Settings → Permissions** for the tools your agent can use. The catalog also
+lists tools that still need a grant or a connection.
 
-**Partial implementation · setup required** describes supported slices of voice,
-PDF/DOCX/XLSX reading and reviewed MCP/skill bundles. Read each card for its limits
-and prerequisites. **Planned · unavailable** marks camera, smart home and external
-coding workers. An unrecognized status displays **Implementation status unknown**.
+Under **Apps & terminals**, a shell command starts a new process with standard
+input closed. If a program asks questions, Anima can open an interactive
+terminal on a supported host and use the same session to read and reply.
+A new shell command cannot send input to the original process. Both methods
+follow the owner's execution policy. See [choosing a method](general-purpose-harness.md#choosing-a-method).
+
+**Partial implementation · setup required** describes supported voice features
+and reviewed MCP and skill bundles. Read each card for prerequisites.
+**Planned · unavailable** marks camera and smart home. An unrecognized status
+displays **Implementation status unknown**.
 This page checks no devices, accounts or provider health and enables nothing.
 Storage labels describe configuration, rather than a successful persistence check.
 
@@ -284,8 +286,7 @@ available. See [speech output and limits](speech-output.md). Actual provider voi
 quality and microphone/speaker compatibility remain unverified.
 
 Review tool permission requests in Approvals. Review saved mail drafts and
-Calendar changes in Connectors before sending or applying them. Check the exact
-request before allowing it. Configure a small schedule in Automations and inspect its
+calendar changes in Connectors before sending or applying them. Configure a small schedule in Automations and inspect its
 history. Schedules belong to the daemon, so they need that process running; a
 closed browser is fine. An enabled, unclaimed one-time task can run after startup
 if its due time passed while the daemon was off. Its original due time stays
@@ -341,8 +342,7 @@ An unavailable microphone or speech API does not prevent typed chat. Enable
 returned source links. Enable **Allow web page reads** separately to read a
 selected URL. Network approvals still apply; neither option runs a request when
 enabled. See [web research and source links](web-research.md) for setup and limits.
-Keyed `exa_search` remains a separate configured tool. A standard access-profile
-selection replaces custom tool grants, as the settings warning explains.
+Choosing a standard access profile replaces custom tool grants.
 
 ## Check memory search status
 
@@ -362,8 +362,10 @@ The tool budget counts rounds, so a parallel batch uses one round. The default
 is eight. After the limit, Anima gets one final model turn with tools disabled to
 report confirmed results and unfinished work. A zero-round setting allows only
 that text reply. Stop, provider errors and failed action-record saves still end
-the run; an empty, truncated or rejected wrap-up does not retry. A completed
-wrap-up means its reply was saved, not that every requested action succeeded.
+the run. An empty, truncated or rejected wrap-up ends the run without a retry.
+If the model prints the previous tool request as a bare `<tool_call>` function
+block during wrap-up, Anima marks that reply incomplete. It never runs the text
+as a command. A saved answer alone cannot establish that the task succeeded.
 
 Those saved replies show **Tool limit reached** beneath the message, including
 older replies after reopening a chat. Review the tool results and remaining work;
@@ -380,10 +382,13 @@ error records. Changed attempts, successful calls and parallel batches reset the
 streak. It is advisory; it does not prove that no partial effects occurred.
 
 Three identical fresh single-call plain-text successes can also produce one
-factual hint per streak. Changed, structured, recovered and parallel results
-reset it. Tools keep executing normally and their results remain intact;
-identical output does not prove a lack of progress or effects. Necessary polling
-is still allowed within the existing budget and Stop controls.
+hint per streak. For example, the same command may repeatedly print a rejection
+and still exit successfully. Anima compares complete inline output within the
+same workspace, agent and run. The receipt for each call stays intact. Other
+metadata, incomplete captures, changed results, recovery and parallel calls
+reset the streak. Identical output alone cannot establish whether an action
+had an effect. Necessary polling still works within the usual budget and Stop
+controls.
 
 Anima can also notice a repeating sequence of two to four single-call results
 after three complete repetitions. It gives at most one cycle hint per run and
@@ -414,8 +419,9 @@ attempt may still consume usage; the limit does not guarantee a billing ceiling.
   mentions and threads keep separate conversations. Read the
   [Discord setup and recovery limits](discord.md).
 - Gmail and Calendar: configure the Google OAuth app in Connectors → Google OAuth app, register the
-  displayed callback URLs, then connect the account. Mail sends and Calendar
-  writes follow their approval/recovery policies.
+  displayed callback URLs, then connect the account. The agent can then list
+  messages and events. Email drafts and calendar changes wait in Connectors
+  for your approval. See [Connected accounts](connected-accounts.md) for search.
 - Drive: enable the Google Drive API, paste 1–16 file IDs or recognized links and
   consent. [Selected Drive setup](../../hosts/rust-daemon/README.md#selected-drive-files)
   explains broader Google readonly authorization versus Anima's selected IDs,
@@ -453,11 +459,9 @@ It does not mean a model process runs forever or an interrupted network action
 can resume halfway through. The daemon must remain available, credentials must
 be valid, and the owner must review uncertain effects.
 
-For files already in the workspace, enable **Allow reading workspace documents**
-in the agent Settings, save, then ask it to read a relative DOCX/PDF/XLSX path.
-This separate opt-in uses bounded `read_document` source snapshots with locators
-and coverage; extracted text can enter the selected model context. It does not
-calculate formulas, add OCR or modify the file. See [document use](documents.md).
+For a workspace file, identify its relative path and the result you need.
+The agent can use granted file tools or an installed reader through the
+terminal. For a file selected in chat, see [file attachments](documents.md).
 
 To save a generated report locally, open **Files**, refresh, select its text,
 Markdown or CSV file, then choose **Download current file**. This explicitly

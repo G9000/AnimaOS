@@ -209,33 +209,6 @@ async fn regrant_does_not_revive_a_reference() {
 }
 
 #[tokio::test]
-async fn a_complete_workspace_document_uses_its_original_bytes() {
-    let mut f = Fixture::new().await;
-    f.context = f.context.with_document_extractor(Arc::new(
-        super::workspace_document_tests::RecordingParser::default(),
-    ));
-    let bytes = include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/documents/m54-selected.docx"
-    ));
-    let filename = f.workspace.join("offer.docx");
-    std::fs::write(&filename, bytes).unwrap();
-    let result = f
-        .execute(call(
-            "read",
-            "read_document",
-            &[("file_path", "offer.docx"), ("for_use", "write_file")],
-        ))
-        .await;
-    let id = reference(&result);
-    let mut replaced = *bytes;
-    replaced[0] ^= 1;
-    std::fs::write(&filename, replaced).unwrap();
-    assert!(f.execute(write("stale-doc", &[&id])).await.error.is_some());
-    assert!(!f.reply().exists());
-}
-
-#[tokio::test]
 async fn scripted_owner_chat_can_select_compute_and_publish_with_scoped_schemas() {
     use super::test_support::{chat_request, Gate, ScriptedModel, Step};
     let gate = Gate::new();
@@ -563,7 +536,6 @@ const TOOLS: &[&str] = &[
     "read_file",
     "write_file",
     "calculate",
-    "read_document",
     "connected_search",
     "mail_create_draft",
 ];

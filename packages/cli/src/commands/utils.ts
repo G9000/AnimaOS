@@ -10,7 +10,7 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export function toRuntimeTaskResult<T>(
-  result: DaemonTaskResult<T>
+  result: DaemonTaskResult<T>,
 ): TaskResult<T> {
   return {
     status: result.status,
@@ -39,9 +39,17 @@ export function extractResultText(result: TaskResult): string | null {
 
 export const DAEMON_PROVIDER_HELP = PROVIDER_HELP_TEXT;
 
+export const SINGLE_AGENT_DEFAULTS = {
+  permissionMode: 'operate',
+  system: 'You are a helpful task agent. Use tools when needed. Be concise.',
+} as const;
+
+export const DAEMON_APPROVAL_HINT =
+  'If an action needs approval, review it in the web console.';
+
 export function resolveDaemonModelSettings(
   provider: string | undefined,
-  apiKey?: string
+  apiKey?: string,
 ): AgentSettings | undefined {
   const resolved = resolveProviderConfig(provider, apiKey);
   if (!resolved) return undefined;

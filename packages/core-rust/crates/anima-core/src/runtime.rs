@@ -23,15 +23,6 @@ use crate::runtime_serde::{
     tool_step_input_json,
 };
 
-/// A host may answer a single, explicit request with one batch of ordinary
-/// tools. Results pass through the same approval, journal and evaluator path.
-/// The driver lives only for this turn and receives no conversation history.
-#[async_trait::async_trait]
-pub trait LocalTurn: Send + Sync {
-    fn calls(&self, tools: &[crate::agent::ToolDescriptor]) -> Vec<ToolCall>;
-    async fn reply(&self) -> Content;
-}
-
 #[path = "runtime/run_delta.rs"]
 mod run_delta;
 pub use run_delta::{new_room_id, RuntimeRunBase, RuntimeRunDelta, RuntimeRunUndo};
@@ -120,6 +111,7 @@ pub struct AgentRuntime {
     agent_files: crate::RenderedAgentFiles,
     host_guidance: String,
     tool_guidance: Vec<(Vec<String>, String)>,
+    model_tool_descriptors: BTreeMap<String, crate::ToolDescriptor>,
     /// The host's tool-round budget for agents whose settings leave it unset.
     host_tool_iterations: Option<usize>,
     state: AgentState,
@@ -217,6 +209,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            model_tool_descriptors: BTreeMap::new(),
             host_tool_iterations: None,
         }
     }
@@ -263,6 +256,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            model_tool_descriptors: BTreeMap::new(),
             host_tool_iterations: None,
         }
     }
@@ -326,6 +320,13 @@ impl AgentRuntime {
             names.iter().map(|name| (*name).to_owned()).collect(),
             guidance,
         ));
+    }
+
+    /// Show a run-specific descriptor only when this tool is visible to the model.
+    /// The saved configuration and the host's dispatch checks stay unchanged.
+    pub fn set_model_tool_descriptor(&mut self, descriptor: crate::ToolDescriptor) {
+        self.model_tool_descriptors
+            .insert(descriptor.name.clone(), descriptor);
     }
 
     /// Installs a host-admitted run-local context source, excluded from snapshots.
@@ -720,16 +721,15 @@ impl AgentRuntime {
         F: Fn(AgentState, Message, ToolCall) -> Fut,
         Fut: Future<Output = TaskResult<Content>>,
     {
-        self.run_in_room_with_driver(room_id, history, input, None, execute_tool)
+        self.run_with_context_and_tools_impl(room_id, history, input, execute_tool)
             .await
     }
 
-    pub async fn run_in_room_with_driver<F, Fut>(
+    async fn run_with_context_and_tools_impl<F, Fut>(
         &mut self,
         room_id: String,
         history: Vec<Message>,
         input: Content,
-        local: Option<&dyn LocalTurn>,
         execute_tool: F,
     ) -> TaskResult<Content>
     where
@@ -820,21 +820,17 @@ impl AgentRuntime {
             } else {
                 None
             };
-            let mut context_parts = if local.is_some() {
-                Vec::new()
-            } else {
-                match self
-                    .build_provider_context(&user_message, &mut provider_snapshots)
-                    .await
-                {
-                    Ok(parts) => parts,
-                    Err(error) => {
-                        let duration_ms = now_millis().saturating_sub(start);
-                        self.mark_failed(error, duration_ms);
-                        return self.last_task.clone().unwrap_or_else(|| {
-                            TaskResult::error("provider context failed", duration_ms)
-                        });
-                    }
+            let mut context_parts = match self
+                .build_provider_context(&user_message, &mut provider_snapshots)
+                .await
+            {
+                Ok(parts) => parts,
+                Err(error) => {
+                    let duration_ms = now_millis().saturating_sub(start);
+                    self.mark_failed(error, duration_ms);
+                    return self.last_task.clone().unwrap_or_else(|| {
+                        TaskResult::error("provider context failed", duration_ms)
+                    });
                 }
             };
             model_calls += 1;
@@ -890,6 +886,14 @@ impl AgentRuntime {
                     tools.retain(|tool| selected.contains(&tool.name));
                 }
             }
+            if !wrapup && !self.model_tool_descriptors.is_empty() {
+                let config = call_config.get_or_insert_with(|| self.state.config.clone());
+                for tool in config.tools.iter_mut().flatten() {
+                    if let Some(view) = self.model_tool_descriptors.get(&tool.name) {
+                        tool.clone_from(view);
+                    }
+                }
+            }
             let config = call_config.as_ref().unwrap_or(&self.state.config);
             let mut system = self.request_instructions(config, &context_parts, identity.as_deref());
             if budget_wrapup {
@@ -921,9 +925,7 @@ impl AgentRuntime {
                 system.push_str(REPEATED_TOOL_CYCLE_HINT);
                 cycle_hint_pending = false;
             }
-            let messages = if local.is_some() {
-                Vec::new()
-            } else if let Some(budget) = &self.request_budget {
+            let messages = if let Some(budget) = &self.request_budget {
                 let (selected, estimate) = budget.project(
                     &mut system,
                     &conversation,
@@ -963,35 +965,6 @@ impl AgentRuntime {
                     )
                 });
                 let call = Box::pin(async {
-                    if let Some(driver) = local {
-                        if conversation[history_len + 1..]
-                            .iter()
-                            .any(|m| m.role == MessageRole::User)
-                        {
-                            return Err("The request changed. Start a new turn with the updated instructions.".into());
-                        }
-                        let calls = if model_calls == 1 && !wrapup {
-                            driver.calls(config.tools.as_deref().unwrap_or_default())
-                        } else {
-                            Vec::new()
-                        };
-                        let (content, tool_calls, stop_reason) = if calls.is_empty() {
-                            (driver.reply().await, None, ModelStopReason::End)
-                        } else {
-                            (Content::default(), Some(calls), ModelStopReason::ToolCall)
-                        };
-                        let response = crate::ModelGenerateResponse {
-                            content,
-                            tool_calls,
-                            stop_reason,
-                            usage: TokenUsage::default(),
-                        };
-                        return crate::ModelStreamSink::emit(
-                            &sink,
-                            crate::ModelStreamFrame::Final(response),
-                        )
-                        .await;
-                    }
                     if let Some(context) = &model_context {
                         if self.run_id.as_deref() != Some(context.execution.run_id.as_str()) {
                             return Err("Execution scope does not match the runtime run".into());
@@ -1136,7 +1109,10 @@ impl AgentRuntime {
                                 .tool_calls
                                 .as_ref()
                                 .is_some_and(|calls| !calls.is_empty())
-                        {
+                            || repeats_tool_markup(
+                                &response.content.text,
+                                &conversation[history_len..],
+                            ) {
                             Some(if budget_wrapup {
                                 "tool iteration limit exceeded"
                             } else {
@@ -2133,6 +2109,44 @@ fn content_with_tool_calls(mut content: Content, tool_calls: &[ToolCall]) -> Con
     );
     content.metadata = Some(metadata);
     content
+}
+
+// Some providers repeat an earlier operation as bare markup once schemas vanish.
+// Reject only a standalone repeat in the final reply. Never dispatch text.
+fn repeats_tool_markup(reply: &str, turn: &[Message]) -> bool {
+    let text = reply.trim();
+    let Some(body) = text
+        .strip_prefix("<tool_call>")
+        .and_then(|s| s.strip_suffix("</tool_call>"))
+    else {
+        return false;
+    };
+    let Some((name, _)) = body
+        .trim()
+        .strip_prefix("<function=")
+        .and_then(|s| s.strip_suffix("</function>"))
+        .and_then(|s| s.split_once('>'))
+    else {
+        return false;
+    };
+    if body.contains("</tool_call>")
+        || turn.iter().any(|m| {
+            matches!(m.role, MessageRole::User | MessageRole::Tool) && m.content.text.contains(text)
+        })
+    {
+        return false;
+    }
+    turn.iter()
+        .filter(|m| m.role == MessageRole::Assistant)
+        .filter_map(|m| m.content.metadata.as_ref()?.get("toolCalls"))
+        .any(|value| {
+            let DataValue::Array(calls) = value else {
+                return false;
+            };
+            calls.iter().any(|call| {
+                matches!(call, DataValue::Object(call) if matches!(call.get("name"), Some(DataValue::String(n)) if n == name))
+            })
+        })
 }
 
 fn recoverable_unconfigured_call(

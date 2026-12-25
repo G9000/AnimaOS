@@ -1,5 +1,9 @@
 use super::*;
 
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
 fn sh(script: &str) -> AppSessionConfig {
     let mut config = AppSessionConfig::new(
         "/bin/sh",

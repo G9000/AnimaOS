@@ -91,8 +91,6 @@ export interface SessionRevision {
   session: Session;
   /** Restore as a draft only; sending again may repeat completed actions. */
   retryPrompt: string | null;
-  /** Retains the native restriction when retrying a selected document edit. */
-  retryDocumentEditContext?: import('./preview-context.js').PreviewEditContext | null;
   attachmentsOmitted: boolean;
   notice: string;
 }
@@ -130,7 +128,7 @@ export interface SessionMatch {
 }
 
 export interface SessionImportedFrom {
-  tool: 'claude-code' | 'codex';
+  tool: string;
   foreignSessionId: string | null;
   pathHash: string;
   cwd: string | null;
@@ -192,7 +190,15 @@ export interface ChatGoalLink {
 
 export interface ChatGoalEvent {
   id: string;
-  kind: 'run' | 'action' | 'question' | 'approval' | 'workflow' | 'step' | 'decision' | 'job';
+  kind:
+    | 'run'
+    | 'action'
+    | 'question'
+    | 'approval'
+    | 'workflow'
+    | 'step'
+    | 'decision'
+    | 'job';
   label: string;
   status: string;
   atMs: number;
@@ -224,7 +230,8 @@ export interface ChatGoalActivity {
 export interface ChatGoal {
   id: string;
   revision: number;
-  status: 'foreground' | 'waiting' | 'needs_attention' | 'completed' | 'cancelled';
+  status:
+    'foreground' | 'waiting' | 'needs_attention' | 'completed' | 'cancelled';
   objective: string;
   nextStep: string;
   /** Owner reads include the recorded evidence. Older daemons and mutation replies may omit it. */
@@ -233,7 +240,10 @@ export interface ChatGoal {
   updatedAtMs: number;
 }
 
-export type ChatGoalPatch = { clearGeneration: number; expectedRevision: number } & (
+export type ChatGoalPatch = {
+  clearGeneration: number;
+  expectedRevision: number;
+} & (
   | { status?: 'foreground' | 'waiting'; objective?: string; nextStep?: string }
   | { status: 'completed' | 'cancelled' }
   | { link: ChatGoalLink & { revision: number } }
@@ -337,8 +347,6 @@ export type SessionMessageDocumentExtraction =
 export interface SessionMessageMetadata extends Record<string, unknown> {
   /** Narrow host projection, present only on successful native search results. */
   webSources?: WebSource[];
-  /** Refresh this saved reply through the run's quote comparison before display. */
-  quoteComparison?: boolean;
 }
 
 export interface SessionMessage {
@@ -496,19 +504,30 @@ export class SessionsClient {
     return response.session;
   }
 
-  async goals(agentId: string, sessionId: string, options: { signal?: AbortSignal } = {}) {
-    return this.client.requestJson<{ clearGeneration: number; goals: ChatGoal[] }>(
-      `${sessionPath(agentId, sessionId)}/goals`, options,
-    );
+  async goals(
+    agentId: string,
+    sessionId: string,
+    options: { signal?: AbortSignal } = {},
+  ) {
+    return this.client.requestJson<{
+      clearGeneration: number;
+      goals: ChatGoal[];
+    }>(`${sessionPath(agentId, sessionId)}/goals`, options);
   }
 
   async goalActivity(agentId: string, options: { signal?: AbortSignal } = {}) {
     return this.client.requestJson<{ goals: ChatGoalActivity[] }>(
-      `/api/agents/${encodeURIComponent(agentId)}/goal-activity`, options,
+      `/api/agents/${encodeURIComponent(agentId)}/goal-activity`,
+      options,
     );
   }
 
-  async updateGoal(agentId: string, sessionId: string, goalId: string, patch: ChatGoalPatch) {
+  async updateGoal(
+    agentId: string,
+    sessionId: string,
+    goalId: string,
+    patch: ChatGoalPatch,
+  ) {
     const result = await this.client.requestJson<{ goal: ChatGoal }>(
       `${sessionPath(agentId, sessionId)}/goals/${encodeURIComponent(goalId)}`,
       { method: 'PATCH', body: patch },
@@ -535,7 +554,12 @@ export class SessionsClient {
 
   async create(
     agentId: string,
-    input: { title?: string; projectId?: string; projectRevision?: number; memberGeneration?: number } = {},
+    input: {
+      title?: string;
+      projectId?: string;
+      projectRevision?: number;
+      memberGeneration?: number;
+    } = {},
   ): Promise<Session> {
     const response = await this.client.requestJson<{ session: Session }>(
       sessionsPath(agentId),
@@ -547,7 +571,11 @@ export class SessionsClient {
   async setProject(
     agentId: string,
     sessionId: string,
-    input: { projectId: string | null; expectedBindingRevision: number; expectedProjectRevision?: number },
+    input: {
+      projectId: string | null;
+      expectedBindingRevision: number;
+      expectedProjectRevision?: number;
+    },
   ): Promise<Session> {
     const response = await this.client.requestJson<{ session: Session }>(
       `${sessionPath(agentId, sessionId)}/project`,

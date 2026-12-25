@@ -225,7 +225,10 @@ export function ToolBlock({
     >
       {head && (
         <div className="chat-agent-head">
-          <span className="chat-agent-name">{pixelOrb}{head.name}</span>
+          <span className="chat-agent-name">
+            {pixelOrb}
+            {head.name}
+          </span>
           {head.time && <span className="chat-time">{head.time}</span>}
         </div>
       )}
@@ -241,10 +244,7 @@ export function ToolBlock({
         <ApprovalRecord key={approval.id} approval={approval} />
       ))}
       {!showWork && active && !awaitingApproval && (
-        <div
-          className="tool-block-label tool-block-simple"
-          aria-label={status}
-        >
+        <div className="tool-block-label tool-block-simple" aria-label={status}>
           <span className="tool-block-live" aria-hidden>
             <HaloOrb
               accent={orbStyle.color}
@@ -405,7 +405,7 @@ export function RunActivity({
               run.input.text.trim() !== '' &&
               run.input.attachmentIds.length === 0 &&
               !run.input.skill &&
-              !run.input.documentEditContext && (
+              !run.input.readOnly && (
                 <button
                   type="button"
                   className="studio-tool-button"

@@ -47,6 +47,103 @@ fn bytes(config: &AgentConfig) -> usize {
 }
 
 #[tokio::test]
+async fn repeated_scoped_reads_advise_once_and_preserve_every_receipt() {
+    let mut steps = vec![Step::Tools(vec![call(
+        "find",
+        "search_tools",
+        "query",
+        "glob",
+    )])];
+    for id in ["list-1", "list-2", "list-3", "list-4"] {
+        steps.push(Step::Tools(vec![call(id, "glob", "pattern", "*.txt")]));
+    }
+    steps.push(Step::Text(vec!["No change."]));
+    let model = ScriptedModel::new(steps);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    configure(&coordinator, &id, true).await;
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("note.txt"), "unchanged").unwrap();
+    coordinator.state.write().await.workspace = Some(crate::control_plane_store::WorkspaceConfig {
+        root_path: workspace.path().into(),
+        company_name: "test".into(),
+        mission: String::new(),
+        values: Vec::new(),
+    });
+    let result = coordinator
+        .run(chat_request(
+            &id,
+            "chat:repeat",
+            "Check which notes are available.",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(result.result.status, "success");
+    let requests = model.requests();
+    assert_eq!(requests.len(), 6);
+    let reads = requests[5].messages.iter().filter(|message| {
+        message.role == anima_core::MessageRole::Tool
+            && message
+                .content
+                .metadata
+                .as_ref()
+                .is_some_and(|m| m.contains_key("toolOutputScope"))
+    });
+    assert_eq!(reads.count(), 4);
+    for (index, request) in requests.iter().enumerate() {
+        assert_eq!(
+            request
+                .system
+                .contains("This same tool call has returned the same result three times"),
+            index == 4,
+            "request {index}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn command_search_shows_both_lifetimes_when_available() {
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![call(
+            "find",
+            "search_tools",
+            "query",
+            "run local script or command",
+        )]),
+        Step::Text(vec!["Ready."]),
+    ]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    let mut config = configure(&coordinator, &id, true).await;
+    config.tools = Some(
+        crate::tools::ToolRegistry::new()
+            .resolve_descriptors(
+                crate::permissions::PermissionMode::Operate
+                    .tool_names()
+                    .unwrap(),
+            )
+            .unwrap(),
+    );
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    coordinator
+        .run(chat_request(
+            &id,
+            "chat:commands",
+            "Find a way to run a program.",
+        ))
+        .await
+        .unwrap();
+    let configs = model.configs();
+    assert_eq!(configs.len(), 2);
+    assert!(!configs[0].allows_tool("bash"));
+    assert!(!configs[0].allows_tool("app_start"));
+    assert!(configs[1].allows_tool("bash"));
+    assert_eq!(configs[1].allows_tool("app_start"), cfg!(windows));
+}
+
+#[tokio::test]
 async fn helper_policy_arrives_with_the_discovered_helper_schema() {
     let model = ScriptedModel::new(vec![
         Step::Tools(vec![call("find", "describe_tool", "name", "spawn_helper")]),
@@ -98,8 +195,11 @@ async fn file_output_guidance_only_accompanies_the_visible_writer() {
     assert_eq!(requests.len(), 3);
     for (index, request) in requests.iter().enumerate() {
         assert_eq!(configs[index].allows_tool("write_file"), index == 1);
-        assert_eq!(request.system.contains("For a named field"), index == 1);
-        assert_eq!(request.system.contains("verbatim copy"), index == 1);
+        assert_eq!(
+            request.system.contains("Match the requested output format"),
+            index == 1
+        );
+        assert!(!request.system.contains("write a small script"));
     }
 }
 
@@ -182,14 +282,13 @@ async fn chat_request_budget_preserves_evidence_and_discovers_an_exact_tool() {
     assert_eq!(configs.len(), 2);
     use anima_core::ContextTokenEstimator;
     let meter = anima_model_adapters::ModelTokenEstimator::for_config(&configs[0]);
-    // Compare the same provider's wire schemas with and without the seven
+    // Compare the same provider's wire schemas with and without the six
     // formerly eager owner controls. Keep the old estimate for reproducibility.
     let visible = configs[0].tools.as_ref().unwrap();
     let mut eager = visible.clone();
     eager.extend(
         crate::tools::ToolRegistry::new()
             .resolve_descriptors([
-                "import_github_skill",
                 "manage_skill_runtime",
                 "inspect_skill_source",
                 "import_skill",
@@ -280,7 +379,7 @@ async fn deferred_owner_tools_are_discoverable_and_exact_after_an_unrelated_star
 }
 
 #[tokio::test]
-async fn direct_dashboard_requests_and_named_native_tools_need_no_lookup() {
+async fn only_named_tools_are_preloaded_for_a_dashboard_request() {
     let model = ScriptedModel::new(vec![Step::Text(vec!["ready"])]);
     let (coordinator, id) = coordinator_with(model.clone()).await;
     configure(&coordinator, &id, true).await;
@@ -293,16 +392,21 @@ async fn direct_dashboard_requests_and_named_native_tools_need_no_lookup() {
         .await
         .unwrap();
     let config = &model.configs()[0];
-    for name in ["show_result", "list_results", "read_file"] {
-        assert!(config.allows_tool(name), "missing {name}");
-    }
+    assert!(config.allows_tool("read_file"));
+    assert!(!config.allows_tool("show_result"));
+    assert!(!config.allows_tool("list_results"));
     assert!(!config.allows_tool("manage_skill_setup"));
 }
 
 #[tokio::test]
-async fn github_setup_discovery_exposes_internal_revision_resolution_without_web_fetch() {
+async fn owner_import_controls_are_discovered_without_a_service_specific_alias() {
     let model = ScriptedModel::new(vec![
-        Step::Tools(vec![call("search", "search_tools", "query", "web_fetch")]),
+        Step::Tools(vec![call(
+            "search",
+            "search_tools",
+            "query",
+            "inspect_skill_source",
+        )]),
         Step::Text(vec!["setup contract inspected"]),
     ]);
     let (coordinator, id) = coordinator_with(model.clone()).await;
@@ -320,52 +424,22 @@ async fn github_setup_discovery_exposes_internal_revision_resolution_without_web
     coordinator
         .run(chat_request(
             &id,
-            "chat:github-setup-discovery",
-            "Install the requested GitHub skill",
+            "chat:setup-discovery",
+            "Review the source before installing this skill",
         ))
         .await
         .unwrap();
-
-    for config in model.configs() {
+    let configs = model.configs();
+    assert_eq!(configs.len(), 2);
+    assert!(!configs[0].allows_tool("inspect_skill_source"));
+    let descriptor = crate::tools::ToolRegistry::new()
+        .descriptor("inspect_skill_source")
+        .unwrap();
+    assert!(configs[1].tools.as_ref().unwrap().contains(&descriptor));
+    for config in configs {
         assert!(!config.allows_tool("web_fetch"));
-        let import = config
-            .tools
-            .as_ref()
-            .unwrap()
-            .iter()
-            .find(|tool| tool.name == "import_github_skill")
-            .unwrap();
-        assert_eq!(
-            import.parameters_schema["required"],
-            DataValue::Array(vec![DataValue::String("repository".into())]),
-            "revision resolution belongs to the importer, not a browser prerequisite"
-        );
+        assert!(!config.allows_tool("import_github_skill"));
     }
-    let state = coordinator.state.read().await;
-    let agent = state.get_agent(&id).unwrap();
-    let result = agent
-        .messages
-        .iter()
-        .find(|message| {
-            message.role == anima_core::MessageRole::Tool
-                && message.content.text.contains("schemaVisibility")
-        })
-        .unwrap();
-    let result: serde_json::Value = serde_json::from_str(&result.content.text).unwrap();
-    let summary = result["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool["name"] == "import_github_skill")
-        .unwrap();
-    let description = summary["description"].as_str().unwrap();
-    assert!(
-        description.contains("HEAD")
-            && description.contains("branch")
-            && description.contains("tag"),
-        "the compact search result must explain the supported revision input: {description}"
-    );
-    assert!(description.contains("full commit hash"), "{description}");
 }
 
 #[tokio::test]
@@ -601,7 +675,7 @@ async fn tool_discovery_default_keeps_full_provider_catalog_and_no_discovery_too
     assert!(!sent[0].allows_tool("describe_tool"));
 }
 #[tokio::test]
-async fn full_catalog_rechecks_grants_between_requests_and_omits_disconnected_mail() {
+async fn full_catalog_rechecks_grants_between_requests_and_omits_disconnected_search() {
     let gate = Gate::new();
     let model = ScriptedModel::gated(
         vec![
@@ -641,9 +715,9 @@ async fn full_catalog_rechecks_grants_between_requests_and_omits_disconnected_ma
     let sent = model.configs();
     assert!(sent[0].allows_tool("memory_add"));
     assert!(!sent[1].allows_tool("memory_add"));
-    assert!(sent.iter().all(|config| config.allows_tool("calculate")
-        && !config.allows_tool("mail_list_messages")
-        && !config.allows_tool("mail_create_draft")));
+    assert!(sent
+        .iter()
+        .all(|config| config.allows_tool("calculate") && !config.allows_tool("connected_search")));
     let current = serde_json::to_value(current).unwrap();
     assert_eq!(current["basis"], "active_turn");
     let revoked = current["readiness"]["tools"]
@@ -786,6 +860,90 @@ async fn tool_discovery_helpers_never_reintroduce_filtered_parent_capabilities()
         assert!(!catalog.visible_tool_names().contains(forbidden));
     }
     assert!(catalog.describe(&helper, &run, "calculate").await.is_ok());
+}
+
+#[tokio::test]
+async fn helper_launch_intersects_peer_permissions_after_discovery() {
+    for (tool, recipient, task) in [
+        ("delegate_to_agent", "agent_id", "task"),
+        ("send_message", "to_agent_id", "message"),
+    ] {
+        let gate = Gate::new();
+        let lookup = Step::Tools(vec![call("find", "describe_tool", "name", tool)]);
+        let model = ScriptedModel::gated(vec![lookup.clone()], gate.clone());
+        let (coordinator, sender) = coordinator_with(model.clone()).await;
+        let mut config = test_support::talking(test_support::companion_config("source"));
+        config
+            .settings
+            .as_mut()
+            .unwrap()
+            .additional
+            .insert("toolDiscovery".into(), DataValue::Bool(true));
+        let late = crate::tools::ToolRegistry::new()
+            .descriptor("get_current_time")
+            .unwrap();
+        let target = {
+            let mut state = coordinator.state.write().await;
+            state.restore_agent_config(&sender, config.clone());
+            let mut peer = test_support::talking(test_support::companion_config("target"));
+            peer.tools.as_mut().unwrap().push(late.clone());
+            state.create_agent(peer).unwrap().state.id
+        };
+        let dispatch = Step::Tools(vec![ToolCall {
+            id: "launch".into(),
+            name: tool.into(),
+            args: BTreeMap::from([
+                (recipient.into(), DataValue::String(target.clone())),
+                (task.into(), DataValue::String("Check the time".into())),
+            ]),
+        }]);
+        model.enqueue(dispatch.clone());
+        model.enqueue(Step::Text(vec!["Done"]));
+        let request = chat_request(&sender, "chat:peer-grants", "Ask the other agent");
+        let worker = {
+            let coordinator = coordinator.clone();
+            tokio::spawn(async move { coordinator.run(request).await })
+        };
+        gate.entered().await;
+        gate.release();
+        gate.entered().await;
+        assert!(model.configs()[1].allows_tool(tool));
+        config.tools.as_mut().unwrap().push(late);
+        coordinator
+            .state
+            .write()
+            .await
+            .restore_agent_config(&sender, config);
+        gate.release.add_permits(3);
+        worker.await.unwrap().unwrap();
+        let state = coordinator.state.read().await;
+        assert!(
+            state.runs.for_agent(&target).is_empty(),
+            "{tool} ran the peer"
+        );
+        assert!(state.runs.for_agent(&sender)[0]
+            .action_receipts
+            .iter()
+            .any(|r| { r.name == tool && r.status == crate::runs::ActionStatus::Failed }));
+        drop(state);
+
+        // A fresh turn really can use the new grant with this same target.
+        model.enqueue(lookup);
+        model.enqueue(dispatch);
+        model.enqueue(Step::Text(vec!["Peer reply"]));
+        model.enqueue(Step::Text(vec!["Owner reply"]));
+        gate.release.add_permits(4);
+        coordinator
+            .run(chat_request(
+                &sender,
+                "chat:fresh-peer",
+                "Ask the other agent",
+            ))
+            .await
+            .unwrap();
+        let state = coordinator.state.read().await;
+        assert_eq!(state.runs.for_agent(&target).len(), 1, "{tool}");
+    }
 }
 
 async fn origin_discovery_run(helper: bool) {

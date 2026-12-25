@@ -73,7 +73,6 @@ beforeEach(() => {
     rules: [gitRule],
     tools,
   });
-  vi.spyOn(daemon, 'codingKeys').mockResolvedValue({ keys: [] });
   vi.spyOn(daemon, 'autonomy').mockResolvedValue({
     mode: 'strict',
     smartCheck: false,
@@ -257,62 +256,37 @@ describe('ApprovalsPage', () => {
     });
   });
 
-  it('reads autonomy again after a class rule changes, and the rules after a preset', async () => {
+  it('passes the current policy into the permissions editor and shows command safeguards without another picker', async () => {
     const user = userEvent.setup();
-    vi.spyOn(daemon, 'setApprovalPolicy').mockImplementation(
-      async (_agentId, policy) => policy,
-    );
-    const read = vi.mocked(daemon.autonomy);
-    read.mockResolvedValueOnce({
-      mode: 'strict',
-      smartCheck: false,
-      denyPatterns: [],
-      policy: DEFAULT_APPROVAL_POLICY,
-    });
-    read.mockResolvedValue({
-      mode: 'custom',
-      smartCheck: false,
-      denyPatterns: [],
-      policy: { ...DEFAULT_APPROVAL_POLICY, exec: 'deny' },
-    });
-    vi.spyOn(daemon, 'setAutonomy').mockResolvedValue({
-      mode: 'free',
-      smartCheck: false,
-      denyPatterns: [],
-      policy: {
-        write: 'allow',
-        exec: 'allow',
-        network: 'allow',
-        delegate: 'allow',
-      },
-    });
-    renderPage();
-    const mode = (name: string) => screen.getByRole('radio', { name });
-    await waitFor(() => expect(mode('Before every change')).toBeChecked());
-
-    const exec = screen.getByRole('radiogroup', {
-      name: 'Default decision for Runs commands',
-    });
-    const block = within(exec).getByRole('radio', { name: 'Block' });
-    await waitFor(() => expect(block).toBeEnabled());
-    await user.click(block);
-    expect(await screen.findByText('Your own mix, set below')).toBeVisible();
-    expect(read).toHaveBeenCalledTimes(2);
-
-    const policyReads = vi.mocked(daemon.approvalPolicy).mock.calls.length;
-    await user.click(mode('Only for risky things'));
+    const access = vi.fn(() => <div>Permissions editor</div>);
+    renderPage({ access });
     await waitFor(() =>
-      expect(vi.mocked(daemon.approvalPolicy).mock.calls.length).toBe(
-        policyReads + 1,
-      ),
+      expect(access).toHaveBeenCalledWith(DEFAULT_APPROVAL_POLICY),
     );
+    expect(
+      await screen.findByRole('switch', { name: 'Smart check' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByText('Permissions editor')).toBeVisible();
   });
 
-  it('sets each class’s policy and manages its rules', async () => {
+  it('shows existing exceptions as inactive while their class is blocked', async () => {
+    vi.mocked(daemon.approvalPolicy).mockResolvedValue({
+      ...DEFAULT_APPROVAL_POLICY,
+      exec: 'deny',
+    });
+    renderPage();
+    expect(
+      await screen.findByText('Saved, but this kind of action is blocked now'),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: /Remove rule: bash commands/ }),
+    ).toBeVisible();
+    expect(screen.queryByText(/always allowed/i)).toBeNull();
+  });
+
+  it('shows saved class decisions and manages their exceptions', async () => {
     const user = userEvent.setup();
-    const setPolicy = vi
-      .spyOn(daemon, 'setApprovalPolicy')
-      .mockImplementation(async (_agentId, policy) => policy);
     const remove = vi.spyOn(daemon, 'removeApprovalRule').mockResolvedValue();
     const added: ApprovalRule = {
       ...gitRule,
@@ -322,18 +296,11 @@ describe('ApprovalsPage', () => {
     const add = vi.spyOn(daemon, 'addApprovalRule').mockResolvedValue(added);
     renderPage();
 
-    const exec = await screen.findByRole('radiogroup', {
-      name: 'Default decision for Runs commands',
-    });
-    const block = within(exec).getByRole('radio', { name: 'Block' });
-    await waitFor(() => expect(block).toBeEnabled());
-    await user.click(block);
-    expect(setPolicy).toHaveBeenCalledWith('agent-main', {
-      ...DEFAULT_APPROVAL_POLICY,
-      exec: 'deny',
-    });
-    await waitFor(() => expect(block).toBeChecked());
-
+    const saved = screen.getByRole('region', { name: 'What it may do' });
+    expect(await within(saved).findAllByText('Ask me first')).not.toHaveLength(
+      0,
+    );
+    expect(within(saved).queryByRole('radio')).toBeNull();
     const rules = screen.getByRole('region', { name: 'Your exceptions' });
     expect(
       within(rules).getByText('bash commands starting with “git status”'),
@@ -369,22 +336,16 @@ describe('ApprovalsPage', () => {
   });
 
   it('shows why a change did not go through', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(daemon, 'setApprovalPolicy').mockRejectedValue(
+    vi.spyOn(daemon, 'approvalPolicy').mockRejectedValue(
       new DaemonHttpError(503, { error: 'control plane save failed' }),
     );
-    renderPage();
-
-    const network = await screen.findByRole('radiogroup', {
-      name: 'Default decision for Uses the internet',
-    });
-    const ask = within(network).getByRole('radio', { name: 'Ask' });
-    await waitFor(() => expect(ask).toBeEnabled());
-    await user.click(ask);
+    const access = vi.fn(() => <div>Permissions editor</div>);
+    renderPage({ access });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'control plane save failed',
     );
+    expect(access).toHaveBeenLastCalledWith(null);
   });
 
   it('warns when the rule being added is as broad as running anything', async () => {

@@ -194,7 +194,7 @@ pub(super) fn allowed_component(name: &str) -> bool {
         && name.len() <= 1024
         && !name.chars().any(char::is_control)
         && !name.contains(['/', '\\', ':'])
-        && !crate::tools::generated_documents::excluded_component(name)
+        && !crate::workspace_file_preview::excluded_component(name)
         && !matches!(
             name.to_lowercase().as_str(),
             "cookies" | "login data" | "web data" | "system32" | "keychain"
@@ -204,7 +204,7 @@ pub(super) fn allowed_component(name: &str) -> bool {
 fn allowed_metadata(name: &str, metadata: &Metadata) -> bool {
     (name.is_empty() || allowed_component(name))
         && !linked(metadata)
-        && !crate::tools::generated_documents::hidden(metadata)
+        && !crate::workspace_file_preview::hidden(metadata)
         && (!metadata.is_file() || metadata.nlink() == 1)
 }
 
@@ -237,10 +237,10 @@ pub(super) fn verify_document(
     relative: &str,
     expected_sha256: &str,
 ) -> Result<usize, String> {
-    read_document(grant, relative, expected_sha256).map(|bytes| bytes.len())
+    read_selected_bytes(grant, relative, expected_sha256).map(|bytes| bytes.len())
 }
 
-pub(super) fn read_document(
+pub(super) fn read_selected_bytes(
     grant: &KnowledgeFolderGrant,
     relative: &str,
     expected_sha256: &str,

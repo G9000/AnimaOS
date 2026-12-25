@@ -518,7 +518,7 @@ async fn execute_owned(
             }
         };
     }
-    crate::document_edits::store::initialize_owned_directory(&root)?;
+    crate::private_storage::initialize_owned_directory(&root)?;
     let held = private_handle(&root)?;
     if runtime::persisted_marker_count(&root) != 0 {
         return Err("A previous skill runtime operation has unresolved physical custody. Reconcile it before another operation".into());
@@ -531,7 +531,7 @@ async fn execute_owned(
             let shell = discover_shell(&workspace, &root)?;
             let directory = format!("r-{}", uuid::Uuid::new_v4().simple());
             let environment = root.join(&directory);
-            crate::document_edits::store::initialize_owned_directory(&environment)?;
+            crate::private_storage::initialize_owned_directory(&environment)?;
             let mut owned = OwnedEnvironment {
                 root: root.clone(),
                 directory: directory.clone(),
@@ -547,7 +547,7 @@ async fn execute_owned(
                 "home/data",
             ] {
                 runtime::ensure_operation_live(deadline, &cancel, &call)?;
-                crate::document_edits::store::initialize_owned_directory(&environment.join(part))?;
+                crate::private_storage::initialize_owned_directory(&environment.join(part))?;
             }
             super::package::write_package(&environment.join("source"), &request.slug, &package)?;
             super::package::write_package(&environment.join("work"), &request.slug, &package)?;

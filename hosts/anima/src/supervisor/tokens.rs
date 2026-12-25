@@ -65,16 +65,23 @@ fn random_hex() -> io::Result<String> {
 pub(crate) fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(format!(".tmp{}", std::process::id()));
-    let tmp = path.with_file_name(tmp_name);
-    let result = (|| {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+    let mut tmp = path.with_file_name(tmp_name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = match options.open(&tmp) {
+        // An interrupted write may still occupy this process id's path.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            tmp.as_mut_os_string().push(format!("-{}", random_hex()?));
+            options.open(&tmp)?
         }
-        let mut file = options.open(&tmp)?;
+        result => result?,
+    };
+    let result = (|| {
         file.write_all(contents.as_bytes())?;
         file.sync_all()?;
         drop(file);

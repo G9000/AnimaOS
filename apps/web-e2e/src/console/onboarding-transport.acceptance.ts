@@ -1,11 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test, type Locator } from '@playwright/test';
-import type { FirstTaskResult } from '@animaos/sdk';
+import type { AgentSnapshot } from '@animaos/sdk';
+import { expect, test } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../tools/workspace-dev/src/owner-console';
 import { staticAsset } from './fixtures/static';
 
@@ -13,11 +12,6 @@ const LOOPBACK = '127.0.0.1';
 const MODEL = 'ani34-local';
 const PROMPT = 'Hello from the isolated onboarding case.';
 const REPLY = 'Hello from your recovered companion.';
-const NOTES = [
-  'Decision: Use the north hall for the showcase.',
-  'Action: Inez will reserve the projector by Thursday.',
-  'Question: Who will unlock the hall?',
-].join('\n');
 
 async function listen(server: Server) {
   await new Promise<void>((ready, reject) => {
@@ -37,6 +31,15 @@ async function close(server: Server) {
   });
 }
 
+const loadTestHome = () =>
+  import('../../../../packages/sdk/tests/private-test-home.js');
+
+test.beforeAll(async () => {
+  test.setTimeout(360_000);
+  const { preparePrivateTestHome } = await loadTestHome();
+  await preparePrivateTestHome();
+});
+
 test('first-run recovery completes one real daemon run and persists its reply', async ({
   page,
 }) => {
@@ -48,16 +51,16 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
       ),
   );
-  const root = await mkdtemp(join(tmpdir(), 'ani34-'));
-  const profile = join(root, 'profile');
+  const { createPrivateTestHome } = await loadTestHome();
+  const {
+    profile,
+    workspace,
+    cleanup: cleanupHome,
+  } = await createPrivateTestHome('ani34-');
   const ownerToken = randomBytes(32).toString('hex');
   const providerKey = randomBytes(24).toString('hex');
   const keychainNamespace = `ani34-${randomBytes(8).toString('hex')}`;
   const keyFile = join(profile, 'owner-token');
-  const workspace = join(root, 'workspace');
-  await mkdir(profile, { mode: 0o700 });
-  await mkdir(workspace);
-  await writeFile(keyFile, ownerToken, { flag: 'wx', mode: 0o600 });
 
   let providerReady = false;
   const providerRequests: Array<'turn' | 'title' | 'unexpected'> = [];
@@ -88,12 +91,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         stream?: boolean;
         messages?: Array<{ role: string; content: string }>;
       };
-      if (
-        model !== MODEL ||
-        stream !== true ||
-        !Array.isArray(messages) ||
-        /Cedar Press|Quartz Print|reserve the projector/.test(JSON.stringify(messages))
-      ) {
+      if (model !== MODEL || stream !== true || !Array.isArray(messages)) {
         providerRequests.push('unexpected');
         res.writeHead(422).end();
         return;
@@ -139,7 +137,6 @@ test('first-run recovery completes one real daemon run and persists its reply', 
   let providerCatalogUnavailable = false;
   let catalogFailures = 0;
   let runSubmissions = 0;
-  let guideSubmissions = 0;
   let connectorRequests = 0;
   let externalRequests = 0;
   let consoleHost: string;
@@ -186,8 +183,6 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     }
     if (req.method === 'POST' && pathname.endsWith('/runs'))
       runSubmissions += 1;
-    if (req.method === 'POST' && pathname === '/api/first-task')
-      guideSubmissions += 1;
     if (pathname.includes('/connectors/')) connectorRequests += 1;
     const upstream = request(
       {
@@ -238,6 +233,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
 
   const failures: unknown[] = [];
   try {
+    await writeFile(keyFile, ownerToken, { flag: 'wx', mode: 0o600 });
     const providerOrigin = await listen(provider);
     const consoleOrigin = await listen(web);
     consoleHost = new URL(consoleOrigin).host;
@@ -320,127 +316,21 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     }
 
     await startDaemon();
-    const started = performance.now();
     await page.goto(consoleLaunchUrl(consoleOrigin, ownerToken));
     const setup = page.getByRole('button', { name: 'Set up Anima' });
     await expect(setup).toBeEnabled();
-    const guide = page.getByRole('region', { name: 'First task', exact: true });
-    const button = (name: string) => guide.getByRole('button', { name, exact: true });
-    const taskRequest = guide.getByRole('textbox', { name: 'Task request' });
-    const result = page.getByRole('region', { name: 'Task result', exact: true });
-    const keys = { tabs: 0, enters: 0 };
-    async function activate(control: Locator) {
-      await expect(control).toBeVisible();
-      await expect(control).toBeEnabled();
-      for (let i = 0; i < 32; i++) {
-        if (await control.evaluate((node) => document.activeElement === node)) break;
-        await page.keyboard.press('Tab');
-        keys.tabs += 1;
-      }
-      await expect(control).toBeFocused();
-      await page.keyboard.press('Enter');
-      keys.enters += 1;
-    }
-    const firstTask = () => page.waitForResponse((response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/api/first-task',
-    );
-    await activate(setup);
-    await activate(page.getByRole('button', { name: 'Try a task', exact: true }));
-    await activate(button('Compare two quotes'));
-    await expect(guide).toContainText('Local example');
-    await expect(guide).toContainText(/model/i);
-    await expect(taskRequest).toHaveValue('Compare supplier quotes');
-    const quoteRequest = firstTask();
-    await activate(taskRequest);
-    const quoteResponse = await quoteRequest;
-    expect(quoteResponse.ok()).toBe(true);
-    expect(quoteResponse.request().postDataJSON()).toEqual({
-      task: 'quotes', example: true, prompt: 'Compare supplier quotes', files: [],
-    });
-    const quotes: FirstTaskResult = await quoteResponse.json();
-    expect(quotes).toMatchObject({ task: 'quotes', example: true, checked: true });
-    expect(quotes.sources).toHaveLength(2);
-    await expect(guide).toContainText('Result ready');
-    await activate(button('Open result'));
-    await expect(result).toContainText('Cedar');
-    await expect(result).toContainText('563.20');
-    await expect(result.getByRole('heading', { name: 'Evidence' })).toBeVisible();
-    console.log(JSON.stringify({
-      journey: 'first-task', task: 'quotes', example: true, keyboardOnly: true,
-      from: 'clean-profile navigation', to: 'checked result with visible evidence',
-      elapsedMs: Math.round(performance.now() - started),
-      interventions: keys.tabs + keys.enters, ...keys, providerRequests: providerRequests.length,
-    }));
-    const source = quotes.sources[0];
-    expect(source.version).toMatch(/^[a-f0-9]{64}$/);
-    expect(source.text).toContain('line 1 | Quartz Print');
-    await activate(button('Show source ' + source.name));
-    await expect(result).toContainText(source.text.split('\n')[0]);
-    expect(guideSubmissions).toBe(1);
-    await activate(button('Choose another task'));
-    await activate(button('Prepare a meeting brief'));
-    await activate(button('Use my files'));
-    await expect(taskRequest).toHaveValue('Prepare a meeting brief');
-    await guide.getByLabel('Choose files').setInputFiles({
-      name: 'showcase.txt', mimeType: 'text/plain', buffer: Buffer.from(NOTES),
-    });
-    expect(guideSubmissions).toBe(1);
-    const briefRequest = firstTask();
-    await activate(button('Send'));
-    const briefResponse = await briefRequest;
-    expect(briefResponse.ok()).toBe(true);
-    expect(briefResponse.request().postDataJSON()).toEqual({
-      task: 'meeting', example: false, prompt: 'Prepare a meeting brief',
-      files: [{ name: 'showcase.txt', dataBase64: Buffer.from(NOTES).toString('base64') }],
-    });
-    expect(await briefResponse.json()).toMatchObject({
-      task: 'meeting', example: false, checked: true,
-      sources: [{ name: 'showcase.txt', version: createHash('sha256').update(NOTES).digest('hex') }],
-    });
-    await activate(button('Open result'));
-    await expect(result).toContainText('reserve the projector');
-    await expect(result.getByRole('heading', { name: 'Open questions' })).toBeVisible();
-    await expect(result).toContainText('Who will unlock the hall?');
-    await activate(button('Back to setup'));
-    await activate(page.getByRole('button', { name: 'Back', exact: true }));
-    await expect(setup).toBeVisible();
-    expect(guideSubmissions).toBe(2);
     expect(runSubmissions).toBe(0);
     expect(providerRequests).toEqual([]);
     expect(connectorRequests).toBe(0);
     expect(externalRequests).toBe(0);
-    if (process.platform === 'win32') {
-      const files = ['m54-selected.docx', 'm55-selected.pdf', 'm66-selected.xlsx'];
-      const picked = await Promise.all(files.map(async (name) => {
-        const bytes = await readFile(resolve(
-          __dirname, '../../../../hosts/rust-daemon/tests/fixtures/documents', name,
-        ));
-        return { name, dataBase64: bytes.toString('base64') };
-      }));
-      const documents = await fetch(new URL('/api/first-task', daemonOrigin), {
-        method: 'POST', headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: 'meeting', prompt: 'Prepare a meeting brief', example: false, files: picked }),
-        redirect: 'error', signal: AbortSignal.timeout(20_000),
-      });
-      const output = await documents.json();
-      expect(documents.status).toBe(200);
-      expect(output).toMatchObject({
-        task: 'meeting', example: false, checked: false,
-        sources: picked.map((item) => ({
-          name: item.name,
-          version: createHash('sha256').update(Buffer.from(item.dataBase64, 'base64')).digest('hex'),
-          text: expect.stringMatching(/\S/),
-        })),
-      });
-      expect(output.questions.length).toBeGreaterThan(0);
-    }
     for (const [path, field] of [
-      ['/api/agents', 'agents'], ['/api/memories/recent', 'memories'],
+      ['/api/agents', 'agents'],
+      ['/api/memories/recent', 'memories'],
     ] as const) {
       const response = await fetch(new URL(path, daemonOrigin), {
         headers: { Authorization: `Bearer ${ownerToken}` },
-        redirect: 'error', signal: AbortSignal.timeout(1000),
+        redirect: 'error',
+        signal: AbortSignal.timeout(1000),
       });
       expect(response.ok).toBe(true);
       expect((await response.json())[field]).toEqual([]);
@@ -454,7 +344,9 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(retryConnection).toBeVisible();
     await startDaemon();
     await retryConnection.click();
-    await setup.click();
+    await expect(setup).toBeEnabled();
+    await setup.focus();
+    await page.keyboard.press('Enter');
     const retryProviders = page.getByRole('button', {
       name: 'Retry providers',
     });
@@ -470,16 +362,19 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await next.click();
     await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
     await next.click();
+    await expect(
+      page.getByRole('radio', { name: /^Operate.*Recommended/ }),
+    ).toBeChecked();
     await next.click();
     await page.getByRole('button', { name: "Skip, I'll type" }).click();
     await expect(page).toHaveURL(/#\/s\//);
-    await page.getByRole('button', { name: 'Try a task', exact: true }).click();
-    await button('Open result').click();
-    await expect(result).toContainText('reserve the projector');
-    await button('Clear result').click();
-    await expect(guide).toHaveCount(0);
-    expect(guideSubmissions).toBe(2);
-    await page.getByRole('textbox', { name: 'Message Nova' }).fill(PROMPT);
+    const composer = page.getByRole('textbox', { name: 'Message Nova' });
+    await expect(composer).toBeEditable();
+    await expect(composer).toHaveValue('');
+    expect(runSubmissions).toBe(0);
+    expect(providerRequests).toEqual([]);
+    await composer.fill(PROMPT);
+    expect(runSubmissions).toBe(0);
     const accepted = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -507,20 +402,65 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
     // Windows process.kill('SIGTERM') can terminate the daemon before its history flush.
-    const shutdown = await fetch(new URL('/api/system/shutdown', daemonOrigin), {
-      method: 'POST', headers: { Authorization: `Bearer ${ownerToken}` },
-      redirect: 'error', signal: AbortSignal.timeout(3000),
-    });
+    const shutdown = await fetch(
+      new URL('/api/system/shutdown', daemonOrigin),
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+      },
+    );
     expect(shutdown.status).toBe(202);
     daemonOrigin = undefined;
     await expect.poll(() => child?.exitCode, { timeout: 15_000 }).toBe(0);
     await startDaemon();
+    const restored = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/agents' && response.ok(),
+    );
     const historyPath = `/api/agents/${run.agentId}/sessions/${encodeURIComponent(run.sessionId)}/messages`;
     const reopened = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === historyPath && response.ok(),
     );
     await page.reload();
+    const { agents }: { agents: AgentSnapshot[] } = await (
+      await restored
+    ).json();
+    const config = agents.find((agent) => agent.state.id === run.agentId)?.state
+      .config;
+    expect(config?.permissionMode).toBe('operate');
+    const tools = config?.tools?.map((tool) => tool.name);
+    expect(tools).toEqual(
+      expect.arrayContaining([
+        'bash',
+        'acp_start',
+        'web_search',
+        'search_tools',
+        'describe_tool',
+        'browser_navigate',
+        'browser_observe',
+        'browser_act',
+        'browser_transfer',
+        'execute_code',
+      ]),
+    );
+    const policy = await fetch(
+      new URL(`/api/agents/${run.agentId}/approval-policy`, daemonOrigin),
+      {
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    expect(policy.ok).toBe(true);
+    expect((await policy.json()).policy).toEqual({
+      write: 'allow',
+      exec: 'ask',
+      network: 'allow',
+      delegate: 'ask',
+    });
     const { messages } = await (await reopened).json();
     expect(
       messages.filter(
@@ -529,8 +469,47 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     ).toEqual([expect.objectContaining({ text: REPLY })]);
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
+
+    await page.goto(`${consoleOrigin}/#/approvals`);
+    const choices = page.getByRole('radiogroup', { name: 'Permission mode' });
+    await expect(
+      choices.getByRole('radio', { name: /^Operate/ }),
+    ).toBeChecked();
+    const blocked = page
+      .getByRole('radiogroup', { name: 'Default decision for Runs commands' })
+      .getByRole('radio', { name: 'Block', exact: true });
+    for (const [mode, label] of [
+      ['read_only', /^Read only/],
+      ['full_access', /^Full access/],
+      ['custom', /^Custom/],
+      ['operate', /^Operate/],
+    ] as const) {
+      const option = choices.getByRole('radio', { name: label });
+      await option.check();
+      if (mode === 'full_access') {
+        await expect(
+          page.getByText(/Programs can read and change files outside/),
+        ).toBeVisible();
+      }
+      if (mode === 'custom') await blocked.click();
+      const update = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PATCH' &&
+          new URL(response.url()).pathname === `/api/agents/${run.agentId}`,
+      );
+      await page
+        .getByRole('button', { name: 'Save changes', exact: true })
+        .click();
+      const response = await update;
+      expect(response.status()).toBe(200);
+      expect((await response.json()).agent.state.config.permissionMode).toBe(
+        mode,
+      );
+      await page.reload();
+      await expect(option).toBeChecked();
+      if (mode === 'custom') await expect(blocked).toBeChecked();
+    }
     expect(runSubmissions).toBe(1);
-    expect(guideSubmissions).toBe(2);
     expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
   } catch (error) {
     failures.push(error);
@@ -539,11 +518,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       stopDaemon(),
       ...[web, provider].filter((server) => server.listening).map(close),
     ]);
-    if (!child) {
-      cleanup.push(
-        ...(await Promise.allSettled([rm(root, { recursive: true })])),
-      );
-    }
+    if (!child) cleanup.push(...(await Promise.allSettled([cleanupHome()])));
     failures.push(
       ...cleanup.flatMap((result) =>
         result.status === 'rejected' ? [result.reason] : [],

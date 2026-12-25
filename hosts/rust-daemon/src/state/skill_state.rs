@@ -35,8 +35,7 @@ impl DaemonState {
         if self.workspace.as_ref().map(|known| &known.root_path)
             != workspace.as_ref().map(|next| &next.root_path)
         {
-            self.workspace_document_authority.revoke_all();
-            self.document_inspections.revoke_all();
+            self.workspace_authority.revoke_all();
         }
         self.workspace = workspace;
         self.skills.reset_scan();
@@ -113,7 +112,7 @@ mod tests {
     #[test]
     fn workspace_switch_retires_read_leases_without_reusing_old_authority() {
         let mut state = DaemonState::new();
-        let before = state.workspace_document_authority.lease("agent", true);
+        let before = state.workspace_authority.scope_lease();
         let workspace = WorkspaceConfig {
             root_path: std::env::temp_dir().join("anima-document-authority-test"),
             company_name: String::new(),
@@ -122,7 +121,7 @@ mod tests {
         };
         state.set_workspace(Some(workspace.clone()));
         assert!(before.is_cancelled());
-        let current = state.workspace_document_authority.lease("agent", true);
+        let current = state.workspace_authority.scope_lease();
         state.set_workspace(Some(workspace));
         assert!(!current.is_cancelled());
         state.set_workspace(None);

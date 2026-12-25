@@ -10,9 +10,6 @@ import {
   useSessionSends,
   type NewSessionSend,
 } from './useSessionSends';
-import type { PreviewEditContext } from '@animaos/sdk';
-
-const editContext: PreviewEditContext = { version: 1, source: { kind: 'workspace', path: 'report.html', sha256: 'a'.repeat(64), scope: 'd'.repeat(64) }, selection: { kind: 'html_text', start_utf8: 3, end_utf8: 8, expected_text: 'Hello' } };
 
 function deferred<Value>() {
   let resolve!: (value: Value) => void;
@@ -59,87 +56,186 @@ describe('isRetryableSendError', () => {
 
 describe('useSessionSends', () => {
   it('offers an outcome send for reload recovery with its exact scope and criteria, without dispatch', () => {
-    const outcome = { criteria: [
-      { id: 'result', kind: 'file_text', path: 'reports/summary.txt', contains: 'Ready' },
-      { id: 'saved', kind: 'file_exists', path: 'reports/totals.xlsx' },
-      { id: 'render', kind: 'document', path: 'reports/totals.xlsx', check: 'complete_rendering' },
-      { id: 'sources', kind: 'source_coverage' },
-    ], maxCorrections: 1, acceptance: 'owner_required' };
-    sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ key: 'outcome', text: 'Prepare it', conversation: 'agent-main\u0000session:chat:1', createdAtMs: 1, agentId: 'agent-main', sessionId: 'chat:1', outcome }]));
+    const outcome = {
+      criteria: [
+        {
+          id: 'result',
+          kind: 'file_text',
+          path: 'reports/summary.txt',
+          contains: 'Ready',
+        },
+        { id: 'saved', kind: 'file_exists', path: 'reports/totals.csv' },
+        { id: 'sources', kind: 'source_coverage' },
+      ],
+      maxCorrections: 1,
+      acceptance: 'owner_required',
+    };
+    sessionStorage.setItem(
+      'animaos.pendingSends',
+      JSON.stringify([
+        {
+          key: 'outcome',
+          text: 'Prepare it',
+          conversation: 'agent-main\u0000session:chat:1',
+          createdAtMs: 1,
+          agentId: 'agent-main',
+          sessionId: 'chat:1',
+          outcome,
+        },
+      ]),
+    );
     const onRestore = vi.fn();
     const startRun = vi.spyOn(daemon, 'startRun');
-    renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }));
-    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ key: 'outcome', outcome, agentId: 'agent-main', sessionId: 'chat:1' }));
+    renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }),
+    );
+    expect(onRestore).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'outcome',
+        outcome,
+        agentId: 'agent-main',
+        sessionId: 'chat:1',
+      }),
+    );
     expect(startRun).not.toHaveBeenCalled();
   });
 
   it('rejects malformed or foreign recovered criteria and never attaches criteria to a steer', async () => {
-    const base = { key: 'outcome', text: 'Prepare it', conversation: 'agent-main\u0000session:chat:1', createdAtMs: 1, agentId: 'agent-main', sessionId: 'chat:1' };
-    const outcome = { criteria: [{ id: 'result', kind: 'response_text' as const, contains: 'Ready' }] };
-    sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ ...base, outcome: { criteria: [] } }, { ...base, sessionId: 'foreign', outcome }]));
+    const base = {
+      key: 'outcome',
+      text: 'Prepare it',
+      conversation: 'agent-main\u0000session:chat:1',
+      createdAtMs: 1,
+      agentId: 'agent-main',
+      sessionId: 'chat:1',
+    };
+    const outcome = {
+      criteria: [
+        { id: 'result', kind: 'response_text' as const, contains: 'Ready' },
+      ],
+    };
+    sessionStorage.setItem(
+      'animaos.pendingSends',
+      JSON.stringify([
+        { ...base, outcome: { criteria: [] } },
+        { ...base, sessionId: 'foreign', outcome },
+      ]),
+    );
     const onRestore = vi.fn();
     const onFailed = vi.fn();
     const startRun = vi.spyOn(daemon, 'startRun');
-    const { result } = renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed, onRestore }));
+    const { result } = renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed, onRestore }),
+    );
     expect(onRestore).not.toHaveBeenCalled();
-    await act(async () => result.current.send({ ...message('steer-outcome'), mode: 'steer', outcome }));
+    await act(async () =>
+      result.current.send({
+        ...message('steer-outcome'),
+        mode: 'steer',
+        outcome,
+      }),
+    );
     await act(async () => {
-      result.current.send({ ...message('edit-outcome'), documentEditContext: editContext, outcome });
-      result.current.send({ ...message('other-outcome'), sessionId: 'chat:other', outcome });
-      result.current.send({ ...message('browser-outcome'), browserSelection: { policyId: 'limited', selectedInputIds: [] }, outcome });
+      result.current.send({
+        ...message('other-outcome'),
+        sessionId: 'chat:other',
+        outcome,
+      });
+      result.current.send({
+        ...message('browser-outcome'),
+        browserSelection: { policyId: 'limited', selectedInputIds: [] },
+        outcome,
+      });
     });
     expect(startRun).not.toHaveBeenCalled();
-    expect(onFailed).toHaveBeenCalledTimes(4);
+    expect(onFailed).toHaveBeenCalledTimes(3);
   });
   it('retains exact criteria through same-key transport retries', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const startRun = vi.spyOn(daemon, 'startRun').mockRejectedValue(new DaemonConnectionError('', new Error('down')));
-    const { result } = renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn() }));
-    const outcome = { criteria: [{ id: 'result', kind: 'response_text' as const, contains: 'Ready' }], maxCorrections: 1 };
-    await act(async () => result.current.send({ ...message('outcome-key'), outcome }));
+    const startRun = vi
+      .spyOn(daemon, 'startRun')
+      .mockRejectedValue(new DaemonConnectionError('', new Error('down')));
+    const { result } = renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn() }),
+    );
+    const outcome = {
+      criteria: [
+        { id: 'result', kind: 'response_text' as const, contains: 'Ready' },
+      ],
+      maxCorrections: 1,
+    };
+    await act(async () =>
+      result.current.send({ ...message('outcome-key'), outcome }),
+    );
     outcome.criteria[0].contains = 'Changed after send';
     await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(startRun.mock.calls.map(([, , input, key]) => [input.outcome, key])).toEqual([
-      [{ criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }], maxCorrections: 1 }, 'outcome-key'],
-      [{ criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }], maxCorrections: 1 }, 'outcome-key'],
+    expect(
+      startRun.mock.calls.map(([, , input, key]) => [input.outcome, key]),
+    ).toEqual([
+      [
+        {
+          criteria: [
+            { id: 'result', kind: 'response_text', contains: 'Ready' },
+          ],
+          maxCorrections: 1,
+        },
+        'outcome-key',
+      ],
+      [
+        {
+          criteria: [
+            { id: 'result', kind: 'response_text', contains: 'Ready' },
+          ],
+          maxCorrections: 1,
+        },
+        'outcome-key',
+      ],
     ]);
-    expect(JSON.parse(sessionStorage.getItem('animaos.pendingSends')!)[0].outcome).toEqual({ criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }], maxCorrections: 1 });
-  });
-  it('retains exact edit context and owner scope through same-key retries and reload recovery', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const startRun = vi.spyOn(daemon, 'startRun').mockRejectedValue(new DaemonConnectionError('', new Error('down')));
-    const { result, unmount } = renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn() }));
-    await act(async () => result.current.send({ ...message('edit-key'), documentEditContext: editContext }));
-    const persisted = JSON.parse(sessionStorage.getItem('animaos.pendingSends')!)[0];
-    expect(persisted).toMatchObject({ agentId: 'agent-main', sessionId: 'chat:1', documentEditContext: editContext });
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(startRun.mock.calls.map(([, , input, key]) => [input.documentEditContext, key])).toEqual([[editContext, 'edit-key'], [editContext, 'edit-key']]);
-    unmount();
-    const onRestore = vi.fn();
-    renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }));
-    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-main', sessionId: 'chat:1', documentEditContext: editContext }));
-    expect(startRun).toHaveBeenCalledTimes(2);
-  });
-
-  it('drops invalid, cross-scope and context-stripped preview recovery without replay', () => {
-    const base = { key: 'edit', text: 'Rewrite\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}', conversation: 'agent-main\u0000session:chat:1', createdAtMs: 1, agentId: 'agent-main', sessionId: 'chat:1' };
-    sessionStorage.setItem('animaos.pendingSends', JSON.stringify([{ ...base, documentEditContext: { ...editContext, source: { ...editContext.source, sha256: '' } } }, { ...base, sessionId: 'foreign', documentEditContext: editContext }, base]));
-    const onRestore = vi.fn();
-    renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }));
-    expect(onRestore).not.toHaveBeenCalled();
-  });
-
-  it('never sends preview metadata through a connector or a steer', async () => {
-    const startRun = vi.spyOn(daemon, 'startRun');
-    const onFailed = vi.fn();
-    const { result } = renderHook(() => useSessionSends({ onAccepted: vi.fn(), onFailed }));
-    await act(async () => {
-      result.current.send({ ...message('telegram'), telegram: true, documentEditContext: editContext });
-      result.current.send({ ...message('steer'), mode: 'steer', documentEditContext: editContext });
+    expect(
+      JSON.parse(sessionStorage.getItem('animaos.pendingSends')!)[0].outcome,
+    ).toEqual({
+      criteria: [{ id: 'result', kind: 'response_text', contains: 'Ready' }],
+      maxCorrections: 1,
     });
-    expect(startRun).not.toHaveBeenCalled();
-    expect(onFailed).toHaveBeenCalledTimes(2);
   });
+  it('does not restore retired scoped sends or silently drop a retired outcome', () => {
+    const base = {
+      key: 'saved',
+      text: 'Rewrite',
+      conversation: 'agent-main\u0000session:chat:1',
+      createdAtMs: 1,
+      agentId: 'agent-main',
+      sessionId: 'chat:1',
+    };
+    sessionStorage.setItem(
+      'animaos.pendingSends',
+      JSON.stringify([
+        { ...base, documentEditContext: { version: 1 } },
+        { ...base, text: 'Rewrite\nBEGIN_PREVIEW_EDIT_CONTEXT\n{}' },
+        {
+          ...base,
+          outcome: {
+            criteria: [
+              {
+                id: 'old',
+                kind: 'document',
+                path: 'saved.docx',
+                check: 'complete_rendering',
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const onRestore = vi.fn();
+    const startRun = vi.spyOn(daemon, 'startRun');
+    renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }),
+    );
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(startRun).not.toHaveBeenCalled();
+  });
+
   it('carries one explicit browser selection without persisting browser authority for reload', async () => {
     const gate = deferred<Awaited<ReturnType<typeof daemon.startRun>>>();
     const startRun = vi.spyOn(daemon, 'startRun').mockReturnValue(gate.promise);

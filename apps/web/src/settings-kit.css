@@ -246,10 +246,16 @@
   background: var(--ph-field);
   border: 1px solid var(--ph-muted);
   border-radius: var(--ph-radius);
-  transition: background-color var(--ph-quick), border-color var(--ph-quick);
+  transition:
+    background-color var(--ph-quick),
+    border-color var(--ph-quick);
 }
 
-.scenic-shell :is(input[role='switch']:checked, [data-slot='switch'][data-checked])::before {
+.scenic-shell
+  :is(
+    input[role='switch']:checked,
+    [data-slot='switch'][data-checked]
+  )::before {
   background: var(--ph-action);
   border-color: var(--ph-action-edge);
 }
@@ -643,10 +649,12 @@
   padding-top: 0;
 }
 
-
 /* Match the same row dividers in Profile and Notifications. */
 .settings-window .settings-form .settings-list,
-:root[data-appearance-theme='light'] .settings-window .settings-form .settings-list {
+:root[data-appearance-theme='light']
+  .settings-window
+  .settings-form
+  .settings-list {
   overflow: visible;
   border: 0;
   border-block: 1px solid var(--sk-hairline);
@@ -940,8 +948,6 @@
   transform: none;
 }
 
-
-
 /* An empty save row adds no gap of its own. */
 .settings-window .settings-form > .settings-save:empty,
 .settings-window .settings-form > .settings-save:not(:has(:not([data-idle]))) {
@@ -1000,7 +1006,6 @@
   color: var(--ph-error);
 }
 
-
 /* Permissions · custom tools as chips, grouped by what they are for. */
 .access-tool-groups {
   display: flex;
@@ -1047,7 +1052,7 @@
   text-transform: none;
 }
 
-/* ── Choice rows (Access level): an inset, rounded hover like the nav
+/* ── Choice rows (Permission mode): an inset, rounded hover like the nav
  * rows, and a radio that matches the rest of the kit. ── */
 .settings-window .sk-card > .sk-choice,
 .settings-window .settings-access-options > .sk-choice {
@@ -1104,8 +1109,7 @@
   border-color: rgb(23 23 26 / 0.35);
 }
 
-
-/* Permissions sub-pages (When it checks with you, Coding app keys): a
+/* Permission settings use a
  * quiet back link. */
 .settings-window .approvals-page:not([data-section='overview']) {
   display: flex;
@@ -1117,22 +1121,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-/* Keys for coding apps: the env name sits under the key's label; the note
- * under the list says where keys come from. */
-.coding-key-name {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: var(--color-ink-3);
-}
-
-.settings-window .coding-keys-note {
-  margin: 10px 0 0;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--color-ink-3);
 }
 
 /* ── Sub-pages: the way back and the page's own heading ──

@@ -61,6 +61,7 @@
 #![cfg(windows)]
 
 mod bounded_read;
+mod console;
 mod event;
 mod handle;
 mod job;
@@ -73,6 +74,7 @@ mod session;
 mod token;
 mod wide;
 
+pub use console::PseudoConsole;
 pub use handle::{wait, WaitOutcome};
 pub use job::{Job, JobLimits, JobProcessCounts};
 pub use launch::{anonymous_pipe, null_device, read_to_end_bounded, Launch, SuspendedChild};

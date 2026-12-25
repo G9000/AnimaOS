@@ -13,7 +13,7 @@ The engine and the host are Rust. The TypeScript packages (`sdk`, `cli`, `tui`, 
 
 **Types as contracts.** The core states its boundaries as traits and data types: `ModelAdapter`, `Provider`, `Evaluator`, `DatabaseAdapter`, `MemoryVectorIndex`, `ExternalMemoryProvider`, `ExecutionStore`, `CapabilityExecutor`. Hosts implement them; the engine does not know which implementation it runs against. The compiler enforces that no I/O dependency creeps into `anima-core`: check its `Cargo.toml`. It has no HTTP client, no database driver and no async runtime (`tokio` is a dev-dependency only).
 
-**Safety in code that handles secrets and processes.** The workspace sets `unsafe_code = "forbid"` (root `Cargo.toml`). The daemon manages credentials, child processes and filesystem writes on the owner's behalf; ownership and borrowing rules remove whole classes of data races and use-after-free bugs from that code. Where the OS offers no safe API (for example putting a Windows ConPTY child in a Job Object), the code documents the limit instead of reaching for `unsafe`: see [Coding Apps and Helpers](/hosts/rust-daemon/coding/).
+**Safety in code that handles secrets and processes.** The workspace sets `unsafe_code = "forbid"` (root `Cargo.toml`). The daemon manages credentials, child processes and filesystem writes on the owner's behalf; ownership and borrowing rules remove whole classes of data races and use-after-free bugs from that code. Where Windows offers no safe API (for example putting a ConPTY child in a Job Object), the call lives behind a safe wrapper in the vendored `win-custody` crate, with its invariants documented next to it: see [Coding Apps and Helpers](/hosts/rust-daemon/coding/).
 
 ## Pure Core, Real Host
 

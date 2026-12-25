@@ -48,7 +48,6 @@ async fn multilingual_recall_foreign_agent_cannot_reuse_captured_mother_context(
         registry,
         state.process_manager.clone(),
         None,
-        None,
     )
     .with_workspace_context(Some(source));
     drop(state);
@@ -264,7 +263,6 @@ async fn multilingual_recall_cached_e5_ranks_cross_language_facts_and_resolves_c
         None,
         registry,
         state.process_manager.clone(),
-        None,
         None,
     );
     drop(state);

@@ -43,6 +43,10 @@ fn manifest() -> Manifest {
     .expect("everyday v1 manifest")
 }
 
+pub(super) fn cancellation_case() -> String {
+    manifest().cancellation.fixture
+}
+
 fn check_cases(index: &Manifest, suite: &RegressionSuite, release: bool) {
     let digest = if release {
         &index.release_digest
@@ -109,7 +113,10 @@ fn everyday_development_matches_manifest() {
     }
     check_cases(&index, &development_suite(), false);
     let stop = &index.cancellation;
-    assert_eq!(stop.fixture, "quote-pair");
+    assert!(index
+        .cases
+        .iter()
+        .any(|case| case.id == stop.fixture && !case.artifacts.is_empty()));
     assert!(stop.required_question.is_none() && stop.artifacts.is_empty());
     assert!(
         !stop.trigger.is_empty() && !stop.checks.is_empty() && !stop.forbidden_effects.is_empty()

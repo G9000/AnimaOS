@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
@@ -6,7 +6,6 @@ import { render, row } from '../../test/render-open';
 import { EmailDrafts } from './EmailDrafts';
 
 const api = vi.hoisted(() => ({
-  getComparison: vi.fn(),
   mailStatus: vi.fn(),
   mailDrafts: vi.fn(),
   createMailDraft: vi.fn(),
@@ -16,7 +15,6 @@ const api = vi.hoisted(() => ({
 vi.mock('@animaos/sdk', () => ({
   createDaemonClient: () => ({
     connectors: api,
-    quoteComparisons: { get: api.getComparison },
   }),
 }));
 const connector = {
@@ -187,57 +185,20 @@ it('saves the owner’s own draft without sending it', async () => {
   );
 });
 
-it('shows the account and exact quote sources and sends only the approved version', async () => {
-  const sources = [
-    { path: 'oak.txt', version: 'a'.repeat(64) },
-    { path: 'pine.txt', version: 'b'.repeat(64) },
-  ];
-  const linked = {
-    ...draft,
-    quoteReview: {
-      runId: 'run',
-      messageId: 'reply',
-      provider: 'gmail',
-      accountLabel: connector.accountLabel,
-      version: 'c'.repeat(64),
-      sources,
-    },
-  };
-  api.mailStatus.mockImplementation(async (_agent, provider) => ({
-    configured: true,
-    connector: provider === 'gmail' ? connector : null,
-  }));
-  api.mailDrafts.mockResolvedValue([linked]);
-  api.getComparison.mockResolvedValue({
-    runId: 'run',
-    messageId: 'reply',
-    markdown: 'Checked quotes',
-    draft: 'Original',
-    sources: sources.map((source) => ({ ...source, status: 'current' })),
-    mailDraft: linked,
-  });
-  api.approveMailDraft.mockResolvedValue({ ...linked, state: 'sent' });
+it('keeps a blocked draft readable and deletable without offering to send it', async () => {
+  const user = userEvent.setup();
+  api.mailDrafts.mockResolvedValue([{ ...draft, sendBlocked: true }]);
   render(<Drafts />);
-  const review = within(
-    await screen.findByRole('region', { name: 'Quote email review' }),
+  expect(await screen.findByText('Saved message')).toBeVisible();
+  expect(screen.getByText(/can no longer be verified/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: 'Delete draft' }));
+  expect(api.rejectMailDraft).toHaveBeenCalledExactlyOnceWith(
+    'main',
+    'gmail',
+    'gmail-1',
+    'draft-1',
   );
-  expect(await review.findByText('owner@example.com · Gmail')).toBeVisible();
-  expect(review.getByText('Saved subject')).toBeVisible();
-  expect(review.getByText('Saved message')).toBeVisible();
-  expect(review.getByText('friend@example.com')).toBeVisible();
-  expect(review.getByText('oak.txt')).toBeVisible();
-  expect(review.getByText('b'.repeat(64))).toBeVisible();
   expect(api.approveMailDraft).not.toHaveBeenCalled();
-  fireEvent.click(review.getByRole('button', { name: 'Send saved draft' }));
-  await waitFor(() =>
-    expect(api.approveMailDraft).toHaveBeenCalledWith(
-      'main',
-      'gmail',
-      'gmail-1',
-      'draft-1',
-      'c'.repeat(64),
-    ),
-  );
-  expect(api.getComparison).toHaveBeenCalledTimes(2);
-  expect(await review.findByText('Email sent.')).toBeVisible();
 });

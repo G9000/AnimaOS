@@ -74,37 +74,26 @@ describe('useApprovals', () => {
     expect(signals.every((signal) => signal?.aborted)).toBe(true);
   });
 
-  it('keeps two quick policy changes', async () => {
-    const save = vi
-      .spyOn(daemon, 'setApprovalPolicy')
-      .mockImplementation(async (_agentId, policy) => policy);
-    const { result } = renderHook(() =>
-      useApprovals({
-        agentId: 'agent-main',
-        streamApprovals: {},
-        streamOpen: true,
-        epoch: 0,
-      }),
+  it('never shows an old policy while reloading after an agent permission change', async () => {
+    const { result, rerender } = renderHook(
+      (policyRevision: number) =>
+        useApprovals({
+          agentId: 'agent-main',
+          streamApprovals: {},
+          streamOpen: true,
+          epoch: 0,
+          policyRevision,
+        }),
+      { initialProps: 0 },
     );
-    await waitFor(() => expect(result.current.policy).not.toBeNull());
-
-    await act(async () => {
-      await Promise.all([
-        result.current.setPolicyAction('exec', 'deny'),
-        result.current.setPolicyAction('network', 'allow'),
-      ]);
-    });
-
-    expect(save).toHaveBeenLastCalledWith('agent-main', {
-      ...DEFAULT_APPROVAL_POLICY,
-      exec: 'deny',
-      network: 'allow',
-    });
-    expect(result.current.policy).toEqual({
-      ...DEFAULT_APPROVAL_POLICY,
-      exec: 'deny',
-      network: 'allow',
-    });
+    await waitFor(() =>
+      expect(result.current.policy).toEqual(DEFAULT_APPROVAL_POLICY),
+    );
+    const updated = { ...DEFAULT_APPROVAL_POLICY, exec: 'deny' } as const;
+    vi.mocked(daemon.approvalPolicy).mockResolvedValue(updated);
+    rerender(1);
+    expect(result.current.policy).toBeNull();
+    await waitFor(() => expect(result.current.policy).toEqual(updated));
   });
 
   it('still lists pending approvals when the decided list cannot be read', async () => {

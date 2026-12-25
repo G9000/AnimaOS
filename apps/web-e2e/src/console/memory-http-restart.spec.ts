@@ -110,6 +110,11 @@ async function publishJsonExclusive(path: string, value: unknown) {
   }
 }
 
+async function openMemorySettings(page: Page) {
+  await pickFromMenu(page, 'Settings');
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+}
+
 async function openMemory(browser: Browser, id?: string) {
   const context = await browser.newContext({
     serviceWorkers: 'block',
@@ -122,6 +127,7 @@ async function openMemory(browser: Browser, id?: string) {
     origin: PREVIEW,
     realStatic: true,
     realMemory: true,
+    chatSuite: {},
   });
   if (id) fixture.setRealMemoryId(id);
   await page.goto(`${PREVIEW}/`);
@@ -270,8 +276,7 @@ test('memory editor retains importance and tags controls after changing text', a
   });
   await page.goto(ORIGIN);
   await fixture.waitForStream();
-  await pickFromMenu(page, 'Settings');
-  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await openMemorySettings(page);
   await Promise.all([
     editSavedMemory(page, memory.content, updatedContent, 0.65, [
       'm61-updated',
@@ -428,9 +433,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       initialTags,
     );
 
-    await first.page
-      .getByRole('button', { name: 'Memory', exact: true })
-      .click();
+    await openMemorySettings(first.page);
     await openRow(first.page, initialContent);
     expect(
       first.fixture.realCounts.get('GET /api/memories/readiness') ?? 0,
@@ -525,9 +528,7 @@ test('M61 built Memory page uses isolated real HTTP and survives one quiet force
       updatedTags,
     );
     const second = await openMemory(browser, memory.id);
-    await second.page
-      .getByRole('button', { name: 'Memory', exact: true })
-      .click();
+    await openMemorySettings(second.page);
     await openRow(second.page, updatedContent);
     const recent = await browserGet(
       second.page,

@@ -3,10 +3,6 @@ use crate::agent_runs::test_support::{ScriptedModel, Step};
 use anima_core::MessageRole;
 #[path = "attachment_tests.rs"]
 mod attachment_tests;
-#[path = "rename_tests.rs"]
-mod rename_tests;
-#[path = "thread_history_tests.rs"]
-mod thread_history_tests;
 #[path = "title_tests.rs"]
 mod title_tests;
 
@@ -243,6 +239,18 @@ async fn bot_wide_discovers_trigger_and_keeps_two_native_threads_and_outboxes_is
     )
     .await;
     processed(&manager, &c, "201").await;
+    let configs = model.configs();
+    assert!(!configs.is_empty());
+    for config in &configs {
+        assert!(
+            config
+                .tools
+                .iter()
+                .flatten()
+                .all(|tool| !tool.name.contains("_discord_")),
+            "a channel determines where to reply, not which tools are granted"
+        );
+    }
     let requests = model.requests();
     let transcript = requests
         .last()
@@ -280,7 +288,6 @@ async fn bot_wide_discovers_trigger_and_keeps_two_native_threads_and_outboxes_is
         .accept_run(
             crate::agent_runs::AcceptRun {
                 outcome: None,
-                document_edit_context: None,
                 agent_id: c.agent_id.clone(),
                 session_id: first.room_id.clone(),
                 source: crate::runs::RunSource::Discord,

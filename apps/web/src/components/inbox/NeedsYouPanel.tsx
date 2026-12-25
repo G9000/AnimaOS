@@ -8,7 +8,11 @@ import type {
 
 import type { ApprovalDecide } from '../../lib/approvals';
 import type { HashPage } from '../../lib/hash-route';
-import { coreEditLine, proposalKind, proposalSkillName } from '../../lib/learning';
+import {
+  coreEditLine,
+  proposalKind,
+  proposalSkillName,
+} from '../../lib/learning';
 import {
   approvalHeadline,
   type DoneAction,
@@ -46,7 +50,10 @@ function timeAgo(ms: number, now = Date.now()): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
-  return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return new Date(ms).toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 function clock(ms: number): string {
@@ -70,7 +77,6 @@ export function NeedsYouPanel({
   done,
   onShowDone,
   onClose,
-  onOpenReport,
 }: {
   items: readonly NeedsYouItem[];
   agentName: string;
@@ -86,7 +92,6 @@ export function NeedsYouPanel({
   done: DoneToday;
   onShowDone: () => void;
   onClose: () => void;
-  onOpenReport?: () => void;
 }) {
   const [tab, setTab] = useState<'needs' | 'done'>('needs');
   const [busy, setBusy] = useState<string | null>(null);
@@ -100,8 +105,10 @@ export function NeedsYouPanel({
     if (error) setErrors((current) => ({ ...current, [id]: error }));
   };
 
-  const decide = (item: NeedsYouItem & { kind: 'approve' }, decision: ApprovalDecision) =>
-    run(item.id, () => decideApproval(item.approval, { decision }));
+  const decide = (
+    item: NeedsYouItem & { kind: 'approve' },
+    decision: ApprovalDecision,
+  ) => run(item.id, () => decideApproval(item.approval, { decision }));
 
   const go = (action: () => void) => {
     action();
@@ -116,7 +123,11 @@ export function NeedsYouPanel({
         label="Inbox"
         items={[
           { id: 'needs', label: `Needs you · ${items.length}` },
-          { id: 'done', label: doneCount === null ? 'Done today' : `Done today · ${doneCount}` },
+          {
+            id: 'done',
+            label:
+              doneCount === null ? 'Done today' : `Done today · ${doneCount}`,
+          },
         ]}
         value={tab}
         onChange={(next) => {
@@ -143,7 +154,11 @@ export function NeedsYouPanel({
           ) : (
             <ul className="needs-you-list" aria-label="Waiting for you">
               {items.map((item) => (
-                <li key={item.id} className="needs-you-item" data-kind={item.kind}>
+                <li
+                  key={item.id}
+                  className="needs-you-item"
+                  data-kind={item.kind}
+                >
                   <div className="needs-you-meta">
                     <span className="needs-you-kind">{kindLabel(item)}</span>
                     <span>{timeAgo(item.atMs)}</span>
@@ -158,14 +173,18 @@ export function NeedsYouPanel({
                           disabled={busy === item.id}
                           onClick={() => void decide(item, 'allow_once')}
                         >
-                          {item.approval.tool === PLAN_TOOL ? 'Start plan' : 'Allow once'}
+                          {item.approval.tool === PLAN_TOOL
+                            ? 'Start plan'
+                            : 'Allow once'}
                         </button>
                         <button
                           type="button"
                           disabled={busy === item.id}
                           onClick={() => void decide(item, 'deny')}
                         >
-                          {item.approval.tool === PLAN_TOOL ? 'Not now' : 'Deny'}
+                          {item.approval.tool === PLAN_TOOL
+                            ? 'Not now'
+                            : 'Deny'}
                         </button>
                         <button
                           type="button"
@@ -190,7 +209,10 @@ export function NeedsYouPanel({
                           disabled={busy === item.id}
                           onClick={() =>
                             void run(item.id, async () =>
-                              (await approvePairing(item.connector.id, item.chatId))
+                              (await approvePairing(
+                                item.connector.id,
+                                item.chatId,
+                              ))
                                 ? null
                                 : 'Could not approve the chat. Try again from Connections.',
                             )
@@ -198,7 +220,10 @@ export function NeedsYouPanel({
                         >
                           Approve chat
                         </button>
-                        <button type="button" onClick={() => go(() => openPage('connections'))}>
+                        <button
+                          type="button"
+                          onClick={() => go(() => openPage('connections'))}
+                        >
                           Open Connections
                         </button>
                       </>
@@ -227,7 +252,11 @@ export function NeedsYouPanel({
                           disabled={busy === item.id}
                           decide={(decision) =>
                             void run(item.id, () =>
-                              decideLesson(item.review, item.proposal, decision),
+                              decideLesson(
+                                item.review,
+                                item.proposal,
+                                decision,
+                              ),
                             )
                           }
                         />
@@ -258,11 +287,17 @@ export function NeedsYouPanel({
         ) : (
           <ul className="needs-you-list" aria-label="Done today">
             {done.actions.map((action) => (
-              <li key={action.id} className="needs-you-done" data-failed={action.failed || undefined}>
+              <li
+                key={action.id}
+                className="needs-you-done"
+                data-failed={action.failed || undefined}
+              >
                 <div className="needs-you-done-text">
                   <strong>
                     {action.title}
-                    {action.failed && <span className="needs-you-failed"> · didn’t work</span>}
+                    {action.failed && (
+                      <span className="needs-you-failed"> · didn’t work</span>
+                    )}
                   </strong>
                   {action.detail && <span>{action.detail}</span>}
                 </div>
@@ -280,17 +315,6 @@ export function NeedsYouPanel({
             ? 'Approvals here are the same ones shown in the chat.'
             : 'Everything the agent changed today. Reads and searches are left out.'}
         </span>
-        {onOpenReport && (
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenReport();
-            }}
-          >
-            Weekly report
-          </button>
-        )}
       </div>
     </div>
   );
@@ -371,7 +395,9 @@ function ItemBody({ item }: { item: NeedsYouItem }) {
   return (
     <>
       <strong className="needs-you-title">
-        {proposal.coreEdit ? coreEditLine(proposal.coreEdit) : proposal.suggestion}
+        {proposal.coreEdit
+          ? coreEditLine(proposal.coreEdit)
+          : proposal.suggestion}
       </strong>
       <span className="needs-you-detail">{proposal.observation}</span>
     </>

@@ -448,10 +448,8 @@ pub(crate) fn origin_pins(
             }
         }
     }
-    // Pending document publication needs its immutable native intent for
-    // read-only recovery. The registry bounds these scopes to eight drafts;
-    // prepared reviews and completed publication receipts retain no run pins.
-    for (run_id, agent_id, session_id) in snapshot.document_edits.pending_native_scopes() {
+    // Preserve native intent evidence for unresolved publications in old profiles.
+    for (run_id, agent_id, session_id) in snapshot.published_files.pending_native_scopes() {
         if let Some(source) = snapshot.runs.iter().find(|run| {
             run.id == run_id && run.agent_id == agent_id && run.session_id == session_id
         }) {

@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './src/console/pilot',
+  testIgnore: '**/autonomy/**',
   testMatch: ['installed.acceptance.ts', 'guards.acceptance.ts'],
   outputDir: './test-output/installed-pilot',
   timeout: 180_000,

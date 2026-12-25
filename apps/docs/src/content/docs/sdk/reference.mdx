@@ -17,63 +17,63 @@ import { createDaemonClient, DaemonClient } from '@animaos/sdk';
 const client = createDaemonClient(options);
 ```
 
-| `DaemonClientOptions` | Type | Default | Description |
-|-----------------------|------|---------|-------------|
-| `baseUrl` | `string` | `http://127.0.0.1:8080` | Daemon origin or path prefix; `''` for same-origin browsers |
-| `fetch` | `FetchLike` | `globalThis.fetch` | Custom fetch (add auth headers here) |
+| `DaemonClientOptions` | Type        | Default                 | Description                                                 |
+| --------------------- | ----------- | ----------------------- | ----------------------------------------------------------- |
+| `baseUrl`             | `string`    | `http://127.0.0.1:8080` | Daemon origin or path prefix; `''` for same-origin browsers |
+| `fetch`               | `FetchLike` | `globalThis.fetch`      | Custom fetch (add auth headers here)                        |
 
-| Method | Description |
-|--------|-------------|
-| `health()` | `GET /health`: `{ status: 'ok' }` |
-| `capabilities()` | `GET /api/capabilities`: `DaemonCapabilities` |
-| `requestJson<T>(path, init?)` | JSON request; objects in `body` are serialized, `FormData`, `Blob` and strings pass through |
-| `requestText(path, init?)` | Text response (Markdown, CSV) |
-| `requestBlob(path, init?)` | Binary response |
-| `requestBoundedBlob(path, init, limits)` | Binary response with a strict size and content-type check |
-| `requestNoBody(path, init, expectedStatus)` | Status-only call; the body is discarded |
-| `subscribe<T>(path, init?)` | Async generator of `DaemonEvent<T>` (`event`, `data`, optional `id`) over SSE |
+| Method                                      | Description                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `health()`                                  | `GET /health`: `{ status: 'ok' }`                                                           |
+| `capabilities()`                            | `GET /api/capabilities`: `DaemonCapabilities`                                               |
+| `requestJson<T>(path, init?)`               | JSON request; objects in `body` are serialized, `FormData`, `Blob` and strings pass through |
+| `requestText(path, init?)`                  | Text response (Markdown, CSV)                                                               |
+| `requestBlob(path, init?)`                  | Binary response                                                                             |
+| `requestBoundedBlob(path, init, limits)`    | Binary response with a strict size and content-type check                                   |
+| `requestNoBody(path, init, expectedStatus)` | Status-only call; the body is discarded                                                     |
+| `subscribe<T>(path, init?)`                 | Async generator of `DaemonEvent<T>` (`event`, `data`, optional `id`) over SSE               |
 
 Sub-clients: `agents`, `swarms`, `memories`, `sessions`, `runs`, `events`, `attachments`, `approvals`, `automations`, `goals`, `mcp`, `skills`, `communityBundles`, `learning`, `usage`, `logs`, `status`, `system`, `workspace`, `agentFiles`, `agencies`, `connectors`, `voice`, `speech`, `browserScopes`, `chatgpt`.
 
 ### Errors
 
-| Class | Thrown when | Properties |
-|-------|-------------|------------|
-| `DaemonHttpError` | Non-2xx response | `status`, `body` |
-| `DaemonConnectionError` | The daemon cannot be reached or the body fails midway | `cause` |
-| `DaemonTooOldError` | `sessions.list()` or `sessions.main()` on a daemon without sessions | `code: 'daemon_too_old'`, `agentId` |
-| `StatusTooOldError` | `status.get()` on a daemon without `/api/status` | `code: 'daemon_too_old'` |
+| Class                   | Thrown when                                                         | Properties                          |
+| ----------------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| `DaemonHttpError`       | Non-2xx response                                                    | `status`, `body`                    |
+| `DaemonConnectionError` | The daemon cannot be reached or the body fails midway               | `cause`                             |
+| `DaemonTooOldError`     | `sessions.list()` or `sessions.main()` on a daemon without sessions | `code: 'daemon_too_old'`, `agentId` |
+| `StatusTooOldError`     | `status.get()` on a daemon without `/api/status`                    | `code: 'daemon_too_old'`            |
 
 ## `AgentsClient` (`client.agents`)
 
 See [Agents](/sdk/agents/).
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `create(config: AgentConfig)` | `AgentSnapshot` | Create an agent |
-| `list()` / `listSummaries()` | `AgentSnapshot[]` / `AgentSummary[]` | All agents; summaries omit `messages` |
-| `get(agentId)` | `AgentSnapshot` | One agent |
-| `update(agentId, patch: AgentUpdateInput)` | `AgentSnapshot` | `name`, `model`, `provider`, `system`, `tools`, `fallbacks` |
-| `remove(agentId)` | `void` | Delete; `409` while a run is running |
-| `run(agentId, content, { roomId? })` | `AgentRunResponse` | Blocking run: `{ agent, result }` |
-| `sendMessage(senderId, toAgentId, message)` | `AgentRunResponse` | One bounded peer request |
-| `recentMemories(agentId, { limit? })` | `AgentMemory[]` | Recent memories |
-| `setAvatar(agentId, image: Blob)` / `removeAvatar(agentId)` | `void` | PNG, JPEG or WebP up to 5 MiB |
-| `tasks(agentId)` / `updateTasks(agentId, { tasks, revision })` | `AgentTasks` | Saved task list; stale revision is `409` |
-| `jobs(agentId)` | `AgentJob[]` | **owner**. See [Jobs & Automations](/sdk/automations/) |
-| `createJob`, `approveJob`, `cancelJob`, `retryJob`, `reviewJob` | `AgentJob` | **owner**. Job lifecycle |
-| `schedules`, `createSchedule`, `updateSchedule`, `removeSchedule` | `AgentSchedule[]` and friends | Older interval and daily helpers; prefer `automations` |
+| Method                                                            | Returns                              | Description                                                 |
+| ----------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `create(config: AgentConfig)`                                     | `AgentSnapshot`                      | Create an agent                                             |
+| `list()` / `listSummaries()`                                      | `AgentSnapshot[]` / `AgentSummary[]` | All agents; summaries omit `messages`                       |
+| `get(agentId)`                                                    | `AgentSnapshot`                      | One agent                                                   |
+| `update(agentId, patch: AgentUpdateInput)`                        | `AgentSnapshot`                      | `name`, `model`, `provider`, `system`, `tools`, `fallbacks` |
+| `remove(agentId)`                                                 | `void`                               | Delete; `409` while a run is running                        |
+| `run(agentId, content, { roomId? })`                              | `AgentRunResponse`                   | Blocking run: `{ agent, result }`                           |
+| `sendMessage(senderId, toAgentId, message)`                       | `AgentRunResponse`                   | One bounded peer request                                    |
+| `recentMemories(agentId, { limit? })`                             | `AgentMemory[]`                      | Recent memories                                             |
+| `setAvatar(agentId, image: Blob)` / `removeAvatar(agentId)`       | `void`                               | PNG, JPEG or WebP up to 5 MiB                               |
+| `tasks(agentId)` / `updateTasks(agentId, { tasks, revision })`    | `AgentTasks`                         | Saved task list; stale revision is `409`                    |
+| `jobs(agentId)`                                                   | `AgentJob[]`                         | **owner**. See [Jobs & Automations](/sdk/automations/)      |
+| `createJob`, `approveJob`, `cancelJob`, `retryJob`, `reviewJob`   | `AgentJob`                           | **owner**. Job lifecycle                                    |
+| `schedules`, `createSchedule`, `updateSchedule`, `removeSchedule` | `AgentSchedule[]` and friends        | Older interval and daily helpers; prefer `automations`      |
 
 ## `SwarmsClient` (`client.swarms`)
 
 See [Swarms](/sdk/swarms/).
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `create(config: SwarmConfig)` | `SwarmState` | Create a swarm |
-| `get(swarmId)` | `SwarmState` | Current state |
-| `run(swarmId, content)` | `SwarmRunResponse` | `{ swarm, result }`; blocks until done |
-| `subscribe(swarmId, init?)` | `AsyncGenerator<DaemonEvent<SwarmStreamEventPayload>>` | SSE stream |
+| Method                        | Returns                                                | Description                            |
+| ----------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| `create(config: SwarmConfig)` | `SwarmState`                                           | Create a swarm                         |
+| `get(swarmId)`                | `SwarmState`                                           | Current state                          |
+| `run(swarmId, content)`       | `SwarmRunResponse`                                     | `{ swarm, result }`; blocks until done |
+| `subscribe(swarmId, init?)`   | `AsyncGenerator<DaemonEvent<SwarmStreamEventPayload>>` | SSE stream                             |
 
 Payloads: `SwarmEventPayload`, `SwarmMessagePayload`, `SwarmAgentEventPayload`, `SwarmTaskFailedPayload`, `SwarmToolBeforePayload`, `SwarmToolAfterPayload`, `SwarmAgentTokensPayload` ([Event Streaming](/sdk/swarms/events/)).
 
@@ -81,25 +81,25 @@ Payloads: `SwarmEventPayload`, `SwarmMessagePayload`, `SwarmAgentEventPayload`, 
 
 See [Memories](/sdk/memories/).
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `create(input)` | `Memory` | Store a memory |
-| `search(query, options?)` | `MemorySearchResult[]` | Keyword search; flat results with `score` |
-| `recent(options?)` | `Memory[]` | Recent memories |
-| `recall(query, options?)` | `MemoryRecallResult[]` | Fused recall: `{ memory, score, ...signal scores }` |
-| `evaluate(input)` | `MemoryEvaluation` | Decide `store`, `merge` or `ignore` without storing |
-| `addEvaluated(input)` | `MemoryEvaluationOutcome` | Evaluate, then store if `store` |
-| `trace(memoryId)` | `MemoryEvidenceTrace` | Memory, citing relationships, entities |
-| `applyRetention(input)` | `MemoryRetentionReport` | Decay and cleanup |
-| `readiness()` | `MemoryReadiness` | Embeddings, external provider, eval self-test |
-| `createEntity(input)` / `entities(options?)` | `MemoryEntity` / `MemoryEntity[]` | Entity graph |
-| `createRelationship(input)` / `relationships(options?)` | `AgentRelationship` / `AgentRelationship[]` | Relationship edges |
-| `update(memoryId, patch)` | `Memory` | **owner**. `content`, `importance`, `tags` |
-| `delete(memoryId, expectedContent?)` | `MemoryDeleteResult` | **owner** |
-| `facts(options?)`, `replaceFact(id, value)`, `deleteFact(id)` | `MemoryFact[]` and friends | **owner**. Temporal facts |
-| `deleteEntity(kind, entityId)` | `MemoryEntityDeleteResult` | **owner** |
-| `coreMemory(agentId)`, `addCoreEntry`, `updateCoreEntry`, `removeCoreEntry` | `CoreMemory`, `CoreMemoryEdit` | **owner**. Core blocks `user` and `notes` |
-| `exportMemories({ format?, agentId? })` | `Blob` | **owner**. JSON or Markdown |
+| Method                                                                      | Returns                                     | Description                                         |
+| --------------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------- |
+| `create(input)`                                                             | `Memory`                                    | Store a memory                                      |
+| `search(query, options?)`                                                   | `MemorySearchResult[]`                      | Keyword search; flat results with `score`           |
+| `recent(options?)`                                                          | `Memory[]`                                  | Recent memories                                     |
+| `recall(query, options?)`                                                   | `MemoryRecallResult[]`                      | Fused recall: `{ memory, score, ...signal scores }` |
+| `evaluate(input)`                                                           | `MemoryEvaluation`                          | Decide `store`, `merge` or `ignore` without storing |
+| `addEvaluated(input)`                                                       | `MemoryEvaluationOutcome`                   | Evaluate, then store if `store`                     |
+| `trace(memoryId)`                                                           | `MemoryEvidenceTrace`                       | Memory, citing relationships, entities              |
+| `applyRetention(input)`                                                     | `MemoryRetentionReport`                     | Decay and cleanup                                   |
+| `readiness()`                                                               | `MemoryReadiness`                           | Embeddings, external provider, eval self-test       |
+| `createEntity(input)` / `entities(options?)`                                | `MemoryEntity` / `MemoryEntity[]`           | Entity graph                                        |
+| `createRelationship(input)` / `relationships(options?)`                     | `AgentRelationship` / `AgentRelationship[]` | Relationship edges                                  |
+| `update(memoryId, patch)`                                                   | `Memory`                                    | **owner**. `content`, `importance`, `tags`          |
+| `delete(memoryId, expectedContent?)`                                        | `MemoryDeleteResult`                        | **owner**                                           |
+| `facts(options?)`, `replaceFact(id, value)`, `deleteFact(id)`               | `MemoryFact[]` and friends                  | **owner**. Temporal facts                           |
+| `deleteEntity(kind, entityId)`                                              | `MemoryEntityDeleteResult`                  | **owner**                                           |
+| `coreMemory(agentId)`, `addCoreEntry`, `updateCoreEntry`, `removeCoreEntry` | `CoreMemory`, `CoreMemoryEdit`              | **owner**. Core blocks `user` and `notes`           |
+| `exportMemories({ format?, agentId? })`                                     | `Blob`                                      | **owner**. JSON or Markdown                         |
 
 Constants: `MAX_MEMORY_EDIT_CHARS` (8,000), `MAX_MEMORY_TAGS` (20), `MAX_MEMORY_TAG_CHARS` (40), `MAX_FACT_VALUE_CHARS` (500), `MAX_FACTS_SHOWN` (500).
 
@@ -107,25 +107,25 @@ Constants: `MAX_MEMORY_EDIT_CHARS` (8,000), `MAX_MEMORY_TAGS` (20), `MAX_MEMORY_
 
 All **owner**. See [Sessions & Runs](/sdk/sessions/).
 
-| Client | Method | Returns |
-|--------|--------|---------|
-| `sessions` | `main(agentId)` | `Session` |
-| | `list(agentId, options?)` | `SessionPage` |
-| | `get(agentId, sessionId)` | `Session` |
-| | `create(agentId, { title? })` | `Session` |
-| | `update(agentId, sessionId, patch)` | `Session` |
-| | `remove(agentId, sessionId)` | `void` |
-| | `messages(agentId, sessionId, options?)` | `SessionMessagePage` |
-| | `searchMessages(agentId, { q, limit?, signal? })` | `SessionMessageSearchPage` |
-| | `exportMarkdown(agentId, sessionId)` | `string` |
-| | `compact(agentId, sessionId)` | `Session` |
-| `runs` | `start(agentId, sessionId, input, { idempotencyKey, signal? })` | `StartRunResult` |
-| | `get(agentId, runId)` | `Run` |
-| | `stop(agentId, runId)` | `Run` |
-| | `listForSession(agentId, sessionId, { limit? })` | `Run[]` |
-| `events` | `stream(agentId, { signal? })` | `AsyncGenerator<AgentEvent>` |
-| `attachments` | `upload(agentId, sessionId, file, name)` | `{ attachment: UploadedAttachment }` |
-| | `download(agentId, attachmentId)` | `Blob` |
+| Client        | Method                                                          | Returns                              |
+| ------------- | --------------------------------------------------------------- | ------------------------------------ |
+| `sessions`    | `main(agentId)`                                                 | `Session`                            |
+|               | `list(agentId, options?)`                                       | `SessionPage`                        |
+|               | `get(agentId, sessionId)`                                       | `Session`                            |
+|               | `create(agentId, { title? })`                                   | `Session`                            |
+|               | `update(agentId, sessionId, patch)`                             | `Session`                            |
+|               | `remove(agentId, sessionId)`                                    | `void`                               |
+|               | `messages(agentId, sessionId, options?)`                        | `SessionMessagePage`                 |
+|               | `searchMessages(agentId, { q, limit?, signal? })`               | `SessionMessageSearchPage`           |
+|               | `exportMarkdown(agentId, sessionId)`                            | `string`                             |
+|               | `compact(agentId, sessionId)`                                   | `Session`                            |
+| `runs`        | `start(agentId, sessionId, input, { idempotencyKey, signal? })` | `StartRunResult`                     |
+|               | `get(agentId, runId)`                                           | `Run`                                |
+|               | `stop(agentId, runId)`                                          | `Run`                                |
+|               | `listForSession(agentId, sessionId, { limit? })`                | `Run[]`                              |
+| `events`      | `stream(agentId, { signal? })`                                  | `AsyncGenerator<AgentEvent>`         |
+| `attachments` | `upload(agentId, sessionId, file, name)`                        | `{ attachment: UploadedAttachment }` |
+|               | `download(agentId, attachmentId)`                               | `Blob`                               |
 
 Exports: `isTerminalRunStatus`, `isRunLifecycleEvent`, `isApprovalEvent`, `isSkillEvent`, `isAutomationEvent`. Types include `Session`, `SessionKind`, `SessionOrigin`, `SessionMessage`, `Run`, `RunStatus`, `RunMode`, `RunSource`, `StartRunInput`, `ActionReceipt`, `AsyncHelperSummary`, `AgentEvent` and `LiveToolCard`.
 
@@ -133,14 +133,14 @@ Exports: `isTerminalRunStatus`, `isRunLifecycleEvent`, `isApprovalEvent`, `isSki
 
 **Owner.** See [Approvals](/sdk/approvals/).
 
-| Method | Returns |
-|--------|---------|
-| `list({ status, agentId?, cursor?, limit?, signal? })` | `ApprovalPage` |
-| `decide(approvalId, { decision, revision, note?, matcher? })` | `Approval` |
-| `policy(agentId)` / `setPolicy(agentId, policy)` | `ApprovalPolicy` |
-| `rules(agentId)` | `ApprovalRules` (`rules`, `tools`) |
-| `addRule(agentId, { tool, matcher })` | `ApprovalRule` |
-| `removeRule(agentId, ruleId)` | `void` |
+| Method                                                        | Returns                            |
+| ------------------------------------------------------------- | ---------------------------------- |
+| `list({ status, agentId?, cursor?, limit?, signal? })`        | `ApprovalPage`                     |
+| `decide(approvalId, { decision, revision, note?, matcher? })` | `Approval`                         |
+| `policy(agentId)` / `setPolicy(agentId, policy)`              | `ApprovalPolicy`                   |
+| `rules(agentId)`                                              | `ApprovalRules` (`rules`, `tools`) |
+| `addRule(agentId, { tool, matcher })`                         | `ApprovalRule`                     |
+| `removeRule(agentId, ruleId)`                                 | `void`                             |
 
 Exports: `DEFAULT_APPROVAL_POLICY`, `POLICY_CLASSES`, `MAX_APPROVAL_NOTE_CHARS` (1,000).
 
@@ -148,10 +148,10 @@ Exports: `DEFAULT_APPROVAL_POLICY`, `POLICY_CLASSES`, `MAX_APPROVAL_NOTE_CHARS` 
 
 **Owner.** See [Jobs & Automations](/sdk/automations/).
 
-| Client | Methods |
-|--------|---------|
+| Client        | Methods                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------- |
 | `automations` | `list`, `create`, `createHeartbeat`, `update`, `remove`, `runNow`, `history`, `preview` |
-| `goals` | `list`, `create`, `setStatus`, `jobs` |
+| `goals`       | `list`, `create`, `setStatus`, `jobs`                                                   |
 
 Exports: `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_AUTOMATION_NAME_CHARS` (80), `AUTOMATION_PREVIEW_RUNS` (3).
 
@@ -159,12 +159,12 @@ Exports: `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_A
 
 **Owner.** See [MCP, Skills & Learning](/sdk/extensions/).
 
-| Client | Methods |
-|--------|---------|
-| `mcp` | `list`, `get`, `create`, `update`, `connect`, `discover`, `review`, `disconnect`, `remove`, `saveBearerCredential`, `clearBearerCredential`, `setGrant` |
-| `skills` | `list`, `get`, `save`, `setEnabled`, `remove`, `approve`, `drafts`, `approveDraft`, `rejectDraft`, `importFile` |
-| `communityBundles` | `list`, `get`, `review`, `install`, `update`, `setEnabled`, `remove` |
-| `learning` | `policy`, `setPolicy`, `requestReview`, `listReviews`, `getReview`, `undoLesson`, `cancelReview`, `decideProposal`, `createSkillDraft` |
+| Client             | Methods                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp`              | `list`, `get`, `create`, `update`, `connect`, `discover`, `review`, `disconnect`, `remove`, `saveBearerCredential`, `clearBearerCredential`, `setGrant` |
+| `skills`           | `list`, `get`, `save`, `setEnabled`, `remove`, `approve`, `drafts`, `approveDraft`, `rejectDraft`, `importFile`                                         |
+| `communityBundles` | `list`, `get`, `review`, `install`, `update`, `setEnabled`, `remove`                                                                                    |
+| `learning`         | `policy`, `setPolicy`, `requestReview`, `listReviews`, `getReview`, `undoLesson`, `cancelReview`, `decideProposal`, `createSkillDraft`                  |
 
 Exports: `MAX_SKILL_BODY_BYTES` (32 KiB), `MAX_SKILL_NAME_CHARS` (64), `MAX_SKILL_DESCRIPTION_CHARS` (300), `SKILL_SLUG_PATTERN`.
 
@@ -172,12 +172,12 @@ Exports: `MAX_SKILL_BODY_BYTES` (32 KiB), `MAX_SKILL_NAME_CHARS` (64), `MAX_SKIL
 
 **Owner.** See [Usage, Logs & Status](/sdk/observability/).
 
-| Client | Methods |
-|--------|---------|
-| `usage` | `summary`, `records`, `exportCsv`, `pricing`, `setPricing` |
-| `logs` | `list`, `stream` |
-| `status` | `get` |
-| `system` | `status`, `action(action, { force? })` |
+| Client   | Methods                                                    |
+| -------- | ---------------------------------------------------------- |
+| `usage`  | `summary`, `records`, `exportCsv`, `pricing`, `setPricing` |
+| `logs`   | `list`, `stream`                                           |
+| `status` | `get`                                                      |
+| `system` | `status`, `action(action, { force? })`                     |
 
 Exports: `MAX_USAGE_RECORDS_LIMIT` (200), `MAX_PRICING_OVERRIDES` (100), `MAX_PRICE_MICROS_PER_MTOK`, `LOG_LEVELS`, `MAX_LOGS_LIMIT` (1,000), `STATUS_TOO_OLD`.
 
@@ -185,71 +185,71 @@ Exports: `MAX_USAGE_RECORDS_LIMIT` (200), `MAX_PRICING_OVERRIDES` (100), `MAX_PR
 
 See [Workspace & Capabilities](/sdk/workspace/).
 
-| Client | Methods |
-|--------|---------|
-| `workspace` | `get`, `put`, `validate`, `inspect`, `resume`, `bootstrap`, `pickFolder`, `listFiles`, `readFile`, `downloadFile` |
-| `agentFiles` | `preview(agentId)` (**owner**, metadata only) |
-| `agencies` | `generate(input)`: draft an agency (mission, values, agents) from a description. Give exactly one of `teamSize` or `maxTeamSize`. Suggested tools are not grants |
+| Client       | Methods                                                                                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`  | `get`, `put`, `validate`, `inspect`, `resume`, `bootstrap`, `pickFolder`, `listFiles`, `readFile`, `downloadFile`                                                |
+| `agentFiles` | `preview(agentId)` (**owner**, metadata only)                                                                                                                    |
+| `agencies`   | `generate(input)`: draft an agency (mission, values, agents) from a description. Give exactly one of `teamSize` or `maxTeamSize`. Suggested tools are not grants |
 
 ## `ConnectorsClient` (`client.connectors`)
 
 See [Connectors](/sdk/connectors/). Owner routes.
 
-| Area | Methods |
-|------|---------|
-| OAuth apps | `oauthAppStatus`, `configureOauthApp`, `removeOauthApp` |
-| Mail | `mailStatus`, `connectMail`, `disconnectMail`, `mailMessages`, `mailDrafts`, `createMailDraft`, `approveMailDraft`, `rejectMailDraft` |
-| Calendar | `calendarStatus`, `connectCalendar`, `disconnectCalendar`, `calendarWrites`, `approveCalendarWrite`, `rejectCalendarWrite` |
-| Drive | `driveStatus`, `connectDrive`, `disconnectDrive` |
-| Discord | `discordConnectors`, `createDiscordConnector`, `activateDiscordConnector`, `replaceDiscordCredential`, `setDiscordEnabled`, `restartDiscordConnector`, `retryDiscordDelivery`, `suppressDiscordUnknownDelivery`, `deleteDiscordConnector` |
+| Area       | Methods                                                                                                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth apps | `oauthAppStatus`, `configureOauthApp`, `removeOauthApp`                                                                                                                                                                                   |
+| Mail       | `mailStatus`, `connectMail`, `disconnectMail`, `mailMessages`, `mailDrafts`, `createMailDraft`, `approveMailDraft`, `rejectMailDraft`                                                                                                     |
+| Calendar   | `calendarStatus`, `connectCalendar`, `disconnectCalendar`, `calendarWrites`, `approveCalendarWrite`, `rejectCalendarWrite`                                                                                                                |
+| Drive      | `driveStatus`, `connectDrive`, `disconnectDrive`                                                                                                                                                                                          |
+| Discord    | `discordConnectors`, `createDiscordConnector`, `activateDiscordConnector`, `replaceDiscordCredential`, `setDiscordEnabled`, `restartDiscordConnector`, `retryDiscordDelivery`, `suppressDiscordUnknownDelivery`, `deleteDiscordConnector` |
 
 ## Voice, speech, browser scopes, ChatGPT
 
-| Client | Methods | Notes |
-|--------|---------|-------|
-| `voice` | `capabilities`, `transcribe`, `cancel` | Opt-in transcription (`ANIMAOS_STT_ENABLED`) |
-| `speech` | `capabilities`, `generate`, `cancel` | Opt-in speech output (`ANIMAOS_TTS_ENABLED`); `speechTextIsValid(text)` checks input |
-| `browserScopes` | `get(agentId, runId)`, `list(agentId)`, `policies(agentId)`, `save(agentId, runId, input)`, `stop(agentId, runId, { expectedVersion })` | Owner transport for scoped browser work; never grants a tool or starts a worker |
-| `chatgpt` | `status`, `login`, `cancel`, `disconnect`, `models`, `refreshModels` | Daemon-owned ChatGPT subscription state; credentials never leave the daemon |
+| Client          | Methods                                                                                                                                 | Notes                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `voice`         | `capabilities`, `transcribe`, `cancel`                                                                                                  | Opt-in transcription (`ANIMAOS_STT_ENABLED`)                                         |
+| `speech`        | `capabilities`, `generate`, `cancel`                                                                                                    | Opt-in speech output (`ANIMAOS_TTS_ENABLED`); `speechTextIsValid(text)` checks input |
+| `browserScopes` | `get(agentId, runId)`, `list(agentId)`, `policies(agentId)`, `save(agentId, runId, input)`, `stop(agentId, runId, { expectedVersion })` | Owner transport for scoped browser work; never grants a tool or starts a worker      |
+| `chatgpt`       | `status`, `login`, `cancel`, `disconnect`, `models`, `refreshModels`                                                                    | Daemon-owned ChatGPT subscription state; credentials never leave the daemon          |
 
 ## Core Types
 
 ### `AgentConfig`
 
-| Field | Type | Required |
-|-------|------|----------|
-| `name` | `string` | yes |
-| `model` | `string` | yes |
-| `provider`, `system`, `bio`, `lore`, `style` | `string` | no |
-| `knowledge`, `topics`, `adjectives` | `string[]` | no |
-| `tools` | `AgentToolInput[]` | no |
-| `plugins` | `DaemonPluginDescriptor[]` | no |
-| `settings` | `AgentSettings` | no |
+| Field                                        | Type                       | Required |
+| -------------------------------------------- | -------------------------- | -------- |
+| `name`                                       | `string`                   | yes      |
+| `model`                                      | `string`                   | yes      |
+| `provider`, `system`, `bio`, `lore`, `style` | `string`                   | no       |
+| `knowledge`, `topics`, `adjectives`          | `string[]`                 | no       |
+| `tools`                                      | `AgentToolInput[]`         | no       |
+| `plugins`                                    | `DaemonPluginDescriptor[]` | no       |
+| `settings`                                   | `AgentSettings`            | no       |
 
 `AgentSettings`: `temperature`, `maxTokens`, `timeoutMs`, `maxRetries` and an index signature for other keys.
 
 ### Snapshots and state
 
-| Type | Fields |
-|------|--------|
-| `AgentSnapshot` | `state: DaemonAgentState`, `messageCount`, `messages: DaemonAgentMessage[]`, `eventCount`, `lastTask: DaemonTaskResult \| null` |
-| `AgentSummary` | `AgentSnapshot` without `messages` |
-| `DaemonAgentState` | `id`, `name`, `status`, `config: DaemonAgentConfig`, `createdAtMs`, `tokenUsage` |
-| `AgentRunResponse` | `agent: AgentSnapshot`, `result: DaemonTaskResult` |
-| `DaemonTaskResult<T>` | `status: 'success' \| 'error'`, `data: T \| null`, `error: string \| null`, `durationMs` |
-| `DaemonContent` | `text`, `attachments: Attachment[] \| null`, `metadata: Record<string, unknown> \| null` |
-| `SwarmState` | `id`, `status`, `agentIds`, `messages`, `results`, `tokenUsage`, `startedAt?`, `completedAt?` |
+| Type                  | Fields                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `AgentSnapshot`       | `state: DaemonAgentState`, `messageCount`, `messages: DaemonAgentMessage[]`, `eventCount`, `lastTask: DaemonTaskResult \| null` |
+| `AgentSummary`        | `AgentSnapshot` without `messages`                                                                                              |
+| `DaemonAgentState`    | `id`, `name`, `status`, `config: DaemonAgentConfig`, `createdAtMs`, `tokenUsage`                                                |
+| `AgentRunResponse`    | `agent: AgentSnapshot`, `result: DaemonTaskResult`                                                                              |
+| `DaemonTaskResult<T>` | `status: 'success' \| 'error'`, `data: T \| null`, `error: string \| null`, `durationMs`                                        |
+| `DaemonContent`       | `text`, `attachments: Attachment[] \| null`, `metadata: Record<string, unknown> \| null`                                        |
+| `SwarmState`          | `id`, `status`, `agentIds`, `messages`, `results`, `tokenUsage`, `startedAt?`, `completedAt?`                                   |
 
 `AgentStatus` is `'idle' | 'running' | 'completed' | 'failed' | 'terminated'`. `SwarmStatus` is `'idle' | 'running' | 'completed' | 'failed'`. `SwarmStrategy` is `'supervisor' | 'dynamic' | 'round-robin'`. `UUID` is a branded string template.
 
 ### `Content`, `Attachment`, `TokenUsage`
 
-| Type | Fields |
-|------|--------|
-| `Content` | `text`, optional `attachments: Attachment[]`, optional `metadata` |
-| `Attachment` | `type: 'file' \| 'image' \| 'url'`, `name`, `data` |
+| Type            | Fields                                                                  |
+| --------------- | ----------------------------------------------------------------------- |
+| `Content`       | `text`, optional `attachments: Attachment[]`, optional `metadata`       |
+| `Attachment`    | `type: 'file' \| 'image' \| 'url'`, `name`, `data`                      |
 | `TaskResult<T>` | `status`, optional `data`, `error`, `durationMs` (the in-process shape) |
-| `TokenUsage` | `promptTokens`, `completionTokens`, `totalTokens` |
+| `TokenUsage`    | `promptTokens`, `completionTokens`, `totalTokens`                       |
 
 ### Tool descriptors
 
@@ -265,18 +265,22 @@ See [Connectors](/sdk/connectors/). Owner routes.
 
 ## Helper Functions
 
-| Function | Signature | Purpose |
-|----------|-----------|---------|
-| `agent(config)` | `<T extends AgentConfig>(config: T) => T` | Typed `AgentConfig` |
-| `swarm(config)` | `<T extends SwarmConfig>(config: T) => T` | Typed `SwarmConfig` |
-| `createDaemonClient(options?)` | `DaemonClient` | Create the client |
-| `isTerminalRunStatus(status)` | `boolean` | `completed`, `failed`, `cancelled` or `interrupted` |
-| `speechTextIsValid(text)` | `boolean` | Whether text fits speech-output limits |
+| Function                       | Signature                                 | Purpose                                             |
+| ------------------------------ | ----------------------------------------- | --------------------------------------------------- |
+| `agent(config)`                | `<T extends AgentConfig>(config: T) => T` | Typed `AgentConfig`                                 |
+| `swarm(config)`                | `<T extends SwarmConfig>(config: T) => T` | Typed `SwarmConfig`                                 |
+| `createDaemonClient(options?)` | `DaemonClient`                            | Create the client                                   |
+| `isTerminalRunStatus(status)`  | `boolean`                                 | `completed`, `failed`, `cancelled` or `interrupted` |
+| `speechTextIsValid(text)`      | `boolean`                                 | Whether text fits speech-output limits              |
 
 The daemon-health helpers `DAEMON_CONNECTION_LOST_MESSAGE`, `DAEMON_HEALTHY_MESSAGE`, `DAEMON_HEALTH_UNAVAILABLE_MESSAGE`, `DAEMON_RECOVERED_MESSAGE`, `describeDaemonWarningTransition` and `formatDaemonUnreachableWarning` produce the wording the CLI and TUI show when the daemon drops and returns.
 
 <Aside type="note">
-  Several areas the daemon serves have no SDK client: Telegram connectors, agent autonomy modes, provider API keys, the side-task model, coding apps and foreign (Claude Code and Codex) session import. Reach them with `client.requestJson` using the routes in the daemon README.
+  Use [agent permissions](/sdk/approvals/#agent-permissions) for access modes.
+  Several areas have no SDK client, including Telegram connectors, advanced
+  command restrictions, provider API keys, the side-task model and interactive
+  process controls. Reach them with `client.requestJson` using the routes in the
+  daemon README.
 </Aside>
 
 ## Example: structured error handling

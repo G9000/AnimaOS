@@ -1308,10 +1308,12 @@ impl SearchService {
             || hit.citation_id != id
             || hit.truncated
             || item.text.trim().is_empty()
-            || hit
-                .omissions
-                .iter()
-                .any(|reason| !crate::tools::handoff::extraction_scope(reason))
+            || hit.omissions.iter().any(|reason| {
+                !matches!(
+                    reason.as_str(),
+                    "main_body_only" | "text_layer_only" | "stored_cells_only"
+                )
+            })
         {
             return Err(SearchError::Unavailable);
         }

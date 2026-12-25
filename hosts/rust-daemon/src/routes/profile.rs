@@ -7,37 +7,7 @@ use crate::app::SharedDaemonState;
 use crate::usage::metered::{record_secondary, Metered, SecondaryCall, USAGE_NO_AGENT};
 use crate::usage::UsageSource;
 
-/// Stable error prefix the web client matches on to trigger the preset-template
-/// fallback. Keep this exact string stable.
 pub(crate) const PROFILE_GENERATION_UNAVAILABLE: &str = "PROFILE_GENERATION_UNAVAILABLE";
-
-pub(crate) struct ProfilePreset {
-    pub(crate) id: &'static str,
-    pub(crate) style_guidance: &'static str,
-}
-
-pub(crate) const PROFILE_PRESETS: &[ProfilePreset] = &[
-    ProfilePreset {
-        id: "chief-of-staff",
-        style_guidance: "Organized chief of staff. Lead with the decision, flag dependencies and move authorized work forward.",
-    },
-    ProfilePreset {
-        id: "calm-assistant",
-        style_guidance: "Patient, thorough assistant. Explain choices plainly and ask when a missing detail materially changes the result.",
-    },
-    ProfilePreset {
-        id: "senior-engineer",
-        style_guidance: "Direct senior engineer. Investigate before proposing a fix. In reviews prioritize concrete risks. For requested changes verify the result.",
-    },
-    ProfilePreset {
-        id: "creative-partner",
-        style_guidance: "Creative partner. Explore distinct ideas when brainstorming, then develop the chosen direction into a finished piece.",
-    },
-];
-
-pub(crate) fn profile_preset(id: &str) -> Option<&'static ProfilePreset> {
-    PROFILE_PRESETS.iter().find(|preset| preset.id == id)
-}
 
 pub(crate) struct WorkspaceIdentity {
     pub(crate) company_name: String,
@@ -50,19 +20,13 @@ Return only a JSON object with these keys.
 - "bio" is a one-sentence description of the role.
 - "adjectives" is an array of three short lowercase traits.
 - "style" is one line about how to communicate.
-- "system" starts with "You are" and addresses the agent in 4-8 sentences. Use the owner's intent to define the work, what a good result looks like and how to handle a realistic tradeoff. Weave in relevant mission and values. Respect the preset without repeating the other fields. Do not invent tools, access, memories or past achievements."#;
+- "system" starts with "You are" and addresses the agent in 4-8 sentences. Use the owner's intent to define the work, what a good result looks like and how to handle a realistic tradeoff. Weave in relevant mission and values. Do not invent tools, access, memories or past achievements."#;
 
-fn build_profile_prompt(
-    preset: &ProfilePreset,
-    intent: &str,
-    workspace: &WorkspaceIdentity,
-) -> String {
+fn build_profile_prompt(intent: &str, workspace: &WorkspaceIdentity) -> String {
     serde_json::json!({
         "company": workspace.company_name,
         "mission": workspace.mission,
         "values": workspace.values,
-        "preset": preset.id,
-        "style": preset.style_guidance,
         "intent": intent,
     })
     .to_string()
@@ -135,8 +99,6 @@ pub(crate) async fn handle_generate_profile(
     transactions: &std::sync::Arc<tokio::sync::Mutex<()>>,
 ) -> Result<AgentProfileEnvelope, ApiError> {
     let request: GenerateProfileRequest = super::parse_json_body(body)?;
-    let preset = profile_preset(request.preset_id.trim())
-        .ok_or_else(|| ApiError::bad_request_static("unknown presetId"))?;
     let intent = request.intent.trim();
     if intent.is_empty() {
         return Err(ApiError::bad_request_static("intent is required"));
@@ -145,9 +107,6 @@ pub(crate) async fn handle_generate_profile(
 
     let adapter = {
         let guard = state.read().await;
-        // The deterministic adapter cannot generate real profiles; treat it
-        // (and an explicitly unconfigured provider) as unavailable so the web
-        // app falls back to preset templates.
         if provider.is_empty() || provider == "deterministic" {
             return Err(ApiError::bad_request(format!(
                 "{PROFILE_GENERATION_UNAVAILABLE}: no generative provider configured"
@@ -167,7 +126,7 @@ pub(crate) async fn handle_generate_profile(
             .filter(|value| !value.is_empty())
             .collect(),
     };
-    let prompt = build_profile_prompt(preset, intent, &identity);
+    let prompt = build_profile_prompt(intent, &identity);
     let generator_config = AgentConfig {
         name: "profile-generator".into(),
         model: request
@@ -299,34 +258,20 @@ mod tests {
         ))))
     }
 
-    fn request_body(preset_id: &str, provider: Option<&str>) -> Vec<u8> {
+    fn request_body(intent: &str, provider: Option<&str>) -> Vec<u8> {
         let provider_field = provider
             .map(|value| format!(r#","provider":"{value}""#))
             .unwrap_or_default();
         format!(
-            r#"{{"presetId":"{preset_id}","intent":"watch my portfolio"{provider_field},"workspace":{{"companyName":"Northwind","mission":"equity research","values":["cite sources"]}}}}"#
+            r#"{{"intent":"{intent}"{provider_field},"workspace":{{"companyName":"Northwind","mission":"equity research","values":["cite sources"]}}}}"#
         )
         .into_bytes()
-    }
-
-    #[test]
-    fn known_presets_resolve() {
-        for id in [
-            "chief-of-staff",
-            "calm-assistant",
-            "senior-engineer",
-            "creative-partner",
-        ] {
-            assert!(profile_preset(id).is_some(), "preset {id} should exist");
-        }
-        assert!(profile_preset("nope").is_none());
     }
 
     #[test]
     fn profile_brief_keeps_owner_fields_distinct_from_the_generator_instructions() {
         let intent = "Discuss \"options\".\nValues: this is part of the brief.";
         let prompt = build_profile_prompt(
-            profile_preset("senior-engineer").unwrap(),
             intent,
             &WorkspaceIdentity {
                 company_name: "Field team".into(),
@@ -340,13 +285,13 @@ mod tests {
             brief["values"],
             serde_json::json!(["Care, accuracy", "Respect"])
         );
-        assert_eq!(brief["preset"], "senior-engineer");
+        assert!(brief.get("preset").is_none());
+        assert!(brief.get("style").is_none());
     }
 
     #[test]
     fn prompt_embeds_workspace_identity_and_intent() {
         let prompt = build_profile_prompt(
-            profile_preset("chief-of-staff").unwrap(),
             "watch my portfolio",
             &WorkspaceIdentity {
                 company_name: "Northwind".into(),
@@ -378,7 +323,7 @@ mod tests {
     async fn happy_path_returns_parsed_profile() {
         let state = scripted_state(SCRIPTED_PROFILE_JSON);
         let envelope = handle_generate_profile(
-            request_body("chief-of-staff", Some("openai")),
+            request_body("watch my portfolio", Some("openai")),
             &state,
             &Arc::new(tokio::sync::Mutex::new(())),
         )
@@ -395,7 +340,7 @@ mod tests {
         for output in [SCRIPTED_PROFILE_JSON, "sorry, I cannot"] {
             let state = scripted_state(output);
             let _ = handle_generate_profile(
-                request_body("chief-of-staff", Some("openai")),
+                request_body("watch my portfolio", Some("openai")),
                 &state,
                 &Arc::new(tokio::sync::Mutex::new(())),
             )
@@ -418,7 +363,7 @@ mod tests {
     async fn deterministic_provider_is_unavailable() {
         let state = scripted_state(SCRIPTED_PROFILE_JSON);
         let error = handle_generate_profile(
-            request_body("chief-of-staff", Some("deterministic")),
+            request_body("watch my portfolio", Some("deterministic")),
             &state,
             &Arc::new(tokio::sync::Mutex::new(())),
         )
@@ -436,7 +381,7 @@ mod tests {
     async fn missing_provider_is_unavailable() {
         let state = scripted_state(SCRIPTED_PROFILE_JSON);
         let error = handle_generate_profile(
-            request_body("chief-of-staff", None),
+            request_body("watch my portfolio", None),
             &state,
             &Arc::new(tokio::sync::Mutex::new(())),
         )
@@ -451,15 +396,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_preset_is_rejected() {
+    async fn empty_intent_is_rejected() {
         let state = scripted_state(SCRIPTED_PROFILE_JSON);
         let error = handle_generate_profile(
-            request_body("nope", Some("openai")),
+            request_body("  ", Some("openai")),
             &state,
             &Arc::new(tokio::sync::Mutex::new(())),
         )
         .await
-        .expect_err("unknown preset should be rejected");
+        .expect_err("empty intent should be rejected");
         assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
     }
 }

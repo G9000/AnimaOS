@@ -108,7 +108,6 @@ async fn near_limit_search_context_keeps_valid_json_and_exact_live_and_history_s
                 crate::tools::DEFAULT_MAX_BACKGROUND_PROCESSES,
             ),
             Some(temp.path().into()),
-            None,
         )
         .with_tool_results(store)
         .with_run_link(Some(crate::runs::RunLink {

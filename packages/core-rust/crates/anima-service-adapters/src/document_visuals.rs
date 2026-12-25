@@ -58,11 +58,7 @@ pub fn reserved_tokens(content: &Content) -> u64 {
         .iter()
         .map(|value| value.pages.len() as u64)
         .sum::<u64>();
-    let workspace =
-        workspace_selection(content).map_or(0, |selection| selection.pages.len() as u64);
-    attachments
-        .saturating_add(workspace)
-        .saturating_mul(DOCUMENT_PAGE_CONTEXT_TOKENS)
+    attachments.saturating_mul(DOCUMENT_PAGE_CONTEXT_TOKENS)
 }
 
 #[cfg(test)]
@@ -83,51 +79,4 @@ mod tests {
             assert_eq!(reserved_tokens(&content), 0);
         }
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WorkspaceDocumentSelection {
-    pub path: String,
-    pub source_sha256: String,
-    pub pages: Vec<u32>,
-}
-
-pub fn workspace_selection(content: &Content) -> Option<WorkspaceDocumentSelection> {
-    let DataValue::String(json) = content
-        .metadata
-        .as_ref()?
-        .get(WORKSPACE_DOCUMENT_VISUALS_KEY)?
-    else {
-        return None;
-    };
-    if json.len() > 2048 {
-        return None;
-    }
-    let value: WorkspaceDocumentSelection = serde_json::from_str(json).ok()?;
-    if value.path.is_empty()
-        || value.path.len() > 1024
-        || !value
-            .path
-            .rsplit_once('.')
-            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("pdf"))
-        || value.path.contains(['\\', ':'])
-        || value.path.chars().any(char::is_control)
-        || value
-            .path
-            .split('/')
-            .any(|part| matches!(part, "" | "." | ".."))
-        || value.source_sha256.len() != 64
-        || !value
-            .source_sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-        || value.pages.is_empty()
-        || value.pages.len() > 2
-        || value.pages.iter().any(|page| !(1..=100).contains(page))
-        || value.pages.windows(2).any(|pair| pair[0] >= pair[1])
-    {
-        return None;
-    }
-    Some(value)
 }

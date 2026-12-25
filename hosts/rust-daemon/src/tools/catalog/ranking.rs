@@ -75,18 +75,6 @@ const CONCEPTS: &[&[&str]] = &[
         "drawing",
         "draw",
     ],
-    &[
-        "document",
-        "docx",
-        "spreadsheet",
-        "xlsx",
-        "excel",
-        "pptx",
-        "slide",
-        "deck",
-        "presentation",
-        "pdf",
-    ],
     &["task", "todo", "checklist"],
     &["conversation", "chat", "talk", "discuss", "discussion"],
     &["search", "find", "look", "lookup"],
@@ -109,6 +97,7 @@ pub(super) struct RankInput<'a> {
     pub(super) name: &'a str,
     pub(super) description: &'a str,
     pub(super) identity_words: BTreeSet<String>,
+    pub(super) owner_control: bool,
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {
@@ -185,7 +174,9 @@ fn capability_words(name: &str) -> &'static str {
         "read_file" => "open view text source contents",
         "edit_file" => "patch replace modify source code",
         "clarify" => "ask owner question missing details information clarify",
-        "write_file" => "save create overwrite",
+        "write_file" => "save create overwrite script",
+        "bash" => "run program script",
+        "app_start" => "interactive program",
         "grep" => "search match pattern regex mention contain lines files",
         "glob" => "filename wildcard path",
         "calculate" => "math arithmetic multiply divide subtract percentage",
@@ -199,7 +190,7 @@ fn capability_words(name: &str) -> &'static str {
         "calendar_update_event" => "reschedule move appointment",
         "mail_list_messages" => "inbox unread messages",
         "generate_image" => "illustrate draw paint",
-        "show_result" => "dashboard tracker chart comparison",
+        "show_result" => "present visual result",
         _ => "",
     }
 }
@@ -275,6 +266,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             let (mut score, mut covered) = (0.0, 0.0);
             let mut matched = 0;
             let mut anchored = false;
+            let mut direct_anchor = false;
             for (term, weight, related) in &terms {
                 let direct_weight = entry.weight(term);
                 let direct = direct_weight * weight;
@@ -287,7 +279,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
                     })
                     .fold(0.0, f64::max)
                     * RELATED_WEIGHT;
-                anchored |= direct_weight > DESCRIPTION_WEIGHT;
+                direct_anchor |= direct_weight > DESCRIPTION_WEIGHT;
                 if direct > 0.0 || via > 0.0 {
                     matched += 1;
                 }
@@ -301,7 +293,13 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             }
             // A lone incidental description word in a longer request is weak
             // evidence. Keep a specific name, identity or capability match.
-            let supported = query.len() == 1 || matched >= 2 || anchored;
+            let supported = if entries[index].owner_control {
+                // Host controls can mention work they cannot perform. Require
+                // a word in their own name or capability before suggesting one.
+                direct_anchor
+            } else {
+                query.len() == 1 || matched >= 2 || anchored || direct_anchor
+            };
             (supported && score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
         })
         .collect()
@@ -316,6 +314,7 @@ mod tests {
             name,
             description,
             identity_words: BTreeSet::new(),
+            owner_control: false,
         }
     }
 
@@ -326,6 +325,21 @@ mod tests {
             .into_iter()
             .map(|(index, _)| entries[index].name.to_string())
             .collect()
+    }
+
+    #[test]
+    fn incidental_descriptions_do_not_turn_chat_controls_into_workspace_tools() {
+        let mut control = entry(
+            "inspect_skill_source",
+            "Read original files from a public package",
+        );
+        control.owner_control = true;
+        let entries = [control];
+        assert!(top("read a file", &entries).is_empty());
+        assert_eq!(
+            top("inspect skill files", &entries),
+            ["inspect_skill_source"]
+        );
     }
 
     #[test]
@@ -356,7 +370,7 @@ mod tests {
         let entries = [
             entry("memory_search", "Search saved memories by meaning."),
             entry("web_search", "Search the public web."),
-            entry("exa_search", "Search with Exa."),
+            entry("connected_search", "Search selected sources."),
             entry("grep", "Find a regular expression in workspace files."),
         ];
         assert_eq!(
@@ -368,15 +382,17 @@ mod tests {
     #[test]
     fn related_concepts_reach_tool_vocabulary_at_reduced_weight() {
         let entries = [
-            entry(
-                "mail_list_messages",
-                "List messages in the connected account.",
-            ),
+            entry("read_file", "Read workspace data."),
             entry("calculate", "Evaluate an arithmetic expression."),
         ];
-        assert_eq!(top("check my email", &entries), ["mail_list_messages"]);
-        let direct = score("mail", &entries)[0].1;
-        let related = score("email", &entries)[0].1;
+        assert_eq!(top("open", &entries), ["read_file"]);
+        let accounts = [
+            entry("mail_list_messages", "List messages in the account."),
+            entry("calculate", "Evaluate an arithmetic expression."),
+        ];
+        assert_eq!(top("check my email", &accounts), ["mail_list_messages"]);
+        let direct = score("read", &entries)[0].1;
+        let related = score("open", &entries)[0].1;
         assert!(related < direct);
     }
 
@@ -389,6 +405,88 @@ mod tests {
         assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
         assert!(score("order lunch", &entries).is_empty());
         assert_eq!(top("open handbook.txt", &entries), ["read_file"]);
+    }
+
+    #[test]
+    fn an_incidental_document_match_does_not_make_a_writer_a_reader() {
+        let writer = crate::tools::ToolRegistry::new()
+            .descriptor("write_file")
+            .unwrap();
+        let entries = [
+            entry("write_file", &writer.description),
+            entry("read_file", "Read a UTF-8 workspace file."),
+        ];
+        for query in ["read a Word document", "inspect an unfamiliar document"] {
+            assert!(
+                !top(query, &entries).iter().any(|name| name == "write_file"),
+                "{query}"
+            );
+        }
+        for query in ["save a document", "create a text document"] {
+            assert_eq!(top(query, &entries)[0], "write_file", "{query}");
+        }
+    }
+
+    #[test]
+    fn terminal_session_queries_rank_the_requested_action_first() {
+        use super::super::{DESCRIBE, SEARCH};
+        use crate::agent_runs::tool_scope::{select, Scope};
+
+        let names = crate::permissions::PermissionMode::Operate
+            .tool_names()
+            .unwrap();
+        let mut config = crate::agent_runs::test_support::companion_config("Terminal");
+        config.tools = Some(
+            crate::tools::ToolRegistry::new()
+                .resolve_descriptors(names)
+                .unwrap(),
+        );
+        for owner_chat in [false, true] {
+            let scope = Scope {
+                owner_chat,
+                owner_main: owner_chat,
+                mcp_available: true,
+                can_delegate: true,
+                ..Scope::default()
+            };
+            let descriptors = select(&config, &[], scope);
+            let entries: Vec<_> = descriptors
+                .iter()
+                .filter(|tool| !matches!(tool.name.as_str(), SEARCH | DESCRIBE))
+                .map(|tool| entry(&tool.name, &tool.description))
+                .collect();
+            for (query, expected) in [
+                ("start an interactive terminal application", "app_start"),
+                ("send text and Enter to a running terminal app", "app_send"),
+                ("stop the running terminal app", "app_stop"),
+                ("stop a terminal session", "app_stop"),
+                ("start a terminal program", "app_start"),
+                ("read the screen of a terminal session", "app_read"),
+                ("run a shell command", "bash"),
+                ("run a script", "bash"),
+                ("run local script or command", "bash"),
+                ("run an interactive program", "app_start"),
+                ("start a command and answer prompts", "app_start"),
+            ] {
+                assert_eq!(
+                    top(query, &entries)[0],
+                    expected,
+                    "{query}, owner={owner_chat}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn saving_a_script_and_running_it_are_distinct_capabilities() {
+        let entries = [
+            entry("bash", "Run a command in the workspace"),
+            entry("write_file", "Create or overwrite a workspace file"),
+            entry("read_file", "Read a workspace file"),
+        ];
+        assert_eq!(top("save a script", &entries)[0], "write_file");
+        assert_eq!(top("run a script", &entries)[0], "bash");
+        assert_eq!(top("write a text document", &entries)[0], "write_file");
     }
 
     #[test]

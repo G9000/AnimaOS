@@ -125,7 +125,6 @@ impl DiscordManager {
             .accept_run(
                 AcceptRun {
                     outcome: None,
-                    document_edit_context: None,
                     agent_id: agent,
                     session_id: session,
                     text: inbound.text.clone(),
@@ -328,7 +327,6 @@ impl DiscordManager {
         )
         .await
         .map_err(|_| DiscordManagerError::Persistence)?;
-        let guild_scope = self.guild_scope(&c, inbound.as_ref(), epoch).await;
         let request = AgentRunRequest {
             agent_id: c.agent_id.clone(),
             content: crate::agent_runs::attachments::attachment_content(
@@ -336,20 +334,7 @@ impl DiscordManager {
                 &records,
                 Some(metadata),
             ),
-            room: if c.channel.kind == DiscordChannelKind::GuildThread {
-                RunRoom::DiscordThread {
-                    room_id: c.room_id.clone(),
-                    scope: self.thread_scope(&c, epoch),
-                    guild_scope,
-                }
-            } else if let Some(scope) = guild_scope {
-                RunRoom::DiscordGuild {
-                    room_id: c.room_id.clone(),
-                    scope,
-                }
-            } else {
-                RunRoom::Stable(c.room_id.clone())
-            },
+            room: RunRoom::Stable(c.room_id.clone()),
             idempotency_key: Some(key),
             source: RunSource::Discord,
             source_ref: Some(if let Some(r) = &inbound {

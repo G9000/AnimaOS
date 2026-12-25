@@ -245,7 +245,6 @@ async fn discord_speaker_id_fallback_preserves_maximum_accepted_body_and_console
         .accept_run(
             crate::agent_runs::AcceptRun {
                 outcome: None,
-                document_edit_context: None,
                 agent_id: c.agent_id.clone(),
                 session_id: c.room_id.clone(),
                 text: "A message from the console".into(),

@@ -1,5 +1,4 @@
 import type { DaemonClient } from './client.js';
-import type { QuoteMailReview } from './quote-comparisons.js';
 
 export type ConnectorStatus = 'pairing' | 'active' | 'reauthRequired';
 export type MailProvider = 'gmail' | 'outlook' | 'email';
@@ -170,7 +169,8 @@ export interface CreateMailDraftInput {
 }
 
 export interface MailDraft extends CreateMailDraftInput {
-  quoteReview?: QuoteMailReview;
+  /** A saved draft whose original approval can no longer be verified. Rejection remains available. */
+  sendBlocked?: boolean;
   id: string;
   connectorId: string;
   state: 'pending' | 'sending' | 'sent' | 'rejected' | 'failed' | 'unknown';
@@ -462,11 +462,10 @@ export class ConnectorsClient {
     provider: MailProvider,
     connectorId: string,
     draftId: string,
-    reviewVersion?: string,
   ): Promise<MailDraft> {
     const response = await this.client.requestJson<{ draft: MailDraft }>(
       `${mailPath(agentId, provider, connectorId)}/drafts/${encodeURIComponent(draftId)}/approve`,
-      { method: 'POST', ...(reviewVersion === undefined ? {} : { body: { reviewVersion } }) },
+      { method: 'POST' },
     );
     return response.draft;
   }

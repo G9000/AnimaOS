@@ -32,11 +32,11 @@ const FILE: &str = "write_file";
 const MAIL: &str = "mail_create_draft";
 const REREAD: &str = "Source reference is missing, changed or no longer permitted. Check access and re-read the selected source with for_use before continuing.";
 const USED: &str = "This source selection was already used for a write. Check the existing draft or file before starting a new selection.";
-pub(super) const INCOMPLETE: &str = "No reference was issued. Re-read a smaller complete selection with for_use. Do not draft from a truncated or redacted result.";
+pub(super) const INCOMPLETE: &str = "No reference was issued. Re-read a smaller complete selection with for_use. Do not write or draft from a truncated or redacted result.";
 
 pub(super) fn purpose() -> SchemaParameter {
     optional_parameter("for_use", string_enum_parameter(
-        "Select evidence for one write this run. Pass the returned sourceRef in source_refs. Use a short line range, complete document or exact citationId.",
+        "Select evidence for one write this run. Pass the returned sourceRef in source_refs. Use a short line range or exact citationId.",
         &[FILE, MAIL],
     ))
 }
@@ -56,7 +56,7 @@ pub(super) fn inputs() -> SchemaParameter {
 pub(crate) fn participates(name: &str) -> bool {
     matches!(
         name,
-        "read_file" | "read_document" | "connected_search" | "calculate" | FILE | MAIL
+        "read_file" | "connected_search" | "calculate" | FILE | MAIL
     )
 }
 
@@ -80,13 +80,6 @@ impl super::ToolRegistry {
     }
 }
 
-pub(crate) fn extraction_scope(label: &str) -> bool {
-    matches!(
-        label,
-        "main_body_only" | "text_layer_only" | "stored_cells_only"
-    )
-}
-
 pub(crate) fn tools_changed(previous: &AgentConfig, tools: &[ToolDescriptor]) -> bool {
     previous
         .tools
@@ -101,7 +94,7 @@ pub(crate) fn scope_parameters(tool: &mut ToolDescriptor, config: &AgentConfig, 
         return;
     }
     let enabled = owner
-        && ["read_file", "read_document", "connected_search"]
+        && ["read_file", "connected_search"]
             .iter()
             .any(|name| config.allows_tool(name))
         && (config.allows_tool(FILE) || config.allows_tool(MAIL));
@@ -339,7 +332,7 @@ impl References {
 pub(super) fn produces(call: &ToolCall) -> bool {
     match call.name.as_str() {
         "read_file" => call.args.contains_key("for_use"),
-        "read_document" | "connected_search" | "calculate" => true,
+        "connected_search" | "calculate" => true,
         _ => false,
     }
 }
@@ -379,7 +372,7 @@ pub(super) async fn prepare(
     }
     let malformed = malformed_keys(call);
     if !selecting && !consuming && !malformed {
-        if name == "read_file" && context.quote_turn.is_none() {
+        if name == "read_file" {
             return ordinary::for_read(context, agent).await;
         }
         if name == FILE {
@@ -418,11 +411,11 @@ pub(super) async fn prepare(
         _ => return Err(REREAD.into()),
     };
     match name {
-        "read_file" | "read_document" => {
+        "read_file" => {
             path(call)?;
             if !call.args.keys().all(|key| {
                 matches!(key.as_str(), "file_path" | "for_use")
-                    || name == "read_file" && matches!(key.as_str(), "offset" | "limit")
+                    || matches!(key.as_str(), "offset" | "limit")
             }) {
                 return Err(INCOMPLETE.into());
             }
@@ -447,7 +440,7 @@ impl Selection {
     fn new(scope: Scope, state: &DaemonState) -> Self {
         Self {
             scope,
-            workspace_lease: state.workspace_document_authority.scope_lease(),
+            workspace_lease: state.workspace_authority.scope_lease(),
             steps: BTreeMap::new(),
             refreshes: BTreeSet::new(),
         }
@@ -493,7 +486,7 @@ impl Selection {
                 return Err(REREAD.into());
             }
             let current_version = match call.name.as_str() {
-                "read_file" | "read_document" => {
+                "read_file" => {
                     step.local_version(context.workspace_root.as_deref().ok_or(REREAD)?)?
                 }
                 "connected_search" => indexed(context, state, call)?.1,
@@ -622,29 +615,6 @@ fn version(
             Some(DataValue::String(value)) => Ok(value.clone()),
             _ => Err(INCOMPLETE.into()),
         },
-        "read_document" => {
-            let doc: serde_json::Value =
-                serde_json::from_str(&data.text).map_err(|_| INCOMPLETE)?;
-            let extraction = &doc["extraction"];
-            if doc["kind"] != "workspace_document"
-                || doc["source"]["path"] != path(call)?
-                || extraction["status"] != "ready"
-                || !extraction["omissions"].as_array().is_some_and(|labels| {
-                    labels
-                        .iter()
-                        .all(|label| label.as_str().is_some_and(extraction_scope))
-                })
-                || extraction["blocks"]
-                    .as_array()
-                    .is_none_or(|items| items.is_empty())
-            {
-                return Err(INCOMPLETE.into());
-            }
-            Ok(doc["source"]["sha256"]
-                .as_str()
-                .ok_or(INCOMPLETE)?
-                .to_owned())
-        }
         "connected_search" => {
             let (_, version) = indexed(context, state, call)?;
             if data.metadata.as_ref().and_then(|m| m.get("sourceVersion"))
@@ -698,7 +668,7 @@ fn issue(
         return Err(REREAD.into());
     }
     let version = version(context, state, call, data)?;
-    if matches!(call.name.as_str(), "read_file" | "read_document") {
+    if matches!(call.name.as_str(), "read_file") {
         let root = context.workspace_root.as_deref().ok_or(REREAD)?;
         if digest(&snapshot(root, path(call)?)?) != version {
             return Err(REREAD.into());

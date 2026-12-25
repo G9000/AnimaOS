@@ -18,13 +18,13 @@ import { ConversationSharesClient } from './conversation-shares.js';
 import { InteractionsClient } from './interactions.js';
 import { RunsClient } from './runs.js';
 import { OutcomesClient } from './outcomes.js';
-import { QuoteComparisonsClient } from './quote-comparisons.js';
 import { WorkflowsClient, WorkflowTemplatesClient } from './workflows.js';
-import { AccountWorkflowsClient, ConnectedSearchClient } from './connected-accounts.js';
+import {
+  AccountWorkflowsClient,
+  ConnectedSearchClient,
+} from './connected-accounts.js';
 import { MicrosoftFilesClient } from './microsoft-files.js';
 import { ProjectsClient } from './projects.js';
-import { DocumentEditsClient } from './document-edits.js';
-import { DocumentInspectionsClient } from './document-inspections.js';
 import { TaskRegressionsClient } from './task-regressions.js';
 import { ToolResultsClient } from './tool-results.js';
 import { LearningClient } from './learning.js';
@@ -101,14 +101,11 @@ export class DaemonClient {
   readonly interactions: InteractionsClient;
   readonly runs: RunsClient;
   readonly outcomes: OutcomesClient;
-  readonly quoteComparisons: QuoteComparisonsClient;
   readonly workflows: WorkflowsClient;
   readonly workflowTemplates: WorkflowTemplatesClient;
   readonly connectedSearch: ConnectedSearchClient;
   readonly microsoftFiles: MicrosoftFilesClient;
   readonly projects: ProjectsClient;
-  readonly documentEdits: DocumentEditsClient;
-  readonly documentInspections: DocumentInspectionsClient;
   readonly taskRegressions: TaskRegressionsClient;
   readonly accountWorkflows: AccountWorkflowsClient;
   readonly toolResults: ToolResultsClient;
@@ -161,14 +158,11 @@ export class DaemonClient {
     this.interactions = new InteractionsClient(this);
     this.runs = new RunsClient(this);
     this.outcomes = new OutcomesClient(this);
-    this.quoteComparisons = new QuoteComparisonsClient(this);
     this.workflows = new WorkflowsClient(this);
     this.workflowTemplates = new WorkflowTemplatesClient(this);
     this.connectedSearch = new ConnectedSearchClient(this);
     this.microsoftFiles = new MicrosoftFilesClient(this);
     this.projects = new ProjectsClient(this);
-    this.documentEdits = new DocumentEditsClient(this);
-    this.documentInspections = new DocumentInspectionsClient(this);
     this.taskRegressions = new TaskRegressionsClient(this);
     this.accountWorkflows = new AccountWorkflowsClient(this);
     this.toolResults = new ToolResultsClient(this);

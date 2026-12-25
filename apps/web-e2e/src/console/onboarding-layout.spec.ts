@@ -51,14 +51,14 @@ test('the Phosphor artwork fits beside setup and below the welcome on phones', a
   await page.setViewportSize({ width: 1024, height: 781 });
   await next.click();
   await expect(art).toBeInViewport({ ratio: 0.99 });
-  const strict = page.getByRole('radio', { name: /Before every change/ });
-  await expect(strict).toBeInViewport();
-  await page.getByText('Before every change', { exact: true }).click();
-  await expect(strict).toBeChecked();
+  const readOnly = page.getByRole('radio', { name: /Read only/ });
+  await expect(readOnly).toBeInViewport();
+  await page.getByText('Read only', { exact: true }).click();
+  await expect(readOnly).toBeChecked();
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(
     page.locator('.onboarding__panel').getByRole('radio', {
-      name: /Before every change/,
+      name: /Read only/,
     }),
   ).toBeChecked();
   await next.click();

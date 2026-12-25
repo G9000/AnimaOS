@@ -28,10 +28,7 @@ const REFUSED: &str = "Run tool catalog authority changed or is unavailable";
 const CONTINUATION_GUIDANCE: &str = "Tool discovery is preparation. Use search_tools for a capability or describe_tool for an exact name. Selected schemas appear on the next call in this same run. Continue the authorized task with the visible tools. If the user only asked to find or list tools, report without execution. Discovery grants no permission.";
 const SCHEMA_VISIBILITY: &str = "Discovery does not execute tools. Selected schemas appear on the next call in this same run. Continue authorized work subject to approval.";
 
-// Keep these large, task-specific controls discoverable by name without
-// including their entire schemas on every unrelated owner-chat request.
 pub(crate) const SKILL_TOOLS: &[&str] = &[
-    "import_github_skill",
     "manage_skill_runtime",
     "inspect_skill_source",
     "import_skill",
@@ -44,7 +41,7 @@ pub(crate) fn discovery_guidance(tools: &[ToolDescriptor]) -> String {
     for (topic, names) in [
         ("Help with an independent subtask", &["spawn_helper"][..]),
         ("Skill setup", SKILL_TOOLS),
-        ("Interactive charts, dashboards and trackers", RESULT_TOOLS),
+        ("Inspect and present saved results", RESULT_TOOLS),
     ] {
         let available = names
             .iter()
@@ -136,8 +133,6 @@ enum Origin {
     HostDerived,
     MainChatClear,
     OwnerChatControl,
-    DiscordThreadControl,
-    DiscordGuildControl,
     Mcp(crate::mcp::McpDispatchStamp),
 }
 /// A captured ceiling over the final, filtered run descriptors. Its only
@@ -155,8 +150,6 @@ pub(crate) struct RunToolCatalog {
     discovery_enabled: bool,
     delegated_parent: Option<String>,
     peer_sources: Vec<String>,
-    discord_thread: Option<crate::connectors::discord::thread_tools::DiscordThreadScope>,
-    discord_guild: Option<crate::connectors::discord::guild_tools::DiscordGuildScope>,
 }
 impl RunToolCatalog {
     pub(crate) fn new(
@@ -197,18 +190,6 @@ impl RunToolCatalog {
                     continue;
                 }
                 match explicit {
-                    _ if matches!(
-                        descriptor.name.as_str(),
-                        "send_discord_file" | "read_discord_thread"
-                    ) =>
-                    {
-                        Origin::DiscordThreadControl
-                    }
-                    _ if descriptor.name == "rename_discord_thread"
-                        || super::discord_channels::NAMES.contains(&descriptor.name.as_str()) =>
-                    {
-                        Origin::DiscordGuildControl
-                    }
                     _ if descriptor.name == "clear_main_chat" => Origin::MainChatClear,
                     _ if matches!(
                         descriptor.name.as_str(),
@@ -219,7 +200,6 @@ impl RunToolCatalog {
                             | "change_look"
                             | "set_agent_talk"
                             | "manage_mcp"
-                            | "import_github_skill"
                             | "manage_skill_runtime"
                             | "inspect_skill_source"
                             | "import_skill"
@@ -284,8 +264,6 @@ impl RunToolCatalog {
             discovery_enabled: crate::agent_runs::tool_scope::discovery_configured(original),
             delegated_parent: None,
             peer_sources: Vec::new(),
-            discord_thread: None,
-            discord_guild: None,
         }
     }
 
@@ -302,21 +280,6 @@ impl RunToolCatalog {
     pub(crate) fn with_origins(mut self, parent: Option<String>, peers: Vec<String>) -> Self {
         self.delegated_parent = parent;
         self.peer_sources = peers;
-        self
-    }
-    pub(crate) fn with_discord_thread(
-        mut self,
-        scope: Option<crate::connectors::discord::thread_tools::DiscordThreadScope>,
-    ) -> Self {
-        self.discord_thread = scope;
-        self
-    }
-
-    pub(crate) fn with_discord_guild(
-        mut self,
-        scope: Option<crate::connectors::discord::guild_tools::DiscordGuildScope>,
-    ) -> Self {
-        self.discord_guild = scope;
         self
     }
 
@@ -368,6 +331,9 @@ impl RunToolCatalog {
             .get(&self.run.agent_id)
             .ok_or(REFUSED)?
             .config();
+        if !crate::permissions::PermissionMode::permits(canonical, name) {
+            return Err(REFUSED);
+        }
         match &entry.origin {
             Origin::Explicit(source) | Origin::MemoryAdd(source) => {
                 if !canonical
@@ -408,33 +374,6 @@ impl RunToolCatalog {
                     || self.delegated_parent.is_some()
                     || crate::agent_runs::chat_controls::validate_owner_chat(state, &self.run)
                         .is_err()
-                {
-                    return Err(REFUSED);
-                }
-            }
-            Origin::DiscordThreadControl => {
-                if self.delegated_parent.is_some()
-                    || !self.peer_sources.is_empty()
-                    || !self
-                        .discord_thread
-                        .as_ref()
-                        .is_some_and(|scope| scope.valid_for(state, &self.run))
-                {
-                    return Err(REFUSED);
-                }
-            }
-            Origin::DiscordGuildControl => {
-                if self.delegated_parent.is_some()
-                    || !self.peer_sources.is_empty()
-                    || (name == "rename_discord_thread"
-                        && !self
-                            .discord_thread
-                            .as_ref()
-                            .is_some_and(|scope| scope.valid_for(state, &self.run)))
-                    || !self
-                        .discord_guild
-                        .as_ref()
-                        .is_some_and(|scope| scope.valid_for(state, &self.run))
                 {
                     return Err(REFUSED);
                 }
@@ -567,6 +506,20 @@ impl RunToolCatalog {
                 || (self.native_configured)(state, &self.run.agent_id, name))
     }
 
+    pub(super) fn offer_session_controls(&self, names: &[&str]) {
+        if !self.discovery_enabled {
+            return;
+        }
+        // Reuse the run's bounded selection. The next request still checks
+        // current grants, readiness, policy and the remaining tool budget.
+        let captured = names
+            .iter()
+            .filter(|name| self.entries.contains_key(**name))
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>();
+        self.hydrate(&captured);
+    }
+
     fn hydrate(&self, names: &[String]) {
         let mut hydrated = self
             .hydrated
@@ -600,37 +553,18 @@ impl RunToolCatalog {
             .split(|c: char| !c.is_alphanumeric() && c != '_')
             .filter(|word| !word.is_empty())
             .collect::<BTreeSet<_>>();
-        let mut names = Vec::new();
-        names.extend(self.preferred_read());
-        if words.contains("skill")
-            || words.contains("skills")
-            || bounded.trim_start().starts_with("/skill ")
-        {
-            names.extend_from_slice(SKILL_TOOLS);
-        }
-        if [
-            "chart",
-            "charts",
-            "dashboard",
-            "dashboards",
-            "tracker",
-            "trackers",
-        ]
-        .iter()
-        .any(|word| words.contains(word))
-        {
-            names.extend_from_slice(RESULT_TOOLS);
-        }
-        // An explicit native identifier can save a discovery round trip.
-        // Never infer an MCP alias or route an action from user text.
-        names.extend(
-            words
-                .iter()
-                .copied()
-                .filter(|word| word.contains('_') && !word.starts_with("mcp_")),
-        );
-        let names = names
+        // Only literal identifiers can preload a granted schema. A topic,
+        // filename or application mentioned in a request never selects a method.
+        let names = words
             .into_iter()
+            .filter(|name| !name.starts_with("mcp_"))
+            .filter(|name| {
+                name.contains('_')
+                    || self
+                        .owner_route
+                        .as_ref()
+                        .is_some_and(|route| route.preferred.as_deref() == Some(*name))
+            })
             .filter(|name| self.entries.contains_key(*name))
             .map(str::to_owned)
             .collect::<Vec<_>>();
@@ -701,6 +635,11 @@ impl RunToolCatalog {
                 .map(|entry| ranking::RankInput {
                     name: &entry.descriptor.name,
                     description: &entry.descriptor.description,
+                    owner_control: self.owner_route.is_some()
+                        && matches!(
+                            entry.origin,
+                            Origin::OwnerChatControl | Origin::MainChatClear
+                        ),
                     identity_words: identities
                         .get(&entry.descriptor.name)
                         .map(McpIdentity::words)
@@ -857,9 +796,6 @@ impl RunToolCatalog {
         for name in [
             "rename_chat",
             "manage_chat_goal",
-            "rename_discord_thread",
-            "send_discord_file",
-            "read_discord_thread",
             "compact_chat",
             "export_chat",
             "change_look",
@@ -868,11 +804,6 @@ impl RunToolCatalog {
         ] {
             if self.entry_current(guard, name).is_ok() {
                 names.insert(name.into());
-            }
-        }
-        for name in super::discord_channels::NAMES {
-            if self.entry_current(guard, name).is_ok() {
-                names.insert((*name).into());
             }
         }
         names.retain(|name| {

@@ -89,7 +89,8 @@ pub(crate) fn summary(run: &RunRecord) -> RecoverySummary {
         .filter(|r| r.status == ActionStatus::Started)
         .count()
         + unconfirmed_tools(run).count();
-    let eligible = matches!(run.status, RunStatus::Interrupted | RunStatus::Failed)
+    let eligible = !run.has_read_only_input()
+        && matches!(run.status, RunStatus::Interrupted | RunStatus::Failed)
         && matches!(run.source, RunSource::Web | RunSource::Api)
         && (run.system_followup != Some(true) || run.recovery_of.is_some())
         && run.async_helper.is_none()

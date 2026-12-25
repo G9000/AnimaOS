@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 398, "complete registered operation count");
+    assert_eq!(actual.len(), 383, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/goal-activity"),
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
@@ -52,38 +52,23 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         ),
     ];
     let task_verification_additions = [
-        ("POST", "/api/first-task"),
         ("GET", "/api/agents/{agent_id}/runs/{run_id}/outcome"),
         (
             "POST",
             "/api/agents/{agent_id}/runs/{run_id}/outcome/accept",
         ),
         ("POST", "/api/agents/{agent_id}/runs/{run_id}/outcome/close"),
-        (
-            "GET",
-            "/api/agents/{agent_id}/runs/{run_id}/quote-comparison",
-        ),
-        (
-            "POST",
-            "/api/agents/{agent_id}/runs/{run_id}/quote-comparison/draft",
-        ),
         ("GET", "/api/task-regression-suites"),
         ("POST", "/api/task-regression-suites"),
         ("GET", "/api/task-regression-configs/{agent_id}"),
         ("POST", "/api/task-regressions"),
         ("GET", "/api/task-regressions/{id}"),
         ("POST", "/api/task-regressions/{id}/cancel"),
-        ("POST", "/api/document-inspections"),
-        ("GET", "/api/document-inspections/{report_sha256}"),
-        (
-            "GET",
-            "/api/document-inspections/{report_sha256}/pages/{page}",
-        ),
     ];
     for (method, path) in task_verification_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "outcome, quote, regression and document inspection operations must be registered"
+            "outcome and regression operations must be registered"
         );
     }
     let visual_page_additions = [
@@ -106,7 +91,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     for (method, path) in image_additions {
         assert!(actual.contains(&(method.to_string(), path.to_string())));
     }
-    let connected_preview_additions = [
+    let connected_source_additions = [
         (
             "GET",
             "/api/projects/{project_id}/knowledge/connected-sources",
@@ -115,12 +100,11 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "POST",
             "/api/projects/{project_id}/knowledge/connected-sources",
         ),
-        ("GET", "/api/document-edits/source"),
     ];
-    for (method, path) in connected_preview_additions {
+    for (method, path) in connected_source_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "selected source and preview inspection must be registered"
+            "connected project sources must be registered"
         );
     }
     let knowledge_additions = [
@@ -137,16 +121,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
             "project knowledge operation must be registered"
-        );
-    }
-    let document_edit_additions = [
-        ("GET", "/api/document-edits/{proposal_id}"),
-        ("DELETE", "/api/document-edits/{proposal_id}"),
-    ];
-    for (method, path) in document_edit_additions {
-        assert!(
-            actual.contains(&(method.to_string(), path.to_string())),
-            "exact document review operation must be registered"
         );
     }
     let connected_account_additions = [
@@ -691,9 +665,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "skill ledger operation must be registered"
         );
     }
-    let coding_additions = [
-        ("GET", "/api/agents/{agent_id}/coding-keys"),
-        ("PUT", "/api/agents/{agent_id}/coding-keys"),
+    let process_session_additions = [
         (
             "POST",
             "/api/agents/{agent_id}/app-sessions/{session_id}/stop",
@@ -706,12 +678,11 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "POST",
             "/api/agents/{agent_id}/acp-sessions/{session_id}/cancel",
         ),
-        ("GET", "/api/coding-apps"),
     ];
-    for (method, path) in coding_additions {
+    for (method, path) in process_session_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "coding app operation must be registered"
+            "interactive session operation must be registered"
         );
     }
     // These replace the four memory-view operations, removed when pins folded
@@ -757,20 +728,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "memory export must be registered"
         );
     }
-    let import_additions = [
-        ("GET", "/api/foreign-sessions"),
-        ("GET", "/api/foreign-sessions/{handle}/preview"),
-        (
-            "POST",
-            "/api/agents/{agent_id}/foreign-sessions/{handle}/import",
-        ),
-    ];
-    for (method, path) in import_additions {
-        assert!(
-            actual.contains(&(method.to_string(), path.to_string())),
-            "foreign session import operation must be registered"
-        );
-    }
     let publication_additions = [
         ("GET", "/api/agents/{agent_id}/memory-publications"),
         ("POST", "/api/agents/{agent_id}/memory-publications"),
@@ -800,10 +757,9 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                     && !image_additions.contains(&(method.as_str(), path.as_str()))
                     && !knowledge_additions.contains(&(method.as_str(), path.as_str()))
                     && !visual_page_additions.contains(&(method.as_str(), path.as_str()))
-                    && !connected_preview_additions.contains(&(method.as_str(), path.as_str()))
+                    && !connected_source_additions.contains(&(method.as_str(), path.as_str()))
                     && !microsoft_file_additions.contains(&(method.as_str(), path.as_str()))
                     && !project_additions.contains(&(method.as_str(), path.as_str()))
-                    && !document_edit_additions.contains(&(method.as_str(), path.as_str()))
                     && !browser_expansion_additions.contains(&(method.as_str(), path.as_str()))
                     && !oauth_additions.contains(&(method.as_str(), path.as_str()))
                     && !skill_learning_additions.contains(&(method.as_str(), path.as_str()))
@@ -813,7 +769,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                     && !runtime_capability_additions.contains(&(method.as_str(), path.as_str()))
                     && !reusable_additions.contains(&(method.as_str(), path.as_str()))
                     && !workflow_additions.contains(&(method.as_str(), path.as_str()))
-                    && !coding_additions.contains(&(method.as_str(), path.as_str()))
+                    && !process_session_additions.contains(&(method.as_str(), path.as_str()))
                     && !autonomy_additions.contains(&(method.as_str(), path.as_str()))
                     && !side_model_additions.contains(&(method.as_str(), path.as_str()))
                     && !look_additions.contains(&(method.as_str(), path.as_str()))
@@ -822,7 +778,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                     && !system_additions.contains(&(method.as_str(), path.as_str()))
                     && !skill_ledger_additions.contains(&(method.as_str(), path.as_str()))
                     && !learning_undo_additions.contains(&(method.as_str(), path.as_str()))
-                    && !import_additions.contains(&(method.as_str(), path.as_str()))
                     && !speech_additions.contains(&(method.as_str(), path.as_str()))
                     && !message_search_additions.contains(&(method.as_str(), path.as_str()))
                     && !credential_additions.contains(&(method.as_str(), path.as_str()))
@@ -870,10 +825,9 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 && !image_additions.contains(&(method.as_str(), path.as_str()))
                 && !knowledge_additions.contains(&(method.as_str(), path.as_str()))
                 && !visual_page_additions.contains(&(method.as_str(), path.as_str()))
-                && !connected_preview_additions.contains(&(method.as_str(), path.as_str()))
+                && !connected_source_additions.contains(&(method.as_str(), path.as_str()))
                 && !microsoft_file_additions.contains(&(method.as_str(), path.as_str()))
                 && !project_additions.contains(&(method.as_str(), path.as_str()))
-                && !document_edit_additions.contains(&(method.as_str(), path.as_str()))
                 && !browser_expansion_additions.contains(&(method.as_str(), path.as_str()))
                 && !oauth_additions.contains(&(method.as_str(), path.as_str()))
                 && !skill_learning_additions.contains(&(method.as_str(), path.as_str()))
@@ -881,7 +835,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 && !chat_suite_additions.contains(&(method.as_str(), path.as_str()))
                 && !workflow_additions.contains(&(method.as_str(), path.as_str()))
                 && !additions.contains(&(method.as_str(), path.as_str()))
-                && !coding_additions.contains(&(method.as_str(), path.as_str()))
+                && !process_session_additions.contains(&(method.as_str(), path.as_str()))
                 && !autonomy_additions.contains(&(method.as_str(), path.as_str()))
                 && !side_model_additions.contains(&(method.as_str(), path.as_str()))
                 && !look_additions.contains(&(method.as_str(), path.as_str()))
@@ -889,7 +843,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 && !system_additions.contains(&(method.as_str(), path.as_str()))
                 && !skill_ledger_additions.contains(&(method.as_str(), path.as_str()))
                 && !learning_undo_additions.contains(&(method.as_str(), path.as_str()))
-                && !import_additions.contains(&(method.as_str(), path.as_str()))
                 && !message_search_additions.contains(&(method.as_str(), path.as_str()))
                 && !speech_additions.contains(&(method.as_str(), path.as_str()))
                 && !credential_additions.contains(&(method.as_str(), path.as_str()))
@@ -925,7 +878,6 @@ fn docs_contracts_print_inventory() {
 
 fn owner_console_path(path: &str) -> bool {
     path == "/api/projects"
-        || path.starts_with("/api/document-edits/")
         || path.starts_with("/api/projects/")
         || path == "/api/status"
         || path.starts_with("/api/logs")

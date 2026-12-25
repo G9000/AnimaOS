@@ -33,9 +33,7 @@ const IMPORT_LABEL: &str = "Imported from shell";
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The exit code for an answer setup can't use.
 const BAD_ANSWER: u8 = 2;
-/// Said once after keys were imported: these parts of the server still read
-/// the shell's environment, not the key store.
-const IMPORT_NOTE: &str = "Imported. Note: memory embeddings, speech-to-text and coding-agent key passthrough still read the environment variable; set it in your login environment if you use them.";
+const IMPORT_NOTE: &str = "Imported. Memory embeddings and speech-to-text still read the environment variable. Set it in your login environment if you use them.";
 
 /// A provider key found in the shell's environment. No `Debug`: it holds a key.
 struct Found {

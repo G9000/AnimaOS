@@ -1,5 +1,5 @@
 use super::*;
-use crate::document_edits::store::test_support::{private_directory, PrivateTestDirectory};
+use crate::private_storage::test_support::{private_directory, PrivateTestDirectory};
 use crate::projects::records::{text_digest, ProjectMutationReplay};
 use crate::projects::{ProjectCreateRequest, ProjectResourceRecord, ProjectResourceRole};
 use crate::sessions::test_support::agent_config;

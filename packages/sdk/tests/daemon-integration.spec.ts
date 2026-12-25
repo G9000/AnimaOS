@@ -1,5 +1,4 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {
   createServer as createHttpServer,
@@ -187,7 +186,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         name: 'Readiness owner',
         model: 'sdk-readiness',
         provider: 'openai',
-        tools: ['calculate', 'mail_list_messages'],
+        tools: ['calculate', 'connected_search'],
       });
       const chat = await client.sessions.create(state.id);
       const calls = modelStub!.requests.length;
@@ -204,7 +203,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
             available: true,
           }),
           expect.objectContaining({
-            name: 'mail_list_messages',
+            name: 'connected_search',
             permitted: true,
             configured: false,
             available: false,
@@ -212,7 +211,7 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           }),
         ]),
       );
-      await client.agents.update(state.id, { tools: ['mail_list_messages'] });
+      await client.agents.update(state.id, { tools: ['connected_search'] });
       const next = await get();
       expect(next.tools.some((tool) => tool.name === 'calculate')).toBe(false);
       expect(
@@ -225,6 +224,158 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       });
       expect(modelStub!.requests).toHaveLength(calls);
     });
+
+    it('keeps Read only, Operate, Full access and Custom consistent with live readiness', async () => {
+      const { state: legacy } = await client.agents.create({
+        name: 'Legacy tools',
+        provider: 'openai',
+        model: 'sdk-availability',
+        tools: ['bash'],
+      });
+      const oldChat = await client.sessions.create(legacy.id);
+      await client.agents.update(legacy.id, { tools: ['bash', 'read_file'] });
+      const previous = await client.chatCapabilities.get(legacy.id, oldChat.id);
+      expect(
+        previous.readiness?.tools.find((t) => t.name === 'bash'),
+      ).toMatchObject({
+        configured: false,
+        available: false,
+        repair: 'permissions',
+        reason: expect.stringContaining('Operate'),
+      });
+      const { state } = await client.agents.create({
+        name: 'Local permissions',
+        provider: 'openai',
+        model: 'sdk-availability',
+        permissionMode: 'read_only',
+      });
+      const session = await client.sessions.create(state.id);
+      const capabilities = () =>
+        client.chatCapabilities.get(state.id, session.id);
+      const readOnly = await capabilities();
+      expect(readOnly.tools.map((t) => t.name)).toContain('read_file');
+      for (const name of ['bash', 'write_file', 'spawn_helper', 'manage_mcp']) {
+        expect(readOnly.tools.map((t) => t.name)).not.toContain(name);
+      }
+      for (const permissionMode of ['operate', 'full_access'] as const) {
+        await client.agents.update(state.id, { permissionMode });
+        const current = await capabilities();
+        expect(
+          current.readiness?.tools.find((t) => t.name === 'bash'),
+        ).toMatchObject({
+          configured: true,
+          permitted: true,
+          approval: permissionMode === 'operate' ? 'ask' : 'allow',
+        });
+      }
+      const custom = await client.agents.update(state.id, {
+        permissionMode: 'custom',
+        tools: ['bash'],
+        permissionPolicy: {
+          write: 'deny',
+          exec: 'deny',
+          network: 'ask',
+          delegate: 'deny',
+        },
+      });
+      expect(custom.state.config.permissionMode).toBe('custom');
+      expect(
+        (await capabilities()).readiness?.tools.find((t) => t.name === 'bash'),
+      ).toMatchObject({
+        approval: 'deny',
+        available: false,
+      });
+    });
+
+    it.runIf(process.platform === 'win32')(
+      'runs a local command only after Operate approval and without a routine Full access prompt',
+      async () => {
+        const home = await createPrivateTestHome('sdk-mode-');
+        let child: ChildProcess | undefined;
+        try {
+          const daemon = await startTestDaemon(
+            home.workspace,
+            modelStub!.baseUrl,
+            home.profile,
+          );
+          child = daemon.child;
+          const api = daemon.client;
+          for (const mode of ['operate', 'full_access'] as const) {
+            const { state } = await api.agents.create({
+              name: 'Local ' + mode,
+              provider: 'openai',
+              model: 'sdk-permissions',
+              permissionMode: mode,
+            });
+            const chat = await api.sessions.create(state.id);
+            const firstRequest = modelStub!.requests.length;
+            const { run } = await api.runs.start(
+              state.id,
+              chat.id,
+              { text: 'Use bash to echo sdk-mode-ok' },
+              { idempotencyKey: 'local-' + mode },
+            );
+            let current = run;
+            let prompts = 0;
+            const deadline = Date.now() + 20_000;
+            while (
+              !isTerminalRunStatus(current.status) &&
+              Date.now() < deadline
+            ) {
+              if (current.status === 'awaiting_approval') {
+                const { approvals } = await api.approvals.list({
+                  status: 'pending',
+                  agentId: state.id,
+                });
+                for (const approval of approvals) {
+                  if (
+                    mode !== 'operate' ||
+                    prompts !== 0 ||
+                    approval.runId !== run.id ||
+                    approval.tool !== 'bash' ||
+                    JSON.parse(approval.arguments).command !==
+                      'echo sdk-mode-ok'
+                  ) {
+                    throw new Error(
+                      `Unexpected ${mode} approval for ${approval.tool} on run ${approval.runId}`,
+                    );
+                  }
+                  await api.approvals.decide(approval.id, {
+                    decision: 'allow_once',
+                    revision: approval.revision,
+                  });
+                  prompts++;
+                }
+              }
+              await delay(50);
+              current = await api.runs.get(state.id, run.id);
+            }
+            expect(current.status, current.error?.message).toBe('completed');
+            expect(prompts).toBe(mode === 'operate' ? 1 : 0);
+            expect(
+              current.actionReceipts?.filter(
+                (receipt) => receipt.name === 'bash',
+              ),
+            ).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+            const result = modelStub!.requests
+              .slice(firstRequest)
+              .flatMap(({ messages }) =>
+                Array.isArray(messages) ? messages : [],
+              )
+              .find(
+                (message) =>
+                  message.role === 'tool' &&
+                  message.tool_call_id === 'local-echo',
+              );
+            expect(result?.content).toContain('sdk-mode-ok');
+          }
+        } finally {
+          await stopDaemonProcess(child ?? null);
+          await home.cleanup();
+        }
+      },
+      60_000,
+    );
 
     it('refuses checked tasks before calling the model on an ephemeral daemon', async () => {
       const { state } = await client.agents.create({
@@ -572,8 +723,11 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
           'awaiting_owner',
         );
         const otherRun = async (owner = api) => {
-          const { goals } = await owner.sessions.goals(state.id, other.id);
-          return goals[0]?.progress?.timeline.find(
+          const { goals: otherGoals } = await owner.sessions.goals(
+            state.id,
+            other.id,
+          );
+          return otherGoals[0]?.progress?.timeline.find(
             (row) => row.id === `run:${checked.id}`,
           );
         };
@@ -625,132 +779,6 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
         await home.cleanup();
       }
     }, 60_000);
-
-    it('rechecks local quotes in the saved owner chat without calling the provider', async () => {
-      const home = await createPrivateTestHome('anima-sdk-quotes-');
-      let child: ChildProcess | null = null;
-      try {
-        const daemon = await startTestDaemon(
-          home.workspace,
-          modelStub!.baseUrl,
-          home.profile,
-        );
-        child = daemon.child;
-        const api = daemon.client;
-        await api.workspace.put({
-          rootPath: home.workspace,
-          companyName: 'Quotes',
-          mission: 'Compare local terms',
-          values: [],
-        });
-        const { state } = await api.agents.create({
-          name: 'Quote reviewer',
-          model: 'sdk-quotes',
-          provider: 'openai',
-          tools: ['read_file'],
-        });
-        const chat = await api.sessions.create(state.id);
-        const left = join(home.workspace, 'oak.txt');
-        const first =
-          'Oak | O-9 | Alia\n20 mugs at RM5 each. Delivery RM20. Tax included. Expires 2099-06-01.';
-        const second =
-          'Lime | L-4 | Jin\n20 mugs at RM5.50 each. Free delivery. Tax included. Expires 2099-04-10.';
-        await writeFile(left, first);
-        await writeFile(join(home.workspace, 'lime.txt'), second);
-        const calls = modelStub!.requests.length;
-        const start = async (idempotencyKey: string) => {
-          const { run } = await api.runs.start(
-            state.id,
-            chat.id,
-            { text: 'Compare supplier quotes oak.txt and lime.txt' },
-            { idempotencyKey },
-          );
-          let current = run;
-          const deadline = Date.now() + 15_000;
-          while (
-            !isTerminalRunStatus(current.status) &&
-            Date.now() < deadline
-          ) {
-            await delay(50);
-            current = await api.runs.get(state.id, run.id);
-          }
-          expect(current.status, current.error?.message).toBe('completed');
-          expect(current.toolsStarted).toEqual(['read_file']);
-          const view = await api.quoteComparisons.get(state.id, run.id);
-          expect(view.messageId).toBe(current.replyMessageId);
-          const page = await api.sessions.messages(state.id, chat.id);
-          expect(
-            page.messages.find((m) => m.id === view.messageId)?.metadata,
-          ).toMatchObject({ quoteComparison: true, runId: run.id });
-          return view;
-        };
-        const quote = await start('review-offers');
-        expect(quote.markdown).toContain('MYR 120.00');
-        expect(quote.markdown).toContain('Delivery changes the choice');
-        expect(quote.draft).toContain('MYR 110.00');
-        const sourceVersions = [first, second].map((content) =>
-          createHash('sha256').update(content).digest('hex'),
-        );
-        expect(quote.sources.map((source) => source.version)).toEqual(
-          sourceVersions,
-        );
-        expect(quote.mailDraft).toBeUndefined();
-        const input = {
-          messageId: quote.messageId,
-          sourceVersions,
-          provider: 'gmail' as const,
-          connectorId: 'not-connected',
-          accountLabel: 'owner@example.com',
-          to: ['sales@example.com'],
-          subject: 'Delivery confirmation',
-          body: quote.draft!,
-        };
-        await expect(
-          api.quoteComparisons.createDraft(state.id, quote.runId, input),
-        ).rejects.toMatchObject({ status: 404 });
-        expect(
-          (await api.quoteComparisons.get(state.id, quote.runId)).mailDraft,
-        ).toBeUndefined();
-        expect((await start('review-offers')).runId).toBe(quote.runId);
-        await writeFile(left, first.replace('RM20', 'RM04'));
-        const changed = await api.quoteComparisons.get(state.id, quote.runId);
-        expect(changed.sources.map((s) => s.status)).toEqual([
-          'changed',
-          'current',
-        ]);
-        expect(changed.markdown).toContain('MYR 110.00');
-        expect(changed.markdown).not.toContain('MYR 120.00');
-        expect(changed.draft).toBeNull();
-        expect(changed.sources[0].version).toBeFalsy();
-        await expect(
-          api.quoteComparisons.createDraft(state.id, quote.runId, input),
-        ).rejects.toMatchObject({ status: 409 });
-        const revised = await start('revised-fee');
-        expect(revised.draft).toContain('MYR 104.00');
-        expect(revised.draft).toContain('O-9');
-        expect(await api.runs.listForSession(state.id, chat.id)).toHaveLength(
-          2,
-        );
-
-        await stopDaemonProcess(child);
-        child = null;
-        const restored = await startTestDaemon(
-          home.workspace,
-          modelStub!.baseUrl,
-          home.profile,
-        );
-        child = restored.child;
-        const review = restored.client.quoteComparisons;
-        expect((await review.get(state.id, quote.runId)).draft).toBeNull();
-        expect((await review.get(state.id, revised.runId)).draft).toBe(
-          revised.draft,
-        );
-        expect(modelStub!.requests).toHaveLength(calls);
-      } finally {
-        await stopDaemonProcess(child);
-        await home.cleanup();
-      }
-    }, 45_000);
 
     it('previews and saves a Monday cron inside a Sunday UTC window', async () => {
       const { state } = await client.agents.create(
@@ -1101,9 +1129,10 @@ async function startOpenAiCompatibleStub(): Promise<{
     const messages = Array.isArray(body.messages)
       ? (body.messages as Array<Record<string, unknown>>)
       : [];
-    const lastUserMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === 'user');
+    let lastUserMessage: Record<string, unknown> | undefined;
+    for (const message of messages) {
+      if (message.role === 'user') lastUserMessage = message;
+    }
     const userContent =
       typeof lastUserMessage?.content === 'string'
         ? lastUserMessage.content
@@ -1112,32 +1141,61 @@ async function startOpenAiCompatibleStub(): Promise<{
     const startGoal =
       body.model === 'sdk-owner-goal' &&
       !messages.some((message) => message.role === 'tool');
+    const command =
+      body.model === 'sdk-permissions' &&
+      userContent.includes('echo sdk-mode-ok') &&
+      !messages.some((message) => message.tool_call_id === 'local-echo');
+    const discover =
+      command &&
+      !messages.some((message) => message.role === 'tool') &&
+      !(body.tools as Array<{ function: { name: string } }> | undefined)?.some(
+        (tool) => tool.function.name === 'bash',
+      );
+    const tool = startGoal
+      ? {
+          id: 'start-visit-goal',
+          name: 'manage_chat_goal',
+          args: {
+            action: 'start',
+            objective: 'Plan a visit',
+            status: 'waiting',
+          },
+        }
+      : discover
+        ? {
+            id: 'discover-shell',
+            name: 'describe_tool',
+            args: { name: 'bash' },
+          }
+        : command
+          ? {
+              id: 'local-echo',
+              name: 'bash',
+              args: { command: 'echo sdk-mode-ok' },
+            }
+          : undefined;
     response.setHeader('content-type', 'application/json');
     response.end(
       JSON.stringify({
         choices: [
           {
-            message: startGoal
+            message: tool
               ? {
                   role: 'assistant',
                   content: null,
                   tool_calls: [
                     {
-                      id: 'start-visit-goal',
+                      id: tool.id,
                       type: 'function',
                       function: {
-                        name: 'manage_chat_goal',
-                        arguments: JSON.stringify({
-                          action: 'start',
-                          objective: 'Plan a visit',
-                          status: 'waiting',
-                        }),
+                        name: tool.name,
+                        arguments: JSON.stringify(tool.args),
                       },
                     },
                   ],
                 }
               : { content: `stubbed: ${userContent}` },
-            finish_reason: startGoal ? 'tool_calls' : 'stop',
+            finish_reason: tool ? 'tool_calls' : 'stop',
           },
         ],
         usage: {

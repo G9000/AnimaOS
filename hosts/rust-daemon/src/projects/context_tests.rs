@@ -49,7 +49,7 @@ fn fixture() -> (DaemonState, String, String, String) {
 #[tokio::test]
 async fn knowledge_query_admits_cited_late_passages_and_keeps_immutable_evidence() {
     let (mut daemon, agent, _, project_id) = fixture();
-    let private = crate::document_edits::store::test_support::private_directory();
+    let private = crate::private_storage::test_support::private_directory();
     daemon.project_knowledge =
         super::super::knowledge::KnowledgeService::open(private.path().to_owned(), None).unwrap();
     let folder = tempfile::Builder::new()

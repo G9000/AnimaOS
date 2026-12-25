@@ -474,7 +474,7 @@ async fn execute_owned(
     if request.action == RuntimeAction::Status && !root.exists() {
         return Ok(PythonRuntimeResult { status: "installed".into(), message: "Original package is installed. No Python environment or successful command has been verified. Use prepare, then run an actual preflight entrypoint.".into(), python: discover_interpreter(&workspace).ok().map(|path| path.display().to_string()), requirements: requirements.map(|(path, _)| path), last_check: None, output: None });
     }
-    crate::document_edits::store::initialize_owned_directory(&root)?;
+    crate::private_storage::initialize_owned_directory(&root)?;
     let root_handle = private_handle(&root)?;
     let marker = OPERATION_MARKER.to_string();
     if persisted_marker_count(&root) != 0 {
@@ -530,7 +530,7 @@ async fn execute_owned(
             let directory = format!("r-{}", uuid::Uuid::new_v4().simple());
             check_environment_capacity(&root_handle)?;
             let environment = root.join(&directory);
-            crate::document_edits::store::initialize_owned_directory(&environment)?;
+            crate::private_storage::initialize_owned_directory(&environment)?;
             let mut owned = OwnedEnvironment {
                 root: root.clone(),
                 directory: directory.clone(),
@@ -540,7 +540,7 @@ async fn execute_owned(
             let _held_environment = private_handle(&environment)?;
             super::package::write_package(&environment, &request.slug, &package)?;
             let home = environment.join("home");
-            crate::document_edits::store::initialize_owned_directory(&home)?;
+            crate::private_storage::initialize_owned_directory(&home)?;
             let venv = environment.join("venv");
             let created = launch(
                 &interpreter,
@@ -739,7 +739,7 @@ pub(super) fn private_handle(
 ) -> Result<crate::tools::workspace_bytes::WorkspaceBytes, String> {
     let held = crate::tools::workspace_bytes::WorkspaceBytes::open(path)
         .map_err(|_| "Runtime storage is unavailable")?;
-    crate::document_edits::store::verify_private_directory(path, &held, false)?;
+    crate::private_storage::verify_private_directory(path, &held, false)?;
     Ok(held)
 }
 fn digest(bytes: &[u8]) -> String {

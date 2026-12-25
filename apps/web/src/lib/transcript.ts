@@ -414,7 +414,7 @@ export function hasWrittenInput(
 }
 
 /** The daemon's own note after a calendar write is applied: an `api` run
- *  that is not the owner's turn (the daemon's `is_calendar_write_followup`). */
+ *  that is not the owner's turn. */
 const CALENDAR_WRITE_REF_PREFIX = 'calendar-write:';
 
 /** A Telegram inbound turn's ref, `<connectorId>:<updateId>`, parsed the
@@ -670,21 +670,19 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
       }
       if (calls.length > 0) {
         const stepId = stringField(metadata, 'stepId');
-        const steps = calls.map(
-          (call): ToolStep => ({
-            stepId,
-            toolCallId: call.id,
-            name: call.name,
-            argumentsPreview: argumentsSummary(call.args),
-            status: 'running',
-            durationMs: null,
-            result: null,
-            truncated: false,
-            runId,
-            helper: toolHelper(call.name, call.args, null),
-            ...planField(call.name, call.args),
-          }),
-        );
+        const steps = calls.map((call): ToolStep => ({
+          stepId,
+          toolCallId: call.id,
+          name: call.name,
+          argumentsPreview: argumentsSummary(call.args),
+          status: 'running',
+          durationMs: null,
+          result: null,
+          truncated: false,
+          runId,
+          helper: toolHelper(call.name, call.args, null),
+          ...planField(call.name, call.args),
+        }));
         // Re-checked after the reset just above: a message with both text
         // and calls always starts its tool block fresh, never merging
         // into the block its own leading bubble just closed.
@@ -892,7 +890,12 @@ export function placeRuns(
           items: [note],
         });
       const itemsForRun: TranscriptItem[] = [];
-      if (run.outcome) itemsForRun.push({ kind: 'outcome-check', key: `outcome-check:${run.id}`, run });
+      if (run.outcome)
+        itemsForRun.push({
+          kind: 'outcome-check',
+          key: `outcome-check:${run.id}`,
+          run,
+        });
       if (
         hasOutcome(run) &&
         !(run.status === 'cancelled' && stoppedRuns.has(run.id))
@@ -908,11 +911,7 @@ export function placeRuns(
       const receipts = run.actionReceipts?.filter(
         (receipt) => receipt.status !== 'started',
       );
-      if (
-        run.status === 'completed' &&
-        hasLinkedReply &&
-        receipts?.length
-      ) {
+      if (run.status === 'completed' && hasLinkedReply && receipts?.length) {
         itemsForRun.push({
           kind: 'receipts',
           key: `receipts:${run.id}`,
@@ -937,7 +936,15 @@ export function placeRuns(
       { kind: 'run', key: `run:${run.id}`, live },
       ...notes.map(({ note }) => note),
       ...(hasOutcome(run) ? [outcome] : []),
-      ...(run.outcome ? [{ kind: 'outcome-check' as const, key: `outcome-check:${run.id}`, run }] : []),
+      ...(run.outcome
+        ? [
+            {
+              kind: 'outcome-check' as const,
+              key: `outcome-check:${run.id}`,
+              run,
+            },
+          ]
+        : []),
     ];
     const streamed = live.steps.length > 0 || live.tools.length > 0;
     if (!isTerminalRunStatus(run.status) || streamed) {

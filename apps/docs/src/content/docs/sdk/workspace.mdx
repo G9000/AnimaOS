@@ -7,15 +7,18 @@ import { Aside } from '@astrojs/starlight/components';
 
 The **workspace** is the folder on the daemon's machine that agents work in: file tools, uploads, skills, saved profile files and `anima.yaml` all live under it. These clients configure and read it, and report what the daemon can do.
 
-| Accessor | Purpose |
-|----------|---------|
-| `client.workspace` | Workspace config, bootstrap, resume and file browsing |
-| `client.agentFiles` | Which instruction files a run would load (metadata only) |
-| `client.capabilities()` | Registered tool handlers, persistence labels and planned extensions |
-| `client.attachments`, `client.voice`, `client.speech` | Uploads, and opt-in audio transcription and speech output |
+| Accessor                                              | Purpose                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `client.workspace`                                    | Workspace config, bootstrap, resume and file browsing               |
+| `client.agentFiles`                                   | Which instruction files a run would load (metadata only)            |
+| `client.capabilities()`                               | Registered tool handlers, persistence labels and planned extensions |
+| `client.attachments`, `client.voice`, `client.speech` | Uploads, and opt-in audio transcription and speech output           |
 
 <Aside type="note">
-  The daemon operates on one workspace root. It comes from `ANIMAOS_WORKSPACE_ROOT` as the initial default (falling back to the daemon's working directory), and a configured workspace replaces it. The packaged `anima` program sets it from `anima setup`.
+  The daemon operates on one workspace root. It comes from
+  `ANIMAOS_WORKSPACE_ROOT` as the initial default (falling back to the daemon's
+  working directory), and a configured workspace replaces it. The packaged
+  `anima` program sets it from `anima setup`.
 </Aside>
 
 ## Workspace Config
@@ -39,15 +42,15 @@ await client.workspace.put({
 });
 ```
 
-| Method | Purpose |
-|--------|---------|
-| `get()` | The configured workspace, or `configured: false` plus the `defaultRoot` |
-| `put(config)` | Save the workspace (`rootPath`, `companyName`, `mission`, optional `values`) |
-| `validate(config)` | Same body with `validateOnly`; reports `rootPathExists` without saving |
-| `inspect(rootPath)` | Whether the folder holds an Anima `anima.yaml`, with a preview of its `agents` |
-| `resume(rootPath)` | Bring back the agents saved in that folder's `anima.yaml` |
-| `bootstrap({ workspace, agent })` | Create the workspace, its first agent and the workspace steward in one call |
-| `pickFolder()` | Open a native folder picker on the daemon's machine (`rootPath` is `null` if cancelled) |
+| Method                            | Purpose                                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------- |
+| `get()`                           | The configured workspace, or `configured: false` plus the `defaultRoot`                 |
+| `put(config)`                     | Save the workspace (`rootPath`, `companyName`, `mission`, optional `values`)            |
+| `validate(config)`                | Same body with `validateOnly`; reports `rootPathExists` without saving                  |
+| `inspect(rootPath)`               | Whether the folder holds an Anima `anima.yaml`, with a preview of its `agents`          |
+| `resume(rootPath)`                | Bring back the agents saved in that folder's `anima.yaml`                               |
+| `bootstrap({ workspace, agent })` | Create the workspace, its first agent and the workspace steward in one call             |
+| `pickFolder()`                    | Open a native folder picker on the daemon's machine (`rootPath` is `null` if cancelled) |
 
 An existing folder can be used as a workspace: setup keeps its files and adds `anima.yaml`. If the folder already has one, `inspect()` reports it and `resume()` restores its saved agents.
 
@@ -97,11 +100,11 @@ for (const extension of capabilities.extensions) {
 console.log(capabilities.limitations);
 ```
 
-`DaemonCapabilities` has `schemaVersion: 1`, `tools`, `persistence`, `extensions` and `limitations`. It describes registered handlers and configuration labels only. A registered tool is not a permission grant or a connection check, and `persistence` names the configured backends rather than proving a successful storage probe. The extensions list marks areas such as voice, document processing and community bundles as `partial`, and camera, smart home and external coding agents as `planned`.
+`DaemonCapabilities` has `schemaVersion: 1`, `tools`, `persistence`, `extensions` and `limitations`. It describes registered handlers and configuration labels only. A registered tool is not a permission grant or a connection check, and `persistence` names the configured backends rather than proving a successful storage probe. The extensions list marks areas such as voice and community bundles as `partial`, and camera and smart home as `planned`.
 
 ## Attachments and Documents
 
-`client.attachments.upload(agentId, sessionId, file, name)` saves a file into the workspace and returns its `UploadedAttachment` (`id`, `name`, `mime`, `size`, `kind`, `path`, `createdAtMs`); pass the id in `attachmentIds` when you [start a run](/sdk/sessions/#attachments). Limits include 10 MiB per image, 1 MiB per text file and 25 MiB per PDF or Office document. Uploading never triggers transcription or extraction. An agent can read an existing workspace PDF, DOCX or XLSX only if the owner grants the `read_document` tool.
+`client.attachments.upload(agentId, sessionId, file, name)` saves a file into the workspace and returns its `UploadedAttachment` (`id`, `name`, `mime`, `size`, `kind`, `path`, `createdAtMs`); pass the id in `attachmentIds` when you [start a run](/sdk/sessions/#attachments). Limits include 10 MiB per image, 1 MiB per text file and 25 MiB per PDF or Office document. Uploading never triggers transcription or extraction. For a workspace file, the agent can use its granted file and command capabilities. Attaching a file grants no new tools.
 
 ## Voice and Speech
 

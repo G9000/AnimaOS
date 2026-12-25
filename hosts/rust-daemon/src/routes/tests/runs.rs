@@ -459,6 +459,7 @@ async fn first_companion_reply_is_reopened_once_from_persisted_history() {
     let directory = tempfile::tempdir().unwrap();
     let store = ControlPlaneStoreConfig::Json(directory.path().join("profile.json"));
     let history_path = directory.path().join("history.sqlite");
+    std::fs::create_dir(directory.path().join("workspace")).unwrap();
     let prompt = "Hello, Nova";
     let reply = "Hello, I am ready.";
     let (agent, session, run) = {
@@ -501,7 +502,6 @@ async fn first_companion_reply_is_reopened_once_from_persisted_history() {
                     },
                     "agent": {
                         "name": "Nova",
-                        "presetId": "chief-of-staff",
                         "bio": "A local companion.",
                         "system": "You are Nova, a local companion.",
                         "provider": "deterministic",

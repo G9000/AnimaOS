@@ -24,16 +24,11 @@ import {
   revealHiddenCharacters,
   type ApprovalDecide,
 } from '../../lib/approvals';
-import {
-  codingAgentDetails,
-  codingAgentHeadline,
-} from '../../lib/needs-you';
+import { codingAgentDetails, codingAgentHeadline } from '../../lib/needs-you';
 import { PLAN_TOOL, parsePlan } from '../../lib/plan';
 import { formatTime } from '../ui-bits';
 import { PlanCard } from './PlanCard';
-import { DocumentEditCard } from '../documents/DocumentEditCard';
 import { ImageApprovalCard } from '../images/ImageApprovalCard';
-import { daemon } from '../../lib/daemon-api';
 import {
   coverage,
   matcherReady,
@@ -43,19 +38,14 @@ import {
 import { setPresenceAsking } from '../../lib/presence';
 import { ChevronIcon, SendIcon } from '../icons';
 
-const loadDocumentReview = (proposalId: string, agentId: string, sessionId: string, options: { signal: AbortSignal }): Promise<unknown> =>
-  daemon.documentEdits.review(proposalId, agentId, sessionId, options);
-
 /** The approval the message box is asking about. The box shows all of it, so
  *  the conversation does not repeat it. */
 export const ComposerApprovalId = createContext<string | null>(null);
 
-/** Images, document edits and plans are reviewed on their own cards. */
+/** Images and plans are reviewed on their own cards. */
 export function decidedInComposer(approval: Approval): boolean {
   return (
-    !['generate_image', 'edit_image', 'apply_document_edit'].includes(
-      approval.tool,
-    ) &&
+    !['generate_image', 'edit_image'].includes(approval.tool) &&
     !(approval.tool === PLAN_TOOL && parsePlan(approval.arguments))
   );
 }
@@ -131,24 +121,28 @@ function MatcherEditor({
  * editable scope for "for this session" and "always".
  */
 export function ApprovalCard(props: ApprovalCardProps) {
-  if (props.approval.tool === 'generate_image' || props.approval.tool === 'edit_image') {
-    return <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />;
-  }
-  if (props.approval.tool === 'apply_document_edit') {
-    return <DocumentEditCard approval={props.approval} onDecide={props.onDecide} load={loadDocumentReview} />;
+  if (
+    props.approval.tool === 'generate_image' ||
+    props.approval.tool === 'edit_image'
+  ) {
+    return (
+      <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />
+    );
   }
   // A plan reads as steps; one cut short falls back to the plain card.
   const plan =
-    props.approval.tool === PLAN_TOOL ? parsePlan(props.approval.arguments) : null;
+    props.approval.tool === PLAN_TOOL
+      ? parsePlan(props.approval.arguments)
+      : null;
   if (plan)
     return (
-    <PlanCard
-      approval={props.approval}
-      plan={plan}
-      onDecide={props.onDecide}
-      canPersist={props.canPersist ?? false}
-      context={props.context}
-    />
+      <PlanCard
+        approval={props.approval}
+        plan={plan}
+        onDecide={props.onDecide}
+        canPersist={props.canPersist ?? false}
+        context={props.context}
+      />
     );
   return props.inline ? (
     <ChatRequest {...props} />
@@ -172,7 +166,11 @@ interface ApprovalCardProps {
 export function RequestDetails({ approval }: { approval: Approval }) {
   const content = requestContent(approval);
   const raw = (
-    <pre className="approval-request-raw" aria-label="Full request" tabIndex={0}>
+    <pre
+      className="approval-request-raw"
+      aria-label="Full request"
+      tabIndex={0}
+    >
       {revealHiddenCharacters(approval.arguments)}
     </pre>
   );
@@ -393,8 +391,7 @@ function ChatRequest({
               )}
               {!canPersist && (
                 <p className="approval-ask-note">
-                  “Always allow” works only for the agent you are talking
-                  with.
+                  “Always allow” works only for the agent you are talking with.
                 </p>
               )}
             </div>

@@ -12,7 +12,6 @@ import { ConnectorsView } from './ConnectorsView';
 import { communityBundlesOwnerApi, mcpOwnerApi } from '../lib/daemon-api';
 import { communityBundle } from '../test/community-bundles';
 const api = vi.hoisted(() => ({
-  getComparison: vi.fn(),
   calendarStatus: vi.fn(),
   driveStatus: vi.fn(),
   connectDrive: vi.fn(),
@@ -41,11 +40,7 @@ const microsoftFiles = vi.hoisted(() => ({
   disconnect: vi.fn(),
 }));
 vi.mock('@animaos/sdk', () => ({
-  createDaemonClient: () => ({
-    connectors: api,
-    microsoftFiles,
-    quoteComparisons: { get: api.getComparison },
-  }),
+  createDaemonClient: () => ({ connectors: api, microsoftFiles }),
 }));
 const connector = {
   id: 'gmail-1',

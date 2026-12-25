@@ -658,7 +658,6 @@ mod agent_tests {
             crate::tools::ToolRegistry::new(),
             crate::tools::new_shared_process_manager_with_limit(1),
             Some(root.to_path_buf()),
-            None,
         )
     }
 

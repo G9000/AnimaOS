@@ -50,8 +50,8 @@ function scope() {
     routes: [
       { id: 'index', method: 'GET', path: '/' },
       { id: 'script', method: 'GET', path: '/app.js' },
-      { id: 'submit', method: 'POST', path: '/quote' },
-      { id: 'csv', method: 'GET', path: '/quote.csv' },
+      { id: 'submit', method: 'POST', path: '/export' },
+      { id: 'csv', method: 'GET', path: '/export.csv' },
     ],
     inputIds: ['input-1'],
     limits: {
@@ -77,7 +77,7 @@ function publicScope() {
     inputIds: [],
     routes: [
       { id: 'index', method: 'GET', path: '/' },
-      { id: 'csv', method: 'GET', path: '/quote.csv' },
+      { id: 'csv', method: 'GET', path: '/export.csv' },
     ],
   };
 }
@@ -443,7 +443,7 @@ test('m63_public_guard_charges_refusals_and_only_admits_exact_navigation_or_type
       publicScope(),
       {
         ...request,
-        url: publicScope().origin + '/quote.csv',
+        url: publicScope().origin + '/export.csv',
         navigation: false,
         download: true,
       },
@@ -937,7 +937,7 @@ test(
 function bootstrap() {
   return {
     protocol: 1,
-    policyId: 'supplier-quote',
+    policyId: 'resource-export',
     policyDigest: 'a'.repeat(64),
     scope: scope(),
     expiresAtMs: Date.now() + 120_000,
@@ -951,7 +951,7 @@ function bootstrap() {
       {
         id: 'input-1',
         filePath: 'C:\\m46-owned\\task-1\\inputs\\input-1.csv',
-        bytes: Buffer.byteLength('quantity,max_delivery_days\n3,2\n'),
+        bytes: Buffer.byteLength('quantity,max_processing_ms\n3,2\n'),
         sha256: 'c'.repeat(64),
       },
     ],
@@ -1031,7 +1031,7 @@ test('m46_valid_abw1_open_frame_decodes_exact_scope_and_accounts_encoded_wire_by
 
 test('m46_finite_core_operation_decode_preserves_literal_type_and_selected_input_identity', () => {
   const selected = scope();
-  const literal = '  supplierA "literal quotes"\n空  ';
+  const literal = '  resourceA "literal quotes"\n空  ';
   const operations = [
     { kind: 'type', node: { token: 'node-1' }, text: literal },
     { kind: 'type', node: { token: 'node-2' }, text: '' },
@@ -1128,7 +1128,7 @@ function observation() {
     documentGeneration: 1,
     routeId: 'index',
     nodes: [
-      { node: { token: 'node-1' }, role: 'button', label: 'Select supplier' },
+      { node: { token: 'node-1' }, role: 'button', label: 'Select resource' },
     ],
     shortened: false,
     omittedNodes: 0,
@@ -1865,7 +1865,7 @@ test('m46_request_guard_denies_every_nonexact_destination_method_page_channel_an
 test('m46_request_guard_requires_active_post_download_and_single_navigation_windows_and_shared_budget', () => {
   const post = intercepted({
     method: 'POST',
-    url: scope().origin + '/quote',
+    url: scope().origin + '/export',
     bodyBytes: 1024,
   });
   const idle = requestWindow();
@@ -1886,7 +1886,7 @@ test('m46_request_guard_requires_active_post_download_and_single_navigation_wind
     () =>
       guardRequest(
         scope(),
-        intercepted({ url: scope().origin + '/quote.csv', download: true }),
+        intercepted({ url: scope().origin + '/export.csv', download: true }),
         wrongDownload,
       ),
     'denied',
@@ -2069,7 +2069,7 @@ test('m46_bounded_response_refuses_unsolicited_attachments_wrong_csv_type_and_an
     ),
     (error) => error.code === 'denied',
   );
-  const correct = streamResponse(['supplier,quantity\nsupplierA,3\n'], {
+  const correct = streamResponse(['resource,quantity\nresourceA,3\n'], {
     headers: {
       'content-type': 'text/csv; charset=utf-8',
       'content-disposition': 'attachment',
@@ -2080,7 +2080,7 @@ test('m46_bounded_response_refuses_unsolicited_attachments_wrong_csv_type_and_an
     responseLimits({ kind: 'csv', bodyBytes: 16384, allowAttachment: true }),
     responseControl(),
   );
-  assert.equal(result.body.toString(), 'supplier,quantity\nsupplierA,3\n');
+  assert.equal(result.body.toString(), 'resource,quantity\nresourceA,3\n');
   assert.equal(Object.hasOwn(result.headers, 'content-disposition'), false);
 });
 
@@ -2189,7 +2189,7 @@ test(
   async () => {
     const cwd = await filesystem.mkdtemp(path.join(tmpdir(), 'anima-m46-cli-'));
     try {
-      const criteria = Buffer.from('quantity,max_delivery_days\n3,2\n');
+      const criteria = Buffer.from('quantity,max_processing_ms\n3,2\n');
       const supplied = bootstrap();
       supplied.privateRoot = cwd;
       supplied.installation.browserExecutable = path.join(
@@ -2266,16 +2266,16 @@ test('m46_pinned_yaml_snapshot_adaptation_preserves_names_refs_and_honest_omissi
     '  - button "Upload criteria" [ref=e1]',
     '  - textbox "Literal \\"quotes\\"" [active] [ref=e2]',
     '  - button [ref=e3]',
-    '  - text: supplierA,3,12.50,37.50,2',
+    '  - text: resourceA,3,12.50,37.50,2',
     '  - link "Download CSV" [ref=e4]:',
-    '    - /url: /quote.csv',
+    '    - /url: /export.csv',
   ].join('\n');
   const evidence = snapshotEvidence(snapshot, pinnedYaml);
   assert.equal(evidence.omittedNodes, 2);
   assert.deepEqual(evidence.entries, [
     { role: 'button', label: 'Upload criteria', ref: 'e1' },
     { role: 'textbox', label: 'Literal "quotes"', ref: 'e2' },
-    { role: 'text', label: 'supplierA,3,12.50,37.50,2' },
+    { role: 'text', label: 'resourceA,3,12.50,37.50,2' },
     { role: 'link', label: 'Download CSV', ref: 'e4' },
   ]);
   const quoted = snapshotEvidence(
@@ -2396,6 +2396,7 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
     chromium: {
       async launch(options) {
         order.push('launch');
+        hooks.launchOptions = options;
         assert.equal(options.chromiumSandbox, true);
         assert.equal(
           options.executablePath,
@@ -2417,9 +2418,10 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
     ...overrides,
   };
   dependencies.chromium.launchPersistentContext ??= async (
-    _directory,
+    directory,
     options,
   ) => {
+    hooks.profileDirectory = directory;
     const {
       serviceWorkers,
       acceptDownloads,
@@ -2431,6 +2433,13 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
       ...launch
     } = options;
     const launched = await dependencies.chromium.launch(launch);
+    if (publicPolicy !== 'interactive') {
+      return {
+        pages: () => [{ close: async () => order.push('startup-page-close') }],
+        browser: () => launched,
+        close: () => launched.close(),
+      };
+    }
     return launched.newContext({
       serviceWorkers,
       acceptDownloads,
@@ -2450,7 +2459,7 @@ function pinDownloadPageSpy(setup) {
   const anchor = {
     tagName: 'A',
     isConnected: true,
-    getAttribute: (name) => (name === 'href' ? '/quote.csv' : null),
+    getAttribute: (name) => (name === 'href' ? '/export.csv' : null),
   };
   const elementHandle = () => ({
     node: anchor,
@@ -2468,7 +2477,7 @@ function pinDownloadPageSpy(setup) {
   setup.page.goto = async (url) => {
     currentUrl = url;
   };
-  setup.page.ariaSnapshot = async () => '- link "Download quote CSV" [ref=e1]';
+  setup.page.ariaSnapshot = async () => '- link "Download export CSV" [ref=e1]';
   setup.page.locator = (selector) => {
     assert.equal(selector, 'aria-ref=e1');
     return { count: async () => 1, elementHandle: async () => elementHandle() };
@@ -2655,6 +2664,53 @@ test('interactive owner takeover fences observations and invalidates old nodes w
     assert.equal(supplied.scope.limits.scopeMs, 120000);
   } finally {
     await session.close();
+  }
+});
+
+test('disposable Chromium settings suppress browser identity retries without admitting account traffic', async () => {
+  for (const mode of [false, 'interactive']) {
+    const supplied = bootstrap();
+    if (mode === 'interactive') {
+      supplied.scope = interactiveScope();
+      supplied.inputs = [];
+    }
+    const fatals = [];
+    const setup = adapterSetupSpy(
+      { onFatal: (error) => fatals.push(error.code) },
+      mode,
+    );
+    pinDownloadPageSpy(setup);
+    const session = await createMaintainedSession(supplied, setup.dependencies);
+    try {
+      assert.equal(
+        setup.hooks.profileDirectory,
+        path.win32.join(supplied.privateRoot, 'profile-context'),
+      );
+      assert.ok(
+        setup.hooks.launchOptions.args.includes(
+          '--gaia-config-contents={"urls":{"list_accounts_url":{"url":"about:blank"}}}',
+        ),
+      );
+      if (!mode) {
+        assert.ok(setup.order.includes('startup-page-close'));
+        assert.ok(
+          setup.order.indexOf('startup-page-close') <
+            setup.order.indexOf('context'),
+        );
+      }
+      const navigate = executeMessage({ kind: 'navigate', routeId: 'index' });
+      navigate.payload.contextId = session.contextId;
+      await session.execute(navigate);
+      setup.hooks.denyProxy.onRequest('denied', {
+        method: 'CONNECT',
+        authority: 'accounts.google.com:443',
+      });
+      assert.deepEqual(fatals, ['denied']);
+      assert.equal(session.counters().requestsUsed, 1);
+      assert.equal(session.diagnostics().blockedRequests, 1);
+    } finally {
+      await session.close();
+    }
   }
 });
 
@@ -3648,7 +3704,7 @@ test('m46_maintained_adapter_http_hook_uses_manual_fetch_and_never_fulfills_a_re
       assert.deepEqual(options.headers, { 'accept-encoding': 'identity' });
       return new Response(null, {
         status: 302,
-        headers: { location: scope().origin + '/quote.csv' },
+        headers: { location: scope().origin + '/export.csv' },
       });
     },
   });
@@ -3741,7 +3797,7 @@ test(
   { skip: process.platform !== 'win32' },
   async () => {
     const csv = Buffer.from(
-      'supplier,quantity,unit_price,total,delivery_days\nsupplierA,3,12.50,37.50,2\n',
+      'resource,quantity,size_in_kb,total,processing_ms\nresourceA,3,12.50,37.50,2\n',
     );
     for (const scenario of ['success', 'redirect', 'shared-budget']) {
       const cwd = await filesystem.mkdtemp(
@@ -3754,8 +3810,16 @@ test(
         supplied.inputs = [];
         supplied.scope.inputIds = [];
         supplied.outputs = [
-          { id: 'csv-1', kind: 'csv', filePath: path.join(cwd, 'quote-1.csv') },
-          { id: 'csv-2', kind: 'csv', filePath: path.join(cwd, 'quote-2.csv') },
+          {
+            id: 'csv-1',
+            kind: 'csv',
+            filePath: path.join(cwd, 'export-1.csv'),
+          },
+          {
+            id: 'csv-2',
+            kind: 'csv',
+            filePath: path.join(cwd, 'export-2.csv'),
+          },
           {
             id: 'shot-1',
             kind: 'screenshot',
@@ -3781,7 +3845,7 @@ test(
               return new Response(Buffer.alloc(65_536), {
                 headers: { 'content-type': 'application/javascript' },
               });
-            assert.equal(url, supplied.scope.origin + '/quote.csv');
+            assert.equal(url, supplied.scope.origin + '/export.csv');
             if (scenario === 'redirect')
               return new Response(null, {
                 status: 302,
@@ -3790,7 +3854,7 @@ test(
             return new Response(csv, {
               headers: {
                 'content-type': 'text/csv',
-                'content-disposition': 'attachment; filename=quote.csv',
+                'content-disposition': 'attachment; filename=export.csv',
               },
             });
           },
@@ -3842,8 +3906,8 @@ test(
           }
           assert.equal(reply.counters.actionsUsed, 3);
           assert.deepEqual(fetched, [
-            supplied.scope.origin + '/quote.csv',
-            supplied.scope.origin + '/quote.csv',
+            supplied.scope.origin + '/export.csv',
+            supplied.scope.origin + '/export.csv',
           ]);
           assert.deepEqual(fatals, []);
         } else {

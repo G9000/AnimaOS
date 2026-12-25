@@ -55,7 +55,6 @@ it.each(['queued', 'running'] as const)(
   },
 );
 
-
 // These suites check the detailed view; Show work off has its own tests.
 beforeEach(() => saveAppearancePreferences({ showWork: true }));
 afterEach(() => saveAppearancePreferences({ showWork: false }));
@@ -259,7 +258,9 @@ describe('RunActivity', () => {
         actions={{ onSteerQueued }}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Steer' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Steer' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows the compaction phase and a check-in’s run without its prompt', () => {
@@ -337,14 +338,14 @@ describe('RunActivity', () => {
       />,
     );
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Waiting for your OK',
-    );
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your OK');
     expect(screen.getAllByText('Waiting for your OK')[0]).toBeVisible();
     expect(screen.queryByText('Working')).not.toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Approval needed: bash' });
     expect(within(card).getByText('git status')).toBeVisible();
-    expect(within(card).queryByRole('button', { name: /Always allow/ })).toBeNull();
+    expect(
+      within(card).queryByRole('button', { name: /Always allow/ }),
+    ).toBeNull();
     await user.click(
       within(card).getByRole('button', { name: 'Ask less often' }),
     );
@@ -355,9 +356,7 @@ describe('RunActivity', () => {
     expect(onDecideApproval).toHaveBeenCalledWith(approval, {
       decision: 'allow_once',
     });
-    expect(
-      await within(card).findByText('Allowed. Continuing…'),
-    ).toBeVisible();
+    expect(await within(card).findByText('Allowed. Continuing…')).toBeVisible();
   });
 
   it('marks only the tool waiting on an approval as paused', async () => {
@@ -640,7 +639,9 @@ describe('RunOutcomeCard', () => {
     });
     expect(within(recordedActions).getAllByText('Wrote file')).toHaveLength(2);
     // Raw previews wait behind Details; each row reads as one line.
-    expect(within(recordedActions).getAllByText('Wrote file')[0]).not.toBeVisible();
+    expect(
+      within(recordedActions).getAllByText('Wrote file')[0],
+    ).not.toBeVisible();
     expect(within(recordedActions).getAllByText('Write file')).toHaveLength(3);
     expect(
       within(recordedActions).getAllByText('path: <script>notes.txt</script>'),
@@ -733,7 +734,9 @@ describe('RunOutcomeCard', () => {
         />
       </>,
     );
-    expect(screen.getAllByText(/^This reply ran out of time\./)).toHaveLength(2);
+    expect(screen.getAllByText(/^This reply ran out of time\./)).toHaveLength(
+      2,
+    );
     expect(screen.queryByText(/Shared execution deadline/)).toBeNull();
   });
 
@@ -967,7 +970,7 @@ describe('PendingMessage', () => {
   });
 });
 
-describe('ToolBlock coding-agent status', () => {
+describe('ToolBlock external agent status', () => {
   const started: ToolStep = {
     ...step,
     stepId: 'run_1:2',
@@ -986,7 +989,7 @@ describe('ToolBlock coding-agent status', () => {
     }),
   };
 
-  it('shows a coding agent as running while a later prompt to it is still in flight', () => {
+  it('shows an external agent as running while a later prompt to it is still in flight', () => {
     const prompting: ToolStep = {
       ...step,
       stepId: 'run_1:3',

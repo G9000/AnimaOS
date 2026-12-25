@@ -82,11 +82,27 @@ function renderView(overrides: Partial<SessionViewProps> = {}) {
   };
 }
 
-const capabilityInventory = (supported = true) => ({ schemaVersion: 1, tools: [], persistence: { controlPlane: 'sqlite', memory: 'sqlite', executionJournal: true }, extensions: [], limitations: [], ...(supported ? { runtime: { images: { ledgerVersion: 1, observationVersion: 1 } } } : {}) }) as Awaited<ReturnType<typeof daemon.capabilities>>;
+const capabilityInventory = (supported = true) =>
+  ({
+    schemaVersion: 1,
+    tools: [],
+    persistence: {
+      controlPlane: 'sqlite',
+      memory: 'sqlite',
+      executionJournal: true,
+    },
+    extensions: [],
+    limitations: [],
+    ...(supported
+      ? { runtime: { images: { ledgerVersion: 1, observationVersion: 1 } } }
+      : {}),
+  }) as Awaited<ReturnType<typeof daemon.capabilities>>;
 
 beforeEach(() => {
   vi.spyOn(daemon, 'capabilities').mockResolvedValue(capabilityInventory());
-  vi.spyOn(daemon.images, 'list').mockImplementation(() => new Promise(() => {}));
+  vi.spyOn(daemon.images, 'list').mockImplementation(
+    () => new Promise(() => {}),
+  );
   // The header reads the session's usage; most tests have none.
   vi.spyOn(daemon, 'getSession').mockResolvedValue(sessionFixture('room-7'));
   vi.spyOn(daemon.interactions, 'list').mockResolvedValue([]);
@@ -99,10 +115,23 @@ beforeEach(() => {
 describe('input controls', () => {
   it('keeps questions in the transcript and clears waiting after an answer', async () => {
     const request = {
-      id: 'question-1', agentId: 'agent-main', sessionId: 'chat:question',
-      runId: 'run-question', toolCallId: 'tc', revision: 1, createdAtMs: 1,
-      status: 'pending' as const, response: null,
-      questions: [{ id: 'q', question: 'How often?', multiSelect: false, choices: [{ id: 'daily', label: 'Every day' }] }],
+      id: 'question-1',
+      agentId: 'agent-main',
+      sessionId: 'chat:question',
+      runId: 'run-question',
+      toolCallId: 'tc',
+      revision: 1,
+      createdAtMs: 1,
+      status: 'pending' as const,
+      response: null,
+      questions: [
+        {
+          id: 'q',
+          question: 'How often?',
+          multiSelect: false,
+          choices: [{ id: 'daily', label: 'Every day' }],
+        },
+      ],
     };
     vi.mocked(daemon.interactions.list).mockResolvedValue([request]);
     vi.spyOn(daemon.interactions, 'answer').mockImplementation(async () => {
@@ -110,15 +139,34 @@ describe('input controls', () => {
       vi.mocked(daemon.interactions.list).mockResolvedValue([answered]);
       return answered;
     });
-    const view = renderView({ session: sessionFixture('chat:question', { mainChat: true }) });
-    const card = await screen.findByRole('region', { name: 'Question from Anima' });
+    const view = renderView({
+      session: sessionFixture('chat:question', { mainChat: true }),
+    });
+    const card = await screen.findByRole('region', {
+      name: 'Question from Anima',
+    });
     expect(card.closest('.studio-message-tail')).not.toBeNull();
     expect(card).not.toHaveClass('approval-card');
-    await waitFor(() => expect(getPresenceSnapshotForTest().waitingRunIds).toEqual(['run-question']));
-    expect(agentStatusText({ online: true, presence: 'attention', workingHelpers: 0, waitingForAnswer: true })).toBe('Waiting for your answer');
+    await waitFor(() =>
+      expect(getPresenceSnapshotForTest().waitingRunIds).toEqual([
+        'run-question',
+      ]),
+    );
+    expect(
+      agentStatusText({
+        online: true,
+        presence: 'attention',
+        workingHelpers: 0,
+        waitingForAnswer: true,
+      }),
+    ).toBe('Waiting for your answer');
     await userEvent.click(screen.getByRole('radio', { name: 'Every day' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Submit answers' }));
-    await waitFor(() => expect(getPresenceSnapshotForTest().waitingRunIds).toEqual([]));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Submit answers' }),
+    );
+    await waitFor(() =>
+      expect(getPresenceSnapshotForTest().waitingRunIds).toEqual([]),
+    );
     view.rerender({ session: sessionFixture('another-chat') });
     expect(getPresenceSnapshotForTest().waitingRunIds).toEqual([]);
   });
@@ -134,7 +182,8 @@ describe('input controls', () => {
     mode: { plan, canPlan: true, onChange: vi.fn() },
     model: { provider: 'openai', current: 'gpt-5.4', onPick: vi.fn() },
   });
-  const chip = () => screen.queryByRole('button', { name: /Change how it works/ });
+  const chip = () =>
+    screen.queryByRole('button', { name: /Change how it works/ });
 
   afterEach(() => saveAppearancePreferences({ advancedInput: false }));
 
@@ -162,7 +211,8 @@ describe('input controls', () => {
         approvals: ids.map((id) => approvalFixture(id)),
       },
     ];
-    const box = () => screen.getByRole('region', { name: 'Approval needed: bash' });
+    const box = () =>
+      screen.getByRole('region', { name: 'Approval needed: bash' });
 
     it('asks in the box, once, and tells the agent what to change', async () => {
       const onDecideApproval = vi.fn().mockResolvedValue(null);
@@ -172,8 +222,12 @@ describe('input controls', () => {
         actions: { onDecideApproval, companionAgentId: 'agent-main' },
       });
       expect(box().closest('.composer-bar')).not.toBeNull();
-      expect(within(box()).getByRole('heading', { name: 'Run this command?' })).toBeVisible();
-      expect(within(box()).getByLabelText('Command')).toHaveTextContent('git status');
+      expect(
+        within(box()).getByRole('heading', { name: 'Run this command?' }),
+      ).toBeVisible();
+      expect(within(box()).getByLabelText('Command')).toHaveTextContent(
+        'git status',
+      );
       expect(screen.getAllByText('git status')).toHaveLength(1);
       expect(screen.getAllByRole('button', { name: 'Run it' })).toHaveLength(1);
       const words = screen.getByRole('textbox', { name: 'Say what to change' });
@@ -182,17 +236,28 @@ describe('input controls', () => {
         expect.objectContaining({ id: 'apr_1' }),
         { decision: 'deny', note: 'Use the short status' },
       );
-      expect(await screen.findByText('Not allowed. Passing on your change…')).toBeVisible();
+      expect(
+        await screen.findByText('Not allowed. Passing on your change…'),
+      ).toBeVisible();
     });
 
     it('keeps a message being written, and never sends it as an answer', async () => {
       const onDecideApproval = vi.fn().mockResolvedValue(null);
-      const composer = { ...composerWith(false), draft: 'Also check the tests', runActive: true, onStop: vi.fn() };
+      const composer = {
+        ...composerWith(false),
+        draft: 'Also check the tests',
+        runActive: true,
+        onStop: vi.fn(),
+      };
       renderView({
-        session: sessionFixture('chat:1'), composer, runs: waiting('apr_1'),
+        session: sessionFixture('chat:1'),
+        composer,
+        runs: waiting('apr_1'),
         actions: { onDecideApproval, companionAgentId: 'agent-main' },
       });
-      expect(screen.queryByRole('textbox', { name: 'Say what to change' })).toBeNull();
+      expect(
+        screen.queryByRole('textbox', { name: 'Say what to change' }),
+      ).toBeNull();
       const input = screen.getByRole('textbox', { name: 'Message Nova' });
       await userEvent.type(input, '{Enter}');
       expect(composer.onSend).toHaveBeenCalledTimes(1);
@@ -203,40 +268,60 @@ describe('input controls', () => {
 
     it('keeps the buttons of a second request on its own card', () => {
       renderView({
-        session: sessionFixture('chat:1'), runs: waiting('apr_1', 'apr_2'),
+        session: sessionFixture('chat:1'),
+        runs: waiting('apr_1', 'apr_2'),
         actions: { onDecideApproval: vi.fn(), companionAgentId: 'agent-main' },
       });
       expect(screen.getAllByRole('button', { name: 'Run it' })).toHaveLength(2);
-      expect(screen.getAllByRole('region', { name: 'Approval needed: bash' })).toHaveLength(2);
+      expect(
+        screen.getAllByRole('region', { name: 'Approval needed: bash' }),
+      ).toHaveLength(2);
     });
   });
 
   it('lets an owner review, customize and queue several suggested checks in ordinary chat', () => {
-    const composer = { ...composerWith(false), draft: 'Create reports/totals.xlsx', onSteer: vi.fn(), runActive: true };
+    const composer = {
+      ...composerWith(false),
+      draft: 'Create reports/totals.csv',
+      onSteer: vi.fn(),
+      runActive: true,
+    };
     renderView({ session: sessionFixture('chat:outcome'), composer });
-    expect(screen.getByRole('region', { name: 'Suggested checks' })).toHaveTextContent('reports/totals.xlsx');
+    expect(
+      screen.getByRole('region', { name: 'Suggested checks' }),
+    ).toHaveTextContent('reports/totals.csv');
     fireEvent.click(screen.getByRole('button', { name: 'Review checks' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove check 2' }));
     fireEvent.click(screen.getByRole('button', { name: /Add check/ }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Required text' }), { target: { value: 'Final total' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Require my acceptance' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Required text' }), {
+      target: { value: 'Final total' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Require my acceptance' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
     expect(composer.onSend).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Nova' }), { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Nova' }), {
+      key: 'Enter',
+      ctrlKey: true,
+    });
     expect(composer.onSteer).not.toHaveBeenCalled();
     expect(composer.onSend).toHaveBeenCalledTimes(1);
-    expect(composer.onSend).toHaveBeenCalledWith(undefined, undefined, {
+    expect(composer.onSend).toHaveBeenCalledWith(undefined, {
       criteria: [
-        { id: 'saved', kind: 'file_exists', path: 'reports/totals.xlsx' },
-        { id: 'formulas', kind: 'document', path: 'reports/totals.xlsx', check: 'recalculated_without_errors' },
+        { id: 'saved', kind: 'file_exists', path: 'reports/totals.csv' },
         { id: 'check-1', kind: 'response_text', contains: 'Final total' },
-      ], maxCorrections: 0, acceptance: 'owner_required',
+      ],
+      maxCorrections: 0,
+      acceptance: 'owner_required',
     });
   });
 
   it('replaces the offer on an input edit and never sends old or declined checks', () => {
     const composer = { ...composerWith(false), draft: 'Write first.md' };
-    const view = renderView({ session: sessionFixture('chat:outcome'), composer });
+    const view = renderView({
+      session: sessionFixture('chat:outcome'),
+      composer,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
     view.rerender({ composer: { ...composer, draft: 'Write second.md' } });
     const offered = screen.getByRole('region', { name: 'Suggested checks' });
@@ -256,63 +341,105 @@ describe('input controls', () => {
     expect(screen.getByRole('button', { name: 'Use checks' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(composer.onSend.mock.calls).toEqual([[undefined]]);
-    view.rerender({ session: sessionFixture('child', { parentRunId: 'helper' }) });
+    view.rerender({
+      session: sessionFixture('child', { parentRunId: 'helper' }),
+    });
     expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
   });
 
   it('limits source coverage to project chat and clears it for a dedicated browser task', () => {
-    const composer = { ...composerWith(false), draft: 'Summarize the project sources' };
+    const composer = {
+      ...composerWith(false),
+      draft: 'Summarize the project sources',
+    };
     const view = renderView({ session: sessionFixture('plain'), composer });
     expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
-    const session = sessionFixture('project', { projectId: 'reports', projectBindingRevision: 1 });
+    const session = sessionFixture('project', {
+      projectId: 'reports',
+      projectBindingRevision: 1,
+    });
     view.rerender({ session });
     fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
-    view.rerender({ session, browserTask: {
-      selection: { policyId: 'quotes', selectedInputIds: [] }, attachments: [], onSelection: vi.fn(),
-    } });
+    view.rerender({
+      session,
+      browserTask: {
+        selection: { policyId: 'quotes', selectedInputIds: [] },
+        attachments: [],
+        onSelection: vi.fn(),
+      },
+    });
     expect(screen.queryByRole('button', { name: 'Review checks' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(composer.onSend.mock.calls).toEqual([[undefined]]);
   });
 
   it('resends literal recovered checks without a side question and explicitly supports removing them', () => {
-    const outcome = { criteria: [{ id: 'one', kind: 'file_exists' as const, path: 'report.txt' }] };
-    const composer = { ...composerWith(false), draft: '/btw write report.txt', outcome };
+    const outcome = {
+      criteria: [
+        { id: 'one', kind: 'file_exists' as const, path: 'report.txt' },
+      ],
+    };
+    const composer = {
+      ...composerWith(false),
+      draft: '/btw write report.txt',
+      outcome,
+    };
     renderView({ session: sessionFixture('chat:outcome'), composer });
-    expect(screen.queryByRole('button', { name: 'Ask side question' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Ask side question' }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(composer.onSend).toHaveBeenCalledWith(undefined, undefined, outcome);
+    expect(composer.onSend).toHaveBeenCalledWith(undefined, outcome);
     fireEvent.click(screen.getByRole('button', { name: 'Remove checks' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(composer.onSend).toHaveBeenLastCalledWith(undefined, undefined, null);
+    expect(composer.onSend).toHaveBeenLastCalledWith(undefined, null);
   });
 
   it('keeps manual checks available through Advanced input for requests without a suggestion', async () => {
     const composer = { ...composerWith(false), draft: 'Prepare the report' };
-    const view = renderView({ session: sessionFixture('chat:outcome'), composer });
+    const view = renderView({
+      session: sessionFixture('chat:outcome'),
+      composer,
+    });
     expect(screen.queryByText('Success criteria')).toBeNull();
     act(() => saveAppearancePreferences({ advancedInput: true }));
     view.rerender({});
     fireEvent.click(screen.getByText('Success criteria'));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Check this result' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Required text' }), { target: { value: 'All checks passed' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Require my acceptance' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Check this result' }),
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Required text' }), {
+      target: { value: 'All checks passed' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Require my acceptance' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(composer.onSend).toHaveBeenCalledWith(undefined, undefined, {
-      criteria: [{ id: 'result', kind: 'response_text', contains: 'All checks passed' }],
-      maxCorrections: 2, acceptance: 'owner_required',
+    expect(composer.onSend).toHaveBeenCalledWith(undefined, {
+      criteria: [
+        { id: 'result', kind: 'response_text', contains: 'All checks passed' },
+      ],
+      maxCorrections: 2,
+      acceptance: 'owner_required',
     });
   });
 
   it('blocks an enabled empty criterion and ignores it after Advanced input is switched off', () => {
     saveAppearancePreferences({ advancedInput: true });
     const composer = { ...composerWith(false), draft: 'Prepare the report' };
-    const view = renderView({ session: sessionFixture('chat:outcome'), composer });
+    const view = renderView({
+      session: sessionFixture('chat:outcome'),
+      composer,
+    });
     fireEvent.click(screen.getByText('Success criteria'));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Check this result' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Check this result' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(composer.onSend).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter the text the result must contain.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter the text the result must contain.',
+    );
     act(() => saveAppearancePreferences({ advancedInput: false }));
     view.rerender({});
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -322,73 +449,153 @@ describe('input controls', () => {
 
 describe('artifact conversation layout', () => {
   it('returns the chosen saved image to the composer with its original identity and no automatic send', async () => {
-    const attachment = { id: 'saved-image', name: 'Saved picture.png', mime: 'image/png', size: 20, kind: 'image' as const, path: 'attachments/saved.png', createdAtMs: 2 };
-    vi.mocked(daemon.images.list).mockResolvedValue({ clearGeneration: 0, provider: 'openai', model: 'gpt-image-2.5-sunburst', operations: [{ id: 'op', prompt: 'A bird', sourceAttachmentId: null, createdAtMs: 1, status: 'succeeded', version: { id: 'v', attachment, parentAttachmentId: null, width: 1024, height: 1024, model: 'gpt-image-2.5-sunburst', createdAtMs: 2 } }] });
-    vi.spyOn(daemon, 'downloadAttachment').mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    const attachment = {
+      id: 'saved-image',
+      name: 'Saved picture.png',
+      mime: 'image/png',
+      size: 20,
+      kind: 'image' as const,
+      path: 'attachments/saved.png',
+      createdAtMs: 2,
+    };
+    vi.mocked(daemon.images.list).mockResolvedValue({
+      clearGeneration: 0,
+      provider: 'openai',
+      model: 'gpt-image-2.5-sunburst',
+      operations: [
+        {
+          id: 'op',
+          prompt: 'A bird',
+          sourceAttachmentId: null,
+          createdAtMs: 1,
+          status: 'succeeded',
+          version: {
+            id: 'v',
+            attachment,
+            parentAttachmentId: null,
+            width: 1024,
+            height: 1024,
+            model: 'gpt-image-2.5-sunburst',
+            createdAtMs: 2,
+          },
+        },
+      ],
+    });
+    vi.spyOn(daemon, 'downloadAttachment').mockResolvedValue(
+      new Blob(['png'], { type: 'image/png' }),
+    );
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:saved');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const onUseSaved = vi.fn().mockReturnValue(true);
-    const composer = { draft: '', setDraft: vi.fn(), sending: false, disabled: false, offline: false, onSend: vi.fn(), error: null, onDismissError: vi.fn(), attachments: { items: [], onAdd: vi.fn(), onRemove: vi.fn(), onUseSaved } };
+    const composer = {
+      draft: '',
+      setDraft: vi.fn(),
+      sending: false,
+      disabled: false,
+      offline: false,
+      onSend: vi.fn(),
+      error: null,
+      onDismissError: vi.fn(),
+      attachments: { items: [], onAdd: vi.fn(), onRemove: vi.fn(), onUseSaved },
+    };
     renderView({ session: sessionFixture('chat:images'), composer });
-    fireEvent.click(await screen.findByRole('button', { name: 'Open image version 1' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open image version 1' }),
+    );
     await screen.findByRole('img', { name: 'Saved picture.png' });
     fireEvent.click(screen.getByRole('button', { name: 'Edit in chat' }));
     expect(onUseSaved).toHaveBeenCalledWith(attachment);
     expect(composer.onSend).not.toHaveBeenCalled();
     expect(composer.setDraft).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Message Nova' }),
+      ).toHaveFocus(),
+    );
   });
   it('requires removing another image instead of silently changing the selected edit input', async () => {
-    const attachment = { id: 'saved-image', name: 'Saved picture.png', mime: 'image/png', size: 20, kind: 'image' as const, path: 'attachments/saved.png', createdAtMs: 2 };
-    vi.mocked(daemon.images.list).mockResolvedValue({ clearGeneration: 0, provider: 'openai', model: 'gpt-image-2.5-sunburst', operations: [{ id: 'op', prompt: 'A bird', sourceAttachmentId: null, createdAtMs: 1, status: 'succeeded', version: { id: 'v', attachment, parentAttachmentId: null, width: 1024, height: 1024, model: 'gpt-image-2.5-sunburst', createdAtMs: 2 } }] });
-    vi.spyOn(daemon, 'downloadAttachment').mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    const attachment = {
+      id: 'saved-image',
+      name: 'Saved picture.png',
+      mime: 'image/png',
+      size: 20,
+      kind: 'image' as const,
+      path: 'attachments/saved.png',
+      createdAtMs: 2,
+    };
+    vi.mocked(daemon.images.list).mockResolvedValue({
+      clearGeneration: 0,
+      provider: 'openai',
+      model: 'gpt-image-2.5-sunburst',
+      operations: [
+        {
+          id: 'op',
+          prompt: 'A bird',
+          sourceAttachmentId: null,
+          createdAtMs: 1,
+          status: 'succeeded',
+          version: {
+            id: 'v',
+            attachment,
+            parentAttachmentId: null,
+            width: 1024,
+            height: 1024,
+            model: 'gpt-image-2.5-sunburst',
+            createdAtMs: 2,
+          },
+        },
+      ],
+    });
+    vi.spyOn(daemon, 'downloadAttachment').mockResolvedValue(
+      new Blob(['png'], { type: 'image/png' }),
+    );
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:saved');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const onUseSaved = vi.fn().mockReturnValue(true);
     const onSend = vi.fn();
     const onRemove = vi.fn();
-    renderView({ session: sessionFixture('chat:images'), composer: { draft: '', setDraft: vi.fn(), sending: false, disabled: false, offline: false, onSend, error: null, onDismissError: vi.fn(), attachments: { items: [{ localId: 'other', name: 'other.png', kind: 'image', status: 'ready', progress: 100, attachment: { ...attachment, id: 'other-image' } }], onAdd: vi.fn(), onRemove, onUseSaved } } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Open image version 1' }));
+    renderView({
+      session: sessionFixture('chat:images'),
+      composer: {
+        draft: '',
+        setDraft: vi.fn(),
+        sending: false,
+        disabled: false,
+        offline: false,
+        onSend,
+        error: null,
+        onDismissError: vi.fn(),
+        attachments: {
+          items: [
+            {
+              localId: 'other',
+              name: 'other.png',
+              kind: 'image',
+              status: 'ready',
+              progress: 100,
+              attachment: { ...attachment, id: 'other-image' },
+            },
+          ],
+          onAdd: vi.fn(),
+          onRemove,
+          onUseSaved,
+        },
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open image version 1' }),
+    );
     await screen.findByRole('img', { name: 'Saved picture.png' });
     fireEvent.click(screen.getByRole('button', { name: 'Edit in chat' }));
     expect(onUseSaved).not.toHaveBeenCalled();
     expect(onRemove).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByText('Remove the other selected image before choosing this version to edit.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Remove the other selected image before choosing this version to edit.',
+      ),
+    ).toBeVisible();
   });
-  it('keeps a selected document target beside an editable draft and sends it only explicitly', async () => {
-    const path = 'artifacts/report.docx';
-    const sha256 = 'a'.repeat(64);
-    vi.spyOn(daemon.documentEdits, 'inspectWorkspace').mockResolvedValue({ version: 1, source_scope: 'd'.repeat(64), format: 'docx', source_sha256: sha256, source: { kind: 'workspace', display_name: path }, targets: [{ id: 'paragraph:one', label: 'Paragraph 1', editable: true, value: { kind: 'text', text: 'Keep this exact source' } }], coverage: { total_targets: 1, returned_targets: 1, complete: true }, retained_hyperlink_count: 0, limitations: [], next_cursor: null });
-    const composer = { draft: 'Make it clearer', setDraft: vi.fn(), sending: false, disabled: false, offline: false, onSend: vi.fn(), error: null, onDismissError: vi.fn() };
-    renderView({ session: sessionFixture('chat:edit'), composer, messages: [{ id: 'file', role: 'Assistant', content: { text: `Created \`${path}\`.` }, created_at_ms: 2 }] });
-    fireEvent.click(screen.getByRole('button', { name: `Open ${path}` }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Select Paragraph 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add selection to draft' }));
-    expect(composer.setDraft).not.toHaveBeenCalled();
-    expect(composer.onSend).not.toHaveBeenCalled();
-    expect(screen.getByRole('region', { name: 'Selected content for edit' })).toHaveTextContent('Paragraph 1');
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveFocus());
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(composer.onSend).toHaveBeenCalledOnce();
-    expect(composer.onSend.mock.calls[0][0]).toBe('Make it clearer');
-    expect(composer.onSend.mock.calls[0][1]).toEqual({ version: 1, source: { kind: 'workspace', path, sha256, scope: 'd'.repeat(64) }, selection: { kind: 'office_target', format: 'docx', target_id: 'paragraph:one', label: 'Paragraph 1', value: { kind: 'text', text: 'Keep this exact source' } } });
-  });
-
-  it('clears the selection on reload while preserving the instruction draft', async () => {
-    const path = 'report.docx';
-    vi.spyOn(daemon.documentEdits, 'inspectWorkspace').mockResolvedValue({ version: 1, source_scope: 'd'.repeat(64), format: 'docx', source_sha256: 'a'.repeat(64), source: { kind: 'workspace', display_name: path }, targets: [{ id: 'one', label: 'Paragraph 1', editable: true, value: { kind: 'text', text: 'Source' } }], coverage: { total_targets: 1, returned_targets: 1, complete: true }, retained_hyperlink_count: 0, limitations: [], next_cursor: null });
-    renderView({ session: sessionFixture('chat:edit'), composer: { draft: 'Rewrite this', setDraft: vi.fn(), sending: false, disabled: false, offline: false, onSend: vi.fn(), error: null, onDismissError: vi.fn() }, messages: [{ id: 'file', role: 'Assistant', content: { text: `\`${path}\`` }, created_at_ms: 2 }] });
-    fireEvent.click(screen.getByRole('button', { name: `Open ${path}` }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Select Paragraph 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add selection to draft' }));
-    expect(screen.getByRole('region', { name: 'Selected content for edit' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    await screen.findByRole('button', { name: 'Select Paragraph 1' });
-    expect(screen.queryByRole('region', { name: 'Selected content for edit' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Message Nova' })).toHaveValue('Rewrite this');
-  });
-
   it('keeps the composer with the conversation and preserves its draft while previewing', async () => {
     vi.spyOn(daemon, 'downloadWorkspaceFile').mockImplementation(
       () => new Promise(() => {}),
@@ -941,7 +1148,11 @@ describe('SessionView', () => {
       });
 
       expect(screen.queryByText('Spoken replies')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Generate speech with OpenAI API' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', {
+          name: 'Generate speech with OpenAI API',
+        }),
+      ).not.toBeInTheDocument();
       expect(ensureSession).not.toHaveBeenCalled();
       expect(audio).not.toHaveBeenCalled();
     } finally {
@@ -1437,26 +1648,64 @@ describe('SessionView', () => {
 
 describe('image backend compatibility', () => {
   it('keeps an unused old-backend chat quiet without requesting the missing image endpoint', async () => {
-    vi.mocked(daemon.capabilities).mockResolvedValue(capabilityInventory(false));
-    renderView({ session: sessionFixture('chat:1'), messages: [{ id: 'prompt', role: 'User', content: { text: 'generate_image could be useful later' }, created_at_ms: 1 }] });
+    vi.mocked(daemon.capabilities).mockResolvedValue(
+      capabilityInventory(false),
+    );
+    renderView({
+      session: sessionFixture('chat:1'),
+      messages: [
+        {
+          id: 'prompt',
+          role: 'User',
+          content: { text: 'generate_image could be useful later' },
+          created_at_ms: 1,
+        },
+      ],
+    });
     await act(async () => {});
     expect(daemon.images.list).not.toHaveBeenCalled();
-    expect(screen.queryByText(/running backend does not advertise image history/)).toBeNull();
+    expect(
+      screen.queryByText(/running backend does not advertise image history/),
+    ).toBeNull();
   });
 
   it('reports missing backend support for actual native image activity in this conversation', async () => {
-    vi.mocked(daemon.capabilities).mockResolvedValue(capabilityInventory(false));
-    const imageRun = runFixture('image-run', { toolsStarted: ['generate_image'], status: 'failed', finishedAtMs: 2, error: { code: 'unsupported', message: 'Image tool unavailable' } });
-    renderView({ session: sessionFixture('chat:1'), runs: [emptyLiveRun(imageRun)] });
-    expect(await screen.findByText(/running backend does not advertise image history/)).toBeVisible();
+    vi.mocked(daemon.capabilities).mockResolvedValue(
+      capabilityInventory(false),
+    );
+    const imageRun = runFixture('image-run', {
+      toolsStarted: ['generate_image'],
+      status: 'failed',
+      finishedAtMs: 2,
+      error: { code: 'unsupported', message: 'Image tool unavailable' },
+    });
+    renderView({
+      session: sessionFixture('chat:1'),
+      runs: [emptyLiveRun(imageRun)],
+    });
+    expect(
+      await screen.findByText(
+        /running backend does not advertise image history/,
+      ),
+    ).toBeVisible();
     expect(daemon.images.list).not.toHaveBeenCalled();
   });
 
   it('does not show another conversation image work in an unused old-backend chat', async () => {
-    vi.mocked(daemon.capabilities).mockResolvedValue(capabilityInventory(false));
-    const imageRun = runFixture('foreign-image-run', { sessionId: 'chat:other', toolsStarted: ['edit_image'] });
-    renderView({ session: sessionFixture('chat:1'), runs: [emptyLiveRun(imageRun)] });
+    vi.mocked(daemon.capabilities).mockResolvedValue(
+      capabilityInventory(false),
+    );
+    const imageRun = runFixture('foreign-image-run', {
+      sessionId: 'chat:other',
+      toolsStarted: ['edit_image'],
+    });
+    renderView({
+      session: sessionFixture('chat:1'),
+      runs: [emptyLiveRun(imageRun)],
+    });
     await act(async () => {});
-    expect(screen.queryByText(/running backend does not advertise image history/)).toBeNull();
+    expect(
+      screen.queryByText(/running backend does not advertise image history/),
+    ).toBeNull();
   });
 });

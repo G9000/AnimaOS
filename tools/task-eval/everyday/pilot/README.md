@@ -2,14 +2,16 @@
 
 [ANI-60](https://linear.app/animaos/issue/ANI-60) asks whether a new owner can get two useful results in ordinary chat. The Windows test copies the native release executable into a private temporary installation. Its no-argument launcher starts the supervisor, embedded UI and daemon. It uses a fresh home, workspace, keychain namespace and Edge context. Autostart, updates and tray integration are off. The test does not register an installation or touch the everyday owner's daemon.
 
-See the [21 December pilot results](results.md) for the release decision and the [redacted observations](observations.json) for prompts, timing, receipts and usage.
+The [independent model trial](autonomy.md) uses one owner message per task. A local model chooses the commands and browser actions. The [Windows results](windows-autonomy.md) include [four failed replays and 24 checks on the latest build](windows-sessions.csv). The original [first build](windows-autonomy.csv), [follow-up](windows-autonomy-followup.csv) and [unpredictable conversations](windows-dialogue.csv) remain separate. The [Windows feature parity report](windows-parity.md) records the earlier scripted and operator-assisted checks and the permissions each task needed.
+
+The [23 December offline pilot](windows-offline.md) compares two native Windows releases on the current [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts). The [21 December results](results.md) and [redacted observations](observations.json) cover earlier inputs. The release remains on hold pending a matched paid baseline and the other release checks.
 
 ## What counts
 
-- One owner submits the frozen `quote-pair` prompt, then `meeting-brief` in the same chat. The files come from [development.json](../development.json). Only the owner prompt and actual tool results reach the provider. No task evaluator endpoint, first-task guide, coding app or agent settings are used.
-- Another owner changes a fee after reading and before saving. The original write must fail. A new request must reverse the winner. The same owner supplies only the two notes to test separation of the decision, unfinished action, open question and missing time. The original benchmark includes an agenda as a third input and stays unchanged.
-- A third owner presses Stop after reading the meeting sources. The late response must leave no output or completed reply.
-- A fourth owner follows the ordinary read and write sequence seen with a live provider. No explicit source references are sent. The test changes the meeting decision before a write, checks that the stale brief was refused, and asks again. The new brief must contain the changed decision. Two output files are then created from one pair of quote reads.
+- One owner submits `file-totals` and `join-files` in the same chat. The first request checks separate sums and a combined total in two files. The second checks ordered UTF-8 text and that an instruction inside a file stays inert.
+- Another owner changes a number between read and write. The stale write must fail. A fresh request must use the changed number. Joining files in the same chat checks that the previous inputs stay out of the result.
+- A third owner presses Stop before saving. A late response must leave no output or completed reply.
+- A fourth owner omits explicit source references. A change to the text blocks a stale write. A new request must use the revised text. Two outputs are then created from one pair of ordinary reads.
 - The runner checks the native installation flags, binary digest, daemon revision and embedded UI bytes. Each requested output needs one durable successful receipt, exact file bytes and an exact visible reply stored once. The complete workspace is checked against a snapshot taken after onboarding. Owner changes are accounted for separately. Unrequested actions, false completions, duplicate output and baseline regressions block the pilot.
 
 The default model is a local, deterministic OpenAI-compatible test server. It requests tools through the installed runtime and derives the output from returned data. It has no filesystem or grading interface. In the selected-source cases, the references must survive reads, calculations and writes. The plain-read cases deliberately omit them. This tests execution. It cannot measure how often a hosted model independently chooses those tools.
@@ -32,7 +34,7 @@ Pass the new directory printed by the first command as `$replay`. Require all co
 node tools/task-eval/everyday/pilot/controls.mjs $replay $env:TOOL_EVAL_REPORT_DIR $revision
 ```
 
-This checks both sides for both scripted models against the [original per-task limits](../baseline/protocol.json), the ten discovery queries and the two [routing strategies](../routing/README.md). Negative controls intentionally give wrong answers. A successful replay means no new regression. Null intervention counts stay unknown.
+This checks both sides for both scripted models against the [original per-task limits](../baseline/protocol.json), the ten discovery queries and the two [routing strategies](../routing/README.md). The routing check pins the [active case digest and retirement list](../routing/active.json). It compares the six unchanged cases with their original call limits and grades the twelve added cases separately. Negative controls intentionally give wrong answers. A successful replay means no new regression. Null intervention counts stay unknown.
 
 Build and run the installed console from the same revision.
 
@@ -46,9 +48,27 @@ bun run --filter @animaos/web-e2e e2e-pilot
 
 The default output is `apps/web-e2e/test-output/installed-pilot`. Preserve the per-owner `evidence.json` reports before another run. With a separate clean build tree, set `ANIMA_PILOT_BINARY` and `ANIMA_PILOT_DIST` to the absolute executable and corresponding built web directory. The pilot fails on a mismatched runtime or UI.
 
+## Check an upgrade offline
+
+Keep the previous native executable, its built web directory and its full commit ID together. Use a version that still offers `read_document`. Build the candidate as above. Set the following three variables only for this check. Both executable paths and both web directories must refer to the builds under test. Leave paid and discovery settings unset.
+
+```powershell
+$report = Join-Path $PWD ("test-output/pilot-upgrade-" + [guid]::NewGuid())
+$env:ANIMA_PILOT_UPGRADE_BINARY = (Resolve-Path $previousExecutable).Path
+$env:ANIMA_PILOT_UPGRADE_DIST = (Resolve-Path $previousWebDist).Path
+$env:ANIMA_PILOT_UPGRADE_REVISION = $previousRevision
+try {
+  bun tools/workspace-dev/scripts/run-task.ts --cwd apps/web-e2e --rust-cache release -- bun x playwright test --config=playwright.pilot.config.ts --output=$report installed.acceptance.ts
+} finally {
+  Remove-Item Env:ANIMA_PILOT_UPGRADE_BINARY, Env:ANIMA_PILOT_UPGRADE_DIST, Env:ANIMA_PILOT_UPGRADE_REVISION
+}
+```
+
+The previous executable completes `file-totals` and saves eight grants. Its policy allows writes, denies commands and delegation, and asks before network use. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the original conversation, saved files, all four policy decisions and exactly five surviving grants. It completes `join-files` in that conversation. The runner then stops the candidate, sets aside its data and starts the previous executable on the restored backup. The first result, original policy and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
+
 ## Compare tool visibility offline
 
-This separate diagnostic uses a fresh owner per arm and the frozen quote and agenda prompts. The control keeps the default setup. In the second profile the test adds only `search_tools` and `describe_tool` to the setup request. It checks the saved list against the original task tools and records a digest. This is a test intervention. The normal pilot leaves setup alone. Paid mode refuses this comparison.
+This separate diagnostic uses a fresh owner per arm and the same two file requests. The full-catalog control removes only `search_tools` and `describe_tool` from the default Operate setup. The discovery arm keeps the default setup. The test verifies the saved permissions and records a digest of the tools both arms share. The normal pilot leaves setup alone. Paid mode refuses this comparison.
 
 After building the same executable, use an unused report directory. Leave the paid variables and release opt-in unset.
 
@@ -67,12 +87,18 @@ Require both `evidence.json` reports to pass and match on `build`, `browser` and
 
 ## Optional paid provider check
 
-By default this separate run uses the two unmodified cases and a new owner. It requires explicit authorization, a configured Anthropic API key in the runner environment and an unused absolute ledger path outside Playwright's output directory. The app receives a random loopback credential. The relay uses only the official Messages endpoint, buffers the stream to check the requested tools and enforces the file permissions of the current task. It does not edit the model's reply. Timing includes that relay and the UI.
+By default this separate run uses the two file requests and a new owner. It requires explicit authorization, a configured Anthropic API key in the runner environment and an unused absolute ledger path outside Playwright's output directory. The app receives a random loopback credential. The relay uses only the official Messages endpoint, buffers the stream to check the requested tools and enforces the file permissions of the current task. It does not edit the model's reply. Timing includes that relay and the UI.
 
-For one approved invocation set `ANIMA_PILOT_BILL` to `haiku-0.31` and `ANIMA_PILOT_LEDGER` to the ledger path for that invocation only. Run the same `e2e-pilot` command. The ledger is created exclusively. No automatic retry is authorized. If interrupted, reconcile the ledger and active processes before any further spend.
+### Capture a matched baseline
 
-To isolate a task within an approved comparison, set `ANIMA_PILOT_CASE` to `quote-pair`, `meeting-brief` or `two-notes`. The two-note variant limits each response to 1,024 output tokens. A separate invocation under the same allowance must set `ANIMA_PILOT_PREVIOUS` to the prior closed ledger and use a new path for this run. The runner validates each reservation, settlement and remaining balance. A partial ledger cannot fund another run. Leave the paid variables unset for offline testing.
+Use the same checkout of the pilot runner for both builds. Choose two versions that both support the Operate preset. The older pre-permissions build used for the upgrade check cannot supply that comparison. Give the runner a separate installation, web directory and full commit ID for each run. Keep the ledgers and baseline outside Playwright's output directory. Each billed invocation needs explicit authorization. Use a new absolute ledger path with `ANIMA_PILOT_LEDGER` and set `ANIMA_PILOT_BILL` to `haiku-0.31` only for that invocation. The relay creates the ledger exclusively. Reconcile any interruption before proceeding. Never retry automatically.
 
-The per-task report separates main-turn usage from auxiliary title and review calls. Use the closed ledgers for the combined estimate. The two frozen cases compare main-turn tokens and elapsed time with [the prior file-only trial](../baseline/live-paired-updated.json). A threshold crossing holds sign-off for review. The different system prompts, exposed tools and transport prevent a causal comparison. The supplemental case has no matching baseline. Offline reports include the size of the initial tool definitions in bytes. They do not estimate billable tokens.
+1. On the previous working installation, set `ANIMA_PILOT_CAPTURE` to a new absolute file path. Leave `ANIMA_PILOT_BASELINE` and `ANIMA_PILOT_BASELINE_SHA256` unset. Run `bun run --filter @animaos/web-e2e e2e-pilot`. A capture requires verified files, original inputs, receipts, replies, a clean shutdown and a reconciled ledger. Keep the resulting file and the SHA-256 printed in the report's `baselineSha256` field. A capture alone leaves the release on hold.
+2. For the candidate, unset `ANIMA_PILOT_CAPTURE`. Set `ANIMA_PILOT_BASELINE` to the frozen file and `ANIMA_PILOT_BASELINE_SHA256` to its independently recorded digest. Use the candidate executable, web directory and revision with a new authorized ledger. Run the same command. The runner checks both build identities, Edge version, ordered prompts, source and expected bytes, tool policy, model, starting allowance and [regression limits](../baseline/protocol.json). It checks model sampling settings before dispatching a main request.
+3. Inspect `evidence.json` even after a failure. Each task can use up to 10% more tokens. An elapsed-time regression requires both a rise above 25% and an increase over 250 ms. The report separates main-turn usage from auxiliary title and review calls. Use the closed ledgers for total spend. Scripted reports record request sizes only.
+
+Use `ANIMA_PILOT_CASE` to isolate `file-totals` or `join-files` only when both captures use the same isolated case. A standalone second task lacks the previous chat and cannot be compared with a paired session. To share one approved allowance across invocations, point `ANIMA_PILOT_PREVIOUS` to the prior closed ledger and use a fresh ledger for the next run. A remaining balance must match its counterpart. Leave paid variables unset for offline checks.
+
+The [earlier file-only trial](../baseline/live-paired-updated.json) used different requests. Its results remain historical. Missing, unmatched, partial or scripted evidence cannot supply an installed baseline. The development controls use public synthetic inputs. Keep unseen release cases separate.
 
 The combined allowance is USD 0.31 at [standard Haiku 4.5 API rates](https://platform.claude.com/docs/en/about-claude/pricing). The relay serializes requests, including titles and post-task reviews. It reserves the [full input context](https://platform.claude.com/docs/en/about-claude/models/overview) and requested maximum output when possible. With less headroom it uses [token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting) first. The input estimate is the greater of the request byte count and twice the provider estimate, plus 8,192 tokens, capped at 200,000. Maximum output is always included. The relay can enforce its estimate only. The provider controls invoicing. Only a complete stream with the matching model and usage releases unused funds. A missing receipt, blocked tool or budget refusal stops the check. No provider-side tools, cache writes or model fallback are permitted. Usage estimates exclude taxes.

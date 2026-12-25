@@ -54,8 +54,11 @@ export function RunOutcomeCard({
 }) {
   // Outcome tasks use their own report controls; a new run cannot continue them.
   const sendAgain =
-    !run.outcome && isOwnerWritten(run) ? onSendAgain : undefined;
+    !run.input.readOnly && !run.outcome && isOwnerWritten(run)
+      ? onSendAgain
+      : undefined;
   const recovery =
+    !run.input.readOnly &&
     !run.outcome &&
     onSendAgain &&
     (sendAgain || run.recoveryOf) &&
@@ -80,11 +83,15 @@ export function RunOutcomeCard({
   // The daemon withholds completion while a delivered reply awaits owner review.
   const report = run.outcome;
   if (
-    run.status === 'failed' && !run.stop && run.replyMessageId &&
+    run.status === 'failed' &&
+    !run.stop &&
+    run.replyMessageId &&
     report?.definition.acceptance === 'owner_required' &&
-    report.reportSha256 && report.terminalReplySha256 &&
+    report.reportSha256 &&
+    report.terminalReplySha256 &&
     (report.status === 'awaiting_owner' || report.status === 'accepted')
-  ) return actionReceipts(run);
+  )
+    return actionReceipts(run);
   if (run.status === 'failed')
     return (
       <div className="run-outcome" data-outcome="failed">

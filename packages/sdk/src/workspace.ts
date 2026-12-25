@@ -1,24 +1,6 @@
 import type { AgentSnapshot } from './agents.js';
 import type { DaemonClient } from './client.js';
-
-export type FirstTask = 'quotes' | 'meeting';
-
-export interface FirstTaskInput {
-  task: FirstTask;
-  prompt: string;
-  example: boolean;
-  files: { name: string; dataBase64: string }[];
-}
-
-export interface FirstTaskResult {
-  task: FirstTask;
-  example: boolean;
-  checked: boolean;
-  markdown: string;
-  questions: string[];
-  reply: string | null;
-  sources: { name: string; version: string; text: string }[];
-}
+import type { AgentPermissions } from './types.js';
 
 export interface WorkspaceConfigRequest {
   rootPath: string;
@@ -47,9 +29,8 @@ export interface WorkspaceValidationResponse extends WorkspaceResponse {
   rootPathExists: boolean;
 }
 
-export interface BootstrapAgentRequest {
+export interface BootstrapAgentRequest extends AgentPermissions {
   name: string;
-  presetId: string;
   bio?: string | null;
   adjectives?: string[] | null;
   style?: string | null;
@@ -108,22 +89,18 @@ export interface WorkspacePickFolderResponse {
 export class WorkspaceClient {
   constructor(private readonly client: DaemonClient) {}
 
-  /** Run locally without creating an agent, a chat or a saved memory. */
-  firstTask(input: FirstTaskInput, signal?: AbortSignal): Promise<FirstTaskResult> {
-    return this.client.requestJson('/api/first-task', {
-      method: 'POST', body: input, signal, cache: 'no-store',
-    });
-  }
-
   listFiles(): Promise<WorkspaceFilesResponse> {
     return this.client.requestJson('/api/workspace/files');
   }
 
-  readFile(path: string, options: { cursor?: string; signal?: AbortSignal } = {}): Promise<WorkspaceFileResponse> {
-    const query = `path=${encodeURIComponent(path)}${options.cursor ? `&cursor=${encodeURIComponent(options.cursor)}` : ''}`;
-    return this.client.requestJson(
-      `/api/workspace/file?${query}`, { signal: options.signal },
-    );
+  readFile(
+    path: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<WorkspaceFileResponse> {
+    const query = `path=${encodeURIComponent(path)}`;
+    return this.client.requestJson(`/api/workspace/file?${query}`, {
+      signal: options.signal,
+    });
   }
 
   downloadFile(
@@ -184,8 +161,12 @@ export class WorkspaceClient {
     });
   }
 
-  pickFolder(options: { purpose?: 'project_knowledge' } = {}): Promise<WorkspacePickFolderResponse> {
-    const query = options.purpose ? `?${new URLSearchParams({ purpose: options.purpose })}` : '';
+  pickFolder(
+    options: { purpose?: 'project_knowledge' } = {},
+  ): Promise<WorkspacePickFolderResponse> {
+    const query = options.purpose
+      ? `?${new URLSearchParams({ purpose: options.purpose })}`
+      : '';
     return this.client.requestJson(`/api/workspace/pick-folder${query}`, {
       method: 'POST',
     });
@@ -208,10 +189,8 @@ export interface WorkspaceFileResponse {
   path: string;
   content: string;
   truncated: boolean;
-  /** Verified Anima-generated document content, rendered as safe Markdown. */
-  previewKind?: 'document' | 'office_content';
-  /** Bounded structural content from an exact server publication receipt. */
-  officeContent?: import('./document-edits.js').OfficeInventoryPage;
+  /** Safe generated content or a verified, download-only saved file. */
+  previewKind?: 'document' | 'download';
   /** Hash of the exact file bytes captured for the document preview. */
   sha256?: string;
 }

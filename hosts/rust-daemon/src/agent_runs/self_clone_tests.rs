@@ -127,6 +127,107 @@ async fn self_clone_omits_main_soul_and_uses_its_own_playbook_through_the_native
 }
 
 #[tokio::test]
+async fn helper_launch_intersects_captured_and_current_ordinary_grants() {
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(
+        vec![
+            Step::Tools(vec![assignment("launch", "Use only permitted tools")]),
+            Step::Tools(vec![calculate_call("allowed", "6*7")]),
+            Step::Tools(vec![ToolCall {
+                id: "late".into(),
+                name: "get_current_time".into(),
+                args: BTreeMap::new(),
+            }]),
+            Step::Text(vec!["Child result"]),
+            Step::Text(vec!["Owner result"]),
+        ],
+        gate.clone(),
+    );
+    let (coordinator, id) = super::test_support::coordinator_with(model.clone()).await;
+    let registry = crate::tools::ToolRegistry::new();
+    let mut config = companion_config("companion");
+    config.tools = Some(
+        registry
+            .resolve_descriptors(["calculate", "memory_search", "bash"])
+            .unwrap(),
+    );
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config.clone());
+    let worker = {
+        let coordinator = coordinator.clone();
+        let request = chat_request(&id, "chat:helper-grants", "Research this");
+        tokio::spawn(async move { coordinator.run(request).await })
+    };
+    gate.entered().await;
+    config.tools = Some(
+        registry
+            .resolve_descriptors(["calculate", "get_current_time", "bash"])
+            .unwrap(),
+    );
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    gate.release.add_permits(5);
+    worker.await.unwrap().unwrap();
+    let configs = model.configs();
+    assert!(configs[0].allows_tool("memory_search"));
+    assert!(!configs[0].allows_tool("get_current_time"));
+    assert!(super::is_helper_config(&configs[1]));
+    assert!(configs[1].allows_tool("calculate"));
+    for denied in ["memory_search", "get_current_time", "bash", "spawn_helper"] {
+        assert!(!configs[1].allows_tool(denied), "helper received {denied}");
+    }
+    let state = coordinator.state.read().await;
+    let helper = state
+        .agent_states()
+        .into_iter()
+        .find(|a| super::helper_parent(a) == Some(id.as_str()))
+        .unwrap();
+    let receipts = &state.runs.for_agent(&helper.id)[0].action_receipts;
+    assert_eq!(receipts.len(), 1, "{receipts:?}");
+    assert_eq!(receipts[0].name, "calculate");
+    assert_eq!(receipts[0].status, crate::runs::ActionStatus::Succeeded);
+}
+
+#[tokio::test]
+async fn helper_launch_intersects_read_only_transition_before_dispatch() {
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(
+        vec![
+            Step::Tools(vec![assignment("launch", "Inspect the workspace")]),
+            Step::Text(vec!["Stopped"]),
+        ],
+        gate.clone(),
+    );
+    let (coordinator, id) = super::test_support::coordinator_with(model.clone()).await;
+    let worker = {
+        let coordinator = coordinator.clone();
+        let request = chat_request(&id, "chat:helper-mode", "Research this");
+        tokio::spawn(async move { coordinator.run(request).await })
+    };
+    gate.entered().await;
+    assert!(model.configs()[0].allows_tool("spawn_helper"));
+    let mut config = companion_config("companion");
+    crate::permissions::PermissionMode::ReadOnly.store(&mut config);
+    coordinator
+        .state
+        .write()
+        .await
+        .restore_agent_config(&id, config);
+    gate.release.add_permits(3);
+    worker.await.unwrap().unwrap();
+    let state = coordinator.state.read().await;
+    assert_eq!(state.agent_states().len(), 1, "no helper should be created");
+    assert!(!model.configs()[1].allows_tool("spawn_helper"));
+    assert!(model.configs()[1].allows_tool("calculate"));
+}
+
+#[tokio::test]
 async fn self_clone_omits_main_profile_and_isolates_playbooks_when_reused() {
     let gate = Gate::new();
     let model = ScriptedModel::gated(

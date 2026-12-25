@@ -1,5 +1,3 @@
-mod quote_review;
-
 use super::*;
 use crate::connectors::gcalendar::client::UnconfiguredGoogleTransport;
 use crate::connectors::gcalendar::store::InMemoryGoogleCredentialStore;
@@ -450,6 +448,44 @@ async fn oauth_is_single_use_and_drafts_never_send_until_approval() {
         .is_err());
     assert_eq!(f.sends.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn archived_draft_can_be_read_and_rejected_but_cannot_reach_a_transport() {
+    let (state, manager, fake, agent) = fixture(false).await;
+    let connector = connect(&manager, &agent).await;
+    let draft = manager
+        .create_draft(&agent, &connector.id, Provider::Gmail, input())
+        .await
+        .unwrap();
+    let mut saved = serde_json::to_value(&draft).unwrap();
+    saved["quoteReview"] = serde_json::json!({"version": "retired", "sources": []});
+    state.write().await.mail_drafts.insert(
+        draft.id.clone(),
+        serde_json::from_value(saved.clone()).unwrap(),
+    );
+    let restored = manager
+        .drafts(&agent, &connector.id, Provider::Gmail)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(&restored[0]).unwrap(), saved);
+    assert_eq!(
+        manager
+            .resolve(&agent, &connector.id, Provider::Gmail, &draft.id, true)
+            .await
+            .unwrap_err(),
+        MailError::Conflict
+    );
+    let dismissed = manager
+        .resolve(&agent, &connector.id, Provider::Gmail, &draft.id, false)
+        .await
+        .unwrap();
+    assert_eq!(dismissed.state, DraftState::Rejected);
+    assert_eq!(dismissed.body, draft.body);
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 0);
+    manager.shutdown().await;
+}
+
 #[tokio::test]
 async fn ambiguous_send_is_terminal_and_disconnect_invalidates_access() {
     let (_state, m, f, agent) = fixture(true).await;

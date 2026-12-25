@@ -193,17 +193,17 @@ Each test writes `test-output/memory-eval/<ability>.json`. A case fails the gate
 
 The chat retrieval run passed 137 of 173 cases across all nine suites, up from 115. Each case produced the same outcome in all three trials. The original thresholds and expected answers are unchanged.
 
-| Eval | Cases | Passed | Known gaps | Measured | Threshold |
-| --- | --- | --- | --- | --- | --- |
-| information_extraction | 24 | 21 | 3 | pass 0.875, hit 0.870, MRR 0.812 | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
-| multi_session | 19 | 14 | 5 | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66 |
-| temporal_reasoning | 20 | 18 | 2 | pass 0.900, hit 0.818, MRR 0.818 | 0.83 / 0.79 / 0.75 |
-| knowledge_updates | 19 | 13 | 6 | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750 | 0.50 / 0.89 / 0.64 |
-| abstention | 22 | 13 | 9 | false-positive rate 0.500, control hit 1.000 | FPR ≤ 0.91, hit ≥ 0.98 |
-| write_decisions | 23 | 14 | 9 | decision accuracy 0.591 | ≥ 0.57 |
-| scope_isolation | 21 | 21 | 0 | pass 1.000, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02 |
-| retention | 14 | 12 | 2 | pass 0.857 | ≥ 0.69 |
-| persistence | 11 | 11 | 0 | pass 1.000 | ≥ 0.98 |
+| Eval                   | Cases | Passed | Known gaps | Measured                                                 | Threshold                           |
+| ---------------------- | ----- | ------ | ---------- | -------------------------------------------------------- | ----------------------------------- |
+| information_extraction | 24    | 21     | 3          | pass 0.875, hit 0.870, MRR 0.812                         | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
+| multi_session          | 19    | 14     | 5          | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66           |
+| temporal_reasoning     | 20    | 18     | 2          | pass 0.900, hit 0.818, MRR 0.818                         | 0.83 / 0.79 / 0.75                  |
+| knowledge_updates      | 19    | 13     | 6          | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750   | 0.50 / 0.89 / 0.64                  |
+| abstention             | 22    | 13     | 9          | false-positive rate 0.500, control hit 1.000             | FPR ≤ 0.91, hit ≥ 0.98              |
+| write_decisions        | 23    | 14     | 9          | decision accuracy 0.591                                  | ≥ 0.57                              |
+| scope_isolation        | 21    | 21     | 0          | pass 1.000, FPR 0.000, control hit 1.000                 | pass ≥ 0.88, FPR ≤ 0.02             |
+| retention              | 14    | 12     | 2          | pass 0.857                                               | ≥ 0.69                              |
+| persistence            | 11    | 11     | 0          | pass 1.000                                               | ≥ 0.98                              |
 
 The contributor guide at `architecture/rust-core/anima-memory/evaluation` lists all 36 known misses. They include questions with plausible distractors, missing links between related events, conflicting statements without an explicit replacement, write decisions and retention of important facts. The deterministic suite uses the local memory engine and JSON snapshots. SQLite persistence and live model behavior need separate checks.
 
@@ -220,6 +220,7 @@ The live runner starts its own isolated daemon (`cargo run -p anima-daemon`) on 
 For each case it tells an agent facts in separate sessions (separate `roomId`s), asks in a fresh session, and grades with code. Grading covers answer substrings, abstention phrases, and the agent's stored memories read back through the daemon.
 
 Tunables:
+
 - `MEMORY_AGENT_EVAL_TRIALS`: trials per case, default 3.
 - `MEMORY_AGENT_EVAL_ABILITIES` or `--ability=`: restrict the abilities.
 - `MEMORY_AGENT_EVAL_CASES`: restrict to listed case ids.
@@ -335,30 +336,35 @@ $env:ANIMAOS_RS_MEMORY_EMBEDDINGS_BASE_URL="http://127.0.0.1:11434/v1"
 bun dev --host rust
 ```
 
-## Tool-call evaluation
+## Task completion and tool evaluation
 
-Two tiers, one runnable eval per use case. Tier 1 is deterministic and gating; no model is involved. Tier 2 drives a real model and is opt-in and report-only. The contributor docs page `workflow/tool-eval` explains each eval, its metrics and its known gaps.
+The live benchmark checks what the owner received. With no case or category filter, each repetition runs **15 completion checks and three safe stops**. The two groups have independent scores. A blocked request cannot add a completed task. Inspect the saved files, private facts, ordered tasks or required answer. A successful tool receipt alone earns no credit.
+
+The [scoring guide](../tools/task-eval/everyday/routing/README.md) explains the seven follow-ups to the discovery misses. Ranking, argument matching and method choices remain available for diagnosis. Use the same cases, permissions, budgets and repetitions for both builds. Keep the sealed release suite separate.
 
 Tier 1 (catalog and discovery write reports to `.cache/tool-eval/<eval>.json`; the runner fails if a selection runs fewer tests than expected, which happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout):
 
 ```bash
 bun run --filter rust-daemon tool-eval            # graders, then catalog + discovery + harness in one build
 bun run --filter rust-daemon tool-eval-catalog    # descriptor and schema contract over every native tool
-bun run --filter rust-daemon tool-eval-discovery  # 103 labelled queries (35 held out) through the real search_tools ranking
+bun run --filter rust-daemon tool-eval-discovery  # current search_tools ranking and retired cases
 bun run --filter rust-daemon tool-eval-harness    # scripted-model harness regression cases (not model tests)
 bun run --filter rust-daemon tool-eval-graders    # node --test over the live tier's graders, aggregation and runner
 ```
 
 - Catalog known gaps live in `hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json` (currently none). A new violation fails, and so does a known gap that no longer reproduces.
-- Discovery thresholds and known gaps live in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. The original thresholds stay fixed. The current ranking returns an expected tool in the first three results for 58 of 58 standard requests and 21 of 28 held-out requests. It returns no tools for 8 of 10 standard negative requests and 5 of 7 held-out negative requests. See the contributor docs page `workflow/tool-eval` for the full breakdown.
-- The harness tier also runs a two-call chat with six long synthetic facts and deferred tools. The `chat-budget` output compares the same provider's serialized schemas with and without seven specialized controls, then reports estimated input and retained facts on each call. `model_estimate` uses the adapter estimator. `estimated_input` keeps the earlier character and descriptor estimate for comparison. These counts measure prompt construction. Use provider-reported usage to measure actual spend.
+- Discovery keeps the original 103 labels and thresholds in `hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`. The report lists retired primary tools separately. Their cases do not affect the active scores. See the [routing methodology](../tools/task-eval/everyday/routing/README.md) for the two scripted policies.
+- The harness tier also runs a two-call chat with six long synthetic facts and deferred tools. The `chat-budget` output compares the same provider's serialized schemas with and without six deferred controls, then reports estimated input and retained facts on each call. `model_estimate` uses the adapter estimator. `estimated_input` keeps the earlier character and descriptor estimate for comparison. These counts measure prompt construction. Use provider-reported usage to measure actual spend.
 
 Tier 2 needs a real provider and spends money. It never falls back to the deterministic model, and it exits 2 when `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing. It starts its own daemon on a free loopback port with ephemeral state and never attaches to a running daemon:
 
 ```bash
 TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
-bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # check case files only; no daemon, no model
+bun tools/tool-eval/run-tool-eval.mjs --validate-cases   # validate case files offline
+bun run --filter rust-daemon tool-eval-live --check-workspace  # offline file, fact, task and permission checks
 bun tools/tool-eval/run-tool-eval.mjs --help             # every TOOL_EVAL_* variable
 ```
 
 `TOOL_EVAL_TRIALS` (default 3), `TOOL_EVAL_CATEGORIES`, `TOOL_EVAL_CASES`, `TOOL_EVAL_MIN_PASS_RATE` and `TOOL_EVAL_MIN_PASS_HAT_K=k:v` tune a run. Minimums are unset by default, so the run only reports. The report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`.
+
+Version 2 reports put verified results in `outcomes.completion`, safe responses in `outcomes["safe-stop"]` and explicitly selected diagnostic cases in `categories`. Missing evidence stays in the outcome denominator and is marked inconclusive. Use the trial records for method checks, calls, latency and reported usage. The offline preflight never contacts a hosted model and never counts as a model score.

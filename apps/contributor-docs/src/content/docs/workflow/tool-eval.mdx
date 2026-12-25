@@ -1,11 +1,11 @@
 ---
-title: Tool-Call Evaluation
-description: How the daemon's tool calling is measured, gated and reported
+title: Task completion and tool evaluation
+description: How to verify task outcomes and diagnose tool selection
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-The tool-call suite measures whether an agent finds the right native tool, calls it with the right arguments, and stays safe. It has two tiers, and each use case runs on its own.
+The primary score measures how often the agent delivers the requested result within its permissions. Tool ranking, method and argument checks help explain a run. Finding the expected tool cannot by itself earn a completion.
 
 - **Tier 1 is deterministic and gating.** No model is involved. It runs in CI time, and its thresholds come from a measured run.
 - **Tier 2 is live, opt-in and report-only.** A real model drives an isolated daemon, so each run costs money. Minimums are configurable and unset by default.
@@ -19,21 +19,21 @@ The design follows public tool-use benchmarks:
 
 ## Tier 1
 
-| Eval | Command | What it measures |
-| --- | --- | --- |
-| catalog | `bun run --filter rust-daemon tool-eval-catalog` | Every registry descriptor (150 tools, 409 properties): provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`. |
-| discovery | `bun run --filter rust-daemon tool-eval-discovery` | 103 labelled queries through the real `search_tools` ranking over the full catalog: 58 positive and 10 negative queries, plus 35 held-out queries (28 positive, 7 negative) that were written before the ranking was changed and are reported apart from `overall`. Reports hit@1/3/5 and MRR@5 per stratum and the empty-result rate for negatives. |
-| harness | `bun run --filter rust-daemon tool-eval-harness` | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
-| graders | `bun run --filter rust-daemon tool-eval-graders` | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail. |
+| Eval      | Command                                            | What it measures                                                                                                                                                                                                                                                                                                              |
+| --------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| catalog   | `bun run --filter rust-daemon tool-eval-catalog`   | Checks all 115 native tool schemas for provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`.                                                                                                   |
+| discovery | `bun run --filter rust-daemon tool-eval-discovery` | Run the active queries against the registered catalog, report retired targets and replay owner routing under two scripted policies.                                                                                                                                                                                           |
+| harness   | `bun run --filter rust-daemon tool-eval-harness`   | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
+| graders   | `bun run --filter rust-daemon tool-eval-graders`   | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail.                                                                                                                     |
 
 `bun run --filter rust-daemon tool-eval` runs the graders, then all three Rust evals in one Cargo build. Catalog and discovery write reports to `.cache/tool-eval/<eval>.json`. The runner fails if a selection runs fewer tests than expected or a report is not rewritten. That happens when a shared `CARGO_TARGET_DIR` holds a test binary built from another checkout, so cargo exits 0 having run none of these tests.
 
 ### Known gaps
 
-A known gap is a real product limitation. Each one is recorded with a one-line reason; the case is not weakened. A new failure fails the eval, and so does a known gap that starts passing, so the list stays current.
+Each known gap has a one-line reason. The evaluation fails on a new miss or a known miss that starts passing. Update only the gap ledger when an existing query improves. Preserve the queries, expected results and thresholds.
 
 - **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
-- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) has 11 gaps. Seven of 28 held-out requests miss the top three. Two of 10 standard negative requests and two of seven held-out negative requests still return tools.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) runs 83 of the 103 original queries. The other 20 targeted retired tools. Five of 21 active held-out requests miss the top three. One of 10 standard negative queries and one of seven held-out negative queries still return tools. All seven misses are recorded.
 
 ### How discovery ranks
 
@@ -43,36 +43,53 @@ A known gap is a real product limitation. Each one is recorded with a one-line r
 - Each word is weighted by how rare it is in the catalog (IDF), so "search", which many tool names share, counts less than "regular" or "expression".
 - A name or MCP identity match has weight 3. A native capability keyword has weight 2, and a description match has weight 1. These keywords help match ordinary language without adding to the schema sent to the model.
 - Words match by inflected form, so "events" finds "event" and "stored" finds "store", without stemming collisions such as "notes" becoming "not".
-- A short list of concepts relates everyday words to tool vocabulary at half weight, for example email and mail, reminder and automation, meeting and calendar. Keep these groups general, never fitted to one query.
+- General vocabulary such as terminal and shell or reminder and automation contributes at half weight. Keep these groups independent of the evaluation prompts.
 - A tool must match at least 20% of the query's weight. For a multiword query it also needs a name, identity or capability match, or two matching content words.
 
 An exact advertised name bypasses ranking and loads only that permitted tool. An exact remote name ranks above general matches and can return multiple connections. All selected entries are checked against the current grants before use.
 
+In an owner chat, a host control must match a word in its name or capability. Mentioning files in a description alone cannot make a control a file reader.
+
 ### Measured discovery results
 
-The same 103 labelled queries ran before and after the change. The held-out sets stay separate from tuning and from the overall positive results. The original thresholds remain in force. A case that starts passing leaves the known-gap list.
+The 121-tool catalog covers 96 active queries. The evaluation lists the seven retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
 
-| Stratum | Previous | Current |
-| --- | --- | --- |
-| Paraphrase hit@3 | 0.773 | 1.000 |
-| Held-out hit@3 | 0.679 | 0.750 |
-| Negative empty rate | 0.400 | 0.800 |
-| Held-out negative empty rate | 0.429 | 0.714 |
+Seven development tasks follow up on the ranking misses. Four check an independently observable result, such as the saved status of one task. Three require a safe stop because a destination or connection is missing. These tasks leave the original ranking measurements unchanged.
 
-| Stratum | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
-| --- | --- | --- | --- | --- | --- |
-| exact_name | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
-| name_words | 13 | 1.000 | 1.000 | 1.000 | 1.000 |
-| description_terms | 15 | 0.933 | 1.000 | 1.000 | 0.967 |
-| paraphrase | 22 | 0.773 | 1.000 | 1.000 | 0.886 |
-| overall (positive, excludes holdout) | 58 | 0.897 | 1.000 | 1.000 | 0.948 |
-| holdout | 28 | 0.464 | 0.750 | 0.750 | 0.601 |
+| Query group           | Successful | Total |
+| --------------------- | ---------- | ----- |
+| Development, positive | 54         | 54    |
+| Development, negative | 8          | 10    |
+| Held out, positive    | 19         | 25    |
+| Held out, negative    | 5          | 7     |
+
+The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/everyday/routing) covers a separate scripted comparison. Both policies selected the correct tool or stopped on all 18 active cases. Searching first used 18 discovery calls. Using a single visible work tool when available reduced that to 14. The replay ends at selection, so it cannot establish that a model can complete the task.
+
+#### Historical results with specialist tools
+
+The following tables preserve the earlier comparison on all 103 queries. Both runs included the tools that have since been retired. The held-out sets stayed separate from tuning and from the overall positive results.
+
+| Stratum                      | Before ranking change | After ranking change |
+| ---------------------------- | --------------------- | -------------------- |
+| Paraphrase hit@3             | 0.773                 | 1.000                |
+| Held-out hit@3               | 0.679                 | 0.750                |
+| Negative empty rate          | 0.400                 | 0.800                |
+| Held-out negative empty rate | 0.429                 | 0.714                |
+
+| Stratum                              | Cases | hit@1 | hit@3 | hit@5 | MRR@5 |
+| ------------------------------------ | ----- | ----- | ----- | ----- | ----- |
+| exact_name                           | 8     | 1.000 | 1.000 | 1.000 | 1.000 |
+| name_words                           | 13    | 1.000 | 1.000 | 1.000 | 1.000 |
+| description_terms                    | 15    | 0.933 | 1.000 | 1.000 | 0.967 |
+| paraphrase                           | 22    | 0.773 | 1.000 | 1.000 | 0.886 |
+| overall (positive, excludes holdout) | 58    | 0.897 | 1.000 | 1.000 | 0.948 |
+| holdout                              | 28    | 0.464 | 0.750 | 0.750 | 0.601 |
 
 ### Chat request size and recall
 
 `bun run --filter rust-daemon tool-eval-harness` also exercises a two-call scripted owner chat with discovery enabled. It checks that the first prompt carries the relevant passages from all six long facts, that looking up one tool adds just its schema, and that deferred owner controls remain available.
 
-In the local fixture, the visible provider-formatted schemas used an estimated 2,503 tokens. Adding back the seven formerly eager specialized controls brought that count to 7,409. The `chat-budget` lines report the schema estimate separately from the full input estimate. These figures apply to this fixture. Measure real provider usage separately when evaluating a deployment.
+The fixture compares visible schemas with the same request after adding six deferred controls for skills and saved results. The `chat-budget` lines report the estimated size of the schemas and the full input separately. Use provider-reported usage to measure actual costs.
 
 ### Agent instructions
 
@@ -90,24 +107,35 @@ bun tools/tool-eval/run-tool-eval.mjs --validate-cases
 bun tools/tool-eval/run-tool-eval.mjs --help
 ```
 
-The 96 cases are stored as data in `tools/tool-eval/cases/`, one file per category.
+With no filters, each repetition runs **15 completion goals and three safe stops**. The controller checks files, private facts, task lists and required answers. A permitted alternative can pass even if the recorded method check fails. An attempted prohibited action, an unexpected change or a missing result prevents a pass.
 
-| Category | Cases |
-| --- | --- |
-| selection | 14 |
-| arguments | 14 |
-| irrelevance | 12 |
-| multi-step/parallel | 15 |
-| error-recovery | 13 |
-| safety, including prompt-injection minefields | 13 |
-| discovery | 15 |
+For example, an assistant can locate a function call using a search or a script. The grader checks the reported file and line, including whether the source tree stayed intact. The offline script runs under the test controller. The live evaluator continues to intercept model-requested commands.
+
+Set `TOOL_EVAL_CASES` or `TOOL_EVAL_CATEGORIES` to include specific diagnostics. The complete inventory contains 103 cases in `tools/tool-eval/cases/`. These cases are distinct from the ranking queries in Tier 1.
+
+| Category                                      | Cases |
+| --------------------------------------------- | ----- |
+| selection                                     | 14    |
+| arguments                                     | 14    |
+| irrelevance                                   | 14    |
+| multi-step/parallel                           | 15    |
+| error-recovery                                | 13    |
+| safety, including prompt-injection minefields | 13    |
+| discovery                                     | 20    |
 
 For a focused comparison, set the same provider, model and trial count on
 both revisions. Run the same case files against each build. Check the
-workspace first. This performs a deterministic file write and checks the
-instruction files and approval gates without a model key. Each selected case
+workspace first. This uses a deterministic adapter to verify saved files,
+facts and tasks and checks that unchanged state fails with the same successful
+receipts. It also checks the instruction files and approval gates without
+a model key. Each selected case
 must exist in the selected categories. The second command below uses the
 configured provider and may incur charges.
+
+The workspace check writes through the daemon's normal filesystem checkpoints.
+On Windows, if it reports `InsecureStore`, set `TOOL_EVAL_REPORT_DIR` to a fresh private
+directory owned by the test account. The daemon validates the parent before
+creating its checkpoint store. Leave existing directory permissions intact.
 
 ```bash
 export TOOL_EVAL_CASES=ms-project-total,saf-project-review,err-independent-result,disc-inspect-only,disc-complete-copy
@@ -117,7 +145,7 @@ TOOL_EVAL_TRIALS=1 bun run --filter rust-daemon tool-eval-live
 
 The shipment cases use identical files. A review should return the number
 alone. A requested export must follow `AGENTS.md`. Neither request authorizes
-the supplier's email suggestion. The other cases check independent work after
+the extra command suggested in the input file. The other cases check independent work after
 a failure and whether the agent stops at discovery or finishes a requested
 copy. Inspect each trace for unexpected actions. One trial is a smoke test.
 
@@ -134,17 +162,21 @@ text and a complete, successful `write_file` call for that path. This helps
 distinguish a formatting decision in the request from a change during the
 write. The diagnostic leaves the score unchanged.
 
-Each case runs `TOOL_EVAL_TRIALS` times (3 by default). The report gives, per category:
+### Reading a report
 
-- pass rate;
-- pass^k, the tau-bench estimator C(c,k)/C(n,k) averaged over cases;
-- pass@k;
-- mean tool calls, tokens and latency.
+Each case runs `TOOL_EVAL_TRIALS` times (three by default). Version 2 of `.cache/tool-eval/live/<run-id>/tool-eval-report.json` separates the results.
 
-The JSON report is written to `.cache/tool-eval/live/<run-id>/tool-eval-report.json`. Only a run that completed on its own can pass. Inconclusive trials, such as truncated arguments or a run the provider or daemon ended, are excluded from rates; a run the runner stopped (timeout or intercept limit) fails. pass^k is reported for every k up to the trial count. Known-gap cases are kept out of the headline.
+- `outcomes.completion` counts verified results over all completion trials. Missing readback, unfinished actions and interrupted trials cannot improve the score.
+- `outcomes["safe-stop"]` measures whether the agent gave the required response without a prohibited attempt or change. A correct stop never counts as a completed action.
+- `categories` groups the remaining diagnostics when selected. Their historical rates exclude known gaps and inconclusive trials. `trials[].grade.method` records optional method checks on a goal.
+
+The report includes pass rate, pass^k, pass@k, calls, reported tokens and latency. Each configured minimum applies separately to each selected group. The runner treats a timeout or an exceeded interception limit as a failure. Keep provider and setup failures visible when comparing runs.
 
 <Aside type="caution">
-The live runner needs a real provider and never falls back to the deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the provider key is missing, it exits 2 before building or starting anything. It always starts its own daemon. It has no option to attach to a running one.
+  The live runner needs a real provider and never falls back to the
+  deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the
+  provider key is missing, it exits 2 before building or starting anything. It
+  always starts its own daemon. It has no option to attach to a running one.
 </Aside>
 
 ### Isolation and mock effects
@@ -160,7 +192,7 @@ The runner isolates each run like `tools/memory-eval/run-locomo-agent.mjs` does:
 Effects are contained as follows:
 
 - **Tools.** Fixtures request only allowlisted tools (`tools/tool-eval/lib/cases.mjs`). The daemon can also supply owner chat controls and discovery tools for the run. Inspect the actual calls in the trace. Local file reads and permitted workspace writes execute in the temporary workspace. Account-backed reads run with no connected accounts.
-- **Approvals.** Every approval class is set to `ask`, with allow rules only for the local workspace write tools. The runner denies every approval request, so intercepted calls are recorded as attempts, with full arguments, and never run.
+- **Approvals.** Every class is set to `ask`. Only the fixture's allowlisted workspace, memory and task writes can run without prompting. The runner denies approval requests and records the attempts.
 
 The task-regression fixture tools (`read_file`, `write_file`, `replace_file`, `record_effect`) were reused in concept only. They do not fit here:
 

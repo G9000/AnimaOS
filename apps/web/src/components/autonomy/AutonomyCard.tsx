@@ -10,38 +10,7 @@ import {
   type AutonomyPatch,
 } from '../../lib/daemon-api';
 import { Switch } from '../ui-bits';
-import {
-  SettingsChoice,
-  SettingsLine,
-  SettingsRow,
-  SettingsSection,
-} from '../settings/SettingsKit';
-
-type PresetMode = 'free' | 'strict';
-
-const MODES: readonly { value: PresetMode; label: string; summary: string }[] =
-  [
-    {
-      value: 'free',
-      label: 'Only for risky things',
-      summary:
-        'Works on its own and tells you what it did. Dangerous things still ask.',
-    },
-    {
-      value: 'strict',
-      label: 'Before every change',
-      summary: 'Asks before it changes or runs anything.',
-    },
-  ];
-
-/** What asks in every mode (spec 2026-10-19, "the floor"). */
-export const ALWAYS_ASKS: readonly string[] = [
-  'Sending email',
-  'Calendar changes',
-  'Editing AGENTS.md or CLAUDE.md',
-  'Installing bundles or MCP servers',
-  'Handing keys to apps',
-];
+import { SettingsLine, SettingsSection } from '../settings/SettingsKit';
 
 function errorText(caught: unknown): string {
   if (
@@ -77,14 +46,12 @@ export interface AutonomyView {
   save: (patch: AutonomyPatch) => Promise<boolean>;
 }
 
-/** How much the agent asks (spec 2026-10-19), read and saved in one place
- *  for the parts of the Permissions page that show it. */
+/** Command safeguards, which apply on top of the permission mode: read and
+ *  saved in one place for the parts of the Permissions page that show them. */
 export function useAutonomy(
   agentId: string,
   /** Bumped when the class rules changed elsewhere: read it again. */
   revision = 0,
-  /** A preset changed the class rules: whoever shows them reads them again. */
-  onModeChanged?: () => void,
 ): AutonomyView {
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +82,6 @@ export function useAutonomy(
       const result = await daemon.setAutonomy(agentId, patch);
       if (generation.current !== current) return false;
       setAutonomy(result);
-      if (patch.mode) onModeChanged?.();
       return true;
     } catch (caught) {
       if (generation.current === current) setError(errorText(caught));
@@ -126,34 +92,6 @@ export function useAutonomy(
   };
 
   return { autonomy, error, saving, save };
-}
-
-/** Free or Strict; neither is pressed when the rules below are the owner's
- *  own mix. */
-export function AutonomyMode({ autonomy, error, saving, save }: AutonomyView) {
-  const mode = MODES.find((item) => item.value === autonomy?.mode);
-  return (
-    <SettingsRow
-      title="When it asks you"
-      description={
-        autonomy
-          ? (mode?.summary ?? 'Your own mix, set below')
-          : (error ?? 'Reading…')
-      }
-      control={
-        <SettingsChoice
-          label="When it asks you"
-          ownerOnly
-          options={MODES}
-          value={mode?.value ?? null}
-          disabled={!autonomy || saving}
-          onChange={(next) => {
-            if (next !== autonomy?.mode) void save({ mode: next });
-          }}
-        />
-      }
-    />
-  );
 }
 
 /** Lets a model approve risky commands it judges safe, and its guidance. */
@@ -198,23 +136,6 @@ export function SmartCheck({ autonomy, saving, save }: AutonomyView) {
           />
         </div>
       )}
-    </SettingsSection>
-  );
-}
-
-/** What asks in every mode. */
-export function AlwaysAsks() {
-  return (
-    <SettingsSection
-      title="What always asks"
-      now={`${ALWAYS_ASKS.slice(0, 2).join(', ')} and ${ALWAYS_ASKS.length - 2} more`}
-      description="These ask you in every mode."
-    >
-      <ul className="sk-lines" aria-label="What always asks">
-        {ALWAYS_ASKS.map((item) => (
-          <SettingsLine as="li" key={item} label={item} />
-        ))}
-      </ul>
     </SettingsSection>
   );
 }

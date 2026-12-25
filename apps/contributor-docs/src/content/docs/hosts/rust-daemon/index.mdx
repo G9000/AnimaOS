@@ -7,17 +7,17 @@ description: 'The anima-daemon Axum HTTP/SSE host in hosts/rust-daemon: architec
 
 The long-form reference is `hosts/rust-daemon/README.md` (route inventory, per-feature limits and rollback notes); the live contract is `GET /openapi.json` and the Scalar UI at `/docs`. This section explains how the pieces fit and where to change them.
 
-| Page                                                  | Covers                                                                                  |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Local Development](/hosts/rust-daemon/local/)        | Running and verifying the daemon                                                        |
-| [Environment](/hosts/rust-daemon/env/)                | Every environment variable                                                              |
-| [HTTP API](/hosts/rust-daemon/api/)                   | Route families, conventions, authorization                                              |
-| [Runs and Sessions](/hosts/rust-daemon/runs/)         | Sessions, the run ledger, steer and stop, approvals, SSE events, jobs and automations   |
-| [Persistence](/hosts/rust-daemon/persistence/)        | Control plane, history store, memory store, keys and credentials, upgrades and rollback |
-| [Connectors](/hosts/rust-daemon/connectors/)          | Telegram, Discord, Drive, Calendar, mail, MCP, OAuth apps                               |
-| [Coding Apps and Helpers](/hosts/rust-daemon/coding/) | Background commands, app sessions, ACP coding agents, helpers and worktrees, imports    |
-| [Staging Deployment](/hosts/rust-daemon/staging/)     | Postgres container profile and the VPS package                                          |
-| [Operations](/hosts/rust-daemon/ops/)                 | Readiness, metrics, logs, drain, building, debugging                                    |
+| Page                                               | Covers                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [Local Development](/hosts/rust-daemon/local/)     | Running and verifying the daemon                                                        |
+| [Environment](/hosts/rust-daemon/env/)             | Every environment variable                                                              |
+| [HTTP API](/hosts/rust-daemon/api/)                | Route families, conventions, authorization                                              |
+| [Runs and Sessions](/hosts/rust-daemon/runs/)      | Sessions, the run ledger, steer and stop, approvals, SSE events, jobs and automations   |
+| [Persistence](/hosts/rust-daemon/persistence/)     | Control plane, history store, memory store, keys and credentials, upgrades and rollback |
+| [Connectors](/hosts/rust-daemon/connectors/)       | Telegram, Discord, Drive, Calendar, mail, MCP, OAuth apps                               |
+| [Programs and Helpers](/hosts/rust-daemon/coding/) | Commands, terminal and ACP sessions, helpers and worktrees                              |
+| [Staging Deployment](/hosts/rust-daemon/staging/)  | Postgres container profile and the VPS package                                          |
+| [Operations](/hosts/rust-daemon/ops/)              | Readiness, metrics, logs, drain, building, debugging                                    |
 
 ## Architecture
 

@@ -14,7 +14,6 @@ import {
   SettingsMore,
   SettingsSection,
 } from './settings/SettingsKit';
-import { OfficeContentPreview } from './documents/OfficeContentPreview';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -306,13 +305,7 @@ export function WorkspaceFiles({
                       )}
                       {preview && (
                         <>
-                          {preview.previewKind === 'office_content' ? (
-                            <OfficeContentPreview
-                              key={`${selected}:${preview.sha256 ?? ''}`}
-                              path={selected}
-                              file={preview}
-                            />
-                          ) : preview.previewKind === 'document' ? (
+                          {preview.previewKind === 'document' ? (
                             <div className="files-preview-body">
                               <MarkdownMessage>
                                 {preview.content}
@@ -328,15 +321,14 @@ export function WorkspaceFiles({
                               Open the downloaded file to see its final layout.
                             </p>
                           )}
-                          {preview.truncated &&
-                            preview.previewKind !== 'office_content' && (
-                              <p>
-                                This preview is truncated.{' '}
-                                {selectedSupportsDownload
-                                  ? 'Download the current file to get its full contents.'
-                                  : 'Open the file locally to see its full contents.'}
-                              </p>
-                            )}
+                          {preview.truncated && (
+                            <p>
+                              This preview is truncated.{' '}
+                              {selectedSupportsDownload
+                                ? 'Download the current file to get its full contents.'
+                                : 'Open the file locally to see its full contents.'}
+                            </p>
+                          )}
                         </>
                       )}
                       <div className="sk-actions">

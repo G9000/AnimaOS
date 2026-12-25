@@ -46,19 +46,13 @@ pub(crate) fn restore_followup_origins(records: &mut [crate::runs::RunRecord]) {
     }
 }
 use crate::app::SharedDaemonState;
+use crate::connectors::account_tools;
 use crate::connectors::oauth_apps::{OAuthAppService, OAuthProvider, ResolvedOAuthApp};
 use crate::runs::RunSource;
-use crate::state::DaemonState;
+use crate::state::{DaemonState, UpdateAgentError};
 
 use self::client::{GoogleCalendarEvent, GoogleCalendarTransport, GoogleTransportError};
 use self::store::GoogleCredentialStore;
-
-pub(crate) const CALENDAR_TOOL_NAMES: [&str; 4] = [
-    "calendar_list_events",
-    "calendar_create_event",
-    "calendar_update_event",
-    "calendar_delete_event",
-];
 
 const PENDING_AUTH_TTL_MS: u64 = 10 * 60 * 1000;
 const PENDING_WRITE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
@@ -569,7 +563,12 @@ impl CalendarManager {
                     }
                 }
             }
-            add_calendar_tools(&mut guard, &agent_id)?;
+            account_tools::update(&mut guard, &agent_id, account_tools::CALENDAR, true).map_err(
+                |error| match error {
+                    UpdateAgentError::NotFound => CalendarError::AgentNotFound,
+                    UpdateAgentError::InvalidTools(_) => CalendarError::Persistence,
+                },
+            )?;
             guard.control_plane_persist_request()
         };
         persist
@@ -625,7 +624,7 @@ impl CalendarManager {
             record.pending_auth = None;
             record.deleted_at_ms = Some(now);
             record.updated_at_ms = now;
-            remove_calendar_tools(&mut guard, agent_id);
+            let _ = account_tools::update(&mut guard, agent_id, account_tools::CALENDAR, false);
             // Any still-pending writes for this connector can never be applied.
             for write in guard.calendar_writes.values_mut() {
                 if write.connector_id == connector_id && write.state == CalendarWriteState::Pending
@@ -1126,72 +1125,4 @@ fn summarize_write(operation: CalendarWriteOperation, draft: &CalendarEventDraft
             draft.event_id.as_deref().unwrap_or("(unknown)")
         ),
     }
-}
-
-/// Ensures the agent's config advertises the calendar tools so the model can
-/// call them while a connector is active.
-fn add_calendar_tools(guard: &mut DaemonState, agent_id: &str) -> Result<(), CalendarError> {
-    let Some(snapshot) = guard.get_agent(agent_id) else {
-        return Err(CalendarError::AgentNotFound);
-    };
-    let mut names = snapshot
-        .state
-        .config
-        .tools
-        .as_ref()
-        .map(|tools| {
-            tools
-                .iter()
-                .map(|tool| tool.name.clone())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    for name in CALENDAR_TOOL_NAMES {
-        if !names.iter().any(|existing| existing == name) {
-            names.push(name.to_string());
-        }
-    }
-    let descriptors = guard
-        .tool_registry
-        .resolve_descriptors(names)
-        .map_err(|_| CalendarError::Persistence)?;
-    guard
-        .update_agent(
-            agent_id,
-            anima_core::AgentConfigUpdate {
-                tools: Some(descriptors),
-                ..Default::default()
-            },
-        )
-        .map_err(|_| CalendarError::AgentNotFound)?;
-    Ok(())
-}
-
-fn remove_calendar_tools(guard: &mut DaemonState, agent_id: &str) {
-    let Some(snapshot) = guard.get_agent(agent_id) else {
-        return;
-    };
-    let names = snapshot
-        .state
-        .config
-        .tools
-        .as_ref()
-        .map(|tools| {
-            tools
-                .iter()
-                .map(|tool| tool.name.clone())
-                .filter(|name| !CALENDAR_TOOL_NAMES.contains(&name.as_str()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    let Ok(descriptors) = guard.tool_registry.resolve_descriptors(names) else {
-        return;
-    };
-    let _ = guard.update_agent(
-        agent_id,
-        anima_core::AgentConfigUpdate {
-            tools: Some(descriptors),
-            ..Default::default()
-        },
-    );
 }

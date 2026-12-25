@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
@@ -22,11 +23,7 @@ import {
   personalitySection,
   updatePersonalitySection,
 } from '../../lib/personality-document';
-import {
-  communityBundlesOwnerApi,
-  daemon,
-  type DaemonProvider,
-} from '../../lib/daemon-api';
+import { daemon, type DaemonProvider } from '../../lib/daemon-api';
 import { CompanionSetup } from './CompanionSetup';
 
 const providers: DaemonProvider[] = [
@@ -132,8 +129,25 @@ describe('CompanionSetup', () => {
     await user.click(button('Continue'));
     await user.click(button('Continue'));
     expect(
-      screen.getByRole('radio', { name: /Before every change/ }),
+      screen.queryByRole('radio', { name: /Before every change/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('radio', { name: /^Operate.*Recommended/ }),
+    ).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /^Full access/ }));
+    expect(
+      screen.getByText(/your (operating system|computer) account.*network/i),
     ).toBeVisible();
+    const create = vi
+      .spyOn(daemon, 'createAgent')
+      .mockResolvedValue({ agent: { state: { id: 'new' } } } as never);
+    await user.click(button('Continue'));
+    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].permissionMode).toBe('full_access');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('tools');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('permissionPolicy');
+    expect(setAutonomy).not.toHaveBeenCalled();
   });
 
   it('changes the shared folder explicitly while preserving workspace metadata', async () => {
@@ -380,13 +394,12 @@ describe('CompanionSetup', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('keeps the M.O.T.H.E.R pairing step after a coder know-how warning', async () => {
+  it('can defer pairing after creating a companion without repeating setup', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const agent = { state: { id: 'coder', name: 'Coder' } };
+    const agent = { state: { id: 'anima', name: 'Anima' } };
     const create = vi
       .spyOn(daemon, 'bootstrapWorkspace')
       .mockResolvedValue({ agent } as never);
-    vi.spyOn(daemon, 'codingApps').mockRejectedValue(new Error('Unavailable'));
     vi.spyOn(daemon, 'workspaceContext').mockResolvedValue({
       revision: 'r1',
       status: 'independent',
@@ -398,18 +411,13 @@ describe('CompanionSetup', () => {
     const user = userEvent.setup();
     await start(user);
     await user.click(button('Continue'));
-    await user.click(button('Coder'));
+    expect(
+      screen.queryByRole('button', { name: 'Coder' }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
     await user.click(button('Continue'));
-    await screen.findByText(
-      /couldn’t check the coding apps|could not check|couldn't check/i,
-    );
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Almost there' }),
-    ).toBeVisible();
-    await user.click(button('Continue'));
     expect(
       await screen.findByRole('heading', { name: 'Connect M.O.T.H.E.R' }),
     ).toBeVisible();
@@ -889,12 +897,40 @@ describe('CompanionSetup', () => {
     expect(create.mock.calls[0][0].agent.system).toContain(
       'personal companion',
     );
-    expect(create.mock.calls[0][0].agent.tools).toEqual(
-      expect.arrayContaining(['browser_navigate', 'browser_observe']),
+    expect(create.mock.calls[0][0].agent.permissionMode).toBe('operate');
+    expect(create.mock.calls[0][0].agent).not.toHaveProperty('tools');
+    expect(create.mock.calls[0][0].agent).not.toHaveProperty(
+      'permissionPolicy',
     );
-    expect(create.mock.calls[0][0].agent.tools).not.toContain('browser_act');
+    expect(setAutonomy).not.toHaveBeenCalled();
     expect(created).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ['read_only', /^Read only/],
+    ['full_access', /^Full access/],
+  ] as const)(
+    'honors an explicit %s choice instead of Operate',
+    async (profile, label) => {
+      vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+      const create = vi
+        .spyOn(daemon, 'bootstrapWorkspace')
+        .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
+      renderSetup();
+      const user = userEvent.setup();
+      await toAccess(user);
+      await user.click(screen.getByRole('radio', { name: label }));
+      await user.click(button('Continue'));
+      await user.click(await screen.findByRole('button', { name: 'Finish' }));
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      expect(create.mock.calls[0][0].agent.permissionMode).toBe(profile);
+      expect(create.mock.calls[0][0].agent).not.toHaveProperty('tools');
+      expect(create.mock.calls[0][0].agent).not.toHaveProperty(
+        'permissionPolicy',
+      );
+      expect(setAutonomy).not.toHaveBeenCalled();
+    },
+  );
 
   it('carries introductions and permissions into the new companion', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
@@ -911,9 +947,18 @@ describe('CompanionSetup', () => {
       screen.getByText(/Good (morning|afternoon|evening), Sam\./),
     ).toBeInTheDocument();
     await user.click(button('Continue'));
-    await user.click(screen.getByRole('radio', { name: /Run commands/ }));
-    await user.click(button('Customize'));
-    await user.click(screen.getByRole('radio', { name: /Click and type/ }));
+    await user.click(screen.getByRole('radio', { name: /^Custom/ }));
+    await user.click(screen.getByText('Specific permissions'));
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Allow browser interaction' }),
+    );
+    const exec = screen.getByRole('radiogroup', {
+      name: 'Default decision for Runs commands',
+    });
+    expect(
+      within(exec).getByRole('radio', { name: 'Ask me first' }),
+    ).toBeChecked();
+    await user.click(within(exec).getByRole('radio', { name: 'Block' }));
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
@@ -933,18 +978,35 @@ describe('CompanionSetup', () => {
     expect(quieter).toContain("The owner's name is Sam.");
     expect(quieter).toContain('## Default conversation behavior');
     expect(personalitySection(quieter, 'boundaries')).toContain('publishing');
+    expect(agent.permissionMode).toBe('custom');
+    expect(agent.permissionPolicy).toEqual({
+      write: 'ask',
+      exec: 'deny',
+      network: 'allow',
+      delegate: 'ask',
+    });
+    expect(setAutonomy).not.toHaveBeenCalled();
     expect(agent.tools).toEqual(
       expect.arrayContaining([
         'bash',
+        'app_start',
+        'app_send',
+        'app_read',
+        'app_stop',
+        'acp_start',
+        'acp_prompt',
+        'acp_read',
+        'acp_stop',
         'browser_navigate',
         'browser_observe',
         'browser_act',
       ]),
     );
     expect(agent.tools).not.toContain('browser_transfer');
+    expect(agent.tools).not.toContain('execute_code');
   });
 
-  it('keeps the web off when the browser is set to Off', async () => {
+  it('drops custom grants and approvals if the owner returns to Operate', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     const create = vi
       .spyOn(daemon, 'bootstrapWorkspace')
@@ -954,17 +1016,20 @@ describe('CompanionSetup', () => {
     await start(user);
     await user.click(button('Continue'));
     await user.click(button('Continue'));
-    await user.click(button('Customize'));
-    await user.click(screen.getByRole('radio', { name: /^Off/ }));
+    await user.click(screen.getByRole('radio', { name: /^Custom/ }));
+    await user.click(screen.getByRole('switch', { name: 'Workspace files' }));
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][0].agent.tools).not.toContain(
-      'browser_navigate',
+    expect(create.mock.calls[0][0].agent.permissionMode).toBe('operate');
+    expect(create.mock.calls[0][0].agent).not.toHaveProperty('tools');
+    expect(create.mock.calls[0][0].agent).not.toHaveProperty(
+      'permissionPolicy',
     );
   });
 
-  it('starts Free, saves it after creating, and Operate no longer changes the class policy', async () => {
+  it('shows one permission selector and starts in Operate without a second write', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     vi.spyOn(daemon, 'bootstrapWorkspace').mockResolvedValue({
       agent: { state: { id: 'main' } },
@@ -974,142 +1039,27 @@ describe('CompanionSetup', () => {
     renderSetup({ onCreated });
     const user = userEvent.setup();
     await toAccess(user);
+    const selections = within(
+      screen.getByRole('radiogroup', { name: 'Permission mode' }),
+    );
+    expect(selections.getAllByRole('radio')).toHaveLength(4);
+    expect(screen.queryByText(/Everything else on this computer/)).toBeNull();
     expect(
-      screen.getByRole('radio', { name: /^Only for risky things/ }),
+      selections.getByRole('radio', { name: /^Operate.*Recommended/ }),
     ).toBeChecked();
     expect(
-      screen.getByRole('radio', { name: /^Before every change/ }),
+      selections.getByRole('radio', { name: /^Full access/ }),
     ).not.toBeChecked();
-    await user.click(screen.getByRole('radio', { name: /Run commands/ }));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-    expect(setAutonomy).toHaveBeenCalledWith('main', { mode: 'free' });
-    expect(setPolicy).not.toHaveBeenCalled();
-  });
-
-  it('saves Strict when chosen, and a failed save never blocks the new companion', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    vi.spyOn(daemon, 'bootstrapWorkspace').mockResolvedValue({
-      agent: { state: { id: 'main' } },
-    } as never);
-    setAutonomy.mockRejectedValue(new Error('daemon down'));
-    const onCreated = vi.fn();
-    renderSetup({ onCreated });
-    const user = userEvent.setup();
-    await toAccess(user);
-    await user.click(
-      screen.getByRole('radio', { name: /^Before every change/ }),
-    );
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-    expect(setAutonomy).toHaveBeenCalledWith('main', { mode: 'strict' });
-  });
-
-  it('starts from Coder: Operate, the coding apps found, and their know-how without blocking creation', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const create = vi.spyOn(daemon, 'bootstrapWorkspace').mockResolvedValue({
-      agent: { state: { id: 'coder', name: 'Coder' } },
-    } as never);
-    const setPolicy = vi.spyOn(daemon, 'setApprovalPolicy');
-    vi.spyOn(daemon, 'codingApps').mockResolvedValue({
-      apps: [
-        {
-          id: 'claude-code',
-          name: 'Claude Code',
-          found: true,
-          version: '2.1.286',
-          problem: null,
-          bundleId: 'anima.coding.claude-code',
-          manifestText: 'claude-manifest',
-        },
-        {
-          id: 'codex',
-          name: 'Codex',
-          found: true,
-          version: null,
-          problem: "installed but won't start",
-          bundleId: 'anima.coding.codex',
-          manifestText: 'codex-manifest',
-        },
-        {
-          id: 'opencode',
-          name: 'OpenCode',
-          found: false,
-          version: null,
-          problem: null,
-          bundleId: 'anima.coding.opencode',
-          manifestText: 'opencode-manifest',
-        },
-      ],
-      handoff: {
-        bundleId: 'anima.coding.delegate',
-        manifestText: 'handoff-manifest',
-      },
-    });
-    const review = vi
-      .spyOn(communityBundlesOwnerApi, 'review')
-      .mockImplementation(async (_agentId, input) => {
-        if (input.manifestText === 'handoff-manifest')
-          throw new Error('bad manifest');
-        return {
-          id: `review-${input.manifestText}`,
-          reviewDigest: 'digest',
-        } as never;
-      });
-    const install = vi
-      .spyOn(communityBundlesOwnerApi, 'install')
-      .mockResolvedValue({} as never);
-    const onCreated = vi.fn();
-    renderSetup({ onCreated });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    await user.click(button('Coder'));
-    expect(screen.getByRole('textbox', { name: 'Agent name' })).toHaveValue(
-      'Coder',
-    );
-    expect(screen.getByRole('textbox', { name: "What it's for" })).toHaveValue(
-      'Hands coding work to the coding apps on this computer, then reads the changes and runs the checks itself.',
-    );
-    await user.click(button('Continue'));
-    expect(screen.getByRole('radio', { name: /Run commands/ })).toBeChecked();
     expect(
-      screen.getByRole('radio', { name: /^Only for risky things/ }),
-    ).toBeChecked();
-    const chips = await screen.findByRole('list', {
-      name: 'Coding apps on this computer',
-    });
-    expect(chips).toHaveTextContent('Claude CodeFound · 2.1.286');
-    expect(chips).toHaveTextContent('CodexNeeds reinstall');
-    expect(chips).toHaveTextContent('OpenCodeNot found');
+      screen.queryByRole('radio', {
+        name: /Only for risky things|Before every change/,
+      }),
+    ).toBeNull();
     await user.click(button('Continue'));
     await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      "know-how for handing off work didn't install",
-    );
-    const agent = create.mock.calls[0][0].agent;
-    expect(agent.name).toBe('Coder');
-    expect(agent.tools).toEqual(
-      expect.arrayContaining(['app_start', 'acp_start']),
-    );
-    expect(agent.system).toContain('Hands coding work to the coding apps');
-    expect(setAutonomy).toHaveBeenCalledWith('coder', { mode: 'free' });
+    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+    expect(setAutonomy).not.toHaveBeenCalled();
     expect(setPolicy).not.toHaveBeenCalled();
-    // Codex is found but broken, so it gets no know-how.
-    expect(review.mock.calls.map(([, input]) => input.manifestText)).toEqual([
-      'claude-manifest',
-      'handoff-manifest',
-    ]);
-    expect(install).toHaveBeenCalledWith('coder', {
-      reviewId: 'review-claude-manifest',
-      reviewDigest: 'digest',
-    });
-    expect(install).toHaveBeenCalledTimes(1);
-    expect(onCreated).not.toHaveBeenCalled();
-    await user.click(button('Continue'));
-    expect(onCreated).toHaveBeenCalledOnce();
   });
 
   it('uploads a chosen avatar after the companion is created', async () => {
@@ -1208,6 +1158,9 @@ describe('CompanionSetup', () => {
     expect(bootstrap).not.toHaveBeenCalled();
     expect(daemon.inspectWorkspace).not.toHaveBeenCalled();
     expect(create.mock.calls[0][0]).not.toHaveProperty('settings');
+    expect(create.mock.calls[0][0].permissionMode).toBe('operate');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('tools');
+    expect(setAutonomy).not.toHaveBeenCalled();
     expect(create.mock.calls[0][0].system).toContain(
       'Workspace context: Keep me',
     );
@@ -1248,7 +1201,7 @@ describe('CompanionSetup form', () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
   });
 
-  it('offers only setup and resume at first and keeps the trial on the model step', async () => {
+  it('offers only setup and resume, with no prescribed task to try', async () => {
     renderSetup();
     const user = userEvent.setup();
     await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
@@ -1265,9 +1218,9 @@ describe('CompanionSetup form', () => {
     expect(
       screen.getByRole('heading', { name: 'Choose a model' }),
     ).toHaveFocus();
-    expect(button('Try a task')).toBeEnabled();
-    await user.click(button('Back'));
     expect(screen.queryByRole('button', { name: 'Try a task' })).toBeNull();
+    await user.click(button('Back'));
+    expect(button('Set up Anima')).toBeEnabled();
   });
 
   it('exposes named SDK controls and lets the owner change introductions by keyboard', async () => {

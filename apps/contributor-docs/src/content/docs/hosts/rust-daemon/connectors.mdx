@@ -48,9 +48,10 @@ All three share the OAuth app service (`connectors/oauth_apps.rs`). The owner co
 
 Callbacks are the only `GET` routes exempt from the API key and the owner check; they authenticate with an expiring, single-use OAuth state. Pending nonces and verifiers are in memory, so a restart invalidates an unfinished consent.
 
-- **Drive** (`connectors/drive/`). On-demand native tools, not a messaging transport. The owner pastes 1 to 16 Drive or Docs links or ids and approves Google's `drive.readonly` scope; Anima then restricts that agent to its immutable selected ids. Only `drive_search` (selected file names) and `drive_read` exist: exact-id metadata, Google Docs exported as plain text, stored UTF-8 plain text, at most 1 MiB streamed and 32,768 characters returned, with source link, timestamps and digests. No listing, folder traversal, writes or indexing. Every read rechecks agent, connector generation, selected ids, account and tool grant. Disconnecting removes local authority and tokens but never revokes Google-wide access.
-- **Calendar** (`connectors/gcalendar/`). OAuth connect, `calendar_list_events` and confirmation-gated writes: `calendar_create_event`, `calendar_update_event` and `calendar_delete_event` create pending write records (at most 50 per agent) that the owner approves or rejects (`.../writes/{write_id}/approve|reject`). There is no polling loop; proactive behavior uses ordinary scheduled prompts.
-- **Mail** (`connectors/mail/`, providers `gmail` and `outlook`). `mail_list_messages` reads; `mail_create_draft` creates a local immutable draft. Sending happens only when the owner approves the draft through the owner route; agents cannot send.
+- **Selected sources.** An owner can connect a file store, calendar or mailbox and enable search for a chosen source. The agent can use `connected_search` within that selection. Verify the source generation and permission before serving a result. Revoking access invalidates the selection.
+- **Calendar** (`connectors/gcalendar/`). `calendar_list_events` reads. `calendar_create_event`, `calendar_update_event` and `calendar_delete_event` save pending changes, at most 50 per agent. The owner approves or rejects each one (`.../writes/{write_id}/approve|reject`).
+- **Mail** (`connectors/mail/`, providers `gmail`, `outlook` and `email`). `mail_list_messages` reads. `mail_create_draft` saves a local draft that cannot be edited. Mail is sent only through the owner's approval route, so an agent cannot send it.
+- **Tool grants** (`connectors/account_tools.rs`). Connecting an account adds its tools to the agent, and disconnecting removes them. A preset permission mode replaces the agent's tool list, so the daemon adds the tools of connected accounts back. Read only keeps `calendar_list_events` and `mail_list_messages`.
 
 Tokens for these services live in the credential store under generation-specific keys, separate per service.
 
@@ -65,7 +66,7 @@ Code: `mcp/` (`records.rs`, `service.rs`, `transport.rs`, `stdio.rs`, `credentia
 
 ## Community Bundles
 
-`community_bundles/` installs reviewed, declarative bundles (`CommunityManifest` from `anima-service-adapters`): MCP configuration and inline `SKILL.md` drafts. Installation creates **disabled connections and pending content**; the owner still starts connections, grants descriptors and approves each skill by hash. Bundles install no executable artifacts or native connector modules. Routes: `/api/agents/{id}/community-bundles` (list, install, review, update, patch, delete). The coding-agent bundles under `bundles/coding-agents/` are examples. See `docs/companion/community-bundles.md`.
+`community_bundles/` installs reviewed, declarative bundles (`CommunityManifest` from `anima-service-adapters`): MCP configuration and inline `SKILL.md` drafts. Installation creates **disabled connections and pending content**; the owner still starts connections, grants descriptors and approves each skill by hash. Bundles install no executable artifacts or native connector modules. Routes: `/api/agents/{id}/community-bundles` (list, install, review, update, patch, delete). See `docs/companion/community-bundles.md`.
 
 ## Tests
 

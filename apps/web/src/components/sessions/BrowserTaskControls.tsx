@@ -51,6 +51,7 @@ export interface BrowserTaskControlsProps {
   attachments: readonly UploadedAttachment[];
   selection: BrowserSelection | null;
   onSelection(selection: BrowserSelection | null): void;
+  onDismiss?(): void;
   api?: BrowserControlsApi;
 }
 
@@ -62,6 +63,7 @@ export function BrowserTaskControls({
   attachments,
   selection,
   onSelection,
+  onDismiss,
   api = daemon.browserScopes,
 }: BrowserTaskControlsProps) {
   const selectionKey = `${agentId}\u0000${runId ?? ''}`;
@@ -70,6 +72,10 @@ export function BrowserTaskControls({
   const boundary = useLatest({ key, generation });
   const mounted = useRef(true);
   const details = useRef<HTMLDetailsElement>(null);
+  const inComposer = Boolean(onDismiss);
+  useEffect(() => {
+    if (inComposer) details.current?.querySelector('summary')?.focus();
+  }, [inComposer]);
   const sequence = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const [loaded, setLoaded] = useState<{
@@ -185,10 +191,14 @@ export function BrowserTaskControls({
   return (
     <details
       ref={details}
+      open={inComposer || undefined}
       className="border-t border-line px-4 py-2 text-xs"
       onToggle={(event) => {
+        if (!event.currentTarget.open) {
+          onDismiss?.();
+          return;
+        }
         if (
-          event.currentTarget.open &&
           !current &&
           !reading &&
           (!controller.current || controller.current.signal.aborted)
@@ -196,7 +206,12 @@ export function BrowserTaskControls({
           void read();
       }}
     >
-      <summary className="cursor-pointer text-ink-2">Browser task</summary>
+      <summary className="cursor-pointer text-ink-2">
+        Browser task
+        {inComposer && selection && (
+          <span className="ml-2">Close to clear selection</span>
+        )}
+      </summary>
       <div
         className="mt-2 space-y-2"
         role="region"

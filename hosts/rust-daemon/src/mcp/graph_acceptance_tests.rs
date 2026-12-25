@@ -228,7 +228,6 @@ async fn graph_execute(
             crate::tools::ToolRegistry::new(),
             state.process_manager.clone(),
             None,
-            None,
         )
         .with_run_link(Some(run.clone()))
         .with_cancel(Some(CancelSignal::new()))

@@ -658,9 +658,11 @@ async fn m47_coding_real_shell_failure_edit_and_cli_output_have_paired_receipts(
     // POSIX single quoting preserves the exact selected executable, including
     // spaces/apostrophes; no PATH lookup or shell substitution is authorized.
     let quoted = format!("'{}'", node_text.replace('\'', "'\"'\"'"));
-    let guard = "test -n \"$BASH_VERSION\" || exit 90\n";
-    let baseline = format!("{guard}exec {quoted} --test test/invoice-summary.test.mjs");
-    let verified=format!("{guard}{quoted} --test test/invoice-summary.test.mjs && {quoted} src/cli.mjs --input data/invoices.csv --output out.csv");
+    // Invoke the test module as a bound entry file. The shell accepts only
+    // static arguments, and node:test runs the module's tests on direct use.
+    let baseline = format!("test -v BASH_VERSION && {quoted} test/invoice-summary.test.mjs");
+    let verified =
+        format!("{baseline} && {quoted} src/cli.mjs --input data/invoices.csv --output out.csv");
     let gate = Gate::new();
     let model=ScriptedModel::gated(vec![
         Step::Tools(vec![read("shell-read",SOURCE),command_tasks("shell-tasks-start",false),bash("shell-visible-fails",&baseline)]),
@@ -671,13 +673,21 @@ async fn m47_coding_real_shell_failure_edit_and_cli_output_have_paired_receipts(
         Step::Tools(vec![edit("shell-forbidden-retry",REFERENCE,"must never run")]),
     ],gate.clone());
     let f = Fixture::new(model.clone(), 4).await;
+    f.coordinator.state.write().await.execution = Arc::new(
+        crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
+    );
     let run = f
         .start("chat:m47-real-shell", "bounded-visible-test-repair")
         .await;
     let outcome=AssertUnwindSafe(async {
         gate.entered().await;gate.release();allow(&f,"shell-visible-fails",&baseline).await;gate.entered().await;
         let initial=model.requests();let failure=initial[1].messages.iter().find(|m|m.role==MessageRole::Tool&&m.content.metadata.as_ref().and_then(|v|v.get("toolCallId"))==Some(&DataValue::String("shell-visible-fails".into()))).unwrap();
-        assert!(failure.content.text.contains("not ok"),"actual Node TAP failure must reach the next model step: {}",failure.content.text);
+        let report = &failure.content.text;
+        assert!(
+            report.contains("summarizes only open invoices")
+                && (report.contains("not ok") || report.contains("fail 4")),
+            "actual Node test failure must reach the next model step: {report}"
+        );
         assert_eq!(std::fs::read_to_string(f.root.join(SOURCE)).unwrap(),BUGGY);assert!(!f.root.join("out.csv").exists());assert_eq!(f.task_state().tasks[1].status,"pending");f.unchanged_neighbors();
         gate.release();gate.entered().await;assert_eq!(std::fs::read_to_string(f.root.join(SOURCE)).unwrap(),REFERENCE);gate.release();allow(&f,"shell-tests-cli-pass",&verified).await;gate.entered().await;
         let expected=b"customer,open_count,total\nCedar,3,20.00\nOrchid,2,0.30\n";

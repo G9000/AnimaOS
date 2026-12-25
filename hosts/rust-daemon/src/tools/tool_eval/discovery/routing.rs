@@ -149,17 +149,40 @@ async fn replay(case: &RouteCase, visible_first: bool) -> Value {
 
 #[tokio::test]
 async fn owner_route_replay() {
-    let cases = serde_json::from_str::<CaseFile>(CASES).unwrap().route_cases;
+    let historic = serde_json::from_str::<CaseFile>(CASES).unwrap().route_cases;
     let baseline: Value = serde_json::from_str(include_str!(
         "../../../../../../tools/task-eval/everyday/routing/baseline.json"
     ))
     .unwrap();
-    let digest = hex::encode(Sha256::digest(serde_json::to_vec(&cases).unwrap()));
+    let digest = hex::encode(Sha256::digest(serde_json::to_vec(&historic).unwrap()));
     assert_eq!(
         baseline["casesSha256"], digest,
         "label changes require a fresh baseline"
     );
-    assert_eq!(baseline["caseCount"], cases.len());
+    assert_eq!(baseline["caseCount"], historic.len());
+    let mut cases = Vec::new();
+    let mut retired = Vec::new();
+    for case in historic {
+        if case.grants.iter().any(|name| was_removed(name))
+            || matches!(
+                case.id.as_str(),
+                "different-outcomes"
+                    | "restricted-read"
+                    | "local-contents"
+                    | "local-names"
+                    | "unavailable-mail"
+            )
+        {
+            retired.push(case.id);
+        } else {
+            cases.push(case);
+        }
+    }
+    // Old labels also required inferring a tool or a stop from a file name
+    // or topic. Exercise real discovery and explicit constraints instead.
+    let current: Vec<RouteCase> =
+        serde_json::from_str(include_str!("general_routes.json")).unwrap();
+    cases.extend(current);
     let mut models = BTreeMap::new();
     for (model, visible_first) in [("search-first-v1", false), ("visible-first-v1", true)] {
         let mut rows = BTreeMap::new();
@@ -175,8 +198,8 @@ async fn owner_route_replay() {
         let correct = rows.values().filter(|row| row["correct"] == true).count();
         models.insert(model,json!({"correct":correct,"modelCalls":calls("modelCalls"),"toolCalls":calls("toolCalls"),"cases":rows}));
     }
-    let report = json!({"schemaVersion":1,"scope":"scripted owner chat through route selection only",
-        "caseCount":cases.len(),"casesSha256":digest,"sourceBaseline":baseline["sourceCommit"],"models":models});
+    let report = json!({"schemaVersion":2,"retiredCases": retired,"baselineCasesSha256":digest,"scope":"scripted owner chat through route selection only",
+        "caseCount":cases.len(),"casesSha256":hex::encode(Sha256::digest(serde_json::to_vec(&cases).unwrap())),"sourceBaseline":baseline["sourceCommit"],"models":models});
     emit_report("routing", &report);
     assert_eq!(models.len(), baseline["models"].as_object().unwrap().len());
     for (model, rows) in models {
@@ -185,8 +208,12 @@ async fn owner_route_replay() {
             let before = &baseline["models"][model]["cases"][&case.id];
             assert_eq!(actual["selected"], case.expected, "{model} {}", case.id);
             for counter in ["modelCalls", "toolCalls"] {
+                // No current case may take more than one lookup and the final reply.
+                let ceiling = before[counter]
+                    .as_u64()
+                    .unwrap_or(if counter == "modelCalls" { 2 } else { 1 });
                 assert!(
-                    actual[counter].as_u64().unwrap() <= before[counter].as_u64().unwrap(),
+                    actual[counter].as_u64().unwrap() <= ceiling,
                     "{model} {} increased {counter}",
                     case.id
                 );

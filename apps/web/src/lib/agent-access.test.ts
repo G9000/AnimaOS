@@ -26,7 +26,6 @@ const COMMON_TOOLS = [
 const OBSERVE_TOOLS = [
   ...COMMON_TOOLS,
   'read_file',
-  'read_document_source',
   'list_dir',
   'glob',
   'grep',
@@ -37,7 +36,6 @@ const COLLABORATE_TOOLS = [
   ...OBSERVE_TOOLS,
   'memory_update',
   'write_file',
-  'write_document',
   'edit_file',
   'multi_edit',
   'todo_write',
@@ -101,15 +99,11 @@ describe('workspace access profiles', () => {
       expect(toolNamesForProfile('observe')).not.toContain(tool);
       expect(toolNamesForProfile('collaborate')).not.toContain(tool);
     }
-    expect(deriveAccessProfile(OPERATE_TOOLS.filter((tool) => tool !== 'generate_image' && tool !== 'edit_image'))).toBe('custom');
-  });
-  it('offers generated document writes only with a write profile and preserves old grants as custom', () => {
-    expect(toolNamesForProfile('observe')).toContain('read_document_source');
-    expect(toolNamesForProfile('observe')).not.toContain('write_document');
-    expect(toolNamesForProfile('collaborate')).toContain('write_document');
     expect(
       deriveAccessProfile(
-        OBSERVE_TOOLS.filter((name) => name !== 'read_document_source'),
+        OPERATE_TOOLS.filter(
+          (tool) => tool !== 'generate_image' && tool !== 'edit_image',
+        ),
       ),
     ).toBe('custom');
   });
@@ -158,7 +152,7 @@ describe('workspace access profiles', () => {
     expect(toolNamesForProfile('operate')).toEqual(OPERATE_TOOLS);
   });
 
-  it('lets only Operate start, drive and stop apps and coding agents', () => {
+  it('lets only Operate start, drive and stop apps and external agents', () => {
     const appTools = [
       'bg_wait',
       'app_start',

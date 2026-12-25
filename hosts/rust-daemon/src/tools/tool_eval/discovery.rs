@@ -16,7 +16,7 @@ use tokio::sync::RwLock;
 use super::{emit_report, known_gaps};
 use crate::runs::{RunLink, RunRecord, RunSource, RunStart};
 use crate::sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource};
-use crate::state::DaemonState;
+use crate::state::{retired_tools::was_removed, DaemonState};
 use crate::tools::catalog::RunToolCatalog;
 use crate::tools::ToolRegistry;
 
@@ -204,6 +204,7 @@ async fn tool_eval_discovery() {
     // that this fixture can surface, or authority would look like a ranking gap.
     let mut ids = BTreeSet::new();
     let mut labelled = BTreeSet::new();
+    let mut retired = BTreeSet::new();
     for case in &file.cases {
         assert!(ids.insert(case.id.as_str()), "duplicate case {}", case.id);
         assert!(STRATA.contains(&case.stratum.as_str()), "{}", case.id);
@@ -213,7 +214,16 @@ async fn tool_eval_discovery() {
             "{}: only negative cases have no expected tool",
             case.id
         );
+        // Keep frozen prompts and scores intact. Former primary targets are
+        // reported separately. A removed fallback never invalidates a live target.
+        if case.expected.first().is_some_and(|name| was_removed(name)) {
+            retired.insert(case.id.as_str());
+        }
         for name in &case.expected {
+            if was_removed(name) {
+                assert!(registry.lookup(name).is_none());
+                continue;
+            }
             assert!(
                 registry.descriptor(name).is_some(),
                 "{}: {name} is not registered",
@@ -245,6 +255,9 @@ async fn tool_eval_discovery() {
     let mut stale = Vec::new();
     let mut rows = Vec::new();
     for case in &file.cases {
+        if retired.contains(case.id.as_str()) {
+            continue;
+        }
         let found = search(&catalog, &agent, &run, &case.query, MAX_LIMIT).await;
         let passed = if case.expected.is_empty() {
             let tally = negatives.entry(case.stratum.clone()).or_default();
@@ -319,6 +332,7 @@ async fn tool_eval_discovery() {
             "thresholds": file.thresholds,
             "belowThreshold": below,
             "failedCases": failures,
+            "retiredCases": retired,
             "knownGaps": gaps,
             "unexpectedFailures": unexpected,
             "staleKnownGaps": stale,

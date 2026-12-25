@@ -51,8 +51,6 @@ pub(crate) struct Scope {
     pub peers: bool,
     pub owner_chat: bool,
     pub owner_main: bool,
-    pub discord_thread: bool,
-    pub discord_guild: bool,
     pub mcp_available: bool,
     pub automatic_mcp: bool,
 }
@@ -173,34 +171,28 @@ pub(crate) fn select(
         tools.clear();
     }
     tools.retain(|tool| {
-        !crate::tools::discord_channels::NAMES.contains(&tool.name.as_str())
-            && !matches!(
-                tool.name.as_str(),
-                "clear_main_chat"
-                    | "rename_discord_thread"
-                    | "send_discord_file"
-                    | "read_discord_thread"
-                    | "rename_chat"
-                    | "manage_chat_goal"
-                    | "compact_chat"
-                    | "export_chat"
-                    | "change_look"
-                    | "set_agent_talk"
-                    | "manage_mcp"
-                    | "import_github_skill"
-                    | "manage_skill_runtime"
-                    | "inspect_skill_source"
-                    | "import_skill"
-                    | "manage_skill_setup"
-                    | "show_result"
-                    | "list_results"
-            )
+        !matches!(
+            tool.name.as_str(),
+            "clear_main_chat"
+                | "rename_chat"
+                | "manage_chat_goal"
+                | "compact_chat"
+                | "export_chat"
+                | "change_look"
+                | "set_agent_talk"
+                | "manage_mcp"
+                | "manage_skill_runtime"
+                | "inspect_skill_source"
+                | "import_skill"
+                | "manage_skill_setup"
+                | "show_result"
+                | "list_results"
+        )
     });
     if scope.owner_chat {
         for name in [
             "rename_chat",
             "manage_chat_goal",
-            "import_github_skill",
             "manage_skill_runtime",
             "inspect_skill_source",
             "import_skill",
@@ -221,36 +213,7 @@ pub(crate) fn select(
     if scope.owner_main {
         tools.push(registry.descriptor("clear_main_chat").unwrap());
     }
-    if scope.discord_thread
-        && !scope.reminder_verification
-        && !scope.helper_completion
-        && !scope.workflow_job
-        && !scope.delegated
-        && !scope.peers
-        && !super::is_helper_config(config)
-    {
-        if scope.discord_guild {
-            tools.push(registry.descriptor("rename_discord_thread").unwrap());
-        }
-        tools.push(registry.descriptor("send_discord_file").unwrap());
-        tools.push(registry.descriptor("read_discord_thread").unwrap());
-    }
-    if scope.discord_guild
-        && !super::is_helper_config(config)
-        && !scope.delegated
-        && !scope.peers
-        && !scope.reminder_verification
-        && !scope.helper_completion
-        && !scope.workflow_job
-    {
-        for name in crate::tools::discord_channels::NAMES {
-            tools.push(
-                registry
-                    .descriptor(name)
-                    .expect("registered Discord channel tool"),
-            );
-        }
-    }
+    tools.retain(|tool| crate::permissions::PermissionMode::permits(config, &tool.name));
     tools
 }
 
@@ -448,57 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn thread_rename_requires_both_owner_guild_and_current_thread_capabilities() {
-        let mut config = crate::agent_runs::test_support::companion_config("thread owner");
-        config.tools = Some(
-            crate::tools::ToolRegistry::new()
-                .resolve_descriptors([
-                    "rename_discord_thread",
-                    "send_discord_file",
-                    "read_discord_thread",
-                ])
-                .unwrap(),
-        );
-        for scope in [
-            Scope::default(),
-            Scope {
-                owner_chat: true,
-                ..Scope::default()
-            },
-            Scope {
-                discord_thread: true,
-                ..Scope::default()
-            },
-            Scope {
-                discord_guild: true,
-                ..Scope::default()
-            },
-        ] {
-            assert!(!names(&select(&config, &[], scope)).contains(&"rename_discord_thread"));
-        }
-        let participant_tools = select(
-            &config,
-            &[],
-            Scope {
-                discord_thread: true,
-                ..Scope::default()
-            },
-        );
-        assert!(names(&participant_tools).contains(&"read_discord_thread"));
-        assert!(names(&participant_tools).contains(&"send_discord_file"));
-        let owner_tools = select(
-            &config,
-            &[],
-            Scope {
-                discord_thread: true,
-                discord_guild: true,
-                ..Scope::default()
-            },
-        );
-        assert!(names(&owner_tools).contains(&"rename_discord_thread"));
-    }
-
-    #[test]
     fn every_standalone_agent_runs_its_own_helpers_and_talks_only_when_granted() {
         let registry = crate::tools::ToolRegistry::new();
         let own_run = Scope {
@@ -605,48 +517,6 @@ mod tests {
     }
 
     #[test]
-    fn github_import_is_an_owner_control_not_a_serialized_grant() {
-        let mut config = crate::agent_runs::test_support::companion_config("Mom");
-        let owner = select(
-            &config,
-            &[],
-            Scope {
-                owner_chat: true,
-                ..Scope::default()
-            },
-        );
-        let descriptor = owner
-            .iter()
-            .find(|tool| tool.name == "import_github_skill")
-            .expect("direct owner chats must offer the GitHub import capability")
-            .clone();
-        config.tools = Some(vec![descriptor]);
-        for scope in [
-            Scope::default(),
-            Scope {
-                delegated: true,
-                ..Scope::default()
-            },
-            Scope {
-                workflow_job: true,
-                ..Scope::default()
-            },
-            Scope {
-                peers: true,
-                ..Scope::default()
-            },
-            Scope {
-                reminder_verification: true,
-                ..Scope::default()
-            },
-        ] {
-            assert!(!select(&config, &[], scope)
-                .iter()
-                .any(|tool| tool.name == "import_github_skill"));
-        }
-    }
-
-    #[test]
     fn history_schema_refresh_keeps_the_original_grants_and_updates_existing_agent_definitions() {
         let mut config = crate::agent_runs::test_support::companion_config("Mom");
         let mut stale = crate::tools::ToolRegistry::new()
@@ -726,7 +596,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn readiness_separates_local_grants_from_disconnected_mail_without_exposing_accounts() {
+    async fn readiness_separates_granted_and_ungranted_tools_without_exposing_accounts() {
         use crate::connectors::mail::{MailConnector, MailRecord, Provider};
         let (coordinator, agent) = fixture().await;
         {

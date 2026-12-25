@@ -677,7 +677,6 @@ pub(crate) fn project_result(
         || bounded_web_search(call, &result)
         || crate::tools::handoff::bounded_result(call, &result)
         || crate::tools::connected_search::bounded_result(call, &result)
-        || crate::tools::generated_documents::bounded_source_result(call, &result)
     {
         if let Some(note) = line_note {
             let data = result.data.as_mut().unwrap();

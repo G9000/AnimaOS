@@ -65,7 +65,7 @@ describe('ComposerMode', () => {
     await user.click(screen.getByRole('button', { name: /^Do, gpt-4\.1/ }));
     const plan = screen.getByRole('menuitemradio', { name: /^Plan/ });
     expect(plan).toBeDisabled();
-    expect(plan).toHaveTextContent('Needs the Edit files level');
+    expect(plan).toHaveTextContent('Needs permission to propose plans');
     await user.click(plan);
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -104,7 +104,9 @@ describe('ComposerMode', () => {
     await user.click(chip);
     expect(screen.getByRole('menuitemradio', { name: /^Do/ })).toHaveFocus();
     await user.keyboard('{ArrowDown}');
-    expect(screen.getByRole('menuitemradio', { name: 'gpt-4.1' })).toHaveFocus();
+    expect(
+      screen.getByRole('menuitemradio', { name: 'gpt-4.1' }),
+    ).toHaveFocus();
     await user.keyboard('{End}{Enter}');
     expect(onPick).toHaveBeenCalledWith('gpt-4o');
     expect(chip).toHaveFocus();

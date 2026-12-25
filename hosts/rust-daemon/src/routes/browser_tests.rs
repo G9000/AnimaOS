@@ -391,6 +391,136 @@ async fn m46_owner_chat_selection_is_bound_before_first_model_step() {
     assert_eq!(fixture.port.opens.load(Ordering::SeqCst), 0);
 }
 
+#[tokio::test]
+async fn fixed_browser_routes_follow_discovery_and_the_selected_turn_only() {
+    use crate::agent_runs::test_support::{add_chat, Step};
+    use crate::browser::tests::Fixture;
+    use anima_core::{DataValue, ToolCall};
+
+    let describe = |id: &str, tool: &str| {
+        Step::Tools(vec![ToolCall {
+            id: id.into(),
+            name: "describe_tool".into(),
+            args: [("name".into(), DataValue::String(tool.into()))].into(),
+        }])
+    };
+    let model = ScriptedModel::new(vec![
+        describe("first", "browser_navigate"),
+        describe("second", "browser_observe"),
+        Step::Text(vec!["No browser opened."]),
+        describe("later", "browser_navigate"),
+        Step::Text(vec!["No website selected."]),
+    ]);
+    let f = Fixture::with_tools_model(
+        120_000,
+        model.clone(),
+        &[
+            "browser_navigate",
+            "browser_observe",
+            "search_tools",
+            "describe_tool",
+        ],
+    )
+    .await;
+    f.state.write().await.browser_service = Some(BrowserService::new_with_factory(
+        &f.state,
+        f.coordinator.control_plane_transactions(),
+        policies(120_000),
+        f.port.clone(),
+    ));
+    let agent = &f.run.agent_id;
+    let session = "chat:browser-discovery";
+    let mut config = f.state.read().await.agents[agent].config().clone();
+    config.system = Some("Answer as a cartographer.".into());
+    let settings = config.settings.as_mut().unwrap();
+    settings.max_tool_iterations = Some(2);
+    settings
+        .additional
+        .insert("toolDiscovery".into(), DataValue::Bool(true));
+    f.state.write().await.restore_agent_config(agent, config);
+    add_chat(&f.coordinator, agent, session).await;
+    let app =
+        crate::app::app_with_state_for_owner_test(f.state.clone(), crate::DaemonConfig::default());
+    for (key, body) in [
+        (
+            "selected",
+            json!({"text":"Which browser controls are available?", "browserSelection":{"policyId":"controlled-operator-policy","selectedInputIds":[]}}),
+        ),
+        (
+            "ordinary",
+            json!({"text":"Which controls are available now?"}),
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(chat_request(agent, session, key, body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let accepted: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 32 * 1024).await.unwrap())
+                .unwrap();
+        let run = accepted["run"]["id"].as_str().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !f
+                .state
+                .read()
+                .await
+                .runs
+                .get(run)
+                .unwrap()
+                .status
+                .is_terminal()
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    let requests = model.requests();
+    let configs = model.configs();
+    assert_eq!(requests.len(), 5);
+    assert!(!configs[0].allows_tool("browser_navigate"));
+    assert!(configs[1].allows_tool("browser_navigate"));
+    assert!(configs[2].tools.as_ref().unwrap().is_empty());
+    assert!(configs[4].allows_tool("browser_navigate"));
+    let navigation_schema = |index: usize| {
+        let tool = configs[index]
+            .tools
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|tool| tool.name == "browser_navigate")
+            .unwrap();
+        crate::routes::data_value_to_json(&DataValue::Object(tool.parameters_schema.clone()))
+    };
+    let selected = navigation_schema(1);
+    assert_eq!(selected["required"], json!(["routeId"]));
+    assert_eq!(selected["properties"]["routeId"]["enum"], json!(["page"]));
+    assert_eq!(selected["additionalProperties"], false);
+    assert!(selected["properties"].get("url").is_none());
+    assert!(selected.get("oneOf").is_none());
+    let ordinary = navigation_schema(4);
+    assert!(ordinary["properties"]["url"].is_object());
+    assert!(ordinary["properties"]["routeId"].get("enum").is_none());
+    assert_eq!(ordinary["oneOf"].as_array().unwrap().len(), 2);
+    for (index, request) in requests.iter().enumerate() {
+        assert!(request.system.contains("Answer as a cartographer."));
+        assert_eq!(
+            request.system.contains(r#""getRouteIds":["page"]"#),
+            index == 1
+        );
+        assert_eq!(
+            request.system.contains(r#""rootRouteId":"page""#),
+            index == 1
+        );
+        assert!(!request.system.contains("controlled-operator-policy"));
+        assert!(!request.system.contains("127.0.0.1:43220"));
+    }
+    assert_eq!(f.port.opens.load(Ordering::SeqCst), 0);
+}
+
 fn chat_request(agent: &str, session: &str, key: &str, body: Value) -> Request<Body> {
     crate::routes::owner_test_support::authenticate(
         Request::builder()

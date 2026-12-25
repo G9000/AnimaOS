@@ -72,9 +72,8 @@ pub(crate) use self::stop::AGENT_BEING_DELETED;
 
 pub(crate) struct AgentRunPermit(OwnedSemaphorePermit);
 
-/// Tool rounds per reply for an agent that can drive coding apps, when its
-/// own settings leave the budget unset (the engine default is 8).
-pub(crate) const CODING_TOOL_ROUNDS: usize = 24;
+/// Default for interactive sessions when the owner has no explicit round limit.
+pub(crate) const INTERACTIVE_TOOL_ROUNDS: usize = 24;
 const MAX_HELPER_RUN_MS: u64 = 120_000;
 /// How long a helper past its deadline has, once cancelled, to record its
 /// partial text and its tool calls' results before it is dropped.
@@ -140,7 +139,7 @@ fn is_coordination_tool(name: &str) -> bool {
 
 #[cfg(test)]
 fn helper_config(parent: &AgentState, name: String) -> AgentConfig {
-    helper_config_in(parent, name, None)
+    helper_config_in(parent, &parent.config, name, None)
 }
 
 /// A helper's config for one assignment. A worktree assignment records its
@@ -148,14 +147,20 @@ fn helper_config(parent: &AgentState, name: String) -> AgentConfig {
 /// whose shared list lives in the global workspace.
 fn helper_config_in(
     parent: &AgentState,
+    caller: &AgentConfig,
     name: String,
     worktree: Option<&worktrees::HelperWorktree>,
 ) -> AgentConfig {
     let mut config = helper_config_base(parent, name);
+    // The latest parent configuration can revoke grants, but a new grant
+    // belongs to a later turn. Keep the launching runtime's ceiling as well.
+    if let Some(tools) = config.tools.as_mut() {
+        tools.retain(|tool| {
+            caller.allows_tool(&tool.name)
+                && (worktree.is_none() || !tool.name.starts_with("todo_"))
+        });
+    }
     if let Some(worktree) = worktree {
-        if let Some(tools) = config.tools.as_mut() {
-            tools.retain(|tool| !tool.name.starts_with("todo_"));
-        }
         if let Some(settings) = config.settings.as_mut() {
             settings
                 .additional
@@ -315,26 +320,9 @@ impl RunTicket {
 pub(crate) enum RunRoom {
     Generated,
     Stable(String),
-    /// Native adapter capability; never constructed from user message metadata.
-    DiscordThread {
-        room_id: String,
-        scope: crate::connectors::discord::thread_tools::DiscordThreadScope,
-        guild_scope: Option<crate::connectors::discord::guild_tools::DiscordGuildScope>,
-    },
-    DiscordGuild {
-        room_id: String,
-        scope: crate::connectors::discord::guild_tools::DiscordGuildScope,
-    },
-    Delegated {
-        parent_id: String,
-    },
-    DelegatedIn {
-        parent_id: String,
-        room_id: String,
-    },
-    Peer {
-        route: AgentCommunicationRoute,
-    },
+    Delegated { parent_id: String },
+    DelegatedIn { parent_id: String, room_id: String },
+    Peer { route: AgentCommunicationRoute },
 }
 
 impl RunRoom {
@@ -342,10 +330,7 @@ impl RunRoom {
     /// fresh id before the run starts so it can be locked and recorded first.
     pub(crate) fn resolve(&self, agent_id: &str) -> String {
         match self {
-            Self::Stable(room_id)
-            | Self::DelegatedIn { room_id, .. }
-            | Self::DiscordThread { room_id, .. } => room_id.clone(),
-            Self::DiscordGuild { room_id, .. } => room_id.clone(),
+            Self::Stable(room_id) | Self::DelegatedIn { room_id, .. } => room_id.clone(),
             Self::Peer { route } => {
                 let participants = route.participants();
                 format!("peer:{}:{}", participants[participants.len() - 2], agent_id)
@@ -634,7 +619,19 @@ impl AgentRunCoordinator {
         task: String,
         parent_run: Option<crate::runs::RunLink>,
     ) -> futures::future::BoxFuture<'static, Result<String, String>> {
-        self.spawn_helper_in(parent_id, name, task, parent_run, None)
+        let coordinator = self.clone();
+        Box::pin(async move {
+            let caller = coordinator
+                .state
+                .read()
+                .await
+                .get_agent(&parent_id)
+                .ok_or("Companion no longer exists")?
+                .state;
+            coordinator
+                .spawn_helper_with_options(caller, name, task, parent_run, None, Default::default())
+                .await
+        })
     }
 
     /// `spawn_helper`; with `worktree_repo`, the helper works in its own git
@@ -666,27 +663,9 @@ impl AgentRunCoordinator {
         Ok(policy.max_starts_per_run)
     }
 
-    pub(crate) fn spawn_helper_in(
-        &self,
-        parent_id: String,
-        name: String,
-        task: String,
-        parent_run: Option<crate::runs::RunLink>,
-        worktree_repo: Option<String>,
-    ) -> futures::future::BoxFuture<'static, Result<String, String>> {
-        self.spawn_helper_with_options(
-            parent_id,
-            name,
-            task,
-            parent_run,
-            worktree_repo,
-            helper_options::HelperOptions::default(),
-        )
-    }
-
     pub(crate) fn spawn_helper_with_options(
         &self,
-        parent_id: String,
+        caller: AgentState,
         name: String,
         task: String,
         parent_run: Option<crate::runs::RunLink>,
@@ -723,14 +702,7 @@ impl AgentRunCoordinator {
                     None => None,
                 };
                 let result = coordinator
-                    .spawn_helper_owned(
-                        parent_id,
-                        name,
-                        task,
-                        parent_run,
-                        worktree.as_ref(),
-                        options,
-                    )
+                    .spawn_helper_owned(caller, name, task, parent_run, worktree.as_ref(), options)
                     .await;
                 let Some(worktree) = worktree else {
                     return result;
@@ -758,7 +730,7 @@ impl AgentRunCoordinator {
 
     async fn spawn_helper_owned(
         &self,
-        parent_id: String,
+        caller: AgentState,
         name: String,
         task: String,
         parent_run: Option<crate::runs::RunLink>,
@@ -766,6 +738,7 @@ impl AgentRunCoordinator {
         options: helper_options::HelperOptions,
     ) -> Result<String, String> {
         let coordinator = self;
+        let parent_id = caller.id;
         let task = options.task(&task)?;
         let task = match worktree {
             Some(worktree) => {
@@ -785,6 +758,9 @@ impl AgentRunCoordinator {
                 .ok_or("Companion no longer exists")?;
             if !is_standalone(&parent.state) {
                 return Err("Helpers cannot spawn helpers".to_string());
+            }
+            if !crate::permissions::PermissionMode::permits(&parent.state.config, "spawn_helper") {
+                return Err("Helper launches require more than read-only permissions".into());
             }
             // Reserve shared run capacity before creating any durable agent.
             let permit = coordinator
@@ -820,7 +796,7 @@ impl AgentRunCoordinator {
                         .into(),
                 );
             }
-            let mut config = helper_config_in(&parent.state, name, worktree);
+            let mut config = helper_config_in(&parent.state, &caller.config, name, worktree);
             options.apply(&parent.state.config, &mut config)?;
             if options.route.is_none() {
                 inherit_launch_model(&guard, parent_run.as_ref(), &mut config);
@@ -1225,7 +1201,7 @@ impl AgentRunCoordinator {
     {
         // The run executes in the ticket's room; a stable request room must name it.
         debug_assert!(
-            !matches!(&request.room, RunRoom::Stable(room) | RunRoom::DelegatedIn { room_id: room, .. } | RunRoom::DiscordThread { room_id: room, .. } | RunRoom::DiscordGuild { room_id: room, .. } if room.as_str() != ticket.room_id()),
+            !matches!(&request.room, RunRoom::Stable(room) | RunRoom::DelegatedIn { room_id: room, .. } if room.as_str() != ticket.room_id()),
             "a ticketed run must use the room its ticket locked"
         );
         let coordinator = self.clone();
@@ -1534,7 +1510,12 @@ impl AgentRunCoordinator {
         guard
             .ensure_profile_owned()
             .map_err(|e| ApiError::service_unavailable(e.to_string()))?;
-        validate_run_request(&guard, &request.agent_id, &request.room)?;
+        validate_run_request(
+            &guard,
+            &request.agent_id,
+            &request.room,
+            request.parent.as_ref(),
+        )?;
         if guard.agents.contains_key(&request.agent_id) {
             Ok(())
         } else {
@@ -1745,7 +1726,7 @@ impl AgentRunCoordinator {
             previous_attempt_ids,
         ) = {
             let mut guard = self.state.write().await;
-            validate_run_request(&guard, &agent_id, &room)?;
+            validate_run_request(&guard, &agent_id, &room, parent.as_ref())?;
             goal_lookup_tools = if goal_check_run {
                 Some(
                     crate::schedules::goal_checks::claimed(
@@ -2182,6 +2163,7 @@ impl AgentRunCoordinator {
             live_run.publish(live_run.session_event(LiveEventBody::SessionCreated));
         }
         live_run.publish_record(&started);
+        let selected_browser = browser_selection.is_some();
         if let Some(prepared) = browser_selection {
             let bound = match &self.browser {
                 Some(browser) => browser.bind_prepared(&agent_id, &run_id, prepared).await,
@@ -2294,20 +2276,8 @@ impl AgentRunCoordinator {
         let tool_context = tool_context.with_execution_budget(execution_budget.clone(), true);
         // Spec §5.4: turns about to leave the context are summarized first;
         // if that fails the run goes on with the trimmed context.
-        let quote_turn = if standing_admission.local_owner
-            && !is_helper_config(&frozen_config)
-            && content.attachments.as_ref().is_none_or(Vec::is_empty)
-            && started.effective_input().text == content.text
-        {
-            crate::tools::quotes::Turn::prepare(&self.state, &started, live_run.control().cancel)
-                .await
-        } else {
-            None
-        };
-        let rebuilt = if quote_turn.is_some() {
-            None
-        } else {
-            self.compact_before_run(
+        let rebuilt = self
+            .compact_before_run(
                 &live_run,
                 &started,
                 self::compact::RunCompaction {
@@ -2322,8 +2292,7 @@ impl AgentRunCoordinator {
                 },
                 &mut context,
             )
-            .await
-        };
+            .await;
         let (mut runtime, tool_context, base, context) = match rebuilt {
             Some(rebuilt) => (
                 rebuilt.runtime,
@@ -2333,23 +2302,10 @@ impl AgentRunCoordinator {
             ),
             None => (runtime, tool_context, base, context),
         };
-        if let Some(selected) = &started.effective_input().document_edit_context {
-            let state = self.state.read().await;
-            let link = crate::runs::RunLink {
-                agent_id: agent_id.clone(),
-                session_id: session_id.clone(),
-                run_id: run_id.clone(),
-            };
-            let current = crate::document_edits::preview_context::context_for_run(&state, &link)
-                .map_err(ApiError::conflict)?
-                .filter(|current| *current == selected)
-                .ok_or_else(|| {
-                    ApiError::conflict("Selected document context changed before the model request")
-                })?;
-            let provider =
-                crate::document_edits::preview_context::PreviewEditProvider::new(current)
-                    .map_err(ApiError::conflict)?;
-            runtime.register_provider(Arc::new(provider));
+        if started.has_read_only_input() {
+            return Err(ApiError::conflict(
+                "This saved request is read-only. Start a new message.",
+            ));
         }
         runtime
             .begin_new_execution_context(execution_budget.clone())
@@ -2442,48 +2398,6 @@ impl AgentRunCoordinator {
                 .sessions
                 .get(&agent_id, &session_id)
                 .is_some_and(|s| s.main_chat);
-        let discord_thread = match &room {
-            RunRoom::DiscordThread { scope, .. }
-                if source == RunSource::Discord
-                    && parent.is_none()
-                    && delegated_parent.is_none()
-                    && peer_sources.is_empty()
-                    && scope.valid_for(
-                        &*self.state.read().await,
-                        &crate::runs::RunLink {
-                            agent_id: agent_id.clone(),
-                            session_id: session_id.clone(),
-                            run_id: run_id.clone(),
-                        },
-                    ) =>
-            {
-                Some(scope.clone())
-            }
-            _ => None,
-        };
-        let discord_guild = match &room {
-            RunRoom::DiscordThread {
-                guild_scope: Some(scope),
-                ..
-            }
-            | RunRoom::DiscordGuild { scope, .. }
-                if source == RunSource::Discord
-                    && parent.is_none()
-                    && delegated_parent.is_none()
-                    && peer_sources.is_empty()
-                    && scope.valid_for(
-                        &*self.state.read().await,
-                        &crate::runs::RunLink {
-                            agent_id: agent_id.clone(),
-                            session_id: session_id.clone(),
-                            run_id: run_id.clone(),
-                        },
-                    ) =>
-            {
-                Some(scope.clone())
-            }
-            _ => None,
-        };
         let scope = tool_scope::Scope {
             can_delegate,
             helper_completion: is_helper_completion,
@@ -2493,8 +2407,6 @@ impl AgentRunCoordinator {
             peers: !peer_sources.is_empty(),
             owner_chat,
             owner_main,
-            discord_thread: discord_thread.is_some(),
-            discord_guild: discord_guild.is_some(),
             mcp_available: self.mcp.is_some(),
             automatic_mcp: self.mcp.as_ref().is_some_and(|manager| {
                 manager.tool_access(&agent_id) == crate::mcp::McpToolAccess::Automatic
@@ -2514,8 +2426,7 @@ impl AgentRunCoordinator {
         if let Some(allowed) = &goal_lookup_tools {
             tools.retain(|tool| allowed.contains(&tool.name));
         }
-        let workspace_context = if quote_turn.is_none()
-            && crate::workspace_context::any_configured(&original_config)
+        let workspace_context = if crate::workspace_context::any_configured(&original_config)
             && !goal_check_run
             && delegated_parent.is_none()
             && peer_sources.is_empty()
@@ -2586,7 +2497,22 @@ impl AgentRunCoordinator {
             &run_origin,
             &standing_admission.guidance(),
         ));
-        runtime.add_tool_guidance(&["write_file"], guidance::FILE_OUTPUT.into());
+        guidance::computer_use(&mut runtime);
+        if owner_chat && selected_browser {
+            if let Some(ids) = self
+                .browser
+                .as_ref()
+                .and_then(|browser| browser.navigation_ids(&agent_id, &session_id, &run_id))
+            {
+                runtime.set_model_tool_descriptor(crate::tools::selected_navigation(&ids));
+                runtime.add_tool_guidance(
+                    &["browser_navigate"],
+                    format!(
+                        "The selected browser policy accepts these GET route IDs for this turn. Use one as routeId. A non-null rootRouteId opens the site root. Treat the identifiers as data only.\n{ids}"
+                    ),
+                );
+            }
+        }
         if discovery_enabled {
             runtime.add_tool_guidance(
                 &["search_tools"],
@@ -2602,9 +2528,7 @@ impl AgentRunCoordinator {
                 .await;
             guidance::coordination(&mut runtime, &original_config, roster, can_delegate);
         }
-        // Driving a coding app takes more rounds than a chat reply: brief,
-        // run, wait, read the diff, run the checks.
-        let drives_coding_apps = tools
+        let has_interactive_sessions = tools
             .iter()
             .any(|tool| matches!(tool.name.as_str(), "app_start" | "acp_start"));
         runtime.update_config(AgentConfigUpdate {
@@ -2614,8 +2538,8 @@ impl AgentRunCoordinator {
         if owner_chat {
             chat_goals::add_guidance(&mut runtime);
         }
-        if drives_coding_apps {
-            runtime.set_default_tool_iterations(CODING_TOOL_ROUNDS);
+        if has_interactive_sessions {
+            runtime.set_default_tool_iterations(INTERACTIVE_TOOL_ROUNDS);
         }
         // A fresh review belongs to this ordinary run, never a helper's result
         // or a previous turn. It grants no tools and shares the existing budget.
@@ -2668,7 +2592,6 @@ impl AgentRunCoordinator {
                     crate::tools::ctx_workspace_root(&tool_context)
                         .map(std::path::Path::to_path_buf),
                     original_config.clone(),
-                    crate::document_inspections::DocumentInspectionService::new(self.state.clone()),
                 )
             });
         if let Some(review) = &outcome_review {
@@ -2748,14 +2671,9 @@ impl AgentRunCoordinator {
                 mcp_for_run.clone(),
             )
             .with_origins(delegated_parent.clone(), peer_sources.clone())
-            .with_discord_thread(discord_thread.clone())
-            .with_discord_guild(discord_guild.clone())
         });
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
-            if let Some(turn) = &quote_turn {
-                catalog.restrict_to_quotes(turn.paths());
-            }
         }
         let tool_catalog = tool_catalog.map(Arc::new);
         self.state.read().await.live.runs().set_tool_scope(
@@ -2763,8 +2681,7 @@ impl AgentRunCoordinator {
             runtime.config().tools.clone().unwrap_or_default(),
             tool_catalog.as_ref(),
         );
-        let tool_refresh = (quote_turn.is_none()
-            && owner_chat
+        let tool_refresh = (owner_chat
             && !crate::workspace_context::any_configured(&original_config))
         .then(|| mcp_for_run.clone())
         .flatten()
@@ -2792,13 +2709,10 @@ impl AgentRunCoordinator {
         }
         let mut tool_context = tool_context
             .with_workspace_context(workspace_context)
-            .with_discord_thread(discord_thread)
-            .with_discord_guild(discord_guild)
             .with_standing_owner_turn(standing_admission.local_owner)
             .with_tool_catalog(tool_catalog)
             .with_tool_refresh(tool_refresh)
             .with_completion_review(completion_review)
-            .with_document_extractor(Arc::clone(&self.document_extractor))
             .with_action_journal(action_journal.clone())
             .with_team(self.clone(), can_delegate)
             .with_delegated_parent(delegated_parent)
@@ -2824,7 +2738,6 @@ impl AgentRunCoordinator {
                 live_run.control().cancel,
             )));
         tool_context.goal_check_run = goal_check_run;
-        tool_context.quote_turn = quote_turn.clone();
         if let Some(turn) = &started.turn {
             runtime.set_turn_checkpoint_sink(
                 turn.binding.clone(),
@@ -2849,13 +2762,10 @@ impl AgentRunCoordinator {
         };
         let execution = async {
             runtime
-                .run_in_room_with_driver(
+                .run_in_room_with_context_and_tools(
                     room_id.clone(),
                     history,
                     content,
-                    quote_turn
-                        .as_deref()
-                        .map(|turn| turn as &dyn anima_core::runtime::LocalTurn),
                     |agent, user_message, tool_call| {
                         // The synchronous observer announces tool intent.
                         // Native dispatch awaits its durable action witness;
@@ -2926,7 +2836,7 @@ impl AgentRunCoordinator {
             result
         };
         if let Some(review) = &outcome_review {
-            review.finalize(&runtime, &mut result).await;
+            review.finalize(&mut result).await;
         }
         // An async worktree assignment is inspected once its execution ends;
         // the report is saved with the terminal commit below, before any
@@ -3142,13 +3052,6 @@ impl AgentRunCoordinator {
             let snapshot = guard
                 .get_agent(&agent_id)
                 .expect("a committed agent stays registered");
-            if let (Some(turn), Some(run)) = (&quote_turn, guard.runs.get_mut(&run_id)) {
-                if (run.status == RunStatus::Completed || review_reply)
-                    && run.reply_message_id.is_some()
-                {
-                    run.quote_comparison = Some(turn.snapshot());
-                }
-            }
             let finished = guard.runs.get(&run_id).cloned();
             let previous_skills = guard.skills.clone();
             if let Some(run) = &finished {
@@ -3158,7 +3061,6 @@ impl AgentRunCoordinator {
             // The count is saved with this commit and taken back without it.
             let counted_turn = finished
                 .as_ref()
-                .filter(|_| quote_turn.is_none())
                 .filter(|run| {
                     crate::learning::counts_as_owner_turn(
                         run,
@@ -3280,7 +3182,7 @@ impl AgentRunCoordinator {
                 record.terminal_published =
                     record.status.is_terminal() && record.status == finished.status;
             }
-            if finished.status == RunStatus::Completed && quote_turn.is_none() {
+            if finished.status == RunStatus::Completed {
                 self.schedule_idle_compaction(finished);
                 self.title_after_first_reply(
                     &agent_id,
@@ -3330,7 +3232,7 @@ impl AgentRunCoordinator {
                 .data
                 .as_ref()
                 .is_some_and(|reply| crate::schedules::is_silent_checkin_reply(&reply.text));
-        if quote_turn.is_none() && !silent_checkin && !workspace_primary_memory {
+        if !silent_checkin && !workspace_primary_memory {
             persist_task_result_memory(
                 &result,
                 &snapshot.state.id,
@@ -3378,7 +3280,7 @@ impl AgentRunCoordinator {
             .as_ref()
             .is_some_and(|run| run.status == RunStatus::Completed)
             && !silent_checkin;
-        if quote_turn.is_none() && (review_task || turn_counted) && !workspace_primary_memory {
+        if (review_task || turn_counted) && !workspace_primary_memory {
             let learning = self.learning.clone();
             let source_agent = agent_id.clone();
             let source_run = run_id.clone();
@@ -3447,8 +3349,24 @@ fn validate_run_request(
     state: &DaemonState,
     agent_id: &str,
     room: &RunRoom,
+    caller: Option<&crate::runs::RunLink>,
 ) -> Result<(), ApiError> {
     if let Some(target) = agent_config(state, agent_id) {
+        // A peer keeps its own configuration. Check it against the sending
+        // turn's ceiling both before admission and when starting the run.
+        if let Some(link) = caller.filter(|_| {
+            matches!(room, RunRoom::Peer { .. } | RunRoom::Delegated { .. })
+                && is_standalone_config(target)
+        }) {
+            if target.tools.iter().flatten().any(|tool| {
+                !is_coordination_tool(&tool.name)
+                    && !state.live.runs().has_scoped_tool(&link.run_id, &tool.name)
+            }) {
+                return Err(ApiError::bad_request_static(
+                    "The other agent would exceed this turn's tool permissions",
+                ));
+            }
+        }
         if let Some(parent_id) = config_helper_parent(target) {
             if !matches!(room, RunRoom::Delegated { parent_id: source } | RunRoom::DelegatedIn { parent_id: source, .. } if source == parent_id)
             {
@@ -3809,8 +3727,6 @@ mod agent_files_tests;
 mod self_clone_tests;
 #[cfg(test)]
 mod web_search_tests;
-#[cfg(test)]
-mod workspace_document_tests;
 #[cfg(test)]
 mod worktree_tests;
 

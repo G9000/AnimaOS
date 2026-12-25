@@ -1,14 +1,21 @@
-import { fireEvent, act, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  act,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { render, renderClosed, row, toggleRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChatGptClient, type ChatGptModelsSnapshot } from '@animaos/sdk';
-
 import {
-  ACCESS_PROFILES,
-  toolNamesForProfile,
-  type AccessProfile,
-} from '../lib/agent-access';
+  ChatGptClient,
+  type ApprovalPolicy,
+  type ChatGptModelsSnapshot,
+} from '@animaos/sdk';
+
+import { toolNamesForProfile } from '../lib/agent-access';
 import {
   daemon,
   type AgentUpdateInput,
@@ -72,7 +79,9 @@ it('renders the active personality editor instead of editing an inactive legacy 
   expect(
     screen.getByRole('region', { name: 'Active personality editor' }),
   ).toHaveAttribute('data-agent-id', 'agent-main');
-  expect(screen.getByRole('region', { name: 'Agent workspace context' })).toHaveAttribute('data-agent-id', 'agent-main');
+  expect(
+    screen.getByRole('region', { name: 'Agent workspace context' }),
+  ).toHaveAttribute('data-agent-id', 'agent-main');
   expect(screen.queryByLabelText('System prompt')).not.toBeInTheDocument();
   expect(
     screen.queryByRole('radio', { name: 'Direct & practical' }),
@@ -160,7 +169,7 @@ beforeEach(() => {
 it('grants programmatic chains separately while preserving current custom permissions', async () => {
   const current = agent({ toolNames: ['read_file', 'bash', 'legacy_custom'] });
   const saveSettings = vi.fn(async () => true);
-  renderPanel(current, { sections: ['access', 'builtins'], saveSettings });
+  renderPanel(current, { sections: ['access'], saveSettings });
   const toggle = await screen.findByLabelText('Allow programmatic tool chains');
   fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -169,7 +178,8 @@ it('grants programmatic chains separately while preserving current custom permis
       tools: [...current.toolNames, 'execute_code'],
     }),
   );
-  expect(screen.getByText(/ANIMAOS_RS_TOOL_RPC_PYTHON_PATH/)).toBeVisible();
+  expect(screen.getByText(/One-shot Python is configured/)).toBeVisible();
+  expect(screen.queryByText(/ANIMAOS_RS_TOOL_RPC_PYTHON_PATH/)).toBeNull();
 });
 it('keeps tool chains unavailable without the existing shell grant', async () => {
   vi.mocked(daemon.capabilities).mockResolvedValue({
@@ -188,55 +198,41 @@ it('keeps tool chains unavailable without the existing shell grant', async () =>
       interpreterEnvironment: 'ANIMAOS_RS_TOOL_RPC_PYTHON_PATH',
     },
   });
-  renderPanel(agent({ toolNames: ['read_file'] }), { sections: ['access', 'builtins'] });
+  renderPanel(agent({ toolNames: ['read_file'] }), {
+    sections: ['access'],
+  });
   expect(
     screen.getByLabelText('Allow programmatic tool chains'),
   ).toBeDisabled();
   await waitFor(() =>
     expect(screen.getByText(/Python is not configured/)).toBeVisible(),
   );
+  expect(screen.getByText(/ANIMAOS_RS_TOOL_RPC_PYTHON_PATH/)).toBeVisible();
 });
 afterEach(() => vi.restoreAllMocks());
 
-it('grants existing-document editing only by an explicit separate switch', async () => {
-  const saveSettings = vi.fn(async () => true);
-  const current = agent({ toolNames: ['read_file', 'custom_permission'] });
-  renderPanel(current, { sections: ['builtins'], saveSettings });
-  const editing = await screen.findByRole('switch', { name: 'Edit existing documents' });
-  expect(editing).not.toBeChecked();
-  fireEvent.click(editing);
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ tools: [
-    ...current.toolNames, 'inspect_office_document', 'propose_document_edit', 'apply_document_edit',
-  ] }));
-  for (const profile of ['observe', 'collaborate', 'operate'] as const)
-    expect(toolNamesForProfile(profile)).not.toContain('apply_document_edit');
-});
-
-it('preserves a partial document grant across access-profile changes', async () => {
-  const saveSettings = vi.fn(async () => true);
-  renderPanel(agent({ toolNames: [...toolNamesForProfile('collaborate'), 'inspect_office_document'] }), { sections: ['access', 'builtins'], saveSettings });
-  fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ tools: [...toolNamesForProfile('observe'), 'inspect_office_document'] }));
-});
-
-it('does not offer document-editing grants to helpers', async () => {
-  renderPanel(agent({ workspaceRole: 'helper', toolNames: [] }), { sections: ['builtins'] });
-  expect(await screen.findByRole('switch', { name: 'Edit existing documents' })).toBeDisabled();
-});
-
-it('grants finished document creation only when the owner enables Files & documents', async () => {
+it('enables workspace file operations while preserving unrelated grants', async () => {
   const saveSettings = vi.fn(async () => true);
   renderPanel(agent({ toolNames: ['read_file', 'custom_permission'] }), {
-    sections: ['builtins'],
+    sections: ['access'],
     saveSettings,
   });
-  fireEvent.click(await screen.findByRole('switch', { name: 'Files & documents' }));
+  fireEvent.click(
+    await screen.findByRole('switch', { name: 'Workspace files' }),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({
-    tools: expect.arrayContaining(['read_file', 'custom_permission', 'write_document', 'read_document_source']),
-  })));
+  await waitFor(() =>
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.arrayContaining([
+          'read_file',
+          'custom_permission',
+          'write_file',
+          'edit_file',
+        ]),
+      }),
+    ),
+  );
 });
 
 function agent(overrides: Partial<AgentDetail> = {}): AgentDetail {
@@ -268,8 +264,9 @@ function renderPanel(
     resetError: string | null;
     saveSettings: (patch: AgentUpdateInput) => Promise<boolean>;
     resetAgent: () => void;
-    sections: readonly SettingsSection[];
+    sections: readonly SettingsPanelSection[];
     isMainAgent: boolean;
+    approvalPolicy: ApprovalPolicy | null;
   }> = {},
 ) {
   const props = {
@@ -283,18 +280,13 @@ function renderPanel(
     resetAgent: vi.fn(),
     // Every part at once, so access and the built-in tool abilities that
     // live on the Tools page can be checked together.
-    sections: ['profile', 'model', 'access', 'builtins'] as const,
+    sections: ['profile', 'model', 'access'] as const,
     ...overrides,
   };
 
   const view = render(<SettingsPanel {...props} />);
   return { ...view, props };
 }
-
-/** Choosing an access level keeps the separate conversation-reading grant
- *  as it was; these agents never had it. */
-const withoutRecall = (tools: readonly string[]) =>
-  tools.filter((tool) => tool !== 'read_conversation_window');
 
 describe('talking with other agents', () => {
   const talkTools = [
@@ -311,7 +303,7 @@ describe('talking with other agents', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: original }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(talkToggle()).not.toBeChecked();
     fireEvent.click(talkToggle());
@@ -331,13 +323,15 @@ describe('talking with other agents', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: ['read_file', ...talkTools] }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(talkToggle()).toBeChecked();
     fireEvent.click(talkToggle());
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(saveSettings).toHaveBeenCalledWith({ tools: ['read_file'] }),
+      expect(saveSettings).toHaveBeenCalledWith({
+        tools: ['read_file'],
+      }),
     );
   });
 });
@@ -352,7 +346,7 @@ describe('workflow chat permissions', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: original }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     expect(workflowToggle()).not.toBeChecked();
     fireEvent.click(workflowToggle());
@@ -374,7 +368,7 @@ describe('workflow chat permissions', () => {
       agent({ toolNames: ['legacy_custom', ...workflowTools, 'read_file'] }),
       {
         saveSettings,
-        sections: ['access', 'builtins'],
+        sections: ['access'],
       },
     );
     expect(workflowToggle()).toBeChecked();
@@ -388,7 +382,7 @@ describe('workflow chat permissions', () => {
   });
 
   it.each([false, true])(
-    'keeps an explicitly enabled workflow grant through profile selection (stored: %s)',
+    'keeps an explicitly enabled workflow draft when returning to Custom (stored: %s)',
     async (stored) => {
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(
@@ -400,17 +394,26 @@ describe('workflow chat permissions', () => {
         }),
         {
           saveSettings,
-          sections: ['access', 'builtins'],
+          sections: ['access'],
         },
       );
-      expect(screen.getByRole('radio', { name: /^Edit files/ })).toBeChecked();
+      expect(
+        screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+      ).not.toBeChecked();
       if (!stored) fireEvent.click(workflowToggle());
-      fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Custom/ }));
       expect(workflowToggle()).toBeChecked();
+      fireEvent.click(screen.getByLabelText('Allow removing saved facts'));
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() =>
         expect(saveSettings).toHaveBeenCalledWith({
-          tools: [...toolNamesForProfile('observe'), ...workflowTools],
+          permissionMode: 'custom',
+          tools: [
+            ...toolNamesForProfile('collaborate'),
+            ...workflowTools,
+            'memory_remove',
+          ],
         }),
       );
     },
@@ -452,20 +455,20 @@ describe('workflow chat permissions', () => {
   );
 
   it.each(workflowTools)(
-    'preserves a partial %s grant through profile changes until the workflow toggle is changed',
+    'keeps a partial %s until a named mode is deliberately saved',
     async (partial) => {
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(
         agent({ toolNames: [...toolNamesForProfile('collaborate'), partial] }),
-        { saveSettings, sections: ['access', 'builtins'] },
+        { saveSettings, sections: ['access'] },
       );
       expect(workflowToggle()).not.toBeChecked();
-      fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
-      expect(workflowToggle()).not.toBeChecked();
+      fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
+      expect(screen.queryByLabelText('Allow workflows in chat')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() =>
         expect(saveSettings).toHaveBeenCalledWith({
-          tools: [...toolNamesForProfile('observe'), partial],
+          permissionMode: 'read_only',
         }),
       );
     },
@@ -477,7 +480,7 @@ describe('workflow chat permissions', () => {
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(agent({ toolNames: ['legacy_custom', partial] }), {
         saveSettings,
-        sections: ['access', 'builtins'],
+        sections: ['access'],
       });
       expect(workflowToggle()).not.toBeChecked();
       fireEvent.click(workflowToggle());
@@ -498,24 +501,28 @@ describe('workflow chat permissions', () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: ['legacy_custom', 'create_workflow'] }), {
       saveSettings,
-      sections: ['access', 'builtins'],
+      sections: ['access'],
     });
     fireEvent.click(workflowToggle());
     fireEvent.click(workflowToggle());
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
-      expect(saveSettings).toHaveBeenCalledWith({ tools: ['legacy_custom'] }),
+      expect(saveSettings).toHaveBeenCalledWith({
+        tools: ['legacy_custom'],
+      }),
     );
   });
 
   it('disables workflow permissions for helpers', () => {
-    renderPanel(agent({ workspaceRole: 'helper' }), { sections: ['access', 'builtins'] });
+    renderPanel(agent({ workspaceRole: 'helper' }), {
+      sections: ['access'],
+    });
     expect(workflowToggle()).toBeDisabled();
   });
 
   it('reseeds workflow drafts on stored tool changes and agent changes', () => {
     const original = agent({ toolNames: ['read_file'] });
-    const view = renderPanel(original, { sections: ['access', 'builtins'] });
+    const view = renderPanel(original, { sections: ['access'] });
     fireEvent.click(workflowToggle());
     view.rerender(
       <SettingsPanel
@@ -535,7 +542,9 @@ describe('workflow chat permissions', () => {
       />,
     );
     expect(workflowToggle()).toBeChecked();
-    expect(screen.getByRole('radio', { name: /^Look only/ })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
   });
 });
@@ -588,19 +597,31 @@ describe('model resilience settings', () => {
 });
 
 describe('m83 independent owner web permissions', () => {
-  it('recognizes the saved Run commands profile with search', () => {
+  it('recommends Operate without assigning it to a legacy agent', () => {
     renderPanel(agent({ toolNames: toolNamesForProfile('operate') }));
-    expect(screen.getByRole('radio', { name: /^Run commands/ })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Operate.*Recommended/ }),
+    ).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
   });
 
-  it('includes search and discovery when choosing Run commands', async () => {
+  it('sends a named mode alone even with a pending Custom edit', async () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(agent({ toolNames: ['read_file'] }), { saveSettings });
-    fireEvent.click(screen.getByRole('radio', { name: /^Run commands/ }));
+    fireEvent.click(screen.getByLabelText('Allow web search'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Full access/ }));
+    expect(
+      screen.getByText(/your (operating system|computer) account.*network/i),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/all available tools on connected MCP servers/i),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => {
-      const names = saveSettings.mock.calls[0][0].tools ?? [];
-      expect(names).toEqual(expect.arrayContaining(['web_search', 'search_tools', 'describe_tool']));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'full_access',
     });
   });
 
@@ -615,7 +636,7 @@ describe('m83 independent owner web permissions', () => {
       const network = vi
         .spyOn(globalThis, 'fetch')
         .mockRejectedValue(new Error('No network in owner settings'));
-      const original = ['read_file', 'custom_permission', 'exa_search'];
+      const original = ['read_file', 'custom_permission', 'custom_search'];
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       renderPanel(agent({ toolNames: original }), { saveSettings });
       const selected = screen.getByRole('checkbox', { name: label });
@@ -647,7 +668,9 @@ describe('m83 independent owner web permissions', () => {
       'web_fetch',
     ];
     const view = renderPanel(agent({ toolNames: original }), { saveSettings });
-    expect(screen.getByRole('radio', { name: /^Edit files/ })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
     expect(
       screen.getByRole('checkbox', { name: 'Allow web search' }),
     ).toBeChecked();
@@ -688,23 +711,18 @@ describe('m83 independent owner web permissions', () => {
     }
   });
 
-  it('clears optional web grants on deliberate profile selection and resets them on agent changes', async () => {
+  it('replaces web grants through a named mode and resets drafts on agent changes', async () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     const view = renderPanel(
       agent({ toolNames: ['custom_permission', 'web_search', 'web_fetch'] }),
       { saveSettings },
     );
-    fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
-    expect(
-      screen.getByRole('checkbox', { name: 'Allow web search' }),
-    ).not.toBeChecked();
-    expect(
-      screen.getByRole('checkbox', { name: 'Allow web page reads' }),
-    ).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /^Read only/ }));
+    expect(screen.queryByLabelText('Allow web search')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({
-        tools: withoutRecall(toolNamesForProfile('observe')),
+        permissionMode: 'read_only',
       }),
     );
     view.rerender(
@@ -957,12 +975,12 @@ describe('SettingsPanel access', () => {
       'search_conversations',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
+      'connected_search',
     ];
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
 
@@ -990,7 +1008,7 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
 
@@ -1006,50 +1024,60 @@ describe('SettingsPanel access', () => {
     });
   });
 
-  describe.each([true, false])('recall profile changes, main agent: %s', (isMainAgent) => {
+  describe('helper recall grants', () => {
     it.each([
       { stored: true, draft: true },
       { stored: true, draft: false },
       { stored: false, draft: false },
       { stored: false, draft: true },
-    ])('preserves recall reading from stored $stored to draft $draft', async ({ stored, draft }) => {
-      const user = userEvent.setup();
-      const saveSettings = vi.fn(async () => true);
-      renderPanel(agent({
-        toolNames: toolNamesForProfile('observe').filter(
-          (tool) => tool !== 'read_conversation_window' || stored,
-        ),
-      }), {
-        saveSettings,
-        isMainAgent,
-        sections: ['access', 'builtins'],
-      });
-      await user.click(screen.getByText('Specific permissions'));
-      const allowHistoryRead = screen.getByRole('checkbox', {
-        name: 'Allow reading conversation context',
-      });
-      expect(allowHistoryRead).toHaveProperty('checked', stored);
-      if (stored !== draft) await user.click(allowHistoryRead);
+    ])(
+      'preserves recall reading from stored $stored to draft $draft',
+      async ({ stored, draft }) => {
+        const user = userEvent.setup();
+        const saveSettings = vi.fn(async () => true);
+        renderPanel(
+          agent({
+            toolNames: toolNamesForProfile('observe').filter(
+              (tool) => tool !== 'read_conversation_window' || stored,
+            ),
+          }),
+          {
+            saveSettings,
+            isMainAgent: false,
+            sections: ['access'],
+          },
+        );
+        await user.click(screen.getByText('Specific permissions'));
+        const allowHistoryRead = screen.getByRole('checkbox', {
+          name: 'Allow reading conversation context',
+        });
+        expect(allowHistoryRead).toHaveProperty('checked', stored);
+        if (stored !== draft) await user.click(allowHistoryRead);
 
-      for (const profileLabel of [/^Edit files/, /^Run commands/, /^Look only/]) {
-        await user.click(screen.getByRole('radio', { name: profileLabel }));
-        expect(allowHistoryRead).toHaveProperty('checked', draft);
-      }
-      await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
-      expect(saveSettings).toHaveBeenCalledWith({
-        tools: toolNamesForProfile('collaborate').filter(
-          (tool) => tool !== 'read_conversation_window' || draft,
-        ),
-      });
-    });
+        for (const profileLabel of [
+          /^Edit files/,
+          /^Run commands/,
+          /^Look only/,
+        ]) {
+          await user.click(screen.getByRole('radio', { name: profileLabel }));
+          expect(allowHistoryRead).toHaveProperty('checked', draft);
+        }
+        await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
+        await user.click(screen.getByRole('button', { name: 'Save changes' }));
+        expect(saveSettings).toHaveBeenCalledWith({
+          tools: toolNamesForProfile('collaborate').filter(
+            (tool) => tool !== 'read_conversation_window' || draft,
+          ),
+        });
+      },
+    );
   });
 
   it('recall reading remains disabled for generated helpers through profile changes', async () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ workspaceRole: 'helper', toolNames: ['read_file'] }), {
-      sections: ['access', 'builtins'],
+      sections: ['access'],
       saveSettings,
     });
     await user.click(screen.getByText('Specific permissions'));
@@ -1075,7 +1103,7 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => false);
     const view = renderPanel(currentAgent, {
       saveSettings,
-      sections: ['builtins'],
+      sections: ['access'],
     });
     await user.click(screen.getByText('Specific permissions'));
     const allowHistoryRead = screen.getByRole('checkbox', {
@@ -1102,7 +1130,7 @@ describe('SettingsPanel access', () => {
         workspaceRole: 'helper',
         toolNames: ['read_file'],
       }),
-      { sections: ['builtins'] },
+      { sections: ['access'] },
     );
     fireEvent.click(screen.getByText('Specific permissions'));
     const allowHistoryRead = screen.getByRole('checkbox', {
@@ -1118,8 +1146,8 @@ describe('SettingsPanel access', () => {
       'read_file',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1170,7 +1198,7 @@ describe('SettingsPanel access', () => {
       'memory_remove',
       'memory_consolidate',
       'legacy_workspace_tool',
-      'drive_read',
+      'list_dir',
     ];
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: currentTools }), { saveSettings });
@@ -1187,39 +1215,166 @@ describe('SettingsPanel access', () => {
     });
   });
 
-  it('M34_standard_profile_clears_both_optional_grants_but_allows_deliberate_reenable', async () => {
-    const user = userEvent.setup();
+  it('keeps legacy commands restricted when editing only an unrelated grant', () => {
+    const current = agent({ toolNames: ['bash', 'read_file'] });
     const saveSettings = vi.fn(async () => true);
-    renderPanel(
-      agent({
-        toolNames: [
-          'read_file',
-          'legacy_workspace_tool',
-          'memory_remove',
-          'memory_consolidate',
-        ],
-      }),
-      { saveSettings },
-    );
-
-    const removeFacts = screen.getByRole('checkbox', {
-      name: 'Allow removing saved facts',
-    });
-    const consolidateFacts = screen.getByRole('checkbox', {
-      name: 'Allow consolidating saved facts',
-    });
-    await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-    expect(removeFacts).not.toBeChecked();
-    expect(consolidateFacts).not.toBeChecked();
-    expect(toolNamesForProfile('collaborate')).not.toContain('memory_remove');
-    expect(toolNamesForProfile('collaborate')).not.toContain(
-      'memory_consolidate',
-    );
-
-    await user.click(consolidateFacts);
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    renderPanel(current, { sections: ['access'], saveSettings });
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('Allow removing saved facts'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(saveSettings).toHaveBeenCalledWith({
-      tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'memory_consolidate'],
+      tools: ['bash', 'read_file', 'memory_remove'],
+    });
+  });
+
+  it('needs an explicit choice to activate legacy command grants, and explains existing automatic approvals', () => {
+    const current = agent({ toolNames: ['bash', 'read_file'] });
+    const approvalPolicy = {
+      write: 'ask',
+      exec: 'allow',
+      network: 'deny',
+      delegate: 'ask',
+    } as const;
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(current, {
+      sections: ['access'],
+      approvalPolicy,
+      saveSettings,
+    });
+    expect(
+      screen.queryByRole('radiogroup', {
+        name: 'Default decision for Runs commands',
+      }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: /^Custom/ }));
+    expect(
+      screen.getByText(/granted programs can run with your computer account/i),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/your rules allow commands without asking/i),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: current.toolNames,
+    });
+  });
+
+  it('updates only changed class decisions when a newer saved policy arrives', () => {
+    const current = agent({
+      permissionMode: 'custom',
+      toolNames: ['read_file', 'unknown_custom', 'browser_observe'],
+    });
+    const approvalPolicy = {
+      write: 'allow',
+      exec: 'ask',
+      network: 'allow',
+      delegate: 'ask',
+    } as const;
+    const saveSettings = vi.fn(async () => true);
+    const view = renderPanel(current, {
+      sections: ['access'],
+      approvalPolicy,
+      saveSettings,
+    });
+    const exec = screen.getByRole('radiogroup', {
+      name: 'Default decision for Runs commands',
+    });
+    fireEvent.click(within(exec).getByRole('radio', { name: 'Block' }));
+    const updated = { ...approvalPolicy, network: 'deny' } as const;
+    view.rerender(<SettingsPanel {...view.props} approvalPolicy={updated} />);
+    const delegation = screen.getByRole('radiogroup', {
+      name: 'Default decision for Asks other agents',
+    });
+    fireEvent.click(within(delegation).getByRole('radio', { name: 'Block' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: current.toolNames,
+      permissionPolicy: { ...updated, exec: 'deny', delegate: 'deny' },
+    });
+  });
+
+  it('avoids granting restricted helper tools via a whole tool group', () => {
+    const current = agent({ workspaceRole: 'helper', toolNames: [] });
+    const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
+    renderPanel(current, { sections: ['access'], saveSettings });
+    expect(screen.queryByRole('radio', { name: /^Full access/ })).toBeNull();
+    for (const name of [
+      'Team coordination',
+      'Connected work',
+      'Apps & terminals',
+      'Research',
+    ]) {
+      fireEvent.click(screen.getByRole('switch', { name }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const patch = saveSettings.mock.calls[0][0];
+    expect(patch).not.toHaveProperty('permissionMode');
+    for (const tool of [
+      'read_conversation_window',
+      'spawn_helper_async',
+      'create_workflow',
+      'execute_code',
+      'execution_run',
+      'delegate_to_agent',
+      'connected_search',
+    ]) {
+      expect(patch.tools).not.toContain(tool);
+    }
+  });
+
+  it('preserves the exact tool list and class decisions when Custom is saved', async () => {
+    const current = agent({
+      permissionMode: 'operate',
+      toolNames: ['read_file', 'bash', 'browser_observe'],
+    });
+    const approvalPolicy = {
+      write: 'allow',
+      exec: 'ask',
+      network: 'deny',
+      delegate: 'ask',
+    } as const;
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(current, {
+      sections: ['access'],
+      approvalPolicy,
+      saveSettings,
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /^Custom/ }));
+    const exec = screen.getByRole('radiogroup', {
+      name: 'Default decision for Runs commands',
+    });
+    expect(
+      within(exec).getByRole('radio', { name: 'Ask me first' }),
+    ).toBeChecked();
+    fireEvent.click(within(exec).getByRole('radio', { name: 'Block' }));
+    fireEvent.click(screen.getByText('Specific permissions'));
+    fireEvent.click(screen.getByLabelText('Allow consolidating saved facts'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: [...current.toolNames, 'memory_consolidate'],
+      permissionPolicy: { ...approvalPolicy, exec: 'deny' },
+    });
+  });
+
+  it('keeps the saved class policy when only the tool list changes', () => {
+    const current = agent({
+      permissionMode: 'read_only',
+      toolNames: ['read_file', 'browser_observe'],
+    });
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(current, { sections: ['access'], saveSettings });
+    expect(screen.getByText(/switches .* to Custom/i)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Allow web search'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: [...current.toolNames, 'web_search'],
     });
   });
 
@@ -1253,8 +1408,8 @@ describe('SettingsPanel access', () => {
     const currentTools = [
       'read_file',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1278,8 +1433,8 @@ describe('SettingsPanel access', () => {
       'read_file',
       'memory_remove',
       'legacy_workspace_tool',
-      'mail_list_messages',
-      'drive_read',
+      'connected_search',
+      'list_dir',
       'web_fetch',
     ];
     const saveSettings = vi.fn(async () => true);
@@ -1297,33 +1452,26 @@ describe('SettingsPanel access', () => {
     });
   });
 
-  it('memory_removal stays opt-in when a standard profile replaces custom access', async () => {
+  it('discards the unsaved Custom draft on returning to the saved mode', async () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     renderPanel(
       agent({
-        toolNames: ['read_file', 'legacy_workspace_tool', 'memory_remove'],
+        permissionMode: 'operate',
+        toolNames: ['read_file', 'legacy_workspace_tool'],
       }),
       { saveSettings },
     );
 
-    expect(screen.getByText('Custom access')).toBeVisible();
-    const removeFacts = screen.getByRole('checkbox', {
-      name: 'Allow removing saved facts',
+    await user.click(screen.getByRole('radio', { name: /^Custom/ }));
+    await user.click(screen.getByLabelText('Allow removing saved facts'));
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Changed' },
     });
-    expect(removeFacts).toBeChecked();
-    await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-    expect(removeFacts).not.toBeChecked();
-    expect(
-      screen.getByText(/permanent removal of one active Fact only/i),
-    ).toBeVisible();
-    await user.click(removeFacts);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    expect(saveSettings).toHaveBeenCalledWith({
-      tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'memory_remove'],
-    });
-    expect(toolNamesForProfile('collaborate')).not.toContain('memory_remove');
+    expect(saveSettings).toHaveBeenCalledWith({ name: 'Changed' });
   });
 
   it('memory_removal keeps an unsaved opt-in draft after a failed save', async () => {
@@ -1387,8 +1535,8 @@ describe('SettingsPanel access', () => {
   });
 
   it('shows only the sections its page is about', () => {
-    const view = renderPanel(agent(), { sections: ['access', 'builtins'] });
-    expect(screen.getByRole('radio', { name: /^Edit files/ })).toBeVisible();
+    const view = renderPanel(agent(), { sections: ['access'] });
+    expect(screen.getByRole('radio', { name: /^Custom/ })).toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
@@ -1408,30 +1556,39 @@ describe('SettingsPanel access', () => {
     expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
   });
 
-  it.each<AccessProfile>(['observe', 'collaborate', 'operate'])(
-    'derives and displays the %s profile regardless of tool order',
-    (profileName) => {
-      renderPanel(
-        agent({ toolNames: toolNamesForProfile(profileName).toReversed() }),
+  it.each([
+    ['read_only', /^Read only/],
+    ['operate', /^Operate/],
+    ['full_access', /^Full access/],
+    ['custom', /^Custom/],
+  ] as const)(
+    'shows the stored %s mode even when the tool list differs',
+    (permissionMode, label) => {
+      renderPanel(agent({ permissionMode, toolNames: ['read_file'] }), {
+        sections: ['access'],
+      });
+      const group = within(
+        screen.getByRole('radiogroup', { name: 'Permission mode' }),
       );
-
-      const copy = {
-        observe: ['Look only', 'Reads files and todos. Changes nothing.'],
-        collaborate: ['Edit files', 'Reads and edits files. Never runs commands.'],
-        operate: [
-          'Run commands',
-          'Edits files, runs commands, uses apps and searches the web.',
-        ],
-      }[profileName];
-      const accessGroup = screen.getByRole('group', { name: 'Access profile' });
-      expect(
-        within(accessGroup).getByRole('radio', {
-          name: new RegExp(`^${copy[0]}`),
-        }),
-      ).toBeChecked();
-      expect(within(accessGroup).getByText(copy[1])).toBeVisible();
+      expect(group.getAllByRole('radio')).toHaveLength(4);
+      expect(group.getByRole('radio', { name: label })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
     },
   );
+
+  it('reseeds the selected mode when the server changes only the mode', () => {
+    const current = agent({ permissionMode: 'read_only' });
+    const view = renderPanel(current, { sections: ['access'] });
+    fireEvent.click(screen.getByRole('radio', { name: /^Full access/ }));
+    view.rerender(
+      <SettingsPanel
+        {...view.props}
+        agent={{ ...current, permissionMode: 'operate' }}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: /^Operate/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
+  });
 
   it('keeps an unmatched, duplicate, legacy tool set as explicit Custom access when saving other fields', async () => {
     const user = userEvent.setup();
@@ -1445,9 +1602,8 @@ describe('SettingsPanel access', () => {
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: customTools }), { saveSettings });
 
-    expect(screen.getByText('Custom access')).toBeVisible();
     expect(
-      screen.getByText(/Choose a level below to replace them when you save/),
+      screen.getByText(/existing tools and approval rules/i),
     ).toBeVisible();
     expect(screen.getByText('5 tools configured')).toBeVisible();
     // The tools themselves stay folded until asked for.
@@ -1461,9 +1617,9 @@ describe('SettingsPanel access', () => {
         name: 'Allow consolidating saved facts',
       }),
     ).toBeChecked();
-    for (const radio of screen.getAllByRole('radio')) {
-      expect(radio).not.toBeChecked();
-    }
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
 
     const name = screen.getByDisplayValue('Nova');
     await user.clear(name);
@@ -1474,14 +1630,14 @@ describe('SettingsPanel access', () => {
     expect(saveSettings.mock.calls[0]?.[0]).not.toHaveProperty('tools');
   });
 
-  it('sends an exact ordered profile tool list only after deliberate selection', async () => {
+  it('submits one PATCH for simultaneous identity, model and permission edits', async () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     renderPanel(agent({ toolNames: ['read_file', 'legacy_workspace_tool'] }), {
       saveSettings,
     });
 
-    await user.click(screen.getByRole('radio', { name: /^Run commands/ }));
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
     const name = screen.getByDisplayValue('Nova');
     await user.clear(name);
     await user.type(name, 'Nova Prime');
@@ -1499,26 +1655,44 @@ describe('SettingsPanel access', () => {
       name: 'Nova Prime',
       provider: 'anthropic',
       model: 'anthropic/custom-model',
-      tools: withoutRecall(toolNamesForProfile('operate')),
+      permissionMode: 'operate',
     });
   });
 
-  it('saves only the tools when Operate is chosen: Autonomy decides when it asks', async () => {
+  it('keeps what an agent may do out of its own reach', () => {
+    const reach = createAgent({ allow: () => true });
+    renderPanel(agent({ permissionMode: 'custom' }), {
+      sections: ['access'],
+      approvalPolicy: {
+        write: 'ask',
+        exec: 'ask',
+        network: 'ask',
+        delegate: 'ask',
+      },
+    });
+    expect(screen.getByRole('radio', { name: /^Full access/ })).toBeVisible();
+    expect(
+      screen.getAllByRole('radiogroup', { name: /^Default decision/ }),
+    ).not.toHaveLength(0);
+    const labels = reach.snapshot().map((entry) => entry.label);
+    expect(
+      labels.filter((label) =>
+        /Full access|Operate|Read only|Allow$|Ask me first|Block$/.test(label),
+      ),
+    ).toEqual([]);
+  });
+
+  it('saves Operate without a second authorization step or a tool list', async () => {
     const user = userEvent.setup();
     const saveSettings = vi.fn(async () => true);
     const network = vi.spyOn(globalThis, 'fetch');
-    renderPanel(agent(), { saveSettings, sections: ['access', 'builtins'] });
-    await user.click(screen.getByRole('radio', { name: /^Run commands/ }));
-    expect(
-      screen.getByText(/^Helpers get the same access as Nova\./),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: 'See where commands run' }),
-    ).toHaveAttribute('href', '#/system/runs');
+    renderPanel(agent(), { saveSettings, sections: ['access'] });
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
+    expect(screen.queryByText(/Commands require host execution/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({
-        tools: toolNamesForProfile('operate'),
+        permissionMode: 'operate',
       }),
     );
     expect(network).not.toHaveBeenCalled();
@@ -1535,7 +1709,7 @@ describe('SettingsPanel access', () => {
     const name = screen.getByDisplayValue('Nova');
     await user.clear(name);
     await user.type(name, 'Unsaved Nova');
-    await user.click(screen.getByRole('radio', { name: /^Look only/ }));
+    await user.click(screen.getByRole('radio', { name: /^Read only/ }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     view.rerender(<SettingsPanel {...view.props} saveError="PATCH failed" />);
@@ -1549,7 +1723,7 @@ describe('SettingsPanel access', () => {
       screen.getByRole('button', { name: 'Save changes' }),
     ).toHaveAttribute('aria-describedby', 'settings-save-error');
     expect(screen.getByDisplayValue('Unsaved Nova')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /^Look only/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Read only/ })).toBeChecked();
   });
 
   it('focuses and associates reset failures only with Reset', () => {
@@ -1595,7 +1769,9 @@ describe('SettingsPanel access', () => {
     );
 
     expect(screen.getByDisplayValue('Unsaved Nova')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /^Edit files/ })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: /^Custom.*Legacy/ }),
+    ).not.toBeChecked();
     expect(
       screen.getByRole('checkbox', { name: 'Allow removing saved facts' }),
     ).toBeChecked();
@@ -1644,9 +1820,7 @@ it('M43 keeps native, dormant external and custom permissions during unrelated s
   const saveSettings = vi.fn(async () => true);
   renderPanel(agent({ toolNames: original }), { saveSettings });
   expect(
-    screen.getByText(
-      /Choosing a standard access profile replaces these permissions/,
-    ),
+    screen.getByText(/Choosing a preset replaces these tool grants/),
   ).toBeVisible();
   const name = screen.getByDisplayValue('Nova');
   await userEvent.clear(name);
@@ -1671,10 +1845,10 @@ it('M43 deliberate standard access selection replaces external grants without re
   renderPanel(agent({ toolNames: ['read_file', external, 'unknown_custom'] }), {
     saveSettings,
   });
-  await userEvent.click(screen.getByRole('radio', { name: /Edit files/ }));
+  await userEvent.click(screen.getByRole('radio', { name: /Read only/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(saveSettings).toHaveBeenCalledWith({
-    tools: withoutRecall(toolNamesForProfile('collaborate')),
+    permissionMode: 'read_only',
   });
 });
 
@@ -1692,96 +1866,6 @@ it('keys the active personality editor to the selected agent and disables it dur
   });
   expect(editor).toHaveAttribute('data-agent-id', 'agent-next');
   expect(editor).toHaveAttribute('data-disabled', 'true');
-});
-
-it('m67_read_document_is_off_when_absent_and_unrelated_saves_do_not_grant_it', async () => {
-  const saveSettings = vi.fn(async () => true);
-  const currentTools = ['read_file', 'memory_remove', 'legacy_workspace_tool'];
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  expect(
-    screen.getByRole('checkbox', {
-      name: 'Allow reading workspace documents',
-    }),
-  ).not.toBeChecked();
-  const name = screen.getByDisplayValue('Nova');
-  await userEvent.clear(name);
-  await userEvent.type(name, 'Nova Two');
-  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({ name: 'Nova Two' });
-  expect(saveSettings.mock.calls[0]?.[0]).not.toHaveProperty('tools');
-});
-
-it('m67_read_document_adds_only_its_opt_in_to_a_custom_tool_set', async () => {
-  const user = userEvent.setup();
-  const currentTools = ['read_file', 'memory_remove', 'legacy_workspace_tool'];
-  const saveSettings = vi.fn(async () => true);
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).not.toBeChecked();
-  await user.click(allowRead);
-  await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({
-    tools: [...currentTools, 'read_document'],
-  });
-});
-
-it('m67_read_document_reseeds_from_saved_opt_in_changes', async () => {
-  const currentAgent = agent({
-    toolNames: ['read_file', 'read_document', 'legacy_workspace_tool'],
-  });
-  const view = renderPanel(currentAgent);
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).toBeChecked();
-  await userEvent.click(allowRead);
-
-  view.rerender(
-    <SettingsPanel
-      {...view.props}
-      agent={{ ...currentAgent, toolNames: ['read_file'] }}
-    />,
-  );
-  expect(allowRead).not.toBeChecked();
-
-  view.rerender(
-    <SettingsPanel
-      {...view.props}
-      agent={{
-        ...currentAgent,
-        id: 'agent-next',
-        toolNames: ['read_file', 'read_document'],
-      }}
-    />,
-  );
-  expect(allowRead).toBeChecked();
-});
-
-it('m67_read_document_profile_replacement_clears_the_opt_in_until_reselected', async () => {
-  const user = userEvent.setup();
-  const saveSettings = vi.fn(async () => true);
-  const currentTools = ['read_file', 'read_document', 'legacy_workspace_tool'];
-  renderPanel(agent({ toolNames: currentTools }), { saveSettings });
-
-  const allowRead = screen.getByRole('checkbox', {
-    name: 'Allow reading workspace documents',
-  });
-  expect(allowRead).toBeChecked();
-  await user.click(screen.getByRole('radio', { name: /^Edit files/ }));
-  expect(allowRead).not.toBeChecked();
-  await user.click(allowRead);
-  await user.click(screen.getByRole('button', { name: 'Save changes' }));
-
-  expect(saveSettings).toHaveBeenCalledWith({
-    tools: [...withoutRecall(toolNamesForProfile('collaborate')), 'read_document'],
-  });
-  expect(toolNamesForProfile('collaborate')).not.toContain('read_document');
 });
 
 it('keeps avatar and name controls beside the active personality editor', async () => {
@@ -1823,7 +1907,7 @@ describe('reusable work permissions', () => {
       ];
       const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
       const view = renderPanel(agent({ toolNames: original }), {
-        sections: ['access', 'builtins'],
+        sections: ['access'],
         saveSettings,
       });
       const toggle = screen.getByRole('checkbox', { name: label });
@@ -1837,20 +1921,22 @@ describe('reusable work permissions', () => {
       );
       view.unmount();
       renderPanel(agent({ toolNames: [...original, ...tools] }), {
-        sections: ['access', 'builtins'],
+        sections: ['access'],
         saveSettings,
       });
       fireEvent.click(screen.getByRole('checkbox', { name: label }));
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() =>
-        expect(saveSettings).toHaveBeenLastCalledWith({ tools: original }),
+        expect(saveSettings).toHaveBeenLastCalledWith({
+          tools: original,
+        }),
       );
       for (const profile of ['observe', 'collaborate', 'operate'] as const)
         for (const tool of tools)
           expect(toolNamesForProfile(profile)).not.toContain(tool);
     },
   );
-  it('preserves partial template grants and saved-result access through a profile change', async () => {
+  it('preserves partial template grants and saved-result access on unrelated tool changes', async () => {
     const saveSettings = vi.fn(async (_patch: AgentUpdateInput) => true);
     renderPanel(
       agent({
@@ -1860,7 +1946,7 @@ describe('reusable work permissions', () => {
           'read_tool_result',
         ],
       }),
-      { sections: ['access', 'builtins'], saveSettings },
+      { sections: ['access'], saveSettings },
     );
     expect(
       screen.getByRole('checkbox', {
@@ -1870,14 +1956,15 @@ describe('reusable work permissions', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Allow saved tool result reads' }),
     ).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: /^Look only/ }));
+    fireEvent.click(screen.getByLabelText('Allow web search'));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(saveSettings).toHaveBeenCalledWith({
         tools: [
-          ...toolNamesForProfile('observe'),
+          ...toolNamesForProfile('collaborate'),
           'list_workflow_templates',
           'read_tool_result',
+          'web_search',
         ],
       }),
     );

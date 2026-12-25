@@ -87,7 +87,11 @@ export class Turn {
 
 export async function startProvider() {
   const key = randomBytes(32).toString('hex');
-  const state = { turn: undefined as Turn | undefined, failures: [] as string[], titles: 0 };
+  const state = {
+    turn: undefined as Turn | undefined,
+    failures: [] as string[],
+    titles: 0,
+  };
   const server = createServer(async (req, res) => {
     const turn = state.turn;
     try {
@@ -101,22 +105,29 @@ export async function startProvider() {
       req.setEncoding('utf8');
       for await (const chunk of req) {
         text += chunk;
-        if (text.length > 256_000) throw new Error('Oversized provider request');
+        if (text.length > 256_000)
+          throw new Error('Oversized provider request');
       }
       const request = JSON.parse(text) as Request;
-      if (!request.stream || request.model !== MODEL || !turn) throw new Error('Unexpected model');
+      if (!request.stream || request.model !== MODEL || !turn)
+        throw new Error('Unexpected model');
       const first = request.messages[0];
-      const title = first.role === 'system' && first.content.startsWith('You name conversations.');
+      const title =
+        first.role === 'system' &&
+        first.content.startsWith('You name conversations.');
       if (title) state.titles++;
       const review =
-        first.role === 'system' && first.content.startsWith('Review this server-selected evidence');
+        first.role === 'system' &&
+        first.content.startsWith('Review this server-selected evidence');
       const delta = title
         ? { content: 'Everyday tasks' }
         : review
           ? { content: '{"proposals":[]}' }
           : await turn.respond(request, Buffer.byteLength(text));
       const finish_reason = 'tool_calls' in delta ? 'tool_calls' : 'stop';
-      const frame = JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] });
+      const frame = JSON.stringify({
+        choices: [{ index: 0, delta, finish_reason }],
+      });
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end('data: ' + frame + '\n\ndata: [DONE]\n\n');
     } catch {
@@ -129,7 +140,7 @@ export async function startProvider() {
     key,
     port,
     state,
-    id: 'openai',
+    id: 'openai' as const,
     model: MODEL,
     async stop() {
       state.turn?.release();

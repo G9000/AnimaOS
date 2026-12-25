@@ -310,12 +310,19 @@ impl McpToolAccess {
 
     pub(crate) fn for_agent(state: &crate::state::DaemonState, agent: &str) -> Self {
         use crate::approvals::{autonomy::AutonomyMode, PolicyAction};
-        if state
-            .agents
-            .get(agent)
-            .is_none_or(|runtime| crate::agent_runs::is_helper_config(runtime.config()))
-        {
+        use crate::permissions::PermissionMode;
+        let Some(runtime) = state.agents.get(agent) else {
             return Self::Denied;
+        };
+        if crate::agent_runs::is_helper_config(runtime.config()) {
+            return Self::Denied;
+        }
+        // Allowing local commands in a Custom tool list does not grant new MCP tools.
+        if PermissionMode::of(runtime.config()) == Some(PermissionMode::Custom) {
+            return match state.approvals.policy(agent).exec {
+                PolicyAction::Deny => Self::Denied,
+                PolicyAction::Ask | PolicyAction::Allow => Self::Review,
+            };
         }
         match state.autonomy_of(agent).mode {
             AutonomyMode::Free => Self::Automatic,

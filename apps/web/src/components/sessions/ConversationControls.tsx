@@ -148,6 +148,7 @@ export function ConversationControls({
     .filter(
       (run) =>
         run.status === 'queued' &&
+        !run.input.readOnly &&
         run.startedAtMs === null &&
         !run.stop &&
         run.agentId === session.agentId &&

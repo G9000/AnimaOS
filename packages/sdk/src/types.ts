@@ -1,4 +1,5 @@
 import type { AgentToolInput } from './agents.js';
+import type { ApprovalPolicy } from './approvals.js';
 import type { DaemonPluginDescriptor } from './daemon-types.js';
 import type { ModelChoice } from './provider-keys.js';
 
@@ -75,8 +76,17 @@ export interface AgentSettings {
   [key: string]: unknown;
 }
 
+export type PermissionMode = 'read_only' | 'operate' | 'full_access' | 'custom';
+
+export interface AgentPermissions {
+  /** Named modes select both tools and approval rules in one operation. */
+  permissionMode?: PermissionMode;
+  /** Only valid with Custom. Omit on update to preserve existing rules. */
+  permissionPolicy?: ApprovalPolicy;
+}
+
 /** Agent definition accepted by the daemon's `POST /api/agents`. */
-export interface AgentConfig {
+export interface AgentConfig extends AgentPermissions {
   name: string;
   model: string;
   bio?: string;
