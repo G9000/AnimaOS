@@ -21,9 +21,9 @@ env:
 
 jobs:
   checks:
-    name: Format, lint and types
+    name: Format and lint
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,14 +35,10 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: '. -> target/cargo'
       - name: Check formatting of changed files
         shell: bash
         run: git diff --name-only --diff-filter=ACMR -z remotes/origin/main...HEAD | xargs -0 -r bun x prettier --check --ignore-unknown
       - run: bun run lint
-      - run: bun run typecheck
 
   rust:
     name: Rust tests
@@ -59,6 +55,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: '. -> target/cargo'
+      # The supervisor's file dialogs link the Wayland client library.
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev
       # Covers the core-rust, rust-daemon and anima workspaces.
       - run: bun run rust:test
 
@@ -81,7 +79,7 @@ jobs:
       - run: bun run --sequential --filter='!core-rust' --filter='!rust-daemon' --filter='!anima' test
 
   build:
-    name: Build
+    name: Build and types
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -95,7 +93,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: '. -> target/cargo'
+      # The supervisor's file dialogs link the Wayland client library.
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev
       - run: bun run build
+      # The Astro sites generate the types this checks during their build.
+      - run: bun run typecheck
 
   browser:
     name: Browser tests (${{ matrix.script }})
@@ -116,3 +118,10 @@ jobs:
       - uses: ./.github/actions/setup
       - run: bun x playwright install --with-deps ${{ matrix.browsers }}
       - run: bun run --filter @animaos/web-e2e ${{ matrix.script }}
+      - name: Keep failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-tests-${{ matrix.script }}
+          path: apps/web-e2e/test-output
+          retention-days: 7
