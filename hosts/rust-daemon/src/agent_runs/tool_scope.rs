@@ -605,7 +605,7 @@ mod tests {
             config.tools = Some(
                 state
                     .tool_registry
-                    .resolve_descriptors(["calculate"])
+                    .resolve_descriptors(["calculate", "mail_list_messages"])
                     .unwrap(),
             );
             state.restore_agent_config(&agent, config);
@@ -641,6 +641,15 @@ mod tests {
             .chat_capabilities(&agent, "chat:capabilities")
             .await
             .unwrap();
+        assert!(!view.tools.iter().any(|t| t.name == "mail_create_draft"));
+        assert!(
+            !view
+                .tools
+                .iter()
+                .find(|t| t.name == "mail_list_messages")
+                .unwrap()
+                .available
+        );
         let snapshot = serde_json::to_value(view.readiness).unwrap();
         assert!(!snapshot.to_string().contains("private"));
         assert!(snapshot["checkedAtMs"].as_u64().unwrap() > 0);
@@ -663,6 +672,16 @@ mod tests {
         }
         assert_eq!(row("calculate")["stale"], false);
         assert!(row("calculate")["repair"].is_null());
+        assert_eq!(row("mail_create_draft")["permitted"], false);
+        let mail = row("mail_list_messages");
+        assert_eq!(mail["permitted"], true);
+        assert_eq!(mail["configured"], false);
+        assert_eq!(mail["stale"], true);
+        assert_eq!(mail["verified"], false);
+        assert_eq!(mail["available"], false);
+        assert_eq!(mail["repair"], "connections");
+        assert!(mail.get("connectionId").is_none());
+        assert!(mail["reason"].is_string());
         let ungranted = row("read_file");
         assert_eq!(ungranted["installed"], true);
         assert_eq!(ungranted["permitted"], false);

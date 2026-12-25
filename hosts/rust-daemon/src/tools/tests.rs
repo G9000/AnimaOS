@@ -168,6 +168,18 @@ async fn m83_unrelated_native_dispatch_cannot_mint_reserved_web_sources() {
     assert_eq!(metadata["ordinary"], DataValue::String("retained".into()));
 }
 
+#[test]
+fn mail_tools_expose_read_and_draft_but_never_send_approval() {
+    let registry = ToolRegistry::new();
+    assert!(registry
+        .resolve_descriptors(["mail_list_messages", "mail_create_draft"])
+        .is_ok());
+    assert!(registry.resolve_descriptors(["mail_send"]).is_err());
+    assert!(registry
+        .resolve_descriptors(["mail_approve_draft"])
+        .is_err());
+}
+
 #[tokio::test]
 async fn tool_execution_context_rejects_registered_but_unconfigured_write_tool() {
     let relative_path = format!(
@@ -522,6 +534,39 @@ fn registry_defines_every_registered_tool_schema() {
             &["action", "slug", "hash"][..],
             &["command", "cwd", "stateHash", "timeoutMs"][..],
         ),
+        ("mail_list_messages", &["provider"][..], &[][..]),
+        (
+            "mail_create_draft",
+            &["provider", "to", "subject", "body"][..],
+            &["source_refs"][..],
+        ),
+        (
+            "calendar_list_events",
+            &["time_min", "time_max"][..],
+            &["calendar_id"][..],
+        ),
+        (
+            "calendar_create_event",
+            &["title", "start", "end"][..],
+            &["location", "description", "calendar_id"][..],
+        ),
+        (
+            "calendar_update_event",
+            &["event_id"][..],
+            &[
+                "title",
+                "start",
+                "end",
+                "location",
+                "description",
+                "calendar_id",
+            ][..],
+        ),
+        (
+            "calendar_delete_event",
+            &["event_id"][..],
+            &["calendar_id"][..],
+        ),
         ("remove_skill", &["slug"][..], &[][..]),
         ("undo_skill", &["slug"][..], &[][..]),
         ("skill_history", &[][..], &["slug"][..]),
@@ -856,9 +901,14 @@ fn registry_encodes_parameter_constraints() {
     let registry = ToolRegistry::new();
 
     for reader in ["read_file", "connected_search"] {
-        assert_string_enum(&registry, reader, "for_use", &["write_file"]);
+        assert_string_enum(
+            &registry,
+            reader,
+            "for_use",
+            &["write_file", "mail_create_draft"],
+        );
     }
-    for tool in ["calculate", "write_file"] {
+    for tool in ["calculate", "write_file", "mail_create_draft"] {
         let refs = parameter_schema(&registry, tool, "source_refs");
         assert_eq!(refs.get("type"), Some(&DataValue::String("array".into())));
         assert_eq!(refs.get("minItems"), Some(&DataValue::Number(1.0)));

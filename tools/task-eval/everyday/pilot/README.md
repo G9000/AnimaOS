@@ -50,7 +50,7 @@ The default output is `apps/web-e2e/test-output/installed-pilot`. Preserve the p
 
 ## Check an upgrade offline
 
-Keep the previous native executable, its built web directory and its full commit ID together. Use a version that still offers `read_document`, `calendar_list_events` and `mail_list_messages`. Build the candidate as above. Set the following three variables only for this check. Both executable paths and both web directories must refer to the builds under test. Leave paid and discovery settings unset.
+Keep the previous native executable, its built web directory and its full commit ID together. Use a version that still offers `read_document`. Build the candidate as above. Set the following three variables only for this check. Both executable paths and both web directories must refer to the builds under test. Leave paid and discovery settings unset.
 
 ```powershell
 $report = Join-Path $PWD ("test-output/pilot-upgrade-" + [guid]::NewGuid())

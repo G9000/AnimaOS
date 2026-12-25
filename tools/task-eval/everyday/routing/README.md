@@ -41,7 +41,7 @@ The runner writes `routing.json` in the tool evaluation report directory. Set `T
 
 ## What the counts mean
 
-The test verifies the digest of the [16 original cases](../../../../hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json). It reuses six unchanged requests, lists six that require retired tools and four that required automatic workflow selection, and adds [12 general requests](../../../../hosts/rust-daemon/src/tools/tool_eval/discovery/general_routes.json). The report names each retired case. No retired case counts as a success.
+The test verifies the digest of the [16 original cases](../../../../hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json). It reuses six unchanged requests, lists five that require retired tools and five that required automatic workflow selection, and adds [12 general requests](../../../../hosts/rust-daemon/src/tools/tool_eval/discovery/general_routes.json). The report names each retired case. No retired case counts as a success.
 
 Each active case uses a fresh owner chat with a synthetic request, a discovery query and an explicit grant set. The expected decision stays outside the model request.
 

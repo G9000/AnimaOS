@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { MailProvider, OAuthAppProvider } from '@animaos/sdk';
+import { primaryBtnCls } from './ui-bits';
 import { ConnectionRow, ServiceRow, type ServicePlaces } from './ServiceRow';
 import {
   ServiceDirectoryContext,
@@ -42,6 +43,8 @@ import { useConnectorLifetime } from '../hooks/useConnectorLifetime';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 
 const client = connectorClient;
+const button =
+  'rounded-lg border border-line px-3 py-2 text-xs text-ink-2 hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-50';
 
 function authorizationUrl(value: string, provider: 'google' | 'outlook') {
   let url: URL;
@@ -660,7 +663,7 @@ function CalendarCard({ agentId }: { agentId: string }) {
       id="calendar"
       group="google"
       title="Google Calendar"
-      description="Search events from selected calendars"
+      description="See your schedule, review changes"
       icon={<BrandIcon brand="google-calendar" />}
       status={resource.loading && !status ? 'Loading connection…' : status}
     >
@@ -688,14 +691,19 @@ function CalendarCard({ agentId }: { agentId: string }) {
         }}
         onRefresh={() => void resource.refresh()}
       />
-      {connection && resource.data?.writesError && (
-        <p role="alert" className="inline-error">
-          Could not load calendar history. Refresh to try again.
-        </p>
-      )}
-      {connection && !!resource.data?.writes.length && (
+      {connection && (
         <div className="space-y-3 border-t border-line pt-4">
-          <h3 className="text-sm font-medium text-ink">Calendar history</h3>
+          <h3 className="text-sm font-medium text-ink">Calendar approvals</h3>
+          {resource.data?.writesError && (
+            <p role="alert" className="inline-error">
+              Could not load calendar approvals. Refresh to try again.
+            </p>
+          )}
+          {!resource.data?.writesError && !resource.data?.writes.length && (
+            <p className="text-xs text-ink-3">
+              No calendar changes awaiting review.
+            </p>
+          )}
           {resource.data?.writes.map((write) => (
             <article
               key={write.id}
@@ -705,10 +713,7 @@ function CalendarCard({ agentId }: { agentId: string }) {
                 {write.summary}
               </p>
               <p className="text-ink-3">
-                {write.operation} ·{' '}
-                {write.state === 'pending'
-                  ? 'Archived without approval'
-                  : write.state}
+                {write.operation} · {write.state}
               </p>
               <p className="break-words text-ink-2">{write.draft.title}</p>
               <p className="break-words text-ink-3">
@@ -729,6 +734,40 @@ function CalendarCard({ agentId }: { agentId: string }) {
                 <p role="alert" className="text-danger">
                   {write.error}
                 </p>
+              )}
+              {write.state === 'pending' && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className={primaryBtnCls}
+                    disabled={resource.busy || connection.status !== 'active'}
+                    onClick={() =>
+                      void resource.run(() =>
+                        client.approveCalendarWrite(
+                          agentId,
+                          connection.id,
+                          write.id,
+                        ),
+                      )
+                    }
+                  >
+                    Approve calendar change
+                  </button>
+                  <button
+                    className={button}
+                    disabled={resource.busy}
+                    onClick={() =>
+                      void resource.run(() =>
+                        client.rejectCalendarWrite(
+                          agentId,
+                          connection.id,
+                          write.id,
+                        ),
+                      )
+                    }
+                  >
+                    Reject change
+                  </button>
+                </div>
               )}
             </article>
           ))}

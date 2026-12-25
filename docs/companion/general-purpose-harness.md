@@ -15,6 +15,7 @@ The agent can inspect the files, find an installed reader, write a small script 
 | Other agents         | Use an installed CLI or the Agent Client Protocol. Internal delegation also supports bounded tasks and review.                                      | Inspect the returned work directly. Check the child session, permissions, remaining budget and whether it has stopped.                  |
 | Web and browser      | Search public pages, fetch permitted content or use an approved browser session.                                                                    | Confirm the origin, session, permitted actions and final visible state. Browser access does not grant control of other desktop windows. |
 | Connected resources  | Query owner-selected sources or use an explicitly available MCP tool.                                                                               | Check the selected account, permissions, version and source result. A successful connection alone cannot confirm a read or change.      |
+| Email and calendar   | List messages and events in an account the owner connected. Save a draft or propose an event change for the owner to approve.                       | Check the account and time window. A saved draft or proposed change has not been sent or applied.                                       |
 
 Host execution can reach resources available to the operating system account. A working directory does not isolate a program. The daemon applies its command approval policy, but it cannot enforce native file limits inside an arbitrary program. Use an isolated host when that boundary is required. Keep secrets in the appropriate application or connector.
 
@@ -38,7 +39,7 @@ The [retired names](../../hosts/rust-daemon/src/state/retired_tools.rs) are remo
 | Prescribed first task, supplier quotes, meeting flow, recurring brief and job-role templates   | Start with any owner request. Recurring work uses the owner's instructions and schedule.                                          |
 | Named coding app detection, bundled playbooks, provider key forwarding and conversation import | Use an installed program or external agent by command. Programs handle their own sign-in. Existing conversations remain readable. |
 | Dedicated document creation, inspection and edit tools                                         | Use granted files and programs. [Selected attachments and earlier publications](documents.md) keep their read and download paths. |
-| Provider-specific mailbox, calendar, file-store and Discord administration tools               | Owner connections, selected-source access and ordinary communication channels remain separate from tool permissions.              |
+| File-store and Discord administration tools                                                    | Owner connections, selected-source access and ordinary communication channels remain separate from tool permissions.              |
 | Provider-specific paid search and skill import shortcuts                                       | General web search and reviewed source import remain available.                                                                   |
 
 ## Verification

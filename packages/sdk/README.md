@@ -10,7 +10,7 @@ Current SDK coverage includes:
 - agent create, list, get, update, remove, run, peer messages, and recent-memory reads
 - memory create, search, recent-memory reads, entities, evaluated writes, hybrid recall, evidence trace, retention, readiness/eval reporting, and relationships
 - swarm create, get, run, and live SSE event subscriptions
-- Google Calendar connection management and read-only history, plus Gmail and Outlook connection management, inbox reads, local drafts, and owner-approved sending
+- Google Calendar connection management and write approvals, plus Gmail and Outlook connection management, inbox reads, local drafts, and owner-approved sending
 - daemon-specific error surfaces for HTTP failures and connection failures
 
 ## Quick Example
@@ -134,9 +134,9 @@ if (status.connector?.status === 'active') {
 }
 ```
 
-`connectMail` and `connectCalendar` return `{ connector, consentUrl }` for the owner to authorize. Status methods return `{ configured, connector }`; list methods return arrays; mail draft actions return the updated record. Disconnect methods resolve without a value. Mail arguments are ordered `agentId, provider, connectorId, draftId` as applicable; Calendar omits `provider`.
+`connectMail` and `connectCalendar` return `{ connector, consentUrl }` for the owner to authorize. Status methods return `{ configured, connector }`; list methods return arrays; draft and calendar write actions return the updated record. Disconnect methods resolve without a value. Mail arguments are ordered `agentId, provider, connectorId, draftId` as applicable; Calendar omits `provider`.
 
-`createMailDraft` stores `{ to, subject, body }` locally without sending. Call `approveMailDraft` only after explicit owner review; an ambiguous send must not be retried automatically. Keep mail approvals in the owner UI. `calendarWrites(agentId, connectorId)` only returns historical records. Earlier pending changes cannot be applied.
+`createMailDraft` stores `{ to, subject, body }` locally without sending. Call `approveMailDraft` only after explicit owner review; an ambiguous send must not be retried automatically. Calendar changes also wait for `approveCalendarWrite` or `rejectCalendarWrite`. Keep these approval methods in the owner UI and never offer them to an agent as tools.
 
 A pending draft with `sendBlocked: true` can still be read or rejected. Its original approval can no longer be verified, so the daemon refuses delivery.
 

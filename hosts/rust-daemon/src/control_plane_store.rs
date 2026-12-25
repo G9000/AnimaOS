@@ -8,7 +8,7 @@ use atomicwrites::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 
-use crate::connectors::gcalendar::{CalendarWriteRecord, GoogleCalendarConnectorRecord};
+use crate::connectors::gcalendar::{CalendarPendingWriteRecord, GoogleCalendarConnectorRecord};
 use crate::connectors::{
     TelegramConnectorRecord, TelegramCredentialCleanupIntent, TelegramInboundRecord,
     TelegramOutboundRecord,
@@ -254,7 +254,7 @@ pub(crate) struct ControlPlaneSnapshot {
     #[serde(default)]
     pub(crate) calendar_connectors: Vec<GoogleCalendarConnectorRecord>,
     #[serde(default)]
-    pub(crate) calendar_writes: Vec<CalendarWriteRecord>,
+    pub(crate) calendar_writes: Vec<CalendarPendingWriteRecord>,
     #[serde(default)]
     pub(crate) mail_records: Vec<crate::connectors::mail::MailRecord>,
     #[serde(default)]

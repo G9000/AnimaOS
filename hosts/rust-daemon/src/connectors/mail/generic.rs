@@ -270,7 +270,7 @@ impl MailManager {
                         email: Some(mailbox::EmailMailboxState::baseline(&inbox)),
                     },
                 );
-                state.get_agent(agent).ok_or(MailError::NotFound)?;
+                update_tools(state, agent, true)?;
                 Ok(connector)
             })
             .await;

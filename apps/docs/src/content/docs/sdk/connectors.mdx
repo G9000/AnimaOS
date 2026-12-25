@@ -10,7 +10,7 @@ Connectors link an agent to outside services. The web console's **Connectors** p
 | Connector                      | In the SDK                                                                              |
 | ------------------------------ | --------------------------------------------------------------------------------------- |
 | Gmail and Outlook              | `client.connectors` mail methods (status, connect, inbox, local drafts, owner approval) |
-| Google Calendar                | `client.connectors` calendar methods (status, connection and read-only history)         |
+| Google Calendar                | `client.connectors` calendar methods (status, connect, write approvals)                 |
 | Google Drive                   | `driveStatus`, `connectDrive`, `disconnectDrive` (selected files only)                  |
 | Discord                        | `client.connectors` Discord methods (selected private channel)                          |
 | Telegram                       | No helper; use the console, or the daemon routes through `client.requestJson` (below)   |
@@ -85,7 +85,7 @@ Environment variables remain available for backward-compatible daemon deployment
 
 For restart recovery, configure `ANIMAOS_RS_CONTROL_PLANE_FILE` to a durable local JSON path (or use the daemon's Postgres persistence). This stores connector metadata and drafts alongside agent state. Without a persistent control plane, the default development session is ephemeral even though OAuth tokens remain in the operating system vault.
 
-Mail requests delegated inbox-reading and sending permissions. The daemon enforces approval before any send. Gmail uses `gmail.readonly` and `gmail.send`; Microsoft uses `offline_access`, `User.Read`, `Mail.Read` and `Mail.Send`. New Calendar connections request `calendar.events.readonly` for [event search](https://developers.google.com/workspace/calendar/api/v3/reference/events/list) and `calendar.calendars.readonly` to [identify the account](https://developers.google.com/workspace/calendar/api/v3/reference/calendars/get). Drive uses `drive.readonly`. No provider draft write permission is needed because mail drafts are local. See [Google Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) and [Microsoft delegated permissions](https://learn.microsoft.com/en-us/graph/permissions-reference).
+Mail requests delegated inbox-reading and sending permissions. The daemon enforces approval before any send. Gmail uses `gmail.readonly` and `gmail.send`; Microsoft uses `offline_access`, `User.Read`, `Mail.Read` and `Mail.Send`. Calendar uses `calendar.events` to read and change events and `calendar.calendars.readonly` to [identify the account](https://developers.google.com/workspace/calendar/api/v3/reference/calendars/get). Drive uses `drive.readonly`. No provider draft write permission is needed because mail drafts are local. See [Google Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) and [Microsoft delegated permissions](https://learn.microsoft.com/en-us/graph/permissions-reference).
 
 ## Mail and calendar from the SDK
 
@@ -116,7 +116,7 @@ if (status.connector?.status === 'active') {
 }
 ```
 
-Mail: `mailStatus`, `connectMail`, `disconnectMail`, `mailMessages`, `mailDrafts`, `createMailDraft`, `approveMailDraft` and `rejectMailDraft`, each taking the agent id and a provider (`gmail` or `outlook`). Use `calendarStatus`, `connectCalendar` and `disconnectCalendar` to manage the calendar connection. `calendarWrites` only reads previously saved changes. A historical `pending` record cannot be applied. `connectMail`, `connectCalendar` and `connectDrive` return a `consentUrl` for the owner to open. Approval methods belong in an owner-facing UI, never an agent tool allowlist.
+Mail: `mailStatus`, `connectMail`, `disconnectMail`, `mailMessages`, `mailDrafts`, `createMailDraft`, `approveMailDraft` and `rejectMailDraft`, each taking the agent id and a provider (`gmail` or `outlook`). Calendar: `calendarStatus`, `connectCalendar`, `disconnectCalendar`, `calendarWrites`, `approveCalendarWrite` and `rejectCalendarWrite`. `connectMail`, `connectCalendar` and `connectDrive` return a `consentUrl` for the owner to open. Approval methods belong in an owner-facing UI, never an agent tool allowlist.
 
 For non-browser clients, supply the owner token (and `ANIMAOS_RS_API_KEY`, when set) through the SDK `fetch` option. OAuth callbacks use single-use state rather than an API-key header.
 

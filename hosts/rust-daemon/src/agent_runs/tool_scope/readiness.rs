@@ -50,6 +50,47 @@ impl Setup {
             repair: "refresh",
         }
     }
+
+    fn connector(check: &'static str, active: bool, stale: bool, problem: &'static str) -> Self {
+        Self {
+            check,
+            configured: active,
+            verified: false,
+            stale: !active && stale,
+            problem: (!active).then_some(problem),
+            repair: "connections",
+        }
+    }
+}
+
+fn mail_setup(state: &DaemonState, agent: &str) -> Setup {
+    let records = state
+        .mail_records
+        .values()
+        .filter(|r| !r.deleted && r.connector.agent_id == agent);
+    let manager = state
+        .mail_manager
+        .as_ref()
+        .and_then(|m| m.upgrade())
+        .is_some();
+    let active = manager && records.clone().any(|r| r.connector.status == "active");
+    let stale = records
+        .clone()
+        .any(|r| r.connector.last_synced_at_ms.is_some() || r.connector.status == "reauthRequired");
+    let mut setup = Setup::connector(
+        "Local mail account and last successful sync",
+        active,
+        stale,
+        "Connect or reauthorize a mail account for this agent.",
+    );
+    setup.verified = active
+        && records.into_iter().any(|r| {
+            r.connector.status == "active"
+                && r.connector
+                    .last_synced_at_ms
+                    .is_some_and(|ms| ms >= r.connector.updated_at_ms)
+        });
+    setup
 }
 
 pub(crate) fn candidate_configured(state: &DaemonState, agent: &str, name: &str) -> bool {
@@ -66,6 +107,26 @@ fn native_setup(
     image_problem: impl FnOnce() -> Option<&'static str>,
 ) -> Setup {
     match name {
+        "mail_list_messages" | "mail_create_draft" => mail_setup(state, agent),
+        "calendar_list_events"
+        | "calendar_create_event"
+        | "calendar_update_event"
+        | "calendar_delete_event" => {
+            let calendars = state
+                .calendar_connectors
+                .values()
+                .filter(|c| c.agent_id == agent && c.deleted_at_ms.is_none());
+            let active = state.has_calendar_manager()
+                && calendars
+                    .clone()
+                    .any(|c| c.is_active() && !c.reauth_required);
+            Setup::connector(
+                "Local calendar authorization",
+                active,
+                calendars.into_iter().any(|c| c.reauth_required),
+                "Connect or reauthorize a calendar for this agent.",
+            )
+        }
         "connected_search" => Setup {
             verified: false,
             repair: "connections",

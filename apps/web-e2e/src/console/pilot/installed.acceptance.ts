@@ -313,12 +313,12 @@ if (upgradeFrom) {
       'calculate',
       'search_tools',
       'describe_tool',
+      'calendar_list_events',
+      'mail_list_messages',
     ].sort();
     const original = [
       ...surviving,
       'read_document',
-      'calendar_list_events',
-      'mail_list_messages',
     ].sort();
     const replies: string[] = [];
     let files: Files = {};

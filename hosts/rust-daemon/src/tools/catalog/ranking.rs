@@ -2,8 +2,9 @@
 //! in the catalog (IDF), matched against a tool's name words (and MCP identity
 //! words) more strongly than its description, and compared by inflected form
 //! so "events" finds "event" and "stored" finds "store". A short list of
-//! concepts lets words like "reminder" reach "automation" at reduced weight.
-//! A tool must account for a minimum share of the query's weight, so requests the catalog cannot serve
+//! concepts lets everyday words reach tool vocabulary ("email" finds "mail",
+//! "reminder" finds "automation") at reduced weight. A tool must account for a
+//! minimum share of the query's weight, so requests the catalog cannot serve
 //! return nothing instead of tools that share one incidental word.
 //!
 //! Exact tool names and MCP remote names are ranked by the caller before this.
@@ -33,6 +34,7 @@ const STOP_WORDS: &[&str] = &[
 /// Groups of words that name the same capability. Every member reaches every
 /// other member. Keep groups to general vocabulary, never to one query.
 const CONCEPTS: &[&[&str]] = &[
+    &["email", "mail", "inbox", "gmail", "outlook"],
     &["remind", "reminder", "automation", "alarm"],
     &[
         "automation",
@@ -45,6 +47,7 @@ const CONCEPTS: &[&[&str]] = &[
         "every",
         "schedule",
     ],
+    &["meeting", "appointment", "event", "calendar"],
     &["date", "today", "time", "clock", "timezone"],
     &[
         "math",
@@ -183,6 +186,9 @@ fn capability_words(name: &str) -> &'static str {
         "memory_update" => "correct replace revise",
         "search_conversations" => "history discussion talk earlier previous past",
         "create_automation" => "schedule remind reminder recurring alarm",
+        "calendar_create_event" => "book meeting appointment",
+        "calendar_update_event" => "reschedule move appointment",
+        "mail_list_messages" => "inbox unread messages",
         "generate_image" => "illustrate draw paint",
         "show_result" => "present visual result",
         _ => "",
@@ -380,6 +386,11 @@ mod tests {
             entry("calculate", "Evaluate an arithmetic expression."),
         ];
         assert_eq!(top("open", &entries), ["read_file"]);
+        let accounts = [
+            entry("mail_list_messages", "List messages in the account."),
+            entry("calculate", "Evaluate an arithmetic expression."),
+        ];
+        assert_eq!(top("check my email", &accounts), ["mail_list_messages"]);
         let direct = score("read", &entries)[0].1;
         let related = score("open", &entries)[0].1;
         assert!(related < direct);

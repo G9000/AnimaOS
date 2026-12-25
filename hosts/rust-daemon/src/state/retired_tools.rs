@@ -5,10 +5,6 @@ use anima_core::AgentConfig;
 // tool registry so a new request for any of them still fails validation.
 const REMOVED: &[&str] = &[
     "apply_document_edit",
-    "calendar_create_event",
-    "calendar_delete_event",
-    "calendar_list_events",
-    "calendar_update_event",
     "create_discord_channel",
     "create_discord_thread",
     "delete_discord_channel",
@@ -23,8 +19,6 @@ const REMOVED: &[&str] = &[
     "inspect_office_document",
     "list_discord_channels",
     "list_discord_threads",
-    "mail_create_draft",
-    "mail_list_messages",
     "manage_discord_thread_members",
     "microsoft_files_read",
     "propose_document_edit",

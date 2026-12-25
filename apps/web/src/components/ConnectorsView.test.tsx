@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
   approveMailDraft: vi.fn(),
   rejectMailDraft: vi.fn(),
   calendarWrites: vi.fn(),
+  approveCalendarWrite: vi.fn(),
+  rejectCalendarWrite: vi.fn(),
   oauthAppStatus: vi.fn(),
   configureOauthApp: vi.fn(),
   removeOauthApp: vi.fn(),
@@ -691,7 +693,7 @@ it('offers an official consent link without sending mail and clears it on discon
     screen.queryByRole('link', { name: 'Continue to Google' }),
   ).not.toBeInTheDocument();
 });
-it('shows old calendar history without permitting any action on a pending record', async () => {
+it('shows immutable calendar write details and requires explicit approval', async () => {
   api.calendarStatus.mockResolvedValue({
     configured: true,
     connector: {
@@ -718,15 +720,18 @@ it('shows old calendar history without permitting any action on a pending record
   ]);
   render(<ConnectorsView agentId="main" telegram={null} />);
   expect(await screen.findByText('Discuss roadmap')).toBeVisible();
-  expect(screen.getByText('Calendar history')).toBeVisible();
-  expect(screen.getByText(/Archived without approval/)).toBeVisible();
-  expect(api.calendarWrites).toHaveBeenCalledWith('main', 'calendar-1');
-  const row = screen.getByText('Discuss roadmap').closest('article');
-  expect(row).toBeInTheDocument();
-  expect(row?.querySelector('button')).toBeNull();
+  expect(api.approveCalendarWrite).not.toHaveBeenCalled();
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Approve calendar change' }),
+  );
+  expect(api.approveCalendarWrite).toHaveBeenCalledWith(
+    'main',
+    'calendar-1',
+    'write-1',
+  );
 });
 
-it('retains calendar controls when history cannot be loaded', async () => {
+it('retains calendar controls when approvals cannot be loaded', async () => {
   api.calendarStatus.mockResolvedValue({
     configured: true,
     connector: { id: 'cal-1', status: 'active' },
@@ -737,7 +742,9 @@ it('retains calendar controls when history cannot be loaded', async () => {
     await screen.findByRole('button', { name: 'Disconnect Google Calendar' }),
   ).toBeVisible();
   expect(
-    screen.getByText('Could not load calendar history. Refresh to try again.'),
+    screen.getByText(
+      'Could not load calendar approvals. Refresh to try again.',
+    ),
   ).toBeVisible();
 });
 it('does not reveal old consent after changing agents during connection', async () => {

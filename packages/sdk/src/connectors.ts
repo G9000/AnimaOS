@@ -500,7 +500,6 @@ export class ConnectorsClient {
     });
   }
 
-  /** Historical records only, including drafts left pending in older versions. */
   async calendarWrites(
     agentId: string,
     connectorId: string,
@@ -509,6 +508,30 @@ export class ConnectorsClient {
       `${calendarPath(agentId, connectorId)}/writes`,
     );
     return response.writes;
+  }
+
+  async approveCalendarWrite(
+    agentId: string,
+    connectorId: string,
+    writeId: string,
+  ): Promise<CalendarWrite> {
+    const response = await this.client.requestJson<{ write: CalendarWrite }>(
+      `${calendarPath(agentId, connectorId)}/writes/${encodeURIComponent(writeId)}/approve`,
+      { method: 'POST' },
+    );
+    return response.write;
+  }
+
+  async rejectCalendarWrite(
+    agentId: string,
+    connectorId: string,
+    writeId: string,
+  ): Promise<CalendarWrite> {
+    const response = await this.client.requestJson<{ write: CalendarWrite }>(
+      `${calendarPath(agentId, connectorId)}/writes/${encodeURIComponent(writeId)}/reject`,
+      { method: 'POST' },
+    );
+    return response.write;
   }
 }
 

@@ -45,6 +45,8 @@ impl DaemonState {
         let tool_registry = self.tool_registry.clone();
         let process_manager = Arc::clone(&self.process_manager);
         let workspace_root = self.workspace.as_ref().map(|w| w.root_path.clone());
+        let calendar = self.calendar_manager.clone();
+        let mail = self.mail_manager.clone();
         let db = self.db.clone();
         let owner_time_zone = self.owner_time_zone.clone();
         let execution_contexts = self.swarm_execution_contexts.clone();
@@ -58,6 +60,8 @@ impl DaemonState {
             let tool_registry = tool_registry.clone();
             let process_manager = Arc::clone(&process_manager);
             let workspace_root = workspace_root.clone();
+            let calendar = calendar.clone();
+            let mail = mail.clone();
             let event_stream = event_stream.clone();
             let db = db.clone();
             let owner_time_zone = owner_time_zone.clone();
@@ -137,6 +141,8 @@ impl DaemonState {
                         let inbox = inbox.clone();
                         let participants = participants.clone();
                         let tool_context = tool_context.clone();
+                        let calendar = calendar.clone();
+                        let mail = mail.clone();
                         let runtime_events = Arc::clone(&runtime_events);
                         let db = db.clone();
                         let execution_contexts = execution_contexts.clone();
@@ -159,6 +165,8 @@ impl DaemonState {
                             let inbox = inbox.clone();
                             let participants = participants.clone();
                             let tool_context = tool_context.clone();
+                            let calendar = calendar.clone();
+                            let mail = mail.clone();
                             let runtime_events = Arc::clone(&runtime_events);
                             let db = db.clone();
                             Box::pin(async move {
@@ -211,9 +219,15 @@ impl DaemonState {
                                 {
                                     return anima_core::TaskResult::error(error, 0);
                                 }
+                                // Idle shells retain weak handles; only this dispatch
+                                // holds connector custody through its physical work.
                                 let tool_context = tool_context
                                     .with_todo_baseline(todo_baseline)
-                                    .with_execution_budget(execution, true);
+                                    .with_execution_budget(execution, true)
+                                    .with_calendar(
+                                        calendar.as_ref().and_then(|manager| manager.upgrade()),
+                                    )
+                                    .with_mail(mail.as_ref().and_then(|manager| manager.upgrade()));
                                 let result = runtime
                                     .run_with_tools(input, |agent, user_message, tool_call| {
                                         let delegate_task = delegate_task.clone();
@@ -608,6 +622,10 @@ mod tests {
                 Arc::new(crate::connectors::gcalendar::client::UnconfiguredGoogleTransport),
                 oauth_apps,
             );
+            state
+                .write()
+                .await
+                .set_calendar_manager(Some(manager.clone()));
             (Some(manager), None)
         };
         let (coordinator, events) = state.read().await.build_swarm(m82_config()).unwrap();

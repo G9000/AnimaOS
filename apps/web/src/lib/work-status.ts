@@ -25,8 +25,9 @@ const PHRASES: readonly [RegExp, string][] = [
     /^(spawn_helper|delegate_|wait_helper_runs|list_helper_runs)/,
     'Getting some help',
   ],
+  [/^calendar_list/, 'Checking your calendar'],
   [
-    /^(create_automation|trigger_automation|create_standing_intent)/,
+    /^(create_automation|trigger_automation|create_standing_intent|calendar_)/,
     'Setting that up',
   ],
   [

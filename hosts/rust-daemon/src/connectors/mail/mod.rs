@@ -427,11 +427,31 @@ impl MailManager {
         let mut s = shared.write().await;
         let old_records = s.mail_records.clone();
         let old_drafts = s.mail_drafts.clone();
+        let old_tools = s
+            .agents
+            .values()
+            .map(|runtime| runtime.state())
+            .map(|state| (state.id, state.config.tools.unwrap_or_default()))
+            .collect::<Vec<_>>();
         let result = match f(&mut s) {
             Ok(result) => result,
             Err(error) => {
                 s.mail_records = old_records;
                 s.mail_drafts = old_drafts;
+                for (id, tools) in old_tools {
+                    if s.agents.get(&id).is_none_or(|runtime| {
+                        runtime.state().config.tools.unwrap_or_default() == tools
+                    }) {
+                        continue;
+                    }
+                    let _ = s.update_agent(
+                        &id,
+                        anima_core::AgentConfigUpdate {
+                            tools: Some(tools),
+                            ..Default::default()
+                        },
+                    );
+                }
                 return Err(error);
             }
         };
@@ -452,12 +472,33 @@ impl MailManager {
                 s.mail_drafts.remove(&id);
             }
         }
+        let tool_changes = old_tools
+            .into_iter()
+            .filter_map(|(id, previous)| {
+                let applied = s.agents.get(&id)?.state().config.tools.unwrap_or_default();
+                (applied != previous).then_some((id, previous, applied))
+            })
+            .collect::<Vec<_>>();
         let persist = s.control_plane_persist_request();
         drop(s);
         if persist.save().await.is_err() {
             let mut s = shared.write().await;
             s.mail_records = old_records;
             s.mail_drafts = old_drafts;
+            for (id, tools, applied) in tool_changes {
+                if s.agents.get(&id).is_none_or(|runtime| {
+                    runtime.state().config.tools.unwrap_or_default() != applied
+                }) {
+                    continue;
+                }
+                let _ = s.update_agent(
+                    &id,
+                    anima_core::AgentConfigUpdate {
+                        tools: Some(tools),
+                        ..Default::default()
+                    },
+                );
+            }
             return Err(MailError::Persistence);
         }
         Ok(result)
@@ -682,12 +723,9 @@ impl MailManager {
                 r.connector.status = "active".into();
                 r.connector.account_label = Some(label);
                 r.connector.updated_at_ms = now_ms();
-                s.get_agent(&pending.agent).ok_or(MailError::NotFound)?;
-                Ok(s.mail_records
-                    .get(&pending.id)
-                    .ok_or(MailError::NotFound)?
-                    .connector
-                    .clone())
+                let result = r.connector.clone();
+                update_tools(s, &pending.agent, true)?;
+                Ok(result)
             })
             .await;
         if result.is_err() {
@@ -838,6 +876,19 @@ impl MailManager {
         p: Provider,
         input: DraftInput,
     ) -> Result<MailDraft, MailError> {
+        self.create_draft_checked(agent, id, p, input, |_| Ok(()))
+            .await
+    }
+
+    /// `authorize` runs under the same state lock that saves the draft.
+    pub(crate) async fn create_draft_checked(
+        &self,
+        agent: &str,
+        id: &str,
+        p: Provider,
+        input: DraftInput,
+        authorize: impl FnOnce(&DaemonState) -> Result<(), MailError>,
+    ) -> Result<MailDraft, MailError> {
         if !input.valid() {
             return Err(MailError::Invalid);
         }
@@ -868,6 +919,7 @@ impl MailManager {
                 created_at_ms: now_ms(),
                 resolved_at_ms: None,
             };
+            authorize(s)?;
             s.mail_drafts.insert(draft.id.clone(), draft.clone());
             Ok(draft)
         })
@@ -1083,6 +1135,9 @@ impl MailManager {
                 d.state = DraftState::Rejected;
                 d.resolved_at_ms = Some(now_ms())
             }
+            if !super::account_tools::has_mail(s, agent) {
+                update_tools(s, agent, false)?
+            }
             Ok(())
         })
         .await?;
@@ -1198,4 +1253,12 @@ impl MailManager {
             }
         }));
     }
+}
+
+fn update_tools(s: &mut DaemonState, agent: &str, connected: bool) -> Result<(), MailError> {
+    use super::account_tools::{update, MAIL};
+    update(s, agent, MAIL, connected).map_err(|error| match error {
+        crate::state::UpdateAgentError::NotFound => MailError::NotFound,
+        crate::state::UpdateAgentError::InvalidTools(_) => MailError::Persistence,
+    })
 }

@@ -46,6 +46,9 @@ const INSPECTION: &[&str] = &[
     "browser_observe",
 ];
 
+/// Reads from an account the owner connected to this agent.
+const ACCOUNT_READS: &[&str] = &["mail_list_messages", "calendar_list_events"];
+
 const OPERATIONS: &[&str] = &[
     "memory_add",
     "memory_update",
@@ -151,7 +154,13 @@ impl PermissionMode {
     }
 
     pub(crate) fn permits(config: &AgentConfig, name: &str) -> bool {
-        Self::of(config) != Some(Self::ReadOnly) || INSPECTION.contains(&name)
+        Self::of(config) != Some(Self::ReadOnly)
+            || INSPECTION.contains(&name)
+            || ACCOUNT_READS.contains(&name)
+    }
+
+    pub(crate) fn allows_account_tool(self, name: &str) -> bool {
+        self != Self::ReadOnly || ACCOUNT_READS.contains(&name)
     }
 
     pub(crate) fn policy_for_call(

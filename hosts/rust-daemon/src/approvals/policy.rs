@@ -41,6 +41,8 @@ const READ_TOOLS: &[&str] = &[
     "list_workspace_agents",
     "list_helper_runs",
     "wait_helper_runs",
+    "calendar_list_events",
+    "mail_list_messages",
     "connected_search",
     "search_conversations",
     "read_conversation_window",
@@ -54,7 +56,9 @@ const READ_TOOLS: &[&str] = &[
     "list_results",
     "check_automation_status",
 ];
-/// Tools that change files and records (spec §7.1).
+/// Tools that change files and records (spec §7.1). The mail draft and the
+/// calendar writes still only create records the owner approves in
+/// Connectors.
 const WRITE_TOOLS: &[&str] = &[
     "clear_main_chat",
     "rename_chat",
@@ -94,6 +98,10 @@ const WRITE_TOOLS: &[&str] = &[
     "delete_automation",
     "complete_reminder",
     "snooze_reminder",
+    "mail_create_draft",
+    "calendar_create_event",
+    "calendar_update_event",
+    "calendar_delete_event",
     // A coding agent's edit, delete or move request (ACP), judged as a write.
     "acp_edit",
 ];
@@ -701,6 +709,8 @@ mod tests {
                     "bg_wait",
                     "list_workspace_agents",
                     "list_helper_runs",
+                    "calendar_list_events",
+                    "mail_list_messages",
                     "search_conversations",
                     "read_conversation_window",
                     "load_skill",
@@ -722,6 +732,10 @@ mod tests {
                     "pause_automation",
                     "complete_reminder",
                     "snooze_reminder",
+                    "mail_create_draft",
+                    "calendar_create_event",
+                    "calendar_update_event",
+                    "calendar_delete_event",
                 ][..],
             ),
             (RiskClass::Exec, &["bash", "bg_start", "bg_stop"][..]),

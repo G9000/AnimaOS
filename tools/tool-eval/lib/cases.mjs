@@ -58,9 +58,14 @@ export const ALLOWED_WRITE_TOOLS = [
 ];
 
 /**
- * The isolated runtime has no owner-enabled sources for connected search.
+ * The isolated runtime has no connected account and no owner-enabled source
+ * for connected search.
  */
-export const ACCOUNTLESS_READ_TOOLS = new Set(['connected_search']);
+export const ACCOUNTLESS_READ_TOOLS = new Set([
+  'calendar_list_events',
+  'connected_search',
+  'mail_list_messages',
+]);
 
 /**
  * Side-effectful tools a case may offer. Every policy class is set to "ask"
@@ -74,10 +79,14 @@ export const INTERCEPTED_TOOLS = new Set([
   'bash',
   'bg_start',
   'broadcast_message',
+  'calendar_create_event',
+  'calendar_delete_event',
+  'calendar_update_event',
   'create_automation',
   'delete_automation',
   'delegate_to_agent',
   'generate_image',
+  'mail_create_draft',
   'memory_share',
   'pause_automation',
   'propose_plan',

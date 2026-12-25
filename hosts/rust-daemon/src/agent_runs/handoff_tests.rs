@@ -9,6 +9,7 @@ use anima_core::{Content, DataValue, TaskResult, TaskStatus, ToolCall};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use tokio::sync::{RwLock, Semaphore};
 
+mod mail;
 mod ordinary;
 mod step_log;
 
@@ -475,6 +476,7 @@ async fn refuses_unbounded_pages_truncation_and_invalid_selections_without_expos
     for invalid in [
         write("duplicate", &[&id, &id]),
         write("mixed", &[&id, "sr_00000000000000000000000000000000"]),
+        with_refs(call("wrong-use", "mail_create_draft", &[]), &[&id]),
     ] {
         assert!(f.execute(invalid).await.error.is_some());
     }
@@ -530,7 +532,13 @@ struct Fixture {
     context: crate::tools::ToolExecutionContext,
 }
 
-const TOOLS: &[&str] = &["read_file", "write_file", "calculate", "connected_search"];
+const TOOLS: &[&str] = &[
+    "read_file",
+    "write_file",
+    "calculate",
+    "connected_search",
+    "mail_create_draft",
+];
 
 fn owner(state: &mut DaemonState, name: &str) -> String {
     let mut config = companion_config(name);

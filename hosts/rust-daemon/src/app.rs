@@ -246,6 +246,7 @@ fn app_with_runtime(
     runtime: DaemonRuntime,
 ) -> Router {
     if let Ok(mut guard) = state.try_write() {
+        guard.set_calendar_manager(Some(runtime.calendar.clone()));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -265,6 +266,7 @@ fn app_with_runtime_for_owner_test(
     runtime: DaemonRuntime,
 ) -> Router {
     if let Ok(mut guard) = state.try_write() {
+        guard.set_calendar_manager(Some(runtime.calendar.clone()));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -314,6 +316,10 @@ async fn app_with_configured_persistence_for_bind(
     })?;
     let learning = runtime.agent_runs.learning();
     let turn_recovery = runtime.agent_runs.clone();
+    state
+        .write()
+        .await
+        .set_calendar_manager(Some(runtime.calendar.clone()));
     let jobs = runtime.jobs.clone();
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
@@ -514,6 +520,10 @@ async fn serve_with_state_and_voice(
             _ = requested.notified() => {}
         }
     };
+    state
+        .write()
+        .await
+        .set_calendar_manager(Some(runtime.calendar.clone()));
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
     let drive = runtime.drive.clone();

@@ -340,6 +340,17 @@ pub(crate) async fn handle_update_agent(
                 "Finish the current run before changing permissions",
             ));
         }
+        if let (Some(mode), Some(tools)) = (mode, &mut patch.tools) {
+            if mode != PermissionMode::Custom {
+                let names = crate::connectors::account_tools::for_mode(&guard, agent_id, mode);
+                tools.extend(
+                    guard
+                        .tool_registry
+                        .resolve_descriptors(names)
+                        .map_err(ApiError::service_unavailable)?,
+                );
+            }
+        }
         if matches!(
             mode,
             Some(PermissionMode::Operate | PermissionMode::FullAccess)

@@ -29,14 +29,15 @@ const MAX_STEPS: usize = 16;
 const MAX_ENTRIES: usize = 32;
 pub(super) const MAX_RESULT: usize = 8 * 1024;
 const FILE: &str = "write_file";
+const MAIL: &str = "mail_create_draft";
 const REREAD: &str = "Source reference is missing, changed or no longer permitted. Check access and re-read the selected source with for_use before continuing.";
-const USED: &str = "This source selection was already used for a write. Check the existing file before starting a new selection.";
-pub(super) const INCOMPLETE: &str = "No reference was issued. Re-read a smaller complete selection with for_use. Do not act from a truncated or redacted result.";
+const USED: &str = "This source selection was already used for a write. Check the existing draft or file before starting a new selection.";
+pub(super) const INCOMPLETE: &str = "No reference was issued. Re-read a smaller complete selection with for_use. Do not write or draft from a truncated or redacted result.";
 
 pub(super) fn purpose() -> SchemaParameter {
     optional_parameter("for_use", string_enum_parameter(
         "Select evidence for one write this run. Pass the returned sourceRef in source_refs. Use a short line range or exact citationId.",
-        &[FILE],
+        &[FILE, MAIL],
     ))
 }
 
@@ -53,7 +54,10 @@ pub(super) fn inputs() -> SchemaParameter {
 }
 
 pub(crate) fn participates(name: &str) -> bool {
-    matches!(name, "read_file" | "connected_search" | "calculate" | FILE)
+    matches!(
+        name,
+        "read_file" | "connected_search" | "calculate" | FILE | MAIL
+    )
 }
 
 impl super::ToolRegistry {
@@ -93,7 +97,7 @@ pub(crate) fn scope_parameters(tool: &mut ToolDescriptor, config: &AgentConfig, 
         && ["read_file", "connected_search"]
             .iter()
             .any(|name| config.allows_tool(name))
-        && config.allows_tool(FILE);
+        && (config.allows_tool(FILE) || config.allows_tool(MAIL));
     let restrict = |schema: &mut BTreeMap<String, DataValue>| {
         let Some(DataValue::Object(properties)) = schema.get_mut("properties") else {
             return;
@@ -150,6 +154,7 @@ struct Scope {
     generation: u64,
     grant_epoch: Option<uuid::Uuid>,
     purpose: &'static str,
+    mail: BTreeMap<String, String>,
 }
 
 struct Step {
@@ -223,6 +228,25 @@ impl Scope {
         {
             return Err(REREAD.into());
         }
+        let mail = if purpose == MAIL {
+            let active: BTreeMap<_, _> = state
+                .mail_records
+                .iter()
+                .filter(|(_, r)| {
+                    r.connector.agent_id == run.agent_id
+                        && !r.deleted
+                        && r.connector.status == "active"
+                        && !r.auth_generation.is_empty()
+                })
+                .map(|(id, r)| (id.clone(), r.auth_generation.clone()))
+                .collect();
+            if active.is_empty() {
+                return Err(REREAD.into());
+            }
+            active
+        } else {
+            BTreeMap::new()
+        };
         Ok(Self {
             run: run.clone(),
             workspace: crate::tool_results::workspace_key(root).map_err(|_| REREAD)?,
@@ -234,6 +258,7 @@ impl Scope {
             generation: session.clear_generation,
             grant_epoch: state.handoff_grants.get(&run.agent_id).copied(),
             purpose,
+            mail,
         })
     }
 }
@@ -313,7 +338,7 @@ pub(super) fn produces(call: &ToolCall) -> bool {
 }
 
 pub(super) fn check_write(context: &ToolExecutionContext, call: &ToolCall) -> Result<(), String> {
-    if !matches!(call.name.as_str(), FILE) {
+    if !matches!(call.name.as_str(), FILE | MAIL) {
         return Ok(());
     }
     if let Some(journal) = &context.action_journal {
@@ -367,7 +392,7 @@ pub(super) async fn prepare(
         return Err(REREAD.into());
     }
     if consuming {
-        if !matches!(name, "calculate" | FILE) {
+        if !matches!(name, "calculate" | FILE | MAIL) {
             return Err(REREAD.into());
         }
         if name == "calculate" && (call.args.len() != 2 || arg(call, "expression").is_err()) {
@@ -382,6 +407,7 @@ pub(super) async fn prepare(
     }
     let purpose = match arg(call, "for_use")? {
         FILE => FILE,
+        MAIL => MAIL,
         _ => return Err(REREAD.into()),
     };
     match name {
@@ -504,6 +530,19 @@ impl Selection {
             .ok_or(REREAD)?
             .with_source_state(|state| self.validate(context, state))
             .await
+    }
+
+    pub(super) fn claim_draft(
+        &self,
+        context: &ToolExecutionContext,
+        state: &DaemonState,
+        call: &ToolCall,
+        connector: &str,
+    ) -> Result<(), String> {
+        if !self.scope.mail.contains_key(connector) {
+            return Err(REREAD.into());
+        }
+        self.claim(context, state, call)
     }
 
     pub(super) fn claim(
@@ -691,7 +730,8 @@ pub(crate) fn arguments_preview(call: &ToolCall, selected: bool) -> Option<Strin
     if call.args.contains_key("for_use") {
         return Some("Selected source read (private arguments)".into());
     }
-    if malformed_keys(call) || (selected && matches!(call.name.as_str(), FILE | "calculate")) {
+    if malformed_keys(call) || (selected && matches!(call.name.as_str(), FILE | MAIL | "calculate"))
+    {
         return Some("Selected source action (private arguments)".into());
     }
     None
@@ -706,7 +746,9 @@ pub(crate) fn result_preview(text: &str) -> Option<String> {
         return None;
     }
     let id = value["sourceRef"].as_str().filter(|id| is_key(id))?;
-    let purpose = value["forUse"].as_str().filter(|p| matches!(*p, FILE))?;
+    let purpose = value["forUse"]
+        .as_str()
+        .filter(|p| matches!(*p, FILE | MAIL))?;
     Some(receipt(id, purpose))
 }
 
@@ -760,7 +802,7 @@ pub(crate) fn redact_events(events: &mut [anima_core::EngineEvent], selected: bo
                 let Some(DataValue::Object(args)) = fields.get("args") else {
                     continue;
                 };
-                if (selected && matches!(name.as_str(), FILE | "calculate"))
+                if (selected && matches!(name.as_str(), FILE | MAIL | "calculate"))
                     || args.keys().any(|k| source_argument(k))
                 {
                     fields.insert(

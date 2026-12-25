@@ -268,6 +268,8 @@ use crate::runtime_model::provider_summaries_with_pool;
         gcalendar::gcalendar_oauth_callback,
         gcalendar::delete_gcalendar_connector,
         gcalendar::list_calendar_writes,
+        gcalendar::approve_calendar_write,
+        gcalendar::reject_calendar_write,
         schedules::list_schedules,
         schedules::create_schedule,
         schedules::update_schedule,
@@ -1745,6 +1747,14 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes",
             get(gcalendar::list_calendar_writes),
+        )
+        .route(
+            "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/approve",
+            axum::routing::post(gcalendar::approve_calendar_write),
+        )
+        .route(
+            "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes/{write_id}/reject",
+            axum::routing::post(gcalendar::reject_calendar_write),
         )
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

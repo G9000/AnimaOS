@@ -72,6 +72,12 @@ impl DaemonState {
         .with_execution_service(self.execution.clone())
         .with_checkpoint_root(self.checkpoint_root.clone())
         .with_owner_time_zone(self.owner_time_zone.clone())
+        .with_calendar(
+            self.calendar_manager
+                .as_ref()
+                .and_then(|manager| manager.upgrade()),
+        )
+        .with_mail(self.mail_manager.as_ref().and_then(|mail| mail.upgrade()))
         .with_connected_search(
             self.connected_search_service
                 .as_ref()

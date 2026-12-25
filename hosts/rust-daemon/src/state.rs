@@ -39,7 +39,9 @@ use tokio::sync::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use tracing::{info, warn};
 
 use crate::components::default_providers_in_zone;
-use crate::connectors::gcalendar::{CalendarWriteRecord, GoogleCalendarConnectorRecord};
+use crate::connectors::gcalendar::{
+    CalendarManager, CalendarPendingWriteRecord, GoogleCalendarConnectorRecord,
+};
 use crate::connectors::{
     TelegramConnectorRecord, TelegramCredentialCleanupIntent, TelegramInboundRecord,
     TelegramOutboundRecord,
@@ -231,7 +233,7 @@ mod tests {
             .tools
             .as_mut()
             .unwrap()
-            .push(forged_tool("mail_create_draft", "saved"));
+            .push(forged_tool("drive_search", "saved"));
         legacy.workers[0]
             .tools
             .as_mut()
@@ -256,7 +258,7 @@ mod tests {
             ),
             (
                 vec!["read_file", "calendar_create_event", "exa_search"],
-                vec!["read_file"],
+                vec!["read_file", "calendar_create_event"],
             ),
         ] {
             let source = DaemonState::new();
@@ -1983,7 +1985,8 @@ pub(crate) struct DaemonState {
     /// Saved history deletions the store has not applied yet (spec §3.3).
     pub(crate) pending_history_deletions: Vec<crate::history::HistoryDeletion>,
     pub(crate) calendar_connectors: HashMap<String, GoogleCalendarConnectorRecord>,
-    pub(crate) calendar_writes: HashMap<String, CalendarWriteRecord>,
+    pub(crate) calendar_writes: HashMap<String, CalendarPendingWriteRecord>,
+    calendar_manager: Option<crate::connectors::gcalendar::WeakCalendarManager>,
     pub(crate) mail_manager: Option<crate::connectors::mail::WeakMailManager>,
     pub(crate) drive_records: HashMap<String, crate::connectors::drive::DriveRecord>,
     pub(crate) microsoft_file_records:
@@ -2819,6 +2822,7 @@ impl DaemonState {
             pending_history_deletions: Vec::new(),
             calendar_connectors: HashMap::new(),
             calendar_writes: HashMap::new(),
+            calendar_manager: None,
             mail_manager: None,
             connected_search: Default::default(),
             connected_search_service: None,
@@ -2921,6 +2925,17 @@ impl DaemonState {
         control_plane_store: Option<ControlPlaneStoreConfig>,
     ) {
         self.control_plane_store = control_plane_store;
+    }
+
+    pub(crate) fn has_calendar_manager(&self) -> bool {
+        self.calendar_manager
+            .as_ref()
+            .and_then(|m| m.upgrade())
+            .is_some()
+    }
+
+    pub(crate) fn set_calendar_manager(&mut self, calendar_manager: Option<CalendarManager>) {
+        self.calendar_manager = calendar_manager.map(|manager| manager.weak());
     }
 
     pub(crate) fn control_plane_persist_request(&mut self) -> ControlPlanePersistRequest {
@@ -4177,7 +4192,7 @@ impl DaemonState {
                 })?;
             if connector.agent_id != write.agent_id {
                 return Err(format!(
-                    "calendar history '{}' belongs to another agent",
+                    "calendar write '{}' belongs to another agent",
                     write.id
                 ));
             }

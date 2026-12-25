@@ -166,7 +166,11 @@ async fn owner_route_replay() {
         if case.grants.iter().any(|name| was_removed(name))
             || matches!(
                 case.id.as_str(),
-                "different-outcomes" | "restricted-read" | "local-contents" | "local-names"
+                "different-outcomes"
+                    | "restricted-read"
+                    | "local-contents"
+                    | "local-names"
+                    | "unavailable-mail"
             )
         {
             retired.push(case.id);

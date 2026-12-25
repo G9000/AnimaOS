@@ -56,8 +56,8 @@ fn legacy_profile(version: u32) -> (ControlPlaneSnapshot, Vec<HistoryMessage>) {
     snapshot.version = version;
     let tools = snapshot.agents[0].state.config.tools.as_mut().unwrap();
     for name in [
-        "calendar_create_event",
-        "calendar_list_events",
+        "drive_read",
+        "send_discord_file",
         "read_document",
         "exa_search",
     ] {

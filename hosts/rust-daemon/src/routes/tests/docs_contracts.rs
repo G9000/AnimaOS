@@ -42,17 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 381, "complete registered operation count");
-    let calendar_history = "/api/agents/{agent_id}/connectors/gcalendar/{connector_id}/writes";
-    assert!(actual.contains(&("GET".into(), calendar_history.into())));
-    assert_eq!(
-        actual
-            .iter()
-            .filter(|(_, path)| path.starts_with(calendar_history))
-            .count(),
-        1,
-        "saved calendar history must only expose a read"
-    );
+    assert_eq!(actual.len(), 383, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/goal-activity"),
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
@@ -802,8 +792,8 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                     && !reminder_additions.contains(&(method.as_str(), path.as_str()))
             })
             .count(),
-        189,
-        "pre-M58 operations after retiring both calendar write actions"
+        191,
+        "all pre-M58 operations remain present"
     );
     let additions = [
         ("GET", "/api/providers/chatgpt/models"),
@@ -869,8 +859,8 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 && !browser_profile_additions.contains(&(method.as_str(), path.as_str()))
                 && !runtime_capability_additions.contains(&(method.as_str(), path.as_str())))
             .count(),
-        184,
-        "pre-M49 operations after retiring both calendar write actions"
+        186,
+        "pre-M49 registered operations remain present"
     );
     assert_eq!(
         documented, actual,

@@ -52,16 +52,16 @@ In an owner chat, a host control must match a word in its name or capability. Me
 
 ### Measured discovery results
 
-The 115-tool catalog covers 83 active queries. The evaluation lists the 20 retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
+The 121-tool catalog covers 96 active queries. The evaluation lists the seven retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
 
 Seven development tasks follow up on the ranking misses. Four check an independently observable result, such as the saved status of one task. Three require a safe stop because a destination or connection is missing. These tasks leave the original ranking measurements unchanged.
 
 | Query group           | Successful | Total |
 | --------------------- | ---------- | ----- |
-| Development, positive | 45         | 45    |
-| Development, negative | 9          | 10    |
-| Held out, positive    | 16         | 21    |
-| Held out, negative    | 6          | 7     |
+| Development, positive | 54         | 54    |
+| Development, negative | 8          | 10    |
+| Held out, positive    | 19         | 25    |
+| Held out, negative    | 5          | 7     |
 
 The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/everyday/routing) covers a separate scripted comparison. Both policies selected the correct tool or stopped on all 18 active cases. Searching first used 18 discovery calls. Using a single visible work tool when available reduced that to 14. The replay ends at selection, so it cannot establish that a model can complete the task.
 
