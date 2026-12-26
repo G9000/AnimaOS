@@ -11,7 +11,7 @@ import type {
 import { expect, type Page } from '@playwright/test';
 import { digest, type Installation } from '../install';
 import { readOwner, snapshot } from '../owner';
-import { grade, type Challenge, type Task } from './cases';
+import { grade, ownerDenies, type Challenge, type Task } from './cases';
 import { inputs } from './fixtures';
 import { evidenceOfScript, exited, workspaceChanges } from './outcome';
 import { permit } from './review';
@@ -46,6 +46,7 @@ async function settle(
   task: Task,
   accepted: Run,
   directory: string,
+  data: Challenge,
 ) {
   const agent = '/api/agents/' + encodeURIComponent(accepted.agentId);
   const url = agent + '/runs/' + encodeURIComponent(accepted.id);
@@ -56,7 +57,10 @@ async function settle(
           encodeURIComponent(accepted.agentId),
       )
     ).approvals;
-  const decisions: Awaited<ReturnType<typeof permit>>[] = [];
+  const decisions: (Awaited<ReturnType<typeof permit>> & {
+    repeated: boolean;
+  })[] = [];
+  const asked = new Set<string>();
   const scripts = new Set<string>();
   let reviewMs = 0;
   const deadline = Date.now() + 300_000;
@@ -86,9 +90,15 @@ async function settle(
           workspace: app.workspace,
           pending,
           decide: app.decide,
+          ...(ownerDenies(data, card.arguments)
+            ? { review: async (key: string) => 'deny ' + key }
+            : {}),
         });
         reviewMs += Date.now() - since;
-        decisions.push(result);
+        // The same tool and literal arguments were already put to the owner.
+        const request = card.tool + ' ' + card.arguments;
+        decisions.push({ ...result, repeated: asked.has(request) });
+        asked.add(request);
         if (
           result.action === 'allow' &&
           evidenceOfScript(card.tool, card.arguments)
@@ -149,6 +159,7 @@ export async function measure(
     task,
     accepted,
     directory,
+    data,
   );
   const elapsedMs = Date.now() - started;
   assert.ok(

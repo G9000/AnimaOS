@@ -7,39 +7,39 @@ description: anima-model-adapters, the provider catalog, streaming, key sources,
 
 ## Module Map
 
-| File | Role |
-|------|------|
-| `catalog.rs` | The static provider catalog (`provider_definitions()`) |
-| `adapter.rs` | `ProviderModelAdapter`: routes a call by provider kind, builds requests, retries, streams |
-| `anthropic.rs`, `google.rs`, `openai_compatible.rs`, `ollama.rs` | Request-body builders and response parsers per API shape |
-| `stream.rs` | SSE / NDJSON stream consumers; `DeterministicModelAdapter` for tests and demos |
-| `chatgpt.rs`, `chatgpt/` | `ChatGptResponsesAdapter` (subscription inference) and the model-metadata adapter |
-| `models.rs` | Built-in model table: context windows, max output, vision, pricing |
-| `attachments.rs` | Image gating and request-only hydration helpers |
-| `speech.rs`, `transcription.rs` | `OpenAiSpeechAdapter`, `OpenAiTranscriptionAdapter` |
-| `transport.rs` | Bounded HTTP client, retry-after parsing |
-| `common.rs` | Shared tool-call and schema conversion |
+| File                                                             | Role                                                                                      |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `catalog.rs`                                                     | The static provider catalog (`provider_definitions()`)                                    |
+| `adapter.rs`                                                     | `ProviderModelAdapter`: routes a call by provider kind, builds requests, retries, streams |
+| `anthropic.rs`, `google.rs`, `openai_compatible.rs`, `ollama.rs` | Request-body builders and response parsers per API shape                                  |
+| `stream.rs`                                                      | SSE / NDJSON stream consumers; `DeterministicModelAdapter` for tests and demos            |
+| `chatgpt.rs`, `chatgpt/`                                         | `ChatGptResponsesAdapter` (subscription inference) and the model-metadata adapter         |
+| `models.rs`                                                      | Built-in model table: context windows, max output, vision, pricing                        |
+| `attachments.rs`                                                 | Image gating and request-only hydration helpers                                           |
+| `speech.rs`, `transcription.rs`                                  | `OpenAiSpeechAdapter`, `OpenAiTranscriptionAdapter`                                       |
+| `transport.rs`                                                   | Bounded HTTP client, retry-after parsing                                                  |
+| `common.rs`                                                      | Shared tool-call and schema conversion                                                    |
 
 ## Provider Catalog
 
 `provider_definitions()` returns the fourteen built-in providers. Each `ProviderDefinition` has an `id`, label, aliases, whether a key is required, the API-key and base-URL environment variable names (first set wins) and the default base URL.
 
-| Id | Aliases | Kind | Key required | Default base URL |
-|----|---------|------|--------------|------------------|
-| `openai` | | OpenAI-compatible | yes | `https://api.openai.com/v1` |
-| `anthropic` | | Anthropic Messages | yes | `https://api.anthropic.com` |
-| `google` | `gemini` | Gemini `generateContent` | yes | `https://generativelanguage.googleapis.com` |
-| `ollama` | | OpenAI-compatible, plus a native NDJSON path | no | `http://127.0.0.1:11434/v1` |
-| `groq` | | OpenAI-compatible | yes | `https://api.groq.com/openai/v1` |
-| `xai` | `grok` | OpenAI-compatible | yes | `https://api.x.ai/v1` |
-| `openrouter` | | OpenAI-compatible | yes | `https://openrouter.ai/api/v1` |
-| `mistral` | | OpenAI-compatible | yes | `https://api.mistral.ai/v1` |
-| `together` | | OpenAI-compatible | yes | `https://api.together.xyz/v1` |
-| `deepseek` | | OpenAI-compatible | yes | `https://api.deepseek.com/v1` |
-| `fireworks` | | OpenAI-compatible | yes | `https://api.fireworks.ai/inference/v1` |
-| `perplexity` | | OpenAI-compatible | yes | `https://api.perplexity.ai` |
-| `moonshot` | `kimi` | OpenAI-compatible | yes | `https://api.moonshot.ai/v1` |
-| `vllm` | | OpenAI-compatible | no | `http://127.0.0.1:8000/v1` |
+| Id           | Aliases  | Kind                                         | Key required | Default base URL                            |
+| ------------ | -------- | -------------------------------------------- | ------------ | ------------------------------------------- |
+| `openai`     |          | OpenAI-compatible                            | yes          | `https://api.openai.com/v1`                 |
+| `anthropic`  |          | Anthropic Messages                           | yes          | `https://api.anthropic.com`                 |
+| `google`     | `gemini` | Gemini `generateContent`                     | yes          | `https://generativelanguage.googleapis.com` |
+| `ollama`     |          | OpenAI-compatible, plus a native NDJSON path | no           | `http://127.0.0.1:11434/v1`                 |
+| `groq`       |          | OpenAI-compatible                            | yes          | `https://api.groq.com/openai/v1`            |
+| `xai`        | `grok`   | OpenAI-compatible                            | yes          | `https://api.x.ai/v1`                       |
+| `openrouter` |          | OpenAI-compatible                            | yes          | `https://openrouter.ai/api/v1`              |
+| `mistral`    |          | OpenAI-compatible                            | yes          | `https://api.mistral.ai/v1`                 |
+| `together`   |          | OpenAI-compatible                            | yes          | `https://api.together.xyz/v1`               |
+| `deepseek`   |          | OpenAI-compatible                            | yes          | `https://api.deepseek.com/v1`               |
+| `fireworks`  |          | OpenAI-compatible                            | yes          | `https://api.fireworks.ai/inference/v1`     |
+| `perplexity` |          | OpenAI-compatible                            | yes          | `https://api.perplexity.ai`                 |
+| `moonshot`   | `kimi`   | OpenAI-compatible                            | yes          | `https://api.moonshot.ai/v1`                |
+| `vllm`       |          | OpenAI-compatible                            | no           | `http://127.0.0.1:8000/v1`                  |
 
 The host-level `chatgpt` provider (described below) is routable too but is not in the catalog. Environment variable names per provider, for example `OPENAI_API_KEY` / `OPENAI_KEY` / `OPENAI_TOKEN` and `OPENAI_BASE_URL`, are in `catalog.rs`; the daemon exposes them through `provider_env_key_names()`.
 
@@ -57,7 +57,8 @@ let adapter = ProviderModelAdapter::new(ProviderAdapterConfig {
 - Implements `ModelAdapter`. `generate` returns one response; `stream` forwards text deltas and provider-reported usage as `ModelStreamFrame`s and ends with a `Final` frame.
 - The default HTTP client has a 15-second connect timeout and a 300-second whole-request timeout (including streamed bodies). `with_client` accepts an injected client that keeps its own policy.
 - A streamed request that gets a 429 or 5xx answer is retried **once**; a second failure is reported with an `After one retry:` prefix. Setting `settings.max_retries = 0` on the agent disables the retry. Errors carry `(retry after Ns)` when the response had a `retry-after` or rate-limit reset header.
-- `stream_options.include_usage` is sent to OpenAI and DeepSeek only at their default base URL, and always to vLLM and Ollama. At OpenAI's default endpoint `max_tokens` becomes `max_completion_tokens`, and `temperature` is omitted for reasoning models (`o1*`, `o3*`, `o4*`, `gpt-5*` except `-chat`).
+- `stream_options.include_usage` asks for token counts. It is sent to OpenAI, DeepSeek, vLLM and Ollama, and to any OpenAI-compatible provider whose base URL is not its default, such as a llama.cpp or LM Studio server. Other hosted providers do not receive it. If a custom endpoint, vLLM or Ollama answers 400 or 422, the same request is sent once more without the field, within the same model attempt. Once that succeeds, the adapter leaves the field out for that endpoint and model until restart. Counts a server does not report stay unknown.
+- At OpenAI's default endpoint `max_tokens` becomes `max_completion_tokens`, and `temperature` is omitted for reasoning models (`o1*`, `o3*`, `o4*`, `gpt-5*` except `-chat`).
 - Keys come from `ProviderCredential.api_key`, or from a `KeySource` when set (see below). A missing key returns a message naming the environment variable.
 - Image attachments are only sent to models for which `model_supports_images(provider, model)` is true; other models get a text reference. See [Runs and Sessions](/hosts/rust-daemon/runs/) for the daemon's attachment limits.
 

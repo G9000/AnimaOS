@@ -33,7 +33,7 @@ The design follows public tool-use benchmarks:
 Each known gap has a one-line reason. The evaluation fails on a new miss or a known miss that starts passing. Update only the gap ledger when an existing query improves. Preserve the queries, expected results and thresholds.
 
 - **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
-- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) runs 83 of the 103 original queries. The other 20 targeted retired tools. Five of 21 active held-out requests miss the top three. One of 10 standard negative queries and one of seven held-out negative queries still return tools. All seven misses are recorded.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) runs 96 of the 103 original queries. The other seven targeted retired tools. Six of 25 active held-out requests miss the top three, and all six are recorded. Every negative query returns no tools.
 
 ### How discovery ranks
 
@@ -45,6 +45,7 @@ Each known gap has a one-line reason. The evaluation fails on a new miss or a kn
 - Words match by inflected form, so "events" finds "event" and "stored" finds "store", without stemming collisions such as "notes" becoming "not".
 - General vocabulary such as terminal and shell or reminder and automation contributes at half weight. Keep these groups independent of the evaluation prompts.
 - A tool must match at least 20% of the query's weight. For a multiword query it also needs a name, identity or capability match, or two matching content words.
+- Some verbs say little without their object: people book meetings and flights, and transfer files and money. If such verbs are all a tool shares with a longer query, the tool is left out. Verbs that name a capability alone, such as "remind" and "forget", still count. So do verbs a general tool applies to anything, such as "open" and "find". The list is `OBJECT_VERBS` in `ranking.rs`.
 
 An exact advertised name bypasses ranking and loads only that permitted tool. An exact remote name ranks above general matches and can return multiple connections. All selected entries are checked against the current grants before use.
 
@@ -59,9 +60,11 @@ Seven development tasks follow up on the ranking misses. Four check an independe
 | Query group           | Successful | Total |
 | --------------------- | ---------- | ----- |
 | Development, positive | 54         | 54    |
-| Development, negative | 8          | 10    |
+| Development, negative | 10         | 10    |
 | Held out, positive    | 19         | 25    |
-| Held out, negative    | 5          | 7     |
+| Held out, negative    | 7          | 7     |
+
+The object-verb rule raised the total from 86 to 90 of 96 and changed no passing query to a miss. It was chosen from the development queries and general examples, before the held-out result was read. The six remaining held-out misses share no name or capability word with the expected tool. Closing them would mean adding words taken from the held-out queries, so they stay recorded.
 
 The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/everyday/routing) covers a separate scripted comparison. Both policies selected the correct tool or stopped on all 18 active cases. Searching first used 18 discovery calls. Using a single visible work tool when available reduced that to 14. The replay ends at selection, so it cannot establish that a model can complete the task.
 

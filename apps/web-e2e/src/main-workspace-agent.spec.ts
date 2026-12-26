@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { openRow, pickFromMenu } from './console/fixtures/journeys';
+import { chooseModel, startSetup } from './setup';
 
 interface FixtureMessage {
   id: string;
@@ -23,6 +25,13 @@ const providers = [
     requiresKey: true,
     configured: true,
     apiKeyEnvs: ['ANTHROPIC_API_KEY'],
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral',
+    requiresKey: true,
+    configured: false,
+    apiKeyEnvs: ['MISTRAL_API_KEY'],
   },
 ];
 
@@ -86,8 +95,12 @@ async function installApiFixture(
   const state = {
     agents: [...(options.agents ?? [])],
     createAttempts: 0,
+    /** Each model asked for a reply before anything is created. */
+    modelTests: [] as string[],
+    mistralKey: false,
     patchAttempts: 0,
-    providerAttempts: 0,
+    failNextProviders: options.failFirstProviders ?? false,
+    bootstraps: [] as { agent: Record<string, unknown> }[],
     agentListAttempts: 0,
   };
 
@@ -104,9 +117,13 @@ async function installApiFixture(
       await fulfillJson(route, { status: 'ok' });
       return;
     }
+    if (path === '/capabilities') {
+      await fulfillJson(route, {});
+      return;
+    }
     if (path === '/providers') {
-      state.providerAttempts += 1;
-      if (options.failFirstProviders && state.providerAttempts === 1) {
+      if (state.failNextProviders) {
+        state.failNextProviders = false;
         await fulfillJson(
           route,
           { error: 'provider catalog unavailable' },
@@ -114,7 +131,28 @@ async function installApiFixture(
         );
         return;
       }
-      await fulfillJson(route, { providers });
+      await fulfillJson(route, {
+        providers: providers.map((provider) =>
+          provider.id === 'mistral'
+            ? { ...provider, configured: state.mistralKey }
+            : provider,
+        ),
+      });
+      return;
+    }
+    const testMatch = path.match(/^\/providers\/([^/]+)\/test$/);
+    if (testMatch && request.method() === 'POST') {
+      state.modelTests.push(`${testMatch[1]}/${request.postDataJSON().model}`);
+      await fulfillJson(route, { ok: true, latencyMs: 1 });
+      return;
+    }
+    if (path === '/provider-keys/mistral' && request.method() === 'POST') {
+      state.mistralKey = true;
+      await fulfillJson(route, { provider: { id: 'mistral', keys: [] } });
+      return;
+    }
+    if (path === '/workspace/inspect') {
+      await fulfillJson(route, { found: false });
       return;
     }
     if (path === '/agents' && request.method() === 'GET') {
@@ -210,6 +248,7 @@ async function installApiFixture(
     }
     if (path === '/workspace/bootstrap' && request.method() === 'POST') {
       state.createAttempts += 1;
+      state.bootstraps.push(request.postDataJSON());
       if (options.failFirstCreate && state.createAttempts === 1) {
         await fulfillJson(route, { error: 'creation refused' }, 500);
         return;
@@ -289,36 +328,55 @@ test('empty workspace opens companion setup without agency navigation', async ({
   await installApiFixture(page);
   await page.goto('/');
   await expect(
-    page.getByRole('heading', { name: 'Set up your companion' }),
+    page.getByRole('heading', { name: "I'm at your command" }),
   ).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  await startSetup(page);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Start chatting' }),
+    page.getByRole('button', { name: 'Choose model', exact: true }),
   ).toBeEnabled();
 });
 
-test('provider retry preserves companion identity and preferences', async ({
+test('provider retry preserves the folder, permissions and model choice', async ({
   page,
 }) => {
-  await installApiFixture(page, { failFirstProviders: true });
+  const fixture = await installApiFixture(page, { failFirstProviders: true });
   await page.goto('/');
-  await page.getByLabel('Companion name').fill('Retry Nova');
+  await startSetup(page);
   await page
-    .getByText('Personalize and set permissions', { exact: true })
-    .click();
-  const preferences = page.getByLabel(
-    'What should your companion know about you?',
-  );
-  await preferences.fill('Keep this draft');
+    .getByRole('textbox', { name: 'Workspace folder' })
+    .fill('/chosen-workspace');
+  await page.getByRole('button', { name: /^Permissions/ }).click();
+  await page.getByRole('radio', { name: /^Read only/ }).check();
+  await chooseModel(page);
   await expect(page.getByRole('alert')).toContainText(
     'provider catalog unavailable',
   );
   await page.getByRole('button', { name: 'Retry providers' }).click();
+
+  // The catalog fails again once the owner has chosen: adding a key reads it.
+  const provider = page.getByRole('combobox', { name: 'Provider' });
+  await provider.selectOption('mistral');
+  fixture.failNextProviders = true;
+  await page.getByLabel('API key for Mistral').fill('synthetic-key');
+  await page.getByRole('button', { name: 'Add key', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'provider catalog unavailable',
+  );
+  await page.getByRole('button', { name: 'Retry providers' }).click();
+  await expect(provider).toHaveValue('mistral');
   await expect(
-    page.getByRole('button', { name: 'Start chatting' }),
+    page.getByRole('button', { name: 'Create workspace' }),
   ).toBeEnabled();
-  await expect(page.getByLabel('Companion name')).toHaveValue('Retry Nova');
-  await expect(preferences).toHaveValue('Keep this draft');
+
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(
+    page.getByRole('textbox', { name: 'Workspace folder' }),
+  ).toHaveValue('/chosen-workspace');
+  await expect(
+    page.getByRole('button', { name: /^Permissions/ }),
+  ).toContainText('Read only');
 });
 
 test('failed bootstrap preserves the draft and retry creates one companion', async ({
@@ -326,37 +384,34 @@ test('failed bootstrap preserves the draft and retry creates one companion', asy
 }) => {
   const fixture = await installApiFixture(page, { failFirstCreate: true });
   await page.goto('/');
-  await page.getByLabel('Companion name').fill('Nova');
+  await startSetup(page);
+  await page.getByRole('button', { name: /^Permissions/ }).click();
+  await page.getByRole('radio', { name: /^Full access/ }).check();
+  await chooseModel(page);
   await page
-    .getByText('Personalize and set permissions', { exact: true })
-    .click();
-  await page
-    .getByLabel('What should your companion know about you?')
-    .fill('Be exact');
-  await page.getByRole('button', { name: /^Anthropic/ }).click();
+    .getByRole('combobox', { name: 'Provider' })
+    .selectOption('anthropic');
   await page
     .getByRole('combobox', { name: 'Model', exact: true })
     .selectOption('__custom__');
   await page.getByLabel('Custom model').fill('claude-review-custom');
-  await page.getByRole('radio', { name: /^Operate/ }).check();
-  await page.getByRole('button', { name: 'Start chatting' }).click();
+  await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page.getByRole('alert')).toContainText('creation refused');
-  await expect(page.getByLabel('Companion name')).toHaveValue('Nova');
-  await expect(
-    page.getByLabel('What should your companion know about you?'),
-  ).toHaveValue('Be exact');
-  await expect(page.getByLabel('Custom model')).toHaveValue(
-    'claude-review-custom',
-  );
-  await expect(page.getByRole('radio', { name: /^Operate/ })).toBeChecked();
-  await page.getByRole('button', { name: 'Start chatting' }).click();
-  await expect(page.getByPlaceholder('Message Nova…')).toBeVisible();
+  expect(fixture.agents).toHaveLength(0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
   expect(fixture.agents).toHaveLength(1);
-  expect(fixture.agents[0].state.config).toMatchObject({
+  // The model already replied, so the retry does not ask it again.
+  expect(fixture.modelTests).toEqual(['anthropic/claude-review-custom']);
+  // The retry sends every answer again, unchanged.
+  expect(fixture.bootstraps).toHaveLength(2);
+  expect(fixture.bootstraps[1]).toEqual(fixture.bootstraps[0]);
+  expect(fixture.bootstraps[1].agent).toMatchObject({
+    name: 'Anima',
     provider: 'anthropic',
     model: 'claude-review-custom',
+    permissionMode: 'full_access',
   });
-  expect(fixture.agents[0].state.config.system).toContain('Be exact');
 });
 
 test('failed settings save preserves draft, conversation and original identity', async ({
@@ -384,23 +439,20 @@ test('failed settings save preserves draft, conversation and original identity',
   });
   await page.goto('/#/s/direct%3Amain');
   await expect(page.getByText('Existing conversation')).toBeVisible();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Agent settings' });
-  await expect(settings).toHaveAttribute('aria-modal', 'true');
-  await expect(page.getByTestId('workspace-background')).toHaveAttribute(
-    'inert',
-    '',
-  );
+  await pickFromMenu(page, 'Settings');
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  // The conversation stays loaded behind Settings but is out of reach.
+  await expect(page.getByText('Existing conversation')).toBeHidden();
+  await openRow(settings, 'Name and picture');
   const name = settings.getByLabel('Name', { exact: true });
   await name.fill('Nova Draft');
   await settings.getByRole('button', { name: 'Save changes' }).click();
   await expect(settings.getByText('settings refused')).toBeVisible();
   await expect(name).toHaveValue('Nova Draft');
-  await settings.getByRole('button', { name: 'Close settings' }).click();
-  await expect(
-    page.getByRole('button', { name: 'Settings', exact: true }),
-  ).toBeFocused();
+  await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(page.getByText('Existing conversation')).toBeVisible();
+  expect(fixture.patchAttempts).toBe(1);
   expect(fixture.agents[0].state.name).toBe('Nova');
   expect(fixture.agents[0].messages).toHaveLength(1);
 });
@@ -438,12 +490,12 @@ test('offline daemon shows recovery without onboarding', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Retry connection' }),
   ).toBeFocused();
-  await expect(
-    page.getByRole('heading', { name: 'Set up your companion' }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Set up Anima' })).toHaveCount(
+    0,
+  );
 });
 
-test('mobile chat keeps a bounded navigation dock and reports disconnection', async ({
+test('mobile chat keeps its navigation on screen and reports disconnection', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -452,19 +504,21 @@ test('mobile chat keeps a bounded navigation dock and reports disconnection', as
     failAgentListsAfterFirst: true,
   });
   await page.goto('/');
-  const navigation = page.getByRole('navigation', {
-    name: 'Workspace navigation',
-  });
-  await expect(navigation).toHaveAttribute('data-placement', 'bottom-dock');
-  await expect(
-    navigation.getByRole('button', { name: 'Chats', exact: true }),
-  ).toBeVisible();
-  const box = await navigation.boundingBox();
-  expect(box!.y).toBeGreaterThan(700);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  const menu = page.getByRole('button', { name: /, menu$/ });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.y + box.height).toBeLessThan(140);
   await expect(page.getByText('Offline', { exact: true })).toBeVisible({
     timeout: 7000,
   });
+  await menu.click();
+  await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeInViewport(
+    {
+      ratio: 1,
+    },
+  );
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -472,17 +526,22 @@ test('mobile chat keeps a bounded navigation dock and reports disconnection', as
   ).toBe(true);
 });
 
-test('keyboard can submit companion setup after entering a valid name', async ({
+test('keyboard can submit companion setup after entering a valid folder', async ({
   page,
 }) => {
   await installApiFixture(page);
   await page.goto('/');
-  const name = page.getByLabel('Companion name');
-  await name.fill('');
+  await startSetup(page);
+  const folder = page.getByRole('textbox', { name: 'Workspace folder' });
+  await folder.fill('');
   await expect(
-    page.getByRole('button', { name: 'Start chatting' }),
+    page.getByRole('button', { name: 'Choose model', exact: true }),
   ).toBeDisabled();
-  await name.fill('Keyboard Nova');
-  await name.press('Enter');
-  await expect(page.getByPlaceholder('Message Keyboard Nova…')).toBeVisible();
+  await folder.fill('/keyboard-workspace');
+  await folder.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'Choose a model' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Create workspace' }).press('Enter');
+  await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
 });

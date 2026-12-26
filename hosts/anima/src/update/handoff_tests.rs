@@ -141,6 +141,40 @@ fn failed_rollback_leaves_no_marker_and_no_pending_file() {
 }
 
 #[test]
+fn data_that_could_not_be_put_back_survives_the_next_update() {
+    let (_home, paths) = folder();
+    let pending = pending_to(&paths, "0.2.0");
+    let saved = paths.run.join("update-data");
+    fs::create_dir(&saved).unwrap();
+    fs::write(saved.join("history.sqlite"), "rows").unwrap();
+    // A file where the rollback needs a folder.
+    fs::write(paths.run.join("update-data-replaced"), "").unwrap();
+    roll_back(&paths, &pending, Path::new("/x/anima"), "boom", |_, _| {
+        Ok(())
+    })
+    .unwrap();
+
+    let kept = paths.run.join("update-data-unrestored-1");
+    let HandoffOutcome::RolledBack { last_error } = on_start(&paths, "0.1.0") else {
+        panic!("the failure is reported");
+    };
+    assert!(
+        last_error.contains(&kept.display().to_string()),
+        "{last_error}"
+    );
+
+    let exe = paths.root.join("anima");
+    install(&paths, &exe, b"new", "0.1.0", "0.3.0", |_| {
+        Ok(exe.with_file_name("anima.old"))
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(kept.join("history.sqlite")).unwrap(),
+        "rows"
+    );
+}
+
+#[test]
 fn failed_marker_surfaces_last_error() {
     let (_home, paths) = folder();
     write_json(

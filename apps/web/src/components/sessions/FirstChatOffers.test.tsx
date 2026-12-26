@@ -34,8 +34,8 @@ async function renderOffers({
       if (status instanceof Error) throw status;
       return status;
     }),
-    setAutostart: vi.fn(
-      async (enabled: boolean): Promise<SystemStatus> => supervised(enabled),
+    setAutostart: vi.fn(async (enabled: boolean): Promise<SystemStatus> =>
+      supervised(enabled),
     ),
   };
   const onClose = vi.fn();

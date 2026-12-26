@@ -93,4 +93,6 @@ pub use app::{
 };
 mod chatgpt_auth;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod trace_live_tests;

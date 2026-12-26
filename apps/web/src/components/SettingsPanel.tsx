@@ -248,6 +248,12 @@ export function SettingsPanel({
   );
 
   useEffect(() => {
+    if (!savedFlash) return;
+    const timer = setTimeout(() => setSavedFlash(false), 2000);
+    return () => clearTimeout(timer);
+  }, [savedFlash]);
+
+  useEffect(() => {
     if (saveError) {
       saveErrorRef.current?.focus();
     }
@@ -315,7 +321,6 @@ export function SettingsPanel({
     if (await saveSettings(patch)) {
       setDraftPolicy({});
       setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 2000);
     }
   };
 

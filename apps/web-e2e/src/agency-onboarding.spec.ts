@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chooseModel, startSetup } from './setup';
 
 // Agency templates are no longer the front door. A configured workspace with
 // only retained helpers must gain one companion without being bootstrapped again.
@@ -54,6 +55,7 @@ for (const viewport of [
         mutations.push(`${request.method()} ${path}`);
       let body: unknown;
       if (path === '/api/health') body = { status: 'ok' };
+      else if (path === '/api/capabilities') body = {};
       else if (path === '/api/workspace')
         body = {
           configured: true,
@@ -78,6 +80,8 @@ for (const viewport of [
             },
           ],
         };
+      else if (path === '/api/providers/openai/test')
+        body = { ok: true, latencyMs: 1 };
       else if (path === '/api/agents' && request.method() === 'POST') {
         submitted = request.postDataJSON();
         const created = {
@@ -107,29 +111,21 @@ for (const viewport of [
       });
     });
     await page.goto('/');
-    await expect(
-      page.getByRole('heading', { name: 'Set up your companion' }),
-    ).toBeVisible();
+    await startSetup(page);
     await expect(
       page.getByRole('button', { name: /Creator Studio|Create agency/ }),
     ).toHaveCount(0);
-    await page
-      .getByText('Personalize and set permissions', { exact: true })
-      .click();
-    await expect(page.getByLabel('Workspace folder on the server')).toHaveValue(
-      '/saved-workspace',
-    );
-    await expect(
-      page.getByLabel('Workspace folder on the server'),
-    ).toHaveAttribute('readonly', '');
-    await page.getByLabel('Companion name').fill('Nova');
-    await page.getByRole('button', { name: 'Start chatting' }).click();
-    await expect(page.getByPlaceholder('Message Nova…')).toBeVisible();
-    expect(mutations).toEqual(['POST /api/agents']);
-    expect(submitted).toMatchObject({
-      name: 'Nova',
-      settings: { additional: { workspaceRole: 'lead' } },
-    });
+    const folder = page.getByRole('textbox', { name: 'Workspace folder' });
+    await expect(folder).toHaveValue('/saved-workspace');
+    await expect(folder).toHaveAttribute('readonly', '');
+    await chooseModel(page);
+    await page.getByRole('button', { name: 'Create agent' }).click();
+    await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
+    // Opening the new companion's chat may write to it, and to nothing else.
+    expect(
+      mutations.filter((call) => !/ \/api\/agents\/companion\//.test(call)),
+    ).toEqual(['POST /api/providers/openai/test', 'POST /api/agents']);
+    expect(submitted).toMatchObject({ name: 'Anima', provider: 'openai' });
     expect(submitted!.system).toContain('Preserve my original mission');
     expect(agents).toHaveLength(2);
     expect(helper).toEqual(original);

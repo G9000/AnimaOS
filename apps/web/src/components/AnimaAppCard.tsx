@@ -12,7 +12,11 @@ import {
 
 import { systemApi } from '../lib/daemon-api';
 import { RevealedText } from './memory/RevealedText';
-import { SettingsLine, SettingsMore, SettingsRow } from './settings/SettingsKit';
+import {
+  SettingsLine,
+  SettingsMore,
+  SettingsRow,
+} from './settings/SettingsKit';
 
 export const ANIMA_APP_POLL_MS = 2_000;
 export const ANIMA_STOPPED =

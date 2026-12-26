@@ -323,3 +323,35 @@ assets.
    Check that `anima --version` prints `anima 0.0.0-test.1`.
 5. Delete the prerelease and its tag (`git push origin :refs/tags/v0.0.0-test.1`),
    then the scratch branch.
+
+## First published update
+
+`anima update` ignores prereleases, so the dry release cannot test it. The first two
+stable releases can. Use a spare Windows account or a virtual machine without an
+existing Anima. The [local rehearsal](../task-eval/everyday/pilot/windows-update.md)
+covers the updater itself.
+
+Portable build:
+
+1. Before the first release, check that `release-key.pub` holds the real public key. A
+   build with the placeholder can never update itself.
+2. Install the first release with `anima-installer.ps1`. Create two chats, a schedule
+   and a connection, change the permission mode and turn on **Start at login**. Quit,
+   copy `~/.animaos-swarm`, then start again.
+3. Publish the second release. Until its `.minisig` files are uploaded, `anima update`
+   must report that no update is available.
+4. Run `anima update`. Check `anima --version`, the version in the tray, the chats and
+   settings, and that the connection still works without signing in again.
+5. Sign out of Windows and back in. The new version must start by itself. Note any
+   SmartScreen or antivirus prompt.
+6. Restore the first release and the copied profile. Hold the server port with another
+   program and update again. Within about two minutes the first release must return
+   with "Update to vX failed to start; rolled back". Free the port and check the data.
+
+Native installer:
+
+7. Install the first `-setup.exe`, repeat step 2, then run the second `-setup.exe` while
+   Anima runs. It must refuse. Quit Anima and run it again. Check the data, shortcuts
+   and login entry.
+8. Run the first `-setup.exe` again. It must refuse the downgrade.
+9. Uninstall. The program, shortcuts and login entry must go. `~/.animaos-swarm` must stay.

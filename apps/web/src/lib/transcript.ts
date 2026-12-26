@@ -416,9 +416,7 @@ export function isWelcomeRun(run: Pick<Run, 'source' | 'sourceRef'>): boolean {
 export function hasWrittenInput(
   run: Pick<Run, 'source' | 'sourceRef' | 'recoveryOf'>,
 ): boolean {
-  return (
-    !run.recoveryOf && !isWelcomeRun(run) && WRITTEN_INPUT.has(run.source)
-  );
+  return !run.recoveryOf && !isWelcomeRun(run) && WRITTEN_INPUT.has(run.source);
 }
 
 /** The daemon's own note after a calendar write is applied: an `api` run

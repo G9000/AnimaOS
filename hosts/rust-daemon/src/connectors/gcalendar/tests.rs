@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anima_core::{AgentConfig, DataValue, Message, MessageRole, ToolCall};
 use async_trait::async_trait;
@@ -15,8 +16,8 @@ use crate::connectors::gcalendar::store::{
     GoogleCredentialStore, GoogleOAuthTokens, InMemoryGoogleCredentialStore,
 };
 use crate::connectors::gcalendar::{
-    now_ms, CalendarError, CalendarEventDraft, CalendarManager, CalendarWriteOperation,
-    CalendarWriteState, GoogleOAuthConfig,
+    now_ms, CalendarError, CalendarEventDraft, CalendarManager, CalendarPendingWriteRecord,
+    CalendarWriteOperation, CalendarWriteState, GoogleOAuthConfig,
 };
 use crate::connectors::oauth_apps::{
     InMemoryOAuthAppVault, OAuthAppCredentials, OAuthAppService, OAuthEnvironment, OAuthProvider,
@@ -60,6 +61,7 @@ struct FakeGoogleTransport {
     deleted: Mutex<Vec<CalendarEventDraft>>,
     searched: Mutex<Vec<String>>,
     apply_error: Mutex<Option<GoogleTransportError>>,
+    apply_gate: Mutex<Option<Arc<Semaphore>>>,
     exchange_entered: Mutex<Option<Arc<Semaphore>>>,
     exchange_gate: Mutex<Option<Arc<Semaphore>>>,
     primary_error: Mutex<Option<GoogleTransportError>>,
@@ -82,6 +84,7 @@ impl FakeGoogleTransport {
             deleted: Mutex::new(Vec::new()),
             searched: Mutex::new(Vec::new()),
             apply_error: Mutex::new(None),
+            apply_gate: Mutex::new(None),
             exchange_entered: Mutex::new(None),
             exchange_gate: Mutex::new(None),
             primary_error: Mutex::new(None),
@@ -161,6 +164,10 @@ impl GoogleCalendarTransport for FakeGoogleTransport {
             return Err(error);
         }
         self.created.lock().unwrap().push(draft.clone());
+        let gate = self.apply_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.acquire().await.unwrap().forget();
+        }
         Ok("event-created-1".to_string())
     }
 
@@ -1122,6 +1129,117 @@ async fn approve_applies_once_and_reject_blocks_approval() {
     );
 }
 
+/// Approves a change and returns once Google has it but has not answered.
+async fn change_in_flight(
+    fixture: &Fixture,
+) -> (
+    String,
+    String,
+    Arc<Semaphore>,
+    tokio::task::JoinHandle<Result<CalendarPendingWriteRecord, CalendarError>>,
+) {
+    let connector = connect(fixture).await.id;
+    let write = fixture
+        .manager
+        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
+        .await
+        .unwrap()
+        .id;
+    let gate = Arc::new(Semaphore::new(0));
+    *fixture.transport.apply_gate.lock().unwrap() = Some(gate.clone());
+    let approval = tokio::spawn({
+        let manager = fixture.manager.clone();
+        let agent = fixture.agent_id.clone();
+        let (connector, write) = (connector.clone(), write.clone());
+        async move { manager.approve_write(&agent, &connector, &write).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fixture.transport.created.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the approved change reaches Google");
+    (connector, write, gate, approval)
+}
+
+#[tokio::test]
+async fn a_change_in_flight_is_applied_once_even_if_the_browser_leaves() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let (connector, write, gate, approval) = change_in_flight(&fixture).await;
+
+    let again = tokio::time::timeout(
+        Duration::from_secs(5),
+        fixture
+            .manager
+            .approve_write(&fixture.agent_id, &connector, &write),
+    )
+    .await
+    .expect("a second approval must not call Google");
+    assert_eq!(again.unwrap_err(), CalendarError::WriteNotPending);
+    let rejected = fixture
+        .manager
+        .reject_write(&fixture.agent_id, &connector, &write)
+        .await;
+    assert_eq!(rejected.unwrap_err(), CalendarError::WriteNotPending);
+
+    approval.abort();
+    let _ = approval.await;
+    gate.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let writes = fixture
+                .manager
+                .list_writes(&fixture.agent_id, &connector)
+                .await
+                .unwrap();
+            if writes[0].state == CalendarWriteState::Applied {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the outcome is recorded without the browser");
+    assert_eq!(fixture.transport.created.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_restart_during_a_change_never_offers_it_again() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let (_, write, _gate, _approval) = change_in_flight(&fixture).await;
+    let saved = serde_json::to_string(&fixture.state.read().await.control_plane_snapshot());
+
+    let mut restarted = DaemonState::new();
+    restarted
+        .restore_control_plane_snapshot(serde_json::from_str(&saved.unwrap()).unwrap())
+        .unwrap();
+    let write = &restarted.calendar_writes[&write];
+    assert_eq!(write.state, CalendarWriteState::Failed);
+    assert!(write.error.as_ref().unwrap().contains("Check the calendar"));
+}
+
+#[tokio::test]
+async fn an_expired_sign_in_leaves_the_change_waiting_for_approval() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let connector = connect(&fixture).await.id;
+    let write = fixture
+        .manager
+        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
+        .await
+        .unwrap()
+        .id;
+    let approve = || {
+        fixture
+            .manager
+            .approve_write(&fixture.agent_id, &connector, &write)
+    };
+    *fixture.transport.apply_error.lock().unwrap() = Some(GoogleTransportError::Unauthorized);
+    assert_eq!(approve().await.unwrap_err(), CalendarError::ReauthRequired);
+    assert_eq!(approve().await.unwrap().state, CalendarWriteState::Applied);
+    assert_eq!(fixture.transport.created.lock().unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn failed_apply_marks_write_failed_with_sanitized_error() {
     let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
@@ -1144,6 +1262,8 @@ async fn failed_apply_marks_write_failed_with_sanitized_error() {
         !error.contains("access-initial"),
         "error must not leak tokens"
     );
+    // A lost answer may hide a change Google made.
+    assert!(error.contains("Check the calendar"), "{error}");
 }
 
 #[tokio::test]

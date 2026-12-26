@@ -116,9 +116,10 @@ export function redact(report: Report) {
 }
 
 /**
- * The app asks only hosted endpoints for streamed token counts, and the daemon
- * refuses to grade a trial without them. Ask the local server for its counts
- * and forward everything else unchanged.
+ * Older app versions ask only hosted endpoints for streamed token counts, and
+ * the daemon refuses to grade a trial without them. Ask the local server for its
+ * counts so both sides of an upgrade comparison have them, and forward
+ * everything else unchanged.
  */
 export async function withUsage(local: LocalModel['provider']) {
   const server = createServer(async (req, res) => {

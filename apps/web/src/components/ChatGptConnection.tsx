@@ -50,12 +50,14 @@ export function ChatGptConnection({
               account.current !== next.accountId) &&
             (connected.current !== null || next.connected)
           ) {
-            void Promise.resolve(onChange.current?.(next.accountId)).catch(() => {
-              if (version === generation.current)
-                setError(
-                  'Account updated, but the provider catalog could not refresh. Retry the provider catalog.',
-                );
-            });
+            void Promise.resolve(onChange.current?.(next.accountId)).catch(
+              () => {
+                if (version === generation.current)
+                  setError(
+                    'Account updated, but the provider catalog could not refresh. Retry the provider catalog.',
+                  );
+              },
+            );
           }
           if (
             !foreground &&

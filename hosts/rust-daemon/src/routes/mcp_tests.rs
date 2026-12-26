@@ -463,6 +463,20 @@ async fn m42_save_only_owner_connection_stays_disabled_and_ungranted() {
     );
 }
 
+// Launch paths must be absolute for the host that will run them.
+#[cfg(windows)]
+const M44_SERVER: &str = "C:\\Synthetic\\m44-server.exe";
+#[cfg(not(windows))]
+const M44_SERVER: &str = "/synthetic/m44-server";
+#[cfg(windows)]
+const M44_OTHER: &str = "C:\\Synthetic\\other.exe";
+#[cfg(not(windows))]
+const M44_OTHER: &str = "/synthetic/other";
+#[cfg(windows)]
+const M44_LAUNCHER: (&str, &str) = ("C:\\Windows\\System32\\cmd.exe", "/c");
+#[cfg(not(windows))]
+const M44_LAUNCHER: (&str, &str) = ("/bin/sh", "-c");
+
 #[tokio::test]
 async fn m44_save_only_owner_stdio_connection_stays_disabled_and_unspawned() {
     let (app, _snapshot) = daemon_app();
@@ -476,7 +490,7 @@ async fn m44_save_only_owner_stdio_connection_stays_disabled_and_unspawned() {
         Some(json!({
             "label": "M44 synthetic stdio",
             "stdio": {
-                "executable": "C:\\Synthetic\\m44-server.exe",
+                "executable": M44_SERVER,
                 "args": []
             }
         })),
@@ -490,10 +504,7 @@ async fn m44_save_only_owner_stdio_connection_stays_disabled_and_unspawned() {
     assert_eq!(connection["label"], "M44 synthetic stdio");
     assert_eq!(connection["transport"], "stdio");
     assert_eq!(connection["endpoint"], "");
-    assert_eq!(
-        connection["stdio"]["executable"],
-        "C:\\Synthetic\\m44-server.exe"
-    );
+    assert_eq!(connection["stdio"]["executable"], M44_SERVER);
     assert_eq!(connection["stdio"]["args"], json!([]));
     assert_eq!(connection["enabled"], false);
     assert_eq!(connection["version"], 1);
@@ -518,14 +529,14 @@ async fn m44_stdio_launch_is_strict_and_immutable_after_save() {
     let agent_id = create_ordinary_agent(&app, "M44 stdio validation").await;
     let base = format!("/api/agents/{agent_id}/mcp-connections");
     let invalid_bodies = [
-        json!({"label":"both","endpoint":"https://mcp.example.invalid","stdio":{"executable":"C:\\Synthetic\\server.exe","args":[]}}),
+        json!({"label":"both","endpoint":"https://mcp.example.invalid","stdio":{"executable":M44_SERVER,"args":[]}}),
         json!({"label":"neither"}),
         json!({"label":"null","endpoint":null}),
-        json!({"label":"unknown","stdio":{"executable":"C:\\Synthetic\\server.exe","args":[],"env":{}}}),
+        json!({"label":"unknown","stdio":{"executable":M44_SERVER,"args":[],"env":{}}}),
         json!({"label":"relative","stdio":{"executable":"server.exe","args":[]}}),
-        json!({"label":"launcher","stdio":{"executable":"C:\\Windows\\System32\\cmd.exe","args":["/c","whoami"]}}),
-        json!({"label":"nul","stdio":{"executable":"C:\\Synthetic\\server.exe\u{0000}","args":[]}}),
-        json!({"label":"large arg","stdio":{"executable":"C:\\Synthetic\\server.exe","args":["x".repeat(2_049)]}}),
+        json!({"label":"launcher","stdio":{"executable":M44_LAUNCHER.0,"args":[M44_LAUNCHER.1,"whoami"]}}),
+        json!({"label":"nul","stdio":{"executable":format!("{M44_SERVER}\0"),"args":[]}}),
+        json!({"label":"large arg","stdio":{"executable":M44_SERVER,"args":["x".repeat(2_049)]}}),
     ];
     for body in invalid_bodies {
         let (status, cache, _) = owner_json(&app, "POST", &base, Some(body)).await;
@@ -542,7 +553,7 @@ async fn m44_stdio_launch_is_strict_and_immutable_after_save() {
         &base,
         Some(json!({
             "label":"immutable launch",
-            "stdio":{"executable":"C:\\Synthetic\\m44-server.exe","args":["--fixture"]}
+            "stdio":{"executable":M44_SERVER,"args":["--fixture"]}
         })),
     )
     .await;
@@ -555,7 +566,7 @@ async fn m44_stdio_launch_is_strict_and_immutable_after_save() {
         &app,
         "PATCH",
         &path,
-        Some(json!({"expectedVersion":1,"stdio":{"executable":"C:\\Synthetic\\other.exe","args":[]}})),
+        Some(json!({"expectedVersion":1,"stdio":{"executable":M44_OTHER,"args":[]}})),
     )
     .await;
     assert_eq!(launch_patch, StatusCode::BAD_REQUEST);
@@ -580,10 +591,7 @@ async fn m44_stdio_launch_is_strict_and_immutable_after_save() {
     assert_eq!(label_patch, StatusCode::OK);
     assert_eq!(renamed["connection"]["version"], 2);
     assert_eq!(renamed["connection"]["label"], "renamed");
-    assert_eq!(
-        renamed["connection"]["stdio"]["executable"],
-        "C:\\Synthetic\\m44-server.exe"
-    );
+    assert_eq!(renamed["connection"]["stdio"]["executable"], M44_SERVER);
     assert_eq!(renamed["connection"]["stdio"]["args"], json!(["--fixture"]));
     assert_eq!(renamed["connection"]["state"], "disconnected");
 }

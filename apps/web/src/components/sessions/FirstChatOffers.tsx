@@ -83,9 +83,9 @@ export function FirstChatOffers({
   onOpenProfile,
   client = systemApi,
 }: FirstChatOffersProps) {
-  const [autostart, setAutostart] = useState<
-    'unknown' | 'off' | 'busy' | 'on'
-  >('unknown');
+  const [autostart, setAutostart] = useState<'unknown' | 'off' | 'busy' | 'on'>(
+    'unknown',
+  );
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // The owner's own change is newer than any read still on its way.
@@ -158,7 +158,9 @@ export function FirstChatOffers({
             // The same button then says it is on, so focus stays put.
             <Button
               aria-label={
-                autostart === 'on' ? 'On: start at login' : 'Turn on start at login'
+                autostart === 'on'
+                  ? 'On: start at login'
+                  : 'Turn on start at login'
               }
               aria-disabled={autostart !== 'off' || undefined}
               aria-busy={autostart === 'busy' || undefined}

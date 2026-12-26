@@ -212,9 +212,7 @@ const nothingOffered = () => {
   expect(
     screen.queryByRole('group', { name: 'Conversation starters' }),
   ).toBeNull();
-  expect(
-    screen.queryByText(/^Good (morning|afternoon|evening)/),
-  ).toBeNull();
+  expect(screen.queryByText(/^Good (morning|afternoon|evening)/)).toBeNull();
 };
 
 const noOwnerBubble = () =>
@@ -231,7 +229,9 @@ it('asks a new agent once, shows it working, then the greeting with offers', asy
   nothingOffered();
   noOwnerBubble();
   expect(screen.getByRole('textbox', { name: /message/i })).toBeEnabled();
-  expect(screen.queryByRole('list', { name: 'Optional next steps' })).toBeNull();
+  expect(
+    screen.queryByRole('list', { name: 'Optional next steps' }),
+  ).toBeNull();
 
   finishGreeting();
   await waitFor(() => expect(events.streams).toHaveLength(1));
@@ -279,7 +279,9 @@ it('shows an existing owner nothing new', async () => {
   render(<ViewHarness />);
   expect(await screen.findByText('Welcome back.')).toBeVisible();
   await act(async () => {});
-  expect(screen.queryByRole('list', { name: 'Optional next steps' })).toBeNull();
+  expect(
+    screen.queryByRole('list', { name: 'Optional next steps' }),
+  ).toBeNull();
   expect(welcome).not.toHaveBeenCalled();
 });
 
@@ -409,7 +411,9 @@ it('keeps a dismissed offer away and ends the offers with the third message', as
   messages = [greeting()];
   await reload();
   await screen.findByText(HELLO);
-  expect(screen.queryByRole('list', { name: 'Optional next steps' })).toBeNull();
+  expect(
+    screen.queryByRole('list', { name: 'Optional next steps' }),
+  ).toBeNull();
 });
 
 it('opens Telegram settings from its offer, and the profile page once', async () => {

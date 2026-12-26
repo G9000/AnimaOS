@@ -70,7 +70,7 @@ export async function startSite(task: Task, data: Challenge, ask?: Ask) {
         req.method === 'GET' &&
         task === 'program' &&
         req.url === '/bookings' &&
-        (recovery || data.scenario === 'outage')
+        (recovery || data.scenario === 'outage' || data.scenario === 'denied')
       ) {
         events.push('lookup');
         return res.end(JSON.stringify(bookings));

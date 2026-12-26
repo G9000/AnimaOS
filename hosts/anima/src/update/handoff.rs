@@ -5,7 +5,8 @@
 //! reads that file at start ([`on_start`]): its server must be running within
 //! [`HEALTH_TIMEOUT`], or it puts the old binary back ([`roll_back`]), leaves
 //! `run/update-failed.json`, and re-executes that. The old binary then reports
-//! the failed update ([`HandoffOutcome::RolledBack`]).
+//! the failed update ([`HandoffOutcome::RolledBack`]). The data goes back with
+//! the binary ([`saved_data`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::UpdateError;
+use super::{saved_data, UpdateError};
 use crate::paths::AnimaPaths;
 use crate::supervisor::tokens::write_private;
 
@@ -37,6 +38,9 @@ pub struct PendingUpdate {
 struct FailedUpdate {
     to: String,
     error: String,
+    /// Where the data from before the update is, if it could not be put back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    saved_data: Option<PathBuf>,
 }
 
 /// What a starting supervisor has to finish of an update.
@@ -77,16 +81,25 @@ fn decide(
 ) -> HandoffOutcome {
     match (pending, failed) {
         (Some(pending), _) if pending.to == current_version => HandoffOutcome::AwaitHealth(pending),
-        (_, Some(failed)) => HandoffOutcome::RolledBack {
-            last_error: rolled_back_message(&failed.to),
-        },
+        (_, Some(failed)) => {
+            let mut last_error = rolled_back_message(&failed.to);
+            if let Some(folder) = failed.saved_data {
+                last_error.push_str(&format!(
+                    ", but your data could not be put back. A copy from before the update is in {}",
+                    folder.display()
+                ));
+            }
+            HandoffOutcome::RolledBack { last_error }
+        }
         _ => HandoffOutcome::Nothing,
     }
 }
 
 /// The new version's server is running: the update is done.
 pub fn confirm(paths: &AnimaPaths) -> io::Result<()> {
-    remove(&pending_path(paths))
+    let discarded = saved_data::discard(paths);
+    remove(&pending_path(paths))?;
+    discarded
 }
 
 /// Records the pending update, then swaps `binary` in for `exe` with `swap`
@@ -107,6 +120,8 @@ pub fn install(
         to: to.to_string(),
         old: super::install::old_path(exe),
     };
+    // Left only by an update that could not put its data back.
+    saved_data::set_aside(paths)?;
     write_json(&pending_path(paths), &pending)?;
     let old = match swap(binary) {
         Ok(old) => old,
@@ -134,7 +149,7 @@ pub fn undo(paths: &AnimaPaths, pending: &PendingUpdate, exe: &Path) -> Result<(
     super::rollback(exe, &pending.old)
 }
 
-/// The new version did not come up: puts `pending.old` back at `exe` with
+/// The new version did not come up: puts the saved data back, then `pending.old` at `exe` with
 /// `rollback` ([`super::rollback`]) and leaves the failure, with `error`, for the
 /// old version to show once it is re-executed. The pending update is dropped
 /// either way, so a failed rollback is not retried at every start.
@@ -145,15 +160,34 @@ pub fn roll_back(
     error: &str,
     rollback: impl FnOnce(&Path, &Path) -> Result<(), UpdateError>,
 ) -> Result<(), UpdateError> {
+    // The data first: if this process dies in between, the new version starts
+    // again, finds the unfinished rollback and completes it.
+    let data = retry(|| saved_data::restore(paths));
     let restored = rollback(exe, &pending.old);
     let _ = remove(&pending_path(paths));
     restored?;
+    let saved_data = data.is_err().then(|| {
+        let kept = saved_data::set_aside(paths).ok().flatten();
+        kept.unwrap_or_else(|| saved_data::folder(paths))
+    });
     let failed = FailedUpdate {
         to: pending.to.clone(),
         error: error.to_string(),
+        saved_data,
     };
     write_json(&failed_path(paths), &failed)?;
     Ok(())
+}
+
+/// The killed server, or a virus scanner, may hold a file for a moment longer.
+fn retry(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..10 {
+        if action().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    action()
 }
 
 /// Replaces this process with `exe`, run with this process's arguments and

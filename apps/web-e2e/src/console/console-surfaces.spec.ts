@@ -82,18 +82,28 @@ test('Memory reads as one page and keeps the chosen filter across widths', async
     route.fulfill({ json: { user: empty, notes: empty } }),
   );
   const memory = (id: string, type: string, content: string) => ({
-    id, agentId: AGENT, agentName: 'Anima', type, content, importance: 0.5,
-    createdAt: Date.now(), tags: [], scope: 'shared',
+    id,
+    agentId: AGENT,
+    agentName: 'Anima',
+    type,
+    content,
+    importance: 0.5,
+    createdAt: Date.now(),
+    tags: [],
+    scope: 'shared',
   });
   await page.route('**/api/memories/**', (route) => {
     const kind = new URL(route.request().url()).pathname.split('/').at(-1)!;
     return route.fulfill({
-      json: kind === 'recent'
-        ? { memories: [
-            memory('m1', 'fact', 'The workshop is on Tuesday.'),
-            memory('m2', 'task_result', 'The brief was sent.'),
-          ] }
-        : { [kind]: [] },
+      json:
+        kind === 'recent'
+          ? {
+              memories: [
+                memory('m1', 'fact', 'The workshop is on Tuesday.'),
+                memory('m2', 'task_result', 'The brief was sent.'),
+              ],
+            }
+          : { [kind]: [] },
     });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -150,10 +160,14 @@ for (const [theme, customAccent, fill] of [
     await expect(motion).toBeChecked();
     await expect(motion).toHaveCSS('outline-color', line);
     await expect(motion).toHaveCSS('height', '44px');
-    const track = await motion.evaluate((control) => {
-      const style = getComputedStyle(control, '::before');
-      return [style.backgroundColor, style.borderTopColor];
-    });
-    expect(track).toEqual([fill, line]);
+    // The track fades to its checked colours.
+    await expect
+      .poll(() =>
+        motion.evaluate((control) => {
+          const style = getComputedStyle(control, '::before');
+          return [style.backgroundColor, style.borderTopColor];
+        }),
+      )
+      .toEqual([fill, line]);
   });
 }

@@ -1555,6 +1555,8 @@ mod tests {
 }
 
 #[cfg(test)]
+mod connected_accounts_tests;
+#[cfg(test)]
 mod turn_crash_tests;
 #[cfg(test)]
 mod workflow_continuity_crash_tests;

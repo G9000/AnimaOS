@@ -57,7 +57,7 @@ Everything lives under `~/.animaos-swarm/` (`hosts/anima/src/paths.rs`, folders 
 | `control-token`, `admin-token` | Bearer tokens for the supervisor control API and for the daemon's owner API                                                                                       |
 | `data/`                        | The daemon's stores (below)                                                                                                                                       |
 | `logs/`                        | `anima.log` (rotated at 10 MiB, 3 files kept)                                                                                                                     |
-| `run/`                         | `update-pending.json`, `update-failed.json` during an update                                                                                                      |
+| `run/`                         | `update-pending.json`, `update-failed.json` and `update-data/` during an update; `update-data-replaced/` after a rollback                                         |
 
 Autostart is a per-user LaunchAgent `~/Library/LaunchAgents/dev.animaos.anima.plist` (label `dev.animaos.anima`) on macOS and the `AnimaOS` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows. The CLI, the tray and the console (`PUT /api/system/autostart`) all change it the same way, one at a time, together with `autostart` in `config.toml`.
 
@@ -111,7 +111,11 @@ Ports and credential-store items never collide. **Data does by default**: `tools
 
 Releases are published from tags, and installed copies update only from published releases, never from local builds. An update is offered only when the latest stable GitHub release has the archive for this platform plus its `.sha256` and `.minisig` files. Before anything is swapped in, the archive must match its published SHA-256 and a detached **minisign** signature that verifies against the public key compiled into the binary (`hosts/anima/release-key.pub`), and the signature's trusted comment must name that exact release so an older signed build cannot be republished under a newer tag.
 
-`anima update` (or Update in the tray or console) downloads, verifies, swaps the binary in and re-executes it. The old binary is kept; the new supervisor writes `run/update-pending.json` and has 60 seconds to get its server running. If it does not, the old binary is put back, `run/update-failed.json` is written, and the restored version reports "Update to vX failed to start; rolled back". A failed update therefore rolls back automatically.
+`anima update` (or Update in the tray or console) downloads the archive, verifies it and runs the new binary once (`build-info`) to check that it starts here and is the offered version. It then stops the server, records `run/update-pending.json`, swaps the binary in and re-executes it. A complete program stays in place throughout, so a killed update leaves either the old or the new version.
+
+Before the new supervisor starts its server, it copies the files in `data/` to `run/update-data/`. The new server then has 60 seconds to run. If it does not, the supervisor puts back those files and the old binary, writes `run/update-failed.json`, and restarts. The restored version reports "Update to vX failed to start; rolled back". The files the failed version wrote stay in `run/update-data-replaced/` until an update succeeds. If the saved files cannot be put back, they are kept in `run/update-data-unrestored-1/` (the next free number), the error names that folder, and no later update deletes it. Folders inside `data/` (uploads, checkpoints, models) and credentials are not copied.
+
+There is no command to go back after an update has succeeded, and an older version refuses data whose format is newer than it knows. To go back, quit Anima and restore a copy of `~/.animaos-swarm/` made before the update, together with the older program.
 
 Updates are disabled until the owner replaces the placeholder public key in `hosts/anima/release-key.pub` (it currently starts with `untrusted comment: PLACEHOLDER`). Until then a build reports "Updates are not configured for this build" and people reinstall with the installer.
 
@@ -119,7 +123,7 @@ Updates are disabled until the owner replaces the placeholder public key in `hos
 
 Push a tag such as `v0.2.0`. `dist-workspace.toml` configures cargo-dist 0.32.0; the Release workflow builds both targets (embedding the web console), signs the macOS binary, and after publishing, `.github/workflows/sign-release.yml` signs each archive with minisign using `tools/release/sign-assets.sh`. The pipeline, signing keys, repository secrets, signature convention, tag protection and the dry-release checklist are in [`tools/release/README.md`](https://github.com/G9000/animaos/blob/main/tools/release/README.md).
 
-Not yet verified: Windows paths, and a real CI release run (the owner's dry release).
+The portable Windows update and rollback were [rehearsed locally](https://github.com/G9000/animaos/blob/main/tools/task-eval/everyday/pilot/windows-update.md) with two builds. Not yet verified: an update between two published releases, and a real CI release run (the owner's dry release).
 
 ## Development
 
