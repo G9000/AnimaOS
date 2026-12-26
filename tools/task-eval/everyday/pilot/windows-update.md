@@ -14,13 +14,13 @@ The updater's server names, release key and trust roots are compiled in and have
 
 All are Windows x64 portable release builds with the bundled console. "Fixed" adds the updater changes described below.
 
-| Build | Revision | Version | Data format | Executable SHA-256 |
-| ----- | -------- | ------- | ----------: | ------------------ |
-| Old | [6ea3620d](https://github.com/G9000/AnimaOS/commit/6ea3620d57cf8ca75f00d20f6d6e12c704a61813) | 0.1.0 | 34 | `a3dccc727eb8fc45452ab1ae1f41360372dea9166db8e1e5faf726d232f2e6e8` |
-| Old, fixed | 6ea3620d | 0.1.0 | 34 | `cc69407c522f3592bf43f39f1d9cb4c8c7c9cee11ca9757b4501b7fba86ab628` |
-| Old, same format | [c3155e08](https://github.com/G9000/AnimaOS/commit/c3155e08e7bf226b266444f3e731ac4edfee58e3) | 0.1.0 | 35 | `7aa18b839205bf5127dff98e5d9ade09fd41b2ecc3f02396bc69a2e9bfffcfea` |
-| New | [a4322ddd](https://github.com/G9000/AnimaOS/commit/a4322ddd) | 0.2.0 | 35 | `5ac2186e580c45eecc557f31d3d0f30951408c79415da8a6c058144ee20cbc11` |
-| New, fixed | a4322ddd | 0.2.0 | 35 | `ef071d36deec4cd8790f7cd8181e8d013c4073c618742584068059b39560d5d0` |
+| Build            | Revision                                                                                     | Version | Data format | Executable SHA-256                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------- | ------- | ----------: | ------------------------------------------------------------------ |
+| Old              | [6ea3620d](https://github.com/G9000/AnimaOS/commit/6ea3620d57cf8ca75f00d20f6d6e12c704a61813) | 0.1.0   |          34 | `a3dccc727eb8fc45452ab1ae1f41360372dea9166db8e1e5faf726d232f2e6e8` |
+| Old, fixed       | 6ea3620d                                                                                     | 0.1.0   |          34 | `cc69407c522f3592bf43f39f1d9cb4c8c7c9cee11ca9757b4501b7fba86ab628` |
+| Old, same format | [c3155e08](https://github.com/G9000/AnimaOS/commit/c3155e08e7bf226b266444f3e731ac4edfee58e3) | 0.1.0   |          35 | `7aa18b839205bf5127dff98e5d9ade09fd41b2ecc3f02396bc69a2e9bfffcfea` |
+| New              | [a4322ddd](https://github.com/G9000/AnimaOS/commit/a4322ddd)                                 | 0.2.0   |          35 | `5ac2186e580c45eecc557f31d3d0f30951408c79415da8a6c058144ee20cbc11` |
+| New, fixed       | a4322ddd                                                                                     | 0.2.0   |          35 | `ef071d36deec4cd8790f7cd8181e8d013c4073c618742584068059b39560d5d0` |
 
 6ea3620d was added because c3155e08 already uses the same data format as main. Only a format change shows whether a rollback gets usable data back.
 
@@ -28,20 +28,20 @@ Before each update the old version held two chats, changed agent settings, stric
 
 ## Results
 
-| Scenario | Before the fixes | With the fixes |
-| -------- | ---------- | -------------- |
-| Update with a data format change (34 to 35) | Passed. The program file was missing for 252 to 389 ms | Passed, never seen missing |
-| Update from c3155e08, no format change | Not run | Passed. A rollback after a crash passed too. This installed copy had the unfixed updater |
-| New version cannot take its port | Rolled back in about 60 s, data intact | Same |
-| New version crashes after converting the data | **Failed.** The old program came back but refused the converted data and could not start | Passed. Old program and old data back, about 60 s |
-| Same, installed copy still has the unfixed updater | | Passed. The new version does the rollback |
-| Correctly signed package whose program exits at once | **Failed.** Nothing ran afterwards and `anima start` failed | Refused before anything changed. The old server kept running |
-| Altered archive; altered archive with matching checksum; another signing key; signature of another version; no signature; download cut half way | All six refused. Same server process, program, data and folders | Same |
-| Killed during the download | Old version runs, data intact | Same |
-| Killed during the install, at several delays | **Failed.** The program file was missing when killed 150 to 300 ms after the install began (six of eleven kills, two runs) | Passed at eight delays from 0 to 2.5 s. The old or the new version ran, data intact |
-| Killed before the new version was confirmed | The next start runs and confirms the new version | Same |
-| Older version opened on converted data | Format 34 to 35: refuses to start and leaves the data unchanged. c3155e08, same format: runs, data intact | Same |
-| Owner asks to go back after a successful update | Not offered | Not offered |
+| Scenario                                                                                                                                        | Before the fixes                                                                                                           | With the fixes                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Update with a data format change (34 to 35)                                                                                                     | Passed. The program file was missing for 252 to 389 ms                                                                     | Passed, never seen missing                                                               |
+| Update from c3155e08, no format change                                                                                                          | Not run                                                                                                                    | Passed. A rollback after a crash passed too. This installed copy had the unfixed updater |
+| New version cannot take its port                                                                                                                | Rolled back in about 60 s, data intact                                                                                     | Same                                                                                     |
+| New version crashes after converting the data                                                                                                   | **Failed.** The old program came back but refused the converted data and could not start                                   | Passed. Old program and old data back, about 60 s                                        |
+| Same, installed copy still has the unfixed updater                                                                                              |                                                                                                                            | Passed. The new version does the rollback                                                |
+| Correctly signed package whose program exits at once                                                                                            | **Failed.** Nothing ran afterwards and `anima start` failed                                                                | Refused before anything changed. The old server kept running                             |
+| Altered archive; altered archive with matching checksum; another signing key; signature of another version; no signature; download cut half way | All six refused. Same server process, program, data and folders                                                            | Same                                                                                     |
+| Killed during the download                                                                                                                      | Old version runs, data intact                                                                                              | Same                                                                                     |
+| Killed during the install, at several delays                                                                                                    | **Failed.** The program file was missing when killed 150 to 300 ms after the install began (six of eleven kills, two runs) | Passed at eight delays from 0 to 2.5 s. The old or the new version ran, data intact      |
+| Killed before the new version was confirmed                                                                                                     | The next start runs and confirms the new version                                                                           | Same                                                                                     |
+| Older version opened on converted data                                                                                                          | Format 34 to 35: refuses to start and leaves the data unchanged. c3155e08, same format: runs, data intact                  | Same                                                                                     |
+| Owner asks to go back after a successful update                                                                                                 | Not offered                                                                                                                | Not offered                                                                              |
 
 ## Faults and fixes
 
