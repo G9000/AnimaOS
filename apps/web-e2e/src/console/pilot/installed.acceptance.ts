@@ -94,7 +94,7 @@ async function perform(
     startedAt: new Date(started).toISOString(),
     passed: false,
   });
-  await page.getByRole('textbox', { name: 'Message Nova' }).fill(task.prompt);
+  await page.getByRole('textbox', { name: 'Message Anima' }).fill(task.prompt);
   const submitted = page.waitForResponse(
     (res) =>
       res.request().method() === 'POST' &&
@@ -489,10 +489,9 @@ for (const [index, group] of suites.entries()) {
         build: {},
         owner: [
           'Set up Anima',
-          'Custom model',
-          'Nova',
           'Default access',
-          "Skip, I'll type",
+          'Custom model',
+          'Create workspace',
         ],
         submissions: 0,
         blockedRequests: 0,
@@ -604,7 +603,7 @@ for (const [index, group] of suites.entries()) {
               }
               await page.reload();
               await expect(
-                page.getByRole('textbox', { name: 'Message Nova' }),
+                page.getByRole('textbox', { name: 'Message Anima' }),
               ).toBeVisible();
               for (const text of replies)
                 await expect(page.getByText(text, { exact: true })).toHaveCount(

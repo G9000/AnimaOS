@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isAbsolute } from 'node:path';
-import type { Call } from './actor';
+import { setupReply, type Call } from './actor';
 import { close, digest, listen } from './install';
 import type { Turn } from './provider';
 
@@ -102,6 +102,42 @@ export function checkCalls(
   }
 }
 
+/** A free local answer for setup's own requests. */
+function localReply(text: string) {
+  return [
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_setup',
+        type: 'message',
+        role: 'assistant',
+        model: HAIKU,
+        content: [],
+        usage: { input_tokens: 0, output_tokens: 0 },
+      },
+    },
+    {
+      type: 'content_block_start',
+      index: 0,
+      content_block: { type: 'text', text: '' },
+    },
+    {
+      type: 'content_block_delta',
+      index: 0,
+      delta: { type: 'text_delta', text },
+    },
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn' },
+      usage: { output_tokens: 0 },
+    },
+    { type: 'message_stop' },
+  ]
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join('');
+}
+
 // Carry forward only a fully settled, closed ledger. Never refund an interrupted call.
 export function balance(previous: string) {
   const rows = previous
@@ -174,7 +210,6 @@ export async function startLiveProvider(ledger: string) {
       try {
         assert.ok(
           !state.failures.length &&
-            turn &&
             req.method === 'POST' &&
             req.url === '/v1/messages',
         );
@@ -186,6 +221,14 @@ export async function startLiveProvider(ledger: string) {
           assert.ok(raw.length <= 256_000);
         }
         const body = JSON.parse(raw);
+        const setup = setupReply(body.system);
+        if (setup) {
+          res
+            .writeHead(200, { 'Content-Type': 'text/event-stream' })
+            .end(localReply(setup));
+          return;
+        }
+        assert.ok(turn);
         assert.ok(
           !/[a-z]:\\+Users\\+/i.test(raw),
           'Unexpected local owner path',

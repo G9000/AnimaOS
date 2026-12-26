@@ -151,6 +151,11 @@ export interface SessionViewProps {
   onLoadOlder?: () => void;
   /** The first page of messages has not arrived yet. */
   loadingHistory?: boolean;
+  /** A new agent is writing its greeting: work in progress, not an empty
+   *  chat, even before its run is known here. */
+  greeting?: boolean;
+  /** Optional next steps shown under that greeting. */
+  firstChatOffers?: ReactNode;
   /** The session was deleted elsewhere. */
   missing: boolean;
   telegramAvailable: boolean;
@@ -385,6 +390,8 @@ export function SessionView({
   loadingOlder,
   onLoadOlder,
   loadingHistory = false,
+  greeting = false,
+  firstChatOffers,
   missing,
   telegramAvailable,
   discordAvailable = false,
@@ -703,6 +710,7 @@ export function SessionView({
   // covers active runs it does not know about (no stream).
   const thinking =
     composer.sending ||
+    (greeting && items.length === 0) ||
     ((session?.activeRuns ?? 0) > 0 &&
       !runs.some((item) => !isTerminalRunStatus(item.run.status)));
   const footer = sessionFooter(session, telegramAvailable, discordAvailable);
@@ -799,6 +807,7 @@ export function SessionView({
       loadingOlder={loadingOlder}
       onLoadOlder={onLoadOlder}
       loading={loadingHistory}
+      underFirst={firstChatOffers}
       emptyState={session && session.kind !== 'chat' ? NO_MESSAGES : undefined}
       readAloud={readAloud}
       conversationKey={voiceKey}

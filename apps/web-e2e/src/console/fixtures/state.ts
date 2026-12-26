@@ -7,6 +7,7 @@ import type {
   Session,
   SessionMessage,
   SnapshotRun,
+  SupervisorStatusJson,
   UploadedAttachment,
 } from '@animaos/sdk';
 
@@ -22,6 +23,11 @@ export interface ConsoleFixtureState {
   snapshotRuns: SnapshotRun[];
   status: DaemonStatus;
   configured: boolean;
+  /** Setup's new agent carries the permission choice, as the daemon's does,
+   *  so the console asks it to greet. */
+  greets?: boolean;
+  /** The Anima app's status; without it the daemon runs alone. */
+  system?: SupervisorStatusJson;
 }
 export function agent(id = AGENT, role = 'lead'): AgentSnapshot {
   return {

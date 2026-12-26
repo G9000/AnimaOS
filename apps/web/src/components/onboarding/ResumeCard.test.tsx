@@ -1,96 +1,63 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { WorkspaceInspectFound } from '../../lib/daemon-api';
 
 import { ResumeCard } from './ResumeCard';
 
+const agent = (name: string) => ({
+  name,
+  provider: 'moonshot',
+  model: 'kimi-k2',
+});
 const PREVIEW: WorkspaceInspectFound = {
   found: true,
   companyName: 'Northwind Research',
   mission: 'Continuous equity research',
   values: ['cite sources'],
-  agents: [
-    {
-      name: 'Anima',
-      bio: 'Keeps things moving.',
-      provider: 'moonshot',
-      model: 'kimi-k2',
-    },
-    {
-      name: 'Scout',
-      bio: 'Finds things.',
-      provider: 'moonshot',
-      model: 'kimi-k2',
-    },
-    {
-      name: 'Scribe',
-      bio: 'Writes things.',
-      provider: 'moonshot',
-      model: 'kimi-k2',
-    },
-  ],
+  agents: [agent('Anima'), agent('Scout'), agent('Scribe')],
   providerAvailable: true,
 };
+const NOTE = 'I’ll use the saved setup.';
 
-function setup(overrides: Partial<Parameters<typeof ResumeCard>[0]> = {}) {
-  const props = {
-    preview: PREVIEW,
-    rootPath: 'C:\\anima\\northwind',
-    resuming: false,
-    resumeError: null,
-    onResume: vi.fn(),
-    onSetupFresh: vi.fn(),
-    ...overrides,
-  };
-  render(<ResumeCard {...props} />);
-  return props;
+function setup(overrides: Partial<WorkspaceInspectFound> = {}) {
+  render(
+    <ResumeCard
+      preview={{ ...PREVIEW, ...overrides }}
+      providerLabel={(id) => (id === 'moonshot' ? 'Moonshot' : id)}
+      note={NOTE}
+    />,
+  );
 }
 
 describe('ResumeCard', () => {
-  it('renders company, mission, folder, and the agent roster', () => {
+  it('names the workspace and every agent with its model', () => {
     setup();
-    expect(screen.getByText('Northwind Research')).toBeInTheDocument();
-    expect(screen.getByText('Continuous equity research')).toBeInTheDocument();
     expect(
-      screen.getByTitle('C:\\anima\\northwind'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Anima')).toBeInTheDocument();
-    expect(screen.getByText('Scout')).toBeInTheDocument();
-    expect(screen.getByText('Scribe')).toBeInTheDocument();
+      screen.getByRole('heading', { name: 'Northwind Research' }),
+    ).toHaveFocus();
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(
+      ['Anima', 'Scout', 'Scribe'],
+    );
+    expect(screen.getAllByText('Moonshot · kimi-k2')).toHaveLength(3);
   });
 
-  it('warns when the provider is unavailable', () => {
-    setup({ preview: { ...PREVIEW, providerAvailable: false } });
-    expect(screen.getByText(/offline|not configured/i)).toBeInTheDocument();
+  it('names the assistant and model of a workspace with one agent', () => {
+    setup({ agents: [agent('Anima')] });
+    expect(
+      screen.getAllByRole('definition').map((item) => item.textContent),
+    ).toEqual(['Anima', 'Moonshot · kimi-k2']);
+  });
+
+  it('warns instead of promising when the saved model is not connected', () => {
+    setup({ providerAvailable: false });
+    expect(screen.getByText(/resume offline/)).toBeVisible();
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 
   it('omits the warning when the provider is available', () => {
     setup();
-    expect(screen.queryByText(/offline|not configured/i)).toBeNull();
-  });
-
-  it('emits onResume and onSetupFresh', async () => {
-    const props = setup();
-    await userEvent.click(
-      screen.getByRole('button', { name: /resume workspace/i }),
-    );
-    expect(props.onResume).toHaveBeenCalledTimes(1);
-    expect(props.onSetupFresh).not.toHaveBeenCalled();
-
-    await userEvent.click(
-      screen.getByRole('button', { name: /set up fresh/i }),
-    );
-    expect(props.onSetupFresh).toHaveBeenCalledTimes(1);
-    expect(props.onResume).toHaveBeenCalledTimes(1);
-  });
-
-  it('disables resume while resuming and shows errors', () => {
-    setup({ resuming: true, resumeError: 'boom' });
-    expect(
-      screen.getByRole('button', { name: /resuming/i }),
-    ).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('boom');
+    expect(screen.getByText(NOTE)).toBeVisible();
+    expect(screen.queryByText(/offline/)).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ test('daemon and provider recovery produce one persisted first reply', async ({
   await retryConnection.click();
 
   await page.getByRole('button', { name: 'Set up Anima' }).click();
+  await page.getByRole('button', { name: 'Choose model' }).click();
   const retryProviders = page.getByRole('button', { name: 'Retry providers' });
   await expect(retryProviders).toBeVisible();
   const healthChecks = fixture.calls.filter(
@@ -37,15 +38,10 @@ test('daemon and provider recovery produce one persisted first reply', async ({
     fixture.calls.filter(({ path }) => path === '/api/health'),
   ).toHaveLength(healthChecks);
   await page.getByLabel('Custom model').fill('recovery-test-model');
-  const next = page.getByRole('button', { name: 'Continue', exact: true });
-  await next.click();
-  await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
-  await next.click();
-  await next.click();
-  await page.getByRole('button', { name: "Skip, I'll type" }).click();
+  await page.getByRole('button', { name: 'Create workspace' }).click();
 
-  const composer = page.getByRole('textbox', { name: 'Message Nova' });
-  const prompt = 'Hello, Nova.';
+  const composer = page.getByRole('textbox', { name: 'Message Anima' });
+  const prompt = 'Hello, Anima.';
   const reply = 'Hello from your recovered setup.';
   await composer.fill(prompt);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -53,7 +49,7 @@ test('daemon and provider recovery produce one persisted first reply', async ({
   const [run] = fixture.state.runs;
   expect(run.input.text).toBe(prompt);
   expect(fixture.state.agents[0].state.config).toMatchObject({
-    name: 'Nova',
+    name: 'Anima',
     model: 'recovery-test-model',
   });
   await fixture.waitForStream();

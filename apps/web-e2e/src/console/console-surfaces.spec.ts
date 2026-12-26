@@ -29,7 +29,7 @@ test('onboarding pairs the Phosphor eye plate with two workspace actions', async
   expect(primary!.y + primary!.height).toBeCloseTo(secondary!.y, 0);
   expect(art!.x).toBeGreaterThan(secondary!.x + secondary!.width);
   await setup.click();
-  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCSS(
+  await expect(page.getByRole('button', { name: 'Choose model' })).toHaveCSS(
     'border-radius',
     '3px',
   );

@@ -17,7 +17,7 @@ export function ChatGptConnection({
 }: {
   /** Drops the card chrome and the long explanation, for use inside a choice. */
   compact?: boolean;
-  onConnectionChange?: () => void | Promise<void>;
+  onConnectionChange?: (accountId: string | null) => void | Promise<void>;
   /** Invalidates picker requests before auth work; settled events reconcile cache only. */
   onModelScopeChange?: (pending: boolean) => void;
 }) {
@@ -50,7 +50,7 @@ export function ChatGptConnection({
               account.current !== next.accountId) &&
             (connected.current !== null || next.connected)
           ) {
-            void Promise.resolve(onChange.current?.()).catch(() => {
+            void Promise.resolve(onChange.current?.(next.accountId)).catch(() => {
               if (version === generation.current)
                 setError(
                   'Account updated, but the provider catalog could not refresh. Retry the provider catalog.',

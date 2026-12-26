@@ -407,10 +407,18 @@ const WRITTEN_INPUT: ReadonlySet<Run['source']> = new Set([
 
 export const RECOVERY_WORK_NOTICE = 'Continuing reviewed work';
 
+/** The daemon's greeting run: the agent speaks first in a new main chat, so
+ *  nobody wrote its (empty) input. */
+export function isWelcomeRun(run: Pick<Run, 'source' | 'sourceRef'>): boolean {
+  return run.source === 'web' && run.sourceRef === 'welcome';
+}
+
 export function hasWrittenInput(
-  run: Pick<Run, 'source' | 'recoveryOf'>,
+  run: Pick<Run, 'source' | 'sourceRef' | 'recoveryOf'>,
 ): boolean {
-  return !run.recoveryOf && WRITTEN_INPUT.has(run.source);
+  return (
+    !run.recoveryOf && !isWelcomeRun(run) && WRITTEN_INPUT.has(run.source)
+  );
 }
 
 /** The daemon's own note after a calendar write is applied: an `api` run
@@ -426,9 +434,9 @@ const TELEGRAM_INBOUND_REF = /:[+-]?\d+$/;
 /**
  * Whether the owner wrote the run's message, so Retry and Send again may
  * send it as theirs (spec §15.2): a web or API message, or a Telegram owner
- * turn sent from the console. Never a check-in's prompt, a job's or a
- * delegated or peer task, the daemon's calendar note, or a Telegram inbound
- * turn (someone else's message, which the daemon itself re-runs on boot).
+ * turn sent from the console. Never the greeting, a check-in's prompt, a
+ * job's or a delegated or peer task, the daemon's calendar note, or a
+ * Telegram inbound turn (someone else's message, which the daemon itself re-runs on boot).
  * A Telegram run without a ref cannot show it is an owner turn, so it is
  * not offered.
  */
@@ -438,7 +446,7 @@ export function isOwnerWritten(
   if (run.recoveryOf) return false;
   switch (run.source) {
     case 'web':
-      return true;
+      return !isWelcomeRun(run);
     case 'api':
       return !run.sourceRef?.startsWith(CALENDAR_WRITE_REF_PREFIX);
     case 'telegram':
@@ -873,6 +881,13 @@ export function placeRuns(
   const tail: TranscriptItem[] = [];
   for (const [order, live] of (input.runs ?? []).entries()) {
     const { run } = live;
+    // A greeting that failed or was stopped leaves an ordinary new chat.
+    if (
+      isWelcomeRun(run) &&
+      isTerminalRunStatus(run.status) &&
+      run.status !== 'completed'
+    )
+      continue;
     const outcome: TranscriptItem = {
       kind: 'outcome',
       key: `outcome:${run.id}`,

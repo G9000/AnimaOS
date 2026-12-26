@@ -38,13 +38,15 @@ Use the existing [local workflow](../../AGENTS.md#dev-workflow) or
 [single-owner VPS installation](../../deploy/vps/README.md#first-installation).
 Those are operator instructions. Live acceptance used only an approved isolated
 local web console and Rust daemon with synthetic data and no messaging connectors.
-Choose a real configured model during onboarding, create the companion and select
-its workspace. Confirm a real reply before relying on tools or schedules.
+Setup asks for a workspace folder first and a model second. It creates the
+companion only after the chosen model replies to a short test. The first companion
+is named Anima. Change its name, picture, personality, voice or what it calls you
+later in Settings. Confirm a real task before relying on tools or schedules.
 
 The workspace folder can be an existing folder on the machine running the daemon.
-Enter its path, or use **Browse…** from an approved local Windows browser, then
-**Check folder**. If the folder contains an Anima `anima.yaml`, setup previews its
-saved agents and offers **Resume workspace**. A folder without that file can be
+Enter its path, or use **Browse** from an approved local Windows browser. If the
+folder contains an Anima `anima.yaml`, setup previews its saved agents and offers
+**Resume workspace**, which needs no model test. A folder without that file can be
 used for a new companion; setup keeps its existing files and adds `anima.yaml`.
 The folder is inspected again before creating a new companion so a saved
 workspace is not accidentally bootstrapped over.
@@ -165,7 +167,7 @@ Storage labels describe configuration, rather than a successful persistence chec
 
 ## Identity and everyday work
 
-Give your companion a purpose and a communication style during setup. New
+Give your companion a purpose and a communication style in chat or Settings. New
 companions, workspace managers and agents without a system personality share
 the same starting guidance. You can ask for a formal tone or fewer questions
 in chat. The personality editor lets you change the style without replacing

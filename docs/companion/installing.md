@@ -25,9 +25,11 @@ may be blocked by Gatekeeper.
 
 Open Anima normally. It prepares a local `anima-workspace` folder in your home
 directory and private host settings under `~/.animaos-swarm`, starts the local
-runtime, and opens browser onboarding. Choose your companion, workspace access,
-and model provider there. A provider connection is required before model work can
-run. Setup does not import shell credentials or turn on login startup.
+runtime, and opens browser onboarding. Setup has two steps: choose a folder and
+its permissions, then a model. Use a local Ollama or vLLM server, your ChatGPT plan
+or an API key. **Create workspace** first asks that model for one short reply. If it
+cannot answer, setup says why, keeps your choices and creates nothing. Setup does
+not import shell credentials or turn on login startup.
 
 Scheduled work runs only while Anima is running. To have it come back after you
 restart the computer, turn on **Start at login**: in the console, in the tray menu

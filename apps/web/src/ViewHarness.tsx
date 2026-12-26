@@ -36,6 +36,7 @@ import {
   MoveChatDialog,
   canMoveProjectChat,
 } from './components/projects/MoveChatDialog';
+import { FirstChatOffers } from './components/sessions/FirstChatOffers';
 import { SessionView } from './components/sessions/SessionView';
 import { TelegramSettings } from './components/TelegramSettings';
 import { DiscordSettings } from './components/DiscordSettings';
@@ -47,6 +48,7 @@ import { useDiscordIntegrations } from './hooks/useDiscordIntegrations';
 import { useConnectorLifetime } from './hooks/useConnectorLifetime';
 import { useCompanionSessions } from './hooks/useCompanionSessions';
 import { useDaemonBootstrap } from './hooks/useDaemonBootstrap';
+import { useFirstChat, type FirstChatView } from './hooks/useFirstChat';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useMainChat } from './hooks/useMainChat';
 import { useSessionCommands } from './hooks/useSessionCommands';
@@ -101,6 +103,8 @@ import { learningReviewsChanged } from './lib/inbox-events';
 import { usePresenceSignals } from './lib/presence';
 import { NeedsYouPanel } from './components/inbox/NeedsYouPanel';
 import { checkinScheduleId } from './lib/automations';
+import { isNewAgent } from './lib/first-chat';
+import { isWelcomeRun } from './lib/transcript';
 import { findAutomationMessage } from './lib/automation-cards';
 import { shouldShowSession } from './lib/session-groups';
 import type { ChatAttention, AutomationToast } from './lib/automation-toasts';
@@ -737,6 +741,12 @@ export function ViewHarness() {
     live.status === 'unsupported' ||
     runsRouteMissing;
   const activeRun = live.activeRun;
+  // A message sent while the agent greets waits its turn instead of joining.
+  const canSteer =
+    activeRun !== null &&
+    !activeRun.outcome &&
+    !isWelcomeRun(activeRun) &&
+    activeSession?.capabilities.steer === true;
   const openPending = useSessionPending({
     sends: sends.sends,
     settle: sends.settle,
@@ -840,6 +850,52 @@ export function ViewHarness() {
     navigate,
     upsertMainSession,
   ]);
+  const mainChatOpen =
+    routeSessionId !== null &&
+    routeMessageId === null &&
+    routeSessionId === mainChat.session?.id;
+  const firstChatView = useMemo<FirstChatView | null>(
+    () =>
+      mainChatOpen
+        ? {
+            messages: history.messages,
+            loaded: history.appliedRead > 0,
+            hasOlder: history.hasOlder,
+            clearGeneration,
+            runs: live.runs,
+          }
+        : null,
+    [
+      mainChatOpen,
+      history.messages,
+      history.appliedRead,
+      history.hasOlder,
+      clearGeneration,
+      live.runs,
+    ],
+  );
+  const firstChat = useFirstChat({
+    agentId,
+    online: connection === 'online',
+    view: firstChatView,
+    ledger: live.ledger,
+  });
+  // The first agent ends setup however it arrives: setup hands it over, or a
+  // poll lists it while setup still shows its last step.
+  const setupShown = useRef(false);
+  const beginFirstChat = firstChat.begin;
+  useLayoutEffect(() => {
+    if (!agentId) {
+      if (loaded && hasConnected) setupShown.current = true;
+      return;
+    }
+    if (!setupShown.current) return;
+    setupShown.current = false;
+    const created = agentSnapshots.find(({ state }) => state.id === agentId);
+    if (!created || !isNewAgent(created)) return;
+    beginFirstChat(agentId);
+    navigate({ kind: 'home' }, { replace: true });
+  }, [agentId, agentSnapshots, beginFirstChat, hasConnected, loaded, navigate]);
   // The transcript's newest message is in view: an automation card that
   // lands outside the view gets a toast.
   const mainAtBottomRef = useRef(true);
@@ -1241,6 +1297,7 @@ export function ViewHarness() {
       availableAgentIdsRef.current.delete(targetAgentId);
       removeAgentSnapshot(targetAgentId);
       sends.forgetAgent(targetAgentId);
+      firstChat.forget(targetAgentId);
       try {
         clearCheckins(targetAgentId);
       } catch {
@@ -1660,10 +1717,9 @@ export function ViewHarness() {
     liveRuns: live.state.runs,
     sessions: sessions.sessions,
     stopRun: (run) => void stopRun(run),
-    steerQueued:
-      activeRun && !activeRun.outcome && activeSession?.capabilities.steer
-        ? (run) => void commands.steerQueued(run)
-        : undefined,
+    steerQueued: canSteer
+      ? (run) => void commands.steerQueued(run)
+      : undefined,
     // Its text goes back to the recovery panel with its key, so a resend
     // joins a request that did reach the daemon (S3b-I).
     cancelPending: (key) => {
@@ -1924,6 +1980,33 @@ export function ViewHarness() {
       onLoadOlder={
         history.olderError && !routeMessageId ? undefined : loadOlder
       }
+      greeting={
+        firstChat.greeting &&
+        (mainChatOpen || conversationRoute.kind === 'home')
+      }
+      firstChatOffers={
+        firstChat.greeted && mainChatOpen && history.messages.length > 0 ? (
+          <FirstChatOffers
+            key={agent.id}
+            closed={firstChat.closed}
+            onClose={firstChat.closeOffer}
+            active={!conversationHidden}
+            offerTelegram={
+              !integrations.loading &&
+              !integrations.connectorError &&
+              telegramConnector === null
+            }
+            onOpenTelegram={() =>
+              navigate({
+                kind: 'page',
+                page: 'connections',
+                section: 'telegram',
+              })
+            }
+            onOpenProfile={() => navigate({ kind: 'page', page: 'you' })}
+          />
+        ) : undefined
+      }
       missing={routeSessionId !== null && history.missing && !daemonTooOld}
       telegramAvailable={activeConnector !== null}
       discordAvailable={discordReady}
@@ -2044,10 +2127,7 @@ export function ViewHarness() {
           activeRun && activeSession?.capabilities.stop
             ? () => void stopRun(activeRun)
             : undefined,
-        onSteer:
-          activeRun && !activeRun.outcome && activeSession?.capabilities.steer
-            ? commands.steer
-            : undefined,
+        onSteer: canSteer ? commands.steer : undefined,
         recovery:
           failedDrafts.length > 0 && !sending
             ? {
@@ -2289,6 +2369,7 @@ export function ViewHarness() {
                 acceptAgentSnapshot(snapshot);
                 selectAgent(snapshot.state.id);
                 navigate({ kind: 'home' });
+                if (isNewAgent(snapshot)) beginFirstChat(snapshot.state.id);
                 void refreshWorkspace();
               }}
             />

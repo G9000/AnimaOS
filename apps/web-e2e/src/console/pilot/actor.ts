@@ -19,6 +19,14 @@ export type Request = {
   }[];
 };
 
+/** Setup's model test and the greeting come before any task. */
+export function setupReply(system: string): string | undefined {
+  if (system.startsWith('Reply with one short word.')) return 'OK';
+  if (system.includes('You are opening this conversation.'))
+    return 'Hi. What should I call you?';
+  return undefined;
+}
+
 type Evidence = {
   sourceRef: string;
   data: string;

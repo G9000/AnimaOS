@@ -206,6 +206,10 @@
   color: var(--color-ink);
   overflow-wrap: anywhere;
 }
+.anima-app-line-error {
+  display: block;
+  color: var(--color-danger);
+}
 .anima-app-drain {
   display: flex;
   flex-direction: column;

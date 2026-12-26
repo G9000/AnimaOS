@@ -47,9 +47,9 @@ See the [installation guide](docs/companion/installing.md) for platform steps,
 updates, and the current validation and signing status. Build packages from source
 with the [release guide](tools/release/README.md#native-desktop-installers).
 
-During setup, choose a configured model and review what the agent can access.
-Choose **Skip, I'll type** to skip voice setup. In the chat, describe what
-you want in your own words. Nothing is submitted until you send it.
+Setup asks for a folder and its permissions, then a model. It creates your
+workspace once that model replies. In the chat, describe what you want in your
+own words.
 
 ## Development quick start
 
@@ -61,7 +61,7 @@ bun run --filter @animaos/sdk build
 bun dev --host rust
 ```
 
-The launcher automatically opens an approved Anima page once the web console and daemon are ready. Create your companion, select its workspace, and connect a model provider. Onboarding covers the model, introductions, access, and voice.
+The launcher automatically opens an approved Anima page once the web console and daemon are ready. Choose a workspace folder and its permissions, then a model.
 
 By default, the launcher starts the Rust daemon/API and the web console. Run `bun dev --console` to reopen an approved page while the services are running. Use `bun dev --no-open` to keep browser opening manual; the terminal prints a fresh owner link. The console connects to the daemon at `127.0.0.1:8080`. Restored Telegram and Discord connectors run inside the daemon.
 

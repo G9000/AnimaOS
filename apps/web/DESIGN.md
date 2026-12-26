@@ -530,10 +530,12 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 
 ### Onboarding
 
-- Welcome offers exactly **Set up Anima** and **Open workspace**. Keep the two choices together, with the original framed eye portrait and 4× detail to their right on wider screens. Only Welcome uses the portrait.
-- New setup leads through model, introduction, access and voice. Label the current step and show four 22 by 2px progress marks. Returning owners can open an existing workspace and resume their conversation.
-- Keep choices, details, permission decisions and error recovery accessible in the form. Use the matching model and workspace plates, iris and voice artwork. Keep captions next to the relevant selection. Compact layouts preserve every action.
-- Keep Back and the primary action in a consistent footer. Voice preview shows the speaking state and a sample. Keep the microphone check reachable below the voice choices.
+- Welcome offers exactly **Set up Anima** and **Open workspace**. Keep the two choices together, with the original framed eye portrait and 4× detail to their right on wider screens. Opening a saved workspace uses the same portrait.
+- New setup has two steps: **Where should I work?** for the folder and permissions, then **Choose a model**. Label the current step and show two 22 by 2px progress marks. Name, picture, personality and voice belong in Settings. Returning owners can open an existing workspace and resume their conversation.
+- Permissions take one row with the current mode and a one-line summary. The row opens the full list, including Custom. Keep the Full access warning visible when the row is closed.
+- Create the workspace only after the chosen model replies. While it is asked, name the model and offer Cancel. Show a failure right under the model choice, keep every choice and offer Try again. Say Running for a local server and Replied for a model that answered. Never say Ready before a reply.
+- Keep choices, permission decisions and error recovery accessible in the form. Use the matching workspace and model plates. Compact layouts preserve every action.
+- Keep Back and the primary action in a consistent footer under the form.
 - Standalone setup stays dark. Embedded setup uses the current settings theme.
 
 ## Review checklist

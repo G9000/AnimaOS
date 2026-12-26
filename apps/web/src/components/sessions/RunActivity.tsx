@@ -5,6 +5,7 @@ import { isActiveRun, type LiveRun } from '../../lib/session-events';
 import {
   formatElapsed,
   hasWrittenInput,
+  isWelcomeRun,
   liveToolSteps,
   RECOVERY_WORK_NOTICE,
   type PendingBubble,
@@ -360,7 +361,9 @@ export function RunActivity({
   const unknownIds = run.input.attachmentIds.filter(
     (id) => !attachments.some((item) => item.id === id),
   );
-  const active = isActiveRun(run);
+  // Nothing of the owner's waits in a queued greeting: it is already work.
+  const queuedGreeting = run.status === 'queued' && isWelcomeRun(run);
+  const active = isActiveRun(run) || queuedGreeting;
   const awaitingApproval =
     active && (run.status === 'awaiting_approval' || live.approvals.length > 0);
   const inBox = useContext(ComposerApprovalId);
@@ -389,7 +392,7 @@ export function RunActivity({
     })
   ) : null;
 
-  if (run.status === 'queued') {
+  if (run.status === 'queued' && !queuedGreeting) {
     return (
       <div className="run-queued">
         {input}

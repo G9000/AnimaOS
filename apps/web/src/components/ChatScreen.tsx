@@ -607,6 +607,7 @@ export const MessageList = memo(function MessageList({
   loading = false,
   emptyState,
   tail,
+  underFirst,
   items,
   actions,
   readAloud,
@@ -633,6 +634,8 @@ export const MessageList = memo(function MessageList({
   emptyState?: ReactNode;
   /** Agent-scoped controls rendered after the transcript inside its scroller. */
   tail?: ReactNode;
+  /** Shown right under the first message, where a new chat's greeting is. */
+  underFirst?: ReactNode;
   /** The session's transcript with its live runs and sends (spec §15.2);
    *  built from `agent.messages` when absent. */
   items?: readonly TranscriptItem[];
@@ -1093,6 +1096,7 @@ export const MessageList = memo(function MessageList({
                             : undefined
                         }
                       />
+                      {index === 0 && underFirst}
                     </div>
                   );
                 })}

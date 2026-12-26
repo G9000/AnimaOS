@@ -55,6 +55,30 @@ it.each(['queued', 'running'] as const)(
   },
 );
 
+it.each(['queued', 'running'] as const)(
+  'shows a %s greeting as the agent at work, with no message of the owner’s',
+  (status) => {
+    const { container } = render(
+      <RunActivity
+        live={emptyLiveRun(
+          runFixture('run_hello', {
+            status,
+            sourceRef: 'welcome',
+            input: { text: '', attachmentIds: [], skill: null },
+          }),
+        )}
+        agentName="Nova"
+        renderMessage={renderMessage}
+      />,
+    );
+    expect(
+      screen.getByRole('region', { name: 'Nova is replying' }),
+    ).not.toBeEmptyDOMElement();
+    expect(container.querySelector('[data-role="User"]')).toBeNull();
+    expect(screen.queryByText('Queued')).toBeNull();
+  },
+);
+
 // These suites check the detailed view; Show work off has its own tests.
 beforeEach(() => saveAppearancePreferences({ showWork: true }));
 afterEach(() => saveAppearancePreferences({ showWork: false }));

@@ -625,6 +625,12 @@ export async function installConsoleFixture(
     if (get && path === '/api/capabilities') return json(route, {});
     if (get && (path === '/api/projects' || path === '/api/projects/manage'))
       return json(route, { projects: [] });
+    if (state.system && get && path === '/api/system')
+      return json(route, state.system);
+    if (state.system && method === 'PUT' && path === '/api/system/autostart') {
+      state.system = { ...state.system, autostart: body.enabled === true };
+      return json(route, state.system);
+    }
     if (options.chatSuite && get) {
       // What the Settings pages read to say how things stand.
       const own = path.startsWith(`/api/agents/${AGENT}/`)
@@ -705,6 +711,35 @@ export async function installConsoleFixture(
         state.messages[record.id] = [];
       }
       return json(route, { session: record });
+    }
+    if (method === 'POST' && path === `/api/agents/${AGENT}/welcome`) {
+      let record = state.sessions.find((s) => s.mainChat);
+      if (!record) {
+        record = { ...session(), mainChat: true, clearGeneration: 0 };
+        state.sessions.push(record);
+        state.messages[record.id] = [];
+      }
+      const sessionId = record.id;
+      if (state.messages[sessionId].length > 0)
+        return json(route, { status: 'done', sessionId });
+      let greeting = state.runs.find(
+        (run) => run.sourceRef === 'welcome' && run.finishedAtMs === null,
+      );
+      if (!greeting) {
+        greeting = {
+          ...queuedRun(sessionId, { text: '', attachmentIds: [], skill: null }, 'welcome'),
+          id: 'run_hello',
+          sourceRef: 'welcome',
+          idempotencyKey: null,
+        };
+        state.runs.push(greeting);
+        record.activeRuns = 1;
+      }
+      return json(
+        route,
+        { status: 'started', sessionId, runId: greeting.id },
+        202,
+      );
     }
     const extension =
       options.chatSuite &&
@@ -887,6 +922,25 @@ export async function installConsoleFixture(
           },
         ],
       });
+    if (get && path === '/api/providers/local')
+      return json(route, {
+        servers: [
+          {
+            id: 'ollama',
+            label: 'Ollama (local)',
+            running: true,
+            models: ['qwen3:8b', 'gemma3:4b'],
+          },
+          {
+            id: 'vllm',
+            label: 'vLLM (local)',
+            running: false,
+            models: [],
+          },
+        ],
+      });
+    if (method === 'POST' && /^\/api\/providers\/[^/]+\/test$/.test(path))
+      return json(route, { ok: true, latencyMs: 12 });
     if (get && path === '/api/workspace')
       return json(route, {
         configured: state.configured,
@@ -906,13 +960,16 @@ export async function installConsoleFixture(
     if (method === 'POST' && path === '/api/workspace/bootstrap') {
       expect(body).not.toHaveProperty('workers');
       const companion = createState().agents[0];
-      const { name, provider, model } = body.agent as {
+      const { name, provider, model, permissionMode } = body.agent as {
         name: string;
         provider: string;
         model: string;
+        permissionMode?: string;
       };
       companion.state.name = name;
       Object.assign(companion.state.config, { name, provider, model });
+      if (state.greets)
+        Object.assign(companion.state.config, { permissionMode });
       state.agents = [companion];
       state.configured = true;
       return json(route, { agent: state.agents[0] });
@@ -1236,24 +1293,28 @@ export async function installConsoleFixture(
       });
     },
     finish(run: Run, text: string) {
+      // Nobody wrote the greeting's input, so no owner message is kept.
+      const greeting = run.sourceRef === 'welcome';
+      const replyMessageId = greeting ? 'hello_1' : 'reply_1';
       Object.assign(run, {
         status: 'completed',
         finishedAtMs: 30,
-        replyMessageId: 'reply_1',
+        replyMessageId,
       });
       state.snapshotRuns = [];
       state.sessions.find((s) => s.id === run.sessionId)!.activeRuns = 0;
-      state.messages[run.sessionId].push({
-        id: 'user_1',
-        role: 'user',
-        text: run.input.text,
-        attachments: [],
-        metadata: { runId: run.id },
-        createdAtMs: 10,
-      });
+      if (!greeting)
+        state.messages[run.sessionId].push({
+          id: 'user_1',
+          role: 'user',
+          text: run.input.text,
+          attachments: [],
+          metadata: { runId: run.id },
+          createdAtMs: 10,
+        });
       state.messages[run.sessionId].push(...(toolMessages.get(run.id) ?? []));
       state.messages[run.sessionId].push({
-        id: 'reply_1',
+        id: replyMessageId,
         role: 'assistant',
         text,
         attachments: [],

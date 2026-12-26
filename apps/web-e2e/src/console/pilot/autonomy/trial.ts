@@ -26,7 +26,7 @@ async function submit(page: Page, goal: string, browser: boolean) {
       .getByLabel('Browser policy for next message')
       .selectOption('departures');
   }
-  await page.getByRole('textbox', { name: 'Message Nova' }).fill(goal);
+  await page.getByRole('textbox', { name: 'Message Anima' }).fill(goal);
   const submitted = page.waitForResponse(
     (res) =>
       res.request().method() === 'POST' &&

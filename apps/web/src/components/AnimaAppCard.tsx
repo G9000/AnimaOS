@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
   DaemonConnectionError,
   DaemonHttpError,
@@ -11,7 +12,7 @@ import {
 
 import { systemApi } from '../lib/daemon-api';
 import { RevealedText } from './memory/RevealedText';
-import { SettingsMore, SettingsRow } from './settings/SettingsKit';
+import { SettingsLine, SettingsMore, SettingsRow } from './settings/SettingsKit';
 
 export const ANIMA_APP_POLL_MS = 2_000;
 export const ANIMA_STOPPED =
@@ -23,6 +24,7 @@ export interface AnimaAppClient {
     action: SystemAction,
     options?: SystemActionOptions,
   ): Promise<SystemStatus>;
+  setAutostart(enabled: boolean): Promise<SystemStatus>;
 }
 
 const IN_FLIGHT_LABELS: [keyof SystemInFlight, string][] = [
@@ -103,6 +105,10 @@ export function AnimaAppCard({
   const [stopped, setStopped] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  // Where the switch is being moved to, until the app answers.
+  const [autostartTo, setAutostartTo] = useState<boolean | null>(null);
+  const [autostartError, setAutostartError] = useState<string | null>(null);
+  const autostartHelp = useId();
   // The action the console last sent that takes the server away for a while.
   const away = useRef<SystemAction | null>(null);
   const sequence = useRef(0);
@@ -204,6 +210,22 @@ export function AnimaAppCard({
     }
   }
 
+  async function changeAutostart(enabled: boolean) {
+    // A read already on its way would show the old setting again.
+    sequence.current += 1;
+    setAutostartTo(enabled);
+    setAutostartError(null);
+    try {
+      const next = await client.setAutostart(enabled);
+      sequence.current += 1;
+      if (!unmounted.current) apply(next);
+    } catch (cause) {
+      if (!unmounted.current) setAutostartError(errorText(cause));
+    } finally {
+      if (!unmounted.current) setAutostartTo(null);
+    }
+  }
+
   if (stopped)
     return (
       <SettingsRow
@@ -269,9 +291,34 @@ export function AnimaAppCard({
         <dd>{status.workspace ?? 'Not set'}</dd>
         <dt>Data folder</dt>
         <dd>{status.dataDir}</dd>
-        <dt>Start at login</dt>
-        <dd>{status.autostart ? 'On' : 'Off'}</dd>
       </dl>
+      <SettingsLine
+        as="label"
+        label="Start at login"
+        description={
+          <>
+            <span id={autostartHelp}>
+              Check-ins keep working after a restart.
+            </span>
+            {autostartError && (
+              <span role="alert" className="anima-app-line-error">
+                {autostartError}
+              </span>
+            )}
+          </>
+        }
+      >
+        <Switch
+          aria-label="Start at login"
+          aria-describedby={autostartHelp}
+          aria-busy={autostartTo !== null || undefined}
+          checked={autostartTo ?? status.autostart}
+          disabled={autostartTo !== null || !idle}
+          onCheckedChange={(checked) => void changeAutostart(checked)}
+        >
+          <SwitchThumb />
+        </Switch>
+      </SettingsLine>
       {status.workspaceProblem && (
         <p className="system-error">
           <RevealedText text={status.workspaceProblem} />

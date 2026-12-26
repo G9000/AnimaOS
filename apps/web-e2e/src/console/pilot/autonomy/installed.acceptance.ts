@@ -107,7 +107,7 @@ async function exercise(
               throw new Error('Could not open upgraded console');
             });
             await expect(
-              page.getByRole('textbox', { name: 'Message Nova' }),
+              page.getByRole('textbox', { name: 'Message Anima' }),
             ).toBeVisible();
           } else await setup(page, app, model.provider.model);
           result = await measure(page, app, {

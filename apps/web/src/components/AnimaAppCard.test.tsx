@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import {
@@ -63,6 +63,7 @@ function mockClient(status: SystemStatus) {
   return {
     status: vi.fn().mockResolvedValue(status),
     action: vi.fn().mockResolvedValue(status),
+    setAutostart: vi.fn().mockResolvedValue(status),
   };
 }
 
@@ -87,7 +88,7 @@ describe('AnimaAppCard', () => {
     expect(screen.getByText('v0.3.0, running')).toBeVisible();
     expect(screen.getByText('/Users/me/anima-workspace')).toBeVisible();
     expect(screen.getByText('/Users/me/.animaos-swarm/data')).toBeVisible();
-    expect(screen.getByText('On')).toBeVisible();
+    expect(screen.getByRole('switch', { name: 'Start at login' })).toBeChecked();
     expect(
       screen.getByRole('button', { name: 'Check for updates' }),
     ).toBeVisible();
@@ -372,6 +373,77 @@ describe('AnimaAppCard', () => {
     expect(screen.getByText('Crashed')).toBeVisible();
     expect(screen.getByText(/port in use/)).toBeVisible();
     expect(screen.getByText(/4 seconds/)).toBeVisible();
+  });
+
+  it('turns start at login on and off', async () => {
+    const client = mockClient(supervised({ autostart: false }));
+    await renderCard(client);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const toggle = screen.getByRole('switch', { name: 'Start at login' });
+    expect(toggle).not.toBeChecked();
+
+    client.setAutostart.mockResolvedValue(supervised({ autostart: true }));
+    await user.click(toggle);
+    expect(client.setAutostart).toHaveBeenLastCalledWith(true);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toBeChecked();
+
+    client.setAutostart.mockResolvedValue(supervised({ autostart: false }));
+    await user.click(toggle);
+    expect(client.setAutostart).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('holds the switch while the change is on its way, past an older read', async () => {
+    const client = mockClient(supervised({ autostart: false }));
+    await renderCard(client);
+    let answer!: (status: SystemStatus) => void;
+    client.setAutostart.mockReturnValue(
+      new Promise<SystemStatus>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const toggle = screen.getByRole('switch', { name: 'Start at login' });
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(toggle);
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeDisabled();
+
+    // A read begun before the answer still says off, and lands after it.
+    let late!: (status: SystemStatus) => void;
+    client.status.mockReturnValueOnce(
+      new Promise<SystemStatus>((resolve) => {
+        late = resolve;
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await act(async () => answer(supervised({ autostart: true })));
+    await act(async () => late(supervised({ autostart: false })));
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+  });
+
+  it('says why start at login could not change and keeps it as it was', async () => {
+    const client = mockClient(supervised({ autostart: false }));
+    client.setAutostart.mockRejectedValue(
+      new DaemonHttpError(500, { error: 'Windows refused the login item' }),
+    );
+    await renderCard(client);
+    const toggle = screen.getByRole('switch', { name: 'Start at login' });
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(toggle);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Windows refused the login item',
+    );
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeEnabled();
+    // The next status read does not take the reason away.
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('alert')).toBeVisible();
   });
 
   it('polls the status every two seconds', async () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Run } from '@animaos/sdk';
+
 import { emptyLiveRun, type LiveRun } from './session-events';
 import {
   argumentsSummary,
@@ -7,6 +9,7 @@ import {
   buildTranscript,
   delegatedTaskText,
   formatElapsed,
+  hasWrittenInput,
   isAcceptedBudgetWrapupMessage,
   isOwnerWritten,
   liveToolSteps,
@@ -432,6 +435,36 @@ describe('M53 accepted budget wrap-up message shape', () => {
         ),
       ),
     ).toBe(false);
+  });
+});
+
+describe('the greeting that opens a new main chat', () => {
+  const greeting = (overrides: Partial<Run> = {}) =>
+    runFixture('run_hello', {
+      sourceRef: 'welcome',
+      input: { text: '', attachmentIds: [], skill: null },
+      ...overrides,
+    });
+
+  it('is nobody’s message: not drawn, queued, retried or edited as one', () => {
+    expect(hasWrittenInput(greeting())).toBe(false);
+    expect(isOwnerWritten(greeting())).toBe(false);
+    expect(hasWrittenInput(runFixture('run_1'))).toBe(true);
+    expect(isOwnerWritten(runFixture('run_1'))).toBe(true);
+  });
+
+  it('shows while it is written and leaves nothing when it ends without a reply', () => {
+    const empty = buildHistory({ messages: [] });
+    const placed = (run: Run) =>
+      kinds(placeRuns(empty, { runs: [emptyLiveRun(run)] }));
+    expect(placed(greeting())).toEqual(['run']);
+    expect(placed(greeting({ status: 'running', startedAtMs: 2 }))).toEqual([
+      'run',
+    ]);
+    for (const status of ['failed', 'cancelled', 'interrupted'] as const)
+      expect(
+        placed(greeting({ status, startedAtMs: 2, finishedAtMs: 3 })),
+      ).toEqual([]);
   });
 });
 

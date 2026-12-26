@@ -1600,7 +1600,7 @@ describe('ViewHarness workspace controller', () => {
     expect(listAgents).toHaveBeenCalledTimes(2);
   });
 
-  it('recovers first-run setup with independent retries and keeps the chosen name and model', async () => {
+  it('recovers first-run setup with independent retries and keeps the chosen model', async () => {
     const user = userEvent.setup();
     const runPoll = capturePollTimer();
     const health = vi
@@ -1619,6 +1619,11 @@ describe('ViewHarness workspace controller', () => {
     const create = vi
       .spyOn(daemon, 'createAgent')
       .mockResolvedValue({ agent: nova });
+    vi.spyOn(daemon, 'localProviders').mockResolvedValue({ servers: [] });
+    vi.spyOn(daemon, 'testProvider').mockResolvedValue({
+      ok: true,
+      latencyMs: 5,
+    });
 
     render(<ViewHarness />);
     const retryConnection = await screen.findByRole('button', {
@@ -1646,6 +1651,7 @@ describe('ViewHarness workspace controller', () => {
     });
     await user.click(retryWorkspace);
     await user.click(screen.getByRole('button', { name: 'Set up Anima' }));
+    await user.click(screen.getByRole('button', { name: 'Choose model' }));
 
     const retryProviders = await screen.findByRole('button', {
       name: 'Retry providers',
@@ -1655,30 +1661,27 @@ describe('ViewHarness workspace controller', () => {
     catalog.mockResolvedValue({ providers });
     await user.click(retryProviders);
     expect(workspace).toHaveBeenCalledTimes(workspaceChecks);
-    await user.selectOptions(screen.getByLabelText('Model'), '__custom__');
-    await user.type(screen.getByLabelText('Custom model'), 'gpt-custom');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    const name = screen.getByRole('textbox', { name: 'Agent name' });
-    await user.clear(name);
-    await user.type(name, 'Nova');
+    await user.selectOptions(
+      await screen.findByLabelText('Model'),
+      '__custom__',
+    );
+    const model = screen.getByLabelText('Custom model');
+    await user.type(model, 'gpt-custom');
 
     agents.mockRejectedValue(new Error('Offline'));
     await act(async () => runPoll());
-    expect(name).toHaveValue('Nova');
+    expect(model).toHaveValue('gpt-custom');
     const reconnect = screen.getByRole('button', { name: 'Retry connection' });
     agents.mockResolvedValue({ agents: [] });
     await user.click(reconnect);
-    expect(name).toHaveValue('Nova');
+    expect(model).toHaveValue('gpt-custom');
     expect(catalog).toHaveBeenCalledTimes(2);
 
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(screen.getByRole('button', { name: "Skip, I'll type" }));
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Nova',
-        model: 'gpt-custom',
-      }),
+    await user.click(screen.getByRole('button', { name: 'Create agent' }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gpt-custom' }),
+      ),
     );
     await openChat();
     await user.type(

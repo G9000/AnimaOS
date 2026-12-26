@@ -11,6 +11,7 @@ import { staticAsset } from './fixtures/static';
 const LOOPBACK = '127.0.0.1';
 const MODEL = 'ani34-local';
 const PROMPT = 'Hello from the isolated onboarding case.';
+const GREETING = 'Hi. What should I call you?';
 const REPLY = 'Hello from your recovered companion.';
 
 async function listen(server: Server) {
@@ -46,8 +47,9 @@ test('first-run recovery completes one real daemon run and persists its reply', 
   const binary = resolve(
     process.env['ANIMA_ANI34_DAEMON_BINARY'] ??
       join(
-        __dirname,
-        '../../../../target/cargo/debug',
+        process.env['CARGO_TARGET_DIR'] ??
+          join(__dirname, '../../../../target/cargo'),
+        'debug',
         process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
       ),
   );
@@ -63,7 +65,10 @@ test('first-run recovery completes one real daemon run and persists its reply', 
   const keyFile = join(profile, 'owner-token');
 
   let providerReady = false;
-  const providerRequests: Array<'turn' | 'title' | 'unexpected'> = [];
+  let keyRefused = true;
+  const providerRequests: Array<
+    'refused' | 'test' | 'greeting' | 'turn' | 'title' | 'unexpected'
+  > = [];
   const provider = createServer(async (req, res) => {
     if (
       req.method !== 'POST' ||
@@ -96,6 +101,19 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         res.writeHead(422).end();
         return;
       }
+      // Setup asks the model for one word before it creates anything, then the
+      // new agent speaks first.
+      const system = messages
+        .filter(({ role }) => role === 'system')
+        .map(({ content }) => content)
+        .join('\n');
+      const isTest = system === 'Reply with one short word.';
+      const isGreeting = system.includes('You are opening this conversation.');
+      if (isTest && keyRefused) {
+        providerRequests.push('refused');
+        res.writeHead(401).end();
+        return;
+      }
       // Metered title generation uses the same streaming transport as the turn.
       const isTitle =
         messages[0]?.role === 'system' &&
@@ -103,6 +121,8 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         messages[1]?.role === 'user' &&
         messages[1].content === `First message:\n${PROMPT}\n\nReply:\n${REPLY}`;
       if (
+        !isTest &&
+        !isGreeting &&
         !isTitle &&
         !messages.some(
           ({ role, content }) => role === 'user' && content === PROMPT,
@@ -112,14 +132,19 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         res.writeHead(422).end();
         return;
       }
-      providerRequests.push(isTitle ? 'title' : 'turn');
+      const [kind, answer] = isTest
+        ? (['test', 'OK'] as const)
+        : isGreeting
+          ? (['greeting', GREETING] as const)
+          : isTitle
+            ? (['title', 'Recovered companion greeting'] as const)
+            : (['turn', REPLY] as const);
+      providerRequests.push(kind);
       const frame = JSON.stringify({
         choices: [
           {
             index: 0,
-            delta: {
-              content: isTitle ? 'Recovered companion greeting' : REPLY,
-            },
+            delta: { content: answer },
             finish_reason: 'stop',
           },
         ],
@@ -323,18 +348,17 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     expect(providerRequests).toEqual([]);
     expect(connectorRequests).toBe(0);
     expect(externalRequests).toBe(0);
-    for (const [path, field] of [
-      ['/api/agents', 'agents'],
-      ['/api/memories/recent', 'memories'],
-    ] as const) {
+    const read = async (path: string) => {
       const response = await fetch(new URL(path, daemonOrigin), {
         headers: { Authorization: `Bearer ${ownerToken}` },
         redirect: 'error',
         signal: AbortSignal.timeout(1000),
       });
       expect(response.ok).toBe(true);
-      expect((await response.json())[field]).toEqual([]);
-    }
+      return response.json();
+    };
+    expect((await read('/api/agents')).agents).toEqual([]);
+    expect((await read('/api/memories/recent')).memories).toEqual([]);
     await stopDaemon();
     providerCatalogUnavailable = true;
     await page.reload();
@@ -347,6 +371,9 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(setup).toBeEnabled();
     await setup.focus();
     await page.keyboard.press('Enter');
+    const permissions = page.getByRole('button', { name: /^Permissions/ });
+    await expect(permissions).toContainText('Operate');
+    await page.getByRole('button', { name: 'Choose model' }).click();
     const retryProviders = page.getByRole('button', {
       name: 'Retry providers',
     });
@@ -358,21 +385,22 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await retryProviders.click();
     await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
     await page.getByLabel('Custom model').fill(MODEL);
-    const next = page.getByRole('button', { name: 'Continue', exact: true });
-    await next.click();
-    await page.getByRole('textbox', { name: 'Agent name' }).fill('Nova');
-    await next.click();
-    await expect(
-      page.getByRole('radio', { name: /^Operate.*Recommended/ }),
-    ).toBeChecked();
-    await next.click();
-    await page.getByRole('button', { name: "Skip, I'll type" }).click();
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+    const refusal = page.getByRole('alert');
+    await expect(refusal).toContainText('OpenAI');
+    await expect(page.getByLabel('Custom model')).toHaveValue(MODEL);
+    expect(providerRequests).toEqual(['refused']);
+    expect((await read('/api/workspace')).configured).toBe(false);
+    expect((await read('/api/agents')).agents).toEqual([]);
+    keyRefused = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page).toHaveURL(/#\/s\//);
-    const composer = page.getByRole('textbox', { name: 'Message Nova' });
+    const composer = page.getByRole('textbox', { name: 'Message Anima' });
     await expect(composer).toBeEditable();
     await expect(composer).toHaveValue('');
+    await expect(page.getByText(GREETING, { exact: true })).toBeVisible();
     expect(runSubmissions).toBe(0);
-    expect(providerRequests).toEqual([]);
+    expect(providerRequests).toEqual(['refused', 'test', 'greeting']);
     await composer.fill(PROMPT);
     expect(runSubmissions).toBe(0);
     const accepted = page.waitForResponse(
@@ -466,7 +494,10 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       messages.filter(
         (message: { role: string }) => message.role === 'assistant',
       ),
-    ).toEqual([expect.objectContaining({ text: REPLY })]);
+    ).toEqual([
+      expect.objectContaining({ text: GREETING }),
+      expect.objectContaining({ text: REPLY }),
+    ]);
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
 
@@ -510,7 +541,11 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       if (mode === 'custom') await expect(blocked).toBeChecked();
     }
     expect(runSubmissions).toBe(1);
-    expect([['turn'], ['turn', 'title']]).toContainEqual(providerRequests);
+    const setupRequests = ['refused', 'test', 'greeting'];
+    expect([
+      [...setupRequests, 'turn'],
+      [...setupRequests, 'turn', 'title'],
+    ]).toContainEqual(providerRequests);
   } catch (error) {
     failures.push(error);
   } finally {

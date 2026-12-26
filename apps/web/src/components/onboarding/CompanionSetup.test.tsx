@@ -1,5 +1,6 @@
 import {
   act,
+  fireEvent,
   getConfig,
   render,
   screen,
@@ -18,12 +19,16 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { DEFAULT_APPROVAL_POLICY } from '@animaos/sdk';
+import { DEFAULT_APPROVAL_POLICY, type ProviderTestResult } from '@animaos/sdk';
 import {
   personalitySection,
   updatePersonalitySection,
 } from '../../lib/personality-document';
-import { daemon, type DaemonProvider } from '../../lib/daemon-api';
+import {
+  daemon,
+  MODEL_SUGGESTIONS,
+  type DaemonProvider,
+} from '../../lib/daemon-api';
 import { CompanionSetup } from './CompanionSetup';
 
 const providers: DaemonProvider[] = [
@@ -34,6 +39,15 @@ const providers: DaemonProvider[] = [
     requiresKey: true,
     apiKeyEnvs: ['OPENAI_API_KEY'],
   },
+];
+const servers = (running: boolean) => [
+  {
+    id: 'ollama',
+    label: 'Ollama (local)',
+    running,
+    models: running ? ['qwen3:8b', 'gemma3:4b'] : [],
+  },
+  { id: 'vllm', label: 'vLLM (local)', running: false, models: [] },
 ];
 const freshWorkspace = {
   configured: false,
@@ -47,8 +61,16 @@ afterEach(() => {
   localStorage.clear();
 });
 let setAutonomy: MockInstance<typeof daemon.setAutonomy>;
+let testProvider: MockInstance<typeof daemon.testProvider>;
+let localProviders: MockInstance<typeof daemon.localProviders>;
 beforeEach(() => {
   vi.spyOn(daemon, 'inspectWorkspace').mockResolvedValue({ found: false });
+  testProvider = vi
+    .spyOn(daemon, 'testProvider')
+    .mockResolvedValue({ ok: true, latencyMs: 5 });
+  localProviders = vi
+    .spyOn(daemon, 'localProviders')
+    .mockResolvedValue({ servers: servers(true) });
   setAutonomy = vi
     .spyOn(daemon, 'setAutonomy')
     .mockImplementation(async (_id, patch) => ({
@@ -80,22 +102,16 @@ async function start(user: UserEvent) {
   await user.click(button('Set up Anima'));
 }
 
-async function toAccess(user: UserEvent) {
+async function toModel(user: UserEvent) {
   await start(user);
-  await user.click(button('Continue'));
-  await user.click(button('Continue'));
+  await user.click(button('Choose model'));
   expect(
-    screen.getByRole('heading', { name: 'Where anima works' }),
+    await screen.findByRole('heading', { name: 'Choose a model' }),
   ).toBeVisible();
 }
 
-async function toVoice(user: UserEvent) {
-  await toAccess(user);
-  await user.click(button('Continue'));
-  expect(
-    await screen.findByRole('heading', { name: 'Give it a voice.' }),
-  ).toBeVisible();
-}
+const openPermissions = (user: UserEvent) =>
+  user.click(screen.getByRole('button', { name: /^Permissions/ }));
 
 async function openExisting(user: UserEvent) {
   await waitFor(() => expect(button('Open workspace')).toBeEnabled());
@@ -115,38 +131,46 @@ describe('CompanionSetup', () => {
     defaultRoot: '/data/workspace',
   };
 
-  it('starts a new agent in the panel without repeating the welcome page', async () => {
+  it('names a new agent in the panel without repeating the welcome page', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(savedWorkspace);
-    renderSetup({ embedded: true });
-    expect(
-      screen.queryByRole('button', { name: 'Set up Anima' }),
-    ).not.toBeInTheDocument();
-    await waitFor(() => expect(button('Continue')).toBeEnabled());
-    expect(
-      screen.queryByRole('button', { name: 'Back' }),
-    ).not.toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    expect(
-      screen.queryByRole('radio', { name: /Before every change/ }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('radio', { name: /^Operate.*Recommended/ }),
-    ).toBeChecked();
-    await user.click(screen.getByRole('radio', { name: /^Full access/ }));
-    expect(
-      screen.getByText(/your (operating system|computer) account.*network/i),
-    ).toBeVisible();
+    const bootstrap = vi.spyOn(daemon, 'bootstrapWorkspace');
     const create = vi
       .spyOn(daemon, 'createAgent')
       .mockResolvedValue({ agent: { state: { id: 'new' } } } as never);
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    renderSetup({ embedded: true });
+    const user = userEvent.setup();
+    expect(
+      screen.getByRole('heading', { name: 'Name your agent' }),
+    ).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Set up Anima' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    const name = screen.getByRole('textbox', { name: 'Agent name' });
+    expect(name).toHaveValue('');
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Workspace folder' }),
+      ).toHaveValue('/saved'),
+    );
+    expect(button('Choose model')).toBeDisabled();
+    await user.type(name, 'Scout');
+    await openPermissions(user);
+    await user.click(screen.getByRole('radio', { name: /^Full access/ }));
+    await user.click(button('Choose model'));
+    await user.click(button('Back'));
+    expect(screen.getByRole('textbox', { name: 'Agent name' })).toHaveValue(
+      'Scout',
+    );
+    await user.click(button('Choose model'));
+    await user.click(button('Create agent'));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0][0].permissionMode).toBe('full_access');
-    expect(create.mock.calls[0][0]).not.toHaveProperty('tools');
-    expect(create.mock.calls[0][0]).not.toHaveProperty('permissionPolicy');
+    expect(testProvider).toHaveBeenCalledOnce();
+    expect(bootstrap).not.toHaveBeenCalled();
+    const agent = create.mock.calls[0][0];
+    expect(agent.name).toBe('Scout');
+    expect(agent.system).toContain('You are Scout,');
+    expect(agent.permissionMode).toBe('full_access');
+    expect(agent).not.toHaveProperty('tools');
+    expect(agent).not.toHaveProperty('permissionPolicy');
     expect(setAutonomy).not.toHaveBeenCalled();
   });
 
@@ -163,12 +187,12 @@ describe('CompanionSetup', () => {
     const create = vi.spyOn(daemon, 'createAgent');
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Change folder'));
-    const input = screen.getByRole('textbox', { name: 'New home folder' });
+    const input = screen.getByRole('textbox', { name: 'New workspace folder' });
     await user.clear(input);
     await user.type(input, '/new');
-    expect(button('Continue')).toBeDisabled();
+    expect(button('Choose model')).toBeDisabled();
     expect(button('Back')).toBeDisabled();
     await user.click(button('Check folder'));
     expect(save).not.toHaveBeenCalled();
@@ -180,7 +204,7 @@ describe('CompanionSetup', () => {
       });
     await user.click(button('Use this folder'));
     expect(
-      await screen.findByRole('textbox', { name: 'Home folder' }),
+      await screen.findByRole('textbox', { name: 'Workspace folder' }),
     ).toHaveValue('/new');
     expect(save).toHaveBeenCalledExactlyOnceWith({
       rootPath: '/new',
@@ -189,7 +213,7 @@ describe('CompanionSetup', () => {
       values: ['Care'],
     });
     expect(validate).toHaveBeenCalledOnce();
-    expect(button('Continue')).toBeEnabled();
+    expect(button('Choose model')).toBeEnabled();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -199,15 +223,15 @@ describe('CompanionSetup', () => {
     const lock = vi.fn();
     renderSetup({ onWorkspaceEditingChange: lock });
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Change folder'));
     expect(lock).toHaveBeenLastCalledWith(true);
     await user.click(button('Cancel folder change'));
-    expect(screen.getByRole('textbox', { name: 'Home folder' })).toHaveValue(
-      '/saved',
-    );
+    expect(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+    ).toHaveValue('/saved');
     expect(save).not.toHaveBeenCalled();
-    expect(button('Continue')).toBeEnabled();
+    expect(button('Choose model')).toBeEnabled();
     expect(lock).toHaveBeenLastCalledWith(false);
   });
 
@@ -217,12 +241,12 @@ describe('CompanionSetup', () => {
     const save = vi.spyOn(daemon, 'putWorkspace');
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Change folder'));
     await user.click(button('Check folder'));
     expect(button('Use this folder')).toBeEnabled();
     await user.type(
-      screen.getByRole('textbox', { name: 'New home folder' }),
+      screen.getByRole('textbox', { name: 'New workspace folder' }),
       '/different',
     );
     expect(button('Check folder')).toBeEnabled();
@@ -238,7 +262,7 @@ describe('CompanionSetup', () => {
     const save = vi.spyOn(daemon, 'putWorkspace');
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Change folder'));
     await user.click(button('Check folder'));
     vi.mocked(daemon.getWorkspace).mockResolvedValue({
@@ -249,9 +273,9 @@ describe('CompanionSetup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'workspace changed elsewhere',
     );
-    expect(screen.getByRole('textbox', { name: 'Home folder' })).toHaveValue(
-      '/elsewhere',
-    );
+    expect(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+    ).toHaveValue('/elsewhere');
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -266,9 +290,9 @@ describe('CompanionSetup', () => {
       .mockRejectedValue(new Error('Connection lost'));
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Change folder'));
-    const input = screen.getByRole('textbox', { name: 'New home folder' });
+    const input = screen.getByRole('textbox', { name: 'New workspace folder' });
     await user.clear(input);
     await user.type(input, '/new');
     await user.click(button('Check folder'));
@@ -276,10 +300,10 @@ describe('CompanionSetup', () => {
     expect(
       await screen.findByRole('button', { name: 'Check saved folder' }),
     ).toBeVisible();
-    expect(button('Continue')).toBeDisabled();
+    expect(button('Choose model')).toBeDisabled();
     await user.click(button('Check saved folder'));
     expect(button('Check saved folder')).toBeVisible();
-    expect(button('Continue')).toBeDisabled();
+    expect(button('Choose model')).toBeDisabled();
     expect(save).toHaveBeenCalledOnce();
     vi.mocked(daemon.getWorkspace).mockResolvedValue({
       ...savedWorkspace,
@@ -292,139 +316,9 @@ describe('CompanionSetup', () => {
     });
     await user.click(button('Check saved folder'));
     expect(
-      await screen.findByRole('textbox', { name: 'Home folder' }),
+      await screen.findByRole('textbox', { name: 'Workspace folder' }),
     ).toHaveValue('/canonical/new');
     expect(save).toHaveBeenCalledOnce();
-  });
-
-  it('creates once and verifies optional M.O.T.H.E.R pairing before completing', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const agent = { state: { id: 'new-companion', name: 'Anima' } };
-    const create = vi
-      .spyOn(daemon, 'bootstrapWorkspace')
-      .mockResolvedValue({ agent } as never);
-    const load = vi.spyOn(daemon, 'workspaceContext').mockResolvedValue({
-      revision: 'r1',
-      status: 'independent',
-      binding: null,
-      connections: [],
-    });
-    const completed = vi.fn();
-    renderSetup({ onCreated: completed });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Connect M.O.T.H.E.R' }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('form', { name: 'Connect M.O.T.H.E.R' }),
-    ).toBeVisible();
-    expect(await screen.findByText('Not paired yet')).toBeVisible();
-    expect(create).toHaveBeenCalledOnce();
-    expect(completed).not.toHaveBeenCalled();
-    expect(create.mock.calls[0][0].agent.system).toContain(
-      'Suggest a useful next step',
-    );
-    expect(create.mock.calls[0][0].agent.system).not.toContain(
-      'You are M.O.T.H.E.R',
-    );
-    load.mockResolvedValue({
-      revision: 'r2',
-      status: 'configured',
-      binding: {
-        connectionId: 'mother',
-        tool: 'mother_get_context',
-        mode: 'companion',
-        workspaceId: 'w',
-        generation: 'g',
-        subject: 'new-companion',
-      },
-      connections: [
-        {
-          id: 'mother',
-          label: 'M.O.T.H.E.R',
-          state: 'ready',
-          tool: 'mother_get_context',
-        },
-      ],
-    });
-    await user.click(button('Check connection'));
-    expect(await screen.findByText('Saved connection ready')).toBeVisible();
-    await user.click(button('Continue'));
-    expect(completed).toHaveBeenCalledExactlyOnceWith(agent);
-    expect(create).toHaveBeenCalledOnce();
-  });
-
-  it('can finish optional pairing later without changing another agent or pretending a connection exists', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const agent = { state: { id: 'new-companion', name: 'Anima' } };
-    const create = vi
-      .spyOn(daemon, 'bootstrapWorkspace')
-      .mockResolvedValue({ agent } as never);
-    vi.spyOn(daemon, 'workspaceContext').mockResolvedValue({
-      revision: 'r1',
-      status: 'independent',
-      binding: null,
-      connections: [],
-    });
-    const save = vi.spyOn(daemon, 'saveWorkspaceContext');
-    const completed = vi.fn();
-    renderSetup({ onCreated: completed });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(await screen.findByText('Not paired yet')).toBeVisible();
-    expect(
-      screen.getByText(
-        /Until paired, this companion uses its local personality and memory/,
-      ),
-    ).toBeVisible();
-    await user.click(button('Finish pairing later'));
-    expect(completed).toHaveBeenCalledExactlyOnceWith(agent);
-    expect(create).toHaveBeenCalledOnce();
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it('can defer pairing after creating a companion without repeating setup', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const agent = { state: { id: 'anima', name: 'Anima' } };
-    const create = vi
-      .spyOn(daemon, 'bootstrapWorkspace')
-      .mockResolvedValue({ agent } as never);
-    vi.spyOn(daemon, 'workspaceContext').mockResolvedValue({
-      revision: 'r1',
-      status: 'independent',
-      binding: null,
-      connections: [],
-    });
-    const completed = vi.fn();
-    renderSetup({ onCreated: completed });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    expect(
-      screen.queryByRole('button', { name: 'Coder' }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: /M\.O\.T\.H\.E\.R/ }));
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Connect M.O.T.H.E.R' }),
-    ).toBeVisible();
-    expect(completed).not.toHaveBeenCalled();
-    await user.click(button('Finish pairing later'));
-    expect(completed).toHaveBeenCalledExactlyOnceWith(agent);
-    expect(create).toHaveBeenCalledOnce();
   });
 
   it('uses a chosen ordinary folder for a new companion', async () => {
@@ -437,13 +331,15 @@ describe('CompanionSetup', () => {
     } as never);
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.click(button('Browse'));
-    expect(screen.getByRole('textbox', { name: 'Home folder' })).toHaveValue(
-      '/my/existing/files',
+    expect(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+    ).toHaveValue('/my/existing/files');
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
     );
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(daemon.inspectWorkspace).toHaveBeenCalledWith('/my/existing/files');
     expect(create.mock.calls[0][0].workspace.rootPath).toBe(
@@ -467,13 +363,19 @@ describe('CompanionSetup', () => {
     const created = vi.fn();
     renderSetup({ onCreated: created });
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
     await user.type(
-      screen.getByRole('textbox', { name: 'Home folder' }),
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
       '{Control>}a{/Control}/saved/workspace',
     );
-    await user.click(button('Continue'));
-    expect(await screen.findByText('Continue my work')).toBeVisible();
+    await user.click(button('Choose model'));
+    expect(
+      await screen.findByRole('heading', { name: 'My workspace' }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole('heading', { name: 'Already set up' }),
+    ).toBeVisible();
+    expect(screen.getByText('OpenAI · gpt-test')).toBeVisible();
     expect(screen.getByText('Ari')).toBeVisible();
     expect(bootstrap).not.toHaveBeenCalled();
     await user.click(button('Resume workspace'));
@@ -483,6 +385,7 @@ describe('CompanionSetup', () => {
     expect(created).toHaveBeenCalledWith(
       expect.objectContaining({ state: { id: 'ari' } }),
     );
+    expect(testProvider).not.toHaveBeenCalled();
   });
 
   it('can inspect and resume a saved workspace before a provider is configured', async () => {
@@ -519,10 +422,10 @@ describe('CompanionSetup', () => {
     const bootstrap = vi.spyOn(daemon, 'bootstrapWorkspace');
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
-    await user.click(button('Continue'));
+    await start(user);
+    await user.click(button('Choose model'));
     expect(await screen.findByText('Saved')).toBeVisible();
-    await user.click(screen.getByRole('textbox', { name: 'Home folder' }));
+    await user.click(screen.getByRole('textbox', { name: 'Workspace folder' }));
     await user.keyboard('{Enter}');
     expect(daemon.inspectWorkspace).toHaveBeenCalledOnce();
     expect(bootstrap).not.toHaveBeenCalled();
@@ -536,13 +439,13 @@ describe('CompanionSetup', () => {
     const bootstrap = vi.spyOn(daemon, 'bootstrapWorkspace');
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
-    await user.click(button('Continue'));
+    await start(user);
+    await user.click(button('Choose model'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Invalid anima.yaml',
     );
     expect(
-      screen.getByRole('heading', { name: 'Where anima works' }),
+      screen.getByRole('heading', { name: 'Where should I work?' }),
     ).toBeVisible();
     expect(bootstrap).not.toHaveBeenCalled();
   });
@@ -558,14 +461,14 @@ describe('CompanionSetup', () => {
     renderSetup();
     const user = userEvent.setup();
     await openExisting(user);
-    const folder = screen.getByRole('textbox', { name: 'Home folder' });
+    const folder = screen.getByRole('textbox', { name: 'Workspace folder' });
     await user.click(button('Check folder'));
     await user.clear(folder);
     await user.type(folder, '/another/folder');
     resolveInspect({ found: false });
     await waitFor(() => expect(button('Check folder')).toBeEnabled());
     expect(
-      screen.queryByText(/No saved Anima workspace found here/),
+      screen.queryByText(/No Anima workspace here/),
     ).not.toBeInTheDocument();
   });
 
@@ -580,7 +483,7 @@ describe('CompanionSetup', () => {
     renderSetup();
     const user = userEvent.setup();
     await openExisting(user);
-    const folder = screen.getByRole('textbox', { name: 'Home folder' });
+    const folder = screen.getByRole('textbox', { name: 'Workspace folder' });
     await user.click(button('Browse'));
     await user.clear(folder);
     await user.type(folder, '/typed/folder');
@@ -621,7 +524,7 @@ describe('CompanionSetup', () => {
       ],
     });
     const user = userEvent.setup();
-    await start(user);
+    await toModel(user);
     expect(await screen.findByText('Connected · synthetic-plan')).toBeVisible();
     expect(
       screen.getByRole('radio', { name: /Use my ChatGPT plan/ }),
@@ -629,7 +532,7 @@ describe('CompanionSetup', () => {
     expect(
       screen.getByRole('combobox', { name: 'Model', exact: true }),
     ).toHaveValue('');
-    expect(button('Continue')).toBeDisabled();
+    expect(button('Create workspace')).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -659,13 +562,13 @@ describe('CompanionSetup', () => {
       ],
     });
     const user = userEvent.setup();
-    await start(user);
-    await user.click(screen.getByRole('radio', { name: /Paste an API key/ }));
+    await toModel(user);
+    await user.click(screen.getByRole('radio', { name: /Use an API key/ }));
     expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
     const field = screen.getByLabelText('API key for Anthropic');
     expect(field).toHaveAttribute('type', 'password');
     await user.type(field, 'sk-ant-secret-wxyz');
-    await user.click(button('Add API key'));
+    await user.click(button('Add key'));
     expect(add).toHaveBeenCalledWith('anthropic', {
       key: 'sk-ant-secret-wxyz',
     });
@@ -692,8 +595,8 @@ describe('CompanionSetup', () => {
       ],
     });
     const user = userEvent.setup();
-    await start(user);
-    await user.click(screen.getByRole('radio', { name: /Paste an API key/ }));
+    await toModel(user);
+    await user.click(screen.getByRole('radio', { name: /Use an API key/ }));
     expect(
       await screen.findByText(
         'Keys added here last until the daemon restarts. Set ANIMAOS_RS_PROVIDER_KEYS_FILE to keep them.',
@@ -733,7 +636,7 @@ describe('CompanionSetup', () => {
       ],
     });
     const user = userEvent.setup();
-    await start(user);
+    await toModel(user);
     expect(await screen.findByText('Connected · synthetic-plan')).toBeVisible();
     await waitFor(() => expect(retryProviders).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -782,7 +685,7 @@ describe('CompanionSetup', () => {
         },
       ],
     });
-    await start(user);
+    await toModel(user);
     await screen.findByText(/Model metadata has not been refreshed/);
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Model' }),
@@ -811,17 +714,16 @@ describe('CompanionSetup', () => {
     expect(screen.getByRole('textbox', { name: 'Custom model' })).toHaveValue(
       'Owner.Exact/Model',
     );
-    await user.click(button('Continue'));
-    const agentName = screen.getByRole('textbox', { name: 'Agent name' });
-    await user.clear(agentName);
-    await user.type(agentName, 'Kept name');
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    await user.click(button('Create workspace'));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith(
+      'chatgpt',
+      'Owner.Exact/Model',
+    );
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         agent: expect.objectContaining({
-          name: 'Kept name',
+          name: 'Anima',
           provider: 'chatgpt',
           model: 'Owner.Exact/Model',
         }),
@@ -855,21 +757,23 @@ describe('CompanionSetup', () => {
       ],
     });
     const user = userEvent.setup();
-    await start(user);
+    await toModel(user);
     return { user, create };
   }
 
   it('uses the configured real provider instead of a mock default', async () => {
     const { user, create } = await startWithRealProvider(true);
-    await toVoiceFromModel(user);
-    await user.click(button('Finish'));
+    await user.click(button('Create workspace'));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0][0].agent.provider).toBe('openai');
   });
 
-  it('refuses to create with a mock default when no real provider is configured', async () => {
+  it('never falls back to a mock when no real provider can be used', async () => {
+    localProviders.mockResolvedValue({ servers: servers(false) });
     const { create } = await startWithRealProvider(false);
-    expect(button('Continue')).toBeDisabled();
+    await screen.findByText(/No model server is running/);
+    expect(screen.queryByText(/Deterministic/)).toBeNull();
+    expect(button('Create workspace')).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -881,9 +785,8 @@ describe('CompanionSetup', () => {
     const created = vi.fn();
     renderSetup({ onCreated: created });
     const user = userEvent.setup();
-    await toVoice(user);
-    expect(screen.queryByText('Team')).not.toBeInTheDocument();
-    await user.click(button('Finish'));
+    await toModel(user);
+    await user.click(button('Create workspace'));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0][0]).toMatchObject({
       workspace: {
@@ -918,10 +821,13 @@ describe('CompanionSetup', () => {
         .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
       renderSetup();
       const user = userEvent.setup();
-      await toAccess(user);
+      await start(user);
+      await openPermissions(user);
       await user.click(screen.getByRole('radio', { name: label }));
-      await user.click(button('Continue'));
-      await user.click(await screen.findByRole('button', { name: 'Finish' }));
+      await user.click(button('Choose model'));
+      await user.click(
+        await screen.findByRole('button', { name: 'Create workspace' }),
+      );
       await waitFor(() => expect(create).toHaveBeenCalledOnce());
       expect(create.mock.calls[0][0].agent.permissionMode).toBe(profile);
       expect(create.mock.calls[0][0].agent).not.toHaveProperty('tools');
@@ -932,7 +838,7 @@ describe('CompanionSetup', () => {
     },
   );
 
-  it('carries introductions and permissions into the new companion', async () => {
+  it('carries custom permissions and a balanced personality into the new companion', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     const create = vi
       .spyOn(daemon, 'bootstrapWorkspace')
@@ -940,13 +846,7 @@ describe('CompanionSetup', () => {
     renderSetup();
     const user = userEvent.setup();
     await start(user);
-    await user.click(button('Continue'));
-    await user.type(screen.getByRole('textbox', { name: 'Your name' }), 'Sam');
-    await user.click(screen.getByRole('radio', { name: /Driven/ }));
-    expect(
-      screen.getByText(/Good (morning|afternoon|evening), Sam\./),
-    ).toBeInTheDocument();
-    await user.click(button('Continue'));
+    await openPermissions(user);
     await user.click(screen.getByRole('radio', { name: /^Custom/ }));
     await user.click(screen.getByText('Specific permissions'));
     await user.click(
@@ -959,23 +859,23 @@ describe('CompanionSetup', () => {
       within(exec).getByRole('radio', { name: 'Ask me first' }),
     ).toBeChecked();
     await user.click(within(exec).getByRole('radio', { name: 'Block' }));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
+    );
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const agent = create.mock.calls[0][0].agent;
-    expect(agent.system).toContain("The owner's name is Sam.");
-    expect(agent.system).toContain('Take the lead');
+    expect(agent.system).not.toContain("The owner's name is");
     expect(agent.style).toBeFalsy();
     expect(personalitySection(agent.system, 'communication')).toContain(
-      'Take the lead',
+      'Suggest a useful next step',
     );
     const quieter = updatePersonalitySection(
       agent.system,
       'communication',
       'Be quiet.',
     );
-    expect(quieter).not.toContain('Take the lead');
-    expect(quieter).toContain("The owner's name is Sam.");
+    expect(quieter).not.toContain('Suggest a useful next step');
     expect(quieter).toContain('## Default conversation behavior');
     expect(personalitySection(quieter, 'boundaries')).toContain('publishing');
     expect(agent.permissionMode).toBe('custom');
@@ -1014,13 +914,14 @@ describe('CompanionSetup', () => {
     renderSetup();
     const user = userEvent.setup();
     await start(user);
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
+    await openPermissions(user);
     await user.click(screen.getByRole('radio', { name: /^Custom/ }));
     await user.click(screen.getByRole('switch', { name: 'Workspace files' }));
     await user.click(screen.getByRole('radio', { name: /^Operate/ }));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
+    );
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0][0].agent.permissionMode).toBe('operate');
     expect(create.mock.calls[0][0].agent).not.toHaveProperty('tools');
@@ -1038,7 +939,12 @@ describe('CompanionSetup', () => {
     const onCreated = vi.fn();
     renderSetup({ onCreated });
     const user = userEvent.setup();
-    await toAccess(user);
+    await start(user);
+    const row = screen.getByRole('button', { name: /^Permissions/ });
+    expect(row).toHaveTextContent('Operate');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(/^Edit files, run programs/)).toBeVisible();
+    await user.click(row);
     const selections = within(
       screen.getByRole('radiogroup', { name: 'Permission mode' }),
     );
@@ -1055,63 +961,21 @@ describe('CompanionSetup', () => {
         name: /Only for risky things|Before every change/,
       }),
     ).toBeNull();
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    const warning = /Programs can read and change files outside this folder/;
+    await user.click(selections.getByRole('radio', { name: /^Full access/ }));
+    expect(screen.getByText(warning)).toBeVisible();
+    await user.click(row);
+    expect(screen.getByText(warning)).toBeVisible();
+    await user.click(row);
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
+    expect(screen.queryByText(warning)).toBeNull();
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
+    );
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
     expect(setAutonomy).not.toHaveBeenCalled();
     expect(setPolicy).not.toHaveBeenCalled();
-  });
-
-  it('uploads a chosen avatar after the companion is created', async () => {
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    vi.spyOn(daemon, 'bootstrapWorkspace').mockResolvedValue({
-      agent: { state: { id: 'main' } },
-    } as never);
-    const upload = vi.spyOn(daemon, 'setAgentAvatar').mockResolvedValue();
-    vi.stubGlobal('URL', {
-      ...URL,
-      createObjectURL: vi.fn(() => 'blob:avatar'),
-      revokeObjectURL: vi.fn(),
-    });
-    const created = vi.fn();
-    renderSetup({ onCreated: created });
-    const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
-    const file = new File(['png'], 'me.png', { type: 'image/png' });
-    await user.upload(screen.getByLabelText('Upload an image'), file);
-    expect(screen.getByText(/me\.png/)).toBeVisible();
-    await user.click(button('Continue'));
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
-    await waitFor(() => expect(created).toHaveBeenCalledOnce());
-    expect(upload).toHaveBeenCalledWith('main', file);
-  });
-
-  it.each([
-    ['Finish', 'voice-ember'],
-    ["Skip, I'll type", null],
-  ])('keeps the chosen voice only on %s', async (action, stored) => {
-    const voice = { voiceURI: 'voice-ember', name: 'Ember', lang: 'en-US' };
-    vi.stubGlobal('speechSynthesis', {
-      getVoices: () => [voice],
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      cancel: vi.fn(),
-      speak: vi.fn(),
-    });
-    vi.stubGlobal('SpeechSynthesisUtterance', vi.fn());
-    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
-    const create = vi
-      .spyOn(daemon, 'bootstrapWorkspace')
-      .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
-    renderSetup();
-    const user = userEvent.setup();
-    await toVoice(user);
-    await user.click(screen.getByRole('radio', { name: /Ember/ }));
-    await user.click(button(action));
-    await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(localStorage.getItem('anima.readAloudVoice')).toBe(stored);
   });
 
   it('does not bootstrap over a workspace that failed to load', async () => {
@@ -1148,12 +1012,14 @@ describe('CompanionSetup', () => {
     expect(
       screen.queryByRole('button', { name: 'Open workspace' }),
     ).not.toBeInTheDocument();
-    await toAccess(user);
+    await start(user);
     expect(
-      screen.getByRole('textbox', { name: 'Home folder' }),
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
     ).toHaveAttribute('readonly');
-    await user.click(button('Continue'));
-    await user.click(await screen.findByRole('button', { name: 'Finish' }));
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create agent' }),
+    );
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(bootstrap).not.toHaveBeenCalled();
     expect(daemon.inspectWorkspace).not.toHaveBeenCalled();
@@ -1176,25 +1042,18 @@ describe('CompanionSetup', () => {
     };
     const view = render(<CompanionSetup {...props} />);
     const user = userEvent.setup();
-    await start(user);
-    expect(button('Continue')).toBeEnabled();
+    await toModel(user);
+    expect(button('Create workspace')).toBeEnabled();
     view.rerender(
       <CompanionSetup
         {...props}
         providers={[{ ...providers[0], configured: false }]}
       />,
     );
-    expect(button('Continue')).toBeDisabled();
-    expect(screen.getByText(/OpenAI is unavailable right now/)).toBeVisible();
+    expect(button('Create workspace')).toBeDisabled();
+    expect(screen.getByLabelText('API key for OpenAI')).toBeVisible();
   });
 });
-
-async function toVoiceFromModel(user: UserEvent) {
-  await user.click(button('Continue'));
-  await user.click(button('Continue'));
-  await user.click(button('Continue'));
-  await screen.findByRole('heading', { name: 'Give it a voice.' });
-}
 
 describe('CompanionSetup form', () => {
   beforeEach(() => {
@@ -1216,17 +1075,16 @@ describe('CompanionSetup form', () => {
     expect(button('Set up Anima')).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(
-      screen.getByRole('heading', { name: 'Choose a model' }),
+      screen.getByRole('heading', { name: 'Where should I work?' }),
     ).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Try a task' })).toBeNull();
     await user.click(button('Back'));
     expect(button('Set up Anima')).toBeEnabled();
   });
 
-  it('exposes named SDK controls and lets the owner change introductions by keyboard', async () => {
+  it('exposes named SDK controls and lets an agent set the folder', async () => {
     const agent = createAgent();
     renderSetup();
-    const user = userEvent.setup();
     await waitFor(() => expect(button('Set up Anima')).toBeEnabled());
     const labels = () =>
       agent
@@ -1250,62 +1108,24 @@ describe('CompanionSetup form', () => {
       });
       expect(result.ok, result.error?.message).toBe(true);
     });
-    await user.click(button('Continue'));
     expect(labels()).toEqual(
-      expect.arrayContaining([
-        'Personality',
-        'Memory and context',
-        'Your name',
-        'Agent name',
-      ]),
-    );
-    const controls = agent.snapshot();
-    const choices = [
-      ['Personality', 'Quiet'],
-      ['Memory and context', 'M.O.T.H.E.R'],
-    ].map(([ref, label]) => {
-      const item = controls
-        .find((entry) => entry.label === ref)
-        ?.items?.find((option) => option.label === label);
-      expect(item, label).toBeDefined();
-      return { ref, action: 'setValue', args: [item!.value] };
-    });
-    const result = await getConfig().asyncWrapper(() =>
-      agent.act({
-        steps: [
-          { ref: 'Your name', action: 'setValue', args: ['Jo'] },
-          ...choices,
-        ],
-      }),
-    );
-    expect(result.ok, result.error?.message).toBe(true);
-    expect(screen.getByRole('textbox', { name: 'Your name' })).toHaveValue(
-      'Jo',
-    );
-    const quiet = screen.getByRole('radio', { name: 'Quiet' });
-    expect(quiet).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'M.O.T.H.E.R' })).toBeChecked();
-    quiet.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('radio', { name: 'Balanced' })).toBeChecked();
-    expect(
-      screen.getByRole('heading', { name: 'Introductions' }),
-    ).toBeVisible();
-    await user.click(button('Continue'));
-    expect(labels()).toEqual(
-      expect.arrayContaining(['Home folder', 'Back', 'Continue']),
+      expect.arrayContaining(['Workspace folder', 'Back', 'Choose model']),
     );
     const folderChange = await getConfig().asyncWrapper(() =>
       agent.act({
         steps: [
-          { ref: 'Home folder', action: 'setValue', args: ['/workspace/jo'] },
+          {
+            ref: 'Workspace folder',
+            action: 'setValue',
+            args: ['/workspace/jo'],
+          },
         ],
       }),
     );
     expect(folderChange.ok, folderChange.error?.message).toBe(true);
-    expect(screen.getByRole('textbox', { name: 'Home folder' })).toHaveValue(
-      '/workspace/jo',
-    );
+    expect(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+    ).toHaveValue('/workspace/jo');
     expect(daemon.inspectWorkspace).not.toHaveBeenCalled();
   });
 
@@ -1325,29 +1145,322 @@ describe('CompanionSetup form', () => {
     );
     renderSetup();
     const user = userEvent.setup();
-    await toAccess(user);
-    await user.click(button('Continue'));
+    await start(user);
+    await user.click(button('Choose model'));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Folder check failed');
     expect(alert.closest('.onboarding__body')).toBeNull();
     expect(alert.closest('form')).not.toBeNull();
   });
+});
 
-  it('says what the chosen personality means under the row of choices', async () => {
-    renderSetup();
+describe('CompanionSetup first reply', () => {
+  const [firstModel, secondModel] = MODEL_SUGGESTIONS['openai'];
+  let bootstrap: MockInstance<typeof daemon.bootstrapWorkspace>;
+  const created = vi.fn();
+  beforeEach(() => {
+    created.mockReset();
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    bootstrap = vi
+      .spyOn(daemon, 'bootstrapWorkspace')
+      .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
+  });
+  const modelField = () => screen.getByRole('combobox', { name: 'Model' });
+  /** A test that answers only when told to. */
+  function heldTest() {
+    let answer!: (result: ProviderTestResult) => void;
+    testProvider.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    return (result: ProviderTestResult) => act(async () => answer(result));
+  }
+
+  it('creates the workspace once, only after the model replies', async () => {
+    const answer = heldTest();
+    renderSetup({ onCreated: created });
     const user = userEvent.setup();
-    await start(user);
-    await user.click(button('Continue'));
+    await toModel(user);
+    expect(screen.queryByText(/Ready|Works|Replied/)).toBeNull();
+    await user.click(button('Create workspace'));
     expect(
-      screen.getByText('Suggests next steps when useful.', {
-        selector: '.onboarding__summary',
-      }),
-    ).toBeVisible();
-    await user.click(screen.getByRole('radio', { name: /Driven/ }));
+      screen.getByText(`Asking ${firstModel} to reply…`).closest('p'),
+    ).toHaveAttribute('role', 'status');
+    expect(button('Checking…')).toBeDisabled();
+    expect(button('Cancel')).toHaveFocus();
+    expect(modelField()).toBeDisabled();
+    expect(bootstrap).not.toHaveBeenCalled();
+    const form = modelField().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await answer({ ok: true, latencyMs: 9 });
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    fireEvent.submit(form);
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith('openai', firstModel);
+    expect(bootstrap).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['auth', 'OpenAI did not accept this key.'],
+    ['unreachable', 'I could not reach OpenAI.'],
+    ['model', 'OpenAI does not offer this model.'],
+    ['quota', 'OpenAI says this account is out of credit.'],
+    ['timeout', 'OpenAI took too long to reply.'],
+    ['other', 'OpenAI returned an error.'],
+  ] as const)(
+    'keeps every choice and creates nothing after a failed test (%s)',
+    async (reason, message) => {
+      testProvider.mockResolvedValueOnce({
+        ok: false,
+        latencyMs: 9,
+        reason,
+        message,
+      });
+      renderSetup({ onCreated: created });
+      const user = userEvent.setup();
+      await start(user);
+      const folder = screen.getByRole('textbox', { name: 'Workspace folder' });
+      await user.clear(folder);
+      await user.type(folder, '/my/files');
+      await user.click(button('Choose model'));
+      await screen.findByRole('heading', { name: 'Choose a model' });
+      await user.selectOptions(modelField(), secondModel);
+      await user.click(button('Create workspace'));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(message);
+      expect(modelField()).toHaveValue(secondModel);
+      expect(screen.getByText('/my/files')).toBeVisible();
+      expect(screen.queryByText('Replied')).toBeNull();
+      expect(button('Try again')).toHaveFocus();
+      expect(daemon.inspectWorkspace).toHaveBeenCalledOnce();
+      expect(bootstrap).not.toHaveBeenCalled();
+      expect(!!screen.queryByLabelText('API key for OpenAI')).toBe(
+        reason === 'auth',
+      );
+
+      await user.click(button('Try again'));
+      await waitFor(() => expect(created).toHaveBeenCalledOnce());
+      expect(testProvider).toHaveBeenCalledTimes(2);
+      expect(bootstrap.mock.calls[0][0]).toMatchObject({
+        workspace: { rootPath: '/my/files' },
+        agent: { model: secondModel },
+      });
+    },
+  );
+
+  it('does not take a failed request for a reply', async () => {
+    testProvider.mockRejectedValue(new Error('Connection lost'));
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.click(button('Create workspace'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'I couldn’t test this model. Connection lost',
+    );
+    expect(button('Try again')).toBeEnabled();
+    expect(bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('ignores a reply that arrives after Cancel', async () => {
+    const answer = heldTest();
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.selectOptions(modelField(), secondModel);
+    await user.click(button('Create workspace'));
+    await user.click(button('Cancel'));
+    expect(button('Create workspace')).toHaveFocus();
+    expect(modelField()).toBeEnabled();
+    await answer({ ok: true, latencyMs: 9 });
+    expect(modelField()).toHaveValue(secondModel);
+    expect(screen.queryByText('Replied')).toBeNull();
+    expect(bootstrap).not.toHaveBeenCalled();
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing when setup closes during a test', async () => {
+    const answer = heldTest();
+    const view = renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.click(button('Create workspace'));
+    view.unmount();
+    await answer({ ok: true, latencyMs: 9 });
+    expect(bootstrap).not.toHaveBeenCalled();
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it('tests again only when the choice changed', async () => {
+    bootstrap.mockRejectedValue(new Error('Disk full'));
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.click(button('Create workspace'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'I couldn’t create this workspace. Disk full',
+    );
+    expect(screen.getByText('Replied')).toBeVisible();
+    await user.click(button('Try again'));
+    await waitFor(() => expect(bootstrap).toHaveBeenCalledTimes(2));
+    expect(testProvider).toHaveBeenCalledOnce();
+
+    await user.selectOptions(modelField(), secondModel);
+    expect(screen.queryByText('Replied')).toBeNull();
+    bootstrap.mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
+    await user.click(button('Try again'));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledTimes(2);
+    expect(testProvider).toHaveBeenLastCalledWith('openai', secondModel);
+  });
+
+  it('tests again with a new key after the first one is refused', async () => {
+    testProvider.mockResolvedValueOnce({
+      ok: false,
+      latencyMs: 9,
+      reason: 'auth',
+      message: 'OpenAI did not accept this key.',
+    });
+    const add = vi
+      .spyOn(daemon, 'addProviderKey')
+      .mockResolvedValue({} as never);
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.click(button('Create workspace'));
+    expect(await screen.findByText('Use a different key')).toBeVisible();
+    await user.type(screen.getByLabelText('API key for OpenAI'), 'sk-new');
+    await user.click(button('Add key'));
+    expect(add).toHaveBeenCalledExactlyOnceWith('openai', { key: 'sk-new' });
+    await waitFor(() =>
+      expect(screen.queryByLabelText('API key for OpenAI')).toBeNull(),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(button('Create workspace'));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledTimes(2);
+  });
+
+  it('never calls a stopped local server ready', async () => {
+    localProviders.mockResolvedValue({ servers: servers(false) });
+    renderSetup({ providers: [{ ...providers[0], configured: false }] });
+    const user = userEvent.setup();
+    await toModel(user);
+    expect(await screen.findAllByText('Not running')).toHaveLength(2);
+    expect(screen.getByText(/No model server is running/)).toBeVisible();
+    expect(screen.queryByText(/^(Running|Ready|Replied)/)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(button('Create workspace')).toBeDisabled();
+
+    localProviders.mockResolvedValue({ servers: servers(true) });
+    await user.click(button('Check again'));
+    expect(await screen.findByText('Running')).toBeVisible();
+    expect(button('Create workspace')).toBeEnabled();
+    expect(testProvider).not.toHaveBeenCalled();
+  });
+
+  it('uses a chosen local model and keeps the choice when its server stops', async () => {
+    renderSetup({
+      onCreated: created,
+      providers: [{ ...providers[0], configured: false }],
+    });
+    const user = userEvent.setup();
+    await toModel(user);
+    await screen.findByText('Running');
+    await user.selectOptions(modelField(), 'Ollama · gemma3:4b');
+    localProviders.mockResolvedValue({ servers: servers(false) });
+    await user.click(button('Check again'));
     expect(
-      screen.getByText('Takes the lead and explains its thinking.', {
-        selector: '.onboarding__summary',
-      }),
+      await screen.findByText('Ollama · gemma3:4b · Unavailable'),
+    ).toBeInTheDocument();
+    expect(button('Create workspace')).toBeDisabled();
+    localProviders.mockResolvedValue({ servers: servers(true) });
+    await user.click(button('Check again'));
+    await waitFor(() => expect(button('Create workspace')).toBeEnabled());
+    const answer = heldTest();
+    await user.click(button('Create workspace'));
+    expect(
+      screen.getByText(/A local model can take a minute to start/),
     ).toBeVisible();
+    await answer({ ok: true, latencyMs: 9 });
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith('ollama', 'gemma3:4b');
+    expect(bootstrap.mock.calls[0][0].agent).toMatchObject({
+      provider: 'ollama',
+      model: 'gemma3:4b',
+    });
+  });
+
+  it('says so when it cannot look for local models', async () => {
+    localProviders.mockRejectedValue(new Error('Connection lost'));
+    renderSetup({ providers: [{ ...providers[0], configured: false }] });
+    const user = userEvent.setup();
+    await toModel(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'I couldn’t look for local models. Connection lost',
+    );
+    localProviders.mockResolvedValue({ servers: servers(true) });
+    await user.click(button('Check again'));
+    expect(await screen.findByText('Running')).toBeVisible();
+  });
+
+  it('does not overwrite a workspace that appears while the model is tested', async () => {
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
+      found: true,
+      companyName: 'Appeared',
+      agents: [{ name: 'Ari', provider: 'openai', model: 'gpt-test' }],
+      providerAvailable: true,
+    });
+    await user.click(button('Create workspace'));
+    expect(
+      await screen.findByRole('heading', { name: 'This folder changed' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Appeared' })).toBeVisible();
+    expect(button('Resume workspace')).toBeEnabled();
+    expect(bootstrap).not.toHaveBeenCalled();
+    // Another folder goes back to setup and does not need a second test.
+    vi.mocked(daemon.inspectWorkspace).mockResolvedValue({ found: false });
+    await user.type(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+      '/new',
+    );
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
+    );
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledOnce();
+    expect(bootstrap.mock.calls[0][0].workspace.rootPath).toBe(
+      '/data/workspace/new',
+    );
+  });
+
+  it('keeps the choices behind the offline message', async () => {
+    const props = {
+      providers,
+      providersError: null,
+      retryProviders: vi.fn(),
+      onCreated: created,
+    };
+    const view = render(<CompanionSetup {...props} />);
+    const user = userEvent.setup();
+    await toModel(user);
+    await user.selectOptions(modelField(), secondModel);
+    const retryConnection = vi.fn(async () => undefined);
+    view.rerender(
+      <CompanionSetup {...props} retryConnection={retryConnection} />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Anima is offline');
+    expect(modelField()).toHaveValue(secondModel);
+    expect(button('Create workspace')).toBeDisabled();
+    await user.click(button('Retry connection'));
+    expect(retryConnection).toHaveBeenCalledOnce();
+    view.rerender(<CompanionSetup {...props} />);
+    expect(modelField()).toHaveValue(secondModel);
+    expect(button('Create workspace')).toBeEnabled();
   });
 });

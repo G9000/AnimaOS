@@ -54,7 +54,7 @@ export function WorkspaceFolderChange({
       finish(state);
     else {
       setError(
-        `The server currently reports ${state.workspace?.rootPath ?? 'no home folder'}. The earlier save is still unconfirmed. Check again; it has not been repeated.`,
+        `The server currently reports ${state.workspace?.rootPath ?? 'no workspace folder'}. The earlier save is still unconfirmed. Check again; it has not been repeated.`,
       );
     }
   };
@@ -124,7 +124,7 @@ export function WorkspaceFolderChange({
         finish(saved);
         if (saved.workspace?.rootPath !== input.rootPath)
           setError(
-            'The server returned a different home folder. Review its current path before continuing.',
+            'The server returned a different workspace folder. Review its current path before continuing.',
           );
       } catch (caught) {
         if (
@@ -171,12 +171,12 @@ export function WorkspaceFolderChange({
   return (
     <div className="onboarding__section">
       <p className="onboarding__hint">
-        This changes the home folder for all agents on this server. Saved
+        This changes the workspace folder for all agents on this server. Saved
         agents, chats and M.O.T.H.E.R memory are kept. Existing files stay in
         their current folders; this does not import another workspace.
       </p>
       <label htmlFor="new-workspace-folder" className="onboarding__label">
-        New home folder
+        New workspace folder
       </label>
       <input
         id="new-workspace-folder"
@@ -191,7 +191,7 @@ export function WorkspaceFolderChange({
       />
       {checked && (
         <p className="onboarding__hint">
-          Use {checked.rootPath} as the shared home folder?
+          Use {checked.rootPath} as the shared workspace folder?
         </p>
       )}
       <div className="onboarding__row">

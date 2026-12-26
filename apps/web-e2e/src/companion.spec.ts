@@ -37,13 +37,8 @@ test('first run creates one companion without a team wizard', async ({
   await page.setViewportSize({ width: 320, height: 610 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Set up Anima' }).click();
-  const next = page.getByRole('button', { name: 'Continue', exact: true });
-  await next.click();
-  const name = page.getByRole('textbox', { name: 'Agent name' });
-  await expect(name).toHaveValue('Anima');
-  await next.click();
-  await next.click();
-  await page.getByRole('button', { name: "Skip, I'll type" }).click();
+  await page.getByRole('button', { name: 'Choose model' }).click();
+  await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page.getByPlaceholder('Message Anima…')).toBeEditable();
   expect(fixture.state.agents).toHaveLength(1);
   expect(fixture.calls.filter(call => call.method === 'POST' && call.path === '/api/workspace/bootstrap')).toHaveLength(1);

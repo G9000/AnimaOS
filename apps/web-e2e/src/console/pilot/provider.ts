@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { decide, type Call, type Request } from './actor';
+import { decide, setupReply, type Call, type Request } from './actor';
 import { close, listen } from './install';
 
 export const MODEL = 'pilot-scripted-control';
@@ -109,9 +109,16 @@ export async function startProvider() {
           throw new Error('Oversized provider request');
       }
       const request = JSON.parse(text) as Request;
-      if (!request.stream || request.model !== MODEL || !turn)
+      if (!request.stream || request.model !== MODEL)
         throw new Error('Unexpected model');
       const first = request.messages[0];
+      const setup = setupReply(
+        request.messages
+          .filter((message) => message.role === 'system')
+          .map((message) => message.content)
+          .join('\n'),
+      );
+      if (!setup && !turn) throw new Error('Unexpected turn');
       const title =
         first.role === 'system' &&
         first.content.startsWith('You name conversations.');
@@ -119,11 +126,13 @@ export async function startProvider() {
       const review =
         first.role === 'system' &&
         first.content.startsWith('Review this server-selected evidence');
-      const delta = title
-        ? { content: 'Everyday tasks' }
-        : review
-          ? { content: '{"proposals":[]}' }
-          : await turn.respond(request, Buffer.byteLength(text));
+      const delta = setup
+        ? { content: setup }
+        : title
+          ? { content: 'Everyday tasks' }
+          : review
+            ? { content: '{"proposals":[]}' }
+            : await turn!.respond(request, Buffer.byteLength(text));
       const finish_reason = 'tool_calls' in delta ? 'tool_calls' : 'stop';
       const frame = JSON.stringify({
         choices: [{ index: 0, delta, finish_reason }],
