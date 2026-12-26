@@ -285,8 +285,8 @@ server opt-in and has separate Stop/Discard controls; browser Read aloud remains
 available. See [speech output and limits](speech-output.md). Actual provider voice
 quality and microphone/speaker compatibility remain unverified.
 
-Review tool permission requests in Approvals. Review saved mail drafts and
-calendar changes in Connectors before sending or applying them. Configure a small schedule in Automations and inspect its
+Review tool permission requests in Approvals. Review saved mail drafts in Work and
+calendar changes in Connections before sending or applying them. Configure a small schedule in Automations and inspect its
 history. Schedules belong to the daemon, so they need that process running; a
 closed browser is fine. An enabled, unclaimed one-time task can run after startup
 if its due time passed while the daemon was off. Its original due time stays
@@ -420,8 +420,8 @@ attempt may still consume usage; the limit does not guarantee a billing ceiling.
   [Discord setup and recovery limits](discord.md).
 - Gmail and Calendar: configure the Google OAuth app in Connectors → Google OAuth app, register the
   displayed callback URLs, then connect the account. The agent can then list
-  messages and events. Email drafts and calendar changes wait in Connectors
-  for your approval. See [Connected accounts](connected-accounts.md) for search.
+  messages and events. Email drafts wait in Work and calendar changes in
+  Connections for your approval. See [Connected accounts](connected-accounts.md) for search.
 - Drive: enable the Google Drive API, paste 1–16 file IDs or recognized links and
   consent. [Selected Drive setup](../../hosts/rust-daemon/README.md#selected-drive-files)
   explains broader Google readonly authorization versus Anima's selected IDs,

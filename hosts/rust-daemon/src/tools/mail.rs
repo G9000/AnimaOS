@@ -86,7 +86,7 @@ pub(super) fn execute_mail_create_draft(
                 })
                 .await
                 .map_err(|error| refusal.unwrap_or_else(|| error.to_string()))?;
-            Ok(format!("Draft saved (id: {}). No email was sent. Ask the owner to review and approve sending in Connectors.", draft.id))
+            Ok(format!("Draft saved (id: {}). No email was sent. Ask the owner to review it and press Send under Work → Email drafts.", draft.id))
         }.await;
         result_content(result)
     })

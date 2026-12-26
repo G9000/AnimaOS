@@ -1505,7 +1505,7 @@ describe('SessionView', () => {
     expect(props.onOpenWork).toHaveBeenCalled();
   });
 
-  it('directs email owner replies through draft review in Connectors', () => {
+  it('directs email owner replies through draft review in Work', () => {
     renderView({
       session: sessionFixture('email:connector:sender', {
         kind: 'email',
@@ -1516,7 +1516,7 @@ describe('SessionView', () => {
     });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent(
-      'Review and send email drafts in Connectors',
+      'Review and send email drafts in Work',
     );
   });
 
