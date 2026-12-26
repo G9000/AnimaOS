@@ -38,7 +38,7 @@ use tokio::time::Instant;
 use crate::config::{validate_workspace, Config, WorkspaceProblem};
 use crate::paths::AnimaPaths;
 use crate::server_env::{effective_port, server_env};
-use crate::update::{self, handoff};
+use crate::update::{self, handoff, saved_data};
 use child::{ServerApi, ServerChild, ShutdownRequest};
 use control_api::ActionRequest;
 use logs::ServerLog;
@@ -232,19 +232,16 @@ impl Supervisor {
             check_requests,
         ));
         let (update_events, update_progress) = mpsc::unbounded_channel();
-        let handoff = self.handoff.map(|pending| {
-            self.log.note(&format!(
-                "Updated from v{} to v{}; waiting for the server to run",
-                pending.from, pending.to
-            ));
-            Handoff {
-                pending,
-                wait: HandoffWait::Until(Instant::now() + handoff::HEALTH_TIMEOUT),
-                reason: String::new(),
-            }
-        });
+        let exe = crate::paths::launcher_executable()?;
+        if !cfg!(feature = "native-install") {
+            remove_leftovers(exe.clone());
+        }
+        let handoff = match self.handoff {
+            Some(pending) => Some(begin_handoff(pending, &self.paths, &self.log).await),
+            None => None,
+        };
         let lifecycle = Lifecycle {
-            exe: crate::paths::launcher_executable()?,
+            exe,
             control_url: format!("http://127.0.0.1:{}", self.cfg.control_port),
             log: self.log,
             paths: self.paths,
@@ -273,6 +270,53 @@ impl Supervisor {
         stop_serving.notify_one();
         let _ = tokio::time::timeout(Duration::from_secs(2), serving).await;
         Ok(())
+    }
+}
+
+/// Deletes what earlier updates left beside `exe`, once the process this one
+/// took over from is gone.
+fn remove_leftovers(exe: PathBuf) {
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if update::remove_leftovers(&exe) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+/// Saves the data before this new version's server first opens it. Without a
+/// copy, or after an interrupted rollback, the previous version goes back.
+async fn begin_handoff(
+    pending: handoff::PendingUpdate,
+    paths: &AnimaPaths,
+    log: &ServerLog,
+) -> Handoff {
+    log.note(&format!(
+        "Updated from v{} to v{}; saving the data, then waiting for the server to run",
+        pending.from, pending.to
+    ));
+    let reason = if saved_data::restore_interrupted(paths) {
+        Some("The rollback was interrupted".to_string())
+    } else {
+        let paths = paths.clone();
+        tokio::task::spawn_blocking(move || saved_data::save(&paths))
+            .await
+            .unwrap_or_else(|error| Err(io::Error::other(error)))
+            .err()
+            .map(|error| format!("The data could not be saved first: {error}"))
+    };
+    if let Some(reason) = &reason {
+        log.note(&format!("{reason}; going back to v{}", pending.from));
+    }
+    Handoff {
+        pending,
+        wait: match reason {
+            Some(_) => HandoffWait::RollingBack,
+            None => HandoffWait::Until(Instant::now() + handoff::HEALTH_TIMEOUT),
+        },
+        reason: reason.unwrap_or_default(),
     }
 }
 
@@ -600,7 +644,15 @@ impl Lifecycle {
         mut signals: mpsc::Receiver<()>,
         mut update_progress: mpsc::UnboundedReceiver<JobProgress>,
     ) {
-        let mut phase = self.start();
+        let going_back = self
+            .handoff
+            .as_ref()
+            .is_some_and(|handoff| handoff.wait == HandoffWait::RollingBack);
+        let mut phase = if going_back {
+            self.roll_back_update()
+        } else {
+            self.start()
+        };
         while !matches!(phase, Phase::Exit) {
             let mut exit = self.child.as_ref().map(ServerChild::exit_watch);
             let mut work = self.work(phase);
@@ -1164,7 +1216,12 @@ impl Lifecycle {
             },
             Some(Action::Update),
         );
-        let task = updates::prepare(self.updater.clone(), id, self.update_events.clone());
+        let task = updates::prepare(
+            self.updater.clone(),
+            id,
+            self.update_events.clone(),
+            self.paths.run.clone(),
+        );
         self.job = Some(UpdateJob { id, task, resume });
         Phase::Preparing { force }
     }

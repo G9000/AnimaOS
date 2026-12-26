@@ -137,22 +137,27 @@ pub async fn run_checks(updater: Updater, config_file: PathBuf, mut now: mpsc::R
 }
 
 /// Gets the newest release ready to install, while the server keeps running:
-/// checks, then downloads and verifies it, reporting each stage as job `job`.
+/// checks, then downloads it, verifies it and checks that it runs, reporting each stage as job `job`.
 pub fn prepare(
     updater: Updater,
     job: u64,
     events: mpsc::UnboundedSender<JobProgress>,
+    run_folder: PathBuf,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let stage = |stage: String| {
             let _ = events.send((job, Progress::Stage(stage)));
         };
-        let outcome = fetch(&updater, &stage).await;
+        let outcome = fetch(&updater, &stage, run_folder).await;
         let _ = events.send((job, Progress::Done(outcome)));
     })
 }
 
-async fn fetch(updater: &Updater, stage: &impl Fn(String)) -> Result<Prepared, String> {
+async fn fetch(
+    updater: &Updater,
+    stage: &impl Fn(String),
+    run_folder: PathBuf,
+) -> Result<Prepared, String> {
     stage("Checking for updates".to_string());
     let release = updater
         .check()
@@ -161,7 +166,14 @@ async fn fetch(updater: &Updater, stage: &impl Fn(String)) -> Result<Prepared, S
         .ok_or_else(|| "No update is available".to_string())?;
     let fetched = async {
         let client = update::http_client()?;
-        update::download_binary(&client, &release, update::RELEASE_PUBLIC_KEY, stage).await
+        let binary =
+            update::download_binary(&client, &release, update::RELEASE_PUBLIC_KEY, stage).await?;
+        let version = release.version.to_string();
+        tokio::task::spawn_blocking(move || {
+            update::check_runs(&binary, &version, &run_folder).map(|()| binary)
+        })
+        .await
+        .map_err(|error| UpdateError::Io(std::io::Error::other(error)))?
     };
     let binary = fetched
         .await

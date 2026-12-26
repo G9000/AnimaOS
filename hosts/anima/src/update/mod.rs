@@ -11,6 +11,7 @@
 pub mod handoff;
 mod install;
 mod release;
+pub mod saved_data;
 mod verify;
 
 #[cfg(test)]
@@ -22,7 +23,7 @@ mod tests;
 
 use std::{fmt, io};
 
-pub use install::{rollback, swap};
+pub use install::{check_runs, remove_leftovers, rollback, swap};
 pub use release::{check, current_target, download_binary, http_client, ReleaseInfo, REPO};
 // The pieces the supervisor reaches only through the functions above.
 #[cfg(test)]
@@ -60,6 +61,8 @@ pub enum UpdateError {
     },
     /// The archive is unreadable, unsafe, or holds no `anima` binary.
     Archive(String),
+    /// The new program does not run here, or is not the version it was published as.
+    Unusable(String),
     Io(io::Error),
 }
 
@@ -83,6 +86,9 @@ impl fmt::Display for UpdateError {
                  (signed for \"{signed}\", expected \"{expected}\")"
             ),
             Self::Archive(message) => write!(f, "The update archive is not usable: {message}"),
+            Self::Unusable(message) => {
+                write!(f, "The update does not run on this computer: {message}")
+            }
             Self::Io(error) => write!(f, "Could not install the update: {error}"),
         }
     }

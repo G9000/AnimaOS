@@ -645,6 +645,60 @@ fn a_rolled_back_update_is_reported() {
     assert!(!failed.exists());
 }
 
+/// A new version converted the data to a format the previous one refuses, and
+/// was killed while it was putting the previous one back.
+#[cfg(all(not(feature = "native-install"), any(windows, unix)))]
+#[test]
+fn an_interrupted_rollback_is_finished_with_the_data_from_before_the_update() {
+    let mut home = Home::new();
+    home.start_supervisor();
+    assert!(home.anima(&["quit", "--now"]).status.success());
+    home.supervisor.take().unwrap().wait().unwrap();
+
+    let data = home.root().join("data");
+    let run = home.root().join("run");
+    let saved = run.join("update-data");
+    std::fs::create_dir_all(&saved).unwrap();
+    for entry in std::fs::read_dir(&data).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            std::fs::copy(entry.path(), saved.join(entry.file_name())).unwrap();
+        }
+    }
+    std::fs::write(saved.join("restoring"), "").unwrap();
+    let store = data.join("control-plane.json");
+    let before: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    let mut newer = before.clone();
+    newer["version"] = json!(before["version"].as_u64().unwrap() + 1);
+    std::fs::write(&store, newer.to_string()).unwrap();
+
+    let mut old = home.executable.as_os_str().to_owned();
+    old.push(".old");
+    let old = PathBuf::from(old);
+    std::fs::copy(&home.executable, &old).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    std::fs::write(
+        run.join("update-pending.json"),
+        json!({ "from": "0.0.1", "to": version, "old": old }).to_string(),
+    )
+    .unwrap();
+
+    home.spawn_supervisor();
+    let error = format!("Update to v{version} failed to start; rolled back");
+    let status = home.wait_for("the previous version to run", |status| {
+        status["update"]["lastError"] == error && status["state"]["kind"] == "running"
+    });
+    assert_eq!(status["pending"], Value::Null);
+    let restored: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(restored["version"], before["version"]);
+    assert!(!saved.exists());
+    assert!(!old.exists());
+    // The newer data is kept, not deleted.
+    let kept = run.join("update-data-replaced").join("control-plane.json");
+    let kept: Value = serde_json::from_slice(&std::fs::read(kept).unwrap()).unwrap();
+    assert_eq!(kept["version"], newer["version"]);
+}
+
 #[cfg(all(not(feature = "native-install"), any(windows, unix)))]
 #[test]
 #[ignore = "waits for the full portable update health deadline"]
@@ -655,7 +709,7 @@ fn portable_update_rolls_back_after_health_timeout() {
     std::fs::write(&note, b"workspace before update").unwrap();
 
     // Both copies are the local test build. Only the supervisor's disposable
-    // executable can be replaced by the production self-replace and restart.
+    // executable can be replaced by the production rollback and restart.
     let mut old = home.executable.as_os_str().to_owned();
     old.push(".old");
     let old = PathBuf::from(old);
