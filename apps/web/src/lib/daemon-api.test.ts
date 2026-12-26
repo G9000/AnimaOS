@@ -195,6 +195,38 @@ describe('toAgentDetail', () => {
   });
 });
 
+describe('daemon provider checks', () => {
+  it('tests one model and lists local servers', async () => {
+    const failure = {
+      ok: false,
+      latencyMs: 12,
+      reason: 'unreachable',
+      message: "Ollama isn't running on this computer.",
+    };
+    const servers = [
+      { id: 'ollama', label: 'Ollama (local)', running: false, models: [] },
+    ];
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(failure))
+      .mockResolvedValueOnce(Response.json({ servers }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await daemon.testProvider('ollama', 'llama3.2:3b')).toEqual(failure);
+    expect(await daemon.localProviders()).toEqual({ servers });
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        url,
+        init?.method ?? 'GET',
+        init?.body,
+      ]),
+    ).toEqual([
+      ['/api/providers/ollama/test', 'POST', '{"model":"llama3.2:3b"}'],
+      ['/api/providers/local', 'GET', undefined],
+    ]);
+  });
+});
+
 describe('daemon agent requests', () => {
   it('sends required tool names when creating an agent', async () => {
     const created = snapshot();
@@ -772,6 +804,21 @@ describe('daemon session requests', () => {
     );
     expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({});
+  });
+
+  it('asks a new agent to open its conversation through the shared SDK transport', async () => {
+    const welcome = { status: 'started', sessionId: 'main-id', runId: 'run-1' };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json(welcome, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await daemon.welcomeAgent('agent /?')).toEqual(welcome);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      '/api/agents/agent%20%2F%3F/welcome',
+    );
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
   });
 
   it('reads and changes sessions through the SDK routes', async () => {

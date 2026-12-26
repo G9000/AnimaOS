@@ -271,3 +271,41 @@ pub(super) async fn action(
     };
     relayed(state.supervisor.action(&action, force).await)
 }
+
+/// Body of `PUT /api/system/autostart`.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AutostartRequest {
+    /// Whether Anima starts when the owner logs in to this computer.
+    enabled: bool,
+}
+
+#[utoipa::path(put, path = "/api/system/autostart", tag = "system",
+    request_body = AutostartRequest,
+    responses((status = 200, description = "Start at login changed: the supervisor's status, as `GET /api/system` sends it. Running work is not affected"), (status = 400, description = "Malformed body"), (status = 403, description = "Local owner required"), (status = 409, description = "Not running under the supervisor, a profile that cannot start at login, or a supervisor too old to change it"), (status = 500, description = "The system refused the change; the setting is as it was"), (status = 502, description = "The supervisor is not responding")))]
+pub(super) async fn set_autostart(State(state): State<AppState>, request: Request) -> Response {
+    if let Err(rejection) = state.local_owner.authorize_lifecycle(request.headers()) {
+        return refused(rejection);
+    }
+    if !state.supervisor.is_supervised() {
+        return error(
+            StatusCode::CONFLICT,
+            "Start at login needs the Anima app, and Anima is not running under it",
+        );
+    }
+    let bytes = match read_limited_body(request, state.config.max_request_bytes).await {
+        Ok(bytes) => bytes,
+        Err(response) => return no_store(response),
+    };
+    let enabled = match parse_json_body::<AutostartRequest>(bytes) {
+        Ok(body) => body.enabled,
+        Err(rejection) => return no_store(rejection.into_response()),
+    };
+    match state.supervisor.set_autostart(enabled).await {
+        Ok(Upstream { status, .. }) if status == StatusCode::NOT_FOUND => error(
+            StatusCode::CONFLICT,
+            "This version of the Anima app can't change start at login from the console. Update Anima, then try again.",
+        ),
+        answer => relayed(answer),
+    }
+}

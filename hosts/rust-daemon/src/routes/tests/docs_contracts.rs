@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 383, "complete registered operation count");
+    assert_eq!(actual.len(), 387, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/goal-activity"),
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
@@ -509,6 +509,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     }
     let main_chat_additions = [
         ("POST", "/api/agents/{agent_id}/main-chat"),
+        ("POST", "/api/agents/{agent_id}/welcome"),
         ("POST", "/api/agents/{agent_id}/sessions/{session_id}/clear"),
     ];
     for (method, path) in main_chat_additions {
@@ -619,11 +620,13 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         ("DELETE", "/api/provider-keys/{provider}/{key_id}"),
         ("PUT", "/api/provider-keys/{provider}/strategy"),
         ("POST", "/api/provider-keys/{provider}/{key_id}/wake"),
+        ("GET", "/api/providers/local"),
+        ("POST", "/api/providers/{provider}/test"),
     ];
     for (method, path) in provider_key_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "provider key pool operation must be registered"
+            "provider key and check operations must be registered"
         );
     }
     let system_additions = [
@@ -633,6 +636,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         ("POST", "/api/system/shutdown"),
         ("GET", "/api/system"),
         ("POST", "/api/system/actions/{action}"),
+        ("PUT", "/api/system/autostart"),
         ("POST", "/api/system/session"),
     ];
     for (method, path) in system_additions {

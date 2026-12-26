@@ -391,12 +391,17 @@ export interface SessionUpdateInput {
   lastReadAtMs?: number;
 }
 
+/** Whether the agent is writing its first message or already has a conversation. */
+export type AgentWelcome =
+  | { status: 'started'; sessionId: string; runId: string }
+  | { status: 'done'; sessionId: string };
+
 /**
- * Thrown by `SessionsClient.list` and `main`. The daemon answers an unknown route
+ * Thrown by `SessionsClient.list`, `main` and `welcome`. The daemon answers an unknown route
  * with the same JSON 404 as a real not-found, so a 404 from `GET
  * /api/agents/{id}/sessions` alone cannot tell "the daemon predates the
  * sessions routes" apart from "the agent does not exist" (Controller ruling
- * 2, M2 pre-flight audit; spec §13.4). Both operations resolve the ambiguity by
+ * 2, M2 pre-flight audit; spec §13.4). They resolve the ambiguity by
  * probing `GET /api/agents/{id}`: if the agent exists, the sessions route is
  * the thing missing, so it raises this instead of the plain `DaemonHttpError`.
  * `code` is a stable string a caller can check without importing this class.
@@ -435,19 +440,47 @@ export class SessionsClient {
 
   /** Atomically resolves the agent's durable main web conversation. */
   async main(agentId: string): Promise<Session> {
+    const { session } = await this.resolveMain<{ session: Session }>(
+      agentId,
+      'main-chat',
+      { method: 'POST', body: {} },
+      'main chat',
+    );
+    return session;
+  }
+
+  /**
+   * Lets a new agent write the first message of its main chat. The greeting
+   * arrives through the session's live events. Safe to repeat: it runs once,
+   * and a failed greeting can be asked for again.
+   */
+  welcome(agentId: string): Promise<AgentWelcome> {
+    return this.resolveMain<AgentWelcome>(
+      agentId,
+      'welcome',
+      { method: 'POST' },
+      'agent greetings',
+    );
+  }
+
+  private async resolveMain<T>(
+    agentId: string,
+    route: string,
+    options: { method: string; body?: unknown },
+    feature: string,
+  ): Promise<T> {
     try {
-      const response = await this.client.requestJson<{ session: Session }>(
-        `/api/agents/${encodeURIComponent(agentId)}/main-chat`,
-        { method: 'POST', body: {} },
+      return await this.client.requestJson<T>(
+        `/api/agents/${encodeURIComponent(agentId)}/${route}`,
+        options,
       );
-      return response.session;
     } catch (error) {
       if (
         error instanceof DaemonHttpError &&
         error.status === 404 &&
         (await this.agentExists(agentId))
       ) {
-        throw new DaemonTooOldError(agentId, 'main chat');
+        throw new DaemonTooOldError(agentId, feature);
       }
       throw error;
     }

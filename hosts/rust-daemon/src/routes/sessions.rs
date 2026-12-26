@@ -9,14 +9,15 @@ use axum::response::{IntoResponse, Response};
 use tracing::warn;
 
 use super::contracts::{
-    DeleteResponse, ErrorBody, MainChatRequest, SessionCompactRequest, SessionCreateRequest,
-    SessionEnvelope, SessionMessageResponse, SessionMessageSearchEnvelope,
+    AgentWelcomeResponse, DeleteResponse, ErrorBody, MainChatRequest, SessionCompactRequest,
+    SessionCreateRequest, SessionEnvelope, SessionMessageResponse, SessionMessageSearchEnvelope,
     SessionMessageSearchHitResponse, SessionMessagesEnvelope, SessionResponse,
     SessionUpdateRequest, SessionsEnvelope,
 };
 use super::http::{json_response, read_limited_body, request_query};
 use super::jobs::{authorize, body, no_store};
 use super::{parse_json_body, ApiError, AppState};
+use crate::agent_runs::welcome::Welcome;
 use crate::agent_runs::HELPER_MUST_RUN_THROUGH_COMPANION;
 use crate::history::HistoryDeletion;
 use crate::live::{LiveEvent, LiveEventBody};
@@ -35,6 +36,7 @@ use crate::sessions::{
 
 const TOO_MANY_NEW_CHATS: &str = "Too many new chats; try again in a minute";
 const SESSION_RUN_IN_PROGRESS: &str = "A run in this session is still in progress";
+const STEWARD_HAS_NO_WELCOME: &str = "The workspace steward does not greet the owner";
 const MAIN_CHAT_UNAVAILABLE: &str = "The main chat is unavailable; restore its history or explicitly reset the companion to recover";
 
 type QueryParams = HashMap<String, String>;
@@ -516,6 +518,101 @@ fn history_deletion_pending(state: &crate::state::DaemonState, record: &SessionR
     })
 }
 
+/// The agent's main chat, adopted or created when it has none yet, and
+/// whether it is new.
+async fn resolve_main_chat(state: &AppState, agent_id: &str) -> Result<(String, bool), ApiError> {
+    let transaction = state.agent_runs.control_plane_transaction().await;
+    let (session_id, previous, created, persist) = {
+        let mut guard = state.daemon.write().await;
+        match guard.agents.get(agent_id) {
+            None => return Err(ApiError::not_found()),
+            Some(runtime) if crate::agent_runs::is_helper_config(runtime.config()) => {
+                return Err(ApiError::conflict(HELPER_MUST_RUN_THROUGH_COMPANION));
+            }
+            Some(_) => {}
+        }
+        let existing = {
+            let mut designated = guard
+                .sessions
+                .records()
+                .filter(|record| record.agent_id == agent_id && record.main_chat);
+            let existing = designated.next().cloned();
+            if designated.next().is_some() {
+                return Err(ApiError::conflict(MAIN_CHAT_UNAVAILABLE));
+            }
+            existing
+        };
+        if let Some(record) = existing {
+            if !record.has_main_chat_identity()
+                || record.archived
+                || history_deletion_pending(&guard, &record)
+            {
+                return Err(ApiError::conflict(MAIN_CHAT_UNAVAILABLE));
+            }
+            (record.id, None, false, None)
+        } else if let Some(previous) = guard
+            .sessions
+            .main_chat_candidate(agent_id, |record| history_deletion_pending(&guard, record))
+            .cloned()
+        {
+            let mut record = previous.clone();
+            record.main_chat = true;
+            let id = record.id.clone();
+            guard.sessions.insert(record);
+            (
+                id,
+                Some(previous),
+                false,
+                Some(guard.control_plane_persist_request()),
+            )
+        } else {
+            let now_ms = now_millis();
+            if !guard.session_limiter.try_acquire(agent_id, now_ms) {
+                return Err(ApiError {
+                    kind: crate::routes::ApiErrorKind::General,
+                    status: StatusCode::TOO_MANY_REQUESTS,
+                    message: TOO_MANY_NEW_CHATS.into(),
+                });
+            }
+            let mut record = SessionRecord::new(
+                agent_id,
+                &new_chat_session_id(),
+                SessionKind::Chat,
+                SessionOrigin::Web,
+                DEFAULT_CHAT_TITLE.to_string(),
+                TitleSource::FirstMessage,
+                now_ms,
+            );
+            record.main_chat = true;
+            let id = record.id.clone();
+            guard.sessions.insert(record);
+            (id, None, true, Some(guard.control_plane_persist_request()))
+        }
+    };
+    if let Some(persist) = persist {
+        if let Err(error) = persist.save().await {
+            let mut guard = state.daemon.write().await;
+            if let Some(previous) = previous {
+                guard.sessions.insert(previous);
+            } else {
+                guard.sessions.remove(agent_id, &session_id);
+            }
+            return Err(ApiError::service_unavailable(error.to_string()));
+        }
+        state.daemon.read().await.publish_session_event(
+            agent_id,
+            &session_id,
+            if created {
+                LiveEventBody::SessionCreated
+            } else {
+                LiveEventBody::SessionUpdated
+            },
+        );
+    }
+    drop(transaction);
+    Ok((session_id, created))
+}
+
 #[utoipa::path(post, path = "/api/agents/{agent_id}/main-chat", tag = "sessions",
     params(("agent_id" = String, Path)), request_body = MainChatRequest,
     responses(
@@ -555,95 +652,10 @@ pub(super) async fn main_chat(
             return rejected(error);
         }
     }
-    let transaction = state.agent_runs.control_plane_transaction().await;
-    let (session_id, previous, created, persist) = {
-        let mut guard = state.daemon.write().await;
-        match guard.agents.get(&agent_id) {
-            None => return rejected(ApiError::not_found()),
-            Some(runtime) if crate::agent_runs::is_helper_config(runtime.config()) => {
-                return rejected(ApiError::conflict(HELPER_MUST_RUN_THROUGH_COMPANION));
-            }
-            Some(_) => {}
-        }
-        let existing = {
-            let mut designated = guard
-                .sessions
-                .records()
-                .filter(|record| record.agent_id == agent_id && record.main_chat);
-            let existing = designated.next().cloned();
-            if designated.next().is_some() {
-                return rejected(ApiError::conflict(MAIN_CHAT_UNAVAILABLE));
-            }
-            existing
-        };
-        if let Some(record) = existing {
-            if !record.has_main_chat_identity()
-                || record.archived
-                || history_deletion_pending(&guard, &record)
-            {
-                return rejected(ApiError::conflict(MAIN_CHAT_UNAVAILABLE));
-            }
-            (record.id, None, false, None)
-        } else if let Some(previous) = guard
-            .sessions
-            .main_chat_candidate(&agent_id, |record| history_deletion_pending(&guard, record))
-            .cloned()
-        {
-            let mut record = previous.clone();
-            record.main_chat = true;
-            let id = record.id.clone();
-            guard.sessions.insert(record);
-            (
-                id,
-                Some(previous),
-                false,
-                Some(guard.control_plane_persist_request()),
-            )
-        } else {
-            let now_ms = now_millis();
-            if !guard.session_limiter.try_acquire(&agent_id, now_ms) {
-                return rejected(ApiError {
-                    kind: crate::routes::ApiErrorKind::General,
-                    status: StatusCode::TOO_MANY_REQUESTS,
-                    message: TOO_MANY_NEW_CHATS.into(),
-                });
-            }
-            let mut record = SessionRecord::new(
-                &agent_id,
-                &new_chat_session_id(),
-                SessionKind::Chat,
-                SessionOrigin::Web,
-                DEFAULT_CHAT_TITLE.to_string(),
-                TitleSource::FirstMessage,
-                now_ms,
-            );
-            record.main_chat = true;
-            let id = record.id.clone();
-            guard.sessions.insert(record);
-            (id, None, true, Some(guard.control_plane_persist_request()))
-        }
+    let (session_id, created) = match resolve_main_chat(&state, &agent_id).await {
+        Ok(resolved) => resolved,
+        Err(error) => return rejected(error),
     };
-    if let Some(persist) = persist {
-        if let Err(error) = persist.save().await {
-            let mut guard = state.daemon.write().await;
-            if let Some(previous) = previous {
-                guard.sessions.insert(previous);
-            } else {
-                guard.sessions.remove(&agent_id, &session_id);
-            }
-            return rejected(ApiError::service_unavailable(error.to_string()));
-        }
-        state.daemon.read().await.publish_session_event(
-            &agent_id,
-            &session_id,
-            if created {
-                LiveEventBody::SessionCreated
-            } else {
-                LiveEventBody::SessionUpdated
-            },
-        );
-    }
-    drop(transaction);
     session_response(
         &state,
         &agent_id,
@@ -655,6 +667,56 @@ pub(super) async fn main_chat(
         },
     )
     .await
+}
+
+#[utoipa::path(post, path = "/api/agents/{agent_id}/welcome", tag = "sessions",
+    params(("agent_id" = String, Path)),
+    responses(
+        (status = 200, description = "The agent was already welcomed or its main chat has messages", body = AgentWelcomeResponse),
+        (status = 202, description = "The agent is writing its greeting in the main chat", body = AgentWelcomeResponse),
+        (status = 403, description = "Local owner required", body = ErrorBody),
+        (status = 404, description = "Agent not found", body = ErrorBody),
+        (status = 409, description = "The agent is a helper or the workspace steward, or its main chat needs recovery", body = ErrorBody),
+        (status = 429, description = "Too many new sessions or queued messages", body = ErrorBody),
+        (status = 503, description = "The control plane could not be saved", body = ErrorBody)
+    ))]
+pub(super) async fn welcome(
+    State(state): State<AppState>,
+    Path(agent_id): Path<String>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let steward = {
+        let guard = state.daemon.read().await;
+        guard
+            .agents
+            .get(&agent_id)
+            .is_some_and(|runtime| crate::steward::is_steward_config(runtime.config()))
+    };
+    if steward {
+        return rejected(ApiError::conflict(STEWARD_HAS_NO_WELCOME));
+    }
+    let welcomed = match resolve_main_chat(&state, &agent_id).await {
+        Ok((session_id, _)) => state
+            .agent_runs
+            .welcome(&agent_id, &session_id)
+            .await
+            .map(|welcome| (session_id, welcome)),
+        Err(error) => Err(error),
+    };
+    match welcomed {
+        Ok((session_id, Welcome::Started { run_id })) => no_store(json_response(
+            StatusCode::ACCEPTED,
+            &AgentWelcomeResponse::Started { session_id, run_id },
+        )),
+        Ok((session_id, Welcome::Done)) => no_store(json_response(
+            StatusCode::OK,
+            &AgentWelcomeResponse::Done { session_id },
+        )),
+        Err(error) => rejected(error),
+    }
 }
 
 #[utoipa::path(patch, path = "/api/agents/{agent_id}/sessions/{session_id}", tag = "sessions",

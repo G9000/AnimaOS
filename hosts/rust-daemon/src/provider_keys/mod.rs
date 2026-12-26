@@ -151,7 +151,7 @@ impl KeyEntry {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct ProviderState {
     strategy: Strategy,
     keys: Vec<KeyEntry>,
@@ -322,6 +322,30 @@ impl KeyPool {
         };
         state.last_picked = Some(picked.id.clone());
         Some(picked)
+    }
+
+    /// An in-memory copy of `provider`'s keys, all awake. What a call does to it
+    /// (uses, rests, turn order) reaches neither this pool nor the key file.
+    pub(crate) fn detached(&self, provider: &str) -> Self {
+        let mut copy = self.lock().providers.get(provider).cloned();
+        for key in copy.iter_mut().flat_map(|state| &mut state.keys) {
+            key.resting_until_ms = None;
+        }
+        Self {
+            inner: Arc::new(Mutex::new(Inner {
+                path: None,
+                providers: copy
+                    .into_iter()
+                    .map(|state| (provider.to_owned(), state))
+                    .collect(),
+                rng: 0,
+            })),
+        }
+    }
+
+    /// The key handed out last for `provider`.
+    pub(crate) fn last_picked(&self, provider: &str) -> Option<String> {
+        self.lock().providers.get(provider)?.last_picked.clone()
     }
 
     /// Whether the pool holds any key (env or file, ready or resting) for

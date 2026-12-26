@@ -29,6 +29,8 @@ mod attachment_errors;
 mod execution;
 #[path = "key_rotation_tests.rs"]
 mod key_rotation;
+#[path = "opening_tests.rs"]
+mod opening;
 
 struct FrameSink(Mutex<Vec<ModelStreamFrame>>);
 

@@ -61,7 +61,9 @@ pub(crate) use memory_edits::{
     MemoryPatchRequest,
 };
 pub(crate) use provider_keys::{ProviderKeyResponse, ProviderKeysEnvelope, ProviderKeysResponse};
-pub(crate) use providers::{ProviderResponse, ProvidersEnvelope};
+pub(crate) use providers::{
+    LocalServersEnvelope, ProviderResponse, ProviderTestResponse, ProvidersEnvelope,
+};
 pub(crate) use runs::*;
 pub(crate) use schedules::*;
 pub(crate) use sessions::*;

@@ -82,6 +82,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Turns start at login on or off, for the tray and the control API. It is a
+/// setting, not a lifecycle action: the server and its work are not touched.
+fn set_autostart(status: &SharedStatus, paths: &AnimaPaths, on: bool) -> io::Result<()> {
+    let changed = crate::commands::autostart::apply(paths, on);
+    refresh_autostart(status, paths);
+    changed
+}
+
+/// Shows `config.toml`'s start at login in the status; `anima autostart` in
+/// another process may have changed it. It is read under the status lock, so
+/// an older reading never replaces a newer one.
+fn refresh_autostart(status: &SharedStatus, paths: &AnimaPaths) {
+    let mut status = lock(status);
+    if let Ok(cfg) = Config::load(&paths.config_file) {
+        status.autostart = cfg.autostart;
+    }
+}
+
 /// Runs the supervisor until it is asked to quit, with the tray when `tray`
 /// is set. A supervisor already listening on the control port means there is
 /// nothing to do. Before `anima setup` has chosen a workspace it refuses.
@@ -211,6 +229,7 @@ impl Supervisor {
             self.control_token.clone(),
             Arc::clone(&self.status),
             self.requests_tx,
+            self.paths.clone(),
         );
         let stop_serving = Arc::new(Notify::new());
         let serving = {
@@ -341,9 +360,7 @@ impl Link {
 
     /// Turns start at login on or off, as `anima autostart on|off` does.
     pub fn set_autostart(&self, on: bool) -> io::Result<()> {
-        crate::commands::autostart::apply(&self.paths, on)?;
-        lock(&self.status).autostart = on;
-        Ok(())
+        set_autostart(&self.status, &self.paths, on)
     }
 
     /// A line in the supervisor's log.
@@ -993,8 +1010,8 @@ impl Lifecycle {
             status.server_url = server_url(port);
             status.workspace = self.cfg.workspace.clone();
             status.workspace_problem = workspace_problem(&self.cfg, &self.paths);
-            status.autostart = self.cfg.autostart;
         }
+        refresh_autostart(&self.status, &self.paths);
         self.running_since = None;
         self.set_state(ServerState::Starting, None);
         Phase::Clearing {

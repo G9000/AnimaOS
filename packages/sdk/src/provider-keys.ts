@@ -45,3 +45,33 @@ export interface AddProviderKeyInput {
   label?: string;
   key: string;
 }
+
+/** Why a provider did not answer a test. */
+export type ProviderTestReason =
+  | 'auth'
+  | 'unreachable'
+  | 'model'
+  | 'quota'
+  | 'timeout'
+  | 'other';
+
+/** Whether a provider's model answered one tiny request. */
+export type ProviderTestResult =
+  | { ok: true; latencyMs: number }
+  | {
+      ok: false;
+      latencyMs: number;
+      reason: ProviderTestReason;
+      /** One plain sentence to show as is. */
+      message: string;
+    };
+
+/** A model server that needs no key, such as Ollama. */
+export interface LocalProviderServer {
+  id: string;
+  label: string;
+  /** False unless the server answered with its model list. */
+  running: boolean;
+  /** Models that can chat; pass one to a provider test. */
+  models: string[];
+}

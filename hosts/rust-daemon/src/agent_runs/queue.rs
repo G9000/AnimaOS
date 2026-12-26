@@ -87,7 +87,7 @@ pub(super) fn steer_content(
     super::attachments::attachment_content(&steer.text, records, Some(metadata))
 }
 
-fn is_steer_message(message: &Message) -> bool {
+pub(super) fn is_steer_message(message: &Message) -> bool {
     message.role == MessageRole::User
         && message
             .content
@@ -388,6 +388,8 @@ fn joinable_run<'a>(
                 && record.session_id == request.session_id
                 && record.status.is_in_flight()
                 && record.stop.is_none()
+                // The owner's first words answer the greeting; they are a turn of their own.
+                && !super::welcome::is_welcome(record)
         })
         .find(|record| {
             state

@@ -57,6 +57,10 @@ pub use control::{
     EXECUTION_DEADLINE_ERROR, RUN_STOPPED_ERROR, STEER_METADATA_KEY, STOPPED_METADATA_KEY,
 };
 
+#[path = "runtime/opening.rs"]
+mod opening;
+pub use opening::{is_opening_message, OPENING_METADATA_KEY};
+
 static NEXT_AGENT_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_EVENT_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_MESSAGE_ID: AtomicU64 = AtomicU64::new(0);
@@ -721,7 +725,7 @@ impl AgentRuntime {
         F: Fn(AgentState, Message, ToolCall) -> Fut,
         Fut: Future<Output = TaskResult<Content>>,
     {
-        self.run_with_context_and_tools_impl(room_id, history, input, execute_tool)
+        self.run_with_context_and_tools_impl(room_id, history, Some(input), execute_tool)
             .await
     }
 
@@ -729,7 +733,7 @@ impl AgentRuntime {
         &mut self,
         room_id: String,
         history: Vec<Message>,
-        input: Content,
+        input: Option<Content>,
         execute_tool: F,
     ) -> TaskResult<Content>
     where
@@ -743,13 +747,19 @@ impl AgentRuntime {
             return TaskResult::error(error, 0);
         }
         self.mark_running();
-        let input = self.tag_for_run(input, None, Vec::new());
-        let user_message = self.record_message_in_room(room_id.clone(), MessageRole::User, input);
+        let opening = input.is_none();
+        let user_message = match input {
+            Some(input) => {
+                let input = self.tag_for_run(input, None, Vec::new());
+                self.record_message_in_room(room_id.clone(), MessageRole::User, input)
+            }
+            None => opening::cue(&self.state.id, &room_id),
+        };
         let mut provider_snapshots = std::collections::BTreeMap::new();
         self.first_request_estimate = None;
         self.last_request_estimate = None;
-        let history_len = history.len();
-        let mut conversation = history;
+        let mut conversation = opening::with_cue(history);
+        let history_len = conversation.len();
         conversation.push(user_message.clone());
         let mut iterations = 0;
         let mut evaluator_retries = 0;
@@ -775,7 +785,9 @@ impl AgentRuntime {
                 return self.finish_stopped(start);
             }
             let before_steer = conversation.len();
-            self.drain_steering(&room_id, &mut conversation);
+            if !opening {
+                self.drain_steering(&room_id, &mut conversation);
+            }
             if conversation.len() != before_steer {
                 exact_failures.reset();
                 failure_hint_pending = None;
@@ -1058,6 +1070,7 @@ impl AgentRuntime {
                     if let Some(metadata) = response.content.metadata.as_mut() {
                         metadata.remove(BUDGET_WRAPUP_METADATA_KEY);
                         metadata.remove("noProgressWrapup");
+                        metadata.remove(OPENING_METADATA_KEY);
                         metadata.remove(MODEL_OUTPUT_TRUNCATED_METADATA_KEY);
                     }
                     if response.stop_reason == ModelStopReason::MaxTokens {
@@ -1180,6 +1193,18 @@ impl AgentRuntime {
 
                             match evaluation {
                                 EvaluatorDecision::Accept => {
+                                    if opening {
+                                        if let Err(error) = opening::accept(&mut response) {
+                                            return self.fail_step(
+                                                &room_id,
+                                                &step_id,
+                                                &response.content.text,
+                                                INCOMPLETE_METADATA_KEY,
+                                                error,
+                                                start,
+                                            );
+                                        }
+                                    }
                                     if budget_wrapup {
                                         response
                                             .content

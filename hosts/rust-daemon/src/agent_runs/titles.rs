@@ -126,6 +126,7 @@ impl AgentRunCoordinator {
                     && message.role == MessageRole::Assistant
                     && !run_messages.contains(&message.id)
                     && !is_unusable_reply(message)
+                    && !anima_core::is_opening_message(message)
             });
             if earlier_reply {
                 return;

@@ -87,4 +87,13 @@ export class SystemClient {
         : { body: { force: options.force } }),
     });
   }
+
+  /** Turns start at login on or off; answers the status with the new `autostart`. */
+  setAutostart(enabled: boolean): Promise<SystemStatus> {
+    return this.client.requestJson('/api/system/autostart', {
+      method: 'PUT',
+      headers: { 'cache-control': 'no-store' },
+      body: { enabled },
+    });
+  }
 }

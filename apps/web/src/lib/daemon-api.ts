@@ -46,11 +46,14 @@ import {
   type AgentJobRetryInput,
   type AgentJobReviewInput,
   type AddProviderKeyInput,
+  type AgentWelcome,
   type KeyStrategy,
   type ModelChoice,
   type DelegationPolicy,
   type ProviderKey,
   type ProviderKeys,
+  type ProviderTestResult,
+  type LocalProviderServer,
   type CreateMemoryInput,
   type CreateDiscordConnectorInput,
   type DiscordConnectorSettings,
@@ -88,6 +91,7 @@ import type { OwnerLook } from './owner-look';
 
 export type {
   AddProviderKeyInput,
+  AgentWelcome,
   KeyStrategy,
   ModelChoice,
   ProviderKey,
@@ -669,6 +673,8 @@ export const daemon = {
     setupClient.sessions.get(agentId, sessionId),
   ensureMainSession: (agentId: string): Promise<Session> =>
     setupClient.sessions.main(agentId),
+  welcomeAgent: (agentId: string): Promise<AgentWelcome> =>
+    setupClient.sessions.welcome(agentId),
   createSession: (
     agentId: string,
     input: {
@@ -957,6 +963,15 @@ export const daemon = {
       body: JSON.stringify(patch),
     }),
   listProviders: () => request<{ providers: DaemonProvider[] }>('/providers'),
+  /** One tiny real reply; may take a minute while a local model loads. */
+  testProvider: (provider: string, model: string) =>
+    request<ProviderTestResult>(
+      `/providers/${encodeURIComponent(provider)}/test`,
+      { method: 'POST', body: JSON.stringify({ model }) },
+    ),
+  /** Model servers that need no key, and whether each is running. */
+  localProviders: () =>
+    request<{ servers: LocalProviderServer[] }>('/providers/local'),
 
   /** The key pool per provider; keys only ever come back masked. */
   providerKeys: () => request<{ providers: ProviderKeys[] }>('/provider-keys'),

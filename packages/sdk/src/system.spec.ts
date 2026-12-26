@@ -38,4 +38,38 @@ describe('system client', () => {
     expect(calls[1].url).toBe('/api/system/actions/check-update');
     expect(calls[1].init?.method).toBe('POST');
   });
+
+  it('puts start at login and answers the new status', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const client = createDaemonClient({
+      baseUrl: '',
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init });
+        const { enabled } = JSON.parse(String(init?.body));
+        return Response.json({ version: '1.2.3', autostart: enabled });
+      },
+    });
+
+    expect(await client.system.setAutostart(true)).toMatchObject({
+      autostart: true,
+    });
+    expect(await client.system.setAutostart(false)).toMatchObject({
+      autostart: false,
+    });
+
+    expect(calls[0].url).toBe('/api/system/autostart');
+    expect(calls[0].init?.method).toBe('PUT');
+    expect(calls[0].init?.body).toBe('{"enabled":true}');
+    expect(calls[1].init?.body).toBe('{"enabled":false}');
+  });
+
+  it('rejects with the reason when start at login cannot change', async () => {
+    const error = 'Start at login needs the Anima app';
+    const client = createDaemonClient({
+      baseUrl: '',
+      fetch: async () => Response.json({ error }, { status: 409 }),
+    });
+
+    await expect(client.system.setAutostart(true)).rejects.toThrow(error);
+  });
 });

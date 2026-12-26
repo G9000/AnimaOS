@@ -678,6 +678,20 @@ pub(crate) struct SessionCreateRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct MainChatRequest {}
 
+/// `POST /api/agents/{id}/welcome`.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum AgentWelcomeResponse {
+    /// The greeting run is queued or running.
+    Started { session_id: String, run_id: String },
+    /// The conversation has already begun.
+    Done { session_id: String },
+}
+
 /// `PATCH /api/agents/{id}/sessions/{sid}`; at least one field.
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

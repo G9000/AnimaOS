@@ -217,6 +217,44 @@ describe('sessions client', () => {
     ]);
   });
 
+  it.each([
+    [202, { status: 'started', sessionId: 'chat:main', runId: 'run-1' }],
+    [200, { status: 'done', sessionId: 'chat:main' }],
+  ])('asks the agent to open its conversation (%s)', async (status, body) => {
+    const { sessions, requests } = transport(() =>
+      Response.json(body, { status }),
+    );
+
+    expect(await sessions.welcome('agent/a ?')).toEqual(body);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('/api/agents/agent%2Fa%20%3F/welcome');
+    expect(requests[0].init?.method).toBe('POST');
+    expect(requests[0].init?.body).toBeUndefined();
+  });
+
+  it('requires a daemon update when an existing agent cannot greet', async () => {
+    const { sessions } = transport((url) =>
+      url.endsWith('/welcome')
+        ? Response.json({ error: 'not found' }, { status: 404 })
+        : Response.json({ agent: { state: { id: 'agent/a' } } }),
+    );
+
+    await expect(sessions.welcome('agent/a')).rejects.toBeInstanceOf(
+      DaemonTooOldError,
+    );
+  });
+
+  it('surfaces a refused greeting', async () => {
+    const { sessions } = transport(() =>
+      Response.json({ error: 'helpers cannot greet' }, { status: 409 }),
+    );
+
+    await expect(sessions.welcome('helper')).rejects.toMatchObject({
+      status: 409,
+      message: 'helpers cannot greet',
+    });
+  });
+
   it('m83 preserves the narrow saved source projection and legacy messages without searching on reload', async () => {
     const sources = [
       { title: 'Returned source', url: 'https://example.com/exact?x=1&y=2' },

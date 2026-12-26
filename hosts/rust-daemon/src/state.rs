@@ -2011,6 +2011,7 @@ pub(crate) struct DaemonState {
     pub(crate) chatgpt_auth: crate::chatgpt_auth::ChatGptAuth,
     /// The provider API key pool the model adapters draw from (spec: key pools).
     pub(crate) provider_keys: crate::provider_keys::KeyPool,
+    pub(crate) provider_checks: crate::provider_check::ProviderChecks,
     pub(crate) tool_registry: ToolRegistry,
     pub(crate) process_manager: SharedProcessManager,
     pub(crate) event_fanout: EventFanout,
@@ -2739,6 +2740,7 @@ impl DaemonState {
             chatgpt_auth: crate::chatgpt_auth::ChatGptAuth::in_memory(),
             provider_keys: crate::provider_keys::KeyPool::open(None, &Default::default())
                 .expect("an in-memory key pool opens without I/O"),
+            provider_checks: crate::provider_check::ProviderChecks::from_env(),
             memory_store: None,
             mcp_registry: crate::mcp::McpRegistry::default(),
             community_bundles: Vec::new(),

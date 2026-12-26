@@ -81,6 +81,7 @@ export type {
   SideQuestionAnswer,
 } from './interactions.js';
 export type {
+  AgentWelcome,
   Session,
   SessionCapabilities,
   SessionCompactionError,
@@ -296,9 +297,12 @@ export { KEY_STRATEGIES } from './provider-keys.js';
 export type {
   AddProviderKeyInput,
   KeyStrategy,
+  LocalProviderServer,
   ModelChoice,
   ProviderKey,
   ProviderKeys,
+  ProviderTestReason,
+  ProviderTestResult,
 } from './provider-keys.js';
 export type {
   AgentEvent,

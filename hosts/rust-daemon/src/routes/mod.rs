@@ -65,6 +65,7 @@ mod profile;
 mod project_connected_sources;
 mod project_knowledge;
 mod projects;
+mod provider_checks;
 mod provider_keys;
 mod run_recovery;
 mod runs;
@@ -225,7 +226,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         get_swarm_entry,
         run_swarm_entry,
         swarm_events_entry,
-        list_providers_entry,
+        list_providers_entry, provider_checks::test_provider, provider_checks::local_providers,
         chatgpt::status, chatgpt::login, chatgpt::cancel, chatgpt::disconnect,
         chatgpt::models, chatgpt::refresh_models,
         get_workspace_entry,
@@ -282,7 +283,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         schedules::schedule_status,
         schedules::preview_schedule,
         sessions::list_sessions, sessions::get_session, sessions::list_session_messages, sessions::search_session_messages,
-        sessions::create_session, sessions::main_chat, sessions::update_session, sessions::delete_session, sessions::export_session, sessions::clear_session,
+        sessions::create_session, sessions::main_chat, sessions::welcome, sessions::update_session, sessions::delete_session, sessions::export_session, sessions::clear_session,
         sessions::compact_session,
         chat_capabilities::get,
         chat_models::get_model_preferences, chat_models::update_model_preferences,
@@ -332,7 +333,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         provider_keys::list_keys, provider_keys::add_key, provider_keys::remove_key, provider_keys::set_strategy,
         provider_keys::wake_key,
         system::begin_drain, system::drain_status, system::cancel_drain, system::shutdown,
-        system::status, system::action, system::open_console_session,
+        system::status, system::action, system::set_autostart, system::open_console_session,
         status::get_status,
         attachments::upload, attachments::serve, attachments::page,
         voice::capabilities, voice::transcribe, voice::dictate, voice::cancel,
@@ -1246,6 +1247,10 @@ fn router_with_services_with_policies_and_integrations(
             axum::routing::post(sessions::main_chat),
         )
         .route(
+            "/api/agents/{agent_id}/welcome",
+            axum::routing::post(sessions::welcome),
+        )
+        .route(
             "/api/agents/{agent_id}/message-search",
             get(sessions::search_session_messages),
         )
@@ -1508,6 +1513,10 @@ fn router_with_services_with_policies_and_integrations(
             "/api/system/actions/{action}",
             axum::routing::post(system::action),
         )
+        .route(
+            "/api/system/autostart",
+            axum::routing::put(system::set_autostart),
+        )
         .route("/api/ready", get(ready_entry))
         .route(
             "/api/workspace",
@@ -1623,6 +1632,7 @@ fn router_with_services_with_policies_and_integrations(
         )
         .route("/api/swarms/{swarm_id}", get(get_swarm_entry))
         .route("/api/providers", get(list_providers_entry))
+        .route("/api/providers/local", get(provider_checks::local_providers))
         .route("/api/providers/chatgpt/status", get(chatgpt::status))
         .route("/api/providers/chatgpt/models",get(chatgpt::models))
         .route("/api/providers/chatgpt/models/refresh",axum::routing::post(chatgpt::refresh_models))
@@ -1772,6 +1782,11 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/swarms/{swarm_id}/run",
             axum::routing::post(run_swarm_entry),
+        )
+        // A cold local model may take longer than an ordinary request may.
+        .route(
+            "/api/providers/{provider}/test",
+            axum::routing::post(provider_checks::test_provider),
         )
         .route(
             "/api/agents/{agent_id}/connectors/{connector_id}/messages",
@@ -3447,6 +3462,7 @@ mod tests {
     mod memory_publications;
     mod owner_look;
     mod personality;
+    mod provider_checks;
     mod provider_keys;
     mod runs;
     mod sessions;
@@ -3455,6 +3471,7 @@ mod tests {
     mod status;
     mod swarm_reliability;
     mod usage;
+    mod welcome;
     mod workflows;
     mod workspace_context;
     mod workspace_download;

@@ -700,6 +700,137 @@ async fn supervisor_down_502() {
     assert_eq!(body, expected);
 }
 
+/// A supervisor that answers `PUT /v1/autostart` with `status` and `body`,
+/// or, for `None`, one from before that route.
+async fn autostart_supervisor(answer: Option<(StatusCode, Value)>) -> (axum::Router, Seen) {
+    use axum::routing::{get, put};
+
+    let seen = Seen::default();
+    let recorded = Arc::clone(&seen);
+    let mut router = axum::Router::new().route("/v1/status", get(|| async { "{}" }));
+    if let Some((status, answer)) = answer {
+        router = router.route(
+            "/v1/autostart",
+            put(
+                move |headers: axum::http::HeaderMap, body: String| async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_string);
+                    let enabled = serde_json::from_str::<Value>(&body).unwrap()["enabled"].clone();
+                    recorded.lock().unwrap().push((
+                        "PUT".into(),
+                        "/v1/autostart".into(),
+                        auth,
+                        body,
+                    ));
+                    let mut answer = answer.clone();
+                    if status == StatusCode::OK {
+                        answer["autostart"] = enabled;
+                    }
+                    (status, axum::Json(answer))
+                },
+            ),
+        );
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (supervised(&url), seen)
+}
+
+async fn put_autostart(
+    app: &axum::Router,
+    auth: &[(&str, &str)],
+    body: &str,
+) -> (StatusCode, Value) {
+    send_body(app, "PUT", "/api/system/autostart", auth, json_body(body)).await
+}
+
+#[tokio::test]
+async fn autostart_is_relayed_on_and_off() {
+    let (app, seen) =
+        autostart_supervisor(Some((StatusCode::OK, serde_json::json!({"version": "9"})))).await;
+    let console = open_console(&app).await;
+    for enabled in [true, false] {
+        let body = serde_json::json!({ "enabled": enabled }).to_string();
+        let (status, answer) = put_autostart(&app, &console.headers(), &body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            answer,
+            serde_json::json!({"version": "9", "autostart": enabled})
+        );
+        let (method, path, auth, sent) = seen.lock().unwrap().pop().unwrap();
+        assert_eq!((method.as_str(), path.as_str()), ("PUT", "/v1/autostart"));
+        assert_eq!(auth, Some(format!("Bearer {SUPERVISOR_TOKEN}")));
+        assert_eq!(sent, body);
+    }
+    // Changing a setting drains nothing.
+    let (_, drain) = send(&app, "GET", "/api/system/drain", &console.headers()).await;
+    assert_eq!(drain["draining"], false);
+}
+
+#[tokio::test]
+async fn autostart_requires_the_owner_and_a_valid_body() {
+    let (app, seen) = autostart_supervisor(Some((StatusCode::OK, serde_json::json!({})))).await;
+    let supervisor_token = format!("Bearer {SUPERVISOR_TOKEN}");
+    for auth in [
+        &[][..],
+        &[("origin", OWNER_ORIGIN)][..],
+        &[("origin", "https://foreign.example.invalid")][..],
+        &[("authorization", supervisor_token.as_str())][..],
+    ] {
+        let (status, _) = put_autostart(&app, auth, r#"{"enabled":true}"#).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{auth:?}");
+    }
+    let console = open_console(&app).await;
+    for body in [
+        "",
+        "{}",
+        r#"{"enabled":"yes"}"#,
+        r#"{"enabled":true,"force":true}"#,
+    ] {
+        let (status, _) = put_autostart(&app, &console.headers(), body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert!(seen.lock().unwrap().is_empty(), "nothing was relayed");
+}
+
+#[tokio::test]
+async fn autostart_says_why_it_cannot_change() {
+    let on = r#"{"enabled":true}"#;
+
+    let unsupervised = app();
+    let console = open_console(&unsupervised).await;
+    let (status, body) = put_autostart(&unsupervised, &console.headers(), on).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body["error"].as_str().unwrap().contains("not running"));
+
+    // The supervisor's own reason passes through.
+    for refusal in [StatusCode::CONFLICT, StatusCode::INTERNAL_SERVER_ERROR] {
+        let reason = serde_json::json!({"error": "because"});
+        let (app, _) = autostart_supervisor(Some((refusal, reason.clone()))).await;
+        let console = open_console(&app).await;
+        let answer = put_autostart(&app, &console.headers(), on).await;
+        assert_eq!(answer, (refusal, reason));
+    }
+
+    let (older, _) = autostart_supervisor(None).await;
+    let console = open_console(&older).await;
+    let (status, body) = put_autostart(&older, &console.headers(), on).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body["error"].as_str().unwrap().contains("Update Anima"));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let down = supervised(&url);
+    let console = open_console(&down).await;
+    let (status, body) = put_autostart(&down, &console.headers(), on).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(body["error"], "The Anima supervisor is not responding");
+}
+
 #[tokio::test]
 async fn only_a_launch_code_opens_a_console_session() {
     let app = app();
@@ -804,6 +935,7 @@ async fn forged_lifecycle_requests_are_refused() {
         for (method, path) in [
             ("POST", "/api/system/actions/quit"),
             ("POST", "/api/system/actions/update"),
+            ("PUT", "/api/system/autostart"),
             ("POST", "/api/system/drain"),
             ("DELETE", "/api/system/drain"),
             ("POST", "/api/system/shutdown"),

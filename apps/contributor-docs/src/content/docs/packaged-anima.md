@@ -59,11 +59,11 @@ Everything lives under `~/.animaos-swarm/` (`hosts/anima/src/paths.rs`, folders 
 | `logs/`                        | `anima.log` (rotated at 10 MiB, 3 files kept)                                                                                                                     |
 | `run/`                         | `update-pending.json`, `update-failed.json` during an update                                                                                                      |
 
-Autostart is a per-user LaunchAgent `~/Library/LaunchAgents/dev.animaos.anima.plist` (label `dev.animaos.anima`) on macOS and the `AnimaOS` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows.
+Autostart is a per-user LaunchAgent `~/Library/LaunchAgents/dev.animaos.anima.plist` (label `dev.animaos.anima`) on macOS and the `AnimaOS` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows. The CLI, the tray and the console (`PUT /api/system/autostart`) all change it the same way, one at a time, together with `autostart` in `config.toml`.
 
 ## What the Supervisor Gives the Daemon
 
-`anima supervise` runs the server as a child (the same program, `anima run`), restarts it on crashes with backoff, and exposes a control API on `127.0.0.1:{control_port}` with `GET /v1/status` and `POST /v1/actions/{action}`, every request needing `Authorization: Bearer <control-token>`. The CLI and the daemon's `/api/system` relay both drive it. Stop, Restart, Quit and Update first ask the daemon to drain (see [Operations](/hosts/rust-daemon/ops/#drain-shutdown-and-the-supervisor-relay)).
+`anima supervise` runs the server as a child (the same program, `anima run`), restarts it on crashes with backoff, and exposes a control API on `127.0.0.1:{control_port}` with `GET /v1/status`, `POST /v1/actions/{action}` and `PUT /v1/autostart`, every request needing `Authorization: Bearer <control-token>`. The CLI and the daemon's `/api/system` relay both drive it. Stop, Restart, Quit and Update first ask the daemon to drain (see [Operations](/hosts/rust-daemon/ops/#drain-shutdown-and-the-supervisor-relay)).
 
 The environment handed to the daemon (`hosts/anima/src/server_env.rs`; values already set in the process environment win):
 

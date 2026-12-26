@@ -10,7 +10,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{header, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -19,6 +19,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::state::{Action, Conflict, Refusal, SupervisorStatus, UNFINISHED_UPDATE};
 use super::tokens::ControlToken;
 use super::SharedStatus;
+use crate::paths::AnimaPaths;
 
 /// How long a request waits for the supervisor to take an action.
 const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,21 +36,25 @@ struct ApiState {
     token: ControlToken,
     status: SharedStatus,
     requests: mpsc::Sender<ActionRequest>,
+    paths: AnimaPaths,
 }
 
 pub fn router(
     token: ControlToken,
     status: SharedStatus,
     requests: mpsc::Sender<ActionRequest>,
+    paths: AnimaPaths,
 ) -> Router {
     let state = ApiState {
         token,
         status,
         requests,
+        paths,
     };
     Router::new()
         .route("/v1/status", get(status_route))
         .route("/v1/actions/{action}", post(action_route))
+        .route("/v1/autostart", put(autostart_route))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
         .with_state(state)
 }
@@ -85,8 +90,38 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 }
 
 async fn status_route(State(state): State<ApiState>) -> Response {
+    super::refresh_autostart(&state.status, &state.paths);
     let status = super::lock(&state.status).clone();
     Json(status).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutostartBody {
+    enabled: bool,
+}
+
+/// Start at login, answered with the status. Not an `ActionRequest`: it
+/// neither waits for nor conflicts with a lifecycle action under way.
+async fn autostart_route(State(state): State<ApiState>, body: Bytes) -> Response {
+    let Ok(AutostartBody { enabled }) = serde_json::from_slice(&body) else {
+        return error(StatusCode::BAD_REQUEST, "Expected {\"enabled\": bool}");
+    };
+    let (status, paths) = (state.status.clone(), state.paths.clone());
+    let changed =
+        tokio::task::spawn_blocking(move || super::set_autostart(&status, &paths, enabled))
+            .await
+            .unwrap_or_else(|_| Err(std::io::Error::other("the change was interrupted")));
+    match changed {
+        Ok(()) => status_route(State(state)).await,
+        Err(refused) if refused.kind() == std::io::ErrorKind::Unsupported => {
+            error(StatusCode::CONFLICT, &refused.to_string())
+        }
+        Err(failed) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Could not change start at login: {failed}"),
+        ),
+    }
 }
 
 #[derive(Deserialize)]

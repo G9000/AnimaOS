@@ -29,6 +29,11 @@ runtime, and opens browser onboarding. Choose your companion, workspace access,
 and model provider there. A provider connection is required before model work can
 run. Setup does not import shell credentials or turn on login startup.
 
+Scheduled work runs only while Anima is running. To have it come back after you
+restart the computer, turn on **Start at login**: in the console, in the tray menu
+(Windows and macOS), or with `anima autostart on`. It is off until you turn it on,
+all three change the same setting, and changing it does not interrupt running work.
+
 Opening Anima again reuses the same runtime and saved configuration. If startup
 fails, a desktop error dialog explains the failure; your workspace is preserved.
 Settings, credentials, logs, and runtime data remain local to your account. Treat

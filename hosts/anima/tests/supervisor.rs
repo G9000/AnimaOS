@@ -51,7 +51,11 @@ fn anima_command(home: &Path, args: &[&str]) -> Command {
 }
 
 fn spawn_supervisor(home: &Path) -> Child {
-    supervise_command(home)
+    spawn(supervise_command(home))
+}
+
+fn spawn(mut command: Command) -> Child {
+    command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -78,6 +82,15 @@ impl Supervisor {
     /// `extra_config` may set `workspace`; otherwise a `ws` folder in the
     /// home is the workspace (the supervisor refuses to run without one).
     fn start_in(home: common::PrivateHome, server_port: u16, extra_config: &str) -> Self {
+        Self::start_with(home, server_port, extra_config, spawn_supervisor)
+    }
+
+    fn start_with(
+        home: common::PrivateHome,
+        server_port: u16,
+        extra_config: &str,
+        spawn: impl FnOnce(&Path) -> Child,
+    ) -> Self {
         let control_port = free_port();
         let root = home.path().join(".animaos-swarm");
         std::fs::create_dir_all(&root).unwrap();
@@ -94,7 +107,7 @@ impl Supervisor {
         )
         .unwrap();
         Self {
-            child: spawn_supervisor(home.path()),
+            child: spawn(home.path()),
             home,
             server_port,
             control_port,
@@ -168,6 +181,29 @@ impl Supervisor {
             .ok()?;
         assert_eq!(response.status().as_u16(), 200);
         response.json().ok()
+    }
+
+    /// `PUT /api/system/autostart` on the server, which relays it here.
+    fn put_autostart(&self, enabled: bool) -> (u16, Value) {
+        let response = self
+            .client
+            .put(format!(
+                "http://127.0.0.1:{}/api/system/autostart",
+                self.server_port
+            ))
+            .bearer_auth(self.read_token("admin-token").expect("admin-token"))
+            .json(&json!({ "enabled": enabled }))
+            .send()
+            .unwrap();
+        (response.status().as_u16(), response.json().unwrap())
+    }
+
+    /// `autostart` as `config.toml` has it.
+    fn recorded_autostart(&self) -> bool {
+        let text = std::fs::read_to_string(self.root().join("config.toml")).unwrap();
+        text.parse::<toml::Table>().unwrap()["autostart"]
+            .as_bool()
+            .unwrap()
     }
 
     fn action(&self, action: &str, force: bool) -> (u16, Value) {
@@ -282,6 +318,146 @@ fn supervise_starts_child_and_reports_running() {
             assert_eq!(mode & 0o777, 0o600, "{name}");
         }
     }
+}
+
+/// Removes the scratch key that stands in for the real Run key.
+#[cfg(windows)]
+struct DryRunKey;
+
+#[cfg(windows)]
+impl DryRunKey {
+    const PATH: &str = r"Software\AnimaOS-DryRun";
+
+    fn is_set() -> bool {
+        winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey(format!(r"{}\Run", Self::PATH))
+            .and_then(|key| key.get_value::<String, _>("AnimaOS"))
+            .is_ok()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for DryRunKey {
+    fn drop(&mut self) {
+        let _ =
+            winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey_all(Self::PATH);
+    }
+}
+
+/// `ANIMA_AUTOSTART_DRY_RUN` and a home of its own keep the real login items
+/// out of it (on Linux, without the caller's `XDG_CONFIG_HOME`).
+fn dry_run(mut command: Command) -> Command {
+    command
+        .env("ANIMA_AUTOSTART_DRY_RUN", "1")
+        .env_remove("XDG_CONFIG_HOME");
+    command
+}
+
+#[test]
+fn start_at_login_changes_without_touching_the_server() {
+    #[cfg(windows)]
+    let _key = DryRunKey;
+    let supervisor = Supervisor::start_with(
+        common::PrivateHome::new().unwrap(),
+        free_port(),
+        "",
+        |home| spawn(dry_run(supervise_command(home))),
+    );
+    supervisor.wait_for_kind("running");
+    let agrees = |enabled: bool| {
+        assert_eq!(supervisor.status().unwrap()["autostart"], enabled);
+        assert_eq!(supervisor.recorded_autostart(), enabled);
+        #[cfg(windows)]
+        assert_eq!(DryRunKey::is_set(), enabled);
+    };
+
+    for enabled in [true, false, true] {
+        let (code, body) = supervisor.put_autostart(enabled);
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["autostart"], enabled);
+        assert_eq!(body["state"]["kind"], "running", "{body}");
+        assert_eq!(body["pending"], Value::Null);
+        agrees(enabled);
+    }
+    assert_eq!(supervisor.server_drain()["draining"], false);
+
+    // `anima autostart`, another process, shows in the status too.
+    let off = dry_run(anima_command(supervisor.home.path(), &["autostart", "off"]))
+        .output()
+        .unwrap();
+    assert!(off.status.success(), "{off:?}");
+    agrees(false);
+
+    // Several at once: whichever is last, everything agrees on it.
+    thread::scope(|scope| {
+        for enabled in [true, false, true, false, true, false] {
+            let supervisor = &supervisor;
+            scope.spawn(move || assert_eq!(supervisor.put_autostart(enabled).0, 200));
+        }
+    });
+    agrees(supervisor.recorded_autostart());
+
+    // A stop under way neither refuses it nor is disturbed by it.
+    let (code, body) = supervisor.action("stop", false);
+    assert_eq!(code, 202, "{body}");
+    let response = supervisor
+        .client
+        .put(supervisor.url("/v1/autostart"))
+        .bearer_auth(supervisor.token())
+        .json(&json!({ "enabled": true }))
+        .send()
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let body: Value = response.json().unwrap();
+    assert_eq!(body["pending"], "stop", "{body}");
+    supervisor.wait_for_kind("stopped");
+    agrees(true);
+
+    // A failure says so and keeps the setting.
+    let config = supervisor.root().join("config.toml");
+    let saved = std::fs::read(&config).unwrap();
+    std::fs::write(&config, "port = 'not a number'\n").unwrap();
+    let response = supervisor
+        .client
+        .put(supervisor.url("/v1/autostart"))
+        .bearer_auth(supervisor.token())
+        .json(&json!({ "enabled": false }))
+        .send()
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 500);
+    let body: Value = response.json().unwrap();
+    let message = body["error"].as_str().unwrap();
+    assert!(
+        message.starts_with("Could not change start at login"),
+        "{message}"
+    );
+    std::fs::write(&config, saved).unwrap();
+    agrees(true);
+}
+
+#[test]
+fn an_alternate_profile_cannot_start_at_login_from_the_console() {
+    let supervisor = Supervisor::start("");
+    supervisor.wait_for_kind("running");
+    let anonymous = supervisor
+        .client
+        .put(supervisor.url("/v1/autostart"))
+        .json(&json!({ "enabled": true }))
+        .send()
+        .unwrap();
+    assert_eq!(anonymous.status().as_u16(), 401);
+    // No dry run: the profile itself is what refuses, before anything changes.
+    let (code, body) = supervisor.put_autostart(true);
+    assert_eq!(code, 409, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("alternate ANIMA_HOME profile"),
+        "{body}"
+    );
+    assert_eq!(supervisor.status().unwrap()["autostart"], false);
+    assert!(!supervisor.recorded_autostart());
 }
 
 #[test]

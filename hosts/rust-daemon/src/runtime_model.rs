@@ -47,7 +47,7 @@ pub fn provider_env_key_names() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-fn provider_config_from_env() -> ProviderAdapterConfig {
+pub(crate) fn provider_config_from_env() -> ProviderAdapterConfig {
     ProviderAdapterConfig {
         key_source: None,
         providers: provider_definitions()
@@ -399,6 +399,13 @@ impl RuntimeModelAdapter {
     ) -> Result<Self, String> {
         let mut config = provider_config_from_env();
         config.key_source = provider_keys.map(|pool| Arc::new(pool) as Arc<_>);
+        Self::try_from_config(config, chatgpt_auth)
+    }
+
+    pub(crate) fn try_from_config(
+        config: ProviderAdapterConfig,
+        chatgpt_auth: crate::chatgpt_auth::ChatGptAuth,
+    ) -> Result<Self, String> {
         Ok(Self {
             providers: ProviderModelAdapter::try_new(config)?,
             chatgpt_auth,

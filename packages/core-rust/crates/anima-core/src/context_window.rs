@@ -40,7 +40,8 @@ pub trait ContextTokenEstimator {
 /// tool and system messages. A cut made only at these indices never separates an
 /// assistant tool-call message from its tool results (providers reject a
 /// tool result whose call is missing). Messages before the first user
-/// message end a turn whose start is gone. Context selection, hot-tail
+/// message end a turn whose start is gone, unless the agent opened the
+/// conversation: that first message is a turn of its own. Context selection, hot-tail
 /// pruning, and the silent check-in grouping all cut here.
 pub fn turn_starts<M: Borrow<Message>>(
     messages: &[M],
@@ -48,8 +49,11 @@ pub fn turn_starts<M: Borrow<Message>>(
     messages
         .iter()
         .enumerate()
-        .filter(|(_, message)| {
+        .filter(|(index, message)| {
             let message = Borrow::<Message>::borrow(*message);
+            if *index == 0 && crate::is_opening_message(message) {
+                return true;
+            }
             message.role == MessageRole::User
                 && message
                     .content

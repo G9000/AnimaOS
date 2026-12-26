@@ -49,6 +49,7 @@ mod permissions;
 mod private_storage;
 mod profile_owner;
 mod projects;
+mod provider_check;
 mod provider_keys;
 mod published_files;
 mod routes;

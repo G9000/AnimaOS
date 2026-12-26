@@ -261,7 +261,7 @@ See [Connectors](/sdk/connectors/). Owner routes.
 
 ### Provider key types
 
-`ProviderKey`, `ProviderKeys`, `AddProviderKeyInput`, `KeyStrategy` (`fill_first`, `round_robin`, `random`, `least_used`; also exported as `KEY_STRATEGIES`) and `ModelChoice` (`{ provider, model }`) are exported as types. They describe the daemon's `/api/provider-keys` routes, which have no SDK client yet; use `client.requestJson` against them.
+`ProviderKey`, `ProviderKeys`, `AddProviderKeyInput`, `KeyStrategy` (`fill_first`, `round_robin`, `random`, `least_used`; also exported as `KEY_STRATEGIES`) and `ModelChoice` (`{ provider, model }`) are exported as types. They describe the daemon's `/api/provider-keys` routes. `ProviderTestResult`, `ProviderTestReason` and `LocalProviderServer` describe `POST /api/providers/{provider}/test` and `GET /api/providers/local`. None of these routes has an SDK client yet; use `client.requestJson` against them.
 
 ## Helper Functions
 

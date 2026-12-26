@@ -640,11 +640,12 @@ fn request_paths(word: &str) -> Vec<String> {
 
 /// Whether `word` calls Anima's own controls directly: a URL to the
 /// server's `/api/system` routes in any path spelling or to the supervisor's
-/// lifecycle actions, or anything on the supervisor's control port, whatever
+/// lifecycle actions and start at login, or anything on the supervisor's control port, whatever
 /// the loopback host is spelled as (`127.1`, `0.0.0.0`, `[::1]`, a name).
 fn calls_anima_controls(word: &str, control_ports: &[u16]) -> bool {
     request_paths(word).iter().any(|path| {
         path.contains("/api/system")
+            || path.contains("/v1/autostart")
             || SUPERVISOR_ACTIONS
                 .iter()
                 .any(|action| path.contains(&format!("/v1/actions/{action}")))
@@ -1827,6 +1828,7 @@ mod tests {
             // A port built from a variable still names the supervisor's actions.
             "curl -X POST http://127.0.0.1:$p/v1/actions/quit",
             "curl -X POST \"http://127.0.0.1:${port}/v1/actions/update\"",
+            "curl -X PUT http://127.0.0.1:$p/v1/autostart -d '{\"enabled\":false}'",
             // Raw sockets name the port.
             "nc 127.1 8788",
             "exec 3<>/dev/tcp/127.0.0.1/8788",

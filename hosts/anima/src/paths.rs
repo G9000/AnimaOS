@@ -100,6 +100,22 @@ impl AnimaPaths {
         }
         Ok(())
     }
+
+    /// Takes the OS lock on `name` in the root, held until the file is
+    /// dropped. It excludes other threads and other `anima` processes alike.
+    pub fn lock(&self, name: &str) -> io::Result<std::fs::File> {
+        self.ensure()?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(self.root.join(name))?;
+        file.lock()?;
+        Ok(file)
+    }
 }
 
 fn create_private_dir(dir: &Path) -> io::Result<()> {

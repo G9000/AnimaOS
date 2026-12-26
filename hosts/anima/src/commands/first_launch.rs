@@ -1,6 +1,5 @@
 //! Minimal host preparation before the browser's first-run onboarding.
 
-use std::fs::OpenOptions;
 use std::io;
 
 use crate::config::Config;
@@ -10,16 +9,7 @@ use crate::supervisor::tokens;
 /// Double-clicks may race. Hold an OS lock while rereading and creating the
 /// profile so neither launch overwrites a newer config or rotates its tokens.
 pub(super) fn prepare(paths: &AnimaPaths) -> io::Result<Config> {
-    paths.ensure()?;
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let lock = options.open(paths.root.join("first-launch.lock"))?;
-    lock.lock()?;
+    let _lock = paths.lock("first-launch.lock")?;
     let mut cfg = Config::load(&paths.config_file)?;
     if cfg.workspace.is_some() {
         return Ok(cfg);

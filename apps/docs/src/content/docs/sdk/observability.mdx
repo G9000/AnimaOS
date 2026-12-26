@@ -122,6 +122,8 @@ Without a supervisor, `status()` returns `{ supervised: false, version }`. Under
 
 `action(action, { force? })` runs `start`, `stop`, `restart`, `quit`, `update`, `check-update` or `cancel`; `force` skips waiting for running work. Actions answer `409` outside the supervisor. They are guarded more strictly than other owner routes: a script needs the admin bearer token, and a browser needs a console session opened from the tray's Open Console or `anima`, because any local process can send an `Origin` header.
 
+`setAutostart(enabled)` turns start at login on or off and returns the new status. It never drains or restarts anything, needs the same authorization as an action, and answers `409` with the reason when it isn't available.
+
 <Aside type="caution">
   Stop, restart, quit and update first drain the daemon so no running agent work is cut off. While draining, new chat messages, jobs, swarm runs and similar are refused with `503` and the message `Anima is restarting; send the message again in a moment`. `force` skips the wait.
 </Aside>

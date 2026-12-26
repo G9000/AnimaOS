@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use tracing::warn;
 use zeroize::Zeroizing;
 
@@ -107,27 +107,35 @@ impl SupervisorRelay {
 
     /// `GET /v1/status`.
     pub(crate) async fn status(&self) -> Result<Upstream, Unreachable> {
-        self.send("/v1/status", None).await
+        self.send(Method::GET, "/v1/status", None).await
     }
 
     /// `POST /v1/actions/{action}` with `{ "force": force }`.
     pub(crate) async fn action(&self, action: &str, force: bool) -> Result<Upstream, Unreachable> {
         let body = serde_json::json!({ "force": force });
-        self.send(&format!("/v1/actions/{action}"), Some(body))
+        self.send(Method::POST, &format!("/v1/actions/{action}"), Some(body))
             .await
+    }
+
+    /// `PUT /v1/autostart` with `{ "enabled": enabled }`. A supervisor from
+    /// before that route answers `404`.
+    pub(crate) async fn set_autostart(&self, enabled: bool) -> Result<Upstream, Unreachable> {
+        let body = serde_json::json!({ "enabled": enabled });
+        self.send(Method::PUT, "/v1/autostart", Some(body)).await
     }
 
     async fn send(
         &self,
+        method: Method,
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Result<Upstream, Unreachable> {
         let link = self.link.as_ref().ok_or(Unreachable)?;
         let url = format!("{}{path}", link.url);
-        let request = match body {
-            Some(body) => self.client.post(url).json(&body),
-            None => self.client.get(url),
-        };
+        let mut request = self.client.request(method, url);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
         let response = request
             .bearer_auth(link.token.as_str())
             .send()
