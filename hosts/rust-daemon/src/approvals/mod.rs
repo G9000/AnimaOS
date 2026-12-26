@@ -62,6 +62,8 @@ pub(crate) const REFUSAL_BREAKER: u32 = 3;
 pub(crate) const TELEGRAM_APPROVAL_TIMEOUT_MS: u64 = 15 * 60 * 1000;
 /// A denial's tool result, followed by `": <note>"` when there is a note.
 pub(crate) const DENIED_BY_OWNER: &str = "Denied by owner";
+/// A call the owner already denied in this run. They are not asked again.
+pub(crate) const ALREADY_DENIED_BY_OWNER: &str = "Denied by owner earlier in this run, so the owner was not asked again. Don't retry it or work around it; finish what you can and tell the owner what was not done.";
 /// Helpers never wait (spec §7.3).
 pub(crate) const HELPER_NEEDS_APPROVAL: &str = "Needs owner approval; not available to helpers";
 pub(crate) const APPROVAL_NOT_SAVED: &str =

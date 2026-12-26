@@ -15,9 +15,9 @@ use anima_core::{
 use tokio::sync::oneshot;
 
 use super::{
-    risk_class, ApprovalRequest, ApprovalStatus, RiskClass, Verdict, APPROVAL_LOST,
-    APPROVAL_TIMEOUT_MS, DENIED_BY_OWNER, DENIED_BY_POLICY, HELPER_NEEDS_APPROVAL, REFUSAL_BREAKER,
-    TELEGRAM_APPROVAL_TIMEOUT_MS,
+    risk_class, ApprovalRequest, ApprovalStatus, RiskClass, Verdict, ALREADY_DENIED_BY_OWNER,
+    APPROVAL_LOST, APPROVAL_TIMEOUT_MS, DENIED_BY_OWNER, DENIED_BY_POLICY, HELPER_NEEDS_APPROVAL,
+    REFUSAL_BREAKER, TELEGRAM_APPROVAL_TIMEOUT_MS,
 };
 use crate::agent_runs::{is_helper_config, AgentRunCoordinator};
 use crate::runs::{RunLink, RunSource};
@@ -197,6 +197,34 @@ pub(crate) struct ApprovalGate {
     cancel: CancelSignal,
     /// Refusals in a row in this run; an action that runs resets it.
     refusals: RefusalStreak,
+    /// What the owner already said no to in this run.
+    denied: DeniedCalls,
+}
+
+/// Calls the owner denied without a note, each with the number of messages
+/// the owner had added to the run by then. A note may invite another try and
+/// a timeout is not an answer, so neither is kept. Shared by every clone of
+/// one run's gate and never held across `.await`.
+#[derive(Clone, Default)]
+struct DeniedCalls(Arc<StdMutex<Vec<(ToolCall, usize)>>>);
+
+impl DeniedCalls {
+    fn lock(&self) -> MutexGuard<'_, Vec<(ToolCall, usize)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn add(&self, call: &ToolCall, owner_messages: usize) {
+        self.lock().push((call.clone(), owner_messages));
+    }
+
+    /// The same call was denied and the owner has said nothing since.
+    fn covers(&self, call: &ToolCall, owner_messages: usize) -> bool {
+        self.lock().iter().any(|(denied, at)| {
+            *at == owner_messages && denied.name == call.name && denied.args == call.args
+        })
+    }
 }
 
 /// Refused actions in a row, shared by every clone of one run's gate.
@@ -267,6 +295,7 @@ impl ApprovalGate {
             source,
             cancel,
             refusals: RefusalStreak::default(),
+            denied: DeniedCalls::default(),
         }
     }
 
@@ -473,8 +502,18 @@ impl ApprovalGate {
         (outcome, streak, record)
     }
 
-    /// Asks the owner; an owner Deny counts toward the refusal streak.
+    /// Asks the owner; an owner Deny counts toward the refusal streak. The
+    /// owner answers the same call once: a repeat is refused without asking.
     async fn ask_counted(&self, agent: &AgentState, call: &ToolCall) -> (GateOutcome, Streak) {
+        if self
+            .denied
+            .covers(call, self.coordinator.owner_messages(&self.run).await)
+        {
+            return (
+                GateOutcome::Refuse(TaskResult::error(ALREADY_DENIED_BY_OWNER, 0)),
+                Streak::Counts,
+            );
+        }
         let (outcome, streak, _) = Box::pin(self.ask_counted_record(agent, call)).await;
         (outcome, streak)
     }
@@ -505,7 +544,18 @@ impl ApprovalGate {
             Ok(pending) => pending,
             Err(refused) => return (GateOutcome::Refuse(refused), Streak::Neutral, None),
         };
-        let (outcome, streak, record) = match self.wait(pending, deadline).await {
+        let settled = self.wait(pending, deadline).await;
+        if settled.as_ref().is_some_and(|approval| {
+            approval.status == ApprovalStatus::Denied
+                && approval
+                    .resolution
+                    .as_ref()
+                    .is_none_or(|resolution| resolution.note.is_none())
+        }) {
+            self.denied
+                .add(call, self.coordinator.owner_messages(&self.run).await);
+        }
+        let (outcome, streak, record) = match settled {
             Some(approval) => (
                 self.outcome(&approval),
                 match approval.status {

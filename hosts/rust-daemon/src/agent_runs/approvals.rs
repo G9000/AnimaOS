@@ -62,6 +62,15 @@ impl AgentRunCoordinator {
         }
     }
 
+    /// How many messages the owner has added to `run` while it runs.
+    pub(crate) async fn owner_messages(&self, run: &RunLink) -> usize {
+        let state = self.state.read().await;
+        state
+            .runs
+            .get(&run.run_id)
+            .map_or(0, |record| record.pending_steers.len())
+    }
+
     /// The verdict without the autonomy floor (see the state's method).
     pub(crate) async fn approval_policy_verdict(
         &self,
