@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anima_core::{
     classify_model_error, AgentConfig, ModelAdapter, ModelFailureKind, ModelGenerateRequest,
@@ -30,20 +32,23 @@ const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 pub(crate) struct OpenAiRequestShape {
     /// Send `stream_options.include_usage` on streamed requests.
     pub(crate) stream_usage: bool,
+    /// The endpoint may refuse that field, so a refusal is answered by sending
+    /// the same request without it.
+    pub(crate) stream_usage_may_be_refused: bool,
     /// Send `max_completion_tokens` instead of `max_tokens`.
     pub(crate) max_completion_tokens: bool,
     /// Leave `temperature` out.
     pub(crate) omit_temperature: bool,
 }
 
-/// `stream_options.include_usage` goes to OpenAI and DeepSeek only at their
-/// default base URL (the M0/M1 rule): a strict proxy at a custom
-/// `OPENAI_BASE_URL` may 400 on an unrecognized field, and with streaming as
-/// the only path that would fail every run. vLLM and Ollama document the
-/// field at any base URL (with tools, Ollama streams through its
-/// OpenAI-compatible endpoint, which reports usage only when asked), so they
-/// always get it. Other providers never get it; Groq and Moonshot report
-/// stream usage in their own fields without it. OpenAI's own endpoint gets
+/// `stream_options.include_usage` goes to OpenAI and DeepSeek, to vLLM and
+/// Ollama (with tools, Ollama streams through its OpenAI-compatible endpoint),
+/// and to every provider at a base URL other than its own. That last group is
+/// how llama.cpp, LM Studio and similar servers are configured, and they report
+/// stream usage only when asked. A strict proxy there may refuse the field,
+/// which must not cost the reply: see `stream_usage_may_be_refused`. Other
+/// hosted providers never get it at their own endpoint; Groq and Moonshot
+/// report stream usage in their own fields without it. OpenAI's own endpoint gets
 /// `max_completion_tokens`, which its reasoning models require instead of
 /// `max_tokens` (spec §12.4), and no `temperature` for those reasoning models,
 /// which reject any but the default (so a 0.2 compaction or title call still
@@ -56,9 +61,10 @@ pub(crate) fn openai_request_shape(
     let default_endpoint = base_url
         .trim_end_matches('/')
         .eq_ignore_ascii_case(definition.default_base_url.trim_end_matches('/'));
+    let self_hosted = !default_endpoint || matches!(definition.id, "vllm" | "ollama");
     OpenAiRequestShape {
-        stream_usage: matches!(definition.id, "vllm" | "ollama")
-            || (matches!(definition.id, "openai" | "deepseek") && default_endpoint),
+        stream_usage: self_hosted || matches!(definition.id, "openai" | "deepseek"),
+        stream_usage_may_be_refused: self_hosted,
         max_completion_tokens: definition.id == "openai" && default_endpoint,
         omit_temperature: definition.id == "openai"
             && default_endpoint
@@ -94,6 +100,15 @@ pub(crate) fn shape_openai_body(body: &mut serde_json::Value, shape: OpenAiReque
     }
 }
 
+/// How one streamed request to an OpenAI-compatible endpoint ended.
+enum StreamAttempt {
+    Done,
+    /// A 429 or 5xx that may be retried once.
+    Retry,
+    /// Refused as invalid while carrying the optional `stream_options`.
+    UsageRefused,
+}
+
 /// Whether a success answer is plain JSON rather than a stream.
 fn is_json_response(response: &reqwest::Response) -> bool {
     response
@@ -126,6 +141,9 @@ pub struct ProviderModelAdapter {
     client: Client,
     config: ProviderAdapterConfig,
     execution: Option<ModelCallContext>,
+    /// `(endpoint, model)` pairs that refused `stream_options` and then
+    /// answered without it. Shared by clones, forgotten on restart.
+    usage_refused: Arc<Mutex<BTreeSet<(String, String)>>>,
 }
 
 impl ProviderModelAdapter {
@@ -145,6 +163,7 @@ impl ProviderModelAdapter {
             client,
             config,
             execution: None,
+            usage_refused: Arc::default(),
         }
     }
 
@@ -170,6 +189,12 @@ impl ProviderModelAdapter {
             .clone()
             .filter(|key| !key.trim().is_empty())
             .ok_or_else(|| format!("{env_name} is not configured for host-supplied {label} models"))
+    }
+
+    fn refused_usage(&self) -> std::sync::MutexGuard<'_, BTreeSet<(String, String)>> {
+        self.usage_refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     async fn generate_anthropic(
@@ -396,87 +421,117 @@ impl ProviderModelAdapter {
         shape: OpenAiRequestShape,
     ) -> Result<(), String> {
         let provider_name = provider.label;
+        let route = (endpoint, config.model.clone());
+        let endpoint = &route.0;
+        let mut ask_usage = shape.stream_usage && !self.refused_usage().contains(&route);
+        let mut usage_refused = false;
         let mut retried = false;
         loop {
             let mut attempt =
                 PreparedAttempt::new(self.execution.as_ref(), config, request).await?;
             let observed = attempt.sink(sink);
             let request = &attempt.request;
-            let result = attempt
-                .bounded(async {
-                    let sink: &dyn ModelStreamSink = &observed;
-                    let mut body = build_openai_compatible_body(config, request)?;
-                    shape_openai_body(&mut body, shape);
-                    body["stream"] = serde_json::Value::Bool(true);
-                    if shape.stream_usage {
-                        body["stream_options"] = serde_json::json!({ "include_usage": true });
-                    }
-                    let mut builder = self
-                        .client
-                        .post(&endpoint)
-                        .header("content-type", "application/json")
-                        .json(&body);
-                    if let Some(api_key) = api_key {
-                        builder = builder.bearer_auth(api_key);
-                    }
-                    let response = builder.send().await.map_err(|error| {
-                        after_retry(
-                            retried,
-                            transport_error(provider_name, "stream request", error),
-                        )
-                    })?;
-                    if response.status().is_success() {
-                        let mut model = ResponseModel::for_call(self.execution.as_ref(), config);
-                        if is_json_response(&response) {
-                            let payload = response_payload(
-                                response,
-                                provider_name,
-                                api_key,
-                                request_contains_images(request),
+            // Token counts are optional and the reply is not. A refused request
+            // produced nothing, so it is sent again without the field inside the
+            // same attempt; `bounded` still rechecks authority before each send.
+            let result = loop {
+                let result = attempt
+                    .bounded(async {
+                        let sink: &dyn ModelStreamSink = &observed;
+                        let mut body = build_openai_compatible_body(config, request)?;
+                        shape_openai_body(&mut body, shape);
+                        body["stream"] = serde_json::Value::Bool(true);
+                        if ask_usage {
+                            body["stream_options"] = serde_json::json!({ "include_usage": true });
+                        }
+                        let mut builder = self
+                            .client
+                            .post(endpoint)
+                            .header("content-type", "application/json")
+                            .json(&body);
+                        if let Some(api_key) = api_key {
+                            builder = builder.bearer_auth(api_key);
+                        }
+                        let response = builder.send().await.map_err(|error| {
+                            after_retry(
+                                retried,
+                                transport_error(provider_name, "stream request", error),
                             )
-                            .await?;
-                            let parsed = parse_openai_compatible_response(&payload, provider_name)?;
-                            model.observe(payload.get("model"));
-                            model.emit(provider.id, sink).await?;
-                            return emit_final(
+                        })?;
+                        if response.status().is_success() {
+                            if usage_refused {
+                                self.refused_usage().insert(route.clone());
+                            }
+                            let mut model =
+                                ResponseModel::for_call(self.execution.as_ref(), config);
+                            if is_json_response(&response) {
+                                let payload = response_payload(
+                                    response,
+                                    provider_name,
+                                    api_key,
+                                    request_contains_images(request),
+                                )
+                                .await?;
+                                let parsed =
+                                    parse_openai_compatible_response(&payload, provider_name)?;
+                                model.observe(payload.get("model"));
+                                model.emit(provider.id, sink).await?;
+                                return emit_final(
+                                    sink,
+                                    parsed,
+                                    json_usage_complete(&payload, "openai"),
+                                )
+                                .await
+                                .map(|()| StreamAttempt::Done);
+                            }
+                            return consume_openai_sse(
+                                response,
                                 sink,
-                                parsed,
-                                json_usage_complete(&payload, "openai"),
+                                provider,
+                                request_contains_images(request),
+                                model,
                             )
                             .await
-                            .map(|()| true);
+                            .map(|()| StreamAttempt::Done);
                         }
-                        return consume_openai_sse(
+                        // Servers word this refusal differently, so any "invalid
+                        // request" answer counts. If something else was wrong,
+                        // the second answer says so.
+                        if ask_usage
+                            && shape.stream_usage_may_be_refused
+                            && matches!(response.status().as_u16(), 400 | 422)
+                        {
+                            return Ok(StreamAttempt::UsageRefused);
+                        }
+                        let retry = transport_retries_enabled(config)
+                            && !retried
+                            && retryable(response.status());
+                        let error = response_payload(
                             response,
-                            sink,
-                            provider,
+                            provider_name,
+                            api_key,
                             request_contains_images(request),
-                            model,
                         )
                         .await
-                        .map(|()| true);
+                        .unwrap_err();
+                        if !retry {
+                            return Err(after_retry(retried, error));
+                        }
+                        Ok(StreamAttempt::Retry)
+                    })
+                    .await;
+                match result {
+                    Ok(StreamAttempt::UsageRefused) => {
+                        ask_usage = false;
+                        usage_refused = true;
                     }
-                    let retry = transport_retries_enabled(config)
-                        && !retried
-                        && retryable(response.status());
-                    let error = response_payload(
-                        response,
-                        provider_name,
-                        api_key,
-                        request_contains_images(request),
-                    )
-                    .await
-                    .unwrap_err();
-                    if !retry {
-                        return Err(after_retry(retried, error));
-                    }
-                    Ok(false)
-                })
-                .await;
+                    result => break result,
+                }
+            };
             drop(observed);
             attempt.finish(&result).await;
             match result {
-                Ok(false) => retried = true,
+                Ok(StreamAttempt::Retry) => retried = true,
                 result => return result.map(|_| ()),
             }
         }

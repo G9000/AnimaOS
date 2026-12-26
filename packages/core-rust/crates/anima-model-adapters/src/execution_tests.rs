@@ -5,7 +5,10 @@ use anima_core::execution_limits::{
 };
 use anima_core::{CancelSignal, ExecutionClock};
 
-fn controlled(attempts: u64, retries: u64) -> (ModelCallContext, Arc<InMemoryExecutionBudget>) {
+pub(super) fn controlled(
+    attempts: u64,
+    retries: u64,
+) -> (ModelCallContext, Arc<InMemoryExecutionBudget>) {
     let clock: Arc<dyn ExecutionClock> = Arc::new(SystemBudgetClock);
     let scope = ExecutionScope::new(
         "native-scope".into(),

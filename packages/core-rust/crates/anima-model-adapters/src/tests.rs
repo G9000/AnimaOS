@@ -29,6 +29,8 @@ mod attachment_errors;
 mod execution;
 #[path = "key_rotation_tests.rs"]
 mod key_rotation;
+#[path = "stream_usage_tests.rs"]
+mod stream_usage;
 
 struct FrameSink(Mutex<Vec<ModelStreamFrame>>);
 
@@ -1056,37 +1058,6 @@ async fn openai_stream_requests_usage_and_parses_token_details() {
 }
 
 #[tokio::test]
-async fn providers_without_documented_stream_usage_option_do_not_receive_it() {
-    let app = Router::new().route(
-        "/v1/chat/completions",
-        post(|Json(body): Json<Value>| async move {
-            assert!(body.get("stream_options").is_none());
-            (
-                [("content-type", "text/event-stream")],
-                concat!(
-                    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\n",
-                    "data: [DONE]\n\n"
-                ),
-            )
-        }),
-    );
-    let base_url = spawn_server(app).await;
-    let adapter = adapter_with(&[("mistral", Some("key"), &format!("{base_url}/v1"))]);
-    let sink = FrameSink(Mutex::new(Vec::new()));
-
-    adapter
-        .stream(&agent_config("mistral", false), &request(), &sink)
-        .await
-        .unwrap();
-
-    let frames = sink.0.lock().unwrap().clone();
-    let Some(ModelStreamFrame::Final(response)) = frames.last() else {
-        panic!("expected final response")
-    };
-    assert_eq!(response.usage.total_tokens, 2);
-}
-
-#[tokio::test]
 async fn openai_generate_parses_cached_and_reasoning_tokens() {
     let app = Router::new().route(
         "/v1/chat/completions",
@@ -1141,10 +1112,7 @@ async fn deepseek_stream_falls_back_to_prompt_cache_hit_tokens() {
     let app = Router::new().route(
         "/v1/chat/completions",
         post(|Json(body): Json<Value>| async move {
-            assert!(
-                body.get("stream_options").is_none(),
-                "a custom DeepSeek endpoint gets no stream_options"
-            );
+            assert_eq!(body["stream_options"]["include_usage"], true);
             (
                 [("content-type", "text/event-stream")],
                 concat!(
@@ -1340,21 +1308,27 @@ fn openai_request_shape_follows_the_provider_and_its_default_endpoint() {
     };
     let shape = |id: &str, base_url: &str| {
         let shape = super::adapter::openai_request_shape(definition(id), base_url, "gpt-4o-mini");
+        assert_eq!(
+            shape.stream_usage_may_be_refused,
+            shape.stream_usage && !base_url.starts_with("https://api."),
+            "{id} at {base_url}"
+        );
         (shape.stream_usage, shape.max_completion_tokens)
     };
     assert_eq!(shape("openai", "https://api.openai.com/v1"), (true, true));
     assert_eq!(shape("openai", "https://api.openai.com/v1/"), (true, true));
     assert_eq!(
         shape("openai", "https://my-proxy.example/v1"),
-        (false, false)
+        (true, false)
     );
+    assert_eq!(shape("openai", "http://127.0.0.1:8081/v1"), (true, false));
     assert_eq!(
         shape("deepseek", "https://api.deepseek.com/v1"),
         (true, false)
     );
     assert_eq!(
         shape("deepseek", "https://gateway.example/v1"),
-        (false, false)
+        (true, false)
     );
     assert_eq!(shape("vllm", "http://gpu-box:8000/v1"), (true, false));
     assert_eq!(shape("ollama", "http://gpu-box:11434/v1"), (true, false));
@@ -1366,14 +1340,28 @@ fn openai_request_shape_follows_the_provider_and_its_default_endpoint() {
         shape("groq", "https://api.groq.com/openai/v1"),
         (false, false)
     );
+    // Hosted providers without the documented option get it only when their
+    // base URL is pointed at some other server.
+    for definition in provider_definitions() {
+        if matches!(
+            definition.id,
+            "openai" | "deepseek" | "vllm" | "ollama" | "anthropic" | "google"
+        ) {
+            continue;
+        }
+        let shape = |base_url: &str| {
+            super::adapter::openai_request_shape(definition, base_url, "gpt-4o-mini").stream_usage
+        };
+        assert!(!shape(definition.default_base_url), "{}", definition.id);
+        assert!(shape("http://gpu-box:8081/v1"), "{}", definition.id);
+    }
 }
 
 #[tokio::test]
-async fn a_custom_openai_endpoint_keeps_max_tokens_and_no_stream_options() {
+async fn a_custom_openai_endpoint_keeps_max_tokens() {
     let app = Router::new().route(
         "/v1/chat/completions",
         post(|Json(body): Json<Value>| async move {
-            assert!(body.get("stream_options").is_none());
             assert_eq!(body["max_tokens"], 512);
             assert!(body.get("max_completion_tokens").is_none());
             (
@@ -2331,8 +2319,7 @@ fn openai_reasoning_models_get_no_temperature_and_max_completion_tokens() {
 async fn groq_stream_usage_comes_from_x_groq() {
     let app = Router::new().route(
         "/openai/v1/chat/completions",
-        post(|Json(body): Json<Value>| async move {
-            assert!(body.get("stream_options").is_none());
+        post(|| async move {
             (
                 [("content-type", "text/event-stream")],
                 concat!(
@@ -2473,7 +2460,8 @@ async fn anthropic_and_openai_streams_return_the_second_error_after_one_retry() 
         error,
         "After one retry: OpenAI API error (400): second failure"
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // The 400 is also sent once without the optional `stream_options`.
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
 
     // A first failure that is not retryable still surfaces as itself.
     let app = Router::new().route(
