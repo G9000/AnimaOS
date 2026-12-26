@@ -5,7 +5,8 @@
 //! concepts lets everyday words reach tool vocabulary ("email" finds "mail",
 //! "reminder" finds "automation") at reduced weight. A tool must account for a
 //! minimum share of the query's weight, so requests the catalog cannot serve
-//! return nothing instead of tools that share one incidental word.
+//! return nothing instead of tools that share one incidental word or only a
+//! verb that could act on anything ("book", "transfer").
 //!
 //! Exact tool names and MCP remote names are ranked by the caller before this.
 use std::collections::BTreeSet;
@@ -90,6 +91,16 @@ const CONCEPTS: &[&[&str]] = &[
     &["download", "fetch", "retrieve"],
     &["agent", "assistant", "helper"],
     &["news", "latest"],
+];
+
+/// Verbs that say little without their object: people book meetings and
+/// flights, and transfer files and money. When such verbs are all a tool shares
+/// with a longer request, the request is about something else. Leave out verbs
+/// that name a capability alone ("remind", "forget") and those a general tool
+/// here applies to any object ("open", "find", "run", "create", "delete").
+const OBJECT_VERBS: &[&str] = &[
+    "book", "check", "complete", "move", "pause", "restore", "resume", "send", "share", "transfer",
+    "trigger",
 ];
 
 /// What the ranker reads from one catalog entry.
@@ -186,6 +197,7 @@ fn capability_words(name: &str) -> &'static str {
         "memory_update" => "correct replace revise",
         "search_conversations" => "history discussion talk earlier previous past",
         "create_automation" => "schedule remind reminder recurring alarm",
+        "browser_transfer" => "file",
         "calendar_create_event" => "book meeting appointment",
         "calendar_update_event" => "reschedule move appointment",
         "mail_list_messages" => "inbox unread messages",
@@ -256,9 +268,10 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             let member_weight = idf(&member);
             members.push((member, member_weight));
         }
-        terms.push((term, weight, members));
+        let needs_object = OBJECT_VERBS.iter().any(|verb| term.contains(*verb));
+        terms.push((term, weight, members, needs_object));
     }
-    let total: f64 = terms.iter().map(|(_, weight, _)| weight).sum();
+    let total: f64 = terms.iter().map(|(_, weight, ..)| weight).sum();
     indexed
         .iter()
         .enumerate()
@@ -267,7 +280,8 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             let mut matched = 0;
             let mut anchored = false;
             let mut direct_anchor = false;
-            for (term, weight, related) in &terms {
+            let mut beyond_object_verbs = false;
+            for (term, weight, related, needs_object) in &terms {
                 let direct_weight = entry.weight(term);
                 let direct = direct_weight * weight;
                 let via = related
@@ -282,6 +296,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
                 direct_anchor |= direct_weight > DESCRIPTION_WEIGHT;
                 if direct > 0.0 || via > 0.0 {
                     matched += 1;
+                    beyond_object_verbs |= !needs_object;
                 }
                 if direct > 0.0 {
                     score += direct.max(via);
@@ -300,6 +315,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             } else {
                 query.len() == 1 || matched >= 2 || anchored || direct_anchor
             };
+            let supported = supported && (beyond_object_verbs || matched == terms.len());
             (supported && score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
         })
         .collect()
@@ -405,6 +421,35 @@ mod tests {
         assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
         assert!(score("order lunch", &entries).is_empty());
         assert_eq!(top("open handbook.txt", &entries), ["read_file"]);
+    }
+
+    #[test]
+    fn a_verb_without_a_matching_object_does_not_qualify() {
+        let entries = [
+            entry("calendar_create_event", "Create a private event."),
+            entry("pause_automation", "Pause a scheduled automation."),
+            entry("browser_transfer", "Download a PDF or upload an input."),
+            entry("send_message", "Send a message to another agent."),
+            entry("memory_remove", "Delete one selected record."),
+        ];
+        for query in [
+            "book a hotel in Oslo",
+            "pause the film",
+            "transfer the domain to a new registrar",
+            "sending flowers to a friend",
+        ] {
+            assert!(top(query, &entries).is_empty(), "{query}");
+        }
+        for (query, expected) in [
+            ("book", "calendar_create_event"),
+            ("book a meeting in Oslo", "calendar_create_event"),
+            ("pause the morning automation", "pause_automation"),
+            ("transfer a file", "browser_transfer"),
+            ("send a message to the research agent", "send_message"),
+            ("forget the nickname", "memory_remove"),
+        ] {
+            assert_eq!(top(query, &entries)[0], expected, "{query}");
+        }
     }
 
     #[test]
