@@ -201,11 +201,6 @@ h2.onboarding__heading:focus,
   gap: 0 var(--ph-space-2);
 }
 
-.onboarding__mono {
-  color: var(--ph-muted);
-  font: var(--ph-code);
-}
-
 .onboarding__hint,
 .onboarding__option-desc {
   margin: 0;

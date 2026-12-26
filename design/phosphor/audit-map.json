@@ -132,7 +132,6 @@
     "components/onboarding/CompanionSetup.tsx": "screens/welcome",
     "components/onboarding/FirstTaskGuide.tsx": "screens/chat",
     "components/onboarding/ModelFields.tsx": "screens/welcome",
-    "components/onboarding/MotherOnboarding.tsx": "screens/memory-link",
     "components/onboarding/Note.tsx": "screens/welcome",
     "components/onboarding/OnboardingScene.tsx": "screens/welcome",
     "components/onboarding/PermissionsField.tsx": "screens/welcome",
