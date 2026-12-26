@@ -7,39 +7,39 @@ description: anima-model-adapters, the provider catalog, streaming, key sources,
 
 ## Module Map
 
-| File | Role |
-|------|------|
-| `catalog.rs` | The static provider catalog (`provider_definitions()`) |
-| `adapter.rs` | `ProviderModelAdapter`: routes a call by provider kind, builds requests, retries, streams |
-| `anthropic.rs`, `google.rs`, `openai_compatible.rs`, `ollama.rs` | Request-body builders and response parsers per API shape |
-| `stream.rs` | SSE / NDJSON stream consumers; `DeterministicModelAdapter` for tests and demos |
-| `chatgpt.rs`, `chatgpt/` | `ChatGptResponsesAdapter` (subscription inference) and the model-metadata adapter |
-| `models.rs` | Built-in model table: context windows, max output, vision, pricing |
-| `attachments.rs` | Image gating and request-only hydration helpers |
-| `speech.rs`, `transcription.rs` | `OpenAiSpeechAdapter`, `OpenAiTranscriptionAdapter` |
-| `transport.rs` | Bounded HTTP client, retry-after parsing |
-| `common.rs` | Shared tool-call and schema conversion |
+| File                                                             | Role                                                                                      |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `catalog.rs`                                                     | The static provider catalog (`provider_definitions()`)                                    |
+| `adapter.rs`                                                     | `ProviderModelAdapter`: routes a call by provider kind, builds requests, retries, streams |
+| `anthropic.rs`, `google.rs`, `openai_compatible.rs`, `ollama.rs` | Request-body builders and response parsers per API shape                                  |
+| `stream.rs`                                                      | SSE / NDJSON stream consumers; `DeterministicModelAdapter` for tests and demos            |
+| `chatgpt.rs`, `chatgpt/`                                         | `ChatGptResponsesAdapter` (subscription inference) and the model-metadata adapter         |
+| `models.rs`                                                      | Built-in model table: context windows, max output, vision, pricing                        |
+| `attachments.rs`                                                 | Image gating and request-only hydration helpers                                           |
+| `speech.rs`, `transcription.rs`                                  | `OpenAiSpeechAdapter`, `OpenAiTranscriptionAdapter`                                       |
+| `transport.rs`                                                   | Bounded HTTP client, retry-after parsing                                                  |
+| `common.rs`                                                      | Shared tool-call and schema conversion                                                    |
 
 ## Provider Catalog
 
 `provider_definitions()` returns the fourteen built-in providers. Each `ProviderDefinition` has an `id`, label, aliases, whether a key is required, the API-key and base-URL environment variable names (first set wins) and the default base URL.
 
-| Id | Aliases | Kind | Key required | Default base URL |
-|----|---------|------|--------------|------------------|
-| `openai` | | OpenAI-compatible | yes | `https://api.openai.com/v1` |
-| `anthropic` | | Anthropic Messages | yes | `https://api.anthropic.com` |
-| `google` | `gemini` | Gemini `generateContent` | yes | `https://generativelanguage.googleapis.com` |
-| `ollama` | | OpenAI-compatible, plus a native NDJSON path | no | `http://127.0.0.1:11434/v1` |
-| `groq` | | OpenAI-compatible | yes | `https://api.groq.com/openai/v1` |
-| `xai` | `grok` | OpenAI-compatible | yes | `https://api.x.ai/v1` |
-| `openrouter` | | OpenAI-compatible | yes | `https://openrouter.ai/api/v1` |
-| `mistral` | | OpenAI-compatible | yes | `https://api.mistral.ai/v1` |
-| `together` | | OpenAI-compatible | yes | `https://api.together.xyz/v1` |
-| `deepseek` | | OpenAI-compatible | yes | `https://api.deepseek.com/v1` |
-| `fireworks` | | OpenAI-compatible | yes | `https://api.fireworks.ai/inference/v1` |
-| `perplexity` | | OpenAI-compatible | yes | `https://api.perplexity.ai` |
-| `moonshot` | `kimi` | OpenAI-compatible | yes | `https://api.moonshot.ai/v1` |
-| `vllm` | | OpenAI-compatible | no | `http://127.0.0.1:8000/v1` |
+| Id           | Aliases  | Kind                                         | Key required | Default base URL                            |
+| ------------ | -------- | -------------------------------------------- | ------------ | ------------------------------------------- |
+| `openai`     |          | OpenAI-compatible                            | yes          | `https://api.openai.com/v1`                 |
+| `anthropic`  |          | Anthropic Messages                           | yes          | `https://api.anthropic.com`                 |
+| `google`     | `gemini` | Gemini `generateContent`                     | yes          | `https://generativelanguage.googleapis.com` |
+| `ollama`     |          | OpenAI-compatible, plus a native NDJSON path | no           | `http://127.0.0.1:11434/v1`                 |
+| `groq`       |          | OpenAI-compatible                            | yes          | `https://api.groq.com/openai/v1`            |
+| `xai`        | `grok`   | OpenAI-compatible                            | yes          | `https://api.x.ai/v1`                       |
+| `openrouter` |          | OpenAI-compatible                            | yes          | `https://openrouter.ai/api/v1`              |
+| `mistral`    |          | OpenAI-compatible                            | yes          | `https://api.mistral.ai/v1`                 |
+| `together`   |          | OpenAI-compatible                            | yes          | `https://api.together.xyz/v1`               |
+| `deepseek`   |          | OpenAI-compatible                            | yes          | `https://api.deepseek.com/v1`               |
+| `fireworks`  |          | OpenAI-compatible                            | yes          | `https://api.fireworks.ai/inference/v1`     |
+| `perplexity` |          | OpenAI-compatible                            | yes          | `https://api.perplexity.ai`                 |
+| `moonshot`   | `kimi`   | OpenAI-compatible                            | yes          | `https://api.moonshot.ai/v1`                |
+| `vllm`       |          | OpenAI-compatible                            | no           | `http://127.0.0.1:8000/v1`                  |
 
 The host-level `chatgpt` provider (described below) is routable too but is not in the catalog. Environment variable names per provider, for example `OPENAI_API_KEY` / `OPENAI_KEY` / `OPENAI_TOKEN` and `OPENAI_BASE_URL`, are in `catalog.rs`; the daemon exposes them through `provider_env_key_names()`.
 
