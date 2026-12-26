@@ -121,7 +121,7 @@ pub fn install(
         old: super::install::old_path(exe),
     };
     // Left only by an update that could not put its data back.
-    saved_data::discard(paths)?;
+    saved_data::set_aside(paths)?;
     write_json(&pending_path(paths), &pending)?;
     let old = match swap(binary) {
         Ok(old) => old,
@@ -166,10 +166,14 @@ pub fn roll_back(
     let restored = rollback(exe, &pending.old);
     let _ = remove(&pending_path(paths));
     restored?;
+    let saved_data = data.is_err().then(|| {
+        let kept = saved_data::set_aside(paths).ok().flatten();
+        kept.unwrap_or_else(|| saved_data::folder(paths))
+    });
     let failed = FailedUpdate {
         to: pending.to.clone(),
         error: error.to_string(),
-        saved_data: data.is_err().then(|| saved_data::folder(paths)),
+        saved_data,
     };
     write_json(&failed_path(paths), &failed)?;
     Ok(())

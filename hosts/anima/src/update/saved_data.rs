@@ -16,6 +16,8 @@ const SAVED: &str = "update-data";
 const PARTIAL: &str = "update-data.partial";
 /// What the failed version left, kept until the next update succeeds.
 const REPLACED: &str = "update-data-replaced";
+/// Sets a rollback could not put back: perhaps the only good copy, so never deleted.
+const UNRESTORED: &str = "update-data-unrestored-";
 /// Present while a rollback is putting the saved stores back.
 const RESTORING: &str = "restoring";
 
@@ -73,6 +75,21 @@ pub fn restore(paths: &AnimaPaths) -> io::Result<()> {
         }
     }
     drop_saved(paths)
+}
+
+/// Move a set that was not put back out of the way of the next update, and
+/// answer where it is now.
+pub fn set_aside(paths: &AnimaPaths) -> io::Result<Option<PathBuf>> {
+    let saved = folder(paths);
+    if !saved.exists() {
+        return Ok(None);
+    }
+    let kept = (1..)
+        .map(|n| paths.run.join(format!("{UNRESTORED}{n}")))
+        .find(|path| !path.exists())
+        .expect("some number is free");
+    fs::rename(saved, &kept)?;
+    Ok(Some(kept))
 }
 
 /// The new version runs: neither set is needed any more.
