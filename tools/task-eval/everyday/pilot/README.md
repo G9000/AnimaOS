@@ -4,7 +4,7 @@
 
 The [independent model trial](autonomy.md) uses one owner message per task. A local model chooses the commands and browser actions. The [Windows results](windows-autonomy.md) include [four failed replays and 24 checks on the latest build](windows-sessions.csv). The original [first build](windows-autonomy.csv), [follow-up](windows-autonomy-followup.csv) and [unpredictable conversations](windows-dialogue.csv) remain separate. The [Windows feature parity report](windows-parity.md) records the earlier scripted and operator-assisted checks and the permissions each task needed.
 
-The [23 December offline pilot](windows-offline.md) compares two native Windows releases on the current [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts). The [21 December results](results.md) and [redacted observations](observations.json) cover earlier inputs. The release remains on hold pending a matched paid baseline and the other release checks.
+The [23 December offline pilot](windows-offline.md) compares two native Windows releases on the current [synthetic files](../../../../apps/web-e2e/src/console/pilot/cases.ts). The [21 December results](results.md) and [redacted observations](observations.json) cover earlier inputs. The [Windows update rehearsal](windows-update.md) covers updating, rollback and interrupted installs between two local builds. The release remains on hold pending a matched paid baseline and the other release checks.
 
 ## What counts
 
