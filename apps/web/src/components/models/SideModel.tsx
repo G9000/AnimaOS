@@ -55,6 +55,12 @@ export function SideModel({
     };
   }, []);
 
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(false), 2000);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
   const choice: ModelChoice | null = provider
     ? { provider, model: model.trim() }
     : null;
@@ -80,7 +86,6 @@ export function SideModel({
       const result = await daemon.setSideModel(choice);
       setSaved(result);
       setFlash(true);
-      setTimeout(() => setFlash(false), 2000);
     } catch (caught) {
       setError(errorText(caught));
     } finally {

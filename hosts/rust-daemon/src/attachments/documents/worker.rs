@@ -824,14 +824,10 @@ mod physical {
         }
 
         fn peer(mode: &'static str) -> Program {
-            let executable = std::env::current_exe().unwrap();
-            let target = executable.parent().unwrap().parent().unwrap();
-            let path = target.join("examples").join("document_worker_peer.exe");
-            assert!(
-                path.is_file(),
-                "root must build the document_worker_peer example first"
-            );
-            Program::Peer(path, mode)
+            Program::Peer(
+                crate::test_support::example_peer("document_worker_peer"),
+                mode,
+            )
         }
 
         async fn available(

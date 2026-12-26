@@ -82,6 +82,16 @@ export function row(title: string | RegExp): HTMLDetailsElement {
 export function toggleRow(title: string | RegExp) {
   const item = row(title);
   seen.add(item);
+  // Browsers keep one row of a named group open. jsdom does not, and its own
+  // late `toggle` would then report the previous row as opened again.
+  if (!item.open && item.hasAttribute('name'))
+    document
+      .querySelectorAll<HTMLDetailsElement>('.sk-more > details[open]')
+      .forEach((other) => {
+        if (other.getAttribute('name') !== item.getAttribute('name')) return;
+        seen.add(other);
+        other.open = false;
+      });
   item.open = !item.open;
   fireEvent(item, new Event('toggle'));
 }

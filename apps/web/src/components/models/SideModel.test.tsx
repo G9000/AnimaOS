@@ -76,6 +76,31 @@ describe('SideModel', () => {
     expect(set).toHaveBeenCalledWith(null);
   });
 
+  it('stops the saved notice when the page closes', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(daemon, 'sideModel').mockResolvedValue({
+      provider: 'google',
+      model: 'gemini-2.5-flash',
+    });
+    vi.spyOn(daemon, 'setSideModel').mockImplementation(
+      async (choice) => choice,
+    );
+    const started = vi.spyOn(globalThis, 'setTimeout');
+    const stopped = vi.spyOn(globalThis, 'clearTimeout');
+    const view = render(<SideModel providers={PROVIDERS} />);
+    await waitFor(() =>
+      expect(screen.getByLabelText('Side-task provider')).toHaveValue('google'),
+    );
+    await user.selectOptions(screen.getByLabelText('Side-task provider'), '');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const notice = () =>
+      started.mock.calls.findIndex(([, delay]) => delay === 2000);
+    await waitFor(() => expect(notice()).toBeGreaterThanOrEqual(0));
+    const timer = started.mock.results[notice()].value;
+    view.unmount();
+    expect(stopped).toHaveBeenCalledWith(timer);
+  });
+
   it('never offers the test providers', async () => {
     vi.spyOn(daemon, 'sideModel').mockResolvedValue(null);
     const mock = (id: string): DaemonProvider => ({

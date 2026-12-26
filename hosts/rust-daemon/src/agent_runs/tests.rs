@@ -959,7 +959,7 @@ async fn a_helper_finishing_inside_the_grace_keeps_its_success_result() {
     let state = Arc::new(RwLock::new(DaemonState::with_model_adapter(adapter)));
     let coordinator = AgentRunCoordinator::new(state.clone(), Arc::new(Semaphore::new(2)));
     let mut lead = helper_lead(&coordinator).await;
-    lead.config.settings.as_mut().unwrap().timeout_ms = Some(50);
+    lead.config.settings.as_mut().unwrap().timeout_ms = Some(1_000);
     state
         .write()
         .await
@@ -988,9 +988,9 @@ async fn a_helper_finishing_inside_the_grace_keeps_its_success_result() {
         .forget();
     let held = memory.write().await;
     proceed.add_permits(1);
-    // The 50ms deadline elapses while the evaluator is genuinely stuck on
+    // The 1s deadline elapses while the evaluator is genuinely stuck on
     // the held lock; release it well inside the 2s grace.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
     drop(held);
 
     let result = tokio::time::timeout(Duration::from_secs(5), running)

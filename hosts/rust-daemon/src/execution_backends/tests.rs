@@ -431,17 +431,7 @@ fn execution_worker_frames_are_bounded_and_commands_are_json_data() {
 }
 
 fn peer() -> std::path::PathBuf {
-    let tests = std::env::current_exe().unwrap();
-    tests
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples")
-        .join(format!(
-            "execution_backend_peer{}",
-            std::env::consts::EXE_SUFFIX
-        ))
+    crate::test_support::example_peer("execution_backend_peer")
 }
 fn fake_environment_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
@@ -465,10 +455,6 @@ impl Drop for FakeEnvironment {
 }
 fn docker_service() -> ExecutionService {
     let executable = peer();
-    assert!(
-        executable.is_file(),
-        "Cargo test must build the execution_backend_peer example"
-    );
     ExecutionService::from_json(&json!({"version":1,"targets":[{"id":"container","label":"Controlled Docker peer","maxTimeoutMs":2000,"backend":{"kind":"docker","executable":executable,"image":format!("example.invalid/worker@sha256:{}","b".repeat(64))}}]}).to_string()).unwrap()
 }
 
@@ -782,8 +768,14 @@ async fn execution_docker_timeout_removes_exact_owned_container_before_permit_re
     let removal = calls.iter().find(|c| c[0] == "rm").unwrap();
     assert_eq!(removal.last().unwrap(), &"a".repeat(64));
     std::fs::remove_file(temp.path().join("hold")).unwrap();
+    // Only the first run is meant to time out; starting a process can take
+    // longer than its 150 ms on a busy machine.
+    let reuse = ExecutionRequest {
+        timeout_ms: 1000,
+        ..request
+    };
     assert_eq!(
-        service.execute(request, None).await.unwrap().status,
+        service.execute(reuse, None).await.unwrap().status,
         ExecutionStatus::Succeeded
     );
 }
