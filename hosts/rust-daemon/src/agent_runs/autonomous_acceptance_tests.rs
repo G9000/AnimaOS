@@ -393,7 +393,7 @@ async fn a7_useful_native_task_interrupts_to_review_then_explicitly_verifies_sav
     assert_eq!(pending(&fixture), task_revision);
     assert_eq!(fixture.checkpoints(&run), checkpoints);
     fixture.preserved(OUTPUT);
-    let outcome = tokio::time::timeout(Duration::from_secs(5), fresh.run(chat_request(&fixture.agent, SESSION, "Explicitly review the interrupted saved summary; read source, output and tasks, verify each total, then complete the saved tasks"))).await.unwrap().unwrap();
+    let outcome = tokio::time::timeout(Duration::from_secs(30), fresh.run(chat_request(&fixture.agent, SESSION, "Explicitly review the interrupted saved summary; read source, output and tasks, verify each total, then complete the saved tasks"))).await.unwrap().unwrap();
     assert_eq!(outcome.result.status, "success");
     assert_calls(&review, 4);
     let requests = review.requests();

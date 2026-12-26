@@ -238,9 +238,9 @@ impl NodeHost {
             })
             .map_err(|_| invalid())?;
         #[cfg(unix)]
-        open_directory(self.config.state_file.parent().ok_or_else(invalid)?)?
-            .into_std_file()
-            .sync_all()?;
+        crate::tools::workspace_bytes::sync_directory(&open_directory(
+            self.config.state_file.parent().ok_or_else(invalid)?,
+        )?)?;
         Ok(())
     }
     pub(crate) fn pair(&self, ticket: &str, identity: &str, digest: &str) -> io::Result<String> {

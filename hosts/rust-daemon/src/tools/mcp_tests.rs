@@ -631,15 +631,7 @@ impl<F: McpTransportFactory + 'static> Fixture<F> {
 fn stdio_fixture_executable() -> PathBuf {
     let executable = std::env::var_os("ANIMA_MCP_STDIO_FIXTURE_EXE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let harness = std::env::current_exe().unwrap();
-            let profile = harness.parent().unwrap().parent().unwrap();
-            profile.join("examples").join(if cfg!(windows) {
-                "mcp_stdio_peer.exe"
-            } else {
-                "mcp_stdio_peer"
-            })
-        });
+        .unwrap_or_else(|| crate::test_support::example_peer("mcp_stdio_peer"));
     assert!(
         executable.is_absolute(),
         "fixture executable must be absolute"

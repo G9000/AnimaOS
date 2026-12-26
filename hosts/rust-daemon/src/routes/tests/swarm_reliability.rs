@@ -255,13 +255,25 @@ async fn swarm_http_timeout_retains_admission_and_finishes_owned_work() {
     fixture.release.add_permits(1);
     assert_eq!(saturated.status(), StatusCode::SERVICE_UNAVAILABLE);
     fixture.completed().await;
-    let retry = fixture
-        .app
-        .clone()
-        .oneshot(fixture.request())
-        .await
-        .unwrap()
-        .status();
+    // Completion is published just before the worker returns and gives its run
+    // slot back, so the next request may find it still taken for a moment.
+    let retry = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let status = fixture
+                .app
+                .clone()
+                .oneshot(fixture.request())
+                .await
+                .unwrap()
+                .status();
+            if status != StatusCode::SERVICE_UNAVAILABLE {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the finished run gives its slot back");
     // The short HTTP deadline may expire under parallel CI load even for this
     // second run; admission and eventual completion are the required contract.
     assert!(matches!(

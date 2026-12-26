@@ -63,13 +63,7 @@ async fn memory_provider_native_manager_oversized_call_retires_without_replay() 
         f.credentials.clone(),
     );
     f.state.write().await.mcp_manager = Some(f.manager.clone());
-    let fixture = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/mcp_stdio_peer.exe");
+    let fixture = crate::test_support::example_peer("mcp_stdio_peer");
     let marker = f.folder.join("native-size.json");
     let row = f
         .manager

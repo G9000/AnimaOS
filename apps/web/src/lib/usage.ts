@@ -45,7 +45,8 @@ export function usageRange(days: number, now: Date): UsageRange {
   return {
     from: from.getTime(),
     to: to.getTime(),
-    tzOffsetMinutes: -now.getTimezoneOffset(),
+    // `|| 0` turns the -0 of a UTC browser into 0.
+    tzOffsetMinutes: -now.getTimezoneOffset() || 0,
   };
 }
 
