@@ -1012,10 +1012,14 @@ async function startMailStub() {
   const server = createServer((socket) => {
     connections++;
     socket.on('error', () => undefined);
+    let line = '';
     socket.on('data', (chunk) => {
       received += chunk.toString('latin1');
+      line += chunk.toString('latin1');
+      // One command can arrive in several pieces. A TLS hello is not a line.
+      if (!line.startsWith('\x16') && !line.includes('\r\n')) return;
       // It offers no encryption, whatever the daemon asks for.
-      const tag = /^(\S+) STARTTLS/m.exec(chunk.toString('latin1'))?.[1];
+      const tag = /^(\S+) STARTTLS/.exec(line)?.[1];
       socket.end(tag ? `${tag} NO unavailable\r\n` : '');
     });
     socket.write('* OK ready\r\n');
