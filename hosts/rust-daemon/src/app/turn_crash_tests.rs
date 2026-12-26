@@ -141,13 +141,16 @@ fn turn_crash_worker() {
             max_runs_per_agent: 1,
             ..Default::default()
         };
-        let state = Arc::new(RwLock::new(configured_state(
-            &config,
+        let accounts = stage == connected_accounts_tests::STAGE;
+        let model: Arc<dyn ModelAdapter> = if accounts {
+            Arc::new(connected_accounts_tests::ObedientModel(root.clone()))
+        } else {
             Arc::new(CrashModel {
                 root: root.clone(),
                 after_effect: stage == "after-effect",
-            }),
-        )));
+            })
+        };
+        let state = Arc::new(RwLock::new(configured_state(&config, model)));
         configure_persistence(
             &state,
             &config,
@@ -237,9 +240,23 @@ fn turn_crash_worker() {
             listener.local_addr().unwrap().to_string(),
         )
         .unwrap();
-        serve_with_state(listener, state, config, std::future::pending())
-            .await
-            .unwrap();
+        serve_with_state_and_voice(
+            listener,
+            state,
+            config,
+            std::future::pending(),
+            None,
+            crate::voice::VoiceService::disabled(),
+            crate::speech::SpeechService::disabled(),
+            None,
+            if accounts {
+                connected_accounts_tests::router
+            } else {
+                router_with_runtime
+            },
+        )
+        .await
+        .unwrap();
     });
 }
 pub(super) struct OwnedDaemon {
@@ -341,6 +358,9 @@ impl OwnedDaemon {
         }
         d
     }
+    pub(super) fn address(&self, route: &str) -> String {
+        format!("{}{route}", self.url)
+    }
     pub(super) fn kill(&mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
@@ -356,7 +376,7 @@ impl OwnedDaemon {
             .client
             .request(method.parse().unwrap(), format!("{}{route}", self.url))
             .bearer_auth(TOKEN);
-        if method != "GET" {
+        if method != "GET" && !body.is_null() {
             r = r.json(&body);
         }
         if let Some(k) = key {

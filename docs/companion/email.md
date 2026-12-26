@@ -1,6 +1,6 @@
 # Generic email
 
-Open **Connectors → Email** for the selected companion. Enter its email address,
+Open **Connections → Other email** for the selected companion. Enter its email address,
 IMAP receiving server and SMTP sending server, ports, usernames and passwords.
 Use your provider's app passwords where required. Choose **TLS** for an encrypted
 connection from the start, or **STARTTLS** for a required upgrade. Certificates
@@ -10,10 +10,10 @@ Passwords are held in the OS credential vault and are cleared from the setup
 form when submitted. Configuration and inbox snapshots contain no passwords.
 Reconfiguring the account requires entering both passwords again.
 
-Use the inbox and draft form in Connectors. The companion can use
+Drafts wait under **Work → Email drafts**. The companion can use
 `mail_list_messages` and `mail_create_draft` with provider `email`. The account
 can also be selected for search. A draft is sent only after the local owner
-approves it in Connectors. Closing the browser
+presses **Send** there. Closing the browser
 does not cancel an accepted send. Only bounded plain text is supported initially;
 attachments and rendered HTML are not included.
 Receiving processes messages up to 256 KiB and keeps up to 32 KiB of decoded

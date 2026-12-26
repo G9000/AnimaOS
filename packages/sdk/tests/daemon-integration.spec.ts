@@ -377,6 +377,49 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       60_000,
     );
 
+    it('never gives a mailbox password to a mail server it cannot verify', async () => {
+      const { state } = await client.agents.create({
+        name: 'Mail owner',
+        provider: 'openai',
+        model: 'sdk-availability',
+        permissionMode: 'operate',
+      });
+      const server = await startMailStub();
+      try {
+        for (const security of ['tls', 'starttls'] as const) {
+          const endpoint = {
+            host: '127.0.0.1',
+            port: server.port,
+            security,
+            username: 'agent@example.com',
+          };
+          await expect(
+            client.connectors.connectGenericEmail(state.id, {
+              address: 'agent@example.com',
+              imap: endpoint,
+              smtp: endpoint,
+              imapPassword: 'sdk-mailbox-password',
+              smtpPassword: 'sdk-mailbox-password',
+              autoReply: { enabled: false, allowedSenders: [], authservId: '' },
+            }),
+          ).rejects.toMatchObject({ status: 503 });
+        }
+        expect(server.connections()).toBe(2);
+        expect(server.received()).toContain('STARTTLS');
+        expect(server.received()).not.toMatch(/LOGIN|password/i);
+        const status = await client.connectors.mailStatus(state.id, 'email');
+        expect(status.connector).toBeNull();
+        const saved = await client.agents.get(state.id);
+        expect(
+          saved.state.config.tools?.filter((tool) =>
+            tool.name.startsWith('mail_'),
+          ),
+        ).toEqual([]);
+      } finally {
+        await server.close();
+      }
+    });
+
     it('refuses checked tasks before calling the model on an ephemeral daemon', async () => {
       const { state } = await client.agents.create({
         name: 'Ephemeral reviewer',
@@ -961,6 +1004,33 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
     }, 90000);
   },
 );
+
+/** A plain-text mail server without a certificate. It keeps what it is sent. */
+async function startMailStub() {
+  let received = '';
+  let connections = 0;
+  const server = createServer((socket) => {
+    connections++;
+    socket.on('error', () => undefined);
+    socket.on('data', (chunk) => {
+      received += chunk.toString('latin1');
+      // It offers no encryption, whatever the daemon asks for.
+      const tag = /^(\S+) STARTTLS/m.exec(chunk.toString('latin1'))?.[1];
+      socket.end(tag ? `${tag} NO unavailable\r\n` : '');
+    });
+    socket.write('* OK ready\r\n');
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  const address = server.address();
+  if (!address || typeof address === 'string')
+    throw new Error('mail stub has no port');
+  return {
+    port: address.port,
+    received: () => received,
+    connections: () => connections,
+    close: () => new Promise((closed) => server.close(closed)),
+  };
+}
 
 async function reservePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {

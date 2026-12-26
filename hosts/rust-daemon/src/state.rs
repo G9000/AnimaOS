@@ -3437,7 +3437,7 @@ impl DaemonState {
         self.calendar_writes = snapshot
             .calendar_writes
             .into_iter()
-            .map(|write| (write.id.clone(), write))
+            .map(|write| (write.id.clone(), write.restored()))
             .collect();
 
         self.sessions =

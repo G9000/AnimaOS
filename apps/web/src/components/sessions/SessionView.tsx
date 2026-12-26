@@ -241,7 +241,8 @@ export function sessionFooter(
     case 'email':
       return {
         kind: 'note',
-        text: "Review and send email drafts in Connectors. Automatic replies follow this mailbox's sender policy.",
+        text: "Review and send email drafts in Work. Automatic replies follow this mailbox's sender policy.",
+        action: 'work',
       };
     case 'helper':
       return { kind: 'note', text: 'Helper sessions are read-only.' };
