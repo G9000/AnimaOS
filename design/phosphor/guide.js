@@ -668,6 +668,8 @@
     }),
   );
   addFiles('Walkthrough & references', [
+    ['references/anima-first-reply-flow.html', 'First reply walkthrough'],
+    ['references/anima-first-reply-storyboard.png', 'First reply storyboard'],
     ['references/anima-onboarding-flow.html', 'Interactive walkthrough'],
     ['references/anima-onboarding-flow.svg', 'Onboarding flow diagram'],
     ['references/anima-onboarding-flow.mmd', 'Editable Mermaid source'],

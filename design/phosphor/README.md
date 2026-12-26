@@ -27,7 +27,7 @@ In Screens, press `/` to focus search. Use the arrow keys to browse results and 
 
 Use a true-black canvas, flat colors, a lettering-only wordmark and compact 3 px corners. A rose bottom edge and a change of fill indicate keyboard focus. Pair status colors with text or an icon. The framed eyes and enlarged detail belong to onboarding. The chat stays free of portrait artwork.
 
-[Set up Anima](index.html#screens/workspace) and [Open workspace](index.html#screens/open) are the two starting paths. A returning workspace can [resume its conversation](index.html#screens/history) without repeating model setup. The order of setup steps and the default permission are illustrative. The original studies document earlier options and may differ from the current examples.
+[Set up Anima](index.html#screens/workspace) and [Open workspace](index.html#screens/open) are the two starting paths. A returning workspace can [resume its conversation](index.html#screens/history) without repeating model setup. The order of setup steps and the default permission are illustrative. The original studies document earlier options and may differ from the current examples. The [first reply walkthrough](references/anima-first-reply-flow.html) and its [storyboard](references/anima-first-reply-storyboard.png) show the current setup: one permission row, a real reply from the model before anything is created, and a first chat that Anima opens.
 
 ## Console integration
 
