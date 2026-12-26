@@ -100,6 +100,11 @@ async fn interactive_browser_setup_is_read_only_and_malformed_destination_starts
         serde_json::from_slice(&to_bytes(response.into_body(), 16 * 1024).await.unwrap()).unwrap();
     assert_eq!(status["available"], false);
     assert_eq!(status["setupCommand"], "bun run browser:setup");
+    let problem = crate::browser::config::SETUP_OUTDATED;
+    fixture.state.write().await.browser_setup_problem = Some(problem);
+    let status = fixture.service.setup_status(agent).await.unwrap();
+    assert!(!status.available);
+    assert_eq!(status.reason.as_deref(), Some(problem));
     let response = app.oneshot(crate::routes::owner_test_support::authenticate(Request::builder().method("POST")
         .uri(format!("/api/agents/{agent}/browser-destinations")).header("host", "127.0.0.1:8080").header("origin", "http://localhost:4200"))
         .header("content-type", "application/json").body(Body::from(r#"{"startUrl":"https://127.0.0.1/","allowedOrigins":"invalid","authenticated":false}"#)).unwrap()).await.unwrap();

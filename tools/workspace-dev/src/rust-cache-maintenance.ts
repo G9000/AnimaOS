@@ -96,7 +96,7 @@ function profileDirectory(profile: string): string {
   return profile;
 }
 
-function within(parent: string, child: string): boolean {
+export function within(parent: string, child: string): boolean {
   const difference = relative(parent, child);
   return difference === '' || (!isAbsolute(difference) && difference !== '..' && !difference.startsWith(`..${sep}`));
 }
@@ -363,7 +363,7 @@ export interface RustCacheProcess {
   command: string;
 }
 
-async function runningProcesses(stateDir: string): Promise<RustCacheProcess[]> {
+export async function runningProcesses(stateDir: string): Promise<RustCacheProcess[]> {
   if (process.platform === 'win32') {
     const scriptPath = join(stateDir, `processes-${randomUUID()}.vbs`);
     const source = [

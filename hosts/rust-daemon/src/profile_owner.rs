@@ -723,7 +723,11 @@ fn metadata_only(path: &Path) -> io::Result<MetadataFacts> {
 fn check_typed_resource(resource: &Path, directory: bool) -> io::Result<()> {
     match metadata_only(resource) {
         Ok(metadata) if directory && metadata.is_dir() => Ok(()),
-        Ok(metadata) if !directory && metadata.is_file() && metadata.nlink() == 1 => Ok(()),
+        // More than one link is an alias. No links is a file an atomic save is
+        // replacing right now: on Unix the old file is unlinked before its name
+        // moves to the new one. It has no alias either, so it is as acceptable
+        // as the missing file below. Pinned payloads check their identity too.
+        Ok(metadata) if !directory && metadata.is_file() && metadata.nlink() <= 1 => Ok(()),
         Ok(_) => Err(ownership_lost_error()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
@@ -1140,6 +1144,39 @@ mod tests {
         );
         assert_eq!(std::fs::read(&resource).unwrap(), original);
         assert!(owner.lost_signal().is_cancelled());
+    }
+
+    /// Every save replaces its file by rename while other requests check
+    /// ownership. Seeing the replaced file must not revoke the profile.
+    #[cfg(unix)]
+    #[test]
+    fn profile_owner_survives_checks_that_race_an_atomic_save() {
+        let temp = tempfile::tempdir().unwrap();
+        let resource = temp.path().join("state.json");
+        std::fs::write(&resource, "{}").unwrap();
+        let owner = ProfileOwner::acquire([resource.clone()]).unwrap();
+        let stop = AtomicBool::new(false);
+        let checks = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let next = temp.path().join("state.json.next");
+                while !stop.load(Ordering::Relaxed) {
+                    std::fs::write(&next, "{}").unwrap();
+                    std::fs::rename(&next, &resource).unwrap();
+                }
+            });
+            // Collected rather than asserted here, so a failure still stops
+            // the writer this scope waits for.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut result: io::Result<()> = Ok(());
+            while result.is_ok() && Instant::now() < deadline {
+                result = (0..1_000).try_for_each(|_| check_typed_resource(&resource, false));
+                result = result.and_then(|()| owner.ensure_owned());
+            }
+            stop.store(true, Ordering::Relaxed);
+            result
+        });
+        checks.expect("an ordinary save revoked the profile");
+        assert!(!owner.lost_signal().is_cancelled());
     }
 
     /// This test only accepts an explicitly provided disposable test database.

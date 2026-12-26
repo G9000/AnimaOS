@@ -1,5 +1,6 @@
 import {
   expect,
+  test,
   type Page,
   type Request as PlaywrightRequest,
   type Route,
@@ -122,7 +123,11 @@ export async function installMemoryRedirectGuard(page: Page, origin: string) {
 }
 const noConnection = { configured: true, connector: null };
 const noOauthApp = {
-  configured: false, source: null, clientIdHint: null, redirectUris: [], tenant: null,
+  configured: false,
+  source: null,
+  clientIdHint: null,
+  redirectUris: [],
+  tenant: null,
 };
 /** Empty answers, by path; an agent's own paths leave out `/api/agents/<id>/`. */
 const settingsReads: Record<string, unknown> = {
@@ -135,18 +140,34 @@ const settingsReads: Record<string, unknown> = {
   '/api/system': { supervised: false, version: '0.0.0-fixture' },
   '/api/provider-keys': { providers: [] },
   '/api/connectors/oauth-apps/google': { provider: 'google', ...noOauthApp },
-  '/api/connectors/oauth-apps/microsoft': { provider: 'microsoft', ...noOauthApp },
+  '/api/connectors/oauth-apps/microsoft': {
+    provider: 'microsoft',
+    ...noOauthApp,
+  },
   'core-memory': {
     user: { used: 0, limit: 1024, entries: [] },
     notes: { used: 0, limit: 1024, entries: [] },
   },
   'approval-rules': { rules: [] },
   'approval-policy': {
-    policy: { write: 'allow', exec: 'ask', network: 'allow', delegate: 'allow' },
+    policy: {
+      write: 'allow',
+      exec: 'ask',
+      network: 'allow',
+      delegate: 'allow',
+    },
   },
   autonomy: {
-    mode: 'custom', smartCheck: true, denyPatterns: [], smartPolicy: '',
-    policy: { write: 'allow', exec: 'ask', network: 'allow', delegate: 'allow' },
+    mode: 'custom',
+    smartCheck: true,
+    denyPatterns: [],
+    smartPolicy: '',
+    policy: {
+      write: 'allow',
+      exec: 'ask',
+      network: 'allow',
+      delegate: 'allow',
+    },
   },
   'coding-keys': { keys: [] },
   'workflow-templates': { templates: [] },
@@ -192,7 +213,9 @@ export async function installConsoleFixture(
     }
     return view;
   };
-  const origin = options.origin ?? ORIGIN;
+  // The default suite runs the same journeys against its preview server.
+  const { baseURL } = test.info().project.use;
+  const origin = options.origin ?? (baseURL ? new URL(baseURL).origin : ORIGIN);
   if (
     (options.realStatic || options.realMemory || options.realWorkspaceFiles) &&
     origin !== 'http://127.0.0.1:18753'
@@ -411,6 +434,20 @@ export async function installConsoleFixture(
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (!['error', 'warning'].includes(message.type())) return;
+    // Browsers add these notes themselves on a machine without a GPU: Chromium
+    // times its software WebGL, and Firefox has no WebGL, where the orb shows
+    // its static mark instead.
+    if (
+      /^\[\.WebGL-\w+\]GL Driver Message \(OpenGL, Performance,/.test(
+        message.text(),
+      ) ||
+      message
+        .text()
+        .startsWith(
+          '[JavaScript Warning: "Failed to create WebGL context: WebGL creation failed:',
+        )
+    )
+      return;
     if (
       message.type() === 'error' &&
       message
@@ -623,6 +660,20 @@ export async function installConsoleFixture(
     }
     const get = method === 'GET';
     if (get && path === '/api/capabilities') return json(route, {});
+    // A console on a loopback address asks whether the daemon can transcribe.
+    if (
+      options.chatSuite &&
+      get &&
+      (path === '/api/voice/local/capabilities' ||
+        /^\/api\/agents\/companion\/sessions\/[^/]+\/voice$/.test(path))
+    )
+      return json(route, {
+        version: 1,
+        provider: 'local',
+        model: 'faster-whisper',
+        available: false,
+        reason: 'disabled',
+      });
     if (get && (path === '/api/projects' || path === '/api/projects/manage'))
       return json(route, { projects: [] });
     if (options.chatSuite && get) {
@@ -630,12 +681,31 @@ export async function installConsoleFixture(
       const own = path.startsWith(`/api/agents/${AGENT}/`)
         ? path.slice(`/api/agents/${AGENT}/`.length)
         : null;
-      const empty = path === '/api/usage/summary'
-        ? { from: 0, to: 0, groupBy: null, tzOffsetMinutes: 0, groups: [], truncated: false,
-            totals: { calls: 0, promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0,
-              reasoningTokens: 0, totalTokens: 0, costMicros: 0, unpricedCalls: 0, subscriptionCalls: 0 } }
-        : settingsReads[own ?? path] ??
-          (/^\/api\/agents\/[^/]+\/tasks$/.test(path) ? { revision: '1', tasks: [] } : undefined);
+      const empty =
+        path === '/api/usage/summary'
+          ? {
+              from: 0,
+              to: 0,
+              groupBy: null,
+              tzOffsetMinutes: 0,
+              groups: [],
+              truncated: false,
+              totals: {
+                calls: 0,
+                promptTokens: 0,
+                completionTokens: 0,
+                cachedPromptTokens: 0,
+                reasoningTokens: 0,
+                totalTokens: 0,
+                costMicros: 0,
+                unpricedCalls: 0,
+                subscriptionCalls: 0,
+              },
+            }
+          : (settingsReads[own ?? path] ??
+            (/^\/api\/agents\/[^/]+\/tasks$/.test(path)
+              ? { revision: '1', tasks: [] }
+              : undefined));
       if (empty) return json(route, empty);
       if (path === '/api/settings/side-model') return json(route, null);
     }

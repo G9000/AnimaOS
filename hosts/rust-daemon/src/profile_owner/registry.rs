@@ -646,7 +646,7 @@ pub(crate) fn test_registry_path() -> io::Result<PathBuf> {
     }
     static ROOT: std::sync::OnceLock<Result<tempfile::TempDir, io::Error>> =
         std::sync::OnceLock::new();
-    ROOT.get_or_init(tempfile::tempdir)
+    ROOT.get_or_init(crate::test_support::private_tempdir)
         .as_ref()
         .map(|root| root.path().to_path_buf())
         .map_err(|_| ownership_lost_error())
@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn profile_owner_inactive_sidecars_do_not_exhaust_active_claim_capacity() {
-        let registry = tempfile::tempdir().unwrap();
+        let registry = crate::test_support::private_tempdir().unwrap();
         let _override = TestRootOverride::set(registry.path().to_path_buf());
         for index in 0..=MAX_ACTIVE_CLAIMS {
             std::fs::write(

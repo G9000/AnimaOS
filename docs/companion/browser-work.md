@@ -18,8 +18,10 @@ On Windows with Node 22 or 24, install the locked workspace dependencies and run
 156.0.8078.4, checks its version in an owned browser process, and records the
 program/script hashes under `%LOCALAPPDATA%/AnimaOS/browser/setup.json`.
 Restart AnimaOS to load the installation. After worker updates, run
-`bun run browser:setup --check` and restart to refresh its hashes. No model tool
-can install a browser or select its executable.
+`bun run browser:setup --check` and restart to refresh its hashes. Until then
+AnimaOS starts with browser tasks off. Its log and health check say why, and
+**Websites and sign-in** asks for the setup. No model tool can install a browser
+or select its executable.
 
 In a chat, choose **Add (+) → Use a browser**, then open **Websites and sign-in**.
 Enter the starting HTTPS URL and any required additional HTTPS origins, review

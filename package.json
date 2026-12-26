@@ -27,6 +27,9 @@
     "rust:clippy": "bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo clippy --workspace --all-targets -- -D clippy::correctness",
     "rust:cache:status": "bun tools/workspace-dev/scripts/rust-cache.ts status",
     "rust:cache:clean": "bun tools/workspace-dev/scripts/rust-cache.ts clean",
+    "worktrees:status": "bun tools/workspace-dev/scripts/worktrees.ts status",
+    "worktrees:clean": "bun tools/workspace-dev/scripts/worktrees.ts clean",
+    "worktrees:install-hook": "bun tools/workspace-dev/scripts/worktrees.ts install-hook",
     "web": "bun run --filter @animaos/web dev",
     "playground": "bun run --filter @animaos/playground dev",
     "animaos": "node packages/cli/dist/index.js"

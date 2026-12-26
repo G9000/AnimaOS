@@ -384,17 +384,11 @@ pub async fn serve_with(
             "Native file checkpoints require the supported Windows profile",
         ));
     }
-    let browser_setup = match crate::browser::config::startup_path() {
-        Some(path) => Some(
-            tokio::task::spawn_blocking(move || {
-                crate::browser::config::load_startup_setup(std::path::Path::new(&path))
-            })
-            .await
-            .map_err(|_| io::Error::other("Browser configuration worker unavailable"))?
-            .map_err(|_| io::Error::other("Browser configuration unavailable or invalid"))?,
-        ),
-        None => None,
-    };
+    let browser_setup =
+        crate::browser::config::load_at_startup(crate::browser::config::startup_path()).await;
+    if let Err(problem) = &browser_setup {
+        tracing::warn!("{problem}");
+    }
     let chatgpt_auth = crate::chatgpt_auth::ChatGptAuth::new();
     let provider_keys =
         crate::provider_keys::open_from_env(&crate::runtime_model::provider_env_keys());
@@ -416,7 +410,8 @@ pub async fn serve_with(
         let mut guard = state.write().await;
         guard.chatgpt_auth = chatgpt_auth;
         guard.provider_keys = provider_keys;
-        guard.browser_setup = browser_setup;
+        guard.browser_setup_problem = browser_setup.as_ref().err().copied();
+        guard.browser_setup = browser_setup.ok().flatten();
         guard.tool_rpc_service = crate::tool_rpc::ToolRpcService::new(tool_rpc_config);
         guard.execution = Arc::new(
             crate::execution_backends::ExecutionService::from_environment(

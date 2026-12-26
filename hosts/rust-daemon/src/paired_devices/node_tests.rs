@@ -955,22 +955,7 @@ impl Drop for PeerProcess {
 }
 async fn process_peer(config: &std::path::Path) -> (PeerProcess, reqwest::Client, String, String) {
     use std::io::BufRead;
-    let harness = std::env::current_exe().unwrap();
-    let executable = harness
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples")
-        .join(if cfg!(windows) {
-            "paired_node_peer.exe"
-        } else {
-            "paired_node_peer"
-        });
-    assert!(
-        executable.is_file(),
-        "build paired_node_peer example before paired_devices tests"
-    );
+    let executable = crate::test_support::example_peer("paired_node_peer");
     let mut child = PeerProcess(
         std::process::Command::new(executable)
             .arg(config)

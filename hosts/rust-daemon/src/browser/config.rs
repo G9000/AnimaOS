@@ -119,6 +119,22 @@ pub(crate) fn load_startup_setup(path: &Path) -> Result<VerifiedBrowserSetup, Br
     Ok(VerifiedBrowserSetup { policies, factory })
 }
 
+/// Shown when the recorded browser files are missing, changed or unreadable.
+pub(crate) const SETUP_OUTDATED: &str = "Browser tasks are off because the browser files don't match the last browser setup. This usually follows an update. Run bun run browser:setup, then restart AnimaOS.";
+
+/// A failed check turns browser tasks off and says why. The rest of AnimaOS still starts.
+pub(crate) async fn load_at_startup(
+    path: Option<PathBuf>,
+) -> Result<Option<VerifiedBrowserSetup>, &'static str> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    match tokio::task::spawn_blocking(move || load_startup_setup(&path)).await {
+        Ok(Ok(setup)) => Ok(Some(setup)),
+        Ok(Err(_)) | Err(_) => Err(SETUP_OUTDATED),
+    }
+}
+
 pub(crate) fn startup_path() -> Option<PathBuf> {
     std::env::var_os(BROWSER_CONFIG_ENV)
         .map(PathBuf::from)

@@ -1888,6 +1888,8 @@ pub(crate) struct DaemonState {
     /// Repositories where helper worktrees were created (bounded), swept on start.
     pub(crate) helper_worktree_repos: Vec<String>,
     pub(crate) browser_setup: Option<crate::browser::config::VerifiedBrowserSetup>,
+    /// Why a recorded browser setup was refused at startup.
+    pub(crate) browser_setup_problem: Option<&'static str>,
     /// Ephemeral acknowledged browser grant epochs. Scopes are never restored.
     pub(crate) browser_permission_epochs: HashMap<String, u64>,
     pub(crate) control_plane_store: Option<ControlPlaneStoreConfig>,
@@ -2747,6 +2749,7 @@ impl DaemonState {
             checkpoint_root: None,
             helper_worktree_repos: Vec::new(),
             browser_setup: None,
+            browser_setup_problem: None,
             browser_permission_epochs: HashMap::new(),
             plan_first: std::collections::HashSet::new(),
             mcp_publication: crate::mcp::McpRegistry::default().published(),

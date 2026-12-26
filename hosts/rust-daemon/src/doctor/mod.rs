@@ -217,6 +217,7 @@ pub(crate) async fn report(state: &SharedDaemonState) -> DoctorReport {
         .filter(|r| !r.revoked)
         .count();
     let browser_configured = g.browser_setup.is_some();
+    let browser_problem = g.browser_setup_problem;
     let embeddings = g.memory_embeddings_handle();
     let stats = g.history.stats();
     let processes = g.background_process_count();
@@ -287,7 +288,10 @@ pub(crate) async fn report(state: &SharedDaemonState) -> DoctorReport {
         (
             "browser",
             CheckStatus::Unprobed,
-            format!("Operator browser setup configured: {browser_configured}; browser availability and authenticated origin access were not probed"),
+            match browser_problem {
+                Some(problem) => problem.into(),
+                None => format!("Operator browser setup configured: {browser_configured}; browser availability and authenticated origin access were not probed"),
+            },
         ),
         ("paired-devices",CheckStatus::Unprobed,format!("{paired_count} active paired records; node reachability and capabilities were not probed")),
         (

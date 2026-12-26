@@ -375,7 +375,7 @@ fn sync_tree(directory: &Dir, examined: &mut usize) -> io::Result<()> {
 fn sync_dir(directory: &Dir) -> io::Result<()> {
     #[cfg(unix)]
     {
-        directory.try_clone()?.into_std_file().sync_all()
+        crate::tools::workspace_bytes::sync_directory(directory)
     }
     #[cfg(not(unix))]
     {

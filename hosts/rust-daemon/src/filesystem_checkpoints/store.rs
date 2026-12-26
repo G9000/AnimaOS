@@ -102,12 +102,7 @@ pub(super) fn create(directory: &Dir, name: &str, bytes: &[u8]) -> Result<(), Ca
     file.write_all(bytes).map_err(io_error)?;
     file.sync_all().map_err(io_error)?;
     #[cfg(unix)]
-    directory
-        .try_clone()
-        .map_err(io_error)?
-        .into_std_file()
-        .sync_all()
-        .map_err(io_error)?;
+    crate::tools::workspace_bytes::sync_directory(directory).map_err(io_error)?;
     Ok(())
 }
 pub(super) fn inventory(

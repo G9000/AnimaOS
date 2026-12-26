@@ -26,6 +26,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI
     ? [
+        // The other reporters write files, so a CI log would not name a failure.
+        ['list'],
         [
           'html',
           { outputFolder: 'test-output/playwright/report', open: 'on-failure' },

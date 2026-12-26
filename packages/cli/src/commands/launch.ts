@@ -1,5 +1,6 @@
 import { Command } from 'commander';
-import { writeFile, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Interface } from 'node:readline';
 import { dump } from 'js-yaml';
@@ -1077,11 +1078,11 @@ async function executeDaemonTuiLaunchCommand(
 
         const text = resultText(displayResult);
         appendLaunchHistory(opts.dir, historyEntry(input, displayResult));
-        writeFile(
+        // The task still succeeded if its saved copy cannot be written.
+        await writeFile(
           join(opts.dir, 'anima-result.md'),
           `# Task\n\n${input}\n\n# Result\n\n${text}\n`,
-          () => {},
-        );
+        ).catch(() => undefined);
         return displayResult;
       } catch (error) {
         swarmSession.invalidate();
