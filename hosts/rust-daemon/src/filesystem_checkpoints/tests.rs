@@ -21,7 +21,7 @@ fn domain_digest(domain: &[u8], value: &impl Serialize) -> String {
 
 impl Fixture {
     fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::test_support::private_tempdir().unwrap();
         #[cfg(windows)]
         {
             // The runner's TEMP can carry sandbox/package/shared-group ACEs.
@@ -726,6 +726,31 @@ fn fp08_host_provision_private_root_and_refuse_insecure_existing_root_without_ac
     assert_eq!(fs::read(sentinel).unwrap(), b"must not repair or delete");
 }
 
+// The `cfg(windows)` restore tests below run the restore itself, which exists
+// only on Windows (`execute_windows_basic_restore`). Capture, planning and
+// status are tested on every host, and this test covers the refusal elsewhere.
+#[cfg(not(windows))]
+#[test]
+fn fp08_host_basic_restore_is_refused_without_effects_where_unsupported() {
+    let (fixture, mut store, before, authority) = replacement_restore_fixture();
+    let plan = store
+        .prepare_basic_restore(&before.checkpoint_id, &["target".into()], &authority)
+        .expect("valid restore plan");
+    assert_eq!(
+        store.execute_basic_restore(&plan, &authority),
+        Err(CaptureError::Unsupported)
+    );
+    assert_eq!(
+        fs::read(fixture.workspace.join("target")).unwrap(),
+        b"native acknowledged postimage"
+    );
+    assert_eq!(
+        fixture.open().restore_status(),
+        Ok(BasicRecoveryStatus::Clean)
+    );
+}
+
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_selected_restore_exact_bytes_empty_mode_and_unrelated_sentinel() {
     let fixture = Fixture::new();
@@ -823,6 +848,7 @@ fn fp08_host_basic_selected_restore_exact_bytes_empty_mode_and_unrelated_sentine
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_restore_failed_or_uncertain_safety_save_has_zero_target_effects() {
     for fault in [
@@ -860,6 +886,7 @@ fn fp08_host_basic_restore_failed_or_uncertain_safety_save_has_zero_target_effec
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_restore_dirty_change_after_safety_save_preserves_newer_content() {
     let (fixture, mut store, before, authority) = replacement_restore_fixture();
@@ -886,6 +913,7 @@ fn fp08_host_basic_restore_dirty_change_after_safety_save_preserves_newer_conten
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_restore_interrupted_actual_write_retains_safety_and_never_replays() {
     let (fixture, mut store, before, authority) = replacement_restore_fixture();
@@ -927,6 +955,7 @@ fn fp08_host_basic_restore_interrupted_actual_write_retains_safety_and_never_rep
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_restore_post_write_metadata_failure_reports_recovery_and_never_replays() {
     let (fixture, mut store, before, authority) = replacement_restore_fixture();
@@ -969,6 +998,7 @@ fn fp08_host_basic_restore_post_write_metadata_failure_reports_recovery_and_neve
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn fp08_host_basic_restore_absent_and_created_races_preserve_actual_unknown_objects() {
     for created in [false, true] {

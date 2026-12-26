@@ -21,6 +21,13 @@ pub(crate) fn linked(metadata: &Metadata) -> bool {
     }
     false
 }
+/// Make directory entry changes durable. cap-std holds directories with `O_PATH`
+/// on Linux and `fsync` rejects such a handle with `EBADF`, so sync a readable
+/// handle to the same directory, opened relative to the held one.
+#[cfg(unix)]
+pub(crate) fn sync_directory(directory: &Dir) -> io::Result<()> {
+    directory.open(".")?.sync_all()
+}
 fn unavailable() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "Workspace file is unavailable")
 }
@@ -303,7 +310,7 @@ impl WorkspaceBytes {
         result?;
         cleanup?;
         #[cfg(unix)]
-        directory.try_clone()?.into_std_file().sync_all()?;
+        sync_directory(&directory)?;
         Ok(())
     }
     /// Replace an existing instruction through the retained parent capability.
@@ -375,9 +382,7 @@ impl WorkspaceBytes {
             directory.rename(&temporary, &directory, &name)?;
             drop(authority);
             #[cfg(unix)]
-            directory
-                .try_clone()
-                .and_then(|held| held.into_std_file().sync_all())
+            sync_directory(&directory)
                 .map_err(|_| crate::control_plane_store::durability_uncertain_error())?;
             Ok(())
         })();

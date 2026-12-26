@@ -18,7 +18,8 @@ export default defineConfig({
     },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    channel: process.platform === 'win32' ? 'msedge' : undefined,
+    // Playwright's default headless shell ignores the secure-origin flag above.
+    channel: process.platform === 'win32' ? 'msedge' : 'chromium',
   },
   projects: [
     {

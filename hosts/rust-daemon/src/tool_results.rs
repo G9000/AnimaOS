@@ -350,11 +350,7 @@ impl ToolResultStore {
         }
         write?;
         #[cfg(unix)]
-        dir.try_clone()
-            .map_err(|_| UNAVAILABLE)?
-            .into_std_file()
-            .sync_all()
-            .map_err(|_| UNAVAILABLE)?;
+        crate::tools::workspace_bytes::sync_directory(&dir).map_err(|_| UNAVAILABLE)?;
         Ok(stored.artifact)
     }
 

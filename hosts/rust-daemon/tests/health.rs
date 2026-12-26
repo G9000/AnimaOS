@@ -361,8 +361,9 @@ async fn serve_exposes_health_and_error_paths_over_real_http() {
 
 fn send_raw_http(addr: SocketAddr, request: &[u8]) -> String {
     let mut stream = connect_with_retry(addr);
+    // The socket accepts before the server finishes starting, so allow for startup.
     stream
-        .set_read_timeout(Some(Duration::from_secs(1)))
+        .set_read_timeout(Some(Duration::from_secs(15)))
         .expect("read timeout configured");
     stream.write_all(request).expect("request written");
 

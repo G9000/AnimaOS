@@ -15,9 +15,14 @@ const args = process.argv.slice(2);
 if (args[0] === '--') args.shift();
 
 try {
-  process.exitCode = await runTask('cargo', ['test', '-p', 'anima-daemon', ...args], {
-    cwd: fileURLToPath(new URL('../../..', import.meta.url)),
-  });
+  // Report every failing test binary in one run, not only the first.
+  process.exitCode = await runTask(
+    'cargo',
+    ['test', '-p', 'anima-daemon', '--no-fail-fast', ...args],
+    {
+      cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+    },
+  );
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

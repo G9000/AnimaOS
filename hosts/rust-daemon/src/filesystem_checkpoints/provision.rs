@@ -123,13 +123,7 @@ impl CheckpointStore {
                     .map_err(|_| CaptureError::InsecureStore)?;
             }
             #[cfg(unix)]
-            parent
-                .directory
-                .try_clone()
-                .map_err(io_error)?
-                .into_std_file()
-                .sync_all()
-                .map_err(io_error)?;
+            crate::tools::workspace_bytes::sync_directory(&parent.directory).map_err(io_error)?;
         }
         verify_private_root(path, &held, false)?;
         Ok(store)

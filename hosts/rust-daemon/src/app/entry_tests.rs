@@ -115,7 +115,7 @@ async fn shutdown_notify_stops_server() {
         .await
         .expect("serve_with returns once the shutdown handle is notified")
         .expect("the server task does not panic");
-    assert!(outcome.is_ok());
+    assert!(outcome.is_ok(), "{outcome:?}");
 }
 
 #[tokio::test]
