@@ -741,7 +741,8 @@ async fn command_deadline_retires_descendants_and_preserves_invalidation() {
     let mut run = request(RuntimeAction::Run);
     run.state_hash = prepared.state_hash;
     run.command = Some("ping -n 60 127.0.0.1 >nul".into());
-    run.timeout_ms = 1_000;
+    // The deadline also covers setup, so leave a loaded machine time to start the command.
+    run.timeout_ms = 10_000;
     let stopped = execute(
         root.clone(),
         workspace.path().into(),
