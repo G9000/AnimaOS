@@ -1,11 +1,51 @@
-# Isolated Windows acceptance peer. No desktop enumeration or user input.
+# Check the actual UI thread before creating any controls, including the empty frame.
 $ErrorActionPreference = 'Stop'
+if ($env:ANIMA_TEST_DESKTOP -cnotmatch '^AnimaDesktopTest[0-9a-f]{32}$') { throw 'Missing isolated desktop.' }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class DesktopFixtureGuard {
+    [DllImport("kernel32.dll")]
+    static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")]
+    static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder data, int size, out int needed);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern bool GetUserObjectInformation(IntPtr handle, int index, out int data, int size, out int needed);
+    public static bool IsIsolated(string expected) {
+        const int UOI_NAME = 2, UOI_IO = 6;
+        IntPtr desktop = GetThreadDesktop(GetCurrentThreadId());
+        var name = new StringBuilder(128);
+        int needed, input;
+        return desktop != IntPtr.Zero &&
+            GetUserObjectInformation(desktop, UOI_NAME, name, name.Capacity * 2, out needed) &&
+            name.ToString() == expected &&
+            GetUserObjectInformation(desktop, UOI_IO, out input, sizeof(int), out needed) && input == 0;
+    }
+}
+'@
+if (![DesktopFixtureGuard]::IsIsolated($env:ANIMA_TEST_DESKTOP)) { throw 'Refusing to open on this desktop.' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName WindowsFormsIntegration, PresentationFramework, PresentationCore, WindowsBase
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'Anima desktop acceptance ' + [Guid]::NewGuid().ToString('N')
 $form.ClientSize = [Drawing.Size]::new(270,380)
 $form.Opacity = 0
+# Windows can attach an untitled input indicator to the first GUI process.
+# Give it a separate process so it cannot become the test peer's main window.
+if ($env:ANIMA_TEST_FRAME -eq '1') {
+    $form.add_Shown({ [Console]::Out.WriteLine('ready'); [Console]::Out.Flush() })
+    $expiry = [Windows.Forms.Timer]::new()
+    $expiry.Interval = 90000
+    $expiry.add_Tick({ $form.Close() })
+    $expiry.Start()
+    try { [Windows.Forms.Application]::Run($form) }
+    finally { $expiry.Dispose(); $form.Dispose() }
+    exit 0
+}
+$clicked = [Threading.EventWaitHandle]::OpenExisting($env:ANIMA_TEST_DESKTOP)
 $field = [Windows.Forms.TextBox]::new()
 $field.AccessibleName = 'Test field'
 $field.Text = 'Initial'
@@ -41,15 +81,20 @@ $credentialGroup.Controls.Add($unguarded)
 $status = [Windows.Forms.Label]::new()
 $status.Text = 'Waiting'
 $status.SetBounds(15,114,245,28)
-$apply = [Windows.Forms.Button]::new()
-$apply.Text = 'Apply test field'
-$apply.SetBounds(15,75,180,30)
+# The native button proxy can require a pointer on the input desktop. WPF
+# exposes a real InvokePattern on the isolated desktop without pointer input.
+$actionHost = [Windows.Forms.Integration.ElementHost]::new()
+$apply = [Windows.Controls.Button]::new()
+$apply.Content = 'Apply test field'
+$actionHost.Child = $apply
+$actionHost.SetBounds(15,75,180,30)
 $apply.add_Click({
     $script:clicks++
     $status.Text = ('Saved {0} {1}' -f $script:clicks,$field.Text)
+    $null = $clicked.Set()
 })
 $script:clicks = 0
-$form.Controls.AddRange(@($field,$private,$sensitive,$status,$apply,$credentialGroup,$notes,$hosted))
+$form.Controls.AddRange(@($field,$private,$sensitive,$status,$actionHost,$credentialGroup,$notes,$hosted))
 $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 60000
 $timer.add_Tick({$form.Close()})
@@ -64,4 +109,4 @@ $form.add_Shown({
     $timer.Start()
 })
 try { [Windows.Forms.Application]::Run($form) }
-finally { $timer.Dispose(); $form.Dispose() }
+finally { $timer.Dispose(); $form.Dispose(); $clicked.Dispose() }

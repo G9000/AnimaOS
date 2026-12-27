@@ -418,9 +418,7 @@ mod native {
         call
     }
 
-    #[tokio::test]
-    #[ignore = "starts a transparent disposable WinForms app on the Windows interactive desktop"]
-    async fn desktop_real_window_value_invoke_and_readback() {
+    async fn fixture(frame: bool) -> (tokio::process::Child, String) {
         use std::process::Stdio;
         let mut peer = tokio::process::Command::new(windows::powershell().unwrap())
             .args([
@@ -431,6 +429,7 @@ mod native {
                 "-Command",
                 include_str!("fixture.ps1"),
             ])
+            .env("ANIMA_TEST_FRAME", if frame { "1" } else { "0" })
             .creation_flags(0x08000000)
             .stdout(Stdio::piped())
             .stdin(Stdio::null())
@@ -438,12 +437,60 @@ mod native {
             .spawn()
             .unwrap();
         let mut lines = BufReader::new(peer.stdout.take().unwrap()).lines();
-        let frame = tokio::time::timeout(std::time::Duration::from_secs(12), lines.next_line())
+        let first = tokio::time::timeout(std::time::Duration::from_secs(15), lines.next_line())
             .await
             .unwrap()
             .unwrap()
             .unwrap();
-        let window: Window = serde_json::from_str(&frame).unwrap();
+        (peer, first)
+    }
+
+    #[tokio::test]
+    #[ignore = "exercises Windows UI Automation on a private non-input desktop"]
+    async fn desktop_real_window_value_invoke_and_readback() {
+        if std::env::var_os("ANIMA_TEST_DESKTOP").is_none() {
+            let module = module_path!().split_once("::").unwrap().1;
+            let shell = windows::powershell().unwrap();
+            let home = shell.parent().unwrap();
+            let system = home.ancestors().nth(2).unwrap();
+            let root = system.parent().unwrap();
+            let profile = tempfile::tempdir().unwrap();
+            let status = tokio::process::Command::new(&shell)
+                .args([
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    include_str!("isolated-test.ps1"),
+                ])
+                .env_clear()
+                .env("SystemRoot", root)
+                .env("WINDIR", root)
+                .env("PATH", system)
+                .env("PSModulePath", home.join("Modules"))
+                .envs(
+                    ["TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA"]
+                        .map(|name| (name, profile.path())),
+                )
+                .current_dir(profile.path())
+                .env("ANIMA_TEST_EXE", std::env::current_exe().unwrap())
+                .env(
+                    "ANIMA_TEST_CASE",
+                    format!("{module}::desktop_real_window_value_invoke_and_readback"),
+                )
+                .creation_flags(0x08000000)
+                .kill_on_drop(true)
+                .status()
+                .await
+                .unwrap();
+            profile.close().unwrap();
+            assert!(status.success(), "isolated desktop check failed");
+            return;
+        }
+        let (mut frame, ready) = fixture(true).await;
+        assert_eq!(ready, "ready");
+        let (mut peer, target_window) = fixture(false).await;
+        let window: Window = serde_json::from_str(&target_window).unwrap();
         assert_eq!(peer.id(), Some(window.process_id));
         let owner = Owner::new().await;
         let turn = owner.context.desktop.as_ref().unwrap();
@@ -507,5 +554,6 @@ mod native {
             .iter()
             .any(|item| item["name"] == format!("Saved 1 {label}")));
         peer.kill().await.unwrap();
+        frame.kill().await.unwrap();
     }
 }

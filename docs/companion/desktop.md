@@ -68,11 +68,17 @@ scheduled tasks and runs with a selected browser cannot use these tools. Use
 
 ## Isolated Windows check
 
-The opt-in test starts a transparent, disposable Windows Forms app. It uses
-that app's own identity in place of the interactive picker. It checks protected
-fields, multiline Windows Forms and WPF fields, Unicode text entry, a single
+The opt-in test creates a temporary Windows desktop without switching away
+from yours. The fixture checks the desktop's identity and refuses to create
+controls on the input desktop. If Windows blocks private desktop creation,
+the test fails without opening a window on your desktop.
+
+The test supplies the disposable app's identity directly. It checks protected
+fields, multiline Windows Forms and WPF fields, Unicode text entry, one WPF
 button invocation, independent readback and rejection of stale requests.
-From the checkout root on Windows, run
+The interactive window picker is outside this check.
+
+Run the test from the checkout root on Windows.
 
 ```powershell
 bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib tools::desktop::tests::native::desktop_real_window_value_invoke_and_readback -- --ignored --exact
