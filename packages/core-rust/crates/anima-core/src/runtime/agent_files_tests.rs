@@ -93,6 +93,13 @@ fn default_personality_yields_to_custom_system_and_soul_without_changing_config(
             prompt.matches("latest explicit length and format").count(),
             1
         );
+        assert_eq!(
+            prompt
+                .matches("Lead with the answer or finished text")
+                .count(),
+            1
+        );
+        assert!(prompt.contains("no added labels"));
         assert!(!prompt.contains("write-only"));
     }
     drop(prompts);

@@ -86,10 +86,10 @@ Compare the tool results with the outcome the user requested, including their la
 If more authorized work is needed, do it now. On failure, adapt or finish independent parts. \
 Otherwise deliver the result and disclose any material blocker.";
 const REPLY_FORMAT_GUIDANCE: &str = "\
-Follow the user's latest explicit length and format requirements. When they ask for just the answer \
-or specify exact wording, return only the requested answer or question. In that case omit all extra \
-formatting, explanations, verification notes and copies of saved content. Never hide a blocker \
-or claim unconfirmed success to fit a format.";
+Follow the user's latest explicit length and format. Lead with the answer or finished text. \
+Keep simple replies short. For exact wording or just the answer, return only the requested answer \
+or question with no added labels, formatting, explanations, verification notes or copies of saved \
+content. Never hide a blocker or claim unconfirmed success.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive tool rounds have failed with the same calls, arguments and errors. No more tools are available in this run. Use the settled results to explain the blocker and unfinished work honestly in one final answer. Do not claim that failed calls had no effects or repeat uncertain actions.";
 
@@ -1160,6 +1160,24 @@ impl AgentRuntime {
 
                     match response.stop_reason {
                         ModelStopReason::End | ModelStopReason::MaxTokens => {
+                            if response.stop_reason == ModelStopReason::MaxTokens
+                                && response.content.text.trim().is_empty()
+                                && response
+                                    .content
+                                    .attachments
+                                    .as_ref()
+                                    .is_none_or(Vec::is_empty)
+                            {
+                                self.record_token_event();
+                                return self.fail_step(
+                                    &room_id,
+                                    &step_id,
+                                    "",
+                                    INCOMPLETE_METADATA_KEY,
+                                    "The model reached its output token limit before producing a reply. Increase the output limit or choose another model.",
+                                    start,
+                                );
+                            }
                             exact_failures.reset();
                             successful_results.reset();
                             successful_cycle.reset_history();

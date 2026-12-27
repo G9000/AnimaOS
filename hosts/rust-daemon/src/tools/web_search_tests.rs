@@ -81,8 +81,7 @@ async fn near_limit_search_context_keeps_valid_json_and_exact_live_and_history_s
     ] {
         let mut registry = crate::tools::ToolRegistry::new();
         let descriptor = registry.descriptor("web_search").unwrap();
-        registry
-            .registrations
+        Arc::make_mut(&mut registry.registrations)
             .get_mut("web_search")
             .unwrap()
             .handler = near_budget_search_fixture;

@@ -27,7 +27,7 @@ pub use attachments::{image_reference_text, model_supports_images};
 pub use catalog::provider_definitions;
 pub use chatgpt::{
     ChatGptCatalogDispatch, ChatGptModelsAdapter, ChatGptModelsFailure, ChatGptModelsReason,
-    ChatGptModelsStage, ChatGptResponsesAdapter,
+    ChatGptModelsStage, ChatGptResponsesAdapter, ChatGptTransport,
 };
 pub use image::OpenAiImageAdapter;
 pub use models::{

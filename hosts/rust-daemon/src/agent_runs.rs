@@ -1711,10 +1711,7 @@ impl AgentRunCoordinator {
         let transaction = self.control_plane_transaction().await;
         self.enforce_monthly_spend_limit().await?;
         let (
-            runtime,
-            _tool_context,
-            _base,
-            _context,
+            frozen_config,
             previous_trimmed,
             run_id,
             session_id,
@@ -1836,17 +1833,18 @@ impl AgentRunCoordinator {
                     binding.map_err(|_| ApiError::conflict("Accepted turn binding changed; review the saved input before continuing"))?;
                 }
             }
-            let Some(crate::state::RunBuild {
-                mut runtime,
-                tools: tool_context,
-                base,
-                context,
-                project_context: _,
-                ..
-            }) = guard.build_run_runtime(&agent_id, &room_id, &content)
-            else {
-                return Err(ApiError::not_found());
-            };
+            // Freeze this chat's model and limits at run start. Select history and build
+            // the runtime once the admitted files and attachments are known.
+            let mut config = crate::chat_models::primary_config(
+                &guard,
+                &agent_id,
+                &session_id,
+                guard
+                    .agents
+                    .get(&agent_id)
+                    .ok_or_else(ApiError::not_found)?
+                    .config(),
+            );
             if let Some(accepted_id) = accepted.as_deref() {
                 if let Some(origin) = guard
                     .runs
@@ -1864,12 +1862,8 @@ impl AgentRunCoordinator {
                         .ok_or_else(|| {
                             ApiError::conflict("Saved helper execution bounds are missing")
                         })?
-                        .intersect(&crate::runs::AsyncHelperBounds::for_config(
-                            runtime.config(),
-                        ));
-                    let mut config = runtime.config().clone();
+                        .intersect(&crate::runs::AsyncHelperBounds::for_config(&config));
                     bounds.apply(&mut config);
-                    runtime.replace_config(config);
                 }
                 if let Some(helper) = guard
                     .runs
@@ -1886,12 +1880,8 @@ impl AgentRunCoordinator {
                     })?;
                     let bounds = original
                         .intersect(&crate::runs::AsyncHelperBounds::for_config(parent_config))
-                        .intersect(&crate::runs::AsyncHelperBounds::for_config(
-                            runtime.config(),
-                        ));
-                    let mut config = runtime.config().clone();
+                        .intersect(&crate::runs::AsyncHelperBounds::for_config(&config));
                     bounds.apply(&mut config);
-                    runtime.replace_config(config);
                     guard
                         .runs
                         .get_mut(accepted_id)
@@ -1928,7 +1918,6 @@ impl AgentRunCoordinator {
                 first_text: &content.text,
                 now_ms,
             });
-            // Provisional selection does not change the durable context cut.
             let previous_trimmed = guard
                 .sessions
                 .get(&agent_id, &session_id)
@@ -1950,11 +1939,7 @@ impl AgentRunCoordinator {
                         .get(accepted_id)
                         .cloned()
                         .expect("the accepted run is queued, checked above");
-                    record.start(
-                        runtime.config().model.clone(),
-                        runtime.config().provider.clone(),
-                        now_ms,
-                    );
+                    record.start(config.model.clone(), config.provider.clone(), now_ms);
                     record
                 }
                 None => RunRecord::running(
@@ -1965,8 +1950,8 @@ impl AgentRunCoordinator {
                         source_ref,
                         idempotency_key: retry_key.clone(),
                         text: content.text.clone(),
-                        model: runtime.config().model.clone(),
-                        provider: runtime.config().provider.clone(),
+                        model: config.model.clone(),
+                        provider: config.provider.clone(),
                         parent_run_id: parent.as_ref().map(|link| link.run_id.clone()),
                     },
                     now_ms,
@@ -1981,8 +1966,7 @@ impl AgentRunCoordinator {
                         .map_err(|error| ApiError::conflict(error.to_string()))?,
                 );
             }
-            record.reasoning_effort =
-                crate::chat_models::effort(runtime.config()).map(str::to_owned);
+            record.reasoning_effort = crate::chat_models::effort(&config).map(str::to_owned);
             if system_followup.is_some() {
                 record.system_followup = Some(true);
             }
@@ -2014,20 +1998,16 @@ impl AgentRunCoordinator {
                         return Err(ApiError::conflict(&error));
                     }
                 };
-            let standing_admission = match crate::standing_intents::admit(
-                &mut guard,
-                &record,
-                runtime.config(),
-                &content,
-            ) {
-                Ok(admission) => admission,
-                Err(error) => {
-                    if session_created {
-                        guard.sessions.remove(&agent_id, &session_id);
+            let standing_admission =
+                match crate::standing_intents::admit(&mut guard, &record, &config, &content) {
+                    Ok(admission) => admission,
+                    Err(error) => {
+                        if session_created {
+                            guard.sessions.remove(&agent_id, &session_id);
+                        }
+                        return Err(error);
                     }
-                    return Err(error);
-                }
-            };
+                };
             let plain_owner = standing_admission.local_owner
                 && browser_selection.is_none()
                 && content.attachments.as_ref().is_none_or(Vec::is_empty);
@@ -2070,10 +2050,7 @@ impl AgentRunCoordinator {
                 live_run.control(),
             );
             (
-                runtime,
-                tool_context,
-                base,
-                context,
+                config,
                 previous_trimmed,
                 run_id,
                 session_id,
@@ -2214,9 +2191,8 @@ impl AgentRunCoordinator {
         // toward it (Task 12 fix round 1).
         let is_helper_completion = started.helper_completion.is_some();
         let helper_deadline =
-            (config_helper_parent(runtime.config()).is_some() || is_helper_completion).then(|| {
-                let timeout_ms = runtime
-                    .config()
+            (config_helper_parent(&frozen_config).is_some() || is_helper_completion).then(|| {
+                let timeout_ms = frozen_config
                     .settings
                     .as_ref()
                     .and_then(|settings| settings.timeout_ms)
@@ -2239,7 +2215,6 @@ impl AgentRunCoordinator {
         .map_err(ApiError::service_unavailable)?;
         // The lineage keeps its durable wall-clock deadline. The helper's
         // separate Tokio deadline below cancels only this run with HelperDeadline.
-        let frozen_config = runtime.config().clone();
         crate::attachments::documents::admission::admit(
             &self.state,
             &agent_id,

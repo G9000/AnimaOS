@@ -62,23 +62,25 @@ Concurrent rooms of one agent run on isolated copies of the runtime and merge ba
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Sessions  | `session.created`, `session.updated`, `session.deleted`                                                                                                                                    |
 | Runs      | `run.queued`, `run.started`, `run.awaiting_approval`, `run.progress` (for example `phase: "compacting"`), `run.steered`, `run.completed`, `run.failed`, `run.cancelled`, `run.interrupted` |
-| Output    | `step.delta` (flushed at least every 50 ms or 512 bytes), `message.created`, `tool.started`, `tool.finished`, `model.fallback`                                                             |
+| Output    | `step.delta` (the first text of each step immediately, then every 50 ms or 512 bytes), `message.created`, `tool.started`, `tool.finished`, `model.fallback`                                |
 | Approvals | `approval.requested`, `approval.resolved`                                                                                                                                                  |
 | Other     | `skill.updated`, `automation.updated`                                                                                                                                                      |
 
 Every event has `type`, `agentId`, optional `sessionId` / `runId`, a per-stream `seq` (also the SSE `id`) and `at`. A stream that falls behind gets `stream.resync` with `missed`; there is no replay, so a reconnect starts from a new snapshot (`Last-Event-ID` is ignored). Keep-alive comments every 15 seconds; at most 16 open streams per agent (`429`). Browsers allow about 6 connections per origin over HTTP/1.1, so many open console tabs can starve other requests through the dev proxy.
 
+If the model exhausts its output tokens before returning any visible text or attachments, the run emits `run.failed`. Usage still counts. An ordinary partial reply keeps its content and the `modelOutputTruncated` metadata flag.
+
 ## Approvals
 
 Every native tool has a risk class (`approvals/policy.rs`):
 
-| Class    | Tools (examples)                                                                                                                                                                                                                       |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| read     | `read_file`, `list_dir`, `glob`, `grep`, `memory_search`, `recent_memories`, `bg_list`, `bg_output`, `bg_wait`, `app_read`, `acp_read`, `load_skill`, `list_automations`, `connected_search`, `calendar_list_events`, `mail_list_messages`, `search_conversations`                   |
+| Class    | Tools (examples)                                                                                                                                                                                                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| read     | `read_file`, `list_dir`, `glob`, `grep`, `memory_search`, `recent_memories`, `bg_list`, `bg_output`, `bg_wait`, `app_read`, `acp_read`, `load_skill`, `list_automations`, `connected_search`, `calendar_list_events`, `mail_list_messages`, `search_conversations`               |
 | write    | `write_file`, `edit_file`, `multi_edit`, `todo_write`, `memory_add`, `core_memory`, `memory_update`, `memory_remove`, `memory_consolidate`, `propose_skill`, `create_automation`, `update_automation`, `delete_automation`, `mail_create_draft`, `calendar_*` writes, `acp_edit` |
-| exec     | `bash`, `execute_code`, `bg_start`, `bg_stop`, `browser_*`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop`, `acp_execute`, `acp_other`; **any tool the table does not name**                 |
-| network  | `web_fetch`, `web_search`, `acp_fetch`                                                                                                                                                                                                 |
-| delegate | `delegate_to_agent`, `spawn_helper`, `spawn_helper_async`, `steer_helper`, `stop_helper`, `send_message`, `broadcast_message`, `trigger_automation`                                                                                    |
+| exec     | `bash`, `execute_code`, `bg_start`, `bg_stop`, `browser_*`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop`, `acp_execute`, `acp_other`; **any tool the table does not name**                                                           |
+| network  | `web_fetch`, `web_search`, `acp_fetch`                                                                                                                                                                                                                                           |
+| delegate | `delegate_to_agent`, `spawn_helper`, `spawn_helper_async`, `steer_helper`, `stop_helper`, `send_message`, `broadcast_message`, `trigger_automation`                                                                                                                              |
 
 Each agent has a policy (`write`, `exec`, `network`, `delegate`, each `allow`, `ask` or `deny`), rules and per-session allowances. Read-class tools never ask. The **autonomy** modes (`approvals/autonomy.rs`) are presets: **Free** (all four classes `allow`), **Strict** (`write`, `exec` and `delegate` ask; `network` allowed) and **Custom** (the owner's own class choices, and the mode of every agent saved before autonomy existed). In every mode a floor stays: destructive commands are blocked, the owner's deny patterns are blocked (at most 50, 200 characters each), and commands that are hard to undo still ask unless an owner rule covers them.
 

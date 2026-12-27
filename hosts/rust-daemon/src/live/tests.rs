@@ -530,6 +530,7 @@ mod coalescing {
     use std::time::Duration;
 
     use anima_core::RunFrame;
+    use futures::FutureExt;
 
     use super::record;
     use crate::agent_runs::test_support::next_event;
@@ -685,12 +686,18 @@ mod coalescing {
     }
 
     #[test]
-    fn small_quick_deltas_wait_and_join_into_one_chunk() {
+    fn the_first_delta_is_immediate_and_later_deltas_are_batched() {
         let mut coalescer = DeltaCoalescer::default();
-        assert!(coalescer.push("run_1:1", 0, "Hel", 1_000).is_empty());
+        assert!(coalescer.push("run_1:1", 0, "", 999).is_empty());
+        assert!(coalescer.is_empty());
+        assert_eq!(
+            coalescer.push("run_1:1", 0, "Hel", 1_000),
+            [chunk("run_1:1", 0, "Hel")]
+        );
+        assert!(coalescer.is_empty());
         assert!(coalescer.push("run_1:1", 3, "lo", 1_010).is_empty());
-        assert!(!coalescer.is_empty());
-        assert_eq!(coalescer.take(), Some(chunk("run_1:1", 0, "Hello")));
+        assert!(coalescer.push("run_1:1", 5, "!", 1_020).is_empty());
+        assert_eq!(coalescer.take(), Some(chunk("run_1:1", 3, "lo!")));
         assert!(coalescer.is_empty());
         assert_eq!(coalescer.take(), None);
     }
@@ -700,25 +707,25 @@ mod coalescing {
         let mut coalescer = DeltaCoalescer::default();
         let big = "x".repeat(DELTA_FLUSH_BYTES);
         assert_eq!(
-            coalescer.push("run_1:1", 0, &big, 1_000),
-            [chunk("run_1:1", 0, &big)]
+            coalescer.push("run_1:1", 1, &big, 1_000),
+            [chunk("run_1:1", 1, &big)]
         );
-        assert!(coalescer.push("run_1:1", 512, "a", 2_000).is_empty());
+        assert!(coalescer.push("run_1:1", 513, "a", 2_000).is_empty());
         assert_eq!(
-            coalescer.push("run_1:1", 513, "b", 2_000 + DELTA_FLUSH_MS),
-            [chunk("run_1:1", 512, "ab")]
+            coalescer.push("run_1:1", 514, "b", 2_000 + DELTA_FLUSH_MS),
+            [chunk("run_1:1", 513, "ab")]
         );
     }
 
     #[test]
     fn a_new_step_flushes_the_previous_steps_text_first() {
         let mut coalescer = DeltaCoalescer::default();
-        assert!(coalescer.push("run_1:1", 0, "first", 1_000).is_empty());
+        assert!(coalescer.push("run_1:1", 3, "tail", 1_000).is_empty());
         assert_eq!(
             coalescer.push("run_1:2", 0, "second", 1_001),
-            [chunk("run_1:1", 0, "first")]
+            [chunk("run_1:1", 3, "tail"), chunk("run_1:2", 0, "second")]
         );
-        assert_eq!(coalescer.take(), Some(chunk("run_1:2", 0, "second")));
+        assert!(coalescer.is_empty());
     }
 
     #[tokio::test]
@@ -735,7 +742,18 @@ mod coalescing {
         });
         observer.on_frame(RunFrame::TextDelta {
             step_id: step_id.clone(),
-            text: "Hi".into(),
+            text: "H".into(),
+        });
+        let Some(Some(LiveDelivery::Event(first))) = subscription.next().now_or_never() else {
+            panic!("the first delta should be visible without yielding to the timer");
+        };
+        assert!(matches!(
+            &first.body,
+            LiveEventBody::StepDelta { offset: 0, text, .. } if text == "H"
+        ));
+        observer.on_frame(RunFrame::TextDelta {
+            step_id: step_id.clone(),
+            text: "i".into(),
         });
         let delivery = tokio::time::timeout(Duration::from_secs(1), subscription.next())
             .await
@@ -747,8 +765,8 @@ mod coalescing {
             event.body,
             LiveEventBody::StepDelta {
                 step_id: step_id.clone(),
-                offset: 0,
-                text: "Hi".into(),
+                offset: 1,
+                text: "i".into(),
             }
         );
         assert_eq!(event.run_id.as_deref(), Some(run.id.as_str()));
@@ -787,6 +805,11 @@ mod coalescing {
         observer.on_frame(RunFrame::StepStarted {
             step_id: step_id.clone(),
         });
+        observer.on_frame(RunFrame::TextDelta {
+            step_id: step_id.clone(),
+            text: "A ".into(),
+        });
+        let _ = next_event(&mut subscription).await;
         observer.on_frame(RunFrame::TextDelta {
             step_id: step_id.clone(),
             text: "partial".into(),

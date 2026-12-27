@@ -190,10 +190,11 @@ export function useComposerDictation(
     receive,
     finish,
     setInterim,
-    changeDraft: (value: string) => {
+    changeDraft: (value: string, caret?: number) => {
       setEdit(null);
       if (!value) spoken.current = false;
-      setDraft(value);
+      if (caret === undefined) setDraft(value);
+      else write(value, caret);
     },
     consumeSpokenInput: () => {
       const wasSpoken = spoken.current;

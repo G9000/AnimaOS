@@ -62,15 +62,16 @@ pub(crate) fn participates(name: &str) -> bool {
 
 impl super::ToolRegistry {
     pub(crate) fn matches_native(&self, descriptor: &ToolDescriptor, config: &AgentConfig) -> bool {
-        let Some(mut registered) = self.descriptor(&descriptor.name) else {
+        let Some(registration) = self.registration(&descriptor.name) else {
             return false;
         };
-        if &registered == descriptor {
+        if &registration.descriptor == descriptor {
             return true;
         }
         if !participates(&descriptor.name) {
             return false;
         }
+        let mut registered = registration.descriptor.clone();
         scope_parameters(&mut registered, config, true);
         if &registered == descriptor {
             return true;

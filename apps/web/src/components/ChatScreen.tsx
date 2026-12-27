@@ -1276,13 +1276,6 @@ export function Composer({
   }, [open]);
   const fileInput = useRef<HTMLInputElement>(null);
   const recallRef = useRef<Recall>({ cursor: -1, stash: '' });
-  /** Shows a recalled message with the caret after its last character. */
-  const showRecalled = (value: string) => {
-    changeDraft(value);
-    requestAnimationFrame(() =>
-      taRef.current?.setSelectionRange(value.length, value.length),
-    );
-  };
   const send = (text?: string) => {
     if (voice.active) return;
     if (voice.consumeSpokenInput()) markSpokenInput(conversationKey);
@@ -1379,23 +1372,18 @@ export function Composer({
       changeDraft(text);
   };
   const startDraft = (text: string) => {
-    changeDraft(text);
+    changeDraft(text, text.length);
     taRef.current?.focus();
-    requestAnimationFrame(() =>
-      taRef.current?.setSelectionRange(text.length, text.length),
-    );
   };
   const addMention = () => {
     const input = taRef.current;
     const at = input?.selectionStart ?? draft.length;
     const before = draft.slice(0, at);
     const mark = before && !/\s$/.test(before) ? ' @' : '@';
-    changeDraft(before + mark + draft.slice(at));
+    const caret = at + mark.length;
+    changeDraft(before + mark + draft.slice(at), caret);
     input?.focus();
-    mentions.setCaret(at + mark.length);
-    requestAnimationFrame(() =>
-      input?.setSelectionRange(at + mark.length, at + mark.length),
-    );
+    mentions.setCaret(caret);
   };
   const fresh = draft.trim() === '';
   // From the / list the draft is only the slash, which the action replaces.
@@ -1562,11 +1550,8 @@ export function Composer({
     if (!at) return;
     const end = at.start + 1 + at.query.length;
     const next = draft.slice(0, at.start) + draft.slice(end).replace(/^ /, '');
-    changeDraft(next);
+    changeDraft(next, at.start);
     mentions.setCaret(at.start);
-    requestAnimationFrame(() =>
-      taRef.current?.setSelectionRange(at.start, at.start),
-    );
     void mentions.attach(file);
   };
 
@@ -1863,7 +1848,7 @@ export function Composer({
                       if (step) {
                         e.preventDefault();
                         recallRef.current = step.recall;
-                        showRecalled(step.draft);
+                        changeDraft(step.draft, step.draft.length);
                         return;
                       }
                     }
@@ -1895,7 +1880,8 @@ export function Composer({
                   }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (!canSend || (filesOpen && mentions.waitingForList)) return;
+                    if (!canSend || (filesOpen && mentions.waitingForList))
+                      return;
                     if (intent && !e.metaKey && !e.ctrlKey)
                       void applyIntent(intent);
                     else if ((e.metaKey || e.ctrlKey) && steerable) onSteer?.();
@@ -1941,7 +1927,9 @@ export function Composer({
                     <PhosphorIcon name={intent.icon} />
                     <span>{intent.label}</span>
                   </strong>
-                ) : attachments?.items.some((item) => item.status === 'error') ? (
+                ) : attachments?.items.some(
+                    (item) => item.status === 'error',
+                  ) ? (
                   <span className="text-danger">Check attachments</span>
                 ) : runActive && draft.trim() ? (
                   <span>
