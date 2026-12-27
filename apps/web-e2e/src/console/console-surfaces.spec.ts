@@ -73,6 +73,81 @@ test('the empty chat greets its owner and marks focus with a neutral border when
   fixture.assertClean();
 });
 
+test('Escape clears search or cancels a rename before closing mobile history', async ({
+  page,
+}) => {
+  const state = createState();
+  state.sessions = [{ ...session('chat:notes', 'Trip notes'), messageCount: 1 }];
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.setViewportSize({ width: 320, height: 550 });
+  await page.goto('/');
+  await pickFromMenu(page, 'See all chats');
+  const history = page.getByRole('navigation', { name: 'Sessions' });
+  const search = history.getByRole('searchbox', { name: 'Search sessions' });
+  await search.fill('Trip');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(search).not.toHaveAttribute('aria-busy', 'true');
+  await search.press('ArrowDown');
+  await expect(
+    history.getByRole('button', { name: 'Trip notes', exact: true }),
+  ).toBeFocused();
+  const actions = history.getByRole('button', { name: 'Actions for Trip notes' });
+  await page.keyboard.press('Tab');
+  await expect(actions).toBeFocused();
+  await actions.press('Enter');
+  const rename = history.getByRole('menuitem', { name: 'Rename' });
+  await expect(rename).toBeInViewport({ ratio: 1 });
+  await rename.click();
+  const editor = history.getByRole('textbox', { name: 'Rename Trip notes' });
+  await editor.fill('Unsaved changes');
+  await editor.press('Escape');
+  await expect(actions).toBeFocused();
+  await actions.press('Escape');
+  await expect(history).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Anima, menu' })).toBeFocused();
+  fixture.assertClean();
+});
+
+test('workspace search opens the selected memory and leaves the chat draft alone', async ({ page }) => {
+  const fixture = await installConsoleFixture(page, createState(), { chatSuite: {} });
+  await page.route('**/api/agents/*/message-search?*', (route) =>
+    route.fulfill({ json: { results: [], hasMore: false } }),
+  );
+  const results = ['Workshop supplies', 'Workshop location'].map((content, index) => ({
+    id: 'm' + index, agentId: AGENT, agentName: 'Anima', type: 'fact',
+    content, createdAt: Date.now(), scope: 'shared', score: 1 - index / 10,
+    importance: 0.4, tags: [],
+  }));
+  await page.route('**/api/memories/search?*', (route) =>
+    route.fulfill({ json: { results } }),
+  );
+  await page.setViewportSize({ width: 320, height: 610 });
+  await page.goto('/');
+  const draft = page.locator('[data-workspace-composer]');
+  await draft.fill('Finish this later');
+  for (const index of [1, 0]) {
+    await page.keyboard.press('Control+k');
+    const query = page.getByRole('combobox', { name: 'Search commands' });
+    await query.fill('workshop');
+    const result = page.getByRole('option', { name: new RegExp(results[index].content) });
+    await expect(result).toBeVisible();
+    await result.click();
+    await expect(page).toHaveURL(/#\/memory$/);
+    await expect(page.getByRole('searchbox', { name: 'Find a memory' })).toHaveValue('workshop');
+    const summary = page.locator('.memory-page summary').filter({ hasText: results[index].content });
+    await expect(summary).toBeFocused();
+    await expect(summary).toBeInViewport({ ratio: 1 });
+    await expect(summary.locator('..')).toHaveAttribute('open', '');
+  }
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(draft).toHaveValue('Finish this later');
+  await pickFromMenu(page, 'Memory');
+  await expect(page.getByRole('searchbox', { name: 'Find a memory' })).toHaveValue('');
+  fixture.assertClean();
+});
+
 test('Memory reads as one page and keeps the chosen filter across widths', async ({
   page,
 }) => {

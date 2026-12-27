@@ -236,9 +236,10 @@
     0 18px 48px rgb(0 0 0 / 0.55);
 }
 .slash-menu > [role='listbox'] {
-  max-height: min(320px, 42vh);
+  max-height: min(320px, 42dvh);
   padding: 3px;
   overflow-y: auto;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
 }
 .slash-menu > [role='listbox'] > li + li {
@@ -303,8 +304,10 @@
   font-size: 0.875rem;
 }
 .slash-menu-name {
-  flex: none;
-  min-width: 96px;
+  flex: 0 0 auto;
+  min-width: min(96px, 40%);
+  max-width: 50%;
+  overflow-wrap: anywhere;
   color: var(--color-ink);
   font-family: var(--font-mono);
   font-size: 13px;
@@ -373,7 +376,36 @@
 :root[data-appearance-theme='light'] .slash-menu-keys kbd {
   border-color: var(--control-line);
 }
-@media (max-width: 560px) {
+@container (max-width: 480px) {
+  .slash-menu-option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 10px;
+    min-height: var(--ph-touch);
+    padding: 8px 10px;
+  }
+  .slash-menu-action {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .slash-menu-action > svg {
+    grid-row: span 2;
+    align-self: center;
+  }
+  .slash-menu-label,
+  .slash-menu-name,
+  .slash-menu-description {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .slash-menu-action .slash-menu-description {
+    text-align: start;
+  }
+  .slash-menu-description {
+    font-size: 0.75rem;
+  }
+}
+@container (max-width: 560px) {
   .slash-menu-keys,
   .slash-menu-args {
     display: none;

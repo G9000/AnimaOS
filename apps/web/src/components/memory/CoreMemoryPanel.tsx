@@ -38,6 +38,7 @@ export function CoreMemoryPanel({
   reload = 0,
   blocks = ALL_BLOCKS,
   filter = '',
+  selectedId,
   onChange,
 }: {
   agentId: string;
@@ -48,6 +49,7 @@ export function CoreMemoryPanel({
   blocks?: readonly CoreMemoryBlockName[];
   /** Shows only entries with this text, while the owner searches. */
   filter?: string;
+  selectedId?: string;
   /** Both blocks whenever they load or an edit lands. */
   onChange?: (memory: CoreMemory) => void;
 }) {
@@ -129,6 +131,7 @@ export function CoreMemoryPanel({
               title={title}
               block={memory[name]}
               filter={filter}
+              selectedId={selectedId}
               error={errors[name]}
               warning={warnings[name]}
               onAdd={(text) =>
@@ -153,6 +156,7 @@ function BlockSection({
   title,
   block,
   filter,
+  selectedId,
   error,
   warning,
   onAdd,
@@ -162,6 +166,7 @@ function BlockSection({
   title: string;
   block: CoreMemoryBlock;
   filter: string;
+  selectedId?: string;
   error: string | undefined;
   warning: string | undefined;
   onAdd: (text: string) => Promise<boolean>;
@@ -171,8 +176,8 @@ function BlockSection({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const wanted = filter.toLowerCase();
-  const entries = block.entries.filter((entry) =>
-    entry.content.toLowerCase().includes(wanted),
+  const entries = block.entries.filter(
+    (entry) => entry.id === selectedId || entry.content.toLowerCase().includes(wanted),
   );
   const text = draft.trim();
 
@@ -262,6 +267,7 @@ function EntryRow({
   return (
     <SettingsMore
       as="li"
+      part={`memory-${entry.id}`}
       eager
       title={<RevealedText text={entry.content} />}
       description={

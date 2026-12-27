@@ -3,6 +3,57 @@ import { installConsoleFixture } from './fixtures/api';
 import { openRow } from './fixtures/journeys';
 import { AGENT, createState, session } from './fixtures/state';
 
+test('Settings keeps the current page and all of its links reachable on a short desktop', async ({
+  page,
+}) => {
+  const state = createState();
+  state.agents[0].state.name = 'Research'.repeat(6);
+  await page.setViewportSize({ width: 1180, height: 440 });
+  await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/#/system');
+  const list = page.locator('.settings-nav-list');
+  const system = list.getByRole('button', { name: 'System' });
+  const log = list.getByRole('button', { name: 'Log' });
+  await expect(system).toBeInViewport({ ratio: 1 });
+  await expect(log).toBeInViewport({ ratio: 1 });
+  expect(
+    await list.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await log.press('Enter');
+  await expect(page.locator('#settings-log > summary')).toBeFocused();
+  await expect(page.locator('#settings-log > summary')).toBeInViewport();
+  await page.setViewportSize({ width: 320, height: 610 });
+  const back = page.getByRole('button', { name: 'All settings' });
+  await page.locator('.settings-view').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.press('Enter');
+  const index = page.getByRole('list', { name: 'Settings pages' });
+  const entry = index.getByRole('button', { name: /^System/ });
+  await expect(entry).toBeFocused();
+  await expect(entry).toBeInViewport({ ratio: 1 });
+  expect(
+    await index.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
+test('Settings search opens the workspace editor and lets Tab reach the name', async ({
+  page,
+}) => {
+  await installConsoleFixture(page, undefined, { chatSuite: {} });
+  await page.goto('/#/memory');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const query = page.getByRole('combobox', { name: 'Search commands' });
+  await query.fill('workspace name');
+  await query.press('Enter');
+  await expect(page.locator('#settings-workspace > summary')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(
+    page.getByRole('textbox', { name: 'Workspace name' }),
+  ).toBeFocused();
+});
+
 test('a phone lists every page with how it stands, and comes back to the list', async ({
   page,
 }) => {

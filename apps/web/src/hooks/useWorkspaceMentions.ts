@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import type { WorkspaceFileEntry } from '@animaos/sdk';
+import { useLatest } from './useLatest';
+import { useRenderScope } from './useRenderScope';
+import { useResetOnChange } from './useResetOnChange';
 
 /** What `@` in the composer reads files with. */
 export interface WorkspaceFileSource {
@@ -42,6 +45,7 @@ export function useWorkspaceMentions(
   field: RefObject<HTMLTextAreaElement | null>,
   source: WorkspaceFileSource | undefined,
   draft: string,
+  chatKey: string,
 ) {
   const [caret, setCaret] = useState(0);
   const [files, setFiles] = useState<readonly WorkspaceFileEntry[] | null>(
@@ -50,29 +54,41 @@ export function useWorkspaceMentions(
   const [listError, setListError] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const mention = source
-    ? mentionAt(draft, Math.min(caret, draft.length))
-    : null;
+  const scope = useRenderScope(chatKey);
+  const latest = useLatest(scope);
+  useResetOnChange([chatKey], () => {
+    setAdding(null);
+    setError(null);
+    setCaret(0);
+  });
+  const mention =
+    source && !adding
+      ? mentionAt(draft, Math.min(caret, draft.length))
+      : null;
   const open = mention !== null;
   const list = source?.list;
 
+  useResetOnChange([open, list, chatKey], () => {
+    setFiles(null);
+    setListError(false);
+  });
   useEffect(() => {
     if (!open || !list) return;
     let current = true;
     list().then(
       (found) => {
-        if (!current) return;
+        if (!current || latest.current !== scope) return;
         setFiles(found);
         setListError(false);
       },
       () => {
-        if (current) setListError(true);
+        if (current && latest.current === scope) setListError(true);
       },
     );
     return () => {
       current = false;
     };
-  }, [open, list]);
+  }, [open, list, scope, latest]);
 
   const syncCaret = useCallback(() => {
     const input = field.current;
@@ -84,32 +100,36 @@ export function useWorkspaceMentions(
 
   const matches = mention && files ? matchFiles(files, mention.query) : [];
   const status = listError
-    ? 'Workspace files could not be loaded.'
+    ? 'Workspace files could not be loaded. Press Esc to keep typing or use Send to send as text.'
     : files === null
       ? 'Looking for files…'
       : files.length === 0
         ? 'No files to add in your workspace yet.'
-        : null;
+        : matches.length === 0
+          ? 'No matching files. Enter sends this as text.'
+          : null;
   return {
     mention,
     matches,
     /** Set when there is something to say instead of a list. */
     status,
+    waitingForList: files === null,
     adding,
     error,
     dismissError: () => setError(null),
     syncCaret,
     setCaret,
     attach: async (file: WorkspaceFileEntry) => {
-      if (!source) return;
+      if (!source || adding) return;
       setAdding(file.name);
       setError(null);
       try {
         await source.attach(file);
       } catch {
-        setError(`${file.name} could not be added. Try again.`);
+        if (latest.current === scope)
+          setError(`${file.name} could not be added. Try again.`);
       }
-      setAdding(null);
+      if (latest.current === scope) setAdding(null);
     },
   };
 }

@@ -109,6 +109,7 @@ function MemoryRow({
   return (
     <SettingsMore
       as="li"
+      part={`memory-${memory.id}`}
       eager
       title={<RevealedText text={displayedMemory.content} />}
       description={

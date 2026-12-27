@@ -1,7 +1,8 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useListEdges } from '../../hooks/useListEdges';
+import { useMenuButton } from '../../hooks/useMenuButton';
+import { Input, InputClear, InputGroup } from '@ui-sdk/react/input';
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,6 +12,7 @@ import {
 } from 'react';
 import type { Session, SessionKind } from '@animaos/sdk';
 import { revealInvisible } from '../../lib/skills';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 import {
   SESSION_KIND_FILTER_LABELS,
@@ -34,6 +36,7 @@ export interface SessionSidebarProps {
   showArchived: boolean;
   onShowArchivedChange: (show: boolean) => void;
   error?: string | null;
+  loading?: boolean;
   now?: Date;
   /** Whether an older page (`useCompanionSessions`' `loadMore`) remains. */
   hasMore?: boolean;
@@ -87,83 +90,72 @@ function SessionRow({
     session.kind === 'helper' && session.parentAgentId && agentNames
       ? `${name(session.parentAgentId)} → ${name(session.agentId)}`
       : null;
-  const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState(session.title);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    setConfirmDelete(false);
-  }, []);
-  // Controller ruling 1 (M2 pre-flight audit): Escape closes the row menu
-  // and returns focus to the trigger that opened it.
-  const closeMenuToTrigger = () => {
-    closeMenu();
-    menuTriggerRef.current?.focus();
-  };
+  const menu = useMenuButton(menuTriggerRef);
+  if (!menu.open && confirmDelete) setConfirmDelete(false);
   const cancelRename = () => {
+    if (saving) return;
     setRenaming(false);
     setTitle(session.title);
+    menuTriggerRef.current?.focus();
   };
 
-  // A press anywhere else closes the menu, so one row menu is open at a
-  // time (M2 T16).
-  useEffect(() => {
-    if (!menuOpen) return;
-    const closeOutside = (event: Event) => {
-      if (rowRef.current && !rowRef.current.contains(event.target as Node))
-        closeMenu();
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, [menuOpen, closeMenu]);
-
   useLayoutEffect(() => {
-    if (!menuOpen) return;
+    if (!menu.open) return;
     const row = rowRef.current;
     const list = row?.closest('.session-list');
-    const menu = row?.querySelector('.session-menu');
-    if (!row || !list || !menu) return;
+    const popup = menu.menuProps.ref.current;
+    if (!row || !list || !popup) return;
     const edges = list.getBoundingClientRect();
     const trigger = row.getBoundingClientRect();
-    const height = menu.getBoundingClientRect().height;
+    const height = popup.getBoundingClientRect().height;
     const above =
       edges.bottom - trigger.bottom < height &&
       trigger.top - edges.top >= height;
-    menu.toggleAttribute('data-above', above);
-    menu.scrollIntoView?.({ block: 'nearest' });
+    popup.toggleAttribute('data-above', above);
+    popup.scrollIntoView?.({ block: 'nearest' });
     if (confirmDelete) {
-      menu
-        .querySelector<HTMLButtonElement>('button:last-child')
-        ?.focus({ preventScroll: true });
+      popup.querySelector<HTMLButtonElement>('button:last-child')?.focus();
     }
-  }, [menuOpen, confirmDelete]);
+  }, [menu.open, menu.menuProps.ref, confirmDelete]);
 
   return (
     <div
       className="session-row"
       ref={rowRef}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && menuOpen) {
-          event.stopPropagation();
-          closeMenuToTrigger();
+        if (
+          event.key === 'Escape' &&
+          renaming &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          cancelRename();
         }
       }}
     >
       {renaming ? (
         <form
           className="flex min-w-0 flex-1 items-center gap-1"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            void actions.onRename(session, title).then((saved) => {
-              if (saved) {
+            if (saving || !title.trim()) return;
+            setSaving(true);
+            try {
+              if (await actions.onRename(session, title.trim())) {
                 setRenaming(false);
-                // D5: parity with Escape — focus returns to this row's trigger.
-                menuTriggerRef.current?.focus();
+                if (rowRef.current?.contains(document.activeElement)) {
+                  menuTriggerRef.current?.focus();
+                }
               }
-            });
+            } finally {
+              setSaving(false);
+            }
           }}
         >
           <input
@@ -172,17 +164,16 @@ function SessionRow({
             value={title}
             maxLength={120}
             autoFocus
+            readOnly={saving}
             onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                // Handled here: an enclosing drawer stays open.
-                event.preventDefault();
-                cancelRename();
-              }
-            }}
           />
-          <button type="submit" className="studio-tool-button">
-            Save
+          <button
+            type="submit"
+            className="studio-tool-button"
+            disabled={!title.trim()}
+            aria-disabled={saving || undefined}
+          >
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </form>
       ) : (
@@ -232,22 +223,22 @@ function SessionRow({
       )}
       <button
         type="button"
-        ref={menuTriggerRef}
+        {...(renaming
+          ? {
+              ref: menuTriggerRef,
+              onClick: cancelRename,
+              'aria-disabled': saving || undefined,
+            }
+          : menu.triggerProps)}
         className="session-row-actions"
-        aria-label={`Actions for ${session.title}`}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onClick={() => {
-          setConfirmDelete(false);
-          setMenuOpen((open) => !open);
-        }}
+        aria-label={renaming ? 'Cancel rename' : `Actions for ${session.title}`}
       >
-        ⋯
+        <PhosphorIcon name={renaming ? 'close' : 'more'} />
       </button>
-      {menuOpen && (
+      {menu.open && (
         <div
+          {...menu.menuProps}
           className="session-menu"
-          role="menu"
           aria-label={`${session.title} actions`}
         >
           {confirmDelete ? (
@@ -261,13 +252,13 @@ function SessionRow({
                 role="menuitem"
                 className="is-danger"
                 onClick={() => {
-                  closeMenu();
+                  menu.close();
                   void actions.onDelete(session);
                 }}
               >
                 Delete session
               </button>
-              <button type="button" role="menuitem" onClick={closeMenu}>
+              <button type="button" role="menuitem" onClick={menu.close}>
                 Cancel
               </button>
             </>
@@ -283,7 +274,7 @@ function SessionRow({
                     type="button"
                     role="menuitem"
                     onClick={() => {
-                      closeMenuToTrigger();
+                      menu.close();
                       actions.onMoveToProject?.(session);
                     }}
                   >
@@ -295,7 +286,7 @@ function SessionRow({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    closeMenu();
+                    menu.close();
                     setTitle(session.title);
                     setRenaming(true);
                   }}
@@ -308,10 +299,7 @@ function SessionRow({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    // D5: parity with Escape — focus returns to the trigger.
-                    // Once the refresh drops the row from this list, the
-                    // sidebar moves focus on to a neighbouring row (R4).
-                    closeMenuToTrigger();
+                    menu.close();
                     void actions.onArchive(session, !session.archived);
                   }}
                 >
@@ -323,8 +311,7 @@ function SessionRow({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    // D5: parity with Escape — focus returns to the trigger.
-                    closeMenuToTrigger();
+                    menu.close();
                     void actions.onExport(session);
                   }}
                 >
@@ -349,8 +336,23 @@ function SessionRow({
   );
 }
 
-function moveBetweenRows(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+function plainKey(event: KeyboardEvent) {
+  return !(
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  );
+}
+
+function moveBetweenRows(
+  event: KeyboardEvent<HTMLDivElement>,
+  search: HTMLInputElement | null,
+) {
+  if (!plainKey(event)) return;
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
   const rows = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>(
       '[data-session-row]',
@@ -359,8 +361,10 @@ function moveBetweenRows(event: KeyboardEvent<HTMLDivElement>) {
   const index = rows.findIndex((row) => row === document.activeElement);
   if (index === -1) return;
   event.preventDefault();
-  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
-  rows[Math.min(rows.length - 1, Math.max(0, next))]?.focus();
+  if (event.key === 'Home') rows[0]?.focus();
+  if (event.key === 'End') rows.at(-1)?.focus();
+  if (event.key === 'ArrowDown') rows[index + 1]?.focus();
+  if (event.key === 'ArrowUp') (rows[index - 1] ?? search)?.focus();
 }
 
 /** The sessions list of the sidebar and the mobile drawer (spec §15.1). */
@@ -373,6 +377,7 @@ export function SessionSidebar({
   showArchived,
   onShowArchivedChange,
   error = null,
+  loading = false,
   now,
   hasMore = false,
   loadingMore = false,
@@ -405,6 +410,10 @@ export function SessionSidebar({
   useResetOnChange([query], () => setText(query));
   useEffect(() => {
     if (text === query) return;
+    if (!text) {
+      onQueryChange('');
+      return;
+    }
     const timer = window.setTimeout(
       () => onQueryChange(text),
       SESSION_SEARCH_DEBOUNCE_MS,
@@ -472,16 +481,19 @@ export function SessionSidebar({
   };
 
   const kinds = presentKinds(sessions);
-  const activeKind = kind && kinds.includes(kind) ? kind : null;
+  const hasKindChoices = kinds.length > 1 || kinds.includes('helper');
+  if (kind && !kinds.includes(kind)) kinds.push(kind);
+  const pending = text !== query || loading;
   const resetList = () => {
     if (listRef.current) listRef.current.scrollTop = 0;
   };
   const changeKind = (next: SessionKind | null) => {
     resetList();
     setKind(next);
+    if (!next && !hasKindChoices) searchRef.current?.focus();
   };
-  const visible = activeKind
-    ? sessions.filter((session) => session.kind === activeKind)
+  const visible = kind
+    ? sessions.filter((session) => session.kind === kind)
     : sessions;
   const [localNow, setLocalNow] = useState(() => new Date());
   useEffect(() => {
@@ -489,28 +501,53 @@ export function SessionSidebar({
     const timer = window.setInterval(() => setLocalNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, [now]);
-  const groups = groupSessions(visible, now ?? localNow, activeKind === null);
+  const groups = groupSessions(visible, now ?? localNow, kind === null);
+  const emptyMessage = () => {
+    if (pending) return text.trim() ? 'Searching…' : 'Loading chats…';
+    if (error) return null;
+    if (kind && sessions.length) return 'No matches for this filter.';
+    if (query.trim()) return 'No sessions match.';
+    return showArchived ? 'No archived sessions.' : 'No chats yet.';
+  };
 
   return (
     <nav className="session-sidebar" aria-label="Sessions" ref={navRef}>
-      <input
-        type="search"
-        ref={searchRef}
-        className="session-search"
-        aria-label="Search sessions"
-        placeholder="Search chats…"
-        value={text}
-        onChange={(event) => {
-          resetList();
-          setText(event.target.value);
-        }}
-      />
-      {(kinds.length > 1 || kinds.includes('helper')) && (
+      <InputGroup className="session-search">
+        <PhosphorIcon name="search" />
+        <Input
+          type="search"
+          ref={searchRef}
+          aria-label="Search sessions"
+          aria-busy={pending || undefined}
+          placeholder="Search chats…"
+          value={text}
+          onChange={(event) => {
+            resetList();
+            setText(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (pending || event.key !== 'ArrowDown' || !plainKey(event))
+              return;
+            const first =
+              listRef.current?.querySelector<HTMLButtonElement>(
+                '[data-session-row]',
+              );
+            if (first) {
+              event.preventDefault();
+              first.focus();
+            }
+          }}
+        />
+        <InputClear aria-label="Clear search">
+          <PhosphorIcon name="close" />
+        </InputClear>
+      </InputGroup>
+      {(kind || hasKindChoices) && (
         <div className="session-chips" role="group" aria-label="Session kinds">
           <button
             type="button"
             className="session-chip"
-            aria-pressed={activeKind === null}
+            aria-pressed={kind === null}
             onClick={() => changeKind(null)}
           >
             All
@@ -520,7 +557,7 @@ export function SessionSidebar({
               key={item}
               type="button"
               className="session-chip"
-              aria-pressed={activeKind === item}
+              aria-pressed={kind === item}
               onClick={() => changeKind(item)}
             >
               {item === 'helper'
@@ -530,14 +567,14 @@ export function SessionSidebar({
           ))}
         </div>
       )}
-      <div className="session-list" ref={listRef} onKeyDown={moveBetweenRows}>
+      <div
+        className="session-list"
+        ref={listRef}
+        onKeyDown={(event) => moveBetweenRows(event, searchRef.current)}
+      >
         {groups.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-ink-3">
-            {query.trim()
-              ? 'No sessions match.'
-              : showArchived
-                ? 'No archived sessions.'
-                : 'No chats yet.'}
+          <p role="status" className="px-2 py-3 text-xs text-ink-3">
+            {emptyMessage()}
           </p>
         ) : (
           groups.map((group) => (
@@ -581,11 +618,12 @@ export function SessionSidebar({
           <button
             type="button"
             className="session-load-more"
+            aria-label="Load more sessions"
             disabled={loadingMore}
             aria-busy={loadingMore || undefined}
             onClick={() => onLoadMore?.()}
           >
-            Load more sessions
+            {loadingMore ? 'Loading more sessions…' : 'Load more sessions'}
           </button>
         )}
       </div>

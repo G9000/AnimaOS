@@ -71,7 +71,11 @@ export function SettingsSection({
     >
       <div className="sk-section-head">
         <div className="sk-section-text">
-          <h2 id={headingId} className="sk-section-title">
+          <h2
+            id={headingId}
+            className="sk-section-title"
+            tabIndex={part ? -1 : undefined}
+          >
             {title}
           </h2>
           {description && <p className="sk-section-desc">{description}</p>}

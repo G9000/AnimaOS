@@ -1910,6 +1910,24 @@ describe('Composer commands and live replies', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
+  it('leaves composition keys alone and reopens a dismissed menu for a new draft', () => {
+    const props = composerProps({ draft: '/' });
+    const view = render(<Composer {...props} />);
+    const input = screen.getByRole('textbox', { name: 'Message Nova' });
+    const first = screen.getByRole('option', { selected: true });
+    for (const key of ['ArrowDown', 'Tab', 'Escape', 'Enter']) {
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+    }
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    expect(props.setDraft).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    view.rerender(<Composer {...props} draft="" />);
+    view.rerender(<Composer {...props} draft="/" />);
+    expect(screen.getByRole('listbox')).toBeVisible();
+  });
+
   it('keeps Stop beside Send, queues with Enter, and steers with Ctrl+Enter while a reply runs', async () => {
     const props = composerProps({
       draft: 'also check flights',
@@ -2013,6 +2031,7 @@ describe('Composer commands and live replies', () => {
     expect(input).toHaveValue('Check ');
     await user.type(input, '@zzz');
     expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByText('No matching files. Enter sends this as text.')).toBeVisible();
     await user.keyboard('{Enter}');
     expect(onSend).toHaveBeenCalledTimes(1);
   });
@@ -2036,7 +2055,55 @@ describe('Composer commands and live replies', () => {
     }
     render(<Draft />);
     await user.type(screen.getByRole('textbox', { name: 'Message Nova' }), '@');
-    expect(await screen.findByText('Workspace files could not be loaded.')).toBeVisible();
+    expect(await screen.findByText(/Workspace files could not be loaded/)).toBeVisible();
+  });
+
+  it('never sends while picking or copying a file, or selects a stale match after a failed refresh', async () => {
+    const user = userEvent.setup();
+    const report = { path: 'report.md', name: 'report.md', sizeBytes: 1, modifiedAtMs: 1 };
+    let loaded!: (items: (typeof report)[]) => void;
+    let copied!: () => void;
+    const files = {
+      list: vi.fn()
+        .mockReturnValueOnce(new Promise((resolve) => { loaded = resolve; }))
+        .mockRejectedValueOnce(new Error('offline')),
+      attach: vi.fn(() => new Promise<void>((resolve) => { copied = resolve; })),
+    };
+    const onSend = vi.fn();
+    function Draft() {
+      const [draft, setDraft] = useState('');
+      return (
+        <Composer
+          {...composerProps({ files, onSend })}
+          attachments={{ items: [], onAdd: vi.fn(), onRemove: vi.fn() }}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      );
+    }
+    render(<Draft />);
+    const input = screen.getByRole('textbox', { name: 'Message Nova' });
+    const send = screen.getByRole('button', { name: 'Send' });
+    await user.type(input, 'Read @rep{Enter}');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Read @rep');
+    await act(async () => loaded([report]));
+    await user.keyboard('{Enter}');
+    expect(files.attach).toHaveBeenCalledExactlyOnceWith(report);
+    expect(input).toHaveValue('Read ');
+    expect(send).toBeDisabled();
+    await user.keyboard('{Enter}');
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => copied());
+    expect(send).toBeEnabled();
+    await user.keyboard('@rep');
+    expect(await screen.findByText(/Workspace files could not be loaded/)).toBeVisible();
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    await user.keyboard('{Enter}');
+    expect(files.attach).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}{Enter}');
+    expect(onSend).toHaveBeenCalledOnce();
   });
 
   describe('previews', () => {

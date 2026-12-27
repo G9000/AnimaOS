@@ -66,6 +66,47 @@ test('the empty main chat offers only this agent’s recent conversations and ed
   fixture.assertClean();
 });
 
+test('short screens leave room for recent chats and keep all ten attachments reachable', async ({ page }) => {
+  const state = createState();
+  const main = { ...session('chat:short'), mainChat: true };
+  state.sessions = [main, recent('One', 1), recent('Two', 2), recent('Three', 3)];
+  state.messages[main.id] = [];
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto('/');
+  const recentChats = page.getByRole('group', { name: 'Recent chats' });
+  await expect(recentChats.getByRole('button').first()).toBeInViewport({ ratio: 1 });
+  const input = page.locator('[data-workspace-composer]');
+  await input.fill('Please read these files.');
+  await page.getByLabel('Choose attachments').setInputFiles(
+    Array.from({ length: 10 }, (_, index) => ({
+      name: 'report-' + index + '.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Text ' + index),
+    })),
+  );
+  const remove = page.getByRole('button', { name: 'Remove pixel.png' });
+  await expect(remove).toHaveCount(10);
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  for (const width of [568, 320]) {
+    await page.setViewportSize({ width, height: 320 });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(input).toBeInViewport({ ratio: 1 });
+    const bar = (await page.locator('.scenic-topbar').boundingBox())!;
+    const tray = (await page.locator('.composer-tray').boundingBox())!;
+    expect(tray.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    for (const button of [remove.last(), remove.first()]) {
+      await button.focus();
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+  }
+  await remove.first().press('Enter');
+  await expect(remove).toHaveCount(9);
+  await expect(remove.first()).toBeFocused();
+  expect(state.runs).toHaveLength(0);
+  fixture.assertClean();
+});
+
 test('both speakers share a reading column and the composer is one box that rests on one line when narrow', async ({
   page,
 }) => {

@@ -1294,11 +1294,19 @@ export function Composer({
   };
   const menuId = useId();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false);
   const [blurred, setBlurred] = useState(false);
   const inputLabel = label ?? `Message ${agentName}`;
+  const canPick = !disabled && !sending && !offline;
+  const mentions = useWorkspaceMentions(
+    taRef,
+    attachments && canPick ? files : undefined,
+    draft,
+    historyKey,
+  );
   const attachmentsBlocked =
-    attachments?.items.some((item) => item.status !== 'ready') ?? false;
+    mentions.adding !== null ||
+    (attachments?.items.some((item) => item.status !== 'ready') ?? false);
   const hasAttachments =
     (attachments?.items.some((item) => item.status === 'ready') ?? false) ||
     savedAttachmentCount > 0;
@@ -1309,29 +1317,25 @@ export function Composer({
     !offline &&
     !attachmentsBlocked &&
     (draft.trim().length > 0 || hasAttachments);
-  const canPick = !disabled && !sending && !offline;
   const planning = mode?.plan === true && mode.canPlan;
   const empty =
     draft.trim().length === 0 &&
+    !mentions.adding &&
     !attachments?.items.length &&
     !savedAttachmentCount;
-  const mentions = useWorkspaceMentions(
-    taRef,
-    attachments && canPick ? files : undefined,
-    draft,
-  );
   const intents = useComposerIntents({
     draft,
     chatKey: historyKey,
     enabled:
       canPick &&
       !voice.active &&
+      !mentions.adding &&
       !planning &&
       !attachments?.items.length &&
       !savedAttachmentCount,
     apply: shortcuts,
   });
-  const intent = dismissedFor === draft ? null : intents.intent;
+  const intent = dismissed ? null : intents.intent;
   const showStarterArea =
     showStarters &&
     !voice.active &&
@@ -1419,7 +1423,7 @@ export function Composer({
               icon: 'at' as const,
               label: 'Add from your workspace',
               detail: 'Or type @ and a file name',
-              disabled: !canPick || blocked,
+              disabled: !canPick || blocked || !!mentions.adding,
               onSelect: slash
                 ? () => {
                     startDraft('@');
@@ -1530,14 +1534,10 @@ export function Composer({
               .some((word) => word.startsWith(slashed)),
         );
   const suggestions = commands ? slashSuggestions(draft, commands) : [];
-  const listable = !voice.active && dismissedFor !== draft && !blurred;
+  const listable = !voice.active && !dismissed && !blurred;
   const optionCount = slashActions.length + suggestions.length;
   const menuOpen = listable && optionCount > 0;
-  // Nothing matching closes the list, so the word is just text.
-  const filesOpen =
-    listable &&
-    mentions.mention !== null &&
-    (mentions.status !== null || mentions.matches.length > 0);
+  const filesOpen = listable && mentions.mention !== null;
   const listSize = filesOpen
     ? mentions.matches.length
     : menuOpen
@@ -1570,7 +1570,10 @@ export function Composer({
     void mentions.attach(file);
   };
 
-  useResetOnChange([draft], () => setActiveIndex(0));
+  useResetOnChange([draft, historyKey], () => {
+    setActiveIndex(0);
+    setDismissed(false);
+  });
   useResetOnChange([historyKey], () => {
     setTranscriptionOpen(false);
     recallRef.current = { cursor: -1, stash: '' };
@@ -1607,7 +1610,7 @@ export function Composer({
       taRef.current?.focus();
       return;
     }
-    if (canPick) send(`/${command.name}`);
+    if (canPick && !mentions.adding) send(`/${command.name}`);
   };
 
   return (
@@ -1781,6 +1784,7 @@ export function Composer({
                   <AttachmentChips
                     items={attachments.items}
                     onRemove={attachments.onRemove}
+                    onEmpty={() => taRef.current?.focus()}
                   />
                 )}
                 {mentions.adding && (
@@ -1827,13 +1831,11 @@ export function Composer({
                     if (e.key === 'Enter') e.preventDefault();
                     return;
                   }
-                  const composing =
-                    e.nativeEvent.isComposing || e.keyCode === 229;
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   // ↑ on the first line brings back the last message sent
                   // here, ↓ on the last line walks forward to the draft.
                   if (
                     !listSize &&
-                    !composing &&
                     !disabled &&
                     (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
                     !e.shiftKey &&
@@ -1869,7 +1871,7 @@ export function Composer({
                   if (e.key === 'Escape' && (listOpen || intent)) {
                     e.preventDefault();
                     e.stopPropagation();
-                    setDismissedFor(draft);
+                    setDismissed(true);
                     return;
                   }
                   if (listSize > 0) {
@@ -1883,10 +1885,7 @@ export function Composer({
                       );
                       return;
                     }
-                    if (
-                      (e.key === 'Tab' && !e.shiftKey) ||
-                      (e.key === 'Enter' && !e.shiftKey && !composing)
-                    ) {
+                    if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey) {
                       e.preventDefault();
                       if (selectedFile) pickFile(selectedFile);
                       else if (selectedAction) pickAction(selectedAction);
@@ -1894,9 +1893,9 @@ export function Composer({
                       return;
                     }
                   }
-                  if (e.key === 'Enter' && !e.shiftKey && !composing) {
+                  if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (!canSend) return;
+                    if (!canSend || (filesOpen && mentions.waitingForList)) return;
                     if (intent && !e.metaKey && !e.ctrlKey)
                       void applyIntent(intent);
                     else if ((e.metaKey || e.ctrlKey) && steerable) onSteer?.();
@@ -1912,7 +1911,7 @@ export function Composer({
                 rows={1}
                 aria-label={inputLabel}
                 aria-autocomplete={commands || files ? 'list' : undefined}
-                aria-controls={listOpen ? menuId : undefined}
+                aria-controls={listSize ? menuId : undefined}
                 aria-activedescendant={
                   selectedFile
                     ? `${menuId}-${activeOption}`
@@ -1942,6 +1941,8 @@ export function Composer({
                     <PhosphorIcon name={intent.icon} />
                     <span>{intent.label}</span>
                   </strong>
+                ) : attachments?.items.some((item) => item.status === 'error') ? (
+                  <span className="text-danger">Check attachments</span>
                 ) : runActive && draft.trim() ? (
                   <span>
                     Sends next
@@ -1951,6 +1952,8 @@ export function Composer({
                       </span>
                     )}
                   </span>
+                ) : attachments && attachments.items.length > 1 ? (
+                  <span>{attachments.items.length} files</span>
                 ) : null}
               </div>
               {empty && !planning && !runActive && commands && (

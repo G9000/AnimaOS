@@ -452,6 +452,25 @@ describe('MemoryPage: memories', () => {
     expect(await screen.findByText('Recent one')).toBeVisible();
   });
 
+  it('leaves the active type filter available when it hides the only match', async () => {
+    const user = userEvent.setup();
+    vi.mocked(daemon.recentMemories).mockResolvedValue([
+      memoryFixture('m1', { type: 'fact' }),
+      memoryFixture('m2', { type: 'observation' }),
+    ]);
+    vi.mocked(daemon.searchMemories).mockResolvedValue([
+      { ...memoryFixture('m2', { type: 'observation', content: 'Evening tea' }), score: 1 },
+    ]);
+    renderPage();
+    const type = await screen.findByRole('combobox', { name: 'Filter memories by type' });
+    await user.selectOptions(type, 'fact');
+    await user.type(screen.getByRole('searchbox'), 'tea{Enter}');
+    await screen.findByText('No memories of this type.');
+    expect(type).toBeVisible();
+    await user.selectOptions(type, 'all');
+    expect(screen.getByText('Evening tea')).toBeVisible();
+  });
+
   it('offers most relevant first only while searching', async () => {
     const user = userEvent.setup();
     const two = [
@@ -999,6 +1018,32 @@ describe('MemoryPage: memories', () => {
 });
 
 describe('MemoryPage: About you', () => {
+  it('opens the selected core entry even when its wording differs from the search', async () => {
+    vi.mocked(daemon.coreMemory).mockResolvedValue({
+      user: {
+        used: 14,
+        limit: 1500,
+        entries: [{ id: 'u1', content: 'Prefers metric', flagged: [] }],
+      },
+      notes: { used: 0, limit: 2500, entries: [] },
+    });
+    render(
+      <MemoryPage
+        agentId="agent-main"
+        agentName="Nova"
+        online
+        epoch={1}
+        target={{ id: 'u1', query: 'measurements' }}
+      />,
+    );
+    const title = await screen.findByText('Prefers metric');
+    await waitFor(() => expect(title.closest('summary')).toHaveFocus());
+    expect(daemon.recentMemories).not.toHaveBeenCalled();
+    expect(daemon.searchMemories).toHaveBeenCalledWith('measurements', 'agent-main', 200);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+
   it('keeps notes about you with you, and its own notes with what it noticed', async () => {
     const entry = (id: string, content: string) => ({
       used: content.length,

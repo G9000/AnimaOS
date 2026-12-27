@@ -15,7 +15,11 @@ import type { HashPage, HashRoute } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
 import { sessionFixture } from '../test/sessions';
 import { SessionSidebar } from './sessions/SessionSidebar';
-import { SettingsMore, SettingsRows } from './settings/SettingsKit';
+import {
+  SettingsMore,
+  SettingsRows,
+  SettingsSection,
+} from './settings/SettingsKit';
 import { WorkspaceShell } from './WorkspaceShell';
 
 function agent(
@@ -524,6 +528,14 @@ describe('WorkspaceShell', () => {
     ).toBeDisabled();
   });
 
+  it('holds the mobile settings list during a save too', () => {
+    mobile();
+    render(<Shell locked initialRoute={{ kind: 'page', page: 'settings' }} />);
+    const list = screen.getByRole('list', { name: 'Settings pages' });
+    for (const button of within(list).getAllByRole('button'))
+      expect(button).toBeDisabled();
+  });
+
   it.each([
     ['You and Nova', 'you'],
     ['Memory', 'memory'],
@@ -868,8 +880,12 @@ describe('WorkspaceShell', () => {
       ),
     );
     expect(screen.getByText('System page')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'System' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'All settings' }));
     expect(screen.getByText('All well')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'System All well' }),
+    ).toHaveFocus();
   });
 });
 
@@ -878,7 +894,13 @@ it('finds one setting by name and opens the page at it', async () => {
   render(
     <Shell
       initialRoute={{ kind: 'page', page: 'memory' }}
-      settings={{ you: <p>Look and voice</p> }}
+      settings={{
+        you: (
+          <SettingsSection title="Look" part="look">
+            <button type="button">Change accent</button>
+          </SettingsSection>
+        ),
+      }}
     />,
   );
   await user.keyboard('{Control>}k{/Control}');
@@ -887,7 +909,9 @@ it('finds one setting by name and opens the page at it', async () => {
     'accent',
   );
   await user.keyboard('{Enter}');
-  expect(screen.getByText('Look and voice')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Look' })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Change accent' })).toHaveFocus();
 });
 
 it('keeps search closed while a settings change is saving', () => {
@@ -896,5 +920,13 @@ it('keeps search closed while a settings change is saving', () => {
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
   expect(
     screen.queryByRole('combobox', { name: 'Search commands' }),
+  ).toBeNull();
+});
+
+it('omits the workspace editor from search when the workspace is unavailable', async () => {
+  render(<Shell />);
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+  expect(
+    screen.queryByRole('option', { name: /Workspace name and picture/ }),
   ).toBeNull();
 });

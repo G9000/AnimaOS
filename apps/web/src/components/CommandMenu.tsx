@@ -1,6 +1,7 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useListEdges } from '../hooks/useListEdges';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import type {
   MemorySearchResult,
   SessionMessageSearchHit,
@@ -48,11 +49,11 @@ export function CommandMenu({
     signal: AbortSignal,
   ) => Promise<MemorySearchResult[]>;
   onOpenMessage?: (hit: SessionMessageSearchHit) => void;
-  onOpenMemory?: (hit: MemorySearchResult) => void;
+  onOpenMemory?: (hit: MemorySearchResult, query: string) => void;
   mainSessionId?: string;
 }) {
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const resultsRef = useListEdges(
@@ -71,11 +72,11 @@ export function CommandMenu({
     messageFailed: boolean;
     memoryFailed: boolean;
   } | null>(null);
-  const results = commands.filter((command) =>
-    `${command.title} ${command.description} ${command.group} ${command.words ?? ''}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const terms = trimmedQuery.toLowerCase().split(/\s+/);
+  const results = commands.filter((command) => {
+    const text = `${command.title} ${command.description} ${command.group} ${command.words ?? ''}`.toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
   // Callback identity changes with the selected companion/connection. Never
   // expose a prior companion's results while its replacement request starts.
   const currentRead =
@@ -94,13 +95,19 @@ export function CommandMenu({
         ...messageResults.filter((hit) => hit.sessionId !== mainSessionId),
       ]
     : messageResults;
-  const totalResults =
-    results.length + orderedMessages.length + memoryResults.length;
-  const selected = Math.min(active, Math.max(totalResults - 1, 0));
+  const keys = [
+    ...results.map((command) => `command:${command.id}`),
+    ...orderedMessages.map((hit) => `message:${hit.sessionId}\u0000${hit.messageId}`),
+    ...memoryResults.map((memory) => `memory:${memory.id}`),
+  ];
+  const totalResults = keys.length;
+  const selected = active === null ? 0 : Math.max(0, keys.indexOf(active));
+  const hasWorkspaceSearch = Boolean(searchMessages || searchMemories);
 
   useResetOnChange([trimmedQuery, searchMessages, searchMemories, retry], () => {
+    setActive(null);
     setMessageRead(
-      trimmedQuery && (searchMessages || searchMemories)
+      trimmedQuery && hasWorkspaceSearch
         ? {
             query: trimmedQuery,
             search: searchMessages,
@@ -184,7 +191,12 @@ export function CommandMenu({
     document
       .getElementById(`${id}-${selected}`)
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [id, selected, query, totalResults, resultsRef]);
+  }, [id, selected, resultsRef]);
+
+  function changeQuery(value: string) {
+    if (resultsRef.current) resultsRef.current.scrollTop = 0;
+    setQuery(value);
+  }
 
   function choose(command: StudioCommand) {
     close();
@@ -198,7 +210,7 @@ export function CommandMenu({
 
   function chooseMemory(hit: MemorySearchResult) {
     close();
-    onOpenMemory?.(hit);
+    onOpenMemory?.(hit, trimmedQuery);
   }
 
   function chooseSelected() {
@@ -211,6 +223,35 @@ export function CommandMenu({
       if (hit) chooseMemory(hit);
     }
   }
+
+  function resultSummary() {
+    if (!hasWorkspaceSearch || !trimmedQuery) {
+      return results.length ? null : 'No commands found. Try different words.';
+    }
+    if (!currentRead || currentRead.status === 'loading') {
+      if (searchMessages && searchMemories) return 'Searching messages and memory…';
+      return searchMessages ? 'Searching messages…' : 'Searching memory…';
+    }
+    if (currentRead.status === 'failed') {
+      return searchMemories
+        ? 'Search is unavailable. Try again.'
+        : 'Message search is unavailable. Try again.';
+    }
+    if (currentRead.messageFailed || currentRead.memoryFailed) {
+      return 'Some search results are unavailable.';
+    }
+    if (!totalResults) return 'No results found. Try different words.';
+    if (!messageResults.length && !memoryResults.length) {
+      if (searchMessages && searchMemories) return 'No matching messages or memories.';
+      return searchMessages ? 'No messages found.' : 'No memories found.';
+    }
+    if (currentRead.page.hasMore) {
+      return 'Showing the newest matches. Narrow your search to find more.';
+    }
+    return totalResults === 1 ? '1 result found.' : `${totalResults} results found.`;
+  }
+
+  const summary = resultSummary();
 
   return (
     <div
@@ -262,29 +303,21 @@ export function CommandMenu({
               totalResults ? `${id}-${selected}` : undefined
             }
             placeholder={
-              searchMessages || searchMemories
+              hasWorkspaceSearch
                 ? 'Search this workspace…'
                 : 'Where do you want to go?'
             }
             maxLength={200}
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
+            onChange={(event) => changeQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229)
                 return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
-                setActive(
-                  totalResults
-                    ? (selected +
-                        (event.key === 'ArrowDown' ? 1 : -1) +
-                        totalResults) %
-                        totalResults
-                    : 0,
-                );
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                if (totalResults)
+                  setActive(keys[(selected + step + totalResults) % totalResults]);
               }
               if (event.key === 'Enter' && totalResults > 0) {
                 event.preventDefault();
@@ -292,22 +325,33 @@ export function CommandMenu({
               }
             }}
           />
-          <button
-            type="button"
+          {query && (
+            <Button
+              className="studio-command-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                changeQuery('');
+                input.current?.focus();
+              }}
+            >
+              Clear
+            </Button>
+          )}
+          <Button
             className="studio-tool-button"
             aria-label="Close command menu"
             onClick={close}
           >
             <span>Esc</span>
             <XIcon size={16} />
-          </button>
+          </Button>
         </div>
         <div
           ref={resultsRef}
           className="studio-command-results"
           role="listbox"
           id={`${id}-results`}
-          aria-label={searchMessages || searchMemories ? 'Commands, messages and memories' : 'Commands'}
+          aria-label={hasWorkspaceSearch ? 'Workspace search results' : 'Commands'}
         >
           {results.map((command, index) => (
             <Fragment key={command.id}>
@@ -323,7 +367,7 @@ export function CommandMenu({
                 aria-selected={selected === index}
                 id={`${id}-${index}`}
                 className="studio-command-option"
-                onMouseMove={() => setActive(index)}
+                onMouseMove={() => setActive(keys[index])}
                 onClick={() => choose(command)}
               >
                 <span className="studio-command-symbol" aria-hidden>
@@ -344,7 +388,7 @@ export function CommandMenu({
               </button>
             </Fragment>
           ))}
-          {searchMessages && trimmedQuery && (
+          {orderedMessages.length > 0 && (
             <div role="group" aria-labelledby={`${id}-messages-heading`}>
               <div
                 className="studio-command-message-heading"
@@ -379,7 +423,7 @@ export function CommandMenu({
                       aria-selected={selected === position}
                       id={`${id}-${position}`}
                       className="studio-command-option"
-                      onMouseMove={() => setActive(position)}
+                      onMouseMove={() => setActive(keys[position])}
                       onClick={() => chooseMessage(hit)}
                     >
                       <span className="studio-command-symbol" aria-hidden>
@@ -410,7 +454,7 @@ export function CommandMenu({
               })}
             </div>
           )}
-          {searchMemories && trimmedQuery && memoryResults.length > 0 && (
+          {memoryResults.length > 0 && (
             <div role="group" aria-label="Memory">
               <div className="studio-command-message-heading">Memory</div>
               {memoryResults.map((memory, index) => {
@@ -424,7 +468,7 @@ export function CommandMenu({
                     aria-selected={selected === position}
                     id={`${id}-${position}`}
                     className="studio-command-option"
-                    onMouseMove={() => setActive(position)}
+                    onMouseMove={() => setActive(keys[position])}
                     onClick={() => chooseMemory(memory)}
                   >
                     <span className="studio-command-symbol" aria-hidden><BrainIcon size={14} /></span>
@@ -439,49 +483,19 @@ export function CommandMenu({
             </div>
           )}
         </div>
-        {!results.length && !trimmedQuery && (
-          <p role="status" className="studio-command-empty">
-            No commands found. Try “workspace”, “plan”, or “settings”.
-          </p>
-        )}
-        {(searchMessages || searchMemories) && trimmedQuery && (
+        {summary && (
           <div className="studio-command-empty" role="status">
-            {!currentRead || currentRead.status === 'loading' ? (
-              searchMemories ? 'Searching messages and memory…' : 'Searching messages…'
-            ) : currentRead.status === 'failed' ? (
-              <>
-                <span>
-                  {searchMemories
-                    ? 'Search is unavailable. Try again.'
-                    : 'Message search is unavailable. Try again.'}
-                </span>{' '}
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  onClick={() => setRetry((value) => value + 1)}
-                >
-                  Search again
-                </button>
-              </>
-            ) : currentRead.messageFailed || currentRead.memoryFailed ? (
-              <>
-                <span>Some search results are unavailable.</span>{' '}
-                <button
-                  type="button"
-                  className="studio-tool-button"
-                  onClick={() => setRetry((value) => value + 1)}
-                >
-                  Search again
-                </button>
-              </>
-            ) : messageResults.length === 0 && memoryResults.length === 0 ? (
-              searchMemories
-                ? 'No matching messages or memories.'
-                : 'No messages found.'
-            ) : currentRead.page.hasMore ? (
-              'Showing the newest matches. Narrow your search to find more.'
-            ) : (
-              `${messageResults.length + memoryResults.length} results found.`
+            <span>{summary}</span>
+            {(currentRead?.messageFailed || currentRead?.memoryFailed) && (
+              <Button
+                className="studio-tool-button"
+                onClick={() => {
+                  setRetry((value) => value + 1);
+                  input.current?.focus();
+                }}
+              >
+                Search again
+              </Button>
             )}
           </div>
         )}

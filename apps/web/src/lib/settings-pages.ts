@@ -92,7 +92,7 @@ export const SETTINGS_SHORTCUTS: readonly {
     title: 'Workspace name and picture',
     description: 'What heads the agent list',
     page: 'you',
-    section: 'look',
+    section: 'workspace',
   },
   {
     title: 'Voice and microphone',

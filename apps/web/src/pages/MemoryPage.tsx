@@ -41,6 +41,7 @@ export interface MemoryPageProps {
   online: boolean;
   /** `LiveState.epoch`: a snapshot or resync reads again. */
   epoch: number;
+  target?: { id: string; query: string };
 }
 
 const TYPE_OPTIONS = ['all', ...MEMORY_TYPES] as const;
@@ -54,8 +55,14 @@ export function MemoryPage({
   agentName,
   online,
   epoch,
+  target,
 }: MemoryPageProps) {
-  const view = useMemory({ agentId, epoch, enabled: online });
+  const view = useMemory({
+    agentId,
+    epoch,
+    enabled: online,
+    requestedSearch: target,
+  });
   const [searchText, setSearchText] = useState('');
   const [typeFilter, setTypeFilter] = useState<MemoryType | 'all'>('all');
   const [pickedSort, setPickedSort] = useState<MemorySort | null>(null);
@@ -66,6 +73,29 @@ export function MemoryPage({
   const [coreReload, setCoreReload] = useState(0);
   const headingRef = useRef<HTMLParagraphElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const opened = useRef<MemoryPageProps['target']>(undefined);
+  useResetOnChange([target], () => {
+    if (!target) return;
+    setSearchText(target.query);
+    setTypeFilter('all');
+    setPickedSort(null);
+  });
+  const targetId = target?.query === view.query ? target.id : undefined;
+  useEffect(() => {
+    if (!targetId || opened.current === target || !view.loaded) return;
+    if (!view.memories.length && !coreEntries.user && !coreEntries.notes) return;
+    const row = document.getElementById(`settings-memory-${targetId}`);
+    if (!(row instanceof HTMLDetailsElement)) return;
+    const frame = requestAnimationFrame(() => {
+      opened.current = target;
+      if (document.activeElement === searchRef.current) return;
+      row.open = true;
+      const summary = row.querySelector('summary');
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, targetId, view.loaded, view.memories, coreEntries]);
   useResetOnChange([agentId, epoch], () =>
     setCoreEntries({ user: 0, notes: 0 }),
   );
@@ -222,6 +252,7 @@ export function MemoryPage({
                 reload={coreReload}
                 blocks={['user']}
                 filter={view.query}
+                selectedId={targetId}
                 onChange={countCore}
               />
               {facts.length > 0 ? (
@@ -258,7 +289,7 @@ export function MemoryPage({
             title={`What ${agentName} noticed`}
             part="noticed"
             action={
-              ordinary.length > 1 && (
+              (ordinary.length > 1 || typeFilter !== 'all') && (
                 <>
                   <select
                     aria-label="Filter memories by type"
@@ -309,6 +340,7 @@ export function MemoryPage({
                 reload={coreReload}
                 blocks={['notes']}
                 filter={view.query}
+                selectedId={targetId}
                 onChange={countCore}
               />
               {shown.length > 0 ? (

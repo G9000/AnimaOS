@@ -95,6 +95,32 @@ const WIDE_SETTINGS_QUERY = '(min-width: 1180px)';
  *  until the owner scrolls or uses the page. */
 function useSettingsPart(route: HashRoute, agentId: string) {
   const view = useRef<HTMLElement>(null);
+  const previous = useRef(route);
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = route;
+    const element = view.current;
+    if (from === route || !element || route.kind !== 'page') return;
+    if (
+      route.page === 'settings' &&
+      from.kind === 'page' &&
+      isSettingsPage(from.page)
+    ) {
+      element
+        .querySelector<HTMLElement>(`.settings-index [data-page="${from.page}"]`)
+        ?.focus();
+      return;
+    }
+    if (!isSettingsPage(route.page) && route.page !== 'settings') return;
+    const part = route.section
+      ? element.querySelector<HTMLElement>(`#settings-${route.section}`)
+      : null;
+    const destination =
+      part?.querySelector<HTMLElement>(
+        ':scope > summary, :scope > .sk-section-head h2',
+      ) ?? element.querySelector<HTMLElement>('.settings-view-head h2');
+    destination?.focus({ preventScroll: true });
+  }, [route]);
   useLayoutEffect(() => {
     const element = view.current;
     if (!element || route.kind !== 'page') return;
@@ -187,7 +213,7 @@ function SessionDrawer({
     // control that handles its own Escape (a row menu or the rename field)
     // closes only itself.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
@@ -328,6 +354,7 @@ export function WorkspaceShell({
   searchMessages,
   searchMemories,
   onOpenMessage,
+  onOpenMemory,
   inbox = null,
   onExportConversation,
   onShareConversation,
@@ -376,6 +403,7 @@ export function WorkspaceShell({
     signal: AbortSignal,
   ) => Promise<MemorySearchResult[]>;
   onOpenMessage?: (hit: SessionMessageSearchHit) => void;
+  onOpenMemory?: (hit: MemorySearchResult, query: string) => void;
   /** Switches the conversation to another companion. */
   onSelectAgent?: (agentId: string) => void;
   /** Existing companion setup, opened by the agent dropdown. */
@@ -495,6 +523,9 @@ export function WorkspaceShell({
   }, [locked]);
 
   const pages = settingsPages(settingsAgent.name);
+  const shortcuts = SETTINGS_SHORTCUTS.filter(
+    (item) => item.section !== 'workspace' || companyName !== null,
+  );
   const waiting: SettingsWaiting = {
     permissions: pendingApprovals,
     models: pendingSkills,
@@ -569,7 +600,7 @@ export function WorkspaceShell({
       group: 'Settings',
       run: () => navigate({ kind: 'page', page: item.id }),
     })),
-    ...SETTINGS_SHORTCUTS.map((item) => ({
+    ...shortcuts.map((item) => ({
       id: `settings:${item.page}/${item.section}`,
       icon: (
         <PhosphorIcon
@@ -798,7 +829,7 @@ export function WorkspaceShell({
                       />
                     )}
                     <div className="settings-view-head">
-                      <h2>{pageLabel}</h2>
+                      <h2 tabIndex={-1}>{pageLabel}</h2>
                       {PAGE_INTROS[page] && (
                         <p>{PAGE_INTROS[page](settingsAgent.name)}</p>
                       )}
@@ -815,6 +846,7 @@ export function WorkspaceShell({
                           navigate={navigate}
                           now={settingsNow}
                           waiting={waiting}
+                          locked={locked}
                         />
                       ) : page === 'new-agent' ? (
                         newAgent
@@ -864,7 +896,7 @@ export function WorkspaceShell({
           searchMessages={searchMessages}
           searchMemories={searchMemories}
           onOpenMessage={onOpenMessage}
-          onOpenMemory={() => navigate({ kind: 'page', page: 'memory' })}
+          onOpenMemory={onOpenMemory ?? (() => navigate({ kind: 'page', page: 'memory' }))}
           mainSessionId={sessions.find((session) => session.mainChat)?.id}
         />
       )}

@@ -3647,6 +3647,11 @@ it('keeps the open session while a sidebar search filters it out', async () => {
     screen.getByRole('heading', { name: 'Daily check-in', hidden: true }),
   ).toBeInTheDocument();
   await user.keyboard('{Escape}');
+  expect(
+    screen.getByRole('searchbox', { name: 'Search sessions' }),
+  ).toHaveValue('');
+  expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
+  await user.keyboard('{Escape}');
 
   expect(screen.getByRole('heading', { name: 'Daily check-in' })).toBeVisible();
   // The next look at the list starts from every chat again.

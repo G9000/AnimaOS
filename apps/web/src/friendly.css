@@ -566,8 +566,8 @@
 
 .friendly-shell .chat-start {
   margin-top: clamp(16px, 4dvh, 36px);
-  max-height: clamp(76px, 100dvh - 290px, 216px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
@@ -582,6 +582,8 @@
 
 .friendly-shell .chat-start-heading {
   justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 0;
   margin-bottom: 6px;
 }
 
@@ -736,6 +738,10 @@
   display: flex;
   flex-direction: column;
   max-width: var(--chat-width);
+}
+
+.friendly-shell .studio-composer[data-starting] {
+  max-height: calc(100% - var(--scenic-topbar-h));
 }
 
 /* Let lists scroll before the writing line loses space. */
@@ -981,7 +987,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 10px 0;
+  padding: 8px 8px 2px;
+  max-height: clamp(60px, 24dvh, 158px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 4px;
 
   .studio-attachment-chips {
     display: contents;
@@ -992,7 +1003,7 @@
     align-items: center;
     flex-wrap: nowrap;
     gap: 8px;
-    min-height: 40px;
+    min-height: var(--ph-touch);
     min-width: 0;
     max-width: 100%;
     padding: 0 0 0 12px;
@@ -1023,6 +1034,12 @@
     align-items: baseline;
     gap: 0 8px;
     padding-block: 4px;
+
+    [role='alert'] {
+      flex-basis: 100%;
+      color: var(--ph-error);
+      font-size: 0.8125rem;
+    }
   }
 
   small {
@@ -1033,8 +1050,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: var(--ph-touch);
+    height: var(--ph-touch);
     margin: 0;
     padding: 0;
     border: 0;
@@ -1158,6 +1175,9 @@
   }
   .friendly-shell .chat-start {
     margin-top: 10px;
+  }
+  .friendly-shell .chat-start :is(.chat-recents, .chat-starters) button {
+    min-height: var(--ph-touch);
   }
   .friendly-shell .composer-outcome[open] ~ .chat-start,
   .friendly-shell .slash-menu-keys {
@@ -1661,6 +1681,37 @@
   border-color: var(--hairline);
 }
 
+.studio-command-backdrop .studio-command-search:has(input:focus-visible) {
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.studio-command-clear {
+  height: 32px;
+  min-width: var(--ph-touch);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--color-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.studio-command-clear:hover {
+  background: var(--control-fill-hover);
+  color: var(--color-ink);
+}
+
+.studio-command-backdrop .studio-command-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 20px;
+  font-size: 13px;
+  color: var(--color-ink-2);
+}
+
 .studio-command-backdrop :is(
     .studio-command-heading,
     .studio-command-message-heading,
@@ -1676,6 +1727,11 @@
 
 .studio-command-backdrop .studio-command-option {
   border-radius: var(--control-radius);
+}
+
+.studio-command-symbol .ph-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .studio-command-backdrop .studio-command-option[aria-selected='true'] {
@@ -1705,6 +1761,27 @@
 }
 
 @media (max-width: 767px), (max-height: 500px) {
+  .studio-command-backdrop .studio-command-search {
+    gap: 6px;
+    padding: 5px 8px 5px 14px;
+  }
+
+  .studio-command-backdrop .studio-command-search input {
+    font-size: 16px;
+  }
+
+  .studio-command-clear {
+    height: var(--ph-touch);
+  }
+
+  .studio-command-backdrop .studio-command-option {
+    min-height: var(--ph-touch);
+  }
+
+  .studio-command-backdrop .studio-command-empty {
+    padding: 8px 14px;
+  }
+
   .studio-command-backdrop .studio-command-menu footer,
   .studio-command-backdrop .studio-command-search .studio-tool-button span {
     display: none;

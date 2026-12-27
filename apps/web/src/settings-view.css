@@ -96,6 +96,7 @@
 
   .settings-view-head {
     margin-bottom: 28px;
+    overflow-wrap: anywhere;
 
     h2 {
       margin: 0;
@@ -783,6 +784,8 @@
   }
 
   .settings-nav {
+    overflow-wrap: anywhere;
+
     ul {
       margin: 0;
       padding: 0;
@@ -816,6 +819,7 @@
 
   .settings-index {
     list-style: none;
+    overflow-wrap: anywhere;
 
     li + li {
       box-shadow: 0 -1px var(--ph-line);
@@ -1273,9 +1277,28 @@
   }
 }
 
+@media (width < 1180px) and (min-height: 480px) {
+  :root .scenic-shell.friendly-shell .settings-window.settings-view:has(.settings-nav) {
+    scroll-padding-top: 52px;
+
+    .settings-nav {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--ph-canvas);
+    }
+
+    .settings-nav-up {
+      margin-block: 0;
+    }
+  }
+}
+
 /* The page list sits beside a wide enough page. */
 @media (min-width: 1180px) {
   :root .scenic-shell.friendly-shell .settings-window.settings-view {
+    container-type: size;
+
     .settings-nav {
       position: sticky;
       z-index: 1;
@@ -1293,7 +1316,10 @@
       right: calc(100% + 24px);
       display: block;
       width: 176px;
-      padding-top: 20px;
+      max-height: 100cqh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-block: 20px 4px;
 
       > ul > li > button,
       .settings-nav-parts button {

@@ -3174,16 +3174,17 @@ details.settings-item > :not(summary) {
   border-radius: var(--control-radius);
 }
 
-/* The search palette follows the compact centered panel in Pen's search state. */
+/* Keep the search field still as filtering changes the panel height. */
 .studio-command-backdrop {
-  align-items: center;
-  padding: 24px;
+  --command-height: min(680px, 100dvh - 48px);
+  align-items: flex-start;
+  padding: calc((100dvh - var(--command-height)) / 2) 24px 24px;
   background: rgb(5 6 8 / 0.72);
 }
 
 .studio-command-backdrop .studio-command-menu {
   width: min(100%, 1000px);
-  max-height: min(680px, calc(100dvh - 48px));
+  max-height: var(--command-height);
   border-radius: var(--window-radius);
   background: var(--ph-panel);
 }

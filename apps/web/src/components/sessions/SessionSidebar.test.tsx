@@ -1,15 +1,18 @@
 import {
   act,
   fireEvent,
+  getConfig,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { sessionFixture } from '../../test/sessions';
+import { deferred } from '../../test/view-harness';
 import { SessionSidebar, type SessionSidebarProps } from './SessionSidebar';
 
 const NOW = new Date(2026, 8, 24, 12, 0, 0);
@@ -227,6 +230,117 @@ describe('SessionSidebar', () => {
     await waitFor(() =>
       expect(props.onQueryChange).toHaveBeenCalledWith('budget'),
     );
+  });
+
+  it('keeps the selected filter visible when only another type matches', async () => {
+    const user = userEvent.setup();
+    const chat = sessionFixture('chat:a', { title: 'Trip plans' });
+    const job = sessionFixture('job:b', { title: 'Build', kind: 'job' });
+    const props = renderSidebar({ sessions: [chat, job] });
+    await user.click(screen.getByRole('button', { name: 'Jobs' }));
+    props.rerenderWith({ sessions: [chat], query: 'trip' });
+    expect(screen.getByRole('button', { name: 'Jobs' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No matches for this filter.',
+    );
+    expect(screen.queryByRole('button', { name: 'Trip plans' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('button', { name: 'Trip plans' })).toBeVisible();
+    expect(screen.getByRole('searchbox')).toHaveValue('trip');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    props.rerenderWith({ sessions: [chat, job], query: '' });
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('distinguishes a pending search from an empty result and clears it in place', async () => {
+    const user = userEvent.setup();
+    const props = renderSidebar({ query: 'report', loading: true });
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…');
+    props.rerenderWith({ loading: false });
+    expect(screen.getByRole('status')).toHaveTextContent('No sessions match.');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(props.onQueryChange).toHaveBeenCalledWith('');
+  });
+
+  it('names the search for agents and moves between it and the first result', async () => {
+    const user = userEvent.setup();
+    const agent = createAgent();
+    const props = renderSidebar({
+      sessions: [sessionFixture('chat:a', { title: 'Trip' })],
+    });
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({
+        steps: [{ ref: 'Search sessions', action: 'setValue', args: ['trip'] }],
+      }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    const search = screen.getByRole('searchbox');
+    expect(search).toHaveValue('trip');
+    search.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(search).toHaveFocus();
+    props.rerenderWith({ query: 'trip' });
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Trip' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(search).toHaveFocus();
+  });
+
+  it('navigates row actions with the keyboard and cancels a rename without saving', async () => {
+    const user = userEvent.setup();
+    const props = renderSidebar({
+      sessions: [sessionFixture('chat:a', { title: 'Plans' })],
+    });
+    const trigger = screen.getByRole('button', { name: 'Actions for Plans' });
+    trigger.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
+    await user.keyboard('{Home}');
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Archive' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Rename Plans' });
+    await user.clear(input);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel rename' }));
+    expect(trigger).toHaveFocus();
+    expect(props.onRename).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Plans' })).toBeVisible();
+    await user.keyboard('{Enter}{Tab}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show archived' })).toHaveFocus();
+  });
+
+  it('submits a rename once and preserves focus taken elsewhere while saving', async () => {
+    const user = userEvent.setup();
+    const saved = deferred<boolean>();
+    const session = sessionFixture('chat:a', { title: 'Plans' });
+    const onRename = vi.fn(() => saved.promise);
+    renderSidebar({ sessions: [session], onRename });
+    await user.click(screen.getByRole('button', { name: 'Actions for Plans' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'Rename Plans' });
+    await user.clear(input);
+    await user.type(input, 'Trip{Enter}{Enter}');
+    expect(screen.getByRole('button', { name: 'Saving…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(onRename).toHaveBeenCalledExactlyOnceWith(session, 'Trip');
+    const search = screen.getByRole('searchbox');
+    await user.click(search);
+    await act(async () => saved.resolve(true));
+    expect(input).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
   });
 
   it('renames, archives, exports, and deletes after confirming that memories are kept', async () => {

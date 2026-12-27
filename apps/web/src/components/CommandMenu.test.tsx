@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
 import type {
   MemorySearchResult,
   SessionMessageSearchHit,
@@ -26,6 +27,10 @@ function hit(messageId: string, snippet: string): SessionMessageSearchHit {
   };
 }
 
+async function searchPlans() {
+  return { results: [hit('m1', 'First plan')], hasMore: false };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -48,8 +53,103 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('CommandMenu saved message search', () => {
-  it('searches memory separately and opens the selected memory result', async () => {
+describe('CommandMenu', () => {
+  it('explains an empty command search and clears it without dismissing the dialog', async () => {
+    vi.useRealTimers();
+    const close = vi.fn();
+    render(<CommandMenu commands={[command]} close={close} />);
+    const input = screen.getByRole('combobox');
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    fireEvent.change(input, { target: { value: 'nonexistent' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No commands found');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const clear = screen.getByRole('button', { name: 'Clear search' });
+    clear.focus();
+    const agent = createAgent();
+    await act(async () => {
+      const result = await agent.act({ steps: [{ ref: 'Clear search', action: 'press' }] });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+    expect(input).toHaveValue('');
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Open plans');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('matches command words in any order and keeps the highlighted action as the list updates', () => {
+    const other = { ...command, id: 'edit', title: 'Edit plans', run: vi.fn() };
+    const close = vi.fn();
+    const view = render(<CommandMenu commands={[command, other]} close={close} />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: ' navigate   PLANS ' } });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    view.rerender(<CommandMenu commands={[other, command]} close={close} />);
+    const selected = screen.getByRole('option', { selected: true });
+    expect(selected).toHaveTextContent('Edit plans');
+    expect(input).toHaveAttribute('aria-activedescendant', selected.id);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(other.run).toHaveBeenCalledOnce();
+    expect(command.run).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus on search during a retry and omits empty message groups', async () => {
+    const searchMessages = vi.fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ results: [], hasMore: false });
+    render(<CommandMenu commands={[command]} close={vi.fn()} searchMessages={searchMessages} />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'missing' } });
+    await debounce();
+    const retry = screen.getByRole('button', { name: 'Search again' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('missing');
+    expect(screen.getByRole('status')).toHaveTextContent('Searching messages');
+    await debounce();
+    expect(searchMessages).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('group', { name: 'Messages' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('No results found');
+  });
+
+  it('shows the total number of selectable results, including local commands', async () => {
+    render(
+      <CommandMenu commands={[command]} close={vi.fn()} searchMessages={searchPlans} />,
+    );
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'plans' } });
+    await debounce();
+    expect(screen.getByRole('status')).toHaveTextContent('2 results found.');
+    fireEvent.change(input, { target: { value: 'first' } });
+    await debounce();
+    expect(screen.getByRole('status')).toHaveTextContent('1 result found.');
+  });
+
+  it('keeps the scroll position when saved messages arrive after local commands', async () => {
+    const commands = Array.from({ length: 40 }, (_, i) => ({
+      ...command,
+      id: `plan-${i}`,
+      title: `Plan ${i}`,
+    }));
+    render(
+      <CommandMenu commands={commands} close={vi.fn()} searchMessages={searchPlans} />,
+    );
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'plan' } });
+    const list = screen.getByRole('listbox');
+    list.scrollTop = 180;
+    await debounce();
+    expect(screen.getByText('First plan')).toBeVisible();
+    expect(list.scrollTop).toBe(180);
+    fireEvent.change(input, { target: { value: 'other' } });
+    expect(list.scrollTop).toBe(0);
+  });
+
+  it('searches memory separately and opens the selected memory with its query', async () => {
     const memory: MemorySearchResult = {
       id: 'memory-bank-call',
       agentId: 'agent-a',
@@ -78,7 +178,7 @@ describe('CommandMenu saved message search', () => {
       />,
     );
     const input = screen.getByRole('combobox');
-    fireEvent.change(input, { target: { value: 'bank' } });
+    fireEvent.change(input, { target: { value: '  bank  ' } });
     await debounce();
     expect(searchMessages).toHaveBeenCalledWith('bank', expect.any(AbortSignal));
     expect(searchMemories).toHaveBeenCalledWith('bank', expect.any(AbortSignal));
@@ -87,7 +187,7 @@ describe('CommandMenu saved message search', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(close).toHaveBeenCalledOnce();
-    expect(onOpenMemory).toHaveBeenCalledWith(memory);
+    expect(onOpenMemory).toHaveBeenCalledWith(memory, 'bank');
   });
 
   it('debounces trimmed nonempty queries and keeps loading distinct from no matches', async () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import type { Navigate } from '../lib/hash-route';
 import {
@@ -27,6 +27,25 @@ export function SettingsNavigation({
   locked: boolean;
 }) {
   const pages = settingsPages(agentName);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const menu = list.current;
+    if (!menu) return;
+    const current = menu.querySelector(`[data-page="${page}"]`);
+    if (!current) return;
+    const reveal = () => {
+      const group = current.parentElement;
+      const item =
+        group && group.clientHeight <= menu.clientHeight ? group : current;
+      item.scrollIntoView?.({ block: 'nearest' });
+    };
+    reveal();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(menu);
+    for (const group of menu.children) observer.observe(group);
+    return () => observer.disconnect();
+  }, [page]);
   const destination = (item: SettingsPageInfo) => {
     const count = waiting[item.id] ?? 0;
     const current = item.id === page;
@@ -35,6 +54,7 @@ export function SettingsNavigation({
         <button
           type="button"
           disabled={locked}
+          data-page={item.id}
           aria-current={current ? 'page' : undefined}
           aria-label={count > 0 ? `${item.label}, ${count} waiting` : undefined}
           onClick={() => navigate({ kind: 'page', page: item.id })}
@@ -81,7 +101,7 @@ export function SettingsNavigation({
         <PhosphorIcon name="left" />
         All settings
       </button>
-      <div className="settings-nav-list">
+      <div ref={list} className="settings-nav-list">
         <ul>{pages.filter((item) => !item.advanced).map(destination)}</ul>
         <h2 id="settings-nav-advanced">Advanced</h2>
         <ul aria-labelledby="settings-nav-advanced">
@@ -98,12 +118,14 @@ export function SettingsIndex({
   navigate,
   now = {},
   waiting = {},
+  locked = false,
 }: {
   agentName: string;
   navigate: Navigate;
   /** One line per page on its current state. */
   now?: Partial<Record<SettingsPageId, ReactNode>>;
   waiting?: SettingsWaiting;
+  locked?: boolean;
 }) {
   return (
     <ul className="settings-index sk-card" aria-label="Settings pages">
@@ -113,11 +135,13 @@ export function SettingsIndex({
           <li key={item.id}>
             <button
               type="button"
+              data-page={item.id}
+              disabled={locked}
               onClick={() => navigate({ kind: 'page', page: item.id })}
             >
               <PhosphorIcon name={item.icon} />
               <span>
-                <strong>{item.label}</strong>
+                <strong>{item.label}</strong>{' '}
                 {count > 0 ? (
                   <small className="settings-late">{count} waiting for you</small>
                 ) : (

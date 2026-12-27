@@ -350,6 +350,16 @@ export function ViewHarness() {
   const availableAgentIdsRef = useRef(new Set<string>());
   availableAgentIdsRef.current = new Set(agents.map((item) => item.id));
   const [route, navigate] = useHashRoute();
+  const [memoryTarget, setMemoryTarget] = useState<{
+    id: string;
+    query: string;
+    agentId: string;
+  }>();
+  const inMemory = route.kind === 'page' && route.page === 'memory';
+  useEffect(() => {
+    if (memoryTarget && (!inMemory || memoryTarget.agentId !== agentId))
+      setMemoryTarget(undefined);
+  }, [inMemory, agentId, memoryTarget]);
   const routeScope = useRef({ key: JSON.stringify(route), generation: 0 });
   const routeKey = JSON.stringify(route);
   if (routeScope.current.key !== routeKey)
@@ -1840,6 +1850,7 @@ export function ViewHarness() {
         showArchived={showArchived}
         onShowArchivedChange={setShowArchived}
         error={sessionActionError ?? (daemonTooOld ? null : sessions.error)}
+        loading={sessions.loading}
         hasMore={sessions.hasMore}
         loadingMore={sessions.loadingMore}
         onLoadMore={() => void sessions.loadMore()}
@@ -2354,6 +2365,10 @@ export function ViewHarness() {
             agentId && connection === 'online' ? searchMemories : undefined
           }
           onOpenMessage={openMessage}
+          onOpenMemory={(hit, query) => {
+            setMemoryTarget({ id: hit.id, query, agentId: agent.id });
+            navigate({ kind: 'page', page: 'memory' });
+          }}
           onSelectAgent={selectAgent}
           newAgent={
             <CompanionSetup
@@ -2436,6 +2451,8 @@ export function ViewHarness() {
             ),
             memory: (
               <MemoryPage
+                key={agent.id}
+                target={memoryTarget?.agentId === agent.id ? memoryTarget : undefined}
                 agentId={agent.id}
                 agentName={agent.name}
                 online={connection === 'online'}

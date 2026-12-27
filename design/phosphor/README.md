@@ -37,14 +37,14 @@ Welcome uses the original framed eye artwork. **Try a task** is available from e
 
 ## How coverage is counted
 
-The [CSV](downloads/ui-coverage.csv) contains 516 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
+The [CSV](downloads/ui-coverage.csv) contains 524 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
 
 | Inputs                                                             | Links |
 | ------------------------------------------------------------------ | ----: |
-| Console destinations, including 16 settings sections               |    23 |
-| Web and shared UI source files                                     |   197 |
-| UI studies for proposed components                                 |     5 |
-| Stylesheets                                                        |    31 |
+| Console destinations, including 17 settings sections               |    25 |
+| Web and shared UI source files                                     |   198 |
+| UI studies for retired or proposed components                      |    11 |
+| Stylesheets                                                        |    30 |
 | Top-level design-board frames, including dividers and studies      |   121 |
 | Nested board states, including 29 chat parts and 23 setup variants |    52 |
 | Additional states of shared components                             |    49 |
@@ -52,9 +52,9 @@ The [CSV](downloads/ui-coverage.csv) contains 516 links. Each link identifies an
 | Product captures for the earlier landing study                     |     8 |
 | Onboarding recovery scenarios                                      |    12 |
 
-An **Example** links to the matching UI. **Related** points to another state of a shared component. **Adapted** records an earlier treatment in the current visual language. **Index** marks a divider, map or shared section. **Study** identifies a proposed UI component or a brand application.
+An **Example** links to the matching UI. **Related** points to another state of a shared component. **Adapted** records an earlier treatment in the current visual language. **Index** marks a divider, map or shared section. **Study** identifies a retired or proposed UI component, one of its states or a brand application.
 
-The five UI studies keep their working filenames for search. Their examples work without those app files. When a component ships, move its entry from `studies` to `files` in [audit-map.json](audit-map.json) and regenerate the index.
+UI studies keep their filenames for search. Their examples work without those app files. When a component ships, move its entry from `studies` to `files` in [audit-map.json](audit-map.json) and regenerate the index.
 
 ## Reuse a control
 

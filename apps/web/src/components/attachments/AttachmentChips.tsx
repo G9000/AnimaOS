@@ -5,9 +5,11 @@ import { PhosphorIcon } from '../PhosphorIcon';
 export function AttachmentChips({
   items,
   onRemove,
+  onEmpty,
 }: {
   items: readonly AttachmentDraft[];
   onRemove(localId: string): void;
+  onEmpty?: () => void;
 }) {
   if (!items.length) return null;
   return (
@@ -51,7 +53,15 @@ export function AttachmentChips({
             <button
               type="button"
               aria-label={`Remove ${name}`}
-              onClick={() => onRemove(item.localId)}
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  const row = event.currentTarget.closest('li');
+                  const next = row?.nextElementSibling ?? row?.previousElementSibling;
+                  if (next) next.querySelector('button')?.focus();
+                  else onEmpty?.();
+                }
+                onRemove(item.localId);
+              }}
             >
               <PhosphorIcon name="close" />
             </button>

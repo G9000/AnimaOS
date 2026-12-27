@@ -61,9 +61,7 @@ const web = '../../apps/web/src';
 const sources = [
   ...(await scan(web)),
   ...(await scan('../../packages/ui/src')).map((f) => 'shared/' + f),
-]
-  .filter((file) => !Object.hasOwn(mappings.studies, file))
-  .sort();
+].sort();
 compare(
   Object.keys(mappings.files),
   sources.filter((f) => f.endsWith('.tsx')),
@@ -143,6 +141,7 @@ for (const path of sources) {
   );
 }
 for (const [path, target] of Object.entries(mappings.studies)) {
+  if (sources.includes(path)) failures.push('Study has shipped: ' + path);
   const label = basename(path, '.tsx').replace(/([a-z])([A-Z])/g, '$1 $2');
   record('UI studies', basename(path), label, target, 'Study');
 }
@@ -195,14 +194,15 @@ for (const frame of board) {
   }
 }
 for (const [dest, file] of Object.entries(mappings.related)) {
-  if (!mappings.files[file] || !file.endsWith('.tsx'))
+  const study = Object.hasOwn(mappings.studies, file);
+  if ((!mappings.files[file] && !study) || !file.endsWith('.tsx'))
     failures.push('Missing related source ' + file);
   record(
     'Related states',
-    'apps/web/src/' + file,
+    study ? basename(file) : 'apps/web/src/' + file,
     screenTitles.get(dest),
     'screens/' + dest,
-    'Related',
+    study ? 'Study' : 'Related',
   );
 }
 const pictures = async (dir) =>
@@ -298,6 +298,7 @@ compare(
 );
 const categories = new Set(specimens.map(([id]) => id));
 for (const [, path, , destination] of rows) {
+  if (!destination) continue;
   const [page, id] = destination.split('/');
   if (
     !sections.has(page) ||

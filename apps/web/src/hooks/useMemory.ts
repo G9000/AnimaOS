@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
+import { useResetOnChange } from './useResetOnChange';
 import type {
   AgentRelationship,
   Memory,
@@ -28,6 +29,7 @@ export interface MemoryOptions {
   epoch: number;
   /** False while the daemon is offline: nothing is read. */
   enabled: boolean;
+  requestedSearch?: { query: string };
 }
 
 export interface MemoryView {
@@ -101,6 +103,7 @@ export function useMemory({
   agentId,
   epoch,
   enabled,
+  requestedSearch,
 }: MemoryOptions): MemoryView {
   const sequence = useRef(0);
   const mounted = useRef(true);
@@ -123,6 +126,9 @@ export function useMemory({
     emptySnapshot(context),
   );
   const [query, setQuery] = useState('');
+  useResetOnChange([requestedSearch], () => {
+    if (requestedSearch) setQuery(requestedSearch.query);
+  });
   const [includeReplaced, setIncludeReplaced] = useState(false);
   const queryRef = useLatest(query);
   const includeReplacedRef = useLatest(includeReplaced);
