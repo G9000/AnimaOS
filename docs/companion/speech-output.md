@@ -11,10 +11,10 @@ AnimaOS. Select a voice and choose **Preview**. If you use **Read aloud**
 before installing a model, follow the **Voice settings** link to download
 it or choose a different voice.
 
-| Model | American English | British English | Download |
-| --- | --- | --- | --- |
-| Ming 3.0 TTS 0.5B | Emma (`US_Emma`), James (`US_James`) | George (`UK_George`), Charlotte (`UK_Charlotte`) | About 1.8 GB |
-| Kokoro 82M | Heart (`af_heart`), Michael (`am_michael`) | Emma (`bf_emma`), George (`bm_george`) | 95 MB |
+| Model             | American English                           | British English                                  | Download     |
+| ----------------- | ------------------------------------------ | ------------------------------------------------ | ------------ |
+| Ming 3.0 TTS 0.5B | Emma (`US_Emma`), James (`US_James`)       | George (`UK_George`), Charlotte (`UK_Charlotte`) | About 1.8 GB |
+| Kokoro 82M        | Heart (`af_heart`), Michael (`am_michael`) | Emma (`bf_emma`), George (`bm_george`)           | 95 MB        |
 
 The browser remembers each model's voice independently. **Read aloud** plays
 a saved reply in your own Web Chat. **Read replies aloud** opts into hearing

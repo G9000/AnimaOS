@@ -51,7 +51,8 @@ function Replies({ disabled = false }: { disabled?: boolean }) {
 it('uses one session controller and exposes read/stop labels and browser speaking state', async () => {
   render(<Replies />);
   const button = screen.getAllByRole('button', { name: 'Read aloud' })[0];
-  const glyph = () => button.querySelector('svg[aria-hidden="true"] image')?.getAttribute('href');
+  const glyph = () =>
+    button.querySelector('svg[aria-hidden="true"] image')?.getAttribute('href');
   const speaker = glyph();
   expect(speaker).toBeTruthy();
   await userEvent.click(button);
