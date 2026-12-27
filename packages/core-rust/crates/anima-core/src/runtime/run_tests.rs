@@ -931,10 +931,72 @@ fn reply_constraints_follow_steering_and_preserve_unedited_model_evidence() {
         assert!(request
             .system
             .contains("only the requested answer or question"));
+        assert_eq!(
+            request
+                .system
+                .matches("Lead with the answer or finished text")
+                .count(),
+            1
+        );
+        assert!(request.system.contains("no added labels"));
         assert!(!request.system.contains(correction));
         assert_eq!(config.tools.as_ref().unwrap().is_empty(), limit == 1);
         assert_eq!(request.system.contains("write-only"), limit != 1);
     }
+}
+
+#[test]
+fn model_output_truncated_before_an_answer_fails_without_a_blank_reply_or_retry() {
+    for (value, retry) in [("", false), (" \n\t", false), ("", true), (" \n\t", true)] {
+        let model = BudgetBoundaryModel::new(vec![Ok(budget_reply(
+            ModelStopReason::MaxTokens,
+            value,
+            false,
+        ))]);
+        let mut runtime = AgentRuntime::new(config(), model.clone());
+        if retry {
+            runtime.register_evaluator(Arc::new(BudgetRetryEvaluator));
+        }
+        runtime.init();
+
+        let result = run_in(&mut runtime, "truncated-room", "Write the result");
+
+        assert_eq!(result.status, TaskStatus::Error);
+        assert!(result.error.unwrap().contains("output token limit"));
+        assert_eq!(model.requests.lock().unwrap().len(), 1);
+        assert_eq!(runtime.state().token_usage, usage());
+        assert_eq!(
+            runtime
+                .events()
+                .iter()
+                .filter(|event| event.event_type == EventType::AgentTokens)
+                .count(),
+            1
+        );
+        assert!(!runtime
+            .messages()
+            .iter()
+            .any(|m| m.role == MessageRole::Assistant));
+    }
+}
+
+#[test]
+fn model_output_truncated_preserves_an_attachment_without_text() {
+    let mut response = budget_reply(ModelStopReason::MaxTokens, "", false);
+    response.content.attachments = Some(vec![crate::Attachment {
+        attachment_type: crate::AttachmentType::File,
+        name: "answer.txt".into(),
+        data: "42".into(),
+        mime_type: Some("text/plain".into()),
+    }]);
+    let expected = response.content.attachments.clone();
+    let mut runtime = AgentRuntime::new(config(), BudgetBoundaryModel::new(vec![Ok(response)]));
+    runtime.init();
+
+    let result = run_in(&mut runtime, "truncated-room", "Reply with the file");
+
+    assert_eq!(result.status, TaskStatus::Success);
+    assert_eq!(result.data.unwrap().attachments, expected);
 }
 
 #[test]

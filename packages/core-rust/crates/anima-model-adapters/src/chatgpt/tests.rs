@@ -649,7 +649,14 @@ async fn subscription_retains_completed_items_when_terminal_output_is_empty() {
 async fn server(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
     (format!("http://{addr}/responses"), task)
 }
 
@@ -660,6 +667,58 @@ fn request() -> ModelGenerateRequest {
         temperature: None,
         max_tokens: None,
     }
+}
+
+#[tokio::test]
+async fn subscription_stream_retains_its_own_event_limit() {
+    for (size, allowed) in [(MAX_EVENT, true), (MAX_EVENT + 1, false)] {
+        let body = format!(":{}\n\n{}", "x".repeat(size - 1), completed_sse());
+        let response =
+            reqwest::Response::from(axum::http::Response::new(reqwest::Body::from(body)));
+        let sink = FinalSink(Mutex::new(None));
+        let result = consume(response, &sink).await;
+        if allowed {
+            result.unwrap();
+            assert_eq!(sink.0.into_inner().unwrap().unwrap().content.text, "ok");
+        } else {
+            assert_eq!(result.unwrap_err(), malformed());
+            assert!(sink.0.into_inner().unwrap().is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn stream_completion_reuses_connection_with_fresh_subscription_credentials() {
+    use axum::{extract::ConnectInfo, http::HeaderMap, routing::post, Json};
+    use std::{net::SocketAddr, sync::Arc};
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    let handler = move |ConnectInfo(peer): ConnectInfo<SocketAddr>,
+                        headers: HeaderMap,
+                        Json(_): Json<Value>| async move {
+        seen.lock().unwrap().push((
+            peer,
+            headers["authorization"].to_str().unwrap().to_owned(),
+            headers["chatgpt-account-id"].to_str().unwrap().to_owned(),
+        ));
+        completed_sse()
+    };
+    let (endpoint, task) = server(axum::Router::new().route("/responses", post(handler))).await;
+    let transport = ChatGptTransport::default();
+    for account in ["a", "b"] {
+        let mut adapter = transport
+            .clone()
+            .with_credentials(format!("fake-{account}"), account.into())
+            .unwrap();
+        adapter.endpoint = endpoint.clone();
+        adapter.generate(&config(), &request()).await.unwrap();
+    }
+    task.abort();
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    let peer = requests[0].0;
+    assert_eq!(requests[0], (peer, "Bearer fake-a".into(), "a".into()));
+    assert_eq!(requests[1], (peer, "Bearer fake-b".into(), "b".into()));
 }
 
 #[tokio::test]

@@ -31,6 +31,8 @@ mod execution;
 mod key_rotation;
 #[path = "opening_tests.rs"]
 mod opening;
+#[path = "stream_completion_tests.rs"]
+mod stream_completion;
 #[path = "stream_usage_tests.rs"]
 mod stream_usage;
 

@@ -2,6 +2,7 @@
 use crate::attachments::{model_supports_images, prepare_user_content};
 use crate::common::{assistant_tool_calls_json, tool_call_args, tool_call_id, ToolFormat};
 use crate::controlled::PreparedAttempt;
+use crate::stream::{event_boundary, BoundedFrameReader};
 use anima_core::execution_limits::ModelCallContext;
 use anima_core::{
     model_transport_delay, AgentConfig, Content, MessageRole, ModelAdapter, ModelGenerateRequest,
@@ -11,7 +12,11 @@ use anima_core::{
 use async_trait::async_trait;
 use futures::StreamExt;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
+};
 use zeroize::Zeroizing;
 
 const ENDPOINT: &str = "https://chatgpt.com/backend-api/codex/responses";
@@ -28,20 +33,42 @@ pub struct ChatGptResponsesAdapter {
     endpoint: String,
 }
 
-impl ChatGptResponsesAdapter {
-    pub fn new(access_token: String, account_id: String) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|_| "Unable to initialize ChatGPT transport".to_owned())?;
-        Ok(Self {
-            client,
-            token: Zeroizing::new(access_token),
+/// A runtime's subscription connection pool. Credentials belong to individual requests.
+#[derive(Clone, Default)]
+pub struct ChatGptTransport {
+    client: Arc<OnceLock<reqwest::Client>>,
+}
+
+impl ChatGptTransport {
+    pub fn with_credentials(
+        &self,
+        access_token: String,
+        account_id: String,
+    ) -> Result<ChatGptResponsesAdapter, String> {
+        let token = Zeroizing::new(access_token);
+        let client = if let Some(client) = self.client.get() {
+            client
+        } else {
+            let client = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(300))
+                .build()
+                .map_err(|_| "Unable to initialize ChatGPT transport".to_owned())?;
+            self.client.get_or_init(|| client)
+        };
+        Ok(ChatGptResponsesAdapter {
+            client: client.clone(),
+            token,
             account_id,
             endpoint: ENDPOINT.into(),
         })
+    }
+}
+
+impl ChatGptResponsesAdapter {
+    pub fn new(access_token: String, account_id: String) -> Result<Self, String> {
+        ChatGptTransport::default().with_credentials(access_token, account_id)
     }
 
     async fn request(
@@ -615,37 +642,13 @@ fn completed_response(response: &Value) -> Result<ModelGenerateResponse, String>
 
 async fn consume(response: reqwest::Response, sink: &dyn ModelStreamSink) -> Result<(), String> {
     let mut chunks = response.bytes_stream();
-    let mut pending = Vec::new();
-    let mut total = 0usize;
+    let mut reader = BoundedFrameReader::with_limits(MAX_STREAM, MAX_EVENT);
     let mut text_bytes = 0usize;
     let mut completed_items = BTreeMap::new();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(|_| "ChatGPT stream interrupted".to_owned())?;
-        total = total.saturating_add(chunk.len());
-        if total > MAX_STREAM {
-            return Err(malformed());
-        }
-        pending.extend_from_slice(&chunk);
-        loop {
-            let boundary = pending
-                .windows(2)
-                .position(|w| w == b"\n\n")
-                .map(|p| (p, 2))
-                .into_iter()
-                .chain(
-                    pending
-                        .windows(4)
-                        .position(|w| w == b"\r\n\r\n")
-                        .map(|p| (p, 4)),
-                )
-                .min_by_key(|&(p, _)| p);
-            let Some((pos, len)) = boundary else {
-                break;
-            };
-            if pos > MAX_EVENT {
-                return Err(malformed());
-            }
-            let event = std::str::from_utf8(&pending[..pos]).map_err(|_| malformed())?;
+        reader.push(&chunk).map_err(|_| malformed())?;
+        while let Some(event) = reader.next_frame(event_boundary).map_err(|_| malformed())? {
             let data = event
                 .lines()
                 .filter_map(|line| line.strip_prefix("data:").map(str::trim_start))
@@ -702,10 +705,6 @@ async fn consume(response: reqwest::Response, sink: &dyn ModelStreamSink) -> Res
                     None => return Err(malformed()),
                 }
             }
-            pending.drain(..pos + len);
-        }
-        if pending.len() > MAX_EVENT {
-            return Err(malformed());
         }
     }
     Err("ChatGPT stream ended without a completed response".into())

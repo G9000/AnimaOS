@@ -1,5 +1,5 @@
-//! Turns one run's frames into live events (spec §4.5, §6). Streamed text is
-//! coalesced and published every 50 ms or 512 bytes, whichever comes first.
+//! Turns one run's frames into live events (spec §4.5, §6). The first text
+//! of each step goes out immediately, then every 50 ms or 512 bytes.
 //! Every other event of the run is published after the buffered text, under
 //! the same lock as the timer's flush, so a client always sees a step's text
 //! before that step's tool cards and nothing is ever reordered. Every run
@@ -35,8 +35,7 @@ struct PendingDelta {
     since_ms: u64,
 }
 
-/// Buffers a step's streamed text until it reaches `DELTA_FLUSH_BYTES` or is
-/// `DELTA_FLUSH_MS` old.
+/// Coalesces subsequent text after publishing each step's first chunk.
 #[derive(Debug, Default)]
 pub(crate) struct DeltaCoalescer {
     pending: Option<PendingDelta>,
@@ -45,7 +44,7 @@ pub(crate) struct DeltaCoalescer {
 impl DeltaCoalescer {
     /// Buffers `text`, which starts at UTF-16 `offset` of `step_id`, and
     /// returns what is due now: the previous step's text when the step
-    /// changed, then the buffer once it is full or old enough.
+    /// changed, then the first chunk or a full or aged buffer.
     pub(crate) fn push(
         &mut self,
         step_id: &str,
@@ -61,6 +60,9 @@ impl DeltaCoalescer {
         {
             due.extend(self.take());
         }
+        if text.is_empty() {
+            return due;
+        }
         match &mut self.pending {
             Some(pending) => pending.chunk.text.push_str(text),
             None => {
@@ -75,7 +77,8 @@ impl DeltaCoalescer {
             }
         }
         if self.pending.as_ref().is_some_and(|pending| {
-            pending.chunk.text.len() >= DELTA_FLUSH_BYTES
+            pending.chunk.offset == 0
+                || pending.chunk.text.len() >= DELTA_FLUSH_BYTES
                 || now_ms.saturating_sub(pending.since_ms) >= DELTA_FLUSH_MS
         }) {
             due.extend(self.take());

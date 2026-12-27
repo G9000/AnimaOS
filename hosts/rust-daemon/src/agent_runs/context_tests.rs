@@ -1,5 +1,7 @@
 //! A run's context within its budget (spec §5).
 
+mod reply_latency;
+
 use std::sync::Arc;
 
 use anima_core::{

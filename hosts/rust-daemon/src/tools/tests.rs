@@ -42,6 +42,36 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock as AsyncRwLock;
 
 #[test]
+fn native_registrations_are_shared_but_mcp_bindings_are_per_run() {
+    let base = ToolRegistry::new();
+    let mut descriptor = base.descriptor("calculate").unwrap();
+    descriptor.name = "mcp_sum".into();
+    let first = base.clone().with_mcp_descriptors(vec![descriptor.clone()]);
+    let mut replacement = descriptor.clone();
+    replacement.description = "Another owner's calculator".into();
+    let second = first
+        .clone()
+        .with_mcp_descriptors(vec![replacement.clone()]);
+    let cleared = second.clone().with_mcp_descriptors(vec![]);
+    assert_eq!(first.descriptor("mcp_sum"), Some(descriptor));
+    assert_eq!(second.descriptor("mcp_sum"), Some(replacement.clone()));
+    assert!(second.lookup("mcp_sum").is_some());
+    assert!(second
+        .validate_tools(Some(std::slice::from_ref(&replacement)))
+        .is_ok());
+    assert!(cleared.validate_tools(Some(&[replacement])).is_err());
+    assert_eq!(cleared.tool_names(), base.tool_names());
+    assert!(cleared.lookup("mcp_sum").is_none());
+    assert!(base.lookup("mcp_sum").is_none());
+    for registry in [ToolRegistry::new(), first, second, cleared] {
+        assert!(std::ptr::eq(
+            &base.registrations["calculate"],
+            &registry.registrations["calculate"]
+        ));
+    }
+}
+
+#[test]
 fn chat_controls_are_native_and_cannot_target_arbitrary_chats() {
     let registry = ToolRegistry::new();
     for name in [

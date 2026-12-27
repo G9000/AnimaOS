@@ -99,6 +99,17 @@ impl<E> InMemoryVectorIndex<E> {
         limit: usize,
         eligible: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<VectorMemoryHit>, MemoryVectorError> {
+        self.search_embedding_verified(embedding, limit, eligible, &|_| true)
+    }
+
+    /// Check scope before scoring, then verify positive matches before taking the top results.
+    pub fn search_embedding_verified(
+        &self,
+        embedding: &[f32],
+        limit: usize,
+        eligible: &dyn Fn(&str) -> bool,
+        verify: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<VectorMemoryHit>, MemoryVectorError> {
         if limit == 0 || self.vectors.is_empty() {
             return Ok(Vec::new());
         }
@@ -110,7 +121,7 @@ impl<E> InMemoryVectorIndex<E> {
             .filter(|(memory_id, _)| eligible(memory_id))
             .filter_map(|(memory_id, vector)| {
                 let score = dot(&query, vector);
-                (score > 0.0).then(|| VectorMemoryHit {
+                (score > 0.0 && verify(memory_id)).then(|| VectorMemoryHit {
                     memory_id: memory_id.clone(),
                     score,
                 })
@@ -234,6 +245,14 @@ mod tests {
         let query = [1.0, 0.0, 0.0];
         let ordinary = index.search_embedding(&query, 4).unwrap();
         assert_eq!(ordinary[0].memory_id, "hidden");
+        let verified = index
+            .search_embedding_verified(&query, 1, &|id| id != "hidden", &|id| {
+                assert!(id.starts_with("eligible"));
+                id == "eligible-b"
+            })
+            .unwrap();
+        assert_eq!(verified.len(), 1);
+        assert_eq!(verified[0].memory_id, "eligible-b");
         let filtered = index
             .search_embedding_filtered(&query, 1, &|id| id.starts_with("eligible"))
             .unwrap();

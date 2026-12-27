@@ -50,6 +50,7 @@ async fn a_run_announces_its_start_text_messages_and_result_in_order() {
         .find(|event| event["type"] == "step.delta")
         .unwrap();
     assert_eq!(first_delta["offset"], 0);
+    assert_eq!(first_delta["text"], "Hel");
     let after_text: Vec<&str> = types(&events)
         .into_iter()
         .skip(2)

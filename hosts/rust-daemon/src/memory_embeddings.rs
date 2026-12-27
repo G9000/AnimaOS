@@ -401,7 +401,7 @@ impl MemoryEmbeddingRuntime {
     }
 
     pub(crate) fn query_embedder(&self) -> Option<MemoryQueryEmbedder> {
-        self.enabled.then(|| MemoryQueryEmbedder {
+        (self.enabled && !self.index.is_empty()).then(|| MemoryQueryEmbedder {
             embedder: self.embedder.clone(),
             model_key: self.vector_key(),
         })
@@ -420,21 +420,6 @@ impl MemoryEmbeddingRuntime {
             runtime: self,
             memories,
         }
-    }
-
-    pub(crate) fn search_precomputed_query(
-        &self,
-        model_key: &str,
-        query: &[f32],
-        limit: usize,
-        eligible: &dyn Fn(&str) -> bool,
-    ) -> Vec<VectorMemoryHit> {
-        if !self.enabled || self.vector_key() != model_key {
-            return Vec::new();
-        }
-        self.index
-            .search_embedding_filtered(query, limit, eligible)
-            .unwrap_or_default()
     }
 
     pub(crate) fn rebuild_from_memories(
@@ -814,6 +799,46 @@ pub(crate) struct CurrentMemoryVectorIndex<'a> {
     memories: &'a MemoryManager,
 }
 
+impl CurrentMemoryVectorIndex<'_> {
+    pub(crate) fn search_precomputed_query(
+        &self,
+        model_key: &str,
+        query: &str,
+        vector: &[f32],
+        limit: usize,
+        eligible: &dyn Fn(&str) -> bool,
+    ) -> Vec<VectorMemoryHit> {
+        if !self.runtime.enabled || self.runtime.vector_key() != model_key {
+            return Vec::new();
+        }
+        self.search_current(query, vector, limit, eligible)
+    }
+
+    fn search_current(
+        &self,
+        query: &str,
+        vector: &[f32],
+        limit: usize,
+        eligible: &dyn Fn(&str) -> bool,
+    ) -> Vec<VectorMemoryHit> {
+        // The small local vectors can score unrelated words in the same bucket.
+        // Learned models can match paraphrases without a single shared term.
+        let terms = matches!(self.runtime.embedder, MemoryEmbeddingProvider::Local(_))
+            .then(|| local_query_terms(query));
+        self.runtime
+            .index
+            .search_embedding_verified(vector, limit, eligible, &|id| {
+                self.memories.get_ref(id).is_some_and(|memory| {
+                    self.runtime.matches_current(memory)
+                        && terms.as_ref().is_none_or(|terms| {
+                            tokenize(&memory.content).any(|term| terms.contains(&term))
+                        })
+                })
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl MemoryVectorIndex for CurrentMemoryVectorIndex<'_> {
     fn search(&self, query: &str, limit: usize) -> Vec<VectorMemoryHit> {
         self.search_filtered(query, limit, &|_| true)
@@ -825,13 +850,13 @@ impl MemoryVectorIndex for CurrentMemoryVectorIndex<'_> {
         limit: usize,
         eligible: &dyn Fn(&str) -> bool,
     ) -> Vec<VectorMemoryHit> {
-        self.runtime.search_filtered(query, limit, &|id| {
-            eligible(id)
-                && self
-                    .memories
-                    .get(id)
-                    .is_some_and(|memory| self.runtime.matches_current(&memory))
-        })
+        if limit == 0 || !self.runtime.enabled || self.runtime.index.is_empty() {
+            return Vec::new();
+        }
+        let Ok(vector) = self.runtime.embedder.embed_query(query) else {
+            return Vec::new();
+        };
+        self.search_current(query, &vector, limit, eligible)
     }
 }
 
@@ -996,21 +1021,21 @@ impl LocalMemoryEmbedder {
 
 impl MemoryTextEmbedder for LocalMemoryEmbedder {
     fn embed(&self, text: &str) -> Result<Vec<f32>, MemoryVectorError> {
-        let tokens = tokenize(text);
-        if tokens.is_empty() {
+        let mut tokens = tokenize(text).peekable();
+        if tokens.peek().is_none() {
             return Err(MemoryVectorError::EmbeddingUnavailable);
         }
 
         let mut vector = vec![0.0_f32; self.dimension];
-        for token in &tokens {
+        for token in tokens {
             for (group_index, group) in SEMANTIC_GROUPS.iter().enumerate() {
-                if group.iter().any(|term| *term == token.as_str()) {
+                if group.contains(&token.as_str()) {
                     vector[group_index % self.dimension] += 2.5;
                 }
             }
 
             let hashed_index = SEMANTIC_GROUPS.len()
-                + (stable_hash(token) as usize
+                + (stable_hash(&token) as usize
                     % self.dimension.saturating_sub(SEMANTIC_GROUPS.len()).max(1));
             vector[hashed_index % self.dimension] += 1.0;
         }
@@ -1784,30 +1809,29 @@ fn trim_base_url(mut base_url: String) -> String {
     base_url
 }
 
-fn tokenize(text: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    for character in text.chars() {
-        if character.is_ascii_alphanumeric() {
-            current.push(character.to_ascii_lowercase());
-        } else if !current.is_empty() {
-            tokens.push(normalize_token(&current));
-            current.clear();
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(normalize_token(&current));
-    }
-    tokens
+fn tokenize(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut token = word.to_ascii_lowercase();
+            for suffix in ["ing", "ed", "es", "s"] {
+                if token.len() > suffix.len() + 3 && token.ends_with(suffix) {
+                    token.truncate(token.len() - suffix.len());
+                    break;
+                }
+            }
+            token
+        })
 }
 
-fn normalize_token(token: &str) -> String {
-    for suffix in ["ing", "ed", "es", "s"] {
-        if token.len() > suffix.len() + 3 && token.ends_with(suffix) {
-            return token[..token.len() - suffix.len()].to_string();
+fn local_query_terms(query: &str) -> HashSet<String> {
+    let mut terms: HashSet<_> = tokenize(query).collect();
+    for group in SEMANTIC_GROUPS {
+        if group.iter().any(|term| terms.contains(*term)) {
+            terms.extend(group.iter().map(|term| (*term).to_owned()));
         }
     }
-    token.to_string()
+    terms
 }
 
 fn stable_hash(value: &str) -> u64 {
@@ -1988,6 +2012,40 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].memory_id, "memory-1");
         assert!(hits[0].score > 0.0);
+    }
+
+    #[test]
+    fn local_recall_verifies_shared_terms_before_the_cutoff() {
+        let mut runtime = MemoryEmbeddingRuntime::local_default();
+        let mut manager = MemoryManager::new();
+        let unrelated = test_memory(
+            "earlier",
+            "Memory ID: mem-1798370304084-4\nalpha prior answer",
+        );
+        let relevant = test_memory("current", "The BETA project tracked its next release");
+        for memory in [&unrelated, &relevant] {
+            runtime.upsert_memory(memory).unwrap();
+        }
+        manager.replace_snapshot(anima_memory::MemoryManagerSnapshot {
+            memories: vec![unrelated, relevant],
+            ..Default::default()
+        });
+        let vector = runtime.embedder.embed_query("beta").unwrap();
+        // Simulate a shared local feature bucket outranking the real match.
+        runtime
+            .index
+            .upsert_embedding("earlier", vector.clone())
+            .unwrap();
+        let index = runtime.for_memories(&manager);
+        for query in ["beta", "launch", "TRACKING"] {
+            let hits = index.search(query, 1);
+            assert_eq!(hits.len(), 1, "{query}");
+            assert_eq!(hits[0].memory_id, "current", "{query}");
+        }
+        assert_eq!(index.search("beta", 5).len(), 1);
+        let prepared =
+            index.search_precomputed_query(&runtime.vector_key(), "beta", &vector, 1, &|_| true);
+        assert_eq!(prepared, index.search("beta", 1));
     }
 
     #[test]
@@ -3101,7 +3159,14 @@ mod tests {
         );
         assert!(
             runtime
-                .search_precomputed_query(old_query.model_key(), &old_vector, 5, &|_| true)
+                .for_memories(&manager)
+                .search_precomputed_query(
+                    old_query.model_key(),
+                    "release briefing style",
+                    &old_vector,
+                    5,
+                    &|_| true
+                )
                 .is_empty(),
             "a query vector from the old embedder is never scored"
         );
@@ -3109,7 +3174,13 @@ mod tests {
         assert_ne!(new_query.model_key(), old_query.model_key());
         let new_vector = new_query.embed_query("release briefing style").unwrap();
         assert_eq!(
-            ids(runtime.search_precomputed_query(new_query.model_key(), &new_vector, 5, &|_| true)),
+            ids(runtime.for_memories(&manager).search_precomputed_query(
+                new_query.model_key(),
+                "release briefing style",
+                &new_vector,
+                5,
+                &|_| true
+            )),
             ["memory-new"]
         );
     }

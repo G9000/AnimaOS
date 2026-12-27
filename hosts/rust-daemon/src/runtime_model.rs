@@ -379,6 +379,7 @@ fn provider_summaries_for_config(config: &ProviderAdapterConfig) -> Vec<Provider
 pub(crate) struct RuntimeModelAdapter {
     providers: ProviderModelAdapter,
     chatgpt_auth: crate::chatgpt_auth::ChatGptAuth,
+    chatgpt_transport: anima_model_adapters::ChatGptTransport,
 }
 
 impl RuntimeModelAdapter {
@@ -387,6 +388,7 @@ impl RuntimeModelAdapter {
         Self {
             providers: ProviderModelAdapter::new(provider_config_from_env()),
             chatgpt_auth,
+            chatgpt_transport: Default::default(),
         }
     }
 
@@ -409,6 +411,7 @@ impl RuntimeModelAdapter {
         Ok(Self {
             providers: ProviderModelAdapter::try_new(config)?,
             chatgpt_auth,
+            chatgpt_transport: Default::default(),
         })
     }
 
@@ -422,6 +425,7 @@ impl RuntimeModelAdapter {
         Self {
             providers: ProviderModelAdapter::new(config),
             chatgpt_auth: crate::chatgpt_auth::ChatGptAuth::in_memory(),
+            chatgpt_transport: Default::default(),
         }
     }
 }
@@ -489,7 +493,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                     let (token, account) = context
                         .bounded(self.chatgpt_auth.usable_credential())
                         .await?;
-                    anima_model_adapters::ChatGptResponsesAdapter::new(token, account)?
+                    self.chatgpt_transport
+                        .with_credentials(token, account)?
                         .generate_controlled(config, request, context)
                         .await
                 }
@@ -541,7 +546,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                     let (token, account) = context
                         .bounded(self.chatgpt_auth.usable_credential())
                         .await?;
-                    anima_model_adapters::ChatGptResponsesAdapter::new(token, account)?
+                    self.chatgpt_transport
+                        .with_credentials(token, account)?
                         .stream_controlled(config, request, sink, context)
                         .await
                 }
@@ -588,7 +594,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                 }
                 "chatgpt" => {
                     let (access_token, account_id) = self.chatgpt_auth.usable_credential().await?;
-                    anima_model_adapters::ChatGptResponsesAdapter::new(access_token, account_id)?
+                    self.chatgpt_transport
+                        .with_credentials(access_token, account_id)?
                         .generate(config, request)
                         .await
                 }
@@ -620,7 +627,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                 }
                 "chatgpt" => {
                     let (access_token, account_id) = self.chatgpt_auth.usable_credential().await?;
-                    anima_model_adapters::ChatGptResponsesAdapter::new(access_token, account_id)?
+                    self.chatgpt_transport
+                        .with_credentials(access_token, account_id)?
                         .stream(config, request, sink)
                         .await
                 }

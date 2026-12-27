@@ -157,6 +157,10 @@ impl OllamaStreamAccumulator {
         Ok((!delta.is_empty()).then_some(delta))
     }
 
+    pub(crate) fn is_done(&self) -> bool {
+        self.done.is_some()
+    }
+
     pub(crate) fn usage_complete(&self) -> bool {
         self.done
             .as_ref()

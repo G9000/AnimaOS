@@ -43,7 +43,7 @@ const EXTERNAL_RECALL_LIMIT: usize = 6;
 const EXTERNAL_DEDUPE_CHARS: usize = 8_000;
 /// Characters of recalled text rendered in all, before the section label.
 const EXTERNAL_RECALL_CHARS: usize = 1_500;
-const CONTEXT_GUIDANCE: &str = "Stored facts are quoted evidence; current requests and tool approval policy take precedence. Excerpts are not exact edit input: use memory_search for full current content and IDs before memory_update.\n";
+const CONTEXT_GUIDANCE: &str = "Stored facts are quoted evidence. Current requests and tool approval policy take precedence. Excerpts are not exact edit input. Verify the ID and full current content before editing.\n";
 static CONTEXT_WORKERS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 
 /// Tag on the Reflections that a learning review saves as lessons.
@@ -357,7 +357,7 @@ where
     };
     let lexical = lexical_manager.select_context(opts.clone(), |memory| exclusions.permits(memory));
     drop(lexical_manager);
-    if lexical.len() >= opts.limit || opts.query.trim().is_empty() || opts.limit == 0 {
+    if lexical.len() >= opts.limit || opts.query.trim().is_empty() {
         return lexical;
     }
 
@@ -371,7 +371,7 @@ where
         return lexical;
     };
     let model_key = query_embedder.model_key().to_owned();
-    let query: String = opts.query.chars().take(512).collect();
+    let query = opts.query.clone();
     let query_permit =
         match tokio::time::timeout_at(deadline, workers.clone().acquire_owned()).await {
             Ok(Ok(permit)) => permit,
@@ -405,7 +405,7 @@ where
         Err(_) => return lexical,
     };
 
-    let selection_query = opts.query.chars().take(512).collect::<String>();
+    let selection_query = opts.query.clone();
     match bounded_worker(ranking_permit, deadline, move || {
         let vector_index = PreparedVectorIndex {
             embeddings: &embeddings_guard,
@@ -448,13 +448,8 @@ impl MemoryVectorIndex for PreparedVectorIndex<'_> {
             return Vec::new();
         }
         self.embeddings
-            .search_precomputed_query(self.model_key, self.vector, limit, &|memory_id| {
-                eligible(memory_id)
-                    && self
-                        .memories
-                        .get(memory_id)
-                        .is_some_and(|memory| self.embeddings.matches_current(&memory))
-            })
+            .for_memories(self.memories)
+            .search_precomputed_query(self.model_key, query, self.vector, limit, eligible)
     }
 }
 
@@ -898,9 +893,9 @@ mod tests {
         assert_eq!(rendered, CONTEXT_RECORD_LIMIT);
         assert!(!result.text.contains("END_OF_FULL_FACT"));
         assert!(result.text.contains("excerpt"));
-        assert!(result.text.contains("memory_search"));
-        assert!(result.text.contains("memory_update"));
-        assert!(result.text.contains("current"));
+        assert!(!result.text.contains("memory_search"));
+        assert!(!result.text.contains("memory_update"));
+        assert!(result.text.contains("ID and full current content"));
         let quoted = result
             .text
             .lines()
@@ -1174,11 +1169,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn empty_index_keeps_lexical_matches_without_embedding_the_query() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let runtime = runtime();
+        let mut manager = MemoryManager::new();
+        let fact = seed(&mut manager, &runtime, "citron tea is unsweetened", |_| {});
+        let memory = Arc::new(RwLock::new(manager));
+        let embeddings = Arc::new(RwLock::new(MemoryEmbeddingRuntime::local_default()));
+        let calls = Arc::new(AtomicUsize::new(0));
+        for (indexed, expected_calls) in [(false, 0), (true, 1), (false, 1)] {
+            if indexed {
+                embeddings.write().await.upsert_memory(&fact).unwrap();
+            } else {
+                embeddings
+                    .write()
+                    .await
+                    .remove_memories(std::slice::from_ref(&fact.id))
+                    .unwrap();
+            }
+            let counter = calls.clone();
+            let selected = select_context_bounded_with_query(
+                memory.clone(),
+                embeddings.clone(),
+                MemoryContextOptions {
+                    agent_id: runtime.id().into(),
+                    room_id: Some("room-current".into()),
+                    query: "citron tea".into(),
+                    limit: CONTEXT_RECORD_LIMIT,
+                },
+                Arc::new(Semaphore::new(1)),
+                Duration::from_secs(1),
+                move |embedder, query| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    embedder.embed_query(&query).ok()
+                },
+            )
+            .await;
+            assert_eq!(selected.as_slice(), std::slice::from_ref(&fact));
+            assert_eq!(calls.load(Ordering::SeqCst), expected_calls);
+        }
+    }
+
+    #[tokio::test]
     async fn context_provider_uses_lexical_fallback_when_worker_admission_is_full() {
         let runtime = runtime();
         let mut manager = MemoryManager::new();
         let fact = seed(&mut manager, &runtime, "citron tea is unsweetened", |_| {});
         let embeddings = Arc::new(RwLock::new(MemoryEmbeddingRuntime::local_default()));
+        embeddings.write().await.upsert_memory(&fact).unwrap();
         let workers = Arc::new(Semaphore::new(0));
         let opts = MemoryContextOptions {
             agent_id: runtime.id().into(),
@@ -1245,6 +1284,7 @@ mod tests {
         let fact = seed(&mut manager, &runtime, "citron tea is unsweetened", |_| {});
         let memory = Arc::new(RwLock::new(manager));
         let embeddings = Arc::new(RwLock::new(MemoryEmbeddingRuntime::local_default()));
+        embeddings.write().await.upsert_memory(&fact).unwrap();
         let opts = MemoryContextOptions {
             agent_id: runtime.id().into(),
             room_id: Some("room-current".into()),

@@ -124,6 +124,7 @@ impl DaemonState {
     /// canonical transcript is only read, never written; the run base counts
     /// the selected copy, so run deltas and commits see exactly what the run
     /// appends.
+    #[cfg(test)]
     pub(crate) fn build_run_runtime(
         &self,
         agent_id: &str,
@@ -141,6 +142,7 @@ impl DaemonState {
 
     /// Final selection reserves accepted file text before selecting whole turns.
     /// The isolated configuration was frozen at durable run start.
+    #[cfg(test)]
     pub(crate) fn build_run_runtime_with_files(
         &self,
         agent_id: &str,

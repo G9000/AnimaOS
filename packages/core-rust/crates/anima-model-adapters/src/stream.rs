@@ -141,6 +141,7 @@ pub(crate) async fn consume_openai_sse(
     let mut accumulator = StreamAccumulator::new(provider.id, provider.label, image_request);
     let saw_done = consume_sse_events(
         response,
+        SseTerminator::Done,
         |payload| {
             let delta = accumulator.openai(payload)?;
             model.observe(payload.get("model"));
@@ -169,8 +170,9 @@ pub(crate) async fn consume_anthropic_sse(
     mut model: ResponseModel,
 ) -> Result<(), String> {
     let mut accumulator = StreamAccumulator::new("anthropic", "Anthropic", image_request);
-    consume_sse_events(
+    let saw_stop = consume_sse_events(
         response,
+        SseTerminator::MessageStop,
         |payload| {
             let delta = accumulator.anthropic(payload)?;
             if payload["type"] == "message_start" {
@@ -181,6 +183,7 @@ pub(crate) async fn consume_anthropic_sse(
         sink,
     )
     .await?;
+    accumulator.terminal = saw_stop;
     let complete = accumulator.usage.prompt.is_some() && accumulator.usage.completion.is_some();
     let response = accumulator.finish()?;
     model.emit("anthropic", sink).await?;
@@ -202,6 +205,7 @@ pub(crate) async fn consume_google_sse(
     // A Google error payload's message is upstream text, redacted like an error body.
     consume_sse_events(
         response,
+        SseTerminator::Eof,
         |payload| {
             let delta = accumulator.push(payload)?;
             Ok((delta, accumulator.running_usage()))
@@ -228,7 +232,7 @@ pub(crate) async fn consume_ollama_ndjson(
     let mut accumulator = crate::ollama::OllamaStreamAccumulator::with_image_request(image_request);
     let mut body = response.bytes_stream();
     let mut reader = BoundedFrameReader::new();
-    while let Some(chunk) = body.next().await {
+    'body: while let Some(chunk) = body.next().await {
         let chunk = chunk
             .map_err(|error| format!("provider stream read failed: {}", error.without_url()))?;
         reader.push(&chunk)?;
@@ -241,18 +245,22 @@ pub(crate) async fn consume_ollama_ndjson(
             if let Some(delta) = accumulator.push(&payload)? {
                 let _ = sink.emit(ModelStreamFrame::TextDelta(delta)).await;
             }
+            if accumulator.is_done() {
+                break 'body;
+            }
         }
     }
     // A final unterminated line (no trailing `\n`) still carries a real event, unlike
     // SSE's tail below: Ollama's last NDJSON line is not required to end in a newline.
-    let rest = std::str::from_utf8(reader.remainder())
-        .map_err(|_| stream_parse_error())?
-        .trim()
-        .to_owned();
-    if !rest.is_empty() {
-        let payload: Value = serde_json::from_str(&rest).map_err(|_| stream_parse_error())?;
-        if let Some(delta) = accumulator.push(&payload)? {
-            let _ = sink.emit(ModelStreamFrame::TextDelta(delta)).await;
+    if !accumulator.is_done() {
+        let rest = std::str::from_utf8(reader.remainder())
+            .map_err(|_| stream_parse_error())?
+            .trim();
+        if !rest.is_empty() {
+            let payload: Value = serde_json::from_str(rest).map_err(|_| stream_parse_error())?;
+            if let Some(delta) = accumulator.push(&payload)? {
+                let _ = sink.emit(ModelStreamFrame::TextDelta(delta)).await;
+            }
         }
     }
     let complete = accumulator.usage_complete();
@@ -457,10 +465,6 @@ impl StreamAccumulator {
             .ok_or_else(stream_parse_error)?;
         match event_type {
             "ping" => Ok(None),
-            "message_stop" => {
-                self.terminal = true;
-                Ok(None)
-            }
             "message_start" => {
                 self.usage.merge_anthropic_start(
                     payload
@@ -884,22 +888,32 @@ pub(crate) struct BoundedFrameReader {
     pending: Vec<u8>,
     /// How much of `pending` has already been handed out as frames.
     consumed: usize,
+    scanned: usize,
     total_bytes: usize,
+    max_stream: usize,
+    max_event: usize,
 }
 
 impl BoundedFrameReader {
     pub(crate) fn new() -> Self {
+        Self::with_limits(MAX_STREAM_BYTES, MAX_STREAM_EVENT_BYTES)
+    }
+
+    pub(crate) fn with_limits(max_stream: usize, max_event: usize) -> Self {
         Self {
             pending: Vec::new(),
             consumed: 0,
+            scanned: 0,
             total_bytes: 0,
+            max_stream,
+            max_event,
         }
     }
 
     /// Appends one chunk, enforcing the whole-stream byte bound.
     pub(crate) fn push(&mut self, chunk: &[u8]) -> Result<(), String> {
         self.total_bytes = self.total_bytes.saturating_add(chunk.len());
-        if self.total_bytes > MAX_STREAM_BYTES {
+        if self.total_bytes > self.max_stream {
             return Err(stream_parse_error());
         }
         self.pending.drain(..self.consumed);
@@ -914,21 +928,24 @@ impl BoundedFrameReader {
     pub(crate) fn next_frame(
         &mut self,
         boundary: impl Fn(&[u8]) -> Option<(usize, usize)>,
-    ) -> Result<Option<String>, String> {
-        let rest = self.remainder();
-        let Some((index, delimiter)) = boundary(rest) else {
-            if rest.len() > MAX_STREAM_EVENT_BYTES {
+    ) -> Result<Option<&str>, String> {
+        let rest = &self.pending[self.consumed..];
+        // Retain just enough overlap to find a split CRLF-CRLF delimiter.
+        let start = self.scanned.saturating_sub(3);
+        let Some((offset, delimiter)) = boundary(&rest[start..]) else {
+            self.scanned = rest.len();
+            if rest.len() > self.max_event {
                 return Err(stream_parse_error());
             }
             return Ok(None);
         };
-        if index > MAX_STREAM_EVENT_BYTES {
+        let index = start + offset;
+        if index > self.max_event {
             return Err(stream_parse_error());
         }
-        let frame = std::str::from_utf8(&rest[..index])
-            .map_err(|_| stream_parse_error())?
-            .to_owned();
+        let frame = std::str::from_utf8(&rest[..index]).map_err(|_| stream_parse_error())?;
         self.consumed += index + delimiter;
+        self.scanned = 0;
         Ok(Some(frame))
     }
 
@@ -938,17 +955,22 @@ impl BoundedFrameReader {
     }
 }
 
-/// Feeds every SSE `data:` payload to `parse`, which returns the text the payload adds
-/// and the usage reported so far. Emits the text, and a usage frame whenever that usage
-/// changed. Returns whether an OpenAI-style `data: [DONE]` sentinel arrived.
+enum SseTerminator {
+    Done,
+    MessageStop,
+    Eof,
+}
+
+/// Emit text and changes in usage until the provider's end marker or EOF.
+/// A finish reason alone may still be followed by a usage event.
 async fn consume_sse_events(
     response: reqwest::Response,
+    terminator: SseTerminator,
     mut parse: impl FnMut(&Value) -> Result<(Option<String>, Option<TokenUsage>), String>,
     sink: &dyn ModelStreamSink,
 ) -> Result<bool, String> {
     let mut body = response.bytes_stream();
     let mut reader = BoundedFrameReader::new();
-    let mut saw_done = false;
     let mut emitted_usage: Option<TokenUsage> = None;
     while let Some(chunk) = body.next().await {
         let chunk = chunk
@@ -961,11 +983,18 @@ async fn consume_sse_events(
                 };
                 let data = data.trim();
                 if data == "[DONE]" {
-                    saw_done = true;
+                    if matches!(terminator, SseTerminator::Done) {
+                        return Ok(true);
+                    }
                     continue;
                 }
                 let payload: Value =
                     serde_json::from_str(data).map_err(|_| stream_parse_error())?;
+                if matches!(terminator, SseTerminator::MessageStop)
+                    && payload["type"] == "message_stop"
+                {
+                    return Ok(true);
+                }
                 let (delta, usage) = parse(&payload)?;
                 if let Some(delta) = delta {
                     let _ = sink.emit(ModelStreamFrame::TextDelta(delta)).await;
@@ -986,7 +1015,7 @@ async fn consume_sse_events(
     {
         return Err(stream_parse_error());
     }
-    Ok(saw_done)
+    Ok(false)
 }
 
 /// The earliest blank line (`\n\n` or `\r\n\r\n`) that ends an SSE event, found in

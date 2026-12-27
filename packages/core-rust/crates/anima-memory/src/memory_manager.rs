@@ -687,7 +687,11 @@ impl MemoryManager {
     }
 
     pub fn get(&self, id: &str) -> Option<Memory> {
-        self.memories.get(id).cloned()
+        self.get_ref(id).cloned()
+    }
+
+    pub fn get_ref(&self, id: &str) -> Option<&Memory> {
+        self.memories.get(id)
     }
 
     pub fn trace_memory(&self, id: &str) -> Option<MemoryEvidenceTrace> {

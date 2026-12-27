@@ -59,7 +59,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Arc,
+    Arc, LazyLock,
 };
 
 use anima_core::{
@@ -108,7 +108,8 @@ type ToolHandler = fn(
 
 #[derive(Clone)]
 pub(crate) struct ToolRegistry {
-    registrations: HashMap<String, ToolRegistration>,
+    registrations: Arc<HashMap<String, ToolRegistration>>,
+    mcp_registrations: Arc<HashMap<String, ToolRegistration>>,
 }
 
 #[derive(Clone)]
@@ -1355,8 +1356,16 @@ pub(crate) fn is_process_tool(name: &str) -> bool {
 
 impl ToolRegistry {
     pub(crate) fn new() -> Self {
+        // Only static schemas and handlers are shared. Owners supply their own
+        // reviewed MCP bindings, grants and execution context on every run.
+        static NATIVE: LazyLock<ToolRegistry> = LazyLock::new(ToolRegistry::native);
+        NATIVE.clone()
+    }
+
+    fn native() -> Self {
         let mut registry = Self {
-            registrations: HashMap::new(),
+            registrations: Arc::default(),
+            mcp_registrations: Arc::default(),
         };
         clarify::register(&mut registry);
         chat_controls::register(&mut registry);
@@ -2408,11 +2417,16 @@ impl ToolRegistry {
 
     fn register(&mut self, descriptor: ToolDescriptor, handler: ToolHandler) {
         let name = descriptor.name.clone();
+        let registrations = if name.starts_with("mcp_") {
+            &mut self.mcp_registrations
+        } else {
+            &mut self.registrations
+        };
         assert!(
-            !self.registrations.contains_key(&name),
+            !registrations.contains_key(&name),
             "duplicate tool registration '{name}'"
         );
-        self.registrations.insert(
+        Arc::make_mut(registrations).insert(
             name,
             ToolRegistration {
                 descriptor,
@@ -2422,8 +2436,10 @@ impl ToolRegistry {
     }
 
     pub(crate) fn with_mcp_descriptors(mut self, descriptors: Vec<ToolDescriptor>) -> Self {
-        self.registrations
-            .retain(|name, _| !name.starts_with("mcp_"));
+        if descriptors.is_empty() && self.mcp_registrations.is_empty() {
+            return self;
+        }
+        self.mcp_registrations = Arc::new(HashMap::with_capacity(descriptors.len()));
         for descriptor in descriptors {
             // These are only the current owner's validated reviewed bindings.
             // The native handler still captures and fences live authority.
@@ -2433,15 +2449,19 @@ impl ToolRegistry {
         self
     }
 
-    pub(crate) fn lookup(&self, name: &str) -> Option<ToolHandler> {
+    fn registration(&self, name: &str) -> Option<&ToolRegistration> {
         self.registrations
             .get(name)
+            .or_else(|| self.mcp_registrations.get(name))
+    }
+
+    pub(crate) fn lookup(&self, name: &str) -> Option<ToolHandler> {
+        self.registration(name)
             .map(|registration| registration.handler)
     }
 
     pub(crate) fn descriptor(&self, name: &str) -> Option<ToolDescriptor> {
-        self.registrations
-            .get(name)
+        self.registration(name)
             .map(|registration| registration.descriptor.clone())
     }
 
@@ -2461,7 +2481,12 @@ impl ToolRegistry {
     }
 
     pub(crate) fn tool_names(&self) -> Vec<String> {
-        let mut names = self.registrations.keys().cloned().collect::<Vec<_>>();
+        let mut names = self
+            .registrations
+            .keys()
+            .chain(self.mcp_registrations.keys())
+            .cloned()
+            .collect::<Vec<_>>();
         names.sort();
         names
     }
@@ -2472,7 +2497,7 @@ impl ToolRegistry {
         };
 
         for tool in tools {
-            if !self.registrations.contains_key(&tool.name) {
+            if self.registration(&tool.name).is_none() {
                 return Err(format!("unknown tool: {}", tool.name));
             }
         }

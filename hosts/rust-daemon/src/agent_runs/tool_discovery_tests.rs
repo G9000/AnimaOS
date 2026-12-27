@@ -304,6 +304,12 @@ async fn chat_request_budget_preserves_evidence_and_discovers_an_exact_tool() {
     assert!(selected_tokens * 2 < eager_tokens);
     let estimator = anima_core::TokenEstimator::default();
     for (config, request) in configs.iter().zip(&requests) {
+        assert!(!config.allows_tool("memory_update"));
+        assert!(
+            !request.system.contains("memory_update"),
+            "recalled facts must not suggest an unavailable editor"
+        );
+        assert!(request.system.contains("full current content"));
         let tools = config.tools.as_ref().unwrap();
         let input_tokens = meter.text_tokens(&request.system)
             + meter.tool_tokens(tools)
