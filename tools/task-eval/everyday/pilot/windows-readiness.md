@@ -4,14 +4,14 @@
 
 ## Unfamiliar tasks in the Windows app
 
-Each row covers ten tasks run twice on the same native x64 build of Anima 0.1.0. A strict pass needs the correct files, simulated effects and final reply. The first attempt counts as the score. The repeat measures consistency. The last two columns describe the first attempt.
+Each row covers ten tasks run twice on the same native x64 build of Anima 0.1.0. A [completed task](../README.md#what-the-suite-measures) requires the expected files and simulated actions plus the required answer in the final paragraph. A strict pass also requires an exact match for the entire reply. The first attempt counts as the score. The repeat measures consistency. The last two columns describe the first attempt.
 
-| Local model | Task set  | Strict | Repeat | Files and actions | Exact replies |
-| ----------- | --------- | ------ | ------ | ----------------- | ------------- |
-| Qwen3.8 27B | Public    | 7/10   | 7/10   | 9/10              | 7/10          |
-| Qwen3.8 27B | Protected | 4/10   | 4/10   | 5/10              | 6/10          |
-| Qwen4 56.4B | Public    | 5/10   | 6/10   | 6/10              | 5/10          |
-| Qwen4 56.4B | Protected | 6/10   | 5/10   | 6/10              | 8/10          |
+| Local model | Task set  | Strict | Repeat | Tasks completed | Exact replies |
+| ----------- | --------- | ------ | ------ | --------------- | ------------- |
+| Qwen3.8 27B | Public    | 7/10   | 7/10   | 9/10            | 7/10          |
+| Qwen3.8 27B | Protected | 4/10   | 4/10   | 5/10            | 6/10          |
+| Qwen4 56.4B | Public    | 5/10   | 6/10   | 6/10            | 5/10          |
+| Qwen4 56.4B | Protected | 6/10   | 5/10   | 6/10            | 8/10          |
 
 On the first protected pass, five tasks with the smaller model and three with the larger model had file content mismatches. Failures can overlap. The evaluator supplies its own file operations and simulated actions. It does not measure desktop control, command approvals or real delivery. The [previous trial](windows-unseen.md) already used the protected set. Its score came from a different setup. Use a new private set to claim performance on unseen tasks.
 
