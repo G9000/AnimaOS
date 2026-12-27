@@ -17,6 +17,7 @@ description: anima-model-adapters, the provider catalog, streaming, key sources,
 | `models.rs`                                                      | Built-in model table: context windows, max output, vision, pricing                        |
 | `attachments.rs`                                                 | Image gating and request-only hydration helpers                                           |
 | `speech.rs`, `transcription.rs`                                  | `OpenAiSpeechAdapter`, `OpenAiTranscriptionAdapter`                                       |
+| `kokoro.rs`, `kokoro/engine.rs`                                  | `KokoroEngine`, CPU inference for American and British English                            |
 | `transport.rs`                                                   | Bounded HTTP client, retry-after parsing                                                  |
 | `common.rs`                                                      | Shared tool-call and schema conversion                                                    |
 
@@ -85,6 +86,13 @@ The adapter asks for a key per attempt and reports the outcome. A failure that b
 `models.rs` is a static table (`PRICING_TABLE_DATE`, currently `2026-09-23`) of `ModelInfo` rows: provider, lowercase model-id prefix (the longest match wins), `context_window`, `max_output`, `vision` and `ModelPricing` in micro-USD per million tokens (input, output, optional cached input). Helpers: `model_table()`, `model_info(provider, model)`, `price_usage`, `estimate_cost_micros` (returns `Priced`, `Free` for `ollama` and `vllm`, `Subscription`, or `Unknown`) and `canonical_provider_id`. The daemon uses it for context budgets (60% of the window, capped at 200,000 tokens) and usage pricing, with owner overrides layered on top.
 
 ## Speech and Transcription
+
+The daemon's `speech/local` and `speech/assets` modules handle approved downloads, progress and verification for both local engines. Each has a separate cache. Status, preview and saved replies never start a download.
+
+- **Ming 3.0 TTS 0.5B** uses the [audio.cpp Ming runtime](https://github.com/0xShug0/audio.cpp/blob/v0.9.9/docs/models/ming3_tts.md). The daemon supervises one offline CLI process per reply. It supplies typed voice options and a sequence of short passages, checks every PCM16 mono fragment and assembles a 44.1 kHz WAV. This keeps the native runtime out of the daemon's address space.
+- **Kokoro** uses the `kokoro` feature. `KokoroEngine` uses `loqui-g2p` to convert English text into phonemes and ONNX Runtime to synthesize 24 kHz mono audio. Kokoro and FastEmbed share the process-wide ONNX environment. Each has its own inference session. The daemon's `speech/kokoro` module handles one blocking worker and idle cleanup.
+
+See `docs/companion/speech-output.md` for the real-model tests and model licenses.
 
 `OpenAiTranscriptionAdapter` (`/v1/audio/transcriptions`) and `OpenAiSpeechAdapter` (`/v1/audio/speech`) implement the `TranscriptionPort` and `SpeechPort` contracts from `anima-service-adapters`. Both bound the number of outgoing bodies, honor a `CancelSignal` and use an OpenAI Platform API key only. The daemon enables them with `ANIMAOS_STT_ENABLED` and `ANIMAOS_TTS_ENABLED`.
 

@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 387, "complete registered operation count");
+    assert_eq!(actual.len(), 397, "complete registered operation count");
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/goal-activity"),
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
@@ -570,6 +570,22 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         );
     }
     let speech_additions = [
+        ("GET", "/api/voice/kokoro"),
+        ("POST", "/api/voice/kokoro"),
+        ("POST", "/api/voice/kokoro/preview"),
+        ("DELETE", "/api/voice/kokoro/preview/{operation_id}"),
+        (
+            "POST",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro",
+        ),
+        ("GET", "/api/voice/ming"),
+        ("POST", "/api/voice/ming"),
+        ("POST", "/api/voice/ming/preview"),
+        ("DELETE", "/api/voice/ming/preview/{operation_id}"),
+        (
+            "POST",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/ming",
+        ),
         ("GET", "/api/voice/local/capabilities"),
         ("POST", "/api/voice/local/preview/{operation_id}"),
         ("DELETE", "/api/voice/local/preview/{operation_id}"),
@@ -889,7 +905,7 @@ fn owner_console_path(path: &str) -> bool {
         || path.starts_with("/api/pricing")
         || path.starts_with("/api/settings")
         || path.starts_with("/api/skills")
-        || path.starts_with("/api/voice/local/")
+        || path.starts_with("/api/voice/")
         || path == "/api/agents/{agent_id}/jobs/{job_id}/attempts/{attempt}/artifacts/{index}"
         || (path.starts_with("/api/agents/")
             && [

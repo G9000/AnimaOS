@@ -16,6 +16,7 @@ import { memoryFixture } from '../../test/memory';
 
 import { emptyLiveRun } from '../../lib/session-events';
 import type { AgentDetail } from '../../lib/types';
+import { saveVoiceSettings } from '../../lib/voice-settings';
 import { automationFixture } from '../../test/automations';
 import { approvalFixture, runFixture } from '../../test/live';
 import { sessionFixture } from '../../test/sessions';
@@ -1150,7 +1151,7 @@ describe('SessionView', () => {
       expect(screen.queryByText('Spoken replies')).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', {
-          name: 'Generate speech with OpenAI API',
+          name: /Generate speech with/,
         }),
       ).not.toBeInTheDocument();
       expect(ensureSession).not.toHaveBeenCalled();
@@ -1171,6 +1172,7 @@ describe('SessionView', () => {
     const cancel = vi.fn();
     vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
     vi.stubGlobal('speechSynthesis', { speak, cancel });
+    saveVoiceSettings({ playbackEngine: 'browser' });
     try {
       const message = (
         id: string,
@@ -1203,6 +1205,7 @@ describe('SessionView', () => {
       expect(cancel).toHaveBeenCalledTimes(2);
       expect(speak.mock.calls[0][0].onend).toBeNull();
     } finally {
+      localStorage.removeItem('anima.voiceSettings');
       vi.unstubAllGlobals();
     }
   });

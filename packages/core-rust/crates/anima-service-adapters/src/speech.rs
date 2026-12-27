@@ -79,7 +79,7 @@ impl SpeechText {
     }
 }
 
-/// Owned canonical 44-byte-header RIFF/WAVE, PCM16 mono at 24 kHz.
+/// Canonical mono PCM16 RIFF/WAVE with a 44-byte header.
 pub struct SpeechAudio {
     bytes: Vec<u8>,
     duration_ms: u32,
@@ -97,15 +97,20 @@ impl fmt::Debug for SpeechAudio {
 
 impl SpeechAudio {
     pub fn from_pcm24k(pcm: Vec<u8>) -> Result<Self, SpeechError> {
-        if pcm.is_empty() || pcm.len() % 2 != 0 || pcm.len() > MAX_SPEECH_PCM_BYTES {
+        Self::from_pcm(pcm, 24_000)
+    }
+
+    pub fn from_pcm44k1(pcm: Vec<u8>) -> Result<Self, SpeechError> {
+        Self::from_pcm(pcm, 44_100)
+    }
+
+    fn from_pcm(pcm: Vec<u8>, rate: u32) -> Result<Self, SpeechError> {
+        let frames = (pcm.len() / 2) as u64;
+        let max_frames = u64::from(MAX_SPEECH_DURATION_MS) * u64::from(rate) / 1_000;
+        if frames == 0 || !pcm.len().is_multiple_of(2) || frames > max_frames {
             return Err(SpeechError::InvalidResponse);
         }
-        let frames = pcm.len() / 2;
-        let duration_ms = u32::try_from((frames * 1_000).div_ceil(24_000))
-            .map_err(|_| SpeechError::InvalidResponse)?;
-        if duration_ms > MAX_SPEECH_DURATION_MS {
-            return Err(SpeechError::InvalidResponse);
-        }
+        let duration_ms = (frames * 1_000).div_ceil(u64::from(rate)) as u32;
         let pcm_len = u32::try_from(pcm.len()).map_err(|_| SpeechError::InvalidResponse)?;
         let riff_len = pcm_len + 36;
         let mut bytes = Vec::with_capacity(pcm.len() + 44);
@@ -115,8 +120,8 @@ impl SpeechAudio {
         bytes.extend_from_slice(&16_u32.to_le_bytes());
         bytes.extend_from_slice(&1_u16.to_le_bytes());
         bytes.extend_from_slice(&1_u16.to_le_bytes());
-        bytes.extend_from_slice(&24_000_u32.to_le_bytes());
-        bytes.extend_from_slice(&48_000_u32.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * 2).to_le_bytes());
         bytes.extend_from_slice(&2_u16.to_le_bytes());
         bytes.extend_from_slice(&16_u16.to_le_bytes());
         bytes.extend_from_slice(b"data");

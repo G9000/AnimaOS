@@ -280,12 +280,17 @@ also attach a supported WAV file. Uploaded WAVs can be explicitly transcribed th
 opt-in OpenAI Platform API into an editable preview. Use transcript appends to
 your current draft; Send stays separate. This requires a server API key, not
 ChatGPT subscription sign-in. Stop is local; remote inference/billing may
-continue. See [selected audio and limits](voice.md). For output, select a saved
-assistant reply, review the transfer/API notice, choose **Generate speech with
-OpenAI API**, then explicitly **Play speech**. Native output needs its own
-server opt-in and has separate Stop/Discard controls; browser Read aloud remains
-available. See [speech output and limits](speech-output.md). Actual provider voice
-quality and microphone/speaker compatibility remain unverified.
+continue. See [selected audio and limits](voice.md).
+
+To hear replies offline, go to **Settings → You and Anima → Voice**.
+**Ming · Local** is the default (about 1.8 GB, GPU recommended). You can
+switch to **Kokoro · Local** (95 MB, CPU). Download the selected model,
+choose an English voice and select
+**Preview**. In your own Web Chat, use **Read aloud** on a
+saved reply. **Read replies aloud** opts into hearing answers after spoken
+input. Browser speech stays available, and a separate OpenAI action requires
+server setup and explicit consent to send text. See
+[speech output and limits](speech-output.md).
 
 Review tool permission requests in Approvals. Review saved mail drafts in Work and
 calendar changes in Connections before sending or applying them. Configure a small schedule in Automations and inspect its

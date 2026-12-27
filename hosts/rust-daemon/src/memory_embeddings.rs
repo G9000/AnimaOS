@@ -1060,6 +1060,7 @@ impl FastEmbedMemoryEmbedder {
     /// the daemon runs it on a background thread.
     fn load(config: FastEmbedEmbeddingConfig) -> io::Result<Self> {
         let mut options = TextInitOptions::new(config.model.clone())
+            .with_environment(anima_model_adapters::onnx_environment()?)
             .with_show_download_progress(config.show_download_progress);
         if let Some(cache_dir) = &config.cache_dir {
             options = options.with_cache_dir(cache_dir.clone());
@@ -1643,6 +1644,10 @@ fn model_cache_dir(
         };
         Some(base.join("animaos").join("models"))
     })
+}
+
+pub(crate) fn user_model_cache_dir() -> Option<PathBuf> {
+    model_cache_dir(None, None, &UserCacheEnv::current()).filter(|path| path.is_absolute())
 }
 
 fn env_path(name: &'static str) -> io::Result<Option<PathBuf>> {

@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { saveVoiceSettings } from '../../lib/voice-settings';
 import {
   useReadAloud,
   type ReadAloudController,
@@ -15,12 +16,16 @@ class Utterance {
 }
 const synthesis = { speak: vi.fn(), cancel: vi.fn() };
 beforeEach(() => {
+  saveVoiceSettings({ playbackEngine: 'browser' });
   synthesis.speak.mockReset();
   synthesis.cancel.mockReset();
   vi.stubGlobal('speechSynthesis', synthesis);
   vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  localStorage.removeItem('anima.voiceSettings');
+  vi.unstubAllGlobals();
+});
 
 function Replies({ disabled = false }: { disabled?: boolean }) {
   const controller = useReadAloud('session', disabled);

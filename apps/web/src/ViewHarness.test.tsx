@@ -970,6 +970,12 @@ beforeEach(() => {
   vi.spyOn(daemon, 'recentMemories').mockResolvedValue([]);
   vi.spyOn(daemon, 'searchMemories').mockResolvedValue([]);
   vi.spyOn(daemon, 'listFacts').mockResolvedValue([]);
+  vi.spyOn(daemon.speech, 'mingStatus').mockResolvedValue({
+    model: 'Ming-3.0-TTS-0.5B',
+    status: 'not_installed',
+    downloadBytes: 1_801_691_983,
+    downloadedBytes: 0,
+  });
   vi.spyOn(daemon, 'listMemoryEntities').mockResolvedValue([]);
   vi.spyOn(daemon, 'listMemoryRelationships').mockResolvedValue([]);
   routes = mockSessionRoutes();

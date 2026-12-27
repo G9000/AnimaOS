@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { saveVoiceSettings } from '../lib/voice-settings';
 import { READ_ALOUD_ERROR, useReadAloud } from './useReadAloud';
 
 class Utterance {
@@ -11,12 +12,16 @@ class Utterance {
 }
 const synthesis = { speak: vi.fn(), cancel: vi.fn() };
 beforeEach(() => {
+  saveVoiceSettings({ playbackEngine: 'browser' });
   synthesis.speak.mockReset();
   synthesis.cancel.mockReset();
   vi.stubGlobal('speechSynthesis', synthesis);
   vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  localStorage.removeItem('anima.voiceSettings');
+  vi.unstubAllGlobals();
+});
 function utterance(index = 0): Utterance {
   return synthesis.speak.mock.calls[index][0];
 }

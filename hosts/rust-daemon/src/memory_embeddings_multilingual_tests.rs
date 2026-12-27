@@ -14,7 +14,9 @@ pub(crate) fn cached_multilingual(directory: &std::path::Path) -> MemoryEmbeddin
         },
     )
     .with_pooling(Pooling::Mean);
-    let model = TextEmbedding::try_new_from_user_defined(model, InitOptionsUserDefined::new())
+    let options = InitOptionsUserDefined::new()
+        .with_environment(anima_model_adapters::onnx_environment().unwrap());
+    let model = TextEmbedding::try_new_from_user_defined(model, options)
         .expect("offline cached multilingual E5 model");
     MemoryEmbeddingRuntime::from_provider(MemoryEmbeddingProvider::FastEmbed(
         FastEmbedMemoryEmbedder {

@@ -127,6 +127,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `DELETE` | `/api/providers/chatgpt/login`                                                               |
 | `DELETE` | `/api/skills/{slug}`                                                                         |
 | `DELETE` | `/api/system/drain`                                                                          |
+| `DELETE` | `/api/voice/kokoro/preview/{operation_id}`                                                   |
+| `DELETE` | `/api/voice/ming/preview/{operation_id}`                                                     |
 | `DELETE` | `/api/voice/local/preview/{operation_id}`                                                    |
 | `GET`    | `/api/agents`                                                                                |
 | `GET`    | `/api/agents/{agent_id}`                                                                     |
@@ -234,6 +236,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/usage/pricing`                                                                         |
 | `GET`    | `/api/usage/records`                                                                         |
 | `GET`    | `/api/usage/summary`                                                                         |
+| `GET`    | `/api/voice/kokoro`                                                                          |
+| `GET`    | `/api/voice/ming`                                                                            |
 | `GET`    | `/api/voice/local/capabilities`                                                              |
 | `GET`    | `/api/workspace`                                                                             |
 | `GET`    | `/api/workspace/avatar`                                                                      |
@@ -346,6 +350,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/runs`                                          |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/side-question`                                 |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}`                |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro`                                  |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/ming`                                    |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/speech`                                  |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/transcriptions`                          |
 | `POST`   | `/api/agents/{agent_id}/welcome`                                                             |
@@ -378,6 +384,10 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/system/drain`                                                                          |
 | `POST`   | `/api/system/session`                                                                        |
 | `POST`   | `/api/system/shutdown`                                                                       |
+| `POST`   | `/api/voice/kokoro`                                                                          |
+| `POST`   | `/api/voice/kokoro/preview`                                                                  |
+| `POST`   | `/api/voice/ming`                                                                            |
+| `POST`   | `/api/voice/ming/preview`                                                                    |
 | `POST`   | `/api/voice/local/preview/{operation_id}`                                                    |
 | `POST`   | `/api/voice/local/preview/{operation_id}/check`                                              |
 | `POST`   | `/api/workspace/bootstrap`                                                                   |
@@ -731,7 +741,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 387 operations, including [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 397 operations, including local Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -819,13 +829,19 @@ key and review the transfer before requesting transcription. ChatGPT
 subscription and OAuth credentials are excluded. See
 [voice configuration and limits](../../docs/companion/voice.md).
 
-Native speech output is independently disabled by default. Enable
-`ANIMAOS_TTS_ENABLED=true` with the same server OpenAI Platform API-key
-configuration to generate one selected saved own Web Chat assistant reply.
-Generation and playback require separate explicit actions; chat never invokes
-speech automatically. The fixed gpt-4o-mini-tts/alloy adapter requests bounded
-24kHz PCM and returns a canonical WAV, with retained output-body ownership and
-local cancellation. No generated audio is saved by the daemon. See
+For local English speech, check `GET /api/voice/ming` or `GET /api/voice/kokoro`.
+An owner can approve installation with `POST` to the corresponding URL and
+`{"consent":true}`. Ming downloads about 1.8 GB including audio.cpp and can
+use a GPU. Kokoro downloads 95 MB and uses the CPU. Both work offline.
+Preview plays a fixed sample. The session route requires an exact saved
+assistant reply in the owner's Web Chat. Cancel a preview on its model's
+operation URL and a saved reply with the shared
+`DELETE /api/agents/{agent_id}/sessions/{session_id}/voice/speech/{operation_id}`.
+
+OpenAI speech remains off by default. Enable `ANIMAOS_TTS_ENABLED=true` with
+an OpenAI Platform API key for explicit, separately billed generation using
+`gpt-4o-mini-tts` and `alloy`. Ming returns 44.1 kHz WAV audio. OpenAI and Kokoro
+return 24 kHz WAVs. Each clip is limited to two minutes. See
 [speech output and limits](../../docs/companion/speech-output.md).
 
 The web console uploads files with `POST /api/agents/{agent_id}/sessions/{session_id}/attachments`: multipart form data containing exactly one `file` part with a filename. The response is `201 { attachment }`, with the saved ID, name, MIME, size, kind, relative path and creation time. Both upload and `GET /api/agents/{agent_id}/attachments/{attachment_id}` require local-owner authorization; downloads return `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
@@ -842,7 +858,7 @@ Selected XLSX extraction reads stored cells and explicit hidden-sheet metadata u
 
 Runs and steers accept `attachmentIds` alongside text and skill; attachment-only input is valid. Exact retries preserve raw text, ordered IDs and skill. New consumed steer keys retain that complete input even after transcript pruning. Older consumed keys can replay only while a matching scoped transcript proves equality; otherwise the daemon returns 409. Snapshot version 11 retains attachment-aware pending and consumed steers; its first upgrade writes `<control-plane-file>.pre-attachments.bak` in JSON mode or `control_plane.backup.10` in Postgres mode. For rollback to M8, stop services and restore the complete matching pre-upgrade backup generation with recorded binaries. The snapshot backup is only a component; mixing older JSON with newer history can resurrect rows. Restore history, memory, workspace/uploads and keyring consistently, retaining the original root and vault password. Changes since that backup are lost.
 
-Browser dictation and read-aloud use browser speech APIs when available, and cancel when their chat becomes inactive. Browser support and microphone permission vary; browsers may use an external speech service. These controls remain separate from the opt-in daemon transcription and speech actions described above. Local mocked tests do not establish live provider image acceptance, speech quality or microphone behavior.
+Browser dictation and browser voices depend on browser support and may use an external service. Choosing Ming or Kokoro keeps reply synthesis on the daemon. Changing the speech engine leaves the microphone settings unchanged.
 
 ### Live runs
 

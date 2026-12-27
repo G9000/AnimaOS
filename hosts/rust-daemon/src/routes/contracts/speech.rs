@@ -1,5 +1,33 @@
+pub(crate) use crate::speech::{
+    kokoro::KokoroVoice,
+    local::{LocalVoice, VoicePackState, VoicePackStatus},
+    ming::MingVoice,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VoicePackInstallRequest {
+    pub(crate) consent: bool,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct VoicePreviewRequest {
+    pub(crate) operation_id: String,
+    pub(crate) voice: LocalVoice,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LocalSpeechRequest {
+    pub(crate) operation_id: String,
+    pub(crate) message_id: String,
+    pub(crate) text: String,
+    pub(crate) consent: bool,
+    pub(crate) voice: LocalVoice,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

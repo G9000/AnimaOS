@@ -172,7 +172,7 @@ impl OpenAiSpeechAdapter {
     }
 }
 
-fn check_control(cancel: &CancelSignal, deadline: Instant) -> Result<(), SpeechError> {
+pub(crate) fn check_control(cancel: &CancelSignal, deadline: Instant) -> Result<(), SpeechError> {
     if cancel.is_cancelled() {
         Err(SpeechError::Cancelled)
     } else if Instant::now() >= deadline {

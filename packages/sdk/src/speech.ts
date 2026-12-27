@@ -29,17 +29,63 @@ export interface SpeechRequestOptions {
   signal?: AbortSignal;
 }
 
+export const KOKORO_VOICES = Object.freeze([
+  'af_heart',
+  'am_michael',
+  'bf_emma',
+  'bm_george',
+] as const);
+export type KokoroVoice = (typeof KOKORO_VOICES)[number];
+export function isKokoroVoice(value: unknown): value is KokoroVoice {
+  return KOKORO_VOICES.some((voice) => voice === value);
+}
+
+export const MING_VOICES = Object.freeze([
+  'US_Emma',
+  'US_James',
+  'UK_George',
+  'UK_Charlotte',
+] as const);
+export type MingVoice = (typeof MING_VOICES)[number];
+export function isMingVoice(value: unknown): value is MingVoice {
+  return MING_VOICES.some((voice) => voice === value);
+}
+
+const LOCAL_MODELS = {
+  kokoro: 'Kokoro-82M-v1.0',
+  ming: 'Ming-3.0-TTS-0.5B',
+} as const;
+type LocalEngine = keyof typeof LOCAL_MODELS;
+interface LocalStatus<E extends LocalEngine> {
+  model: (typeof LOCAL_MODELS)[E];
+  status: 'not_installed' | 'installing' | 'ready' | 'unavailable';
+  downloadBytes: number;
+  downloadedBytes: number;
+}
+
+export type KokoroStatus = LocalStatus<'kokoro'>;
+export type MingStatus = LocalStatus<'ming'>;
+
+function assertLocalVoice(engine: LocalEngine, voice: unknown) {
+  const valid = engine === 'ming' ? isMingVoice : isKokoroVoice;
+  if (!valid(voice)) throw new Error('Invalid speech operation');
+}
+
 const UUID_V4 =
   /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const REASONS: readonly string[] = [
+const REASONS = new Set([
   'available',
   'disabled',
   'missing_credentials',
   'unsupported_configuration',
   'unavailable',
-];
-const MAX_WAV_BYTES = 5760044;
+]);
+const SAMPLE_RATE = { openai: 24_000, kokoro: 24_000, ming: 44_100 } as const;
+
+function maxWavBytes(sampleRate: number) {
+  return 44 + sampleRate * 2 * 120;
+}
 
 export function speechTextIsValid(text: string): boolean {
   return (
@@ -59,22 +105,87 @@ export function speechTextIsValid(text: string): boolean {
 export class SpeechClient {
   constructor(private readonly client: DaemonClient) {}
 
+  private async readJson(path: string, init: RequestInit): Promise<unknown> {
+    const response = await this.client.requestBoundedBlob(path, init, {
+      maxBytes: 4096,
+      contentType: 'application/json',
+    });
+    try {
+      return JSON.parse(await response.text());
+    } catch {
+      throw new Error('Invalid speech response');
+    }
+  }
+
+  private async readLocalStatus<E extends LocalEngine>(
+    engine: E,
+    init: RequestInit,
+  ): Promise<LocalStatus<E>> {
+    const model = LOCAL_MODELS[engine];
+    const value = await this.readJson(`/api/voice/${engine}`, {
+      ...init,
+      redirect: 'error',
+    });
+    if (
+      !closedRecord(value, [
+        'model',
+        'status',
+        'downloadBytes',
+        'downloadedBytes',
+      ]) ||
+      value.model !== model ||
+      (value.status !== 'not_installed' &&
+        value.status !== 'installing' &&
+        value.status !== 'ready' &&
+        value.status !== 'unavailable') ||
+      typeof value.downloadBytes !== 'number' ||
+      !Number.isSafeInteger(value.downloadBytes) ||
+      value.downloadBytes < (value.status === 'unavailable' ? 0 : 1) ||
+      typeof value.downloadedBytes !== 'number' ||
+      !Number.isSafeInteger(value.downloadedBytes) ||
+      value.downloadedBytes < 0 ||
+      value.downloadedBytes > value.downloadBytes
+    )
+      throw new Error('Invalid speech response');
+    const { status, downloadBytes, downloadedBytes } = value;
+    return { model, status, downloadBytes, downloadedBytes };
+  }
+
+  kokoroStatus(options: SpeechRequestOptions = {}): Promise<KokoroStatus> {
+    return this.readLocalStatus('kokoro', { signal: options.signal });
+  }
+
+  async installKokoro(
+    consent: true,
+    options: SpeechRequestOptions = {},
+  ): Promise<KokoroStatus> {
+    if (consent !== true) throw new Error('Invalid speech operation');
+    return this.readLocalStatus(
+      'kokoro',
+      jsonPost({ consent }, options.signal),
+    );
+  }
+
+  mingStatus(options: SpeechRequestOptions = {}): Promise<MingStatus> {
+    return this.readLocalStatus('ming', { signal: options.signal });
+  }
+
+  async installMing(
+    consent: true,
+    options: SpeechRequestOptions = {},
+  ): Promise<MingStatus> {
+    if (consent !== true) throw new Error('Invalid speech operation');
+    return this.readLocalStatus('ming', jsonPost({ consent }, options.signal));
+  }
+
   async capabilities(
     agentId: string,
     sessionId: string,
     options: SpeechRequestOptions = {},
   ): Promise<SpeechCapabilities> {
-    const response = await this.client.requestBoundedBlob(
-      speechPath(agentId, sessionId),
-      { signal: options.signal },
-      { maxBytes: 4096, contentType: 'application/json' },
-    );
-    let value: unknown;
-    try {
-      value = JSON.parse(await response.text());
-    } catch {
-      throw new Error('Invalid speech response');
-    }
+    const value = await this.readJson(speechPath(agentId, sessionId), {
+      signal: options.signal,
+    });
     if (
       !closedRecord(value, [
         'version',
@@ -95,11 +206,11 @@ export class SpeechClient {
       value.voice !== 'alloy' ||
       value.format !== 'wav' ||
       typeof value.available !== 'boolean' ||
-      !REASONS.includes(value.reason as string) ||
+      !REASONS.has(value.reason as string) ||
       value.available !== (value.reason === 'available') ||
       value.maxInputChars !== 2048 ||
       value.maxInputBytes !== 8192 ||
-      value.maxAudioBytes !== MAX_WAV_BYTES ||
+      value.maxAudioBytes !== maxWavBytes(SAMPLE_RATE.openai) ||
       value.maxDurationMs !== 120000
     )
       throw new Error('Invalid speech response');
@@ -112,31 +223,123 @@ export class SpeechClient {
     input: SpeechGenerateInput,
     options: SpeechRequestOptions = {},
   ): Promise<Blob> {
-    if (
-      !UUID_V4.test(input.operationId) ||
-      !SAFE_ID.test(input.messageId) ||
-      !speechTextIsValid(input.text) ||
-      input.consent !== true ||
-      Object.keys(input).length !== 4
-    )
-      throw new Error('Invalid speech operation');
-    const blob = await this.client.requestBoundedBlob(
+    return this.audio(
       speechPath(agentId, sessionId),
-      {
-        method: 'POST',
-        signal: options.signal,
-        body: JSON.stringify({
-          operationId: input.operationId,
-          messageId: input.messageId,
-          text: input.text,
-          consent: true,
-        }),
-        headers: { 'content-type': 'application/json' },
-      },
-      { maxBytes: MAX_WAV_BYTES, contentType: 'audio/wav' },
+      jsonPost(replyBody(input), options.signal),
+      'openai',
     );
-    await validateCanonicalWav(blob);
+  }
+
+  generateKokoro(
+    agentId: string,
+    sessionId: string,
+    input: SpeechGenerateInput & { voice: KokoroVoice },
+    options: SpeechRequestOptions = {},
+  ): Promise<Blob> {
+    return this.generateLocal('kokoro', agentId, sessionId, input, options);
+  }
+
+  generateMing(
+    agentId: string,
+    sessionId: string,
+    input: SpeechGenerateInput & { voice: MingVoice },
+    options: SpeechRequestOptions = {},
+  ): Promise<Blob> {
+    return this.generateLocal('ming', agentId, sessionId, input, options);
+  }
+
+  private async generateLocal(
+    engine: LocalEngine,
+    agentId: string,
+    sessionId: string,
+    input: SpeechGenerateInput & { voice: KokoroVoice | MingVoice },
+    options: SpeechRequestOptions,
+  ): Promise<Blob> {
+    const { voice, ...reply } = input;
+    assertLocalVoice(engine, voice);
+    return this.audio(
+      speechPath(agentId, sessionId, engine),
+      {
+        ...jsonPost({ ...replyBody(reply), voice }, options.signal),
+        redirect: 'error',
+      },
+      engine,
+    );
+  }
+
+  previewKokoro(
+    operationId: string,
+    voice: KokoroVoice,
+    options: SpeechRequestOptions = {},
+  ): Promise<Blob> {
+    return this.previewLocal('kokoro', operationId, voice, options);
+  }
+
+  previewMing(
+    operationId: string,
+    voice: MingVoice,
+    options: SpeechRequestOptions = {},
+  ): Promise<Blob> {
+    return this.previewLocal('ming', operationId, voice, options);
+  }
+
+  private async previewLocal(
+    engine: LocalEngine,
+    operationId: string,
+    voice: KokoroVoice | MingVoice,
+    options: SpeechRequestOptions,
+  ): Promise<Blob> {
+    assertOperationId(operationId);
+    assertLocalVoice(engine, voice);
+    return this.audio(
+      `/api/voice/${engine}/preview`,
+      {
+        ...jsonPost({ operationId, voice }, options.signal),
+        redirect: 'error',
+      },
+      engine,
+    );
+  }
+
+  private async audio(
+    path: string,
+    init: RequestInit,
+    provider: LocalEngine | 'openai',
+  ): Promise<Blob> {
+    const sampleRate = SAMPLE_RATE[provider];
+    const blob = await this.client.requestBoundedBlob(path, init, {
+      maxBytes: maxWavBytes(sampleRate),
+      contentType: 'audio/wav',
+    });
+    await validateCanonicalWav(blob, sampleRate);
     return blob;
+  }
+
+  cancelKokoroPreview(
+    operationId: string,
+    options: SpeechRequestOptions = {},
+  ): Promise<void> {
+    return this.cancelLocalPreview('kokoro', operationId, options);
+  }
+
+  cancelMingPreview(
+    operationId: string,
+    options: SpeechRequestOptions = {},
+  ): Promise<void> {
+    return this.cancelLocalPreview('ming', operationId, options);
+  }
+
+  private async cancelLocalPreview(
+    engine: LocalEngine,
+    operationId: string,
+    options: SpeechRequestOptions,
+  ): Promise<void> {
+    assertOperationId(operationId);
+    await this.client.requestNoBody(
+      `/api/voice/${engine}/preview/${operationId}`,
+      { method: 'DELETE', signal: options.signal, redirect: 'error' },
+      204,
+    );
   }
 
   async cancel(
@@ -145,7 +348,7 @@ export class SpeechClient {
     operationId: string,
     options: SpeechRequestOptions = {},
   ): Promise<void> {
-    if (!UUID_V4.test(operationId)) throw new Error('Invalid speech operation');
+    assertOperationId(operationId);
     await this.client.requestNoBody(
       `${speechPath(agentId, sessionId)}/${encodeURIComponent(operationId)}`,
       {
@@ -157,8 +360,40 @@ export class SpeechClient {
   }
 }
 
-function speechPath(agentId: string, sessionId: string): string {
-  return `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/voice/speech`;
+function speechPath(
+  agentId: string,
+  sessionId: string,
+  route: 'speech' | LocalEngine = 'speech',
+): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/voice/${route}`;
+}
+
+function assertOperationId(id: string): void {
+  if (typeof id !== 'string' || !UUID_V4.test(id))
+    throw new Error('Invalid speech operation');
+}
+
+function replyBody(input: SpeechGenerateInput): SpeechGenerateInput {
+  const { operationId, messageId, text, consent } = input;
+  assertOperationId(operationId);
+  if (
+    typeof messageId !== 'string' ||
+    !SAFE_ID.test(messageId) ||
+    !speechTextIsValid(text) ||
+    consent !== true ||
+    !closedRecord(input, ['operationId', 'messageId', 'text', 'consent'])
+  )
+    throw new Error('Invalid speech operation');
+  return { operationId, messageId, text, consent };
+}
+
+function jsonPost(body: object, signal?: AbortSignal): RequestInit {
+  return {
+    method: 'POST',
+    signal,
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json' },
+  };
 }
 
 function closedRecord(
@@ -172,8 +407,15 @@ function closedRecord(
   );
 }
 
-async function validateCanonicalWav(blob: Blob): Promise<void> {
-  if (blob.size < 46 || blob.size > MAX_WAV_BYTES || blob.size % 2 !== 0)
+async function validateCanonicalWav(
+  blob: Blob,
+  sampleRate: number,
+): Promise<void> {
+  if (
+    blob.size < 46 ||
+    blob.size > maxWavBytes(sampleRate) ||
+    blob.size % 2 !== 0
+  )
     throw new Error('Invalid speech audio');
   const header = new Uint8Array(await blob.slice(0, 44).arrayBuffer());
   const ascii = (offset: number, text: string) =>
@@ -188,15 +430,12 @@ async function validateCanonicalWav(blob: Blob): Promise<void> {
     view.getUint32(16, true) !== 16 ||
     view.getUint16(20, true) !== 1 ||
     view.getUint16(22, true) !== 1 ||
-    view.getUint32(24, true) !== 24000 ||
-    view.getUint32(28, true) !== 48000 ||
+    view.getUint32(24, true) !== sampleRate ||
+    view.getUint32(28, true) !== sampleRate * 2 ||
     view.getUint16(32, true) !== 2 ||
     view.getUint16(34, true) !== 16 ||
     !ascii(36, 'data') ||
-    view.getUint32(40, true) !== payload ||
-    payload < 2 ||
-    payload % 2 !== 0 ||
-    payload > 5760000
+    view.getUint32(40, true) !== payload
   )
     throw new Error('Invalid speech audio');
 }

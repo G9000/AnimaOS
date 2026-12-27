@@ -1,4 +1,11 @@
 //! Explicit speech for one saved owner-selected reply. Payloads and audio are ephemeral.
+mod assets;
+pub(crate) mod kokoro;
+pub(crate) mod local;
+pub(crate) mod ming;
+
+use local::{LocalModels, LocalVoice, Model};
+
 use crate::{
     app::SharedDaemonState,
     history::{HistoryMessage, HistoryStore, SharedHistory},
@@ -20,6 +27,7 @@ const MAX_OPERATIONS: usize = 64;
 const MAX_ACTIVE: usize = 2;
 const TOMBSTONE_TTL: Duration = Duration::from_secs(300);
 const OPERATION_BUDGET: Duration = Duration::from_secs(45);
+pub(crate) const MING_BUDGET: Duration = Duration::from_secs(180);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct OperationKey {
@@ -36,6 +44,7 @@ type Operations = Arc<Mutex<HashMap<OperationKey, Entry>>>;
 #[derive(Clone)]
 pub(crate) struct SpeechService {
     port: Option<Arc<dyn SpeechPort>>,
+    pub(crate) models: Option<Arc<LocalModels>>,
     availability: SpeechAvailability,
     operations: Operations,
     outputs: Arc<Semaphore>,
@@ -103,6 +112,14 @@ struct Source {
     store: Arc<dyn HistoryStore>,
     record: HistoryMessage,
 }
+
+enum Selection {
+    Reply {
+        state: SharedDaemonState,
+        message: String,
+    },
+    Preview,
+}
 fn prune(map: &mut HashMap<OperationKey, Entry>, now: Instant) {
     map.retain(|_, e| {
         e.terminal
@@ -135,11 +152,54 @@ impl SpeechService {
     ) -> Self {
         Self {
             port,
+            models: None,
             availability,
             operations: Arc::new(Mutex::new(HashMap::new())),
             outputs: Arc::new(Semaphore::new(MAX_ACTIVE)),
             budget: OPERATION_BUDGET,
         }
+    }
+    pub(crate) fn with_local_models(mut self, kokoro: PathBuf, ming: PathBuf) -> Self {
+        self.models = Some(Arc::new(LocalModels::new(kokoro, ming)));
+        self
+    }
+
+    pub(crate) fn local(&self, voice: LocalVoice) -> Result<Self, ServiceError> {
+        let models = self.models.as_ref().ok_or(ServiceError::Unavailable)?;
+        Ok(Self {
+            port: Some(models.port(voice)),
+            budget: match voice.model() {
+                Model::Kokoro => self.budget,
+                Model::Ming => MING_BUDGET,
+            },
+            ..self.clone()
+        })
+    }
+
+    pub(crate) async fn preview(
+        &self,
+        operation: uuid::Uuid,
+        voice: LocalVoice,
+    ) -> Result<SpeechOutput, ServiceError> {
+        let text = SpeechText::new(
+            "Hello, I'm Anima. This is how my replies will sound. Ready to get started?".into(),
+        )
+        .map_err(speech_error)?;
+        self.local(voice)?
+            .run(
+                Self::key("", voice.model().scope(), operation),
+                Selection::Preview,
+                text,
+            )
+            .await
+    }
+
+    pub(crate) fn cancel_preview(
+        &self,
+        model: Model,
+        operation: uuid::Uuid,
+    ) -> Result<(), ServiceError> {
+        self.cancel("", model.scope(), operation)
     }
     pub(crate) fn request_timeout(&self) -> Duration {
         self.budget.saturating_add(Duration::from_secs(1))
@@ -222,14 +282,51 @@ impl SpeechService {
         message: String,
         expected: String,
     ) -> Result<SpeechOutput, ServiceError> {
-        let deadline = Instant::now() + self.budget;
         let text = SpeechText::new(expected).map_err(speech_error)?;
-        let mut active = self.admit(Self::key(&agent, &session, operation))?;
+        self.run(
+            Self::key(&agent, &session, operation),
+            Selection::Reply { state, message },
+            text,
+        )
+        .await
+    }
+
+    async fn run(
+        &self,
+        key: OperationKey,
+        selection: Selection,
+        text: SpeechText,
+    ) -> Result<SpeechOutput, ServiceError> {
+        let deadline = Instant::now() + self.budget;
+        let mut active = self.admit(key)?;
         let await_owner = AwaitOwner(active.cancel.clone());
         let service = self.clone();
         let task = tokio::spawn(async move {
             let cancel = active.cancel.clone();
-            let work = service.perform(&state, &agent, &session, &message, text, &cancel, deadline);
+            let work = async {
+                match selection {
+                    Selection::Reply { state, message } => {
+                        service
+                            .perform(
+                                &state,
+                                &active.key.agent,
+                                &active.key.session,
+                                &message,
+                                text,
+                                &cancel,
+                                deadline,
+                            )
+                            .await
+                    }
+                    Selection::Preview => service
+                        .port
+                        .as_ref()
+                        .ok_or(ServiceError::Unavailable)?
+                        .synthesize(text, cancel.clone(), deadline)
+                        .await
+                        .map_err(speech_error),
+                }
+            };
             let result = tokio::select! { biased;
                 () = cancel.cancelled() => Err(ServiceError::Cancelled),
                 () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => Err(ServiceError::TimedOut),
@@ -285,19 +382,38 @@ impl SpeechService {
                 guard.history.store(),
             )
         };
-        let record = store
+        let matches_reply = |reply: &anima_core::Message| {
+            reply.id == message
+                && reply.agent_id == agent
+                && reply.room_id == session
+                && reply.role == MessageRole::Assistant
+                && reply.content.text == text.as_str()
+        };
+        let mut record = store
             .get_message(agent, session, message)
             .await
-            .map_err(|_| ServiceError::Unavailable)?
-            .ok_or(ServiceError::NotFound)?;
+            .map_err(|_| ServiceError::Unavailable)?;
+        if record.is_none() {
+            let visible = state
+                .read()
+                .await
+                .agents
+                .get(agent)
+                .is_some_and(|runtime| runtime.messages().iter().rev().any(matches_reply));
+            if !visible {
+                return Err(ServiceError::NotFound);
+            }
+            history.wait_for_mirror(message).await;
+            record = store
+                .get_message(agent, session, message)
+                .await
+                .map_err(|_| ServiceError::Unavailable)?;
+        }
+        let record = record.ok_or(ServiceError::NotFound)?;
         if record.agent_id != agent
             || record.session_id != session
-            || record.message.id != message
-            || record.message.agent_id != agent
-            || record.message.room_id != session
             || record.hidden
-            || record.message.role != MessageRole::Assistant
-            || record.message.content.text != text.as_str()
+            || !matches_reply(&record.message)
         {
             return Err(ServiceError::NotFound);
         }

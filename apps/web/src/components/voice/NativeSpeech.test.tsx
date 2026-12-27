@@ -7,8 +7,9 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { daemon } from '../../lib/daemon-api';
+import { saveVoiceSettings } from '../../lib/voice-settings';
 import { NativeSpeech } from './NativeSpeech';
 
 const messages = [
@@ -49,7 +50,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => saveVoiceSettings({ playbackEngine: 'browser' }));
+afterEach(() => {
+  localStorage.removeItem('anima.voiceSettings');
+  vi.restoreAllMocks();
+});
 
 describe('NativeSpeech', () => {
   it('makes no request or media object until explicit actions', async () => {

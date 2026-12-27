@@ -15,7 +15,7 @@ anima-document-content = { path = "../../packages/core-rust/crates/anima-documen
 anima-document-visual = { path = "../../packages/core-rust/crates/anima-document-visual" }
 anima-document-store-sqlite = { path = "../../packages/core-rust/crates/anima-document-store-sqlite" }
 anima-mcp-oauth = { path = "../../packages/core-rust/crates/anima-mcp-oauth" }
-anima-model-adapters = { path = "../../packages/core-rust/crates/anima-model-adapters" }
+anima-model-adapters = { path = "../../packages/core-rust/crates/anima-model-adapters", features = ["kokoro"] }
 anima-memory = { path = "../../packages/core-rust/crates/anima-memory", features = ["locomo-eval"] }
 anima-acp = { path = "../../packages/core-rust/crates/anima-acp" }
 anima-process = { path = "../../packages/core-rust/crates/anima-process" }
@@ -38,11 +38,13 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = "0.10"
 iana-time-zone = "0.1"
 fastembed = { version = "7.2", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"] }
+flate2 = { version = "=1.1.9", default-features = false, features = ["rust_backend"] }
 futures = "0.3"
 keyring = "4.1.6"
 meval = "0.2"
 regex = "1"
 unicode-normalization = "0.1"
+unicode-segmentation = "1.13"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "stream"] }
 rmcp = { version = "=3.6.0", default-features = false, features = ["client", "transport-streamable-http-client", "transport-async-rw"] }
 process-wrap = { version = "=10.0.1", default-features = false, features = ["std", "tokio1", "creation-flags", "job-object", "kill-on-drop", "process-group"] }
@@ -55,7 +57,8 @@ serde_yaml = "0.9"
 sqlx = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["request-id", "timeout", "trace"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time", "process", "io-util"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time", "process", "io-util", "fs"] }
+tar = { version = "0.4", default-features = false }
 tempfile = "=3.27.0"
 tokio-util = { version = "=0.7.18", features = ["rt"] }
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
@@ -65,6 +68,7 @@ uuid = { version = "1", features = ["v4"] }
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 zeroize = "1.9"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 twilight-gateway = { version = "=0.17.1", default-features = false, features = ["rustls-webpki-roots"] }
 twilight-model = "=0.17.1"
 
@@ -92,7 +96,6 @@ path = "tests/fixtures/mcp_stdio_peer.rs"
 workspace = true
 
 [dev-dependencies]
-flate2 = { version = "=1.1.9", default-features = false, features = ["rust_backend"] }
 png = "0.18.1"
 rawzip = { version = "=0.5.2", default-features = false, features = ["std"] }
 anima-harness = { path = "../../packages/core-rust/crates/anima-harness", features = ["test-support"] }

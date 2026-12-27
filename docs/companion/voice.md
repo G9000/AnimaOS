@@ -2,9 +2,30 @@
 
 Anima can upload a selected WAV file and, when the server is explicitly
 configured, transcribe it with local Whisper or the OpenAI Platform API. The console can also
-record a short WAV locally for that same attachment flow. Browser dictation and
-browser read-aloud remain separate controls. Native speech output can generate
-audio for one selected saved assistant reply with its own server opt-in.
+record a short WAV locally for that same attachment flow. Choose how to hear
+replies separately from how you dictate.
+
+## Hear a reply with a local voice
+
+1. Open **Settings → You and Anima → Voice**. **Read aloud with** defaults
+   to **Ming · Local** with Emma. AnimaOS keeps your existing voice choice.
+   For a smaller CPU model, choose **Kokoro · Local**.
+2. Choose **Download** to approve the selected pack on the computer running
+   AnimaOS. Ming needs about 1.8 GB from Hugging Face and GitHub. Kokoro
+   needs 95 MB from Hugging Face. A retry reuses completed, verified files.
+3. Select a voice and choose **Preview**. Ming offers Emma and James for
+   American English, Charlotte and George for British English. Kokoro offers
+   Heart and Michael for American English, Emma and George for British English.
+   Each model remembers its own voice in this browser.
+4. In your own Web Chat, use **Read aloud** on a saved assistant reply.
+   You can cancel preparation or stop playback. To hear answers to messages
+   you dictated, turn on **Read replies aloud**.
+
+Both local engines work offline after installation without an API key, Python
+or a microphone. Ming can use a compatible GPU. On a slower computer choose
+Kokoro. An unavailable model reports an error and keeps your selection. Switch
+to **Browser** for other languages or long replies. Some browser voices send
+text to an online service.
 
 ## Dictate into a chat draft
 
@@ -14,7 +35,8 @@ start and stop, or press **Ctrl+Shift+D** (**⌘+Shift+D** on Mac) in the compos
 hold the mic or focus it and hold **Space**. Releasing inserts text into your
 draft. You decide when to send it.
 
-Under **Profile → Chat microphone**, choose where speech is processed.
+Under **Settings → You and Anima → Voice → Chat microphone**, choose where
+speech is processed.
 
 - **Prefer local** is the default. On localhost with microphone capture support,
   the console checks the daemon's configuration before requesting the mic.
@@ -52,13 +74,13 @@ chat, attachment or message. A silent recording reports **No speech detected**.
 
 ## Speak a selected reply
 
-In your own existing Web Chat, choose an eligible assistant reply and review the
-OpenAI transfer and API charge notice. **Generate speech with OpenAI API** makes
-one request; **Play speech** is a separate explicit action. **Stop speech** stops
-the player, and **Discard speech** clears the local candidate. Nothing plays
-automatically. Configuration, fixed voice, limits and cleanup behavior are in
-[native speech output](speech-output.md). Browser Read aloud remains available
-as a separate action, including for replies beyond the native input limit.
+In your own Web Chat, choose an eligible message in **Assistant reply for
+speech**. Choose **Generate speech with Ming** or **Generate speech with
+Kokoro** according to the local model selected in settings.
+With Browser selected, this separate panel offers the optional OpenAI API.
+Review its transfer and charge notice before generating audio. Use **Play
+speech** to listen, **Stop speech** to stop and **Discard speech** to clear
+the clip. See [speech output](speech-output.md) for setup and limits.
 
 ## Record locally
 
@@ -121,11 +143,11 @@ retention and download rules.
 Native transcription is disabled by default. Set the following variables for the
 daemon and restart it to use local Whisper.
 
-| Variable | Value |
-| --- | --- |
-| `ANIMAOS_STT_ENABLED` | `true` |
-| `ANIMAOS_STT_PROVIDER` | `local` |
-| `ANIMAOS_STT_PYTHON` | Absolute path to a Python executable with `faster-whisper` installed |
+| Variable                | Value                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ANIMAOS_STT_ENABLED`   | `true`                                                                                                     |
+| `ANIMAOS_STT_PROVIDER`  | `local`                                                                                                    |
+| `ANIMAOS_STT_PYTHON`    | Absolute path to a Python executable with `faster-whisper` installed                                       |
 | `ANIMAOS_STT_MODEL_DIR` | Absolute path to a downloaded CTranslate2 Whisper model directory containing `model.bin` and its tokenizer |
 
 Open **Add → Transcribe audio**, record and add a WAV or select an uploaded

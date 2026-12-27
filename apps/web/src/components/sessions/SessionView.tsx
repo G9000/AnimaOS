@@ -624,6 +624,11 @@ export function SessionView({
       composer.disabled ||
       composer.offline ||
       composer.voiceDisabled === true,
+    session?.kind === 'chat' &&
+      composer.nativeVoice?.agentId === session.agentId &&
+      composer.nativeVoice.sessionId === session.id
+      ? { agentId: session.agentId, sessionId: session.id, messages }
+      : undefined,
   );
   const speaking = readAloud.speakingMessageId !== null;
   useEffect(() => {
@@ -1035,7 +1040,12 @@ export function SessionView({
       )}
       {readAloud.error && (
         <p role="alert" className="px-4 text-sm text-danger">
-          {readAloud.error}
+          {readAloud.error}{' '}
+          {readAloud.showVoiceSettings && (
+            <a className="underline" href="#/you/voice">
+              Voice settings
+            </a>
+          )}
         </p>
       )}
       {footer.kind !== 'composer' && (

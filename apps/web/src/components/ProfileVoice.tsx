@@ -4,13 +4,19 @@ import {
   readPreferredVoice,
   savePreferredVoice,
 } from '../lib/voice-preference';
-import { saveVoiceSettings, useVoiceSettings } from '../lib/voice-settings';
+import {
+  localVoice,
+  saveVoiceSettings,
+  useVoiceSettings,
+} from '../lib/voice-settings';
 import {
   SettingsCard,
+  SettingsChoice,
   SettingsRow,
   SettingsSection,
 } from './settings/SettingsKit';
 import { VoiceInputSettings } from './voice/VoiceInputSettings';
+import { LocalVoiceSettings } from './voice/LocalVoiceSettings';
 
 function synthesisOrNull(): SpeechSynthesis | null {
   if (
@@ -22,14 +28,12 @@ function synthesisOrNull(): SpeechSynthesis | null {
   return window.speechSynthesis;
 }
 
-/** Browser playback preferences and device-wide microphone controls. */
-export function ProfileVoice({ agentName }: { agentName: string }) {
+function BrowserVoice({ agentName }: { agentName: string }) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(
     () => synthesisOrNull()?.getVoices() ?? [],
   );
   const [chosen, setChosen] = useState(() => readPreferredVoice() ?? '');
   const [playing, setPlaying] = useState(false);
-  const voiceSettings = useVoiceSettings();
 
   useEffect(() => {
     const synthesis = synthesisOrNull();
@@ -73,49 +77,85 @@ export function ProfileVoice({ agentName }: { agentName: string }) {
   };
 
   return (
+    <SettingsRow
+      className="profile-playback"
+      title="Voice"
+      description={
+        synthesis
+          ? 'For replies it reads aloud'
+          : 'Speech playback is unavailable in this browser'
+      }
+      control={
+        <>
+          {canChoose && (
+            <select
+              id="settings-browser-voice"
+              aria-label="Voice"
+              className="field"
+              title={voiceSummary}
+              value={voice ? chosen : ''}
+              onChange={(event) => {
+                setChosen(event.target.value);
+                savePreferredVoice(event.target.value || null);
+              }}
+            >
+              <option value="">This computer’s own</option>
+              {voices.map((item) => (
+                <option key={item.voiceURI} value={item.voiceURI}>
+                  {item.name} · {item.lang}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            type="button"
+            className="ui-button"
+            disabled={!synthesis}
+            onClick={preview}
+          >
+            {playing ? 'Stop' : 'Preview'}
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+export function ProfileVoice({ agentName }: { agentName: string }) {
+  const voiceSettings = useVoiceSettings();
+  const local = localVoice(voiceSettings);
+  return (
     <SettingsSection title="Voice" part="voice" note="For all agents">
       <SettingsCard>
         <SettingsRow
-          className="profile-playback"
-          title="Voice"
+          title="Read aloud with"
           description={
-            synthesis
-              ? 'For replies it reads aloud'
-              : 'Speech playback is unavailable in this browser'
+            local
+              ? local.engine === 'ming'
+                ? 'Expressive English AI voices. Ming uses your GPU when available and can be slower on a CPU.'
+                : 'Lightweight AI voices for English replies'
+              : 'Some browser voices use an online service'
           }
           control={
-            <>
-              {canChoose && (
-                <select
-                  id="settings-voice"
-                  aria-label="Voice"
-                  className="field"
-                  title={voiceSummary}
-                  value={voice ? chosen : ''}
-                  onChange={(event) => {
-                    setChosen(event.target.value);
-                    savePreferredVoice(event.target.value || null);
-                  }}
-                >
-                  <option value="">This computer’s own</option>
-                  {voices.map((item) => (
-                    <option key={item.voiceURI} value={item.voiceURI}>
-                      {item.name} · {item.lang}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <Button
-                type="button"
-                className="ui-button"
-                disabled={!synthesis}
-                onClick={preview}
-              >
-                {playing ? 'Stop' : 'Preview'}
-              </Button>
-            </>
+            <SettingsChoice
+              label="Read aloud with"
+              value={voiceSettings.playbackEngine}
+              options={[
+                { value: 'ming', label: 'Ming · Local' },
+                { value: 'kokoro', label: 'Kokoro · Local' },
+                { value: 'browser', label: 'Browser' },
+              ]}
+              onChange={(playbackEngine) =>
+                saveVoiceSettings({ playbackEngine })
+              }
+            />
           }
         />
+        {local ? (
+          <LocalVoiceSettings key={local.engine} {...local} />
+        ) : (
+          <BrowserVoice agentName={agentName} />
+        )}
         <SettingsRow
           as="label"
           title="Read replies aloud"

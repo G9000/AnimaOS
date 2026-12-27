@@ -89,7 +89,9 @@ pub(crate) fn offline_project_runtime(
             .with_pooling(Pooling::Mean);
     let model = TextEmbedding::try_new_from_user_defined(
         model,
-        InitOptionsUserDefined::new().with_max_length(512),
+        InitOptionsUserDefined::new()
+            .with_environment(anima_model_adapters::onnx_environment()?)
+            .with_max_length(512),
     )
     .map_err(super::fastembed_error)?;
     Ok(MemoryEmbeddingRuntime::from_provider(

@@ -16,8 +16,19 @@ export type {
   SessionImages,
 } from './images.js';
 export { DICTATION_LANGUAGES, VoiceClient } from './voice.js';
-export { SpeechClient, speechTextIsValid } from './speech.js';
+export {
+  isKokoroVoice,
+  isMingVoice,
+  KOKORO_VOICES,
+  MING_VOICES,
+  SpeechClient,
+  speechTextIsValid,
+} from './speech.js';
 export type {
+  KokoroStatus,
+  KokoroVoice,
+  MingStatus,
+  MingVoice,
   SpeechAvailabilityReason,
   SpeechCapabilities,
   SpeechGenerateInput,

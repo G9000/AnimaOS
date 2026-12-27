@@ -1,4 +1,5 @@
 use super::*;
+mod local_routes;
 use crate::{
     history::conformance::history_message,
     sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource},
@@ -258,6 +259,76 @@ async fn exact_saved_reply_without_workspace_returns_fixture_and_retains_physica
         .unwrap()
         .unwrap();
     assert_eq!(record.message.content.text, TEXT);
+}
+
+#[tokio::test]
+async fn a_fresh_reply_waits_for_saved_history_and_rechecks_it_before_dispatch() {
+    for outcome in ["saved", "changed", "cancelled", "unsaved"] {
+        let (state, agent) = fixture().await;
+        let history = crate::history::HistoryService::ephemeral();
+        let mut reply = history_message(
+            "reply-1",
+            &agent,
+            "chat:speech",
+            MessageRole::Assistant,
+            TEXT,
+            1,
+        )
+        .message;
+        {
+            let mut guard = state.write().await;
+            guard.set_history(history.clone());
+            let adapter = guard.profile_model_adapter();
+            let mut snapshot = guard.agents[&agent].snapshot();
+            snapshot.messages.push(reply.clone());
+            guard.agents.insert(
+                agent.clone(),
+                anima_core::AgentRuntime::from_snapshot(snapshot, adapter),
+            );
+        }
+        let port = FakePort::new(1);
+        let service = service(port.clone());
+        let cancel = CancelSignal::new();
+        let pending = service.perform(
+            &state,
+            &agent,
+            "chat:speech",
+            "reply-1",
+            SpeechText::new(TEXT.into()).unwrap(),
+            &cancel,
+            Instant::now() + OPERATION_BUDGET,
+        );
+        tokio::pin!(pending);
+        assert!(futures::poll!(pending.as_mut()).is_pending());
+        assert_eq!(port.calls.load(Ordering::SeqCst), 0);
+        assert!(state.try_write().is_ok());
+        match outcome {
+            "changed" => reply.content.text = "A different reply".into(),
+            "cancelled" => cancel.cancel(),
+            _ => {}
+        }
+        let limit = if outcome == "unsaved" {
+            Duration::from_secs(5)
+        } else {
+            history.enqueue_committed(&agent, "chat:speech", &[reply]);
+            history
+                .flush_once(&state, &tokio::sync::Mutex::new(()), 2)
+                .await
+                .unwrap();
+            Duration::from_secs(1)
+        };
+        let result = tokio::time::timeout(limit, pending).await.unwrap();
+        match outcome {
+            "saved" => assert_eq!(result.unwrap().wav_bytes(), WAV),
+            "changed" | "unsaved" => assert!(matches!(result, Err(ServiceError::NotFound))),
+            "cancelled" => assert!(matches!(result, Err(ServiceError::Cancelled))),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            port.calls.load(Ordering::SeqCst),
+            usize::from(outcome == "saved")
+        );
+    }
 }
 
 #[tokio::test]
