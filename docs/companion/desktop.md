@@ -42,6 +42,9 @@ check the app before attempting it again.
   `value` and replaces the whole field with up to 512 UTF-8 bytes. Every action
   spends the observation. Changed controls require a fresh read. A changed
   window identity or title ends sharing.
+- Text replacement is limited to standard native Win32 and Windows Forms
+  single-line edit controls. WPF fields and other controls whose line mode
+  cannot be confirmed remain read-only, even when their text fits on one line.
 - The live approval shows the exact proposed text. Saved tool calls, activity
   cards, action receipts and approval records omit the `value` argument's text.
   Text you put in a message or share through an approved read can still
@@ -67,8 +70,9 @@ scheduled tasks and runs with a selected browser cannot use these tools. Use
 
 The opt-in test starts a transparent, disposable Windows Forms app. It uses
 that app's own identity in place of the interactive picker. It checks protected
-fields, Unicode text entry, a single button invocation, independent readback
-and rejection of stale requests. From the checkout root on Windows, run
+fields, multiline Windows Forms and WPF fields, Unicode text entry, a single
+button invocation, independent readback and rejection of stale requests.
+From the checkout root on Windows, run
 
 ```powershell
 bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib tools::desktop::tests::native::desktop_real_window_value_invoke_and_readback -- --ignored --exact

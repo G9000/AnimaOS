@@ -457,6 +457,15 @@ mod native {
             },
         });
         let initial = owner.observe().await;
+        for name in ["Multiline notes", "WPF notes"] {
+            let notes = initial["controls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["name"] == name)
+                .expect("the fixture exposes its multiline field");
+            assert_eq!(notes["actions"], serde_json::json!([]), "{name}");
+        }
         let label = "Anima — 你好";
         let edit = target(&initial, "Test field", Some(label));
         let result = owner.allow(edit.clone()).await;

@@ -131,7 +131,13 @@ function Get-AnimaControl($node) {
         if ($node.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern)) {
             $value = [string]$pattern.Current.Value
             if ($value.Length -gt 512 -or $value -match '[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]') { return }
-            $edit = $details.IsEnabled -and !$pattern.Current.IsReadOnly
+            # WPF exposes multiline text as Edit with ValuePattern even for an empty document.
+            # The standard native EDIT proxy distinguishes multiline controls as Document.
+            $nativeEdit = $details.NativeWindowHandle -ne 0 -and (
+                ($details.FrameworkId -eq 'Win32' -and $details.ClassName -eq 'Edit') -or
+                ($details.FrameworkId -eq 'WinForm' -and $details.ClassName -match '^WindowsForms\d+\.EDIT\.app\.')
+            )
+            $edit = $nativeEdit -and $details.IsEnabled -and !$pattern.Current.IsReadOnly
         }
     }
     [ordered]@{runtimeId=$id;role=$role;name=$name;value=$value;canInvoke=$invoke;canEdit=$edit}
