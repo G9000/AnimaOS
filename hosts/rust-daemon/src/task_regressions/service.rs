@@ -36,6 +36,7 @@ pub(super) fn source_fingerprint() -> String {
     FINGERPRINT.get_or_init(|| {
     let mut digest = Sha256::new();
     for bytes in [include_bytes!("service.rs").as_slice(), include_bytes!("runner.rs").as_slice(),
+        include_bytes!("../usage/evaluation.rs").as_slice(),
         include_bytes!("fixture_tools.rs").as_slice(), include_bytes!("contracts.rs").as_slice(),
         include_bytes!("../../../../packages/core-rust/crates/anima-core/src/runtime.rs").as_slice(),
         include_bytes!("../../../../packages/core-rust/crates/anima-core/src/execution_limits.rs").as_slice(),

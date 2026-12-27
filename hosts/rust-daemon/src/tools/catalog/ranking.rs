@@ -1,8 +1,8 @@
 //! Relevance for `search_tools`. Each query word is weighted by how rare it is
 //! in the catalog (IDF), matched against a tool's name words (and MCP identity
-//! words) more strongly than its description, and compared by inflected form
-//! so "events" finds "event" and "stored" finds "store". A short list of
-//! concepts lets everyday words reach tool vocabulary ("email" finds "mail",
+//! words) more strongly than its description, and compared by inflected form.
+//! Compound nouns and verb particles are resolved before removing stop words.
+//! Related concepts let everyday words reach tool vocabulary ("email" finds "mail",
 //! "reminder" finds "automation") at reduced weight. A tool must account for a
 //! minimum share of the query's weight, so requests the catalog cannot serve
 //! return nothing instead of tools that share one incidental word or only a
@@ -15,6 +15,8 @@ use std::collections::BTreeSet;
 const NAME_WEIGHT: f64 = 3.0;
 const KEYWORD_WEIGHT: f64 = 2.0;
 const DESCRIPTION_WEIGHT: f64 = 1.0;
+/// Examples and caveats after the opening sentence are secondary evidence.
+const DETAIL_WEIGHT: f64 = 0.5;
 /// A match reached only through a related concept counts half.
 const RELATED_WEIGHT: f64 = 0.5;
 /// Minimum share of the query's IDF weight a tool must match.
@@ -35,11 +37,12 @@ const STOP_WORDS: &[&str] = &[
 /// Groups of words that name the same capability. Every member reaches every
 /// other member. Keep groups to general vocabulary, never to one query.
 const CONCEPTS: &[&[&str]] = &[
-    &["email", "mail", "inbox", "gmail", "outlook"],
+    &["email", "mail", "mailbox", "inbox", "gmail", "outlook"],
     &["remind", "reminder", "automation", "alarm"],
     &[
         "automation",
         "recurring",
+        "repeat",
         "daily",
         "weekly",
         "hourly",
@@ -48,7 +51,7 @@ const CONCEPTS: &[&[&str]] = &[
         "every",
         "schedule",
     ],
-    &["meeting", "appointment", "event", "calendar"],
+    &["meeting", "appointment", "event", "calendar", "agenda"],
     &["date", "today", "time", "clock", "timezone"],
     &[
         "math",
@@ -63,7 +66,7 @@ const CONCEPTS: &[&[&str]] = &[
     ],
     &["terminal", "shell", "bash", "console"],
     &["remember", "memory", "memorize", "recall", "know"],
-    &["delete", "remove", "erase", "forget"],
+    &["delete", "remove", "erase", "forget", "discard"],
     &["cancel", "delete"],
     &[
         "webpage", "website", "page", "web", "url", "link", "site", "internet", "online",
@@ -75,32 +78,42 @@ const CONCEPTS: &[&[&str]] = &[
         "illustration",
         "drawing",
         "draw",
+        "sketch",
     ],
     &["task", "todo", "checklist"],
     &["conversation", "chat", "talk", "discuss", "discussion"],
-    &["search", "find", "look", "lookup"],
+    &["search", "find", "look", "lookup", "locate"],
     &["create", "make", "new", "add", "compose"],
     &["draft", "compose"],
-    &["read", "open", "show", "view", "content"],
-    &["update", "change", "edit", "modify", "move", "reschedule"],
+    &["read", "open", "show", "view", "content", "display", "see"],
+    &[
+        "update",
+        "change",
+        "edit",
+        "modify",
+        "move",
+        "reschedule",
+        "amend",
+    ],
     &["run", "execute", "start", "launch"],
-    &["stop", "pause", "halt", "disable"],
-    &["file", "folder", "directory", "dir"],
+    &["stop", "pause", "halt", "disable", "suspend"],
+    &["resume", "enable", "unpause"],
+    &["folder", "directory", "dir"],
+    &["background", "bg"],
+    &["app", "application"],
     &["code", "codebase", "repository", "repo"],
     &["save", "store", "write", "persist"],
     &["download", "fetch", "retrieve"],
-    &["agent", "assistant", "helper"],
+    &["agent", "assistant", "helper", "teammate"],
     &["news", "latest"],
 ];
 
-/// Verbs that say little without their object: people book meetings and
-/// flights, and transfer files and money. When such verbs are all a tool shares
-/// with a longer request, the request is about something else. Leave out verbs
-/// that name a capability alone ("remind", "forget") and those a general tool
-/// here applies to any object ("open", "find", "run", "create", "delete").
-const OBJECT_VERBS: &[&str] = &[
-    "book", "check", "complete", "move", "pause", "restore", "resume", "send", "share", "transfer",
-    "trigger",
+/// Ambiguous words need a matching subject in a longer query.
+/// A task list can track tasks, but tracking parcels is a different capability.
+const NEEDS_CONTEXT: &[&str] = &[
+    "book", "browse", "cancel", "check", "click", "complete", "disable", "enable", "move", "new",
+    "pause", "press", "restore", "resume", "select", "send", "share", "suspend", "text", "track",
+    "transfer", "trigger", "type", "unpause",
 ];
 
 /// What the ranker reads from one catalog entry.
@@ -120,14 +133,60 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
 /// Words that carry meaning: no stop words, and nothing starting with a digit
 /// (quantities, dates and times are arguments, not capabilities).
 fn content_words(text: &str) -> Vec<String> {
+    distinct_content(words(text))
+}
+
+fn distinct_content(tokens: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    words(text)
+    tokens
         .filter(|word| {
             !STOP_WORDS.contains(&word.as_str())
                 && !word.chars().next().is_some_and(char::is_numeric)
         })
         .filter(|word| seen.insert(word.clone()))
         .collect()
+}
+
+/// Resolve short lexical units only in the query. "On" and "off" otherwise
+/// disappear, leaving opposite requests with exactly the same evidence.
+fn query_words(text: &str) -> Vec<String> {
+    let mut tokens: Vec<_> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .flat_map(|part| {
+            let word = part.trim_matches('-');
+            if word.eq_ignore_ascii_case("to-do") || word.eq_ignore_ascii_case("to-dos") {
+                words("todo")
+            } else {
+                words(word)
+            }
+        })
+        .collect();
+    for i in 1..tokens.len() {
+        let first = tokens[i - 1].as_str();
+        let second =
+            if matches!(first, "turn" | "switch") && !matches!(tokens[i].as_str(), "on" | "off") {
+                tokens.len() - 1
+            } else {
+                i
+            };
+        let next = tokens.get(i + 1).map(String::as_str);
+        let combined = match (first, tokens[second].as_str()) {
+            ("to", "do") if matches!(next, Some("list" | "lists")) => "todo",
+            ("check", "list") => "checklist",
+            ("e", "mail") => "email",
+            ("web", "page") => "webpage",
+            ("file", "name") => "filename",
+            ("screen", "shot") => "screenshot",
+            ("add", "up") => "sum",
+            ("turn" | "switch", "off") => "disable",
+            ("turn" | "switch", "on") => "enable",
+            ("call", "off") => "cancel",
+            _ => continue,
+        };
+        tokens[i - 1] = combined.to_owned();
+        tokens[second].clear();
+    }
+    distinct_content(tokens.into_iter().filter(|token| !token.is_empty()))
 }
 
 /// The word and its likely uninflected forms. Two words match when these
@@ -150,6 +209,11 @@ fn forms(word: &str) -> BTreeSet<String> {
     }
     let mut out = BTreeSet::from([word.to_string()]);
     let length = word.chars().count();
+    if let Some(stem) = word.strip_suffix('s').unwrap_or(word).strip_suffix("ation") {
+        if stem.chars().count() >= 3 {
+            out.insert(format!("{stem}ate"));
+        }
+    }
     if length > 4 && word.ends_with("ies") {
         out.insert(format!("{}y", &word[..word.len() - 3]));
     }
@@ -183,25 +247,39 @@ fn forms_of(words: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 fn capability_words(name: &str) -> &'static str {
     match name {
         "read_file" => "open view text source contents",
-        "edit_file" => "patch replace modify source code",
+        "edit_file" => "patch replace modify source code line",
+        "list_dir" => "directory folder browse",
         "clarify" => "ask owner question missing details information clarify",
         "write_file" => "save create overwrite script",
         "bash" => "run program script",
         "app_start" => "interactive program",
-        "grep" => "search match pattern regex mention contain lines files",
+        "app_send" => "type press keys enter",
+        "bg_list" => "process",
+        "grep" => "search match pattern regex mention contain lines files occurrence",
         "glob" => "filename wildcard path",
-        "calculate" => "math arithmetic multiply divide subtract percentage",
+        "calculate" => "math arithmetic multiply divide subtract percentage sum",
+        "get_current_time" => "date weekday timezone",
         "memory_add" => "remember memorize preference prefer fact",
-        "memory_search" => "recall remember knowledge facts preferences",
+        "memory_search" => "recall remember know knowledge facts preferences retrieve",
         "memory_remove" => "forget erase delete",
         "memory_update" => "correct replace revise",
         "search_conversations" => "history discussion talk earlier previous past",
+        "todo_read" => "task checklist",
+        "todo_write" => "task checklist track update",
         "create_automation" => "schedule remind reminder recurring alarm",
+        "list_automations" => "scheduled recurring",
+        "pause_automation" => "disable",
+        "resume_automation" => "enable",
+        "browser_observe" => "screenshot",
+        "browser_act" => "click type select press scroll page button field",
         "browser_transfer" => "file",
+        "calendar_list_events" => "agenda",
         "calendar_create_event" => "book meeting appointment",
         "calendar_update_event" => "reschedule move appointment",
+        "calendar_delete_event" => "cancel",
         "mail_list_messages" => "inbox unread messages",
-        "generate_image" => "illustrate draw paint",
+        "mail_create_draft" => "compose",
+        "generate_image" => "illustrate draw paint sketch",
         "show_result" => "present visual result",
         _ => "",
     }
@@ -211,6 +289,7 @@ struct Indexed {
     name: BTreeSet<String>,
     keywords: BTreeSet<String>,
     description: BTreeSet<String>,
+    details: BTreeSet<String>,
 }
 
 impl Indexed {
@@ -221,6 +300,8 @@ impl Indexed {
             KEYWORD_WEIGHT
         } else if !self.description.is_disjoint(term) {
             DESCRIPTION_WEIGHT
+        } else if !self.details.is_disjoint(term) {
+            DETAIL_WEIGHT
         } else {
             0.0
         }
@@ -239,16 +320,23 @@ fn related(term: &BTreeSet<String>) -> BTreeSet<&'static str> {
 /// Scores every entry for `query`. Returns `(index, score)` for entries that
 /// qualify, unsorted; a higher score is more relevant.
 pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)> {
-    let query = content_words(query);
+    let query = query_words(query);
     if query.is_empty() || entries.is_empty() {
         return Vec::new();
     }
     let indexed: Vec<_> = entries
         .iter()
-        .map(|entry| Indexed {
-            name: forms_of(words(entry.name).chain(entry.identity_words.iter().cloned())),
-            keywords: forms_of(words(capability_words(entry.name))),
-            description: forms_of(content_words(entry.description)),
+        .map(|entry| {
+            let (description, details) = entry
+                .description
+                .split_once(". ")
+                .unwrap_or((entry.description, ""));
+            Indexed {
+                name: forms_of(words(entry.name).chain(entry.identity_words.iter().cloned())),
+                keywords: forms_of(words(capability_words(entry.name))),
+                description: forms_of(content_words(description)),
+                details: forms_of(content_words(details)),
+            }
         })
         .collect();
     let idf = |term: &BTreeSet<String>| -> f64 {
@@ -268,8 +356,8 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             let member_weight = idf(&member);
             members.push((member, member_weight));
         }
-        let needs_object = OBJECT_VERBS.iter().any(|verb| term.contains(*verb));
-        terms.push((term, weight, members, needs_object));
+        let needs_context = NEEDS_CONTEXT.iter().any(|word| term.contains(*word));
+        terms.push((term, weight, members, needs_context));
     }
     let total: f64 = terms.iter().map(|(_, weight, ..)| weight).sum();
     indexed
@@ -280,14 +368,16 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             let mut matched = 0;
             let mut anchored = false;
             let mut direct_anchor = false;
-            let mut beyond_object_verbs = false;
-            for (term, weight, related, needs_object) in &terms {
+            let mut has_subject = false;
+            for (term, weight, related, needs_context) in &terms {
                 let direct_weight = entry.weight(term);
                 let direct = direct_weight * weight;
+                let mut primary = direct_weight >= DESCRIPTION_WEIGHT;
                 let via = related
                     .iter()
                     .map(|(member, member_weight)| {
                         let strength = entry.weight(member);
+                        primary |= strength >= DESCRIPTION_WEIGHT;
                         anchored |= strength > DESCRIPTION_WEIGHT;
                         strength * member_weight
                     })
@@ -296,7 +386,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
                 direct_anchor |= direct_weight > DESCRIPTION_WEIGHT;
                 if direct > 0.0 || via > 0.0 {
                     matched += 1;
-                    beyond_object_verbs |= !needs_object;
+                    has_subject |= !needs_context && primary;
                 }
                 if direct > 0.0 {
                     score += direct.max(via);
@@ -315,7 +405,7 @@ pub(super) fn score(query: &str, entries: &[RankInput<'_>]) -> Vec<(usize, f64)>
             } else {
                 query.len() == 1 || matched >= 2 || anchored || direct_anchor
             };
-            let supported = supported && (beyond_object_verbs || matched == terms.len());
+            let supported = supported && (has_subject || matched == terms.len());
             (supported && score > 0.0 && covered >= total * MIN_COVERAGE).then_some((index, score))
         })
         .collect()
@@ -364,6 +454,8 @@ mod tests {
         assert!(!forms("stored").is_disjoint(&forms("store")));
         assert!(!forms("running").is_disjoint(&forms("run")));
         assert!(!forms("entries").is_disjoint(&forms("entry")));
+        assert!(!forms("calculations").is_disjoint(&forms("calculate")));
+        assert!(!forms("automated").is_disjoint(&forms("automation")));
         assert!(forms("notes").is_disjoint(&forms("not")));
         assert!(forms("address").is_disjoint(&forms("addres")));
     }
@@ -420,7 +512,103 @@ mod tests {
         ];
         assert!(score("order a pizza with extra cheese and olives", &entries).is_empty());
         assert!(score("order lunch", &entries).is_empty());
+        assert!(score("respond to a text", &entries).is_empty());
         assert_eq!(top("open handbook.txt", &entries), ["read_file"]);
+    }
+
+    #[test]
+    fn compound_nouns_survive_stop_words_and_distinguish_actions() {
+        let entries = [
+            entry("list_workflows", "List saved workflows and steps."),
+            entry("todo_read", "Read the persisted workspace todo list."),
+            entry("todo_write", "Persist the structured workspace todo list."),
+            entry("write_file", "Create or overwrite a file."),
+        ];
+        for (query, expected) in [
+            ("display my to-do list", "todo_read"),
+            ("read my TO-DOS", "todo_read"),
+            ("update a to do list", "todo_write"),
+            ("track tasks for the move", "todo_write"),
+            ("read the check-list", "todo_read"),
+        ] {
+            let found = top(query, &entries);
+            assert_eq!(found.first().map(String::as_str), Some(expected), "{query}");
+        }
+        assert!(top("what to do about a flat tire", &entries).is_empty());
+        assert!(top("track my parcel", &entries).is_empty());
+    }
+
+    #[test]
+    fn action_phrases_require_a_supported_object() {
+        let entries = [
+            entry("pause_automation", "Turn off an automation."),
+            entry("resume_automation", "Turn on an automation."),
+            entry("calendar_delete_event", "Draft deletion of an event."),
+            entry("calendar_create_event", "Draft a calendar event."),
+            entry(
+                "wait_worker",
+                "Wait for a job. Live progress stops at timeout.",
+            ),
+        ];
+        for (query, expected) in [
+            ("switch off the reminder", "pause_automation"),
+            ("switch my automation off", "pause_automation"),
+            ("turn on my automation", "resume_automation"),
+            ("turn the reminder on", "resume_automation"),
+            ("call off the meeting", "calendar_delete_event"),
+        ] {
+            let found = top(query, &entries);
+            assert_eq!(found.first().map(String::as_str), Some(expected), "{query}");
+        }
+        for query in [
+            "switch off the heater",
+            "turn on the oven",
+            "call off the race",
+            "turn off live sports",
+        ] {
+            assert!(top(query, &entries).is_empty(), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_capability_beats_an_example_in_an_unrelated_description() {
+        let entries = [
+            entry(
+                "run_program",
+                "Run scripts. For example, open ledger.txt and display the contents.",
+            ),
+            entry("read_file", "Read workspace data."),
+        ];
+        assert_eq!(
+            top("open ledger.txt and display the contents", &entries)[0],
+            "read_file"
+        );
+    }
+
+    #[test]
+    fn control_vocabulary_matches_actions_without_selecting_a_provider() {
+        let entries = [
+            entry("browser_act", "Act on an observed node."),
+            entry("browser_observe", "Observe bounded page evidence."),
+            entry("browser_navigate", "Navigate to an approved URL."),
+            entry("web_fetch", "Fetch public text."),
+        ];
+        for (query, expected) in [
+            ("click the page button", "browser_act"),
+            ("take a browser screen shot", "browser_observe"),
+            ("scroll in the browser", "browser_act"),
+        ] {
+            let found = top(query, &entries);
+            assert_eq!(found.first().map(String::as_str), Some(expected), "{query}");
+        }
+        assert!(top("click the page button", &entries[3..]).is_empty());
+        for query in [
+            "press the shirt",
+            "click your fingers",
+            "what type of flower is this",
+        ] {
+            assert!(top(query, &entries).is_empty(), "{query}");
+        }
     }
 
     #[test]

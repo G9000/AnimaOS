@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Packages an already-built native-install binary. No dependency installation,
 // application launch, signing, publication, or user configuration changes occur.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -27,7 +28,31 @@ function version() {
   return value;
 }
 
-export function configuration(platform, arch, binary, output, assets) {
+export function debianDependencies(binary, run = spawnSync) {
+  const root = mkdtempSync(join(tmpdir(), 'anima-shlibs-'));
+  try {
+    mkdirSync(join(root, 'debian'));
+    writeFileSync(join(root, 'debian/control'),
+      'Source: anima\nSection: utils\nPriority: optional\n\n' +
+      'Package: anima\nArchitecture: amd64\nDescription: Anima local agent runtime\n');
+    const result = run('dpkg-shlibdeps', ['-O', '-e' + resolve(binary)], {
+      cwd: root, encoding: 'utf8', timeout: 60_000,
+    });
+    if (result.error || result.status !== 0) {
+      throw new Error(`dpkg-shlibdeps failed. Install dpkg-dev and the runtime libraries. ${result.error?.message || result.stderr?.trim() || result.status}`);
+    }
+    const match = /^shlibs:Depends=([^\r\n]+)$/.exec(result.stdout.trim());
+    const dependencies = match?.[1].split(',').map((item) => item.trim());
+    if (!dependencies?.some((item) => /^libc6 \(>= [^)]+\)$/.test(item)) || dependencies.includes('')) {
+      throw new Error('dpkg-shlibdeps did not report a usable libc6 dependency');
+    }
+    return dependencies;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+export function configuration(platform, arch, binary, output, assets, libraries = []) {
   const selected = PLATFORMS[`${platform}-${arch}`];
   if (!selected) throw new Error(`Native packaging is not configured for ${platform}-${arch}`);
   const config = {
@@ -54,7 +79,7 @@ export function configuration(platform, arch, binary, output, assets) {
   } else {
     config.deb = {
       packageName: 'anima', section: 'utils',
-      depends: ['libc6 (>= 2.35)', 'libgcc-s1', 'xdg-utils'],
+      depends: [...libraries, 'xdg-utils'],
     };
   }
   return config;
@@ -195,8 +220,9 @@ export function main(args = process.argv.slice(2)) {
   if (!existsSync(binary) || !statSync(binary).isFile()) {
     throw new Error(`Missing native-install release binary: ${binary}. Build anima with --features bundled-ui,native-install first.`);
   }
-  const config = configuration(process.platform, process.arch, binary, output, assets);
   checkBinary(binary);
+  const libraries = process.platform === 'linux' ? debianDependencies(binary) : [];
+  const config = configuration(process.platform, process.arch, binary, output, assets, libraries);
   const command = tool();
   generateAssets(assets);
   mkdirSync(output, { recursive: true });

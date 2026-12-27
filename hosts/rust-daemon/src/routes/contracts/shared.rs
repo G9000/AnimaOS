@@ -36,6 +36,10 @@ pub(crate) struct TokenUsageResponse {
     pub(crate) prompt_tokens: u64,
     pub(crate) completion_tokens: u64,
     pub(crate) total_tokens: u64,
+    /// `known`, `partial` or `unknown`. Older totals have no coverage data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub(crate) usage_status: Option<anima_core::TokenUsageStatus>,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -174,10 +178,20 @@ impl AttachmentRequest {
 
 impl From<&TokenUsage> for TokenUsageResponse {
     fn from(value: &TokenUsage) -> Self {
+        Self::with_status(value, None)
+    }
+}
+
+impl TokenUsageResponse {
+    pub(crate) fn with_status(
+        value: &TokenUsage,
+        usage_status: Option<anima_core::TokenUsageStatus>,
+    ) -> Self {
         Self {
             prompt_tokens: value.prompt_tokens,
             completion_tokens: value.completion_tokens,
             total_tokens: value.total_tokens,
+            usage_status,
         }
     }
 }

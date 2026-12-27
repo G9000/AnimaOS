@@ -8,6 +8,7 @@ mod detection;
 pub(crate) mod gate;
 pub(crate) mod policy;
 pub(crate) mod registry;
+mod repeats;
 pub(crate) mod shell_lex;
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ pub(crate) use registry::{
     AgentApprovalPolicy, ApprovalDecisionKind, ApprovalReason, ApprovalRegistry, ApprovalRequest,
     ApprovalResolution, ApprovalSnapshot, ApprovalStatus, PendingApprovalStart, ResolvedBy,
 };
+pub(crate) use repeats::{InspectionLaunch, InspectionWitness, RunScope};
 
 /// The tool result of a call the owner's policy denies (spec §7.2).
 pub(crate) const DENIED_BY_POLICY: &str = "Denied by owner policy";

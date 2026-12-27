@@ -22,6 +22,7 @@ pub(crate) struct ApprovalAsk {
     pub(crate) run: RunLink,
     pub(crate) call: ToolCall,
     pub(crate) timeout_ms: u64,
+    pub(crate) bound_inspection: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -119,6 +120,7 @@ impl DaemonState {
         let body = if approval.is_pending() {
             LiveEventBody::ApprovalRequested(approval.clone())
         } else {
+            approval.end_review();
             LiveEventBody::ApprovalResolved(approval.clone())
         };
         let parent = self.live_parent_agent(&approval.agent_id, &approval.session_id);
@@ -334,7 +336,7 @@ impl DaemonState {
             run.status = RunStatus::AwaitingApproval;
         }
         let moved = moved.then(|| run.clone());
-        let approval = ApprovalRequest::pending(
+        let mut approval = ApprovalRequest::pending(
             PendingApprovalStart {
                 agent_id: &ask.run.agent_id,
                 session_id: &ask.run.session_id,
@@ -360,6 +362,14 @@ impl DaemonState {
             },
             now_ms,
         );
+        if ask.bound_inspection
+            && approval.tool == "bash"
+            && !approval.arguments_truncated
+            && approval.reason.is_none()
+        {
+            self.approvals.start_run_authority(&ask.run);
+            approval.run_scope = crate::approvals::RunScope::current(self, &ask.run);
+        }
         self.approvals.insert(approval.clone());
         Ok(OpenedApproval {
             approval,
@@ -370,6 +380,7 @@ impl DaemonState {
     /// Takes back a request whose save failed. The run goes back to
     /// `running` only when this open is what moved it to `awaiting_approval`.
     pub(crate) fn revert_open_approval(&mut self, opened: &OpenedApproval) {
+        opened.approval.end_review();
         self.approvals.remove(&opened.approval.id);
         if opened.run.is_some() {
             self.resume_if_unblocked(&opened.approval.run_id);
@@ -412,6 +423,31 @@ impl DaemonState {
                 if decision.revision != previous.revision {
                     return Err(SettleRefusal::Stale);
                 }
+                if decision.kind == ApprovalDecisionKind::AllowRun {
+                    if previous.run_scope.is_none() {
+                        return Err(SettleRefusal::Invalid(
+                            "This action cannot repeat without review",
+                        ));
+                    }
+                    if decision.matcher.is_some() {
+                        return Err(SettleRefusal::Invalid("Exact repeats cannot use a matcher"));
+                    }
+                    if !previous.can_allow_run(self, now_ms) {
+                        return Err(SettleRefusal::Conflict(
+                            "Repeat access expired. Choose Allow once or Deny.",
+                        ));
+                    }
+                }
+                if crate::tools::desktop::is_tool(&previous.tool)
+                    && !matches!(
+                        decision.kind,
+                        ApprovalDecisionKind::AllowOnce | ApprovalDecisionKind::Deny
+                    )
+                {
+                    return Err(SettleRefusal::Invalid(
+                        "Desktop access requires a one-time decision",
+                    ));
+                }
                 let note = normalized_note(decision.note.as_deref())?;
                 // An explicit matcher, or the approval's suggestion; either
                 // way it must pass for the tool (a suggestion may carry an
@@ -432,7 +468,9 @@ impl DaemonState {
                                 )
                                 .map_err(SettleRefusal::Invalid)?,
                             ),
-                            ApprovalDecisionKind::AllowOnce | ApprovalDecisionKind::Deny => None,
+                            ApprovalDecisionKind::AllowOnce
+                            | ApprovalDecisionKind::AllowRun
+                            | ApprovalDecisionKind::Deny => None,
                         }
                     };
                 let status = if decision.kind == ApprovalDecisionKind::Deny {
@@ -533,6 +571,9 @@ impl DaemonState {
             }
             None => {}
         }
+        if status != ApprovalStatus::Allowed {
+            self.approvals.forget_run_authority(&previous.run_id);
+        }
         let approval = {
             let record = self
                 .approvals
@@ -559,6 +600,7 @@ impl DaemonState {
         run_id: &str,
         now_ms: u64,
     ) -> Vec<ApprovalRequest> {
+        self.approvals.forget_run_authority(run_id);
         self.approvals
             .pending_ids_for_run(run_id)
             .into_iter()
@@ -697,6 +739,7 @@ mod tests {
             run: link.clone(),
             call,
             timeout_ms: 60_000,
+            bound_inspection: false,
         }
     }
 
@@ -931,6 +974,92 @@ mod tests {
             .session_allowances
             .is_empty());
         assert!(restored.tool_registry.lookup(&old.tool).is_none());
+    }
+
+    #[test]
+    fn desktop_value_is_visible_only_while_the_live_request_is_pending() {
+        use crate::live::events::approval_json;
+        let (mut state, link) = daemon();
+        let raw = "private desktop test 雪";
+        let request = call("desktop_act", "value", raw);
+        let pending = state
+            .open_approval(&ask(&link, request), 10)
+            .unwrap()
+            .approval;
+        let owner_view = |approval: &ApprovalRequest| {
+            let json = approval_json(approval);
+            serde_json::from_str::<serde_json::Value>(json["arguments"].as_str().unwrap()).unwrap()
+        };
+        assert_eq!(owner_view(&pending)["value"], raw);
+        assert!(!serde_json::to_string(&pending).unwrap().contains(raw));
+        let snapshot = state.control_plane_snapshot();
+        let stored = snapshot
+            .approvals
+            .iter()
+            .find(|row| row.id == pending.id)
+            .unwrap();
+        assert_ne!(owner_view(stored)["value"], raw);
+        assert!(!format!("{pending:?}").contains(raw));
+        let settle = |state: &mut DaemonState| {
+            state
+                .settle_approval(
+                    &pending.id,
+                    owner(ApprovalDecisionKind::AllowOnce, pending.revision),
+                    12,
+                )
+                .unwrap()
+        };
+        let first = settle(&mut state);
+        state.revert_settled_approval(first.undo);
+        assert_eq!(
+            owner_view(state.approvals.get(&pending.id).unwrap())["value"],
+            raw
+        );
+        let committed = settle(&mut state);
+        state.publish_settled(&committed);
+        assert_ne!(owner_view(&committed.approval)["value"], raw);
+        assert_ne!(
+            owner_view(&pending)["value"],
+            raw,
+            "even queued events lose the live value"
+        );
+        let aborted = state
+            .open_approval(&ask(&link, call("desktop_act", "value", raw)), 13)
+            .unwrap();
+        assert_eq!(owner_view(&aborted.approval)["value"], raw);
+        state.revert_open_approval(&aborted);
+        assert_ne!(owner_view(&aborted.approval)["value"], raw);
+    }
+
+    #[test]
+    fn desktop_approvals_never_create_reusable_grants() {
+        use ApprovalDecisionKind::{AllowAlways, AllowOnce, AllowRun, AllowSession, Deny};
+        for tool in ["desktop_observe", "desktop_act"] {
+            for allowed in [AllowOnce, Deny] {
+                let (mut state, link) = daemon();
+                let approval = state
+                    .open_approval(&ask(&link, call(tool, "target", "Test")), 10)
+                    .expect("open desktop approval")
+                    .approval;
+                for reuse in [AllowRun, AllowSession, AllowAlways] {
+                    assert!(matches!(
+                        state.settle_approval(&approval.id, owner(reuse, approval.revision), 11),
+                        Err(SettleRefusal::Invalid(_))
+                    ));
+                }
+                let settled = state
+                    .settle_approval(&approval.id, owner(allowed, approval.revision), 12)
+                    .expect("one-time decision");
+                assert!(settled.approval.was_decided_as(allowed));
+                assert!(state.approvals.rules_for(&link.agent_id).is_empty());
+                assert!(state
+                    .sessions
+                    .get(&link.agent_id, &link.session_id)
+                    .unwrap()
+                    .session_allowances
+                    .is_empty());
+            }
+        }
     }
 
     #[test]

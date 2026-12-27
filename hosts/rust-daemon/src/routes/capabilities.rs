@@ -27,6 +27,7 @@ pub(crate) struct RuntimeCapabilityObservation {
     build_revision: Option<String>,
     images: ImageCapability,
     pdf_pages: PdfPageCapability,
+    desktop_available: bool,
     limits: &'static str,
 }
 
@@ -80,6 +81,7 @@ pub(crate) fn runtime_observation(state: &DaemonState) -> RuntimeCapabilityObser
             configuration,
         },
         pdf_pages: PdfPageCapability { version: 1 },
+        desktop_available: crate::tools::desktop::available(&state.execution),
         limits: "This snapshot describes this running daemon instance. API support and local configuration do not grant access, prove provider health or verify an external outcome. Builds and code checks do not deploy source changes or establish live acceptance. PDF rendering remains platform- and worker-dependent.",
     }
 }
@@ -207,6 +209,10 @@ pub(super) fn inventory(state: &DaemonState) -> CapabilityInventory {
 
 fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
     match name {
+        name if crate::tools::desktop::is_tool(name) => (
+            "desktop",
+            vec!["Windows, a direct owner chat without a browser selection, explicit Custom grants and one-time approval. The owner picks one local window for this turn."],
+        ),
         "generate_image" | "edit_image" => (
             "utility",
             vec![

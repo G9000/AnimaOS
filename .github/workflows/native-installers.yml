@@ -11,6 +11,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/native-installers.yml'
+      - '.github/workflows/sign-release.yml'
+      - '.github/workflows/release.yml'
+      - '.github/build-setup.yml'
+      - 'dist-workspace.toml'
       - 'tools/release/**'
       - 'hosts/anima/**'
       - 'hosts/rust-daemon/**'
@@ -25,6 +29,19 @@ permissions:
   contents: read
 
 jobs:
+  release-checks:
+    name: Test portable release gates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: python3 -B tools/release/test_preflight.py
+      - run: bun test tools/release/workflows.test.mjs
+
   package:
     name: Package ${{ matrix.name }}
     strategy:
@@ -36,7 +53,7 @@ jobs:
           - name: linux-x64
             runner: ubuntu-22.04
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-15
           - name: macos-x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
@@ -46,6 +63,8 @@ jobs:
       CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ''
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -60,7 +79,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libdbus-1-dev libssl-dev patchelf file
+          sudo apt-get install -y build-essential dpkg-dev pkg-config libdbus-1-dev libssl-dev libwayland-dev patchelf file
       - name: Install JavaScript dependencies
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Check installer lifecycle and configurations
@@ -94,10 +113,13 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows setup executable' }
           if ($installers[0].Length -lt 100000) { throw 'Windows installer is unexpectedly small' }
           ./target/cargo/release/anima.exe --version
-      - name: Exercise isolated Windows installer regressions
+      - name: Exercise Windows setup and upgrade on the disposable runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/release/test-windows-installer.ps1
+        run: |
+          ./tools/release/test-windows-upgrade.ps1 -SelfTest
+          ./tools/release/test-windows-installer.ps1 -DisposableVm
+          ./tools/release/test-windows-upgrade.ps1 -DisposableVm -BuildPreviousFixture
       - name: Upload packages for manual native acceptance
         uses: actions/upload-artifact@v4
         with:
@@ -114,7 +136,7 @@ jobs:
   publish:
     name: Upload native packages to the announced release
     if: ${{ inputs.plan != '' }}
-    needs: package
+    needs: [package, release-checks]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,5 +1,6 @@
 import {
   DaemonHttpError,
+  type TokenUsageStatus,
   type UsageGroup,
   type UsageTotals,
 } from '@animaos/sdk';
@@ -112,6 +113,24 @@ export function formatTokens(count: number): string {
   return `${scaled.toFixed(1).replace(/\.0$/, '')}${COUNT_UNITS[index].suffix}`;
 }
 
+export function incompleteUsage(status?: TokenUsageStatus): boolean {
+  return status === 'unknown' || status === 'partial';
+}
+
+export function tokenLabel(
+  count: number,
+  status?: TokenUsageStatus,
+  style: 'label' | 'cell' = 'label',
+): string {
+  if (status === 'unknown' || (status === 'partial' && count === 0)) {
+    return style === 'cell' ? 'Unavailable' : 'Token count unavailable';
+  }
+  const amount =
+    status === 'partial' ? count.toLocaleString('en-US') : formatTokens(count);
+  const unit = style === 'cell' ? '' : count === 1 ? ' token' : ' tokens';
+  return `${amount}${unit}${status === 'partial' ? ' reported' : ''}`;
+}
+
 /** Micro-USD as dollars: sub-cent amounts keep four decimals. */
 export function formatCost(micros: number | null): string {
   if (micros === null) return UNPRICED;
@@ -156,6 +175,7 @@ export function sourceLabel(source: string): string {
 /** A cost cell: the priced total, with a mark when some calls were not
  *  priced. */
 export function costCell(totals: UsageTotals): string {
+  if (totals.costMicros === 0 && totals.unpricedCalls > 0) return UNPRICED;
   const cost = formatCost(totals.costMicros);
   return totals.unpricedCalls > 0 ? `${cost} + unpriced` : cost;
 }
@@ -166,9 +186,7 @@ export function sessionUsageLine(
   totals: UsageTotals | null | undefined,
 ): string | null {
   if (!totals || totals.calls === 0) return null;
-  const nothingPriced = totals.costMicros === 0 && totals.unpricedCalls > 0;
-  const cost = nothingPriced ? UNPRICED : formatCost(totals.costMicros);
-  return `${formatTokens(totals.totalTokens)} tokens · ${cost}`;
+  return `${tokenLabel(totals.totalTokens, totals.usageStatus)} · ${costCell(totals)}`;
 }
 
 export function usageErrorMessage(error: unknown): {

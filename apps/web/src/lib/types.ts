@@ -5,12 +5,14 @@ import type {
   DelegationPolicy,
   PermissionMode,
   SessionMessageAttachment,
+  TokenUsageStatus,
 } from '@animaos/sdk';
 
 export interface TokenUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  usage_status?: TokenUsageStatus;
 }
 
 export interface ChatMessage {

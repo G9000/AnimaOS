@@ -231,22 +231,20 @@ pub(crate) async fn handle_create_agent(
     }
 
     Ok(AgentEnvelope {
-        agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+        agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
     })
 }
 
 pub(crate) async fn handle_list_agents(
     state: &SharedDaemonState,
 ) -> Result<AgentsEnvelope, ApiError> {
-    let snapshots = {
-        let guard = state.read().await;
-        guard.list_agents()
-    };
+    let guard = state.read().await;
+    let snapshots = guard.list_agents();
 
     Ok(AgentsEnvelope {
         agents: snapshots
             .iter()
-            .map(AgentRuntimeSnapshotResponse::from)
+            .map(|snapshot| AgentRuntimeSnapshotResponse::new(snapshot, &guard))
             .collect(),
     })
 }
@@ -254,9 +252,13 @@ pub(crate) async fn handle_list_agents(
 pub(crate) async fn handle_list_agent_summaries(
     state: &SharedDaemonState,
 ) -> AgentSummariesEnvelope {
-    let summaries = state.read().await.agent_summaries();
+    let guard = state.read().await;
+    let summaries = guard.agent_summaries();
     AgentSummariesEnvelope {
-        agents: summaries.iter().map(AgentSummaryResponse::from).collect(),
+        agents: summaries
+            .iter()
+            .map(|snapshot| AgentSummaryResponse::new(snapshot, &guard))
+            .collect(),
     }
 }
 
@@ -264,14 +266,12 @@ pub(crate) async fn handle_get_agent(
     agent_id: &str,
     state: &SharedDaemonState,
 ) -> Result<AgentEnvelope, ApiError> {
-    let snapshot = {
-        let guard = state.read().await;
-        guard.get_agent(agent_id)
-    };
+    let guard = state.read().await;
+    let snapshot = guard.get_agent(agent_id);
 
     match snapshot {
         Some(snapshot) => Ok(AgentEnvelope {
-            agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+            agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
         }),
         None => Err(ApiError::not_found()),
     }
@@ -500,7 +500,7 @@ pub(crate) async fn handle_update_agent(
     }
 
     Ok(AgentEnvelope {
-        agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+        agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
     })
 }
 

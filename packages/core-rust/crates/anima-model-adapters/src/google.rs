@@ -276,7 +276,10 @@ fn google_usage(usage: &Value) -> TokenUsage {
     TokenUsage {
         prompt_tokens: prompt,
         completion_tokens: completion,
-        total_tokens: prompt + completion,
+        total_tokens: usage
+            .get("totalTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| prompt.saturating_add(completion)),
         cached_prompt_tokens: value_to_u64(usage.get("cachedContentTokenCount")),
         reasoning_tokens: thoughts,
     }

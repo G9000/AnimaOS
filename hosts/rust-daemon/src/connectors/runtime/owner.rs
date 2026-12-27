@@ -108,7 +108,7 @@ impl ConnectorManager {
                     Ok(None) | Err(_) => return Err(ConnectorManagerError::Persistence),
                 };
                 return Ok((
-                    replay_envelope(&snapshot, TaskResult::success(reply, 0)),
+                    replay_envelope(snapshot, TaskResult::success(reply, 0)),
                     delivery_queued,
                 ));
             }

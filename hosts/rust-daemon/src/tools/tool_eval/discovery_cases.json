@@ -158,9 +158,7 @@
     "hold-sister-birthday": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-team-call": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
     "hold-function-used": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "hold-home-address": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "hold-task-done": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum.",
-    "hold-click-login": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum."
+    "hold-home-address": "The request's words reach the expected tool only weakly, through no name word and at most a related concept, so other tools rank above it or it misses the coverage minimum."
   },
   "cases": [
     {

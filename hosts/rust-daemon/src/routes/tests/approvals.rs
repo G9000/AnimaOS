@@ -200,6 +200,7 @@ async fn pending_approvals_are_listed_oldest_first_and_filtered_by_agent() {
     assert_eq!(ids(&mine), [earlier.id.clone(), later.id.clone()]);
     assert_eq!(mine["nextCursor"], Value::Null);
     assert_eq!(mine["approvals"][0]["matcherKinds"], json!(["any"]));
+    assert!(mine["approvals"][0].get("canAllowRun").is_none());
 
     let everyone = json_body(
         app.oneshot(request("GET", "/api/approvals", OWNER_ORIGIN, None))
@@ -208,6 +209,92 @@ async fn pending_approvals_are_listed_oldest_first_and_filtered_by_agent() {
     )
     .await;
     assert_eq!(ids(&everyone), [other.id, earlier.id, later.id]);
+}
+
+#[tokio::test]
+async fn repeat_offer_matches_the_owner_list_and_reconnect_snapshot_after_revocation() {
+    use crate::agent_runs::{test_support::ledger_run, AgentRunCoordinator};
+    use crate::execution_backends::ExecutionService;
+    use crate::state::ApprovalAsk;
+
+    let (state, agent) = daemon();
+    let coordinator =
+        AgentRunCoordinator::new(state.clone(), Arc::new(tokio::sync::Semaphore::new(1)));
+    let run = ledger_run(&coordinator, &agent, "chat:check").await;
+    let approval = {
+        let mut guard = state.write().await;
+        guard.execution = Arc::new(ExecutionService::default().with_host_execution_for_test());
+        let mut config = guard.agents[&agent].config().clone();
+        config.tools = Some(
+            crate::tools::ToolRegistry::new()
+                .resolve_descriptors(["bash"])
+                .unwrap(),
+        );
+        guard.restore_agent_config(&agent, config);
+        guard.live.runs().register(&run.run_id);
+        let ask = ApprovalAsk {
+            run,
+            call: ToolCall {
+                id: "check".into(),
+                name: "bash".into(),
+                args: BTreeMap::from([("command".into(), DataValue::String("pwd".into()))]),
+            },
+            timeout_ms: 60_000,
+            bound_inspection: true,
+        };
+        guard.open_approval(&ask, now_millis()).unwrap().approval
+    };
+    let app = router(state.clone(), DaemonConfig::default());
+    for eligible in [true, false] {
+        if !eligible {
+            state.write().await.approvals.revoke_run_approvals(&agent);
+        }
+        let list = app
+            .clone()
+            .oneshot(request("GET", "/api/approvals", OWNER_ORIGIN, None))
+            .await
+            .unwrap();
+        assert_eq!(list.status(), StatusCode::OK);
+        let list = json_body(list).await;
+        let response = app
+            .clone()
+            .oneshot(request(
+                "GET",
+                &format!("/api/agents/{agent}/events"),
+                OWNER_ORIGIN,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let snapshot = super::events::SseReader::new(response).next().await;
+        assert_eq!(snapshot.data["type"], "stream.snapshot");
+        assert_eq!(snapshot.data["approvals"], list["approvals"]);
+        assert_eq!(list["approvals"][0]["id"], approval.id);
+        assert_eq!(
+            list["approvals"][0]
+                .get("canAllowRun")
+                .and_then(Value::as_bool),
+            eligible.then_some(true)
+        );
+    }
+    let stale = app
+        .oneshot(request(
+            "POST",
+            &format!("/api/approvals/{}/decision", approval.id),
+            OWNER_ORIGIN,
+            Some(json!({"decision": "allow_run", "revision": approval.revision})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert!(state
+        .read()
+        .await
+        .approvals
+        .get(&approval.id)
+        .unwrap()
+        .is_pending());
 }
 
 #[tokio::test]
@@ -502,6 +589,11 @@ async fn a_decision_needs_the_current_revision_a_short_note_and_a_fitting_matche
     let app = router(state.clone(), DaemonConfig::default());
     let uri = format!("/api/approvals/{}/decision", waiting.id);
     for (body, status, message) in [
+        (
+            json!({"decision": "allow_run", "revision": 1}),
+            StatusCode::BAD_REQUEST,
+            "This action cannot repeat without review",
+        ),
         (
             json!({"decision": "allow_once", "revision": 2}),
             StatusCode::CONFLICT,
@@ -817,6 +909,24 @@ async fn rules_are_created_listed_and_deleted() {
         "matcherKinds": ["command_prefix", "any"]
     })));
     assert!(!tools.iter().any(|tool| tool["class"] == "read"));
+    for name in ["desktop_observe", "desktop_act"] {
+        assert!(!tools.iter().any(|tool| tool["name"] == name));
+        let response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                &rules,
+                OWNER_ORIGIN,
+                Some(json!({"tool": name, "matcher": {"kind": "any"}})),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            json_body(response).await["error"],
+            MATCHER_KIND_NOT_FOR_TOOL
+        );
+    }
 
     let delete = format!("{rules}/{}", created["id"].as_str().unwrap());
     let deleted = app

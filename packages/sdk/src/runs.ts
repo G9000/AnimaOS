@@ -1,6 +1,7 @@
 import type { DaemonClient } from './client.js';
 import type { BrowserSelection } from './browser.js';
 import type { OutcomeDefinition, RunOutcome } from './outcomes.js';
+import type { TokenUsage } from './types.js';
 
 export type RunStatus =
   | 'queued'
@@ -22,11 +23,7 @@ export type RunSource =
   | 'delegation'
   | 'peer';
 
-export interface RunTokenUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-}
+export type RunTokenUsage = TokenUsage;
 
 /** A bounded tool intent/outcome record. Started does not prove dispatch or effects. */
 export interface ActionReceipt {

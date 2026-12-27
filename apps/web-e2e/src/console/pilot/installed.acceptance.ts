@@ -8,7 +8,13 @@ import type {
 } from '@animaos/sdk';
 import { expect, test, type Page } from '@playwright/test';
 import { scenarios, type Scenario } from './cases';
-import { withInstallation, digest, type Installation } from './install';
+import { GREETING } from './actor';
+import {
+  withInstallation,
+  digest,
+  portablePilot,
+  type Installation,
+} from './install';
 import { startProvider, Turn } from './provider';
 import { readOwner, setup, snapshot, type Files } from './owner';
 import { startLiveProvider } from './live';
@@ -62,6 +68,7 @@ async function perform(
   workspace: Files,
   replies: string[],
   evidence: Record<string, unknown>,
+  approvalLabel: 'Save file' | 'Allow once' = 'Save file',
 ) {
   for (const [name, text] of Object.entries(task.sources)) {
     if (!(name in workspace))
@@ -146,9 +153,9 @@ async function perform(
               exact: true,
             });
             await card
-              .getByRole('button', { name: 'Save file', exact: true })
+              .getByRole('button', { name: approvalLabel, exact: true })
               .click();
-            inputs.push('Save file');
+            inputs.push(approvalLabel);
           }
           return ['queued', 'running', 'awaiting_approval'].includes(run.status)
             ? 'pending'
@@ -281,6 +288,7 @@ async function perform(
 }
 
 const live = process.env.ANIMA_PILOT_BILL === 'haiku-0.31';
+const portable = portablePilot(process.env);
 const upgradeFrom = process.env.ANIMA_PILOT_UPGRADE_BINARY;
 const compareDiscovery = process.env.ANIMA_PILOT_DISCOVERY === 'compare';
 const discoveryTools = ['describe_tool', 'search_tools'];
@@ -316,13 +324,11 @@ if (upgradeFrom) {
       'calendar_list_events',
       'mail_list_messages',
     ].sort();
-    const original = [
-      ...surviving,
-      'read_document',
-    ].sort();
+    const original = [...surviving, 'read_document'].sort();
     const replies: string[] = [];
     let files: Files = {};
     let beforeUpgrade: Files;
+    let savedReplies: string[];
     let conversation: Awaited<ReturnType<typeof perform>>;
     const report = {
       measurement: 'scripted upgrade',
@@ -368,7 +374,7 @@ if (upgradeFrom) {
       const answers = messages
         .filter((m) => m.role === 'assistant' && m.text)
         .map((m) => m.text);
-      expect(answers).toEqual([first.reply]);
+      expect(answers).toEqual(savedReplies);
     };
     try {
       try {
@@ -405,7 +411,13 @@ if (upgradeFrom) {
               report.prior = app.build;
               const page = await isolatedPage(app);
               try {
-                await setup(page, app, provider.model);
+                const source = await setup(
+                  page,
+                  app,
+                  provider.model,
+                  'upgrade-source',
+                );
+                if (source === 'current') replies.push(GREETING);
                 files = await snapshot(app.workspace);
                 conversation = await perform(
                   page,
@@ -415,7 +427,9 @@ if (upgradeFrom) {
                   files,
                   replies,
                   report.before,
+                  source === 'legacy' ? 'Allow once' : 'Save file',
                 );
+                savedReplies = [...replies];
                 await app.setTools(conversation.agentId, original, policy);
                 beforeUpgrade = { ...files };
                 await checkProfile(app, original);
@@ -500,7 +514,7 @@ for (const [index, group] of suites.entries()) {
       };
       try {
         try {
-          await withInstallation(provider, async (app) => {
+          const check = async (app: Installation) => {
             report.build = app.build;
             if (plan?.mode === 'compare' && provider.id === 'anthropic') {
               prior = matchBaseline(
@@ -573,7 +587,7 @@ for (const [index, group] of suites.entries()) {
                 }
               }
               const workspace = await snapshot(app.workspace);
-              const replies: string[] = [];
+              const replies = [GREETING];
               for (const task of group) {
                 const record: Record<string, unknown> = {};
                 records.push(record);
@@ -615,7 +629,8 @@ for (const [index, group] of suites.entries()) {
             } finally {
               await page.close();
             }
-          });
+          };
+          await withInstallation(provider, check, portable);
         } finally {
           await provider.stop();
         }

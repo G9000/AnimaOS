@@ -1,4 +1,6 @@
-use std::io;
+mod check_terminal;
+
+use std::{ffi::OsString, io};
 
 struct Worker {
     prefix: &'static str,
@@ -22,14 +24,20 @@ const WORKERS: &[Worker] = &[
     },
 ];
 
-/// Handles private re-execution before either binary parses CLI or host configuration.
-/// Only ordinary invocations return `None`. Malformed worker arguments are terminal.
+/// Handles private workers and the standalone terminal check before either
+/// binary opens a profile. Malformed invocations must never start the daemon.
 pub fn dispatch_worker() -> Option<io::Result<()>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let worker = WORKERS.iter().find(|worker| {
+    dispatch(&args)
+}
+
+fn dispatch(args: &[OsString]) -> Option<io::Result<()>> {
+    let Some(worker) = WORKERS.iter().find(|worker| {
         args.iter()
             .any(|arg| arg.as_encoded_bytes().starts_with(worker.prefix.as_bytes()))
-    })?;
+    }) else {
+        return check_terminal::dispatch(args);
+    };
     let flag = format!("{}{}", worker.prefix, worker.version);
     if args.len() != 1 || args[0] != flag.as_str() {
         return Some(Err(io::Error::new(

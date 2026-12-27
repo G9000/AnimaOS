@@ -23,6 +23,10 @@ pub(crate) struct UsageRecordResponse {
     pub(crate) cached_prompt_tokens: u64,
     pub(crate) reasoning_tokens: u64,
     pub(crate) total_tokens: u64,
+    /// `known`, `partial` or `unknown`. Partial counts are reported subtotals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub(crate) usage_status: Option<anima_core::TokenUsageStatus>,
     /// Micro-USD; `null` when the call could not be priced.
     pub(crate) cost_micros: Option<u64>,
     /// `table`, `override`, `free`, `subscription`, or `unknown`.
@@ -46,6 +50,7 @@ impl From<&UsageRecord> for UsageRecordResponse {
             cached_prompt_tokens: record.cached_prompt_tokens,
             reasoning_tokens: record.reasoning_tokens,
             total_tokens: record.total_tokens,
+            usage_status: record.usage_status,
             cost_micros: record.cost_micros,
             pricing_source: record.pricing_source.as_str().into(),
             duration_ms: record.duration_ms,
@@ -63,6 +68,10 @@ pub(crate) struct UsageTotalsResponse {
     pub(crate) cached_prompt_tokens: u64,
     pub(crate) reasoning_tokens: u64,
     pub(crate) total_tokens: u64,
+    /// `known`, `partial` or `unknown`. Omitted for an empty range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub(crate) usage_status: Option<anima_core::TokenUsageStatus>,
     /// The sum over the priced calls, in micro-USD.
     pub(crate) cost_micros: u64,
     /// Calls with no cost that are not subscription calls.
@@ -79,6 +88,7 @@ impl From<&UsageTotals> for UsageTotalsResponse {
             cached_prompt_tokens: totals.cached_prompt_tokens,
             reasoning_tokens: totals.reasoning_tokens,
             total_tokens: totals.total_tokens,
+            usage_status: totals.usage_status,
             cost_micros: totals.cost_micros,
             unpriced_calls: totals.unpriced_calls,
             subscription_calls: totals.subscription_calls,

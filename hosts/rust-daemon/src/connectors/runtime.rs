@@ -245,7 +245,7 @@ enum OwnerSendReplay {
     /// The earlier send completed, but its reply left the hot tail: read from
     /// the history store once the locks are released.
     FromHistory {
-        snapshot: anima_core::AgentRuntimeSnapshot,
+        snapshot: AgentRuntimeSnapshotResponse,
         session_id: String,
         reply_id: String,
         delivery_queued: bool,
@@ -254,11 +254,11 @@ enum OwnerSendReplay {
 }
 
 fn replay_envelope(
-    snapshot: &anima_core::AgentRuntimeSnapshot,
+    snapshot: AgentRuntimeSnapshotResponse,
     result: TaskResult<Content>,
 ) -> AgentRunEnvelope {
     AgentRunEnvelope {
-        agent: AgentRuntimeSnapshotResponse::from(snapshot),
+        agent: snapshot,
         result: TaskResultResponse::from(&result),
     }
 }
@@ -314,7 +314,10 @@ fn owner_send_replay(
             .map(|error| error.message.clone())
             .unwrap_or_else(|| format!("The run ended {}", record.status.as_str()));
         return Ok(OwnerSendReplay::Answered(
-            replay_envelope(&snapshot, TaskResult::error(message, 0)),
+            replay_envelope(
+                AgentRuntimeSnapshotResponse::new(&snapshot, state),
+                TaskResult::error(message, 0),
+            ),
             false,
         ));
     }
@@ -330,11 +333,14 @@ fn owner_send_replay(
         .map(|message| message.content.clone());
     Ok(match reply {
         Some(reply) => OwnerSendReplay::Answered(
-            replay_envelope(&snapshot, TaskResult::success(reply, 0)),
+            replay_envelope(
+                AgentRuntimeSnapshotResponse::new(&snapshot, state),
+                TaskResult::success(reply, 0),
+            ),
             delivery_queued,
         ),
         None => OwnerSendReplay::FromHistory {
-            snapshot,
+            snapshot: AgentRuntimeSnapshotResponse::new(&snapshot, state),
             session_id,
             reply_id,
             delivery_queued,
@@ -383,7 +389,7 @@ fn transcript_owner_send_replay(
     let delivery_queued = reply_delivery_queued(state, connector, &assistant.id);
     let result = TaskResult::success(assistant.content.clone(), 0);
     Ok(OwnerSendReplay::Answered(
-        replay_envelope(&snapshot, result),
+        replay_envelope(AgentRuntimeSnapshotResponse::new(&snapshot, state), result),
         delivery_queued,
     ))
 }

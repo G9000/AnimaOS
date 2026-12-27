@@ -11,7 +11,7 @@ use crate::{
     TurnStatus,
 };
 use anima_process::{Containment, Custody};
-use process_wrap::tokio::{ChildWrapper, CommandWrap};
+use process_wrap::tokio::ChildWrapper;
 use serde_json::{json, Value};
 use std::{
     io,
@@ -84,7 +84,7 @@ impl AcpSession {
     /// Runs the agent under custody, then `initialize` and `session/new` (or
     /// `session/load` for a resume id). Any failure retires the process.
     pub async fn start(launch: AcpLaunch, host: Arc<dyn AcpClientHost>) -> Result<Self, AcpError> {
-        Self::start_with_requirement(launch, host, false).await
+        Self::start_with_requirement(launch, host, false, || Ok(())).await
     }
 
     /// Host-facing execution with complete descendant custody required.
@@ -92,13 +92,23 @@ impl AcpSession {
         launch: AcpLaunch,
         host: Arc<dyn AcpClientHost>,
     ) -> Result<Self, AcpError> {
-        Self::start_with_requirement(launch, host, true).await
+        Self::start_contained_checked(launch, host, || Ok(())).await
+    }
+
+    /// Recheck host authority and executable identity at the launch boundary.
+    pub async fn start_contained_checked(
+        launch: AcpLaunch,
+        host: Arc<dyn AcpClientHost>,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> Result<Self, AcpError> {
+        Self::start_with_requirement(launch, host, true, revalidate).await
     }
 
     async fn start_with_requirement(
         launch: AcpLaunch,
         host: Arc<dyn AcpClientHost>,
         require_strong: bool,
+        revalidate: impl Fn() -> std::io::Result<()>,
     ) -> Result<Self, AcpError> {
         if !launch.cwd.is_absolute() {
             return Err(AcpError::Spawn(format!(
@@ -112,12 +122,9 @@ impl AcpSession {
             .ok_or_else(|| {
                 AcpError::Spawn(format!("cwd {} is not a directory", launch.cwd.display()))
             })?;
-        let (mut custody, mut native) = Custody::prepare(&launch.program, launch.args.clone());
-        if require_strong {
-            custody
-                .require_strong()
+        let (mut custody, mut native) =
+            Custody::prepare_for(&launch.program, launch.args.clone(), require_strong)
                 .map_err(|error| AcpError::Spawn(error.to_string()))?;
-        }
         native
             .current_dir(&root)
             .stdin(Stdio::piped())
@@ -127,12 +134,9 @@ impl AcpSession {
             native.env_clear();
         }
         native.envs(launch.env.iter().map(|(k, v)| (k, v)));
-        let mut command = CommandWrap::from(native);
-        custody.wrap(&mut command);
-        let mut child = command
-            .spawn()
+        let mut child = custody
+            .spawn_checked(native, revalidate)
             .map_err(|error| AcpError::Spawn(format!("{}: {error}", launch.program.display())))?;
-        custody.attach(child.as_ref());
         let stdin = child.stdin().take();
         let stdout = child.stdout().take();
         let stderr = child.stderr().take();
@@ -631,6 +635,7 @@ impl Inner {
             _ = async { let _ = exit.wait_for(Option::is_some).await; } => None,
         };
         let answer = match answer {
+            _ if self.host.is_revoked() => None,
             Some(id) if !offered.contains(&id) => {
                 self.diagnostic(format!("host chose unoffered permission option {id}"));
                 None
@@ -648,6 +653,9 @@ impl Inner {
     }
 
     async fn read_file(&self, params: &Value) -> Result<Value, (i64, String)> {
+        if self.host.is_revoked() {
+            return Err((INVALID_PARAMS, "read refused: session revoked".into()));
+        }
         let path = self.confined(params)?;
         let metadata = tokio::fs::metadata(&path).await.map_err(io_error)?;
         if metadata.len() > MAX_READ {
@@ -657,6 +665,9 @@ impl Inner {
             ));
         }
         let content = tokio::fs::read_to_string(&path).await.map_err(io_error)?;
+        if self.host.is_revoked() {
+            return Err((INVALID_PARAMS, "read refused: session revoked".into()));
+        }
         let content = fs::slice_lines(content, params["line"].as_u64(), params["limit"].as_u64());
         Ok(json!({"content": content}))
     }
@@ -667,14 +678,32 @@ impl Inner {
             return Err((INVALID_PARAMS, "content is required".into()));
         };
         let mut exit = self.exit.subscribe();
+        let mut interrupt = self.interrupt.subscribe();
         let approval = tokio::select! {
+            biased;
+            _ = interrupt.changed() => Err("session interrupted".into()),
             approval = self.host.approve_write(&path) => approval,
             _ = async { let _ = exit.wait_for(Option::is_some).await; } => Err("session ended".into()),
         };
         approval.map_err(|reason| (INVALID_PARAMS, format!("write refused: {reason}")))?;
+        let ensure_live = || {
+            if self.host.is_revoked()
+                || interrupt.has_changed().unwrap_or(true)
+                || exit.borrow().is_some()
+            {
+                Err((
+                    INVALID_PARAMS,
+                    "write refused: session ended or permission revoked".into(),
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        ensure_live()?;
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(io_error)?;
         }
+        ensure_live()?;
         tokio::fs::write(&path, content).await.map_err(io_error)?;
         self.push(AcpEvent::FileWritten { path });
         Ok(json!({}))

@@ -15,21 +15,40 @@ export async function readOwner(app: App) {
   return matches[0].state;
 }
 
-export async function setup(page: Page, app: App, model: string) {
+export async function setup(
+  page: Page,
+  app: App,
+  model: string,
+  build: 'current' | 'upgrade-source' = 'current',
+) {
   await page.goto(app.launch).catch(() => {
     throw new Error('Owner console could not open');
   });
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
   await button('Set up Anima').click();
-  await button('Choose model').click();
-  await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
+  const choose = button('Choose model');
+  const select = page.getByLabel('Model', { exact: true });
+  if (build === 'upgrade-source')
+    await expect(choose.or(select).first()).toBeVisible();
+  const legacy = build === 'upgrade-source' && !(await choose.isVisible());
+  if (!legacy) await choose.click();
+  await select.selectOption('__custom__');
   await page.getByLabel('Custom model').fill(model);
-  await button('Create workspace').click();
+  if (legacy) {
+    await button('Continue').click();
+    await page.getByRole('textbox', { name: 'Agent name' }).fill('Anima');
+    await button('Continue').click();
+    await button('Continue').click();
+    await button("Skip, I'll type").click();
+  } else {
+    await button('Create workspace').click();
+  }
   await expect(page).toHaveURL(/#\/s\//);
   await expect(
     page.getByRole('textbox', { name: 'Message Anima' }),
   ).toBeVisible();
+  if (legacy) return 'legacy' as const;
   // The agent speaks first. Tasks start once its greeting is in.
   const { id } = await readOwner(app);
   await expect
@@ -44,6 +63,7 @@ export async function setup(page: Page, app: App, model: string) {
       { timeout: 120_000, message: 'The greeting did not arrive' },
     )
     .toBe(true);
+  return 'current' as const;
 }
 
 export async function snapshot(root: string, prefix = '', files: Files = {}) {

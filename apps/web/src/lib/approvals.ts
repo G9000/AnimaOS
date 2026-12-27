@@ -18,6 +18,8 @@ export const MAX_MATCHER_VALUE_CHARS = 512;
 /** What the owner sees when a request never reached the daemon. */
 export const COMPANION_UNREACHABLE =
   'Could not reach your companion. Try again.';
+export const REPEAT_ACCESS_EXPIRED =
+  'Repeat access is unavailable. If the request is still pending, choose Allow once or Deny.';
 
 /** Sends the owner's decision with the approval's own revision; answers
  *  null when it went through, otherwise the message to show. */
@@ -36,6 +38,7 @@ export const CLASS_LABELS: Record<RiskClass, string> = {
 
 export const DECISION_LABELS: Record<ApprovalDecision, string> = {
   allow_once: 'Allow once',
+  allow_run: 'Allow exact repeats this run',
   allow_session: 'Allow for this session',
   allow_always: 'Always allow',
   deny: 'Deny',
@@ -135,6 +138,12 @@ export const decideApproval: ApprovalDecide = async (approval, input) => {
     });
     return null;
   } catch (error) {
+    if (
+      input.decision === 'allow_run' &&
+      error instanceof DaemonHttpError &&
+      error.status === 409
+    )
+      return REPEAT_ACCESS_EXPIRED;
     if (error instanceof DaemonHttpError)
       return error.status === 404
         ? 'This approval is no longer waiting.'
@@ -156,6 +165,8 @@ export function approvalOutcome(approval: Approval): string {
     case 'denied':
       return resolution?.resolvedBy === 'timeout' ? 'Timed out' : 'Denied';
     case 'allowed':
+      if (resolution?.decision === 'allow_run')
+        return 'Allowed exact repeats for that run';
       return resolution?.decision === 'allow_session'
         ? 'Allowed for the session'
         : resolution?.decision === 'allow_always'

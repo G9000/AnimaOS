@@ -1,6 +1,6 @@
 # anima-daemon
 
-See [runtime security and migration](../../docs/companion/runtime-security.md) for required owner credentials, disabled-by-default host execution, isolated targets, approval binding and platform containment limits.
+See [runtime security and migration](../../docs/companion/runtime-security.md) for required owner credentials, local execution defaults, isolated targets, approval binding and platform containment limits.
 
 The installable `anima` program wraps this daemon; see [Packaged Anima](../../apps/contributor-docs/src/content/docs/packaged-anima.md).
 
@@ -50,9 +50,9 @@ browsing or account automation; current acceptance status is in the
 Agents can use installed software through commands, interactive terminals and the Agent Client Protocol (ACP). The owner controls which capabilities are available.
 
 - **Policy.** `bash`, `bg_start`, `app_start`, `app_send`, `acp_start` and
-  `acp_prompt` are Exec class. With the daemon default (`exec: ask`) each one
-  waits for the owner. Picking **Operate** in Settings or onboarding also sets
-  `exec: allow`, so an Operate agent runs commands and apps without asking.
+  `acp_prompt` are Exec class. **Operate** asks before execution unless an
+  applicable owner rule or approval covers it. **Full access** permits ordinary
+  commands. **Read only** excludes them. Operator restrictions still apply.
   A command-prefix rule applies to matching commands in `bash`, `bg_start`, `app_start` and `acp_start`.
 - **Background commands.** `bg_start` runs under process custody with the
   shell allowlist environment plus `PAGER=cat`/`GIT_PAGER=cat`. `bg_wait`
@@ -61,13 +61,15 @@ Agents can use installed software through commands, interactive terminals and th
   unless the agent already saw the exit or stopped it.
   `notify_on` (up to 4 texts or `/regex/`) also wakes it once per pattern
   when a new output line matches while the job keeps running, unless the
-  agent has already read that line.
+  agent has already read that line. Each job belongs to its launching agent.
+  Output retains up to 2,000 lines and 1 MiB. The reader shortens individual
+  lines after 16 KiB, reports truncation and keeps draining the stream.
 - **App sessions.** `app_start` opens a program on a real terminal (ConPTY on
   Windows, a PTY elsewhere, 120×40 by default). `app_send` types text and named
   keys (multi-line text goes in as one bracketed paste when the app asks for
   it), `app_read` returns the visible screen and new output and can wait for
   text or for output to settle, `app_stop` ends the app and its tree. Opening
-  one needs a host that can stop every descendant, which today means Windows.
+  one requires a host that can stop every descendant.
   The daemon answers the terminal queries full-screen apps block on
   (cursor position from the real screen, size, status, device attributes).
   Limits: a 1 MiB transcript (2,000 lines), 2,000 lines of scrollback, a
@@ -80,12 +82,14 @@ Agents can use installed software through commands, interactive terminals and th
 - **Sessions.** The shared limit is four terminal or ACP sessions per agent.
   They can outlive a run, close after 30 idle minutes and end with the daemon.
   Live cards provide Stop and, during an ACP turn, Cancel.
-- **Containment.** Windows background commands and Linux with a delegated
-  cgroup v2 contain every descendant. macOS and Linux without delegation use
-  a process group, so a descendant that calls `setsid` escapes it. Windows app
-  sessions cannot join a Job Object without unsafe code: Stop kills the tree
-  as it stands (`taskkill /T /F`), and a descendant whose parent already
-  exited is missed.
+- **Containment.** Windows assigns commands, terminal programs and ACP agents
+  to Job Objects before they run. [Supported Linux hosts](../../docs/companion/linux-execution.md)
+  launch inside a private PID namespace and track its init with a pidfd.
+  Native macOS and Linux hosts without the required features refuse these
+  launches. A process group or a cgroup writable by the same user lets a
+  descendant escape. Removing execution permission cancels pending launches
+  and retires affected jobs and sessions. Check `treeGone` on terminal and ACP
+  stop receipts before assuming cleanup succeeded.
 
 ## API route inventory
 

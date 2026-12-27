@@ -20,16 +20,12 @@ use super::super::workspace::{
 
 const BASH_MAX_OUTPUT_CHARS: usize = 30_000;
 const BASH_MAX_OUTPUT_LINES: usize = 500;
-/// Retained bytes per stream. Windows bounds the pending line in the same
-/// fixed capture window; the unchanged non-Windows reader applies this cap
-/// after each line. Final user-facing shortening remains substantially smaller.
+/// Retained bytes per stream, including an unterminated line.
 const BASH_MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
 /// A bash command whose run was stopped (spec §4.6).
 pub(in super::super) const BASH_STOPPED: &str = "Command stopped by owner";
-#[cfg(windows)]
 pub(super) const BASH_CLEANUP_UNKNOWN: &str = "Command cleanup is uncertain; effects may have occurred. Shell execution is disabled until daemon restart";
-#[cfg(windows)]
 const BASH_CLEANUP_DISABLED: &str = "Shell execution is disabled after uncertain cleanup; restart the daemon before another command";
 
 /// How the Unix polling loop ended.
@@ -111,14 +107,21 @@ struct BoundShellLaunch {
 }
 
 impl BoundShellLaunch {
-    fn revalidate(&self) -> Result<(), String> {
+    fn revalidate(
+        &self,
+        launching: bool,
+    ) -> Result<Option<crate::approvals::InspectionLaunch>, String> {
         revalidate_shell_launch(
             Some(&self.binding),
             &self.executable,
             &self.flags,
             &self.command,
             &self.cwd,
-        )
+        )?;
+        match &self.binding.inspection {
+            Some(witness) => witness.authorize(launching),
+            None => Ok(None),
+        }
     }
 }
 
@@ -156,17 +159,20 @@ pub(super) fn execute_bash_command(
         timeout_ms,
         cwd,
         cancel,
+        None,
         true,
         None,
     )
 }
 
+#[cfg(not(windows))]
 pub(super) fn execute_bash_command_bound(
     configured_root: Option<&Path>,
     command: &str,
     timeout_ms: u64,
     cwd: &str,
     cancel: Option<&CancelSignal>,
+    call_cancel: CancelSignal,
     binding: Arc<CommandBinding>,
 ) -> Result<BashCommandResult, String> {
     let root = workspace_root_path("bash", configured_root)?;
@@ -176,6 +182,7 @@ pub(super) fn execute_bash_command_bound(
         timeout_ms,
         cwd,
         cancel,
+        Some(call_cancel),
         true,
         Some(binding),
     )
@@ -195,6 +202,7 @@ pub(in super::super) fn execute_bash_command_from_root_bound(
         timeout_ms,
         cwd,
         cancel,
+        None,
         true,
         Some(binding),
     )
@@ -213,6 +221,7 @@ pub(in super::super) fn execute_bash_command_from_root(
         timeout_ms,
         cwd,
         cancel,
+        None,
         false,
         None,
     )
@@ -224,6 +233,7 @@ fn execute_bash_command_with_requirement(
     timeout_ms: u64,
     cwd: &str,
     cancel: Option<&CancelSignal>,
+    call_cancel: Option<CancelSignal>,
     require_strong: bool,
     binding: Option<Arc<CommandBinding>>,
 ) -> Result<BashCommandResult, String> {
@@ -236,7 +246,7 @@ fn execute_bash_command_with_requirement(
             timeout_ms,
             cwd,
             cancel.cloned(),
-            None,
+            call_cancel,
             binding,
         );
     }
@@ -257,6 +267,7 @@ fn execute_bash_command_with_requirement(
             cwd,
             timeout,
             cancel,
+            call_cancel,
             require_strong,
             binding,
         ))
@@ -288,6 +299,7 @@ mod binding_tests {
             1_000,
             ".",
             None,
+            None,
             false,
             Some(Arc::new(binding)),
         )
@@ -306,11 +318,10 @@ async fn run_unix_shell(
     cwd: std::path::PathBuf,
     timeout: Duration,
     cancel: Option<CancelSignal>,
+    call_cancel: Option<CancelSignal>,
     require_strong: bool,
     binding: Option<Arc<CommandBinding>>,
 ) -> Result<BashCommandResult, String> {
-    use process_wrap::tokio::CommandWrap;
-
     let timed_out = || BashCommandResult {
         status: "error",
         output: format!("Command timed out after {}ms", timeout.as_millis()),
@@ -319,7 +330,16 @@ async fn run_unix_shell(
         status: "error",
         output: BASH_STOPPED.to_string(),
     };
-    let is_cancelled = || cancel.as_ref().is_some_and(CancelSignal::is_cancelled);
+    let is_cancelled = || {
+        cancel.as_ref().is_some_and(CancelSignal::is_cancelled)
+            || call_cancel.as_ref().is_some_and(CancelSignal::is_cancelled)
+    };
+    if is_cancelled() {
+        return Ok(stopped());
+    }
+    if let Some(error) = cleanup_disabled() {
+        return Err(error.into());
+    }
 
     let identity = binding.map(|binding| BoundShellLaunch {
         binding,
@@ -328,12 +348,9 @@ async fn run_unix_shell(
         command: args.last().cloned().unwrap_or_default(),
         cwd: cwd.clone(),
     });
-    let (mut custody, mut native) = anima_process::Custody::prepare(Path::new(&executable), args);
-    if require_strong {
-        custody
-            .require_strong()
+    let (mut custody, mut native) =
+        anima_process::Custody::prepare_for(Path::new(&executable), args, require_strong)
             .map_err(|error| error.to_string())?;
-    }
     native
         .current_dir(&cwd)
         .stdin(Stdio::null())
@@ -341,17 +358,31 @@ async fn run_unix_shell(
         .stderr(Stdio::piped())
         .env_clear()
         .envs(shell_env());
-    let mut wrapped = CommandWrap::from(native);
-    custody.wrap(&mut wrapped);
-    if let Some(identity) = &identity {
-        identity.revalidate()?;
-    }
-    let mut child = wrapped
-        .spawn()
+    // A Linux namespace starts a suspended launcher, then calls us again
+    // before releasing it. Let the owner revoke during that setup delay.
+    let launching =
+        std::cell::Cell::new(custody.containment() != anima_process::Containment::PidNamespace);
+    let authority = std::cell::Cell::new(None);
+    let mut child = custody
+        .spawn_checked(native, || {
+            if let Some(identity) = &identity {
+                let launch = launching.replace(true);
+                authority.set(identity.revalidate(launch).map_err(std::io::Error::other)?);
+            }
+            if let Some(error) = cleanup_disabled() {
+                return Err(std::io::Error::other(error));
+            }
+            if is_cancelled() {
+                return Err(std::io::Error::other(BASH_STOPPED));
+            }
+            Ok(())
+        })
         .map_err(|error| format!("bash failed to start command: {error}"))?;
-    custody.attach(child.as_ref());
+    if let Some(permit) = authority.into_inner() {
+        permit.started();
+    }
     let (Some(stdout), Some(stderr)) = (child.stdout().take(), child.stderr().take()) else {
-        custody.retire(&mut child).await;
+        retire_unix(&custody, &mut child, require_strong).await?;
         return Err("bash output could not be captured".to_string());
     };
     let mut stdout_task = tokio::spawn(capture_async(stdout, false));
@@ -363,7 +394,7 @@ async fn run_unix_shell(
         match tokio::time::timeout(poll, child.inner_mut().wait()).await {
             Ok(Ok(status)) => break Waited::Exited(status),
             Ok(Err(error)) => {
-                custody.retire(&mut child).await;
+                retire_unix(&custody, &mut child, require_strong).await?;
                 return Err(format!("bash failed while waiting for command: {error}"));
             }
             Err(_) => {}
@@ -380,7 +411,7 @@ async fn run_unix_shell(
         Waited::Stopped | Waited::TimedOut => {
             // The answer does not wait for the capture tasks: a process that
             // escaped the tree may still hold the pipes.
-            custody.retire(&mut child).await;
+            retire_unix(&custody, &mut child, require_strong).await?;
             return Ok(if matches!(waited, Waited::Stopped) {
                 stopped()
             } else {
@@ -404,11 +435,11 @@ async fn run_unix_shell(
             break;
         }
         if is_cancelled() {
-            custody.retire(&mut child).await;
+            retire_unix(&custody, &mut child, require_strong).await?;
             return Ok(stopped());
         }
         if tokio::time::Instant::now() >= deadline {
-            custody.retire(&mut child).await;
+            retire_unix(&custody, &mut child, require_strong).await?;
             return Ok(timed_out());
         }
         tokio::time::sleep(poll).await;
@@ -419,6 +450,9 @@ async fn run_unix_shell(
     );
 
     let exit_code = status.code().unwrap_or(-1);
+    if require_strong {
+        retire_unix(&custody, &mut child, true).await?;
+    }
     let produced_output = !stdout_text.is_empty() || !stderr_text.is_empty();
     if custody.join_failed(exit_code, produced_output) {
         return Err("bash could not place the command in its process container".to_string());
@@ -435,6 +469,19 @@ async fn run_unix_shell(
         status: if exit_code == 0 { "success" } else { "error" },
         output: truncate_shell_output(&combined),
     })
+}
+
+#[cfg(not(windows))]
+async fn retire_unix(
+    custody: &anima_process::Custody,
+    child: &mut Box<dyn process_wrap::tokio::ChildWrapper>,
+    require_strong: bool,
+) -> Result<(), String> {
+    if !custody.retire(child).await && require_strong {
+        cleanup_fuse().store(true, std::sync::atomic::Ordering::SeqCst);
+        return Err(BASH_CLEANUP_UNKNOWN.into());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -461,14 +508,12 @@ pub(super) fn execute_bash_command_owned(
     )
 }
 
-#[cfg(windows)]
 fn cleanup_fuse() -> Arc<std::sync::atomic::AtomicBool> {
     static FUSE: std::sync::OnceLock<Arc<std::sync::atomic::AtomicBool>> =
         std::sync::OnceLock::new();
     FUSE.get_or_init(|| Arc::new(std::sync::atomic::AtomicBool::new(false)))
         .clone()
 }
-#[cfg(windows)]
 pub(super) fn cleanup_disabled() -> Option<&'static str> {
     cleanup_fuse()
         .load(std::sync::atomic::Ordering::SeqCst)
@@ -677,10 +722,18 @@ impl WindowsShellOwner {
                 output: BASH_STOPPED.into(),
             }));
         }
-        if let Some(identity) = &self.identity {
-            if let Err(error) = identity.revalidate() {
-                return Ok(Err(error));
-            }
+        let authority = match &self.identity {
+            Some(identity) => match identity.revalidate(true) {
+                Ok(guard) => guard,
+                Err(error) => return Ok(Err(error)),
+            },
+            None => None,
+        };
+        if stopped() {
+            return Ok(Ok(BashCommandResult {
+                status: "error",
+                output: BASH_STOPPED.into(),
+            }));
         }
         self.child = match self.command.spawn() {
             Ok(child) => Some(child),
@@ -689,6 +742,9 @@ impl WindowsShellOwner {
             }
             Err(_) => return Err(()), // wrapper assignment may follow native launch
         };
+        if let Some(permit) = authority {
+            permit.started();
+        }
         let child = self.child.as_mut().ok_or(())?;
         let contained = child.as_ref().type_id()
             == std::any::TypeId::of::<process_wrap::std::JobObjectChild>()
@@ -894,52 +950,31 @@ fn shell_candidate_exists(executable: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// Captures one stream line by line, keeping at most
-/// `BASH_MAX_CAPTURE_BYTES`; the rest is drained and discarded.
+/// Bound retention before looking for line breaks. Keep one overflow byte so
+/// the shared formatter distinguishes an exact fit from a truncated stream.
 #[cfg(not(windows))]
-async fn capture_async<R>(reader: R, stderr: bool) -> String
+async fn capture_async<R>(mut reader: R, stderr: bool) -> String
 where
     R: tokio::io::AsyncRead + Unpin,
 {
-    use tokio::io::AsyncBufReadExt;
-    let mut reader = tokio::io::BufReader::new(reader);
-    let mut local = String::new();
-    let mut truncated = false;
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+    use tokio::io::AsyncReadExt;
+    let limit = BASH_MAX_CAPTURE_BYTES + 1;
+    let mut retained = Vec::with_capacity(limit);
+    let mut chunk = [0u8; CAPTURE_CHUNK_BYTES];
+    while let Ok(count) = reader.read(&mut chunk).await {
+        if count == 0 {
+            break;
         }
-        if truncated {
-            continue;
-        }
-        if line.last() == Some(&b'\n') {
-            line.pop();
-        }
-        let text = String::from_utf8_lossy(&line);
-        let prefix_len = if stderr { "[stderr] ".len() } else { 0 };
-        if local.len() + prefix_len + text.len() + 1 > BASH_MAX_CAPTURE_BYTES {
-            local.push_str("\n[output capture limit reached; further bytes discarded]\n");
-            truncated = true;
-            continue;
-        }
-        if stderr {
-            local.push_str("[stderr] ");
-        }
-        local.push_str(&text);
-        local.push('\n');
+        retained.extend_from_slice(&chunk[..count.min(limit - retained.len())]);
     }
-    local
+    capture_stream(&retained[..], stderr)
+        .map(|result| result.text)
+        .unwrap_or_default()
 }
 
-#[cfg(any(windows, test))]
 const CAPTURE_CHUNK_BYTES: usize = 8192;
-#[cfg(any(windows, test))]
 const CAPTURE_LIMIT_NOTICE: &str = "\n[output capture limit reached; further bytes discarded]\n";
 
-#[cfg(any(windows, test))]
 struct CapturedStream {
     text: String,
     #[cfg(test)]
@@ -948,9 +983,8 @@ struct CapturedStream {
     maximum_capacity: usize,
 }
 
-/// Fixed Windows capture window. A pending line occupies the same bounded
+/// Fixed capture window. A pending line occupies the same bounded
 /// byte vector as committed text; rejection rolls back that line, then drains.
-#[cfg(any(windows, test))]
 fn capture_stream(mut reader: impl std::io::Read, stderr: bool) -> std::io::Result<CapturedStream> {
     let mut output = Vec::with_capacity(BASH_MAX_CAPTURE_BYTES + CAPTURE_LIMIT_NOTICE.len());
     let mut chunk = [0u8; CAPTURE_CHUNK_BYTES];

@@ -185,6 +185,25 @@ impl FromStr for AgentStatus {
     }
 }
 
+/// Whether the counters cover the whole call or only the part observed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenUsageStatus {
+    Known,
+    Partial,
+    Unknown,
+}
+
+impl TokenUsageStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Known => "known",
+            Self::Partial => "partial",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
     pub prompt_tokens: u64,
@@ -199,6 +218,17 @@ pub struct TokenUsage {
 }
 
 impl TokenUsage {
+    /// A normalized zero is conclusive only when the adapter attested it.
+    pub fn reporting_status(&self, attested: Option<&Self>) -> TokenUsageStatus {
+        if attested == Some(self) {
+            TokenUsageStatus::Known
+        } else if self == &Self::default() {
+            TokenUsageStatus::Unknown
+        } else {
+            TokenUsageStatus::Partial
+        }
+    }
+
     /// Adds `other` into `self` field by field, saturating instead of overflowing.
     pub fn saturating_add(&mut self, other: &TokenUsage) {
         self.prompt_tokens = self.prompt_tokens.saturating_add(other.prompt_tokens);

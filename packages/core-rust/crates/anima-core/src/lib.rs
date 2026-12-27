@@ -69,7 +69,8 @@ pub use workflows::{
 
 pub use agent::{
     tool_not_configured_error, AgentConfig, AgentConfigUpdate, AgentSettings, AgentState,
-    AgentStatus, ModelChoice, PluginDescriptor, TokenUsage, ToolDescriptor, ToolExample,
+    AgentStatus, ModelChoice, PluginDescriptor, TokenUsage, TokenUsageStatus, ToolDescriptor,
+    ToolExample,
 };
 pub use capability::{
     CapabilityAttempt, CapabilityAttemptLineageState, CapabilityContextError, CapabilityError,

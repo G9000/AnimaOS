@@ -105,7 +105,7 @@ test('everyday tasks with the local model on an installed build', async () => {
             report.status,
             report.completedTrials,
           );
-          const result = redact(report);
+          const result = redact(report, group);
           results.push(result);
           // Development errors are public. A release error could name a file.
           if (set === 'development' && report.error) console.log(report.error);

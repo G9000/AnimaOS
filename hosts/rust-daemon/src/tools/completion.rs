@@ -2,8 +2,11 @@
 mod command;
 mod contracts;
 mod evidence;
+mod observations;
 
 pub(crate) use evidence::HostCompletionReview;
+pub(crate) use observations::ActionEvidence;
+pub(super) use observations::FileObservation;
 
 #[cfg(test)]
 mod change_bound_tests;

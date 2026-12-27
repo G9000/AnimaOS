@@ -1,12 +1,147 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { describe, expect, it, vi } from 'vitest';
+import { DaemonHttpError } from '@animaos/sdk';
 
 import { approvalFixture } from '../../test/live';
 import { ApprovalCard } from './ApprovalCard';
 import { daemon } from '../../lib/daemon-api';
+import { decideApproval } from '../../lib/approvals';
 
 describe('ApprovalCard', () => {
+  it.each([true, false])(
+    'withdraws a rejected repeat offer without deciding the call (inline %s)',
+    async (inline) => {
+      const user = userEvent.setup();
+      const request = approvalFixture('expired-scope', {
+        arguments: '{"command":"pwd"}',
+        canAllowRun: true,
+      });
+      const send = vi
+        .spyOn(daemon, 'decideApproval')
+        .mockRejectedValueOnce(
+          new DaemonHttpError(409, { error: 'Repeat access expired' }),
+        );
+      try {
+        render(
+          <ApprovalCard
+            inline={inline}
+            approval={request}
+            onDecide={decideApproval}
+          />,
+        );
+        if (inline)
+          await user.click(
+            screen.getByRole('button', { name: 'Ask less often' }),
+          );
+        await user.click(
+          screen.getByRole('button', { name: /Allow exact repeats this run/ }),
+        );
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          /Repeat access/,
+        );
+        expect(
+          screen.queryByRole('button', {
+            name: /Allow exact repeats this run/,
+          }),
+        ).toBeNull();
+        expect(
+          screen.getByRole('button', {
+            name: inline ? 'Run it' : 'Allow once',
+          }),
+        ).toBeEnabled();
+        expect(send).toHaveBeenCalledExactlyOnceWith(request.id, {
+          decision: 'allow_run',
+          revision: request.revision,
+        });
+      } finally {
+        send.mockRestore();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'keeps exact repeats owner-only and independent of matchers (inline %s)',
+    async (inline) => {
+      const user = userEvent.setup();
+      const onDecide = vi.fn().mockResolvedValue(null);
+      const approval = approvalFixture('repeat', {
+        arguments: '{"command":"pwd"}',
+        canAllowRun: true,
+        suggestedMatcher: { kind: 'command_prefix', value: '' },
+      });
+      render(
+        <ApprovalCard
+          inline={inline}
+          approval={approval}
+          onDecide={onDecide}
+          canPersist
+        />,
+      );
+      if (inline)
+        await user.click(
+          screen.getByRole('button', { name: 'Ask less often' }),
+        );
+      const repeat = screen.getByRole('button', {
+        name: /Allow exact repeats this run/,
+      });
+      expect(repeat).toBeEnabled();
+      expect(
+        screen.getByText(/Same command, arguments and folder/),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('button', {
+          name: inline ? 'Change what the broader rules cover' : 'Edit',
+        }),
+      ).toBeVisible();
+      const agent = createAgent({ allow: () => true });
+      expect(
+        agent
+          .snapshot()
+          .some((entry) => entry.label?.includes('Allow exact repeats')),
+      ).toBe(false);
+      repeat.focus();
+      await user.keyboard('{Enter}');
+      expect(onDecide).toHaveBeenCalledExactlyOnceWith(approval, {
+        decision: 'allow_run',
+      });
+      expect(await screen.findByRole('status')).toHaveTextContent('this run');
+    },
+  );
+
+  it.each(['desktop_observe', 'desktop_act'])(
+    'restricts %s to one-time decisions everywhere',
+    async (tool) => {
+      const user = userEvent.setup();
+      const onDecide = vi.fn().mockResolvedValue(null);
+      const approval = approvalFixture('desktop', { tool, canAllowRun: true });
+      const view = render(
+        <ApprovalCard
+          inline
+          approval={approval}
+          onDecide={onDecide}
+          canPersist
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Ask less often' }),
+      ).toBeNull();
+      expect(screen.getByRole('button', { name: 'Allow once' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+      view.rerender(
+        <ApprovalCard approval={approval} onDecide={onDecide} canPersist />,
+      );
+      expect(
+        screen.getAllByRole('button').map((button) => button.textContent),
+      ).toEqual(['Allow once', 'Deny']);
+      await user.click(screen.getByRole('button', { name: 'Allow once' }));
+      expect(onDecide).toHaveBeenCalledExactlyOnceWith(approval, {
+        decision: 'allow_once',
+      });
+    },
+  );
+
   it('asks in chat with the command and answers named by what they do', async () => {
     const user = userEvent.setup();
     const approval = approvalFixture('inline');

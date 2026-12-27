@@ -196,6 +196,28 @@ struct RunEvents {
 }
 
 impl RunObserver for RunEvents {
+    fn recorded_tool_call<'a>(
+        &self,
+        call: &'a anima_core::ToolCall,
+    ) -> std::borrow::Cow<'a, anima_core::ToolCall> {
+        crate::tools::desktop::privacy::recorded(call)
+    }
+
+    fn on_step_usage(
+        &self,
+        step_id: &str,
+        usage: &anima_core::TokenUsage,
+        status: anima_core::TokenUsageStatus,
+    ) {
+        self.inner.hub.runs().record_reported_usage(
+            &self.inner.run_id,
+            step_id,
+            usage.clone(),
+            Some(status),
+            now_millis(),
+        );
+    }
+
     fn on_frame(&self, frame: RunFrame) {
         let inner = &self.inner;
         match frame {
@@ -229,7 +251,10 @@ impl RunObserver for RunEvents {
                     .runs()
                     .record_step_usage(&inner.run_id, &step_id, usage);
             }
-            RunFrame::StepFinished { .. } => inner.publish_after_flush(None),
+            RunFrame::StepFinished { step_id, .. } => {
+                inner.hub.runs().finish_step(&inner.run_id, &step_id);
+                inner.publish_after_flush(None);
+            }
             RunFrame::ToolStarted { step_id, tool_call } => {
                 let arguments = if let Some(preview) = crate::tools::handoff::arguments_preview(
                     &tool_call,

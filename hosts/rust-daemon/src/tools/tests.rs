@@ -818,6 +818,12 @@ fn registry_defines_every_registered_tool_schema() {
         ("checkpoint_list", &[][..], &[][..]),
         ("checkpoint_restore", &["checkpoint_id"][..], &[][..]),
         ("browser_observe", &["screenshot"][..], &[][..]),
+        ("desktop_observe", &[][..], &[][..]),
+        (
+            "desktop_act",
+            &["observationId", "controlId", "action"][..],
+            &["value"][..],
+        ),
         (
             "browser_act",
             &[
@@ -2051,8 +2057,9 @@ fn edit_workspace_file_applies_over_escaped_match() {
     let file_path = workspace.join("notes.txt");
     fs::write(&file_path, "alpha\nbeta\n").expect("write file");
 
-    let result = edit_workspace_file_from_root(&workspace, "notes.txt", "alpha\\nbeta", "updated")
-        .expect("edit workspace file");
+    let result =
+        edit_workspace_file_from_root(&workspace, "notes.txt", "alpha\\nbeta", "updated", None)
+            .expect("edit workspace file");
 
     assert_eq!(result, "Edited notes.txt");
     assert_eq!(
@@ -2082,6 +2089,7 @@ fn multi_edit_workspace_file_is_atomic_on_missing_match() {
                 new_string: "second".into(),
             },
         ],
+        None,
     )
     .expect_err("multi edit should fail");
 

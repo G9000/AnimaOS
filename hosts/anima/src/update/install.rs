@@ -147,7 +147,7 @@ fn replace_running(new: &Path, exe: &Path) -> io::Result<()> {
         // second name in place, the rename over the first one is atomic.
         let aside = aside_path(exe)?;
         if fs::hard_link(exe, &aside).is_ok() {
-            let renamed = fs::rename(new, exe);
+            let renamed = replace_after_readers(new, exe);
             if renamed.is_err() {
                 let _ = fs::remove_file(&aside);
             }
@@ -162,6 +162,28 @@ fn replace_running(new: &Path, exe: &Path) -> io::Result<()> {
     }
     #[cfg(not(windows))]
     fs::rename(new, exe)
+}
+
+#[cfg(windows)]
+fn replace_after_readers(new: &Path, exe: &Path) -> io::Result<()> {
+    // A reader can briefly deny deletion of either name. Retry only this move,
+    // keeping the original linked and the verified file staged throughout.
+    let mut delays = [5, 15, 30, 60, 120, 240].into_iter();
+    loop {
+        let Err(error) = fs::rename(new, exe) else {
+            return Ok(());
+        };
+        let Some(delay) = delays.next() else {
+            return Err(error);
+        };
+        if !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(delay));
+        if !matches!(new.try_exists(), Ok(true)) {
+            return Err(error);
+        }
+    }
 }
 
 const ASIDE: &str = ".replaced-";
@@ -322,6 +344,56 @@ mod tests {
     #[ignore = "helper process of the test below"]
     fn helper_waits_for_input() {
         let _ = io::stdin().read_line(&mut String::new());
+    }
+
+    #[cfg(windows)]
+    fn hold_open(path: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(path)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn running_update_waits_for_a_temporary_reader() {
+        for read_installed in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let exe = dir.path().join("anima.exe");
+            let new = dir.path().join("staged");
+            fs::write(&exe, b"original").unwrap();
+            fs::write(&new, b"verified").unwrap();
+            let reader = hold_open(if read_installed { &exe } else { &new });
+            let result = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(40));
+                    assert_eq!(fs::read(&exe).unwrap(), b"original");
+                    drop(reader);
+                });
+                replace_running(&new, &exe)
+            });
+            result.unwrap();
+            assert_eq!(fs::read(&exe).unwrap(), b"verified");
+            assert!(!new.exists());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn running_update_preserves_both_files_when_the_lock_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("anima.exe");
+        let new = dir.path().join("staged");
+        fs::write(&exe, b"original").unwrap();
+        fs::write(&new, b"verified").unwrap();
+        let _reader = hold_open(&new);
+        let error = replace_running(&new, &exe).unwrap_err();
+        assert!(matches!(error.raw_os_error(), Some(5 | 32 | 33)));
+        assert_eq!(fs::read(&exe).unwrap(), b"original");
+        assert_eq!(fs::read(&new).unwrap(), b"verified");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

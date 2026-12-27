@@ -8,6 +8,7 @@
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
@@ -52,18 +53,30 @@ struct Snapshot {
     cwd: PathBuf,
     request_digest: [u8; 32],
     files: Vec<FileIdentity>,
+    shell_files: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct CommandBinding {
     request: Request,
     cwd: PathBuf,
     // Only tests supply an override, avoiding process-global PATH races.
     path_override: Option<OsString>,
     snapshot: Snapshot,
+    pub(super) inspection: Option<Arc<crate::approvals::InspectionWitness>>,
 }
 
 impl CommandBinding {
+    pub(crate) fn with_inspection(
+        &self,
+        witness: crate::approvals::InspectionWitness,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            inspection: Some(Arc::new(witness)),
+            ..self.clone()
+        })
+    }
+
     pub(crate) fn capture_image(
         executable: &str,
         args: &[String],
@@ -133,6 +146,7 @@ impl CommandBinding {
                 .map_err(|_| format!("{UNSUPPORTED}: working directory is unavailable"))?,
             request_digest: request_digest(&request),
             files: Vec::new(),
+            shell_files: 0,
         };
         if !snapshot.cwd.is_dir() {
             return Err(format!("{UNSUPPORTED}: working directory is unavailable"));
@@ -154,6 +168,7 @@ impl CommandBinding {
                     return Err(format!("{UNSUPPORTED}: use bash, dash or sh with -c; other shell startup and command grammars are unsupported"));
                 }
                 let shell_resolver = capture_shell_image(&resolver, &shell, &mut files, 0)?;
+                snapshot.shell_files = files.len();
                 capture_shell_commands(&shell_resolver, command, &mut files, 0)?;
             }
             Request::Program { executable, args } => {
@@ -171,7 +186,86 @@ impl CommandBinding {
             cwd: cwd.to_path_buf(),
             path_override,
             snapshot,
+            inspection: None,
         })
+    }
+
+    /// Only a known system shell can make its built-ins eligible. Keep custom
+    /// launchers and wrappers on the normal approval path even if named bash.
+    fn inspection_shell(&self) -> bool {
+        let Some(shell) = self.snapshot.files.first() else {
+            return false;
+        };
+        if cfg!(windows) {
+            let Some(root) = git_posix_root(&shell.path) else {
+                return false;
+            };
+            let Some(path) = root.to_str() else {
+                return false;
+            };
+            let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+            matches!(
+                path,
+                r"C:\Program Files\Git" | r"C:\Program Files (x86)\Git"
+            ) && shell.path == root.join("bin").join("bash.exe")
+                && self.snapshot.files[..self.snapshot.shell_files]
+                    .iter()
+                    .any(|image| image.path == root.join("usr").join("bin").join("bash.exe"))
+        } else {
+            self.snapshot.shell_files == 1
+                && matches!(
+                    shell.path.to_str(),
+                    Some(
+                        "/bin/bash"
+                            | "/bin/sh"
+                            | "/bin/dash"
+                            | "/usr/bin/bash"
+                            | "/usr/bin/sh"
+                            | "/usr/bin/dash"
+                    )
+                )
+        }
+    }
+
+    /// A PATH shadow, wrapper, script or second candidate makes a listing ineligible.
+    pub(crate) fn binds_inspection(&self, command: &str) -> bool {
+        if !matches!(&self.request, Request::Shell { command: bound, .. } if bound == command)
+            || !self.inspection_shell()
+        {
+            return false;
+        }
+        let images = &self.snapshot.files[self.snapshot.shell_files..];
+        match command {
+            "pwd" | "pwd -P" | "pwd -L" => images.is_empty(),
+            "ls" | "ls ." | "ls -1" | "ls -a" | "ls -A" | "ls -l" | "ls -la" | "ls -al"
+            | "ls -lah" | "ls -alh" | "ls -la ." => {
+                let [image] = images else {
+                    return false;
+                };
+                if cfg!(windows) {
+                    git_posix_root(&self.snapshot.files[0].path).is_some_and(|root| {
+                        image.path == root.join("usr").join("bin").join("ls.exe")
+                    })
+                } else {
+                    image.path == Path::new("/bin/ls") || image.path == Path::new("/usr/bin/ls")
+                }
+            }
+            _ => {
+                let mut words = command.split(' ');
+                let (Some("test"), Some("-e" | "-f" | "-d" | "-s"), Some(file), None) =
+                    (words.next(), words.next(), words.next(), words.next())
+                else {
+                    return false;
+                };
+                let name = file.strip_prefix("./").unwrap_or(file);
+                images.is_empty()
+                    && !matches!(name, "" | "." | "..")
+                    && name.len() <= 255
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            }
+        }
     }
 
     /// Compare a fresh capture when mutable host configuration selected a launcher.
@@ -1089,6 +1183,95 @@ mod tests {
 
     fn quote(path: &str) -> String {
         format!("'{}'", path.replace('\\', "/").replace('\'', "'\\''"))
+    }
+
+    // Test the captured path rules independently of the host's installed shell.
+    fn system_shell_snapshot(binding: &mut CommandBinding) {
+        let files = &mut binding.snapshot.files;
+        if cfg!(windows) {
+            files[0].path = PathBuf::from(r"\\?\C:\Program Files\Git\bin\bash.exe");
+            let mut actual = files[0].clone();
+            actual.path = PathBuf::from(r"\\?\C:\Program Files\Git\usr\bin\bash.exe");
+            files.insert(1, actual);
+            binding.snapshot.shell_files += 1;
+        } else {
+            files[0].path = PathBuf::from("/usr/bin/bash");
+        }
+    }
+
+    #[test]
+    fn run_approval_only_covers_exact_builtin_inspections_in_system_shells() {
+        let fixture = Fixture::new();
+        for command in [
+            "pwd",
+            "pwd -P",
+            "pwd -L",
+            "test -e out",
+            "test -f ./a.txt",
+            "test -d _build",
+            "test -s file-1",
+        ] {
+            let mut binding = fixture.shell(command).unwrap();
+            assert!(!binding.binds_inspection(command), "local shell: {command}");
+            system_shell_snapshot(&mut binding);
+            assert!(binding.binds_inspection(command), "{command}");
+            assert!(!binding.binds_inspection(&format!("{command} ")));
+        }
+        for command in [
+            "pwd; pwd",
+            "pwd | pwd",
+            "pwd -x",
+            "pwd  -P",
+            "echo ok",
+            "test -f .",
+            "test -f ../out",
+            "test -f /etc/passwd",
+            "test -f dir/a",
+            "test -f a -o -f b",
+            "test -f 'out'",
+            "test -f out > file",
+            "test -f $HOME",
+            "test -f *.txt",
+        ] {
+            if let Ok(mut binding) = fixture.shell(command) {
+                system_shell_snapshot(&mut binding);
+                assert!(!binding.binds_inspection(command), "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn run_approval_excludes_shadowed_and_ambiguous_directory_listings() {
+        let fixture = Fixture::new();
+        let shell = fixture.executable("bash");
+        fixture.executable("ls");
+        for command in ["ls -la", "ls -R", "ls .."] {
+            let mut binding = CommandBinding::capture(
+                Request::Shell {
+                    executable: shell.clone(),
+                    flags: vec!["-c".into()],
+                    command: command.into(),
+                },
+                &fixture.0,
+                Some(fixture.0.as_os_str().to_owned()),
+            )
+            .unwrap();
+            system_shell_snapshot(&mut binding);
+            assert!(!binding.binds_inspection(command), "local ls: {command}");
+            let candidate = binding.snapshot.files.last_mut().unwrap();
+            let local = candidate.clone();
+            candidate.path = if cfg!(windows) {
+                PathBuf::from(r"\\?\C:\Program Files\Git\usr\bin\ls.exe")
+            } else {
+                PathBuf::from("/usr/bin/ls")
+            };
+            assert_eq!(binding.binds_inspection(command), command == "ls -la");
+            binding.snapshot.files.push(local);
+            assert!(
+                !binding.binds_inspection(command),
+                "second image: {command}"
+            );
+        }
     }
 
     #[test]

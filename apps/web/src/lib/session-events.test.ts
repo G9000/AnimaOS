@@ -593,6 +593,45 @@ describe('approvals', () => {
     finishedAtMs: 9,
   };
 
+  it.each(['steer', 'deny'] as const)(
+    'removes the repeat choice on %s without losing requests or changing other runs',
+    (change) => {
+      const pending = approvalFixture('keep', { canAllowRun: true });
+      const denied = approvalFixture('other');
+      const elsewhere = approvalFixture('elsewhere', {
+        runId: 'run_2',
+        canAllowRun: true,
+      });
+      const before = applyAll([
+        snapshotEvent([snapshotRun(awaiting)], 1, 'agent-main', [
+          pending,
+          denied,
+          elsewhere,
+        ]),
+      ]);
+      const after = applyEvent(
+        before,
+        change === 'steer'
+          ? steeredEvent(awaiting, 'new', 'Change direction', 2)
+          : approvalEvent(
+              'approval.resolved',
+              { ...denied, status: 'denied' },
+              2,
+            ),
+      );
+      expect(after.approvals.keep.canAllowRun).not.toBe(true);
+      expect(after.approvals.keep.status).toBe('pending');
+      expect(after.runs.run_1.approvals).toContain(after.approvals.keep);
+      expect(after.approvals.elsewhere.canAllowRun).toBe(true);
+      expect(before.approvals.keep.canAllowRun).toBe(true);
+      const fresh = approvalFixture('fresh', { canAllowRun: true });
+      expect(
+        applyEvent(after, approvalEvent('approval.requested', fresh, 3))
+          .approvals.fresh.canAllowRun,
+      ).toBe(true);
+    },
+  );
+
   it('keeps the snapshot pending approvals on their runs, once', () => {
     const first = approvalFixture('apr_1', { createdAtMs: 5 });
     const second = approvalFixture('apr_2', { createdAtMs: 3 });

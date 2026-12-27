@@ -5,8 +5,9 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use anima_core::CancelSignal;
 use anima_process::{Containment, Custody};
-use process_wrap::tokio::{ChildWrapper, CommandWrap};
+use process_wrap::tokio::ChildWrapper;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::{oneshot, watch};
 
@@ -20,6 +21,8 @@ use super::shell::{
 };
 
 const MAX_PROCESS_OUTPUT_LINES: usize = 2_000;
+const MAX_PROCESS_OUTPUT_BYTES: usize = 1024 * 1024;
+const MAX_PROCESS_LINE_BYTES: usize = 16 * 1024;
 pub(crate) const DEFAULT_MAX_BACKGROUND_PROCESSES: usize = 8;
 /// How long a finished leader's output readers may keep draining before its
 /// exit is recorded; a descendant holding the pipes must not hide the exit.
@@ -32,6 +35,96 @@ const EXIT_NOTE_GRACE: Duration = Duration::from_millis(750);
 const EXIT_NOTE_COMMAND_CHARS: usize = 80;
 
 pub(crate) type SharedProcessManager = Arc<Mutex<ProcessManager>>;
+
+/// A daemon-wide capacity limit with per-agent visibility and control.
+#[derive(Clone, Copy)]
+pub(in super::super) struct AgentProcesses<'a> {
+    manager: &'a SharedProcessManager,
+    agent_id: &'a str,
+    cancel: Option<&'a CancelSignal>,
+}
+
+impl<'a> AgentProcesses<'a> {
+    pub(super) fn new(
+        manager: &'a SharedProcessManager,
+        agent_id: &'a str,
+        cancel: Option<&'a CancelSignal>,
+    ) -> Self {
+        Self {
+            manager,
+            agent_id,
+            cancel,
+        }
+    }
+
+    fn owns(&self, job: &ManagedProcess) -> bool {
+        job.agent_id == self.agent_id && !job.shared.revoked.is_cancelled()
+    }
+
+    fn shared(&self, id: &str) -> Result<Arc<ProcessShared>, String> {
+        let manager = self
+            .manager
+            .lock()
+            .map_err(|_| "background process manager lock poisoned")?;
+        manager
+            .processes
+            .get(id)
+            .filter(|job| self.owns(job))
+            .map(|job| Arc::clone(&job.shared))
+            .ok_or_else(|| unknown_process(id))
+    }
+
+    fn reserve(&self) -> Result<PendingJob<'a>, String> {
+        let mut manager = self
+            .manager
+            .lock()
+            .map_err(|_| "background process manager lock poisoned")?;
+        let running = running_process_count(&manager)?;
+        if running >= manager.max_running_processes {
+            return Err(format!(
+                "bg_start limit reached: {} running background processes (max {}).",
+                running, manager.max_running_processes
+            ));
+        }
+        let id = format!("bg-{}", manager.next_id);
+        manager.next_id += 1;
+        let revoked = CancelSignal::new();
+        manager
+            .starting
+            .insert(id.clone(), (self.agent_id.to_owned(), revoked.clone()));
+        Ok(PendingJob {
+            manager: self.manager,
+            id,
+            revoked,
+        })
+    }
+}
+
+#[cfg(test)]
+impl<'a> From<&'a SharedProcessManager> for AgentProcesses<'a> {
+    fn from(manager: &'a SharedProcessManager) -> Self {
+        Self::new(manager, "test-fixture", None)
+    }
+}
+
+struct PendingJob<'a> {
+    manager: &'a SharedProcessManager,
+    id: String,
+    revoked: CancelSignal,
+}
+
+impl Drop for PendingJob<'_> {
+    fn drop(&mut self) {
+        if !self.id.is_empty() {
+            self.manager
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .starting
+                .remove(&self.id);
+        }
+    }
+}
+
 /// Receives the exit note of a job that ended on its own.
 /// Receives notes for the agent: a job that ended on its own, or a line that
 /// matched one of its `notify_on` patterns.
@@ -44,12 +137,14 @@ type StopReply = SyncSender<bool>;
 #[derive(Default)]
 pub(crate) struct ProcessManager {
     processes: HashMap<String, ManagedProcess>,
+    starting: HashMap<String, (String, CancelSignal)>,
     next_id: u64,
     max_running_processes: usize,
 }
 
 struct ManagedProcess {
     id: String,
+    agent_id: String,
     command: String,
     containment: Containment,
     shared: Arc<ProcessShared>,
@@ -59,6 +154,7 @@ struct ManagedProcess {
 }
 
 struct ProcessShared {
+    revoked: CancelSignal,
     output: Mutex<ManagedProcessOutput>,
     /// Patterns that wake the agent when a new line matches.
     watch: Mutex<Option<Watch>>,
@@ -69,6 +165,7 @@ struct ProcessShared {
 #[derive(Default)]
 struct ManagedProcessOutput {
     lines: VecDeque<String>,
+    retained_bytes: usize,
     /// Absolute index of `lines[0]`; older lines were dropped by the cap.
     first_index: u64,
     /// Absolute index of the first line the agent has not read.
@@ -87,11 +184,17 @@ impl ManagedProcessOutput {
     }
 
     fn push(&mut self, line: String) {
-        if self.lines.len() >= MAX_PROCESS_OUTPUT_LINES {
-            self.lines.pop_front();
+        while self.lines.len() >= MAX_PROCESS_OUTPUT_LINES
+            || self.retained_bytes + line.len() > MAX_PROCESS_OUTPUT_BYTES
+        {
+            let Some(removed) = self.lines.pop_front() else {
+                break;
+            };
+            self.retained_bytes -= removed.len();
             self.first_index += 1;
         }
         self.quiet_checks = 0;
+        self.retained_bytes += line.len();
         self.lines.push_back(line);
     }
 
@@ -126,7 +229,11 @@ impl ManagedProcessOutput {
         } else {
             self.read_cursor
         };
-        let lines = self.lines_from(from).cloned().collect();
+        let mut lines = Vec::new();
+        if self.first_index > 0 && (all || self.read_cursor < self.first_index) {
+            lines.push("[Earlier background output was discarded at the capture limit]".into());
+        }
+        lines.extend(self.lines_from(from).cloned());
         self.read_cursor = self.end_index();
         if self.exit_code.is_some() {
             self.exit_reported = true;
@@ -138,6 +245,7 @@ impl ManagedProcessOutput {
 impl ProcessShared {
     fn new() -> Self {
         Self {
+            revoked: CancelSignal::new(),
             output: Mutex::new(ManagedProcessOutput::default()),
             watch: Mutex::new(None),
             changed: watch::channel(0).0,
@@ -206,6 +314,7 @@ impl ProcessManager {
     fn new(max_running_processes: usize) -> Self {
         Self {
             processes: HashMap::new(),
+            starting: HashMap::new(),
             next_id: 1,
             max_running_processes,
         }
@@ -235,8 +344,44 @@ fn request_retire(managed: &mut ManagedProcess) -> Option<std::sync::mpsc::Recei
     Some(receiver)
 }
 
+pub(super) fn revoke(manager: &SharedProcessManager, agent_id: &str) {
+    let mut registry = manager.lock().unwrap_or_else(|p| p.into_inner());
+    for (owner, cancel) in registry.starting.values() {
+        if owner == agent_id {
+            cancel.cancel();
+        }
+    }
+    for job in registry
+        .processes
+        .values_mut()
+        .filter(|job| job.agent_id == agent_id)
+    {
+        revoke_job(manager, job);
+    }
+}
+
+fn revoke_job(manager: &SharedProcessManager, job: &mut ManagedProcess) {
+    job.shared.revoked.cancel();
+    let Some(reply) = request_retire(job) else {
+        return;
+    };
+    let registry = Arc::downgrade(manager);
+    let id = job.id.clone();
+    process_runtime().spawn_blocking(move || {
+        if reply.recv_timeout(RETIRE_WAIT) == Ok(true) {
+            if let Some(registry) = registry.upgrade() {
+                registry
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .processes
+                    .remove(&id);
+            }
+        }
+    });
+}
+
 pub(super) fn start_background_process(
-    process_manager: &SharedProcessManager,
+    access: AgentProcesses<'_>,
     configured_root: Option<&Path>,
     command: &str,
     cwd: &str,
@@ -247,7 +392,7 @@ pub(super) fn start_background_process(
 ) -> Result<String, String> {
     let workspace_root = workspace_root_path("bg_start", configured_root)?;
     start_background_process_watching(
-        process_manager,
+        access,
         &workspace_root,
         command,
         cwd,
@@ -290,8 +435,8 @@ fn start_background_process_with_notifier(
     )
 }
 
-fn start_background_process_watching(
-    process_manager: &SharedProcessManager,
+fn start_background_process_watching<'a>(
+    access: impl Into<AgentProcesses<'a>>,
     workspace_root: &Path,
     command: &str,
     cwd: &str,
@@ -310,26 +455,17 @@ fn start_background_process_watching(
         "bg_start",
     )?;
 
-    let mut manager = process_manager
-        .lock()
-        .map_err(|_| "background process manager lock poisoned".to_string())?;
-    let running_processes = running_process_count(&manager)?;
-    if running_processes >= manager.max_running_processes {
-        return Err(format!(
-            "bg_start limit reached: {} running background processes (max {}).",
-            running_processes, manager.max_running_processes
-        ));
-    }
+    let access = access.into();
+    let mut slot = access.reserve()?;
+    let cancelled =
+        || slot.revoked.is_cancelled() || access.cancel.is_some_and(CancelSignal::is_cancelled);
 
     let (executable, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
     args.push(command.to_string());
-    let (mut custody, mut native) = Custody::prepare(Path::new(&executable), args);
-    if require_strong {
-        custody
-            .require_strong()
+    let (mut custody, mut native) =
+        Custody::prepare_for(Path::new(&executable), args, require_strong)
             .map_err(|error| error.to_string())?;
-    }
     native
         .current_dir(&cwd_path)
         .stdin(Stdio::null())
@@ -337,19 +473,33 @@ fn start_background_process_watching(
         .stderr(Stdio::piped())
         .env_clear()
         .envs(shell_env());
-    let mut wrapped = CommandWrap::from(native);
-    custody.wrap(&mut wrapped);
     let containment = custody.containment();
 
     let runtime = process_runtime();
     let mut child = {
         let _entered = runtime.enter();
-        revalidate_shell_launch(binding.as_deref(), &executable, &flags, command, &cwd_path)?;
-        wrapped
-            .spawn()
+        custody
+            .spawn_checked(native, || {
+                revalidate_shell_launch(
+                    binding.as_deref(),
+                    &executable,
+                    &flags,
+                    command,
+                    &cwd_path,
+                )
+                .map_err(std::io::Error::other)?;
+                if let Some(owner) = &profile_owner {
+                    owner
+                        .ensure_owned()
+                        .map_err(|error| std::io::Error::other(error.to_string()))?;
+                }
+                if cancelled() {
+                    return Err(std::io::Error::other("Background launch cancelled"));
+                }
+                Ok(())
+            })
             .map_err(|error| format!("bg_start failed to start command: {error}"))?
     };
-    custody.attach(child.as_ref());
     let (Some(stdout), Some(stderr)) = (child.stdout().take(), child.stderr().take()) else {
         runtime.spawn(async move {
             let _profile_owner = profile_owner;
@@ -360,9 +510,15 @@ fn start_background_process_watching(
         return Err("bg_start output could not be captured".to_string());
     };
 
+    let mut manager = access
+        .manager
+        .lock()
+        .map_err(|_| "background process manager lock poisoned")?;
+    let id = std::mem::take(&mut slot.id);
+    manager.starting.remove(&id);
+    let revoked = cancelled();
     let shared = Arc::new(ProcessShared::new());
     shared.lock()?.notify_on_exit = notifier.is_some();
-    let id = format!("bg-{}", manager.next_id);
     if let Some((watch_notifier, patterns)) = watch.filter(|(_, patterns)| !patterns.is_empty()) {
         if let Ok(mut watch) = shared.watch.lock() {
             *watch = Some(Watch {
@@ -382,7 +538,6 @@ fn start_background_process_watching(
     ];
     let (stop, stop_requests) = oneshot::channel();
 
-    manager.next_id += 1;
     let started_at = Instant::now();
     let exit_note = notifier.map(|notifier| ExitNote {
         notifier,
@@ -403,6 +558,7 @@ fn start_background_process_watching(
         id.clone(),
         ManagedProcess {
             id: id.clone(),
+            agent_id: access.agent_id.into(),
             command: command.to_string(),
             containment,
             shared,
@@ -410,6 +566,11 @@ fn start_background_process_watching(
             started_at,
         },
     );
+    if revoked {
+        let job = manager.processes.get_mut(&id).expect("just registered");
+        revoke_job(access.manager, job);
+        return Err("Background launch was cancelled and cleanup was requested".into());
+    }
 
     Ok(format!(
         "Started background process {}: {}\nUse bg_output(id: \"{}\") to read output, bg_wait(id: \"{}\") to wait for it, bg_stop(id: \"{}\") to kill.\nContainment: {}.",
@@ -502,7 +663,7 @@ async fn supervise(
                     let tail = shared.lock().ok().and_then(|output| {
                         (!output.exit_reported && !output.stopped).then(|| output.exit_tail())
                     });
-                    if let Some(tail) = tail {
+                    if let Some(tail) = tail.filter(|_| !shared.revoked.is_cancelled()) {
                         let mut message = exit_note_text(
                             &note.id,
                             &note.command,
@@ -558,7 +719,7 @@ fn watch_line(shared: &Arc<ProcessShared>, line: &str, index: u64) {
         let unseen = shared
             .lock()
             .is_ok_and(|output| output.read_cursor <= index && !output.stopped);
-        if unseen {
+        if unseen && !shared.revoked.is_cancelled() {
             notifier(note);
         }
     });
@@ -650,21 +811,12 @@ fn status_label(exit_code: Option<i32>) -> String {
     }
 }
 
-pub(in super::super) fn read_background_process_output(
-    process_manager: &SharedProcessManager,
+pub(in super::super) fn read_background_process_output<'a>(
+    access: impl Into<AgentProcesses<'a>>,
     id: &str,
     all: bool,
 ) -> Result<String, String> {
-    let shared = {
-        let manager = process_manager
-            .lock()
-            .map_err(|_| "background process manager lock poisoned".to_string())?;
-        let managed = manager
-            .processes
-            .get(id)
-            .ok_or_else(|| unknown_process(id))?;
-        Arc::clone(&managed.shared)
-    };
+    let shared = access.into().shared(id)?;
 
     let mut output = shared.lock()?;
     let lines = output.take(all);
@@ -711,22 +863,13 @@ impl WaitUntil {
 /// Waits without holding any lock: until the process exits, `until` appears
 /// in output the agent has not read, or `timeout` passes. Returns that unread
 /// output and advances the read cursor like `bg_output`.
-pub(in super::super) async fn wait_background_process(
-    process_manager: &SharedProcessManager,
+pub(in super::super) async fn wait_background_process<'a>(
+    access: impl Into<AgentProcesses<'a>>,
     id: &str,
     timeout: Duration,
     until: Option<WaitUntil>,
 ) -> Result<String, String> {
-    let shared = {
-        let manager = process_manager
-            .lock()
-            .map_err(|_| "background process manager lock poisoned".to_string())?;
-        let managed = manager
-            .processes
-            .get(id)
-            .ok_or_else(|| unknown_process(id))?;
-        Arc::clone(&managed.shared)
-    };
+    let shared = access.into().shared(id)?;
     let mut changes = shared.changed.subscribe();
     let deadline = tokio::time::Instant::now() + timeout;
     let mut scanned = shared.lock()?.read_cursor;
@@ -745,13 +888,21 @@ pub(in super::super) async fn wait_background_process(
                 break "process exited".to_string();
             }
         }
-        match tokio::time::timeout_at(deadline, changes.changed()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => break "process removed".to_string(),
-            Err(_) => break format!("timed out after {}ms", timeout.as_millis()),
+        tokio::select! {
+            biased;
+            _ = shared.revoked.cancelled() => return Err(unknown_process(id)),
+            _ = tokio::time::sleep_until(deadline) => break format!("timed out after {}ms", timeout.as_millis()),
+            changed = changes.changed() => {
+                if changed.is_err() {
+                    break "process removed".to_string();
+                }
+            }
         }
     };
 
+    if shared.revoked.is_cancelled() {
+        return Err(unknown_process(id));
+    }
     let mut output = shared.lock()?;
     let lines = output.take(false);
     let hint = output.quiet_hint(lines.is_empty() && reason.starts_with("timed out"));
@@ -771,19 +922,26 @@ pub(in super::super) async fn wait_background_process(
     ))
 }
 
-pub(in super::super) fn stop_background_process(
-    process_manager: &SharedProcessManager,
+pub(in super::super) fn stop_background_process<'a>(
+    access: impl Into<AgentProcesses<'a>>,
     id: &str,
 ) -> Result<String, String> {
-    let mut managed = process_manager
-        .lock()
-        .map_err(|_| "background process manager lock poisoned".to_string())?
-        .processes
-        .remove(id)
-        .ok_or_else(|| format!("No background process with id \"{}\".", id))?;
+    let access = access.into();
+    let reply = {
+        let mut manager = access
+            .manager
+            .lock()
+            .map_err(|_| "background process manager lock poisoned")?;
+        let managed = manager
+            .processes
+            .get_mut(id)
+            .filter(|job| access.owns(job))
+            .ok_or_else(|| unknown_process(id))?;
+        request_retire(managed)
+    };
 
     // The manager lock is released; retiring may take a moment.
-    let retired = request_retire(&mut managed)
+    let retired = reply
         .map(|reply| reply.recv_timeout(RETIRE_WAIT).unwrap_or(false))
         .unwrap_or(false);
     if !retired {
@@ -792,22 +950,26 @@ pub(in super::super) fn stop_background_process(
             id
         ));
     }
+    access
+        .manager
+        .lock()
+        .map_err(|_| "background process manager lock poisoned")?
+        .processes
+        .remove(id);
     Ok(format!("Stopped and removed {}.", id))
 }
 
-pub(in super::super) fn list_background_processes(
-    process_manager: &SharedProcessManager,
+pub(in super::super) fn list_background_processes<'a>(
+    access: impl Into<AgentProcesses<'a>>,
 ) -> Result<String, String> {
-    let manager = process_manager
+    let access = access.into();
+    let manager = access
+        .manager
         .lock()
         .map_err(|_| "background process manager lock poisoned".to_string())?;
 
-    if manager.processes.is_empty() {
-        return Ok("No background processes running.".to_string());
-    }
-
     let mut lines = Vec::new();
-    for managed in manager.processes.values() {
+    for managed in manager.processes.values().filter(|job| access.owns(job)) {
         let exit_code = {
             let mut output = managed.shared.lock()?;
             if output.exit_code.is_some() {
@@ -830,15 +992,18 @@ pub(in super::super) fn list_background_processes(
             managed.command
         ));
     }
+    if lines.is_empty() {
+        return Ok("No background processes running.".to_string());
+    }
     lines.sort();
 
     Ok(lines.join("\n"))
 }
 
 fn running_process_count(manager: &ProcessManager) -> Result<usize, String> {
-    let mut running_processes = 0;
+    let mut running_processes = manager.starting.len();
     for managed in manager.processes.values() {
-        if managed.shared.exit_code()?.is_none() {
+        if managed.stop.is_none() || managed.shared.exit_code()?.is_none() {
             running_processes += 1;
         }
     }
@@ -850,22 +1015,36 @@ where
     R: AsyncRead + Unpin,
 {
     let mut reader = BufReader::new(reader);
-    let mut buffer = Vec::new();
-    loop {
-        buffer.clear();
-        match reader.read_until(b'\n', &mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+    let mut buffer = Vec::with_capacity(MAX_PROCESS_LINE_BYTES);
+    let mut truncated = false;
+    while let Ok(chunk) = reader.fill_buf().await {
+        let eof = chunk.is_empty();
+        if eof && buffer.is_empty() {
+            break;
         }
-        while matches!(buffer.last(), Some(b'\n' | b'\r')) {
+        let newline = chunk.iter().position(|&byte| byte == b'\n');
+        let count = newline.unwrap_or(chunk.len());
+        let keep = count.min(MAX_PROCESS_LINE_BYTES - buffer.len());
+        buffer.extend_from_slice(&chunk[..keep]);
+        truncated |= keep < count;
+        reader.consume(count + usize::from(newline.is_some()));
+        if !eof && newline.is_none() {
+            continue;
+        }
+        while buffer.last() == Some(&b'\r') {
             buffer.pop();
         }
         let line = String::from_utf8_lossy(&buffer);
-        let rendered = if stderr {
+        let mut rendered = if stderr {
             format!("[stderr] {}", line)
         } else {
             line.into_owned()
         };
+        if truncated {
+            rendered.push_str(" [line truncated at capture limit]");
+        }
+        buffer.clear();
+        truncated = false;
         let Ok(mut output) = shared.output.lock() else {
             break;
         };
@@ -890,6 +1069,148 @@ mod tests {
 
     fn start(manager: &SharedProcessManager, root: &Path, command: &str) -> String {
         start_background_process_from_root(manager, root, command, ".").expect("bg_start")
+    }
+
+    #[tokio::test]
+    async fn background_capture_bounds_unterminated_lines_and_drains_after_overflow() {
+        let shared = Arc::new(ProcessShared::new());
+        let mut data = vec![b'x'; MAX_PROCESS_LINE_BYTES * 128];
+        data.extend_from_slice(b"\nnext line\n");
+        read_process_output(&data[..], shared.clone(), false).await;
+        let mut output = shared.lock().unwrap();
+        let lines = output.take(true);
+        assert!(
+            lines[0].contains("line truncated"),
+            "oversized line was not marked"
+        );
+        assert!(lines[0].len() < MAX_PROCESS_LINE_BYTES + 64);
+        assert_eq!(lines[1], "next line");
+        for _ in 0..128 {
+            output.push("m".repeat(MAX_PROCESS_LINE_BYTES));
+        }
+        assert!(output.retained_bytes <= MAX_PROCESS_OUTPUT_BYTES);
+        assert!(output.take(false)[0].contains("discarded"));
+    }
+
+    #[tokio::test]
+    async fn background_jobs_are_private_to_the_agent_and_retire_on_revocation() {
+        let root = workspace();
+        let (state, agent, _, _) = crate::tools::catalog_tests::fixture(&[
+            "bg_start",
+            "bg_wait",
+            "bg_list",
+            "bg_output",
+            "bg_stop",
+        ])
+        .await;
+        let manager = state.read().await.process_manager.clone();
+        let owner = AgentProcesses::new(&manager, &agent.id, None);
+        let other = AgentProcesses::new(&manager, "other", None);
+        let start_for = |access, text| {
+            start_background_process_watching(
+                access,
+                root.path(),
+                text,
+                ".",
+                None,
+                None,
+                None,
+                true,
+                None,
+            )
+        };
+        if !Custody::supports_strong() {
+            let error = start_for(owner, "echo ran > marker").unwrap_err();
+            assert!(error.contains("containment is unavailable"), "{error}");
+            assert_eq!(background_process_count(&manager).unwrap(), 0);
+            assert!(!root.path().join("marker").exists());
+            return;
+        }
+        start_for(owner, "echo private-output; sleep 30").unwrap();
+        start_for(other, "echo unrelated-output; sleep 30").unwrap();
+        let listing = list_background_processes(other).unwrap();
+        assert!(
+            listing.contains("unrelated-output") && !listing.contains("private-output"),
+            "{listing}"
+        );
+        assert!(read_background_process_output(other, "bg-1", true).is_err());
+        assert!(wait_background_process(other, "bg-1", Duration::ZERO, None)
+            .await
+            .is_err());
+        assert!(stop_background_process(other, "bg-1").is_err());
+        let output = wait_background_process(
+            owner,
+            "bg-1",
+            Duration::from_secs(5),
+            Some(WaitUntil::Literal("private-output".into())),
+        )
+        .await
+        .unwrap();
+        assert!(output.contains("private-output"), "{output}");
+
+        let mut config = agent.config.clone();
+        config
+            .tools
+            .as_mut()
+            .unwrap()
+            .retain(|tool| tool.name != "bg_list");
+        state
+            .write()
+            .await
+            .restore_agent_config(&agent.id, config.clone());
+        assert!(owner.shared("bg-1").is_ok());
+        let pending = owner.reserve().unwrap();
+        let waiting = wait_background_process(owner, "bg-1", Duration::from_secs(10), None);
+        tokio::pin!(waiting);
+        assert!(futures::poll!(&mut waiting).is_pending());
+        config
+            .tools
+            .as_mut()
+            .unwrap()
+            .retain(|tool| tool.name != "bg_start");
+        state.write().await.restore_agent_config(&agent.id, config);
+        state
+            .write()
+            .await
+            .restore_agent_config(&agent.id, agent.config);
+        assert!(pending.revoked.is_cancelled());
+        drop(pending);
+        assert!(owner.shared("bg-1").is_err());
+        assert!(waiting.await.is_err());
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while background_process_count(&manager).unwrap() != 1 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the revoked job was not reaped");
+        stop_background_process(other, "bg-2").unwrap();
+    }
+
+    #[test]
+    fn cancelled_background_start_does_not_launch_or_consume_capacity() {
+        if !Custody::supports_strong() {
+            return;
+        }
+        let root = workspace();
+        let manager = new_shared_process_manager_with_limit(1);
+        let cancellation = CancelSignal::new();
+        cancellation.cancel();
+        let refused = start_background_process_watching(
+            AgentProcesses::new(&manager, "owner", Some(&cancellation)),
+            root.path(),
+            "echo stale > marker",
+            ".",
+            None,
+            None,
+            None,
+            true,
+            None,
+        )
+        .unwrap_err();
+        assert!(refused.contains("cancelled"), "{refused}");
+        assert_eq!(background_process_count(&manager).unwrap(), 0);
+        assert!(!root.path().join("marker").exists());
     }
 
     #[tokio::test]
@@ -1309,7 +1630,9 @@ mod tests {
         }
         assert_eq!(output.lines.len(), MAX_PROCESS_OUTPUT_LINES);
         let unread = output.take(false);
-        assert_eq!(unread.first().map(String::as_str), Some("5"));
+        assert!(unread[0].contains("discarded"));
+        assert_eq!(unread[1], "5");
+        assert_eq!(unread.len(), MAX_PROCESS_OUTPUT_LINES + 1);
         output.push("new".into());
         assert_eq!(output.take(false), vec!["new".to_string()]);
         assert!(output.take(false).is_empty());

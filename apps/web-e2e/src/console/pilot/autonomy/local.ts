@@ -11,6 +11,7 @@ import { close, listen, secureTemporaryRoot } from '../install';
 import type { Ask } from './site';
 
 const alias = 'local-autonomy';
+const localBlob = /[/\\]blobs[/\\]sha256-([a-f0-9]{64})$/i;
 
 export function localSettings(env: NodeJS.ProcessEnv) {
   assert.equal(
@@ -27,7 +28,10 @@ export function localSettings(env: NodeJS.ProcessEnv) {
       'Expected absolute local paths',
     );
   }
-  assert.match(model, /\.gguf$/i);
+  assert.ok(
+    /\.gguf$/i.test(model) || localBlob.test(model),
+    'Expected a GGUF file or a local model blob',
+  );
   return { server, model };
 }
 
@@ -73,10 +77,30 @@ export function serverArguments(
   ];
 }
 
-async function fingerprint(path: string) {
+async function fingerprint(path: string, checkModel = false) {
   const hash = createHash('sha256');
-  for await (const part of createReadStream(path)) hash.update(part);
+  let header = '';
+  for await (const part of createReadStream(path)) {
+    if (checkModel && header.length < 4) {
+      header += part.subarray(0, 4 - header.length).toString('latin1');
+      assert.ok('GGUF'.startsWith(header), 'Expected a GGUF model');
+    }
+    hash.update(part);
+  }
+  if (checkModel) assert.equal(header, 'GGUF', 'Expected a GGUF model');
   return hash.digest('hex');
+}
+
+export async function modelFingerprint(path: string) {
+  const digest = await fingerprint(path, true);
+  const expected = localBlob.exec(path)?.[1];
+  if (expected)
+    assert.equal(
+      digest,
+      expected.toLowerCase(),
+      'Local model blob digest mismatch',
+    );
+  return digest;
 }
 
 export async function withLocalModel(
@@ -84,7 +108,7 @@ export async function withLocalModel(
 ) {
   const { model, server } = localSettings(process.env);
   const identity = {
-    model: await fingerprint(model),
+    model: await modelFingerprint(model),
     server: await fingerprint(server),
   };
   const root = await mkdtemp(join(tmpdir(), 'anima-inference-'));

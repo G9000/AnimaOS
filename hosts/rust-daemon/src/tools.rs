@@ -16,6 +16,7 @@ pub(crate) mod completion;
 pub(crate) mod connected_search;
 mod conversations;
 pub(crate) mod credential_paths;
+pub(crate) mod desktop;
 mod doctor;
 mod execution;
 #[cfg(test)]
@@ -78,16 +79,17 @@ pub(crate) use automations::is_automation_tool;
 pub(crate) use browser::{is_browser_tool, selected_navigation};
 
 pub(crate) fn requires_host_execution(name: &str) -> bool {
-    matches!(
-        name,
-        "bash"
-            | "bg_start"
-            | "execute_code"
-            | "app_start"
-            | "app_send"
-            | "acp_start"
-            | "acp_prompt"
-    )
+    desktop::is_tool(name)
+        || matches!(
+            name,
+            "bash"
+                | "bg_start"
+                | "execute_code"
+                | "app_start"
+                | "app_send"
+                | "acp_start"
+                | "acp_prompt"
+        )
 }
 pub(crate) use process::{
     background_process_count, new_shared_process_manager_with_limit, SharedProcessManager,
@@ -131,6 +133,7 @@ pub(crate) struct ToolExecutionContext {
     pub(super) mcp_stamp: Option<crate::mcp::McpDispatchStamp>,
     pub(super) browser: Option<crate::browser::BrowserService>,
     pub(super) browser_stamp: Option<crate::browser::BrowserDispatchStamp>,
+    desktop: Option<Arc<desktop::Turn>>,
     pub(super) team: Option<crate::agent_runs::AgentRunCoordinator>,
     pub(super) can_delegate: bool,
     /// Host-proven local owner turn; caller metadata cannot establish this.
@@ -185,6 +188,8 @@ pub(crate) struct ToolExecutionContext {
     budget_reserved_by_core: bool,
     rpc_fence: Option<crate::tool_rpc::RpcGrantFence>,
     completion_review: Option<completion::HostCompletionReview>,
+    pub(crate) action_evidence: Option<Arc<completion::ActionEvidence>>,
+    observed_file: Option<Arc<completion::FileObservation>>,
     tool_rpc_service: Arc<crate::tool_rpc::ToolRpcService>,
     /// The owner's time zone, for reading and scheduling wall-clock times.
     pub(super) owner_time_zone: crate::clock::OwnerTimeZone,
@@ -265,6 +270,7 @@ impl ToolExecutionContext {
             text_attachments: None,
             browser: None,
             browser_stamp: None,
+            desktop: None,
             team: None,
             can_delegate: false,
             standing_owner_turn: false,
@@ -309,6 +315,8 @@ impl ToolExecutionContext {
             budget_reserved_by_core: false,
             rpc_fence: None,
             completion_review: None,
+            action_evidence: None,
+            observed_file: None,
             tool_rpc_service: crate::tool_rpc::ToolRpcService::disabled(),
             owner_time_zone: crate::clock::OwnerTimeZone::default(),
         }
@@ -316,6 +324,11 @@ impl ToolExecutionContext {
 
     pub(crate) fn with_standing_owner_turn(mut self, owner: bool) -> Self {
         self.standing_owner_turn = owner;
+        self
+    }
+
+    pub(crate) fn with_desktop(mut self, enabled: bool) -> Self {
+        self.desktop = enabled.then(|| Arc::new(desktop::Turn::default()));
         self
     }
 
@@ -585,6 +598,9 @@ impl ToolExecutionContext {
             self.run_link.clone(),
             tool_call.clone(),
         );
+        let evidence = self.action_evidence.take();
+        let observed_file = evidence.as_ref().and_then(|view| view.capture(&tool_call));
+        self.observed_file = observed_file.clone();
         let completion = self.completion_review.clone().map(|review| {
             let prepared = review.prepare(self.workspace_root.as_deref(), &tool_call);
             (review, prepared, tool_call.clone())
@@ -654,6 +670,14 @@ impl ToolExecutionContext {
         // cannot be converted into successful completion evidence.
         if let Some((review, prepared, call)) = completion {
             review.settle(prepared, &call, &result);
+        }
+        if let Some(evidence) = evidence {
+            evidence.settle(
+                &call,
+                handler_started.load(Ordering::Acquire),
+                result.status,
+                observed_file.as_deref(),
+            );
         }
         let result = crate::tool_results::project_result(
             store.as_ref(),
@@ -859,7 +883,16 @@ impl ToolExecutionContext {
         } else {
             None
         };
+        let desktop = if desktop::is_tool(&tool_call.name) {
+            match Box::pin(desktop::prepare(&self, &agent, &user_message, &tool_call)).await {
+                Ok(review) => Some(review),
+                Err(message) => return TaskResult::error(message, 0),
+            }
+        } else {
+            None
+        };
         let mut approved = false;
+        let mut approval_scope = None;
         let configured = if let Some(gate) = self
             .approvals
             .as_ref()
@@ -870,11 +903,17 @@ impl ToolExecutionContext {
             None
         };
         if let Some(gate) = &self.approvals {
-            let outcome = if let Some(witness) = &image_witness {
+            let outcome = if let Some(review) = &desktop {
+                let outcome = gate.check_exact(&agent, &tool_call, &review.call).await;
+                if !matches!(outcome, crate::approvals::GateOutcome::Approved(None)) {
+                    review.close();
+                }
+                outcome
+            } else if let Some(witness) = &image_witness {
                 let (outcome, record) = gate
                     .check_exact_with_record(&agent, &tool_call, &witness.approval_call())
                     .await;
-                if matches!(outcome, crate::approvals::GateOutcome::Approved) {
+                if matches!(outcome, crate::approvals::GateOutcome::Approved(None)) {
                     let Some(record) = record else {
                         return TaskResult::error("Exact image owner decision is unavailable", 0);
                     };
@@ -894,13 +933,26 @@ impl ToolExecutionContext {
                         gate.check_exact(&agent, &tool_call, &target.approval_call(&tool_call))
                             .await
                     }
-                    None => gate.check(&agent, &tool_call).await,
+                    None => {
+                        let binding = self.command_binding.as_deref().filter(|_| {
+                            self.standing_owner_turn
+                                && self.rpc_fence.is_none()
+                                && !self.has_upstream_tool_origin()
+                                && self.run_link.as_ref() == Some(gate.bound_run())
+                                && self.action_journal.as_ref().is_some_and(|journal| {
+                                    journal.bound_run() == gate.bound_run()
+                                        && journal.owns_caller(&agent.id, &user_message.agent_id)
+                                })
+                        });
+                        gate.check_bound(&agent, &tool_call, binding).await
+                    }
                 }
             };
             match outcome {
                 crate::approvals::GateOutcome::Proceed => {}
-                crate::approvals::GateOutcome::Approved => {
+                crate::approvals::GateOutcome::Approved(scope) => {
                     approved = true;
+                    approval_scope = scope;
                     if let Err(refused) = self.live_checks(&agent, &tool_call).await {
                         return refused;
                     }
@@ -946,8 +998,14 @@ impl ToolExecutionContext {
                         .map_err(|reason| TaskResult::error(reason, 0))?;
                 }
                 if let Some(gate) = &self.approvals {
-                    gate.revalidate_after_receipt(&agent, &tool_call, configured, approved)
-                        .await?;
+                    gate.revalidate_after_receipt(
+                        &agent,
+                        &tool_call,
+                        configured,
+                        approved,
+                        approval_scope,
+                    )
+                    .await?;
                 }
                 if protected.as_ref().is_some_and(|target| {
                     !target.revalidate(self.workspace_root.as_deref(), &tool_call)
@@ -1066,8 +1124,17 @@ impl ToolExecutionContext {
             .as_ref()
             .filter(|_| handoff::produces(&call))
             .map(|_| self.clone());
+        if let Some(scope) = approval_scope {
+            let (Some(gate), Some(binding), Some(journal)) =
+                (&self.approvals, &self.command_binding, &journal)
+            else {
+                return TaskResult::error(crate::approvals::APPROVAL_LOST, 0);
+            };
+            self.command_binding = Some(gate.bind_inspection(scope, &call, binding, journal));
+        }
         handler_started.store(true, Ordering::Release);
         let mut result = handler(self, agent, user_message, tool_call).await;
+        drop(desktop);
         // Sanitize before durable action receipts, spill projections, observers
         // or subsequent model context can see the handler's output.
         output_safety::sanitize_result(&mut result);
@@ -1132,6 +1199,9 @@ impl ToolExecutionContext {
         tool_call: &ToolCall,
     ) -> Result<(), TaskResult<Content>> {
         if !crate::permissions::PermissionMode::permits(&agent.config, &tool_call.name) {
+            if desktop::is_tool(&tool_call.name) {
+                return Err(TaskResult::error(desktop::REQUIRED, 0));
+            }
             return Err(TaskResult::error(
                 "Read only permissions exclude this tool",
                 0,
@@ -1371,6 +1441,7 @@ impl ToolRegistry {
         chat_controls::register(&mut registry);
         agent_team::register(&mut registry);
         chat_results::register(&mut registry);
+        desktop::register(&mut registry);
         images::register(&mut registry);
         mcp_management::register(&mut registry);
         skill_runtime::register(&mut registry);

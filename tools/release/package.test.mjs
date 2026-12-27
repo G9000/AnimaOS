@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as packaging from './package.mjs';
@@ -91,10 +91,43 @@ describe('native package configuration', () => {
     const windows = configuration('win32', 'x64', '/build/anima.exe', '/packages', '/icons');
     expect(windows.nsis.installMode).toBe('currentUser');
     expect(windows.windows.allowDowngrades).toBe(false);
-    const linux = configuration('linux', 'x64', '/build/anima', '/packages', '/icons');
-    expect(linux.deb.depends).toContain('libc6 (>= 2.35)');
-    expect(linux.deb.depends).toContain('xdg-utils');
     expect(() => configuration('linux', 'arm64', '/build/anima', '/packages', '/icons')).toThrow('not configured');
+  });
+
+  test('declares the libraries of the packaged executable, including its C++ runtime', () => {
+    const binary = resolve('build with spaces', 'anima');
+    let root;
+    const libraries = packaging.debianDependencies(binary, (program, args, options) => {
+      expect(program).toBe('dpkg-shlibdeps');
+      expect(args).toEqual(['-O', '-e' + binary]);
+      root = options.cwd;
+      expect(readFileSync(join(root, 'debian/control'), 'utf8')).toContain('Package: anima\nArchitecture: amd64');
+      return {
+        status: 0, stderr: 'warning about a diverted library',
+        stdout: 'shlibs:Depends=libc6 (>= 2.39), libgcc-s1 (>= 4.2), libstdc++6 (>= 13)\n',
+      };
+    });
+    expect(existsSync(root)).toBe(false);
+    const linux = configuration('linux', 'x64', binary, '/packages', '/icons', libraries);
+    expect(linux.deb.depends).toEqual([
+      'libc6 (>= 2.39)', 'libgcc-s1 (>= 4.2)', 'libstdc++6 (>= 13)', 'xdg-utils',
+    ]);
+  });
+
+  test('refuses to guess a Debian dependency floor after an unavailable or incomplete scan', () => {
+    for (const result of [
+      { error: new Error('missing executable') },
+      { status: 2, stderr: 'library not found' },
+      { status: 0, stdout: 'shlibs:Depends=libgcc-s1' },
+      { status: 0, stdout: 'shlibs:Depends=libc6 (>= 2.35)\nOther: value' },
+    ]) {
+      let root;
+      expect(() => packaging.debianDependencies('anima', (_, __, options) => {
+        root = options.cwd;
+        return result;
+      })).toThrow('dpkg-shlibdeps');
+      expect(existsSync(root)).toBe(false);
+    }
   });
 
   test('provides a real square PNG and six-size ICO without external image tooling', () => {

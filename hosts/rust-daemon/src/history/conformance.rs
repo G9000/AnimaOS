@@ -354,6 +354,7 @@ pub(crate) fn usage_fixture(
         cached_prompt_tokens: 2,
         reasoning_tokens: 1,
         total_tokens: 15,
+        usage_status: None,
         cost_micros: Some(100),
         pricing_source: PricingSource::Table,
         duration_ms: 7,

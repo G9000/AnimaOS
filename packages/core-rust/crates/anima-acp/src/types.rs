@@ -32,6 +32,10 @@ pub trait AcpClientHost: Send + Sync + 'static {
     /// Called before an `fs/write_text_file` inside cwd is applied, with the
     /// resolved path. Err(reason) refuses the write.
     fn approve_write(&self, path: &Path) -> BoxFuture<'static, Result<(), String>>;
+    /// A host may revoke the session while an approval or filesystem call is pending.
+    fn is_revoked(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

@@ -142,6 +142,26 @@ it('discards an in-flight response when the daemon disconnects', async () => {
   expect(screen.getByText(/connect to the daemon/i)).toBeVisible();
 });
 
+it('lists window access separately from terminal and browser controls', async () => {
+  vi.mocked(daemon.capabilities).mockResolvedValue({
+    ...inventory,
+    tools: [
+      ...inventory.tools,
+      {
+        category: 'desktop',
+        name: 'desktop_observe',
+        description: 'Read a selected window',
+        requirements: ['Explicit Custom grant'],
+      },
+    ],
+  });
+  render(<WorkspaceCapabilities online />);
+  const group = await screen.findByRole('region', { name: 'Windows desktop' });
+  expect(group).toHaveTextContent('desktop_observe');
+  expect(group).toHaveTextContent('Explicit Custom grant');
+  expect(group).not.toHaveTextContent('read_file');
+});
+
 it('keeps tools from newer daemon categories visible and searchable', async () => {
   vi.mocked(daemon.capabilities).mockResolvedValue({
     ...inventory,

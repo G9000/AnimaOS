@@ -168,6 +168,37 @@ describe('the limit', () => {
 });
 
 describe('where it went', () => {
+  it('shows the reported subtotal without ranking chats or forecasting unpriced calls', async () => {
+    mockSummaries({
+      totals: { ...TOTALS, usageStatus: 'partial', unpricedCalls: 1 },
+    });
+    render(section());
+    expect(
+      await screen.findByText('Some token counts are missing.'),
+    ).toBeVisible();
+    expect(screen.getAllByText('4,200 reported').length).toBeGreaterThan(0);
+    expect(screen.getByText('$1.23 + unpriced this month')).toBeVisible();
+    expect(screen.queryByText('Busiest chat')).toBeNull();
+    expect(screen.queryByText(/at this pace|vs last month/)).toBeNull();
+  });
+
+  it('distinguishes calls with no counts from an empty range', async () => {
+    mockSummaries({
+      totals: totalsFixture({
+        calls: 1,
+        usageStatus: 'unknown',
+        unpricedCalls: 1,
+      }),
+    });
+    render(section());
+    expect(
+      await screen.findByText('No model reported a token count.'),
+    ).toBeVisible();
+    expect(screen.getAllByText('Unavailable').length).toBeGreaterThan(0);
+    expect(screen.queryByText('0 in, 0 out')).toBeNull();
+    expect(screen.queryByText(USAGE_EMPTY)).toBeNull();
+  });
+
   it('is read only once it is opened', async () => {
     renderClosed(section());
     await screen.findByText('$1.23 this month');

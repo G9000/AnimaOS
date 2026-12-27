@@ -8,6 +8,8 @@ import {
   toolNamesForProfile,
 } from '../lib/agent-access';
 import type { AgentDetail } from '../lib/types';
+import { toAgentDetail } from '../lib/daemon-api';
+import { snapshot } from '../test/view-harness';
 import { AgentsView } from './AgentsView';
 
 function agent(id: string, overrides: Partial<AgentDetail> = {}): AgentDetail {
@@ -28,6 +30,35 @@ function agent(id: string, overrides: Partial<AgentDetail> = {}): AgentDetail {
 function card(name: string) {
   return screen.getByRole('article', { name: `${name} agent` });
 }
+
+it('keeps missing counts, partial totals and reported zero distinct from the wire', () => {
+  const agents = (
+    [
+      ['Local', 'unknown', 0],
+      ['Mixed', 'partial', 1256],
+      ['Free', 'known', 0],
+      ['Legacy', undefined, 42],
+      ['Old local', undefined, 0],
+    ] as const
+  ).map(([name, usageStatus, totalTokens]) => {
+    const raw = snapshot(name, name, 1);
+    raw.messageCount = 2;
+    raw.state.tokenUsage = {
+      ...raw.state.tokenUsage,
+      totalTokens,
+      usageStatus,
+    };
+    return toAgentDetail(raw);
+  });
+  render(<AgentsView activeAgentId="Local" agents={agents} />);
+  for (const name of ['Local', 'Old local']) {
+    expect(card(name)).toHaveTextContent('Token count unavailable');
+    expect(card(name)).not.toHaveTextContent('0 tokens');
+  }
+  expect(card('Mixed')).toHaveTextContent('1,256 tokens reported');
+  expect(card('Free')).toHaveTextContent('0 tokens');
+  expect(card('Legacy')).toHaveTextContent('42 tokens');
+});
 
 it('shows each agent as an equal: solo, talking, or the steward', () => {
   render(

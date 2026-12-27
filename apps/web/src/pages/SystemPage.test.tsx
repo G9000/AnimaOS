@@ -37,10 +37,10 @@ const agent = {
   messages: [],
 } as AgentDetail;
 
-const page = (online = true) => (
+const page = (online = true, selected = agent) => (
   <SystemPage
-    agent={agent}
-    agents={[agent]}
+    agent={selected}
+    agents={[selected]}
     workspace={{
       configured: true,
       workspace: {
@@ -69,6 +69,20 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.restoreAllMocks());
+
+it('labels an agent without reported token counts', async () => {
+  render(
+    page(true, {
+      ...agent,
+      token_usage: {
+        ...agent.token_usage,
+        total_tokens: 0,
+        usage_status: 'unknown',
+      },
+    }),
+  );
+  expect(await screen.findByText('Unavailable')).toBeVisible();
+});
 
 it('says everything works, and what was checked behind it', async () => {
   render(page());

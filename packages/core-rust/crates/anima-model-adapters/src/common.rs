@@ -303,10 +303,15 @@ pub(super) fn response_usage(value: Option<&Value>) -> TokenUsage {
         return TokenUsage::default();
     };
 
+    let prompt_tokens = value_to_u64(usage.get("prompt_tokens"));
+    let completion_tokens = value_to_u64(usage.get("completion_tokens"));
     TokenUsage {
-        prompt_tokens: value_to_u64(usage.get("prompt_tokens")),
-        completion_tokens: value_to_u64(usage.get("completion_tokens")),
-        total_tokens: value_to_u64(usage.get("total_tokens")),
+        prompt_tokens,
+        completion_tokens,
+        total_tokens: usage
+            .get("total_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| prompt_tokens.saturating_add(completion_tokens)),
         cached_prompt_tokens: cached_prompt_tokens_from(usage),
         reasoning_tokens: value_to_u64(
             usage

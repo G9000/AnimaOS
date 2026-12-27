@@ -13,6 +13,14 @@ The app identity is `dev.animaos.anima`, and the displayed product is **Anima**.
 | macOS Apple Silicon | `Anima.app` and an arm64 DMG                            |
 | macOS Intel         | `Anima.app` and an x64 DMG                              |
 
+Both Windows builds use the shared C runtime. Install the
+[Microsoft Visual C++ v14 Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170)
+on the test VM before trying either package. The ZIP and per-user setup wizard
+do not install this system component. Keep [`msvc-crt-static`](https://opensource.axo.dev/cargo-dist/book/reference/config.html#msvc-crt-static)
+set to `false` in `dist-workspace.toml`. The prebuilt ONNX Runtime libraries
+use the shared runtime. The default static setting in dist causes MSVC linker
+errors even when a native Cargo build succeeds.
+
 Build the console and native binary before packaging. The `native-install` feature
 is required: it embeds the console and prevents the raw-binary updater from
 replacing package-owned files. No-argument launches prepare first-run settings.
@@ -44,12 +52,15 @@ Native prerequisites:
   into the operating system's cache directory.
 - Windows x64 needs the MSVC C++ build tools. cargo-packager downloads its pinned
   NSIS toolset automatically. Installation needs no administrator permission.
-- Linux x64 builds target the Ubuntu 22.04/glibc baseline in CI. Build/package
-  tooling includes `build-essential`, `pkg-config`, `libdbus-1-dev`, `libssl-dev`,
-  `patchelf`, and `file`. A graphical desktop and browser are needed to open the
-  console. The Debian package declares glibc 2.35+, `libgcc-s1`, and `xdg-utils`.
-  The AppImage is a portable executable; desktop integration is optional
-  and is not performed by Debian installation scripts.
+- Linux x64 builds target Ubuntu 22.04 in CI. Build and package tools include
+  `build-essential`, `dpkg-dev`, `pkg-config`, `libdbus-1-dev`, `libssl-dev`,
+  `libwayland-dev`, `patchelf` and `file`. A graphical desktop and browser are
+  needed to open the console. The packager runs
+  [`dpkg-shlibdeps`](https://manpages.debian.org/bookworm/dpkg-dev/dpkg-shlibdeps.1.en.html)
+  on the native executable and adds `xdg-utils`. A newer build host can raise the
+  minimum library versions. Check the finished package with
+  `dpkg-deb --field <package.deb> Depends`. The AppImage also depends on the
+  host's glibc and supports optional desktop integration.
 - macOS packages must be built on the corresponding macOS architecture. Xcode
   command-line tools provide the native toolchain and `hdiutil` for the DMG.
 
@@ -78,11 +89,50 @@ a rejected downgrade exits with code 4. Installer-driven upgrades retain an enab
 matching login preference and update its executable path if the install directory
 changes, without replacing a different installation's startup registration.
 
-On Windows, `./tools/release/test-windows-installer.ps1` compiles an isolated fixture
-with unique executable/product/registration names. It exercises silent downgrade
-refusal, upgrade startup retention across a changed directory and an old-uninstaller
-deletion, and genuine uninstall cleanup/data preservation. It does not use the real
-Anima registry keys. Generated fixture files remain below `target/installer-regression/`.
+### Windows acceptance
+
+Run the controller self-test on a developer machine with
+`./tools/release/test-windows-upgrade.ps1 -SelfTest`. It feeds synthetic outcomes
+to the same checks as the VM run. It never starts programs or touches the registry.
+
+**Use a clean, disposable Windows x64 VM for the following commands.** Use an
+ordinary test account without Anima, personal data, credentials or shared folders.
+Take a snapshot first and discard the VM or revert the snapshot afterwards, even
+on failure. Both scripts write HKCU. The upgrade check runs actual per-user setup,
+uses the Anima login value and shortcuts, and leaves a disposable profile marker.
+The flag records your acknowledgement. It cannot prove the machine is a VM.
+
+For two trusted, separately built installers, run from the repo root in PowerShell 7.
+
+```powershell
+./tools/release/test-windows-upgrade.ps1 -DisposableVm -PreviousInstaller C:\builds\anima_0.1.0_x64-setup.exe -CandidateInstaller C:\builds\anima_0.2.0_x64-setup.exe
+```
+
+The test checks fresh installation, refusal while a process named `anima.exe` is
+running (exit 3), upgrade, same-version reinstall, downgrade refusal (exit 4)
+and uninstallation. It checks executable hashes, native `build-info`, both shortcuts,
+registration, login preference and a profile marker. The busy process is a renamed
+loopback ping. This check does not launch an owner session.
+
+The disposable hosted Windows job runs two extra checks after building packages.
+
+- `./tools/release/test-windows-installer.ps1 -DisposableVm` uses unique names
+  to test a changed install directory and simulate the old uninstaller removing
+  the enabled login entry. It also checks downgrade refusal and uninstall cleanup.
+- `./tools/release/test-windows-upgrade.ps1 -DisposableVm -BuildPreviousFixture`
+  installs a synthetic earlier package made with the production template, then
+  upgrades it with the actual candidate setup. The earlier fixture contains the
+  VM's ping executable in place of Anima. It stays under `target/installer-regression/`
+  and is excluded from uploads. Repeat with two actual versions before distribution.
+
+Native setup has no automatic rollback. The downgrade check ensures a rejected
+setup leaves the installed program intact. To test the portable updater's health
+timeout and rollback in a disposable VM, run
+`bun run --filter anima test --locked --test cli_client portable_update_rolls_back_after_health_timeout -- --ignored --exact`.
+This uses copies of a local test build and blocks the new server's loopback port.
+The [first published update](#first-published-update) also needs real downloads.
+
+### Native build workflow
 
 `.github/workflows/native-installers.yml` independently builds on Windows x64,
 Linux x64, macOS arm64, and macOS x64. It checks package metadata and uploads artifacts
@@ -91,12 +141,10 @@ regressions. Pull-request and manual runs only produce workflow artifacts.
 When cargo-dist calls it with a release `plan` after announcing a tag, a separate
 publish job waits for every matrix build, checks the tag against the workspace
 version, and uploads this run's native artifacts to the existing release. Only that
-job receives `GH_TOKEN` with `contents: write` and `actions: read`; build jobs have
-read-only permissions and no signing keys. The workflow never creates a release. Its
-successful jobs are build evidence, not interactive installation or provider
-acceptance. The local Windows installer must be exercised separately for first
-launch, repeat launch, reinstallation, busy-process refusal, and uninstall/data
-preservation. Linux/macOS behavior requires native-host acceptance too.
+job receives `GH_TOKEN` with `contents: write` and `actions: read`. Build jobs have
+read-only permissions and no signing keys. The workflow never creates a release.
+Interactive onboarding, provider sign-in, login after a reboot and upgrades
+between two released versions still require separate acceptance on native hosts.
 The macOS app is uploaded inside a tar archive to retain executable permissions;
 the DMG also preserves its bundle. A downloaded AppImage may need `chmod +x`.
 
@@ -106,40 +154,89 @@ signing. No signing-key setup is performed by this workflow.
 Keep native packaging changes out of cargo-dist's generated `release.yml`; the
 existing archive release pipeline below remains independent.
 
-## Existing portable archive release
+## Portable archive release
 
-Pushing a tag such as `v0.2.0` publishes a GitHub Release of the packaged `anima`
+Pushing a tag such as `v0.2.0` starts the GitHub Release workflow for the packaged `anima`
 binary for macOS on Apple Silicon (`aarch64-apple-darwin`) and Windows x64
 (`x86_64-pc-windows-msvc`). Only `hosts/anima` ships; `anima-daemon` and the rest of
 the workspace are excluded.
 
 The Release workflow runs for any pushed tag that looks like a version: dist's
 trigger is the pattern `'**[0-9]+.[0-9]+.[0-9]+*'`, so `v0.2.0`, `0.2.0` and
-`anima/0.2.0` all start a release, not only `v*` tags. Use `v<version>` tags, and
-protect them (see the tag ruleset below).
+`anima/0.2.0` all trigger it. Preflight accepts only `v<workspace-version>` in
+the upstream repository. Protect all tags as described below.
 
-| Asset                               | What it is                                                      |
-| ----------------------------------- | --------------------------------------------------------------- |
-| `anima-aarch64-apple-darwin.tar.gz` | macOS binary, code-signed as `dev.animaos.anima`                |
-| `anima-x86_64-pc-windows-msvc.zip`  | Windows binary                                                  |
-| `<archive>.sha256`                  | SHA-256 of each archive                                         |
-| `<archive>.minisig`                 | minisign signature of each archive, uploaded by the signing job |
-| `sha256.sum`                        | All checksums in one file (dist always writes it)               |
-| `anima-installer.sh`                | `curl … \| sh` installer for macOS                              |
-| `anima-installer.ps1`               | PowerShell installer for Windows                                |
-| `dist-manifest.json`                | dist's description of the release (dist always uploads it)      |
+| Asset                               | What it is                                                  |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `anima-aarch64-apple-darwin.tar.gz` | macOS binary, code-signed as `dev.animaos.anima`            |
+| `anima-x86_64-pc-windows-msvc.zip`  | Windows binary                                              |
+| `<archive>.sha256`                  | SHA-256 of each archive                                     |
+| `<archive>.minisig`                 | Verified minisign signature published alongside the archive |
+| `sha256.sum`                        | All checksums in one file (dist always writes it)           |
+| `anima-installer.sh`                | `curl … \| sh` installer for macOS                          |
+| `anima-installer.ps1`               | PowerShell installer for Windows                            |
+| `dist-manifest.json`                | dist's description of the release (dist always uploads it)  |
 
 The installers can't run commands after installing, so they end with
 `Run 'anima setup' to finish installing Anima.`
+
+### Before tagging
+
+Run the read-only preflight from the repo root with Python 3.11 or newer
+(`python3` on macOS or Linux). It uses only the standard library.
+
+```sh
+python -I tools/release/preflight.py
+python -I tools/release/preflight.py --tag v0.2.0
+```
+
+The first command infers the tag from Cargo.toml. For the second command, substitute
+the proposed tag. A missing, malformed or placeholder public key blocks publication.
+The check reads public configuration only. It cannot confirm access to a matching
+private key, reviewer protection or the macOS identity.
+
+With both archives and their `.sha256` files in one directory, run the unsigned
+check **before** signing. After signing, use `--signed` with `minisign` on PATH.
+
+```sh
+python -I tools/release/preflight.py --assets target/distrib
+python -I tools/release/preflight.py --assets target/distrib --signed
+```
+
+Preflight checks the exact archive set, checksums, updater size limits, safe member
+paths, one executable per platform, architecture, macOS execute permission and
+the embedded public key. It also checks the versioned `portableBuild` marker
+that `anima build-info` exposes only for portable builds with the embedded UI.
+This catches an old archive or a native installer build even if its checksum and
+public key match. Preflight reads the archives without extracting or executing
+the contents. The signed check requires a valid signature and a prehashed,
+version- and platform-specific trusted comment on each archive.
+
+Run the offline regressions even while the public key is a placeholder.
+With Minisign and Bash on PATH, the Python suite also signs two dummy archives
+with a temporary key, checks their trusted comments and rejects a changed
+archive even with a fresh checksum. This check needs no release credentials.
+Windows users should put Git for Windows' `bin` directory ahead of the WSL
+launcher on PATH for the current shell.
+
+```sh
+python -B tools/release/test_preflight.py
+bun test tools/release/workflows.test.mjs
+bun run --filter anima package-check
+```
 
 ## How the pipeline works
 
 - `dist-workspace.toml` holds the configuration for [cargo-dist](https://opensource.axo.dev/cargo-dist/)
   **0.32.0**.
-- `dist generate` writes `.github/workflows/release.yml` from that file. Never edit
-  `release.yml` by hand. On every pull request the workflow runs `dist plan`, which
-  fails if `release.yml` is out of date.
-- `.github/build-setup.yml` runs in each build job before cargo. It installs Bun and
+- `tools/release/generate_workflow.py` runs dist in a temporary workspace and
+  adds the required signing gate to `.github/workflows/release.yml`. Stock dist
+  accepts skipped signing jobs. The `allow-dirty = ["ci"]` setting preserves
+  this change. The plan job runs the generator with `--check` on pull requests
+  and tags and fails if the checked-in workflow differs. Use this check for CI
+  drift. The stock `dist generate --check` skips the customized workflow.
+- `.github/build-setup.yml` runs preflight in each portable build job before dependency
+  installation or compilation. It then installs Node and Bun and
   builds the web console (`@animaos/sdk`, then `@animaos/web`).
   `anima` is built with `features = ["bundled-ui"]`, which embeds `apps/web/dist`.
 - dist signs the macOS binary with the `CODESIGN_*` secrets. The binary carries an
@@ -149,22 +246,24 @@ The installers can't run commands after installing, so they end with
   package's install script runs in a job that holds signing secrets, and it blanks
   the `CODESIGN_*` secrets and `GH_TOKEN` for its own steps. Its actions are pinned
   to commit SHAs.
-- After the release is published, `.github/workflows/sign-release.yml` signs the
-  archives. It takes them from this workflow run's own build artifacts
-  (`artifacts-build-local-*`), not from the GitHub Release, whose assets can be
-  replaced after upload. It signs them with `tools/release/sign-assets.sh`, checks
-  each signature against the committed `hosts/anima/release-key.pub` (the job fails
-  on a mismatch; while that file is still the placeholder the check is skipped and
-  the log says so), then uploads the `.minisig` files. Until those files are
-  uploaded, `anima update` treats the release as incomplete and doesn't offer it.
+- The global artifact job `.github/workflows/sign-release.yml` runs **before**
+  publication. It reads only this run's `artifacts-build-local-*`, checks the
+  announcement plan and unsigned archives, signs with `tools/release/sign-assets.sh`
+  and verifies both signatures against the committed public key. Only the signing
+  step receives the minisign credentials. The job has read-only repository access.
+  It stages `artifacts-release-signatures` for cargo-dist's host job, which creates
+  the release with the archives and signatures together. A failed or skipped
+  build or signing job blocks publication. The host verifies both signatures
+  again on the files it will upload. Native installer uploads follow separately.
 
 To change the configuration, install the same dist version, edit
 `dist-workspace.toml`, regenerate and commit both files:
 
 ```sh
 cargo install cargo-dist --version 0.32.0 --locked
-dist generate        # rewrites .github/workflows/release.yml
-dist plan            # lists what a release would publish
+python -I tools/release/generate_workflow.py
+python -I tools/release/generate_workflow.py --check
+dist plan
 ```
 
 ## One-time setup
@@ -266,14 +365,18 @@ the comment from the release it found and refuses any mismatch. The format is
 documented on `release_trusted_comment` in
 [`hosts/anima/src/update/verify.rs`](../../hosts/anima/src/update/verify.rs).
 
-`tools/release/sign-assets.sh <version> <secret-key-file> <archive>...` produces
-exactly this, taking the target from the file name. To sign or re-sign by hand
-(MINISIGN_PASSWORD is read from the environment and passed on stdin):
+`tools/release/sign-assets.sh <version> <secret-key-file> <archive>...` takes
+the target from the file name. For an authorized manual recovery, use a fresh
+directory with the same run's two archives and checksums. Provide the password
+through the environment and keep the private key outside the checkout.
 
 ```sh
-MINISIGN_PASSWORD=… tools/release/sign-assets.sh 0.2.0 anima-release.key \
-  anima-aarch64-apple-darwin.tar.gz anima-x86_64-pc-windows-msvc.zip
-gh release upload v0.2.0 anima-*.minisig --clobber
+set -eu
+python3 -I tools/release/preflight.py --tag v0.2.0 --assets target/distrib
+tools/release/sign-assets.sh 0.2.0 "$MINISIGN_KEY_PATH" \
+  target/distrib/anima-aarch64-apple-darwin.tar.gz target/distrib/anima-x86_64-pc-windows-msvc.zip
+python3 -I tools/release/preflight.py --tag v0.2.0 --assets target/distrib --signed
+gh release upload v0.2.0 target/distrib/anima-*.minisig --repo G9000/animaos --clobber
 ```
 
 Check a signature with
@@ -281,23 +384,24 @@ Check a signature with
 prints the trusted comment. The signing job runs exactly this for every archive
 before it uploads the signatures.
 
-The round-trip test signs with a throwaway key through the script and checks the
-result with the updater's `verify`. It needs `minisign` on `PATH`, so it is ignored by
-default:
+The Rust round-trip test signs with a throwaway key through the script and checks
+the result with the updater's `verify`. It needs `minisign` and Bash on `PATH`
+(Git Bash on Windows), so it is ignored by default.
 
 ```sh
-cargo test -p anima sign_script -- --include-ignored
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test --locked -p anima --bin anima sign_script -- --include-ignored
 ```
 
 ## Cutting a release
 
 1. Set `version` in the root `Cargo.toml` under `[workspace.package]`, for example
-   `0.2.0`. Then run `cargo check -p anima` to update `Cargo.lock`.
-2. Commit: `git commit -am "release: v0.2.0"`, then push the commit.
-3. Tag and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-4. Watch the **Release** workflow in GitHub Actions. The `custom-sign-release` job
-   waits for a reviewer of the `release` environment: approve it. When it has
-   finished, the release has both `.minisig` files.
+   `0.2.0`. Then run `bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo check -p anima` to update `Cargo.lock`.
+2. Run `python -I tools/release/preflight.py --tag v0.2.0` and `dist plan`.
+   Resolve every failure, including a placeholder key, before creating any tag.
+3. Commit and push the reviewed release changes, then push the matching tag.
+4. Watch the **Release** workflow in GitHub Actions. Review the `custom-sign-release`
+   job in the protected `release` environment. Verify the published assets after
+   the host job succeeds and follow the native package jobs through upload.
 
 The updater only offers stable releases (no `-suffix`) that are newer than the running
 version and have their archive, `.sha256` and `.minisig` uploaded. A tag with a
@@ -310,8 +414,8 @@ main repository: the installers download from the `repository` URL in
 `hosts/anima/Cargo.toml`, so a fork's installer would fetch the main repository's
 assets.
 
-1. On a scratch branch, set `[workspace.package] version = "0.0.0-test.1"`, run
-   `cargo check -p anima`, commit, then `git tag v0.0.0-test.1 && git push origin v0.0.0-test.1`.
+1. On a scratch branch, follow [Cutting a release](#cutting-a-release) with
+   `[workspace.package] version = "0.0.0-test.1"` and tag `v0.0.0-test.1`.
 2. When the workflow finishes, check that the prerelease has:
    - both archives, their `.sha256` files and both `.minisig` files;
    - signatures that pass `minisign -V -p hosts/anima/release-key.pub -m <archive>`,
@@ -338,8 +442,8 @@ Portable build:
 2. Install the first release with `anima-installer.ps1`. Create two chats, a schedule
    and a connection, change the permission mode and turn on **Start at login**. Quit,
    copy `~/.animaos-swarm`, then start again.
-3. Publish the second release. Until its `.minisig` files are uploaded, `anima update`
-   must report that no update is available.
+3. Publish the second release. While signing awaits approval, the first release
+   should remain current. Check that both signatures are on the new release.
 4. Run `anima update`. Check `anima --version`, the version in the tray, the chats and
    settings, and that the connection still works without signing in again.
 5. Sign out of Windows and back in. The new version must start by itself. Note any

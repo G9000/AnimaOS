@@ -12,6 +12,51 @@ import { ApprovalReview } from './approval-review.js';
 afterEach(cleanupInk);
 
 describe('ApprovalReview', () => {
+  it('confirms exact repeats only for the current run and sends no matcher', async () => {
+    const onDecide = vi.fn().mockResolvedValue(true);
+    const view = renderInk(
+      <ApprovalReview
+        approval={approval({
+          tool: 'bash',
+          arguments: '{"command":"pwd"}',
+          canAllowRun: true,
+        })}
+        disabled={false}
+        onDecide={onDecide}
+        onBack={() => {}}
+      />,
+    );
+    await pressInkKey(view, '\u001b[C');
+    expect(view.lastFrame()).toContain('Allow exact repeats this run');
+    expect(view.lastFrame()).toContain('same command, arguments and folder');
+    for (let i = 0; i < 4; i++) await pressInkKey(view, '\t');
+    await pressInkKey(view, '\r');
+    expect(onDecide).not.toHaveBeenCalled();
+    await pressInkKey(view, '\r');
+    expect(onDecide).toHaveBeenCalledWith({
+      decision: 'allow_run',
+      revision: 1,
+    });
+  });
+
+  it.each(['desktop_observe', 'desktop_act'])(
+    'offers only one-time decisions for %s',
+    async (tool) => {
+      const view = renderInk(
+        <ApprovalReview
+          approval={approval({ tool, canAllowRun: true })}
+          disabled={false}
+          onDecide={vi.fn()}
+          onBack={() => {}}
+        />,
+      );
+      await pressInkKey(view, '\u001b[C');
+      expect(view.lastFrame()).toContain('Decision: Deny');
+      await pressInkKey(view, '\u001b[C');
+      expect(view.lastFrame()).toContain('Decision: Allow once');
+    },
+  );
+
   it('requires a separate confirmation and includes the exact scoped matcher and revision', async () => {
     const onDecide = vi.fn().mockResolvedValue(true);
     const view = renderInk(

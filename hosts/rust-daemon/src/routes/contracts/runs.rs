@@ -223,13 +223,13 @@ impl From<&RunRecord> for RunResponse {
                 .iter()
                 .map(|step| RunStepResponse {
                     step_id: step.step_id.clone(),
-                    usage: TokenUsageResponse::from(&step.usage),
+                    usage: TokenUsageResponse::with_status(&step.usage, step.usage_status),
                     provider: step.provider.clone(),
                     model: step.model.clone(),
                     fallback_reason: step.fallback_reason.clone(),
                 })
                 .collect(),
-            usage: TokenUsageResponse::from(&record.usage),
+            usage: TokenUsageResponse::with_status(&record.usage, record.usage_coverage.status()),
             model: record.model.clone(),
             provider: record.provider.clone(),
             reasoning_effort: record.reasoning_effort.clone(),

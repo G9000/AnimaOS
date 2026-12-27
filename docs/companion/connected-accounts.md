@@ -10,7 +10,7 @@ Use the account and content-type filters to narrow a search. Open a result to re
 
 ## Check it with a real test account
 
-Automated tests cover this with stand-ins for the mail server and Google. Only a real account can show that your provider accepts the connection. Use a mailbox and a Google account you can afford to get wrong, not your own.
+The normal test suite uses stand-ins for the mail server and Google. Use disposable accounts to check a real provider. The steps below cover the console and your chosen model. For a repeatable check through the daemon with a scripted local model, see [Run the account checks from source](#run-the-account-checks-from-source).
 
 1. In Settings, choose the agent, open **Permissions** and select **Operate**.
 2. Open **Connections → Other email**. Enter the test address, its IMAP and SMTP servers and an app password for each. Leave **Automatic replies** off and connect. It should say **Connected**, and no email should arrive or leave.
@@ -24,7 +24,51 @@ Automated tests cover this with stand-ins for the mail server and Google. Only a
 10. Quit and reopen Anima. Both accounts should still say **Connected**, and the agent should still be able to list email and events.
 11. Clean up. Disconnect both accounts under **Connections**, and ask the agent to list email; it should say that it cannot. Remove the Google OAuth app there if you made it only for this check. Delete the app passwords at your mail provider, and remove the app's access in your Google Account under **Security**.
 
-If a send or calendar change says its outcome is unclear, look in the Sent folder or the calendar before you ask again. Anima does not repeat it for you.
+If the outcome is unclear, check the receiving inbox and the calendar before trying again. A provider may accept SMTP mail without saving a copy in Sent.
+
+## Run the account checks from source
+
+From the repository root, run the offline checks first. They need no account or model credentials.
+
+```powershell
+bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib app::connected_accounts_tests
+```
+
+The two live checks below are **ignored by default**. Each starts a separate loopback daemon with a temporary profile, a new owner token and its own OS credential vault namespace. The scripted model calls Anima's account tools. The test acts as the owner, including approving real changes and checking that a second approval fails. Use an empty test account with no forwarding, automatic replies, other users or private data. A regression could produce extra messages or events.
+
+Run only one check at a time in a private shell with a working OS credential vault. Supply the named test variables through your local secret manager for that process. Keep passwords and client secrets out of commands, logs, chat and repository files. The command must report **one passed test**. Zero matching tests does not establish anything about the provider.
+
+### Send one message to the test mailbox itself
+
+Use a provider that delivers self-addressed messages to the inbox. Set `ANIMA_TEST_MAILBOX` to the full address used to sign in to both servers. Set `ANIMA_TEST_IMAP_HOST` and `ANIMA_TEST_SMTP_HOST` to the server names and supply `ANIMA_TEST_IMAP_PASSWORD` and `ANIMA_TEST_SMTP_PASSWORD` as test app passwords. IMAP uses TLS on 993. SMTP uses TLS on 465 by default, or set `ANIMA_TEST_SMTP_PORT` to `587` for STARTTLS.
+
+```powershell
+$env:ANIMA_ACCOUNT_TEST = 'send-to-self'
+try {
+  bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib app::connected_accounts_tests::round_trip::live_email -- --ignored --exact --nocapture
+} finally {
+  Remove-Item Env:ANIMA_ACCOUNT_TEST
+}
+```
+
+The check refuses drafting in Read only, rejects one draft and approves another. It checks for early delivery, polls the inbox for up to 90 seconds and verifies the sender, body and a single matching message. After a restart it reads the inbox through the agent and checks the same IMAP ID. The inbox view is limited to 25 messages. The manual steps above also cover delivery to a second account.
+
+### Create, move and delete one Google Calendar event
+
+Use a test OAuth app with the Calendar API enabled. Register `http://127.0.0.1:48371/api/connectors/gcalendar/callback` as a redirect URI and leave that port free. Set `ANIMA_TEST_GOOGLE_ACCOUNT` to the test account's primary calendar ID, normally its email address. Supply `ANIMA_TEST_GOOGLE_CLIENT_ID` and `ANIMA_TEST_GOOGLE_CLIENT_SECRET` for that app. Keep tomorrow's 14:00–19:00 UTC window empty.
+
+```powershell
+$env:ANIMA_ACCOUNT_TEST = 'create-move-delete'
+try {
+  bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib app::connected_accounts_tests::round_trip::live_calendar -- --ignored --exact --nocapture
+} finally {
+  Remove-Item Env:ANIMA_ACCOUNT_TEST
+}
+```
+
+Open the temporary HTML file named in the terminal and complete Google consent in a separate browser profile within five minutes. Anima checks the returned account ID before listing or changing events. It verifies the 15:00–16:00 UTC event, restarts, moves the same event to 17:00–18:00 UTC, rejects one deletion and approves another. It checks the window again after a second restart.
+
+**After either check**, use the printed `Anima test` marker to inspect the provider. Remove the test email and any leftover test event, revoke the test app passwords or Google grant, and close the private shell. The test attempts to disconnect even if a check fails. After an interruption, check for leftover credentials under the printed test vault namespace and inspect the provider before repeating the command. A fresh run gets a new marker and can make another real change.
 
 ## Account workflow rules
 

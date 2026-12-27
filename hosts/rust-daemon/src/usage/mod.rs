@@ -2,11 +2,12 @@
 //! Run-step rows are derived from the terminal run record; secondary calls
 //! (titles, compaction, profile) are recorded by their callers.
 
+pub(crate) mod evaluation;
 pub(crate) mod metered;
 pub(crate) mod pricing;
 pub(crate) mod summary;
 
-use anima_core::TokenUsage;
+use anima_core::{TokenUsage, TokenUsageStatus};
 use serde::{Deserialize, Serialize};
 
 use crate::runs::{RunRecord, RunSource};
@@ -107,6 +108,54 @@ impl PricingSource {
     }
 }
 
+/// Separate counters allow concurrent runs, rollback and capped step lists
+/// to preserve coverage without treating a numeric zero as an absence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct UsageCoverage {
+    known: u64,
+    partial: u64,
+    unknown: u64,
+}
+
+impl UsageCoverage {
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub(crate) fn status(self) -> Option<TokenUsageStatus> {
+        if self.partial > 0 || (self.known > 0 && self.unknown > 0) {
+            Some(TokenUsageStatus::Partial)
+        } else if self.unknown > 0 {
+            Some(TokenUsageStatus::Unknown)
+        } else if self.known > 0 {
+            Some(TokenUsageStatus::Known)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn record(&mut self, status: TokenUsageStatus) {
+        let count = match status {
+            TokenUsageStatus::Known => &mut self.known,
+            TokenUsageStatus::Partial => &mut self.partial,
+            TokenUsageStatus::Unknown => &mut self.unknown,
+        };
+        *count = count.saturating_add(1);
+    }
+
+    pub(crate) fn add(&mut self, other: Self) {
+        self.known = self.known.saturating_add(other.known);
+        self.partial = self.partial.saturating_add(other.partial);
+        self.unknown = self.unknown.saturating_add(other.unknown);
+    }
+
+    pub(crate) fn subtract(&mut self, other: Self) {
+        self.known = self.known.saturating_sub(other.known);
+        self.partial = self.partial.saturating_sub(other.partial);
+        self.unknown = self.unknown.saturating_sub(other.unknown);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UsageRecord {
@@ -122,11 +171,23 @@ pub(crate) struct UsageRecord {
     pub(crate) cached_prompt_tokens: u64,
     pub(crate) reasoning_tokens: u64,
     pub(crate) total_tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) usage_status: Option<TokenUsageStatus>,
     /// Micro-USD; `None` when the call could not be priced.
     pub(crate) cost_micros: Option<u64>,
     pub(crate) pricing_source: PricingSource,
     pub(crate) duration_ms: u64,
     pub(crate) created_at_ms: u64,
+}
+
+impl UsageRecord {
+    pub(crate) fn reporting_status(&self) -> TokenUsageStatus {
+        self.usage_status.unwrap_or(if self.total_tokens > 0 {
+            TokenUsageStatus::Known
+        } else {
+            TokenUsageStatus::Unknown
+        })
+    }
 }
 
 /// Where and when one model call happened.
@@ -144,12 +205,29 @@ pub(crate) struct UsageCall {
 }
 
 /// Builds a record from one call's `TokenUsage`, priced with [`price_call`].
+#[cfg(test)]
 pub(crate) fn usage_record(
     call: &UsageCall,
     usage: &TokenUsage,
     overrides: &[PricingOverride],
 ) -> UsageRecord {
+    usage_record_with_status(call, usage, None, overrides)
+}
+
+pub(crate) fn usage_record_with_status(
+    call: &UsageCall,
+    usage: &TokenUsage,
+    status: Option<TokenUsageStatus>,
+    overrides: &[PricingOverride],
+) -> UsageRecord {
     let (cost_micros, pricing_source) = price_call(&call.provider, &call.model, usage, overrides);
+    let cost_micros = match (status, pricing_source) {
+        (
+            Some(TokenUsageStatus::Unknown | TokenUsageStatus::Partial),
+            PricingSource::Table | PricingSource::Override,
+        ) => None,
+        _ => cost_micros,
+    };
     UsageRecord {
         id: call.id.clone(),
         agent_id: call.agent_id.clone(),
@@ -163,19 +241,12 @@ pub(crate) fn usage_record(
         cached_prompt_tokens: usage.cached_prompt_tokens,
         reasoning_tokens: usage.reasoning_tokens,
         total_tokens: usage.total_tokens,
+        usage_status: status,
         cost_micros,
         pricing_source,
         duration_ms: call.duration_ms,
         created_at_ms: call.created_at_ms,
     }
-}
-
-fn is_zero(usage: &TokenUsage) -> bool {
-    usage.prompt_tokens == 0
-        && usage.completion_tokens == 0
-        && usage.total_tokens == 0
-        && usage.cached_prompt_tokens == 0
-        && usage.reasoning_tokens == 0
 }
 
 fn saturating_sub(total: &TokenUsage, used: &TokenUsage) -> TokenUsage {
@@ -194,7 +265,7 @@ fn saturating_sub(total: &TokenUsage, used: &TokenUsage) -> TokenUsage {
 
 /// One record per `RunStepUsage` (id = the step id), plus one `<runId>:rest`
 /// record for any usage the run total holds beyond the steps (a run past the
-/// step cap). Steps whose usage is all zero make no record.
+/// step cap). Only unmarked legacy zeros keep their old no-row behavior.
 pub(crate) fn usage_records_for_run(
     run: &RunRecord,
     overrides: &[PricingOverride],
@@ -221,9 +292,14 @@ pub(crate) fn usage_records_for_run(
 
     let mut records = Vec::new();
     let mut accounted = TokenUsage::default();
+    let mut remainder = run.usage_coverage;
     for step in &run.steps {
         accounted.saturating_add(&step.usage);
-        if is_zero(&step.usage) {
+        if let Some(status) = step.usage_status {
+            let mut included = UsageCoverage::default();
+            included.record(status);
+            remainder.subtract(included);
+        } else if step.usage == TokenUsage::default() {
             continue;
         }
         let at_ms = if step.at_ms == 0 {
@@ -231,7 +307,7 @@ pub(crate) fn usage_records_for_run(
         } else {
             step.at_ms
         };
-        records.push(usage_record(
+        records.push(usage_record_with_status(
             &call(
                 step.step_id.clone(),
                 step.duration_ms,
@@ -239,15 +315,17 @@ pub(crate) fn usage_records_for_run(
                 step.provider.as_ref().zip(step.model.as_ref()),
             ),
             &step.usage,
+            step.usage_status,
             overrides,
         ));
     }
     let rest = saturating_sub(&run.usage, &accounted);
-    if rest.total_tokens > 0 {
+    if rest.total_tokens > 0 || !remainder.is_empty() {
         let at_ms = run.finished_at_ms.unwrap_or(fallback_ms);
-        records.push(usage_record(
+        records.push(usage_record_with_status(
             &call(format!("{}:rest", run.id), 0, at_ms, None),
             &rest,
+            remainder.status(),
             overrides,
         ));
     }
@@ -272,6 +350,7 @@ mod tests {
         RunStepUsage {
             step_id: id.into(),
             usage,
+            usage_status: None,
             at_ms,
             duration_ms,
             provider: None,
@@ -305,6 +384,32 @@ mod tests {
         run.id = "run_1".into();
         run.finished_at_ms = Some(9_000);
         run
+    }
+
+    #[test]
+    fn usage_reporting_preserves_legacy_rows_and_capped_incomplete_calls() {
+        let mut run = run(RunSource::Web);
+        run.steps = vec![step("run_1:1", tokens(10, 5), 1_000, 5)];
+        run.usage = tokens(10, 5);
+        let legacy = usage_records_for_run(&run, &[]).remove(0);
+        let json = serde_json::to_value(&legacy).unwrap();
+        assert!(json.get("usageStatus").is_none());
+        assert_eq!(serde_json::from_value::<UsageRecord>(json).unwrap(), legacy);
+        run.steps[0].usage_status = Some(TokenUsageStatus::Known);
+        run.usage_coverage.record(TokenUsageStatus::Known);
+        run.usage_coverage.record(TokenUsageStatus::Unknown);
+        let records = usage_records_for_run(&run, &[]);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].total_tokens, 15);
+        assert_eq!(records[0].cost_micros, legacy.cost_micros);
+        assert_eq!(records[1].id, "run_1:rest");
+        assert_eq!(records[1].usage_status, Some(TokenUsageStatus::Unknown));
+        assert_eq!(records[1].cost_micros, None);
+        run.usage_coverage.record(TokenUsageStatus::Known);
+        run.usage.saturating_add(&tokens(1, 2));
+        let rest = usage_records_for_run(&run, &[]).pop().unwrap();
+        assert_eq!(rest.total_tokens, 3);
+        assert_eq!(rest.usage_status, Some(TokenUsageStatus::Partial));
     }
 
     #[test]

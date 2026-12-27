@@ -1,4 +1,4 @@
-import type { AgentSettings, TaskResult } from '@animaos/sdk';
+import type { AgentSettings, TaskResult, TokenUsage } from '@animaos/sdk';
 import type { DaemonTaskResult } from '@animaos/sdk';
 import {
   PROVIDER_HELP_TEXT,
@@ -7,6 +7,21 @@ import {
 
 export function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function displayTokenCount(
+  { totalTokens, usageStatus }: TokenUsage,
+  hasActivity = true,
+): string {
+  if (
+    usageStatus === 'unknown' ||
+    (totalTokens === 0 && usageStatus !== 'known' && hasActivity)
+  ) {
+    return 'unavailable';
+  }
+  return usageStatus === 'partial'
+    ? `${totalTokens} reported`
+    : String(totalTokens);
 }
 
 export function toRuntimeTaskResult<T>(

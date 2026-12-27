@@ -321,8 +321,10 @@ fn shell_profile(root: &std::path::Path) -> serde_json::Value {
 }
 
 #[tokio::test]
-#[cfg(windows)]
 async fn execution_local_timeout_retires_custody_before_reusing_target() {
+    if !anima_process::Custody::supports_strong() {
+        return;
+    }
     let temp = tempfile::tempdir().unwrap();
     let service = ExecutionService::from_json(
         &json!({"version":1,"allowHostExecution":true,"targets":[shell_profile(temp.path())]})
@@ -360,8 +362,10 @@ async fn execution_local_timeout_retires_custody_before_reusing_target() {
 }
 
 #[tokio::test]
-#[cfg(windows)]
 async fn execution_local_cancel_and_cwd_escape_are_fail_closed() {
+    if !anima_process::Custody::supports_strong() {
+        return;
+    }
     let temp = tempfile::tempdir().unwrap();
     let service = std::sync::Arc::new(
         ExecutionService::from_json(

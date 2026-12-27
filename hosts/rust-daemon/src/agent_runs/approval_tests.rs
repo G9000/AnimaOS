@@ -1232,6 +1232,8 @@ fn bash_call(id: &str, command: &str) -> anima_core::ToolCall {
     }
 }
 
+mod run_approval;
+
 /// A Free agent with only `bash`, following `steps`.
 async fn free_bash_agent(steps: Vec<Step>) -> (AgentRunCoordinator, String) {
     let free = crate::approvals::autonomy::AutonomyMode::Free

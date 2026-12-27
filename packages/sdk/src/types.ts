@@ -24,10 +24,15 @@ export interface TaskResult<T = unknown> {
   durationMs: number;
 }
 
+/** Partial numbers cover only the reported usage. Unknown numbers are placeholders. */
+export type TokenUsageStatus = 'known' | 'partial' | 'unknown';
+
 export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** Absent for older records and agents with no model calls. */
+  usageStatus?: TokenUsageStatus;
 }
 
 export type AgentStatus =

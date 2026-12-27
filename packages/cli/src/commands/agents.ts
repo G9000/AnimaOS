@@ -1,4 +1,4 @@
-import { getErrorMessage } from './utils.js';
+import { displayTokenCount, getErrorMessage } from './utils.js';
 import { Command } from 'commander';
 import pc from 'picocolors';
 import {
@@ -10,21 +10,21 @@ import {
 function renderAgentSummary(agent: AgentSnapshot) {
   console.log();
   console.log(
-    `  ${pc.cyan(pc.bold(agent.state.name))} ${pc.dim(`(${agent.state.id})`)}`
+    `  ${pc.cyan(pc.bold(agent.state.name))} ${pc.dim(`(${agent.state.id})`)}`,
   );
   console.log(`    ${pc.dim('status:')} ${agent.state.status}`);
   console.log(`    ${pc.dim('model:')} ${agent.state.config.model}`);
   console.log(
     `    ${pc.dim('messages:')} ${agent.messageCount} ${pc.dim('events:')} ${
       agent.eventCount
-    }`
+    }`,
   );
 }
 
 function renderAgentDetails(agent: AgentSnapshot) {
   console.log();
   console.log(
-    pc.bold(pc.cyan(`  ${agent.state.name}`)) + pc.dim(` (${agent.state.id})`)
+    pc.bold(pc.cyan(`  ${agent.state.name}`)) + pc.dim(` (${agent.state.id})`),
   );
   console.log();
   console.log(`  ${pc.bold('Status')}`);
@@ -40,7 +40,8 @@ function renderAgentDetails(agent: AgentSnapshot) {
   console.log(`    ${agent.eventCount}`);
   console.log();
   console.log(`  ${pc.bold('Tokens')}`);
-  console.log(`    ${agent.state.tokenUsage.totalTokens}`);
+  const active = agent.messageCount > 0 || agent.lastTask != null;
+  console.log(`    ${displayTokenCount(agent.state.tokenUsage, active)}`);
 
   if (agent.lastTask) {
     console.log();
@@ -50,7 +51,7 @@ function renderAgentDetails(agent: AgentSnapshot) {
 }
 
 export async function executeAgentsListCommand(
-  client?: Pick<CliDaemonClient, 'agents'>
+  client?: Pick<CliDaemonClient, 'agents'>,
 ): Promise<void> {
   try {
     const daemonClient = client ?? createCliDaemonClient();
@@ -63,8 +64,8 @@ export async function executeAgentsListCommand(
 
     console.log(
       pc.bold(
-        `\n  ${agents.length} daemon agent${agents.length === 1 ? '' : 's'}`
-      )
+        `\n  ${agents.length} daemon agent${agents.length === 1 ? '' : 's'}`,
+      ),
     );
     for (const agent of agents) {
       renderAgentSummary(agent);
@@ -78,13 +79,13 @@ export async function executeAgentsListCommand(
 
 export async function executeAgentsShowCommand(
   nameOrId: string,
-  client?: Pick<CliDaemonClient, 'agents'>
+  client?: Pick<CliDaemonClient, 'agents'>,
 ): Promise<void> {
   try {
     const daemonClient = client ?? createCliDaemonClient();
     const agents = await daemonClient.agents.list();
     const match = agents.find(
-      (agent) => agent.state.id === nameOrId || agent.state.name === nameOrId
+      (agent) => agent.state.id === nameOrId || agent.state.name === nameOrId,
     );
 
     if (!match) {
@@ -92,7 +93,7 @@ export async function executeAgentsShowCommand(
         .map((agent) => `${agent.state.name} (${agent.state.id})`)
         .join(', ');
       console.error(
-        `Error: Agent "${nameOrId}" not found. Available: ${knownAgents}`
+        `Error: Agent "${nameOrId}" not found. Available: ${knownAgents}`,
       );
       process.exitCode = 1;
       return;

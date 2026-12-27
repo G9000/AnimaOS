@@ -224,6 +224,8 @@ pub(crate) struct RunStepUsage {
     pub(crate) step_id: String,
     #[serde(default)]
     pub(crate) usage: TokenUsage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) usage_status: Option<anima_core::TokenUsageStatus>,
     /// When the step's usage was reported; 0 for a step saved before timing.
     #[serde(default)]
     pub(crate) at_ms: u64,
@@ -351,6 +353,8 @@ pub(crate) struct RunRecord {
     pub(crate) steps: Vec<RunStepUsage>,
     #[serde(default)]
     pub(crate) usage: TokenUsage,
+    #[serde(default, skip_serializing_if = "crate::usage::UsageCoverage::is_empty")]
+    pub(crate) usage_coverage: crate::usage::UsageCoverage,
     #[serde(default)]
     pub(crate) model: String,
     #[serde(default)]
@@ -454,6 +458,7 @@ impl RunRecord {
             action_receipts: Vec::new(),
             steps: Vec::new(),
             usage: TokenUsage::default(),
+            usage_coverage: Default::default(),
             model: start.model,
             provider: start.provider,
             parent_run_id: start.parent_run_id,

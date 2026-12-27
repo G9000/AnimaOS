@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use anima_core::TokenUsageStatus;
 use serde::Serialize;
 
 use super::{PricingSource, UsageRecord, MAX_SESSION_GROUPS, MAX_SUMMARY_ROWS, USAGE_SCAN_PAGE};
@@ -18,6 +19,8 @@ pub(crate) struct UsageTotals {
     pub(crate) cached_prompt_tokens: u64,
     pub(crate) reasoning_tokens: u64,
     pub(crate) total_tokens: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) usage_status: Option<TokenUsageStatus>,
     /// The sum over the priced calls only.
     pub(crate) cost_micros: u64,
     /// Calls with no cost that are not subscription calls.
@@ -27,6 +30,11 @@ pub(crate) struct UsageTotals {
 
 impl UsageTotals {
     pub(crate) fn add(&mut self, record: &UsageRecord) {
+        let status = record.reporting_status();
+        self.usage_status = Some(match self.usage_status {
+            Some(current) if current != status => TokenUsageStatus::Partial,
+            _ => status,
+        });
         self.calls = self.calls.saturating_add(1);
         self.prompt_tokens = self.prompt_tokens.saturating_add(record.prompt_tokens);
         self.completion_tokens = self
@@ -208,6 +216,7 @@ mod tests {
             cached_prompt_tokens: 2,
             reasoning_tokens: 1,
             total_tokens: 15,
+            usage_status: None,
             cost_micros: Some(100),
             pricing_source: PricingSource::Table,
             duration_ms: 1,
@@ -245,6 +254,7 @@ mod tests {
                 cached_prompt_tokens: 6,
                 reasoning_tokens: 3,
                 total_tokens: 45,
+                usage_status: Some(TokenUsageStatus::Known),
                 cost_micros: 300,
                 unpriced_calls: 0,
                 subscription_calls: 0,

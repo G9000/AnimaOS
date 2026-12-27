@@ -7,6 +7,7 @@ use anima_core::{
     AgentState, AgentStatus, Content, DataValue, Message, MessageRole, TaskStatus, ToolCall,
 };
 use anima_memory::MemoryManager;
+use anima_process::Custody;
 use serde_json::{json, Value};
 use tokio::sync::RwLock as AsyncRwLock;
 
@@ -118,7 +119,6 @@ fn assert_unsupported_containment(error: &str) {
 }
 
 /// Reads until `text` shows up in the app's new output.
-#[cfg(windows)]
 async fn read_until(owner: &Harness, id: &str, text: &str) -> Value {
     let read = owner
         .call(
@@ -131,9 +131,11 @@ async fn read_until(owner: &Harness, id: &str, text: &str) -> Value {
     read
 }
 
-#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_app_answers_what_is_typed_and_stops_with_its_descendants() {
+    if !Custody::supports_strong() {
+        return;
+    }
     let owner = harness("sessions-app-owner");
     let root = owner._root.path();
     std::fs::write(
@@ -152,7 +154,14 @@ async fn an_app_answers_what_is_typed_and_stops_with_its_descendants() {
         .call("app_start", json!({"command": "node app.js"}))
         .await
         .unwrap();
-    assert_eq!(started["containment"], "job_object");
+    assert_eq!(
+        started["containment"],
+        if cfg!(windows) {
+            "job_object"
+        } else {
+            "pid_namespace"
+        }
+    );
     let id = started["id"].as_str().unwrap().to_string();
     read_until(&owner, &id, "ready").await;
     owner
@@ -175,9 +184,11 @@ async fn an_app_answers_what_is_typed_and_stops_with_its_descendants() {
     assert_eq!(listed["sessions"][0]["status"], "stopped", "{listed}");
 }
 
-#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelling_before_the_first_snapshot_retires_the_unpublished_app() {
+    if !Custody::supports_strong() {
+        return;
+    }
     let owner = harness("sessions-app-cancel");
     let root = owner._root.path();
     let heartbeat = root.join("heartbeat");
@@ -205,9 +216,11 @@ async fn cancelling_before_the_first_snapshot_retires_the_unpublished_app() {
     assert_eq!(std::fs::read(&heartbeat).unwrap(), before);
 }
 
-#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_can_keep_a_limited_number_of_apps_open() {
+    if !Custody::supports_strong() {
+        return;
+    }
     let owner = harness("sessions-capacity");
     std::fs::write(
         owner._root.path().join("wait.js"),
@@ -244,6 +257,9 @@ async fn an_agent_can_keep_a_limited_number_of_apps_open() {
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn app_start_refuses_unsupported_containment_before_launching() {
+    if Custody::supports_strong() {
+        return;
+    }
     let owner = harness("sessions-app-owner");
     let marker = owner._root.path().join("app-started");
     std::fs::write(
@@ -266,6 +282,9 @@ async fn app_start_refuses_unsupported_containment_before_launching() {
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn failed_app_containment_does_not_consume_session_capacity() {
+    if Custody::supports_strong() {
+        return;
+    }
     let owner = harness("sessions-capacity");
     std::fs::write(
         owner._root.path().join("launch.js"),
@@ -333,18 +352,19 @@ require('readline').createInterface({input: process.stdin}).on('line', (line) =>
 });
 "#;
 
-#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request() {
     use anima_core::ModelToolSelector;
 
-    for (start, script, source, reply, stop, controls) in [
+    if !Custody::supports_strong() {
+        return;
+    }
+    for (start, script, source, reply, controls) in [
         (
             "app_start",
             "prompt.cjs",
             "process.stdin.resume();",
             "app_send",
-            "app_stop",
             &["app_send", "app_stop"][..],
         ),
         (
@@ -352,7 +372,6 @@ async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request
             "peer.cjs",
             FAKE_ACP,
             "acp_prompt",
-            "acp_stop",
             &["acp_prompt", "acp_read", "acp_cancel", "acp_stop"][..],
         ),
     ] {
@@ -383,16 +402,27 @@ async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request
             .await
             .unwrap();
         let after = catalog.visible_tool_names_for_request().await;
-        let stopped = owner
-            .call(stop, json!({"id": started["id"]}))
-            .await
-            .unwrap();
-        assert_eq!(stopped["treeGone"], true);
         let mut expected = before;
         expected.extend(controls.iter().map(|name| name.to_string()));
         assert_eq!(after, expected, "{start}");
 
         let mut config = owner.agent.config.clone();
+        let sessions = super::super::live::live_sessions();
+        let id = started["id"].as_str().unwrap();
+        config
+            .tools
+            .as_mut()
+            .unwrap()
+            .retain(|tool| tool.name != "app_list");
+        state
+            .write()
+            .await
+            .restore_agent_config(&owner.agent.id, config.clone());
+        assert!(sessions.with(&owner.agent.id, id, |_| ()).is_ok());
+        assert_eq!(
+            sessions.open_counts(|agent| agent == owner.agent.id),
+            if start == "app_start" { (1, 0) } else { (0, 1) }
+        );
         config
             .tools
             .as_mut()
@@ -406,7 +436,76 @@ async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request
             .visible_tool_names_for_request()
             .await
             .contains(reply));
+        assert!(sessions
+            .with(&owner.agent.id, id, |_| ())
+            .unwrap_err()
+            .contains("revoked"));
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while sessions.open_counts(|agent| agent == owner.agent.id) != (0, 0) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("revoked session was not retired");
     }
+}
+
+#[tokio::test]
+async fn command_policy_alone_revokes_existing_launches_without_reviving_them_on_undo() {
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    let (state, agent, _, _) = crate::tools::catalog_tests::fixture(&TOOLS).await;
+    let sessions = super::super::live::live_sessions();
+    let mut state = state.write().await;
+    let policy = ApprovalPolicy::default().with(RiskClass::Exec, PolicyAction::Ask);
+    state.set_approval_policy(&agent.id, policy);
+    let app = sessions.reserve("app", &agent.id).unwrap();
+    let peer = sessions.reserve("acp", &agent.id).unwrap();
+    state.set_approval_policy(
+        &agent.id,
+        policy.with(RiskClass::Network, PolicyAction::Deny),
+    );
+    assert!(!app.revoked.is_cancelled() && !peer.revoked.is_cancelled());
+    let previous =
+        state.set_approval_policy(&agent.id, policy.with(RiskClass::Exec, PolicyAction::Deny));
+    state.restore_approval_policy(&agent.id, previous);
+    assert!(app.revoked.is_cancelled() && peer.revoked.is_cancelled());
+    let fresh = sessions.reserve("app", &agent.id).unwrap();
+    assert!(!fresh.revoked.is_cancelled());
+    state.restore_approval_policy(
+        &agent.id,
+        Some(policy.with(RiskClass::Exec, PolicyAction::Deny)),
+    );
+    assert!(fresh.revoked.is_cancelled());
+}
+
+#[tokio::test]
+async fn pending_launch_revocation_is_scoped_and_survives_regrant() {
+    let (state, agent, _, _) = crate::tools::catalog_tests::fixture(&TOOLS).await;
+    let sessions = super::super::live::live_sessions();
+    let app = sessions.reserve("app", &agent.id).unwrap();
+    let peer = sessions.reserve("acp", &agent.id).unwrap();
+    let other = sessions.reserve("app", "unrelated-agent").unwrap();
+    let mut tools = agent.config.tools.clone().unwrap();
+    tools.retain(|tool| tool.name != "app_start");
+    let mut state = state.write().await;
+    state
+        .update_agent(
+            &agent.id,
+            anima_core::AgentConfigUpdate {
+                tools: Some(tools),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    state.restore_agent_config(&agent.id, agent.config.clone());
+    assert!(app.revoked.is_cancelled());
+    assert!(!peer.revoked.is_cancelled());
+    let fresh = sessions.reserve("app", &agent.id).unwrap();
+    assert!(!fresh.revoked.is_cancelled());
+    state.remove_agent(&agent.id);
+    assert!(fresh.revoked.is_cancelled());
+    assert!(peer.revoked.is_cancelled());
+    assert!(!other.revoked.is_cancelled());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -417,7 +516,7 @@ async fn a_coding_agents_edit_request_is_judged_and_never_allowed_always() {
     let started = owner
         .call("acp_start", json!({"command": "node fake_acp.cjs"}))
         .await;
-    if cfg!(unix) {
+    if !Custody::supports_strong() {
         let refused = started.unwrap_err();
         assert_unsupported_containment(&refused);
         assert!(!owner._root.path().join("notes.txt").exists());

@@ -71,6 +71,60 @@ impl AgentRunCoordinator {
             .map_or(0, |record| record.pending_steers.len())
     }
 
+    pub(crate) async fn run_approval_scope(
+        &self,
+        run: &RunLink,
+    ) -> Option<crate::approvals::RunScope> {
+        let state = self.state.read().await;
+        crate::approvals::RunScope::current(&state, run)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_inspection_spawn(&self, call_id: &str) -> Result<(), String> {
+        self.approval_waiters.pause_spawn(call_id)
+    }
+
+    /// After all queues and executable checks, retain live owner authority
+    /// through synchronous launch. A queued update wins over a new reader.
+    pub(crate) fn inspection_authority(
+        &self,
+        journal: &super::action_receipts::RunActionJournal,
+        scope: crate::approvals::RunScope,
+        call: &ToolCall,
+    ) -> Result<tokio::sync::OwnedRwLockReadGuard<crate::state::DaemonState>, String> {
+        use crate::approvals::{autonomy::Floor, RunScope, APPROVAL_LOST};
+        let run = journal.bound_run();
+        let guard = self
+            .state
+            .clone()
+            .try_read_owned()
+            .map_err(|_| APPROVAL_LOST)?;
+        journal.check_owner(&guard, true)?;
+        if self.is_being_deleted(&run.agent_id)
+            || RunScope::current(&guard, run) != Some(scope)
+            || !guard.runs.get(&run.run_id).is_some_and(|record| {
+                record.action_receipts.iter().any(|receipt| {
+                    receipt.tool_call_id == call.id
+                        && receipt.name == call.name
+                        && receipt.status == crate::runs::ActionStatus::Started
+                })
+            })
+        {
+            return Err(APPROVAL_LOST.into());
+        }
+        let agent = guard
+            .agents
+            .get(&run.agent_id)
+            .ok_or(APPROVAL_LOST)?
+            .state();
+        if !matches!(guard.approval_floor(&agent, call), Floor::Ordinary)
+            || guard.approval_verdict(&agent, &run.session_id, call) == Verdict::Deny
+        {
+            return Err(APPROVAL_LOST.into());
+        }
+        Ok(guard)
+    }
+
     /// The verdict without the autonomy floor (see the state's method).
     pub(crate) async fn approval_policy_verdict(
         &self,

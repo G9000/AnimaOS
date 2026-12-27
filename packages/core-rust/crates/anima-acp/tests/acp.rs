@@ -20,11 +20,16 @@ struct TestHost {
     answer: Option<String>,
     hang: bool,
     refuse_writes: bool,
+    revoke_on_write: bool,
     asked: Mutex<Vec<PermissionRequest>>,
     approved: Mutex<Vec<PathBuf>>,
 }
 
 impl AcpClientHost for TestHost {
+    fn is_revoked(&self) -> bool {
+        self.revoke_on_write && !self.approved.lock().unwrap().is_empty()
+    }
+
     fn request_permission(&self, request: PermissionRequest) -> BoxFuture<'static, Option<String>> {
         self.asked.lock().unwrap().push(request);
         let answer = self.answer.clone();
@@ -333,6 +338,30 @@ async fn fs_requests_are_confined_to_the_session_cwd() {
     assert!(events
         .iter()
         .any(|e| matches!(e, AcpEvent::FileWritten { path } if *path == inside)));
+    assert!(session.stop().await);
+}
+
+#[tokio::test]
+async fn a_write_approved_while_the_session_is_being_revoked_cannot_touch_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "no longer authorized").unwrap();
+    let ops = serde_json::json!([
+        {"write": dir.path().join("nested/x.txt"), "content": "blocked"},
+        {"read": dir.path().join("notes.txt")}
+    ]);
+    let host = Arc::new(TestHost {
+        revoke_on_write: true,
+        ..TestHost::default()
+    });
+    let session = start(
+        launch(dir.path(), "fs", &[("FAKE_ACP_FS_OPS", ops.to_string())]),
+        host.clone(),
+    )
+    .await;
+    let (_, events) = run_turn(&session, "write").await;
+    assert!(host.is_revoked());
+    assert_eq!(messages(&events), "err:-32602\nerr:-32602\n");
+    assert!(!dir.path().join("nested").exists());
     assert!(session.stop().await);
 }
 

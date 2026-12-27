@@ -1681,6 +1681,7 @@ mod tests {
         run.id = run_id.into();
         run.steps = (1..=steps)
             .map(|step| crate::runs::RunStepUsage {
+                usage_status: None,
                 step_id: format!("{run_id}:{step}"),
                 usage: tokens(10, 2),
                 at_ms: 1_000 + step,

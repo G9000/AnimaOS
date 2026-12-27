@@ -7,18 +7,21 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  approvalDecisions,
   MAX_APPROVAL_NOTE_CHARS,
   type Approval,
   type ApprovalDecision,
   type ApprovalMatcher,
   type ApprovalMatcherKind,
 } from '@animaos/sdk';
+import { Button } from '@ui-sdk/react/button';
 
 import {
   CLASS_LABELS,
   DECISION_LABELS,
   MATCHER_KIND_LABELS,
   MAX_MATCHER_VALUE_CHARS,
+  REPEAT_ACCESS_EXPIRED,
   describeMatcher,
   isBroadExecMatcher,
   revealHiddenCharacters,
@@ -50,15 +53,12 @@ export function decidedInComposer(approval: Approval): boolean {
   );
 }
 
-const DECISIONS: readonly ApprovalDecision[] = [
-  'allow_once',
-  'allow_session',
-  'allow_always',
-  'deny',
-];
+const RUN_SCOPE =
+  'Same command, arguments and folder. Ends when you steer, deny a request or end this run.';
 
 const SENT: Record<ApprovalDecision, string> = {
   allow_once: 'Allowed. Continuing…',
+  allow_run: 'Allowed. Exact repeats can continue during this run.',
   allow_session: 'Allowed. I won’t ask about this again in this chat.',
   allow_always: 'Allowed. I won’t ask about this again.',
   deny: 'Not allowed. I’ll carry on without it.',
@@ -117,7 +117,7 @@ function MatcherEditor({
 
 /**
  * A call waiting for the owner (spec §7.3, §15.2): what it wants to do,
- * shown as plain text, and the four decisions with an optional note and an
+ * shown as plain text, and the available decisions with an optional note and an
  * editable scope for "for this session" and "always".
  */
 export function ApprovalCard(props: ApprovalCardProps) {
@@ -160,6 +160,8 @@ interface ApprovalCardProps {
   /** Offer "Always allow": only for the companion's calls; another
    *  agent's rules are not managed in this console yet. */
   canPersist?: boolean;
+  /** Limit inbox decisions to this request or exact repeats in the current run. */
+  currentRunOnly?: boolean;
 }
 
 /** The request itself, all of it, as text and never as markup (spec §14). */
@@ -218,6 +220,10 @@ function useDecision(approval: Approval, onDecide?: ApprovalDecide) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<ApprovalDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [revoked, setRevoked] = useState<string | null>(null);
+  const decisions = approvalDecisions(
+    revoked === approval.id ? { ...approval, canAllowRun: false } : approval,
+  );
   const decide = async (
     decision: ApprovalDecision,
     { note = '', matcher }: { note?: string; matcher?: ApprovalMatcher } = {},
@@ -232,10 +238,12 @@ function useDecision(approval: Approval, onDecide?: ApprovalDecide) {
       ...(isScoped(decision) && matcher ? { matcher } : {}),
     });
     setBusy(false);
+    if (decision === 'allow_run' && failure === REPEAT_ACCESS_EXPIRED)
+      setRevoked(approval.id);
     if (failure) setError(failure);
     else setSent(decision);
   };
-  return { decide, sent, error, held: !onDecide || busy };
+  return { decide, sent, error, decisions, held: !onDecide || busy };
 }
 
 /** A request in the chat: what it is, all of it, and answers named by what
@@ -249,7 +257,10 @@ function ChatRequest({
   box,
 }: ApprovalCardProps & { box?: { onStop?: () => void; words: boolean } }) {
   const inBox = useContext(ComposerApprovalId) === approval.id && !box;
-  const { decide, sent, error, held } = useDecision(approval, onDecide);
+  const { decide, sent, error, decisions, held } = useDecision(
+    approval,
+    onDecide,
+  );
   const [change, setChange] = useState('');
   const [told, setTold] = useState(false);
   const [less, setLess] = useState(false);
@@ -260,6 +271,8 @@ function ChatRequest({
   if (inBox) return null;
 
   const words = requestWords(approval);
+  const canScope =
+    decisions.includes('allow_session') && !approval.argumentsTruncated;
   const reason = reasonText(approval);
   const ready = matcherReady(matcher);
   const covers = ready
@@ -274,6 +287,7 @@ function ChatRequest({
   return (
     <section
       className="approval-ask"
+      data-agent-hidden
       aria-label={`Approval needed: ${revealHiddenCharacters(approval.tool)}`}
     >
       <div className="approval-ask-head">
@@ -331,7 +345,7 @@ function ChatRequest({
                 Stop everything
               </button>
             )}
-            {!approval.argumentsTruncated && (
+            {canScope && (
               <button
                 type="button"
                 data-quiet
@@ -344,8 +358,18 @@ function ChatRequest({
               </button>
             )}
           </div>
-          {less && (
+          {less && canScope && (
             <div className="approval-ask-less" id={lessId}>
+              {decisions.includes('allow_run') && (
+                <Button
+                  data-decision="allow_run"
+                  disabled={held}
+                  onClick={() => decide('allow_run')}
+                >
+                  {DECISION_LABELS.allow_run}
+                  <small>{RUN_SCOPE}</small>
+                </Button>
+              )}
               <button
                 type="button"
                 disabled={held || !ready}
@@ -386,7 +410,9 @@ function ChatRequest({
                   data-quiet
                   onClick={() => setEditing(true)}
                 >
-                  Change what this covers
+                  {decisions.includes('allow_run')
+                    ? 'Change what the broader rules cover'
+                    : 'Change what this covers'}
                 </button>
               )}
               {!canPersist && (
@@ -461,8 +487,18 @@ function ToolApprovalCard({
   onDecide,
   context,
   canPersist = false,
+  currentRunOnly = false,
 }: ApprovalCardProps) {
-  const { decide, sent, error, held } = useDecision(approval, onDecide);
+  const {
+    decide,
+    sent,
+    error,
+    decisions: available,
+    held,
+  } = useDecision(approval, onDecide);
+  const decisions = currentRunOnly
+    ? available.filter((decision) => !isScoped(decision))
+    : available;
   const [note, setNote] = useState('');
   const [matcher, setMatcher] = useState<ApprovalMatcher>(
     approval.suggestedMatcher,
@@ -470,6 +506,8 @@ function ToolApprovalCard({
   const [editing, setEditing] = useState(false);
   const noteId = useId();
   const hintId = useId();
+  const runHintId = useId();
+  const canScope = decisions.includes('allow_session');
 
   // The owner cannot scope a rule on arguments they cannot fully see, and
   // the daemon rejects a scope with no value.
@@ -482,6 +520,7 @@ function ToolApprovalCard({
   return (
     <section
       className="approval-card"
+      data-agent-hidden
       aria-label={`Approval needed: ${approval.tool}`}
     >
       <header className="approval-card-header">
@@ -544,68 +583,76 @@ function ToolApprovalCard({
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
-          {editing ? (
-            <MatcherEditor
-              kinds={approval.matcherKinds}
-              matcher={matcher}
-              onChange={setMatcher}
-              onDone={() => setEditing(false)}
-            />
-          ) : (
-            <p className="approval-card-scope">
-              For this session or always:{' '}
-              {scopeEmpty
-                ? 'choose what it covers'
-                : describeMatcher(approval.tool, matcher)}{' '}
-              <button
-                type="button"
-                className="studio-tool-button"
-                onClick={() => setEditing(true)}
-              >
-                Edit
-              </button>
+          {decisions.includes('allow_run') && (
+            <p className="approval-card-note" id={runHintId}>
+              {RUN_SCOPE}
             </p>
           )}
+          {canScope &&
+            (editing ? (
+              <MatcherEditor
+                kinds={approval.matcherKinds}
+                matcher={matcher}
+                onChange={setMatcher}
+                onDone={() => setEditing(false)}
+              />
+            ) : (
+              <p className="approval-card-scope">
+                For this session or always:{' '}
+                {scopeEmpty
+                  ? 'choose what it covers'
+                  : describeMatcher(approval.tool, matcher)}{' '}
+                <button
+                  type="button"
+                  className="studio-tool-button"
+                  onClick={() => setEditing(true)}
+                >
+                  Edit
+                </button>
+              </p>
+            ))}
           {approval.argumentsTruncated && (
             <p id={hintId} className="approval-card-note">
               Arguments were cut; only Allow once or Deny.
             </p>
           )}
-          {broad && (
+          {canScope && broad && (
             <p className="approval-card-warning">
               A rule this broad lets your companion run almost anything,
               including changing its own approval settings.
             </p>
           )}
-          {!canPersist && (
+          {canScope && !canPersist && (
             <p className="approval-card-note">
               Rules for other agents are not managed here yet.
             </p>
           )}
           <div className="approval-card-actions">
-            {DECISIONS.filter(
-              (decision) => canPersist || decision !== 'allow_always',
-            ).map((decision) => (
-              <button
-                key={decision}
-                type="button"
-                className={
-                  decision === 'deny'
-                    ? 'studio-tool-button approval-card-deny'
-                    : 'studio-tool-button'
-                }
-                data-decision={decision}
-                disabled={held || (isScoped(decision) && scopeBlocked)}
-                aria-describedby={
-                  isScoped(decision) && approval.argumentsTruncated
-                    ? hintId
-                    : undefined
-                }
-                onClick={() => void decide(decision, { note, matcher })}
-              >
-                {DECISION_LABELS[decision]}
-              </button>
-            ))}
+            {decisions
+              .filter((decision) => canPersist || decision !== 'allow_always')
+              .map((decision) => (
+                <button
+                  key={decision}
+                  type="button"
+                  className={
+                    decision === 'deny'
+                      ? 'studio-tool-button approval-card-deny'
+                      : 'studio-tool-button'
+                  }
+                  data-decision={decision}
+                  disabled={held || (isScoped(decision) && scopeBlocked)}
+                  aria-describedby={
+                    decision === 'allow_run'
+                      ? runHintId
+                      : isScoped(decision) && approval.argumentsTruncated
+                        ? hintId
+                        : undefined
+                  }
+                  onClick={() => void decide(decision, { note, matcher })}
+                >
+                  {DECISION_LABELS[decision]}
+                </button>
+              ))}
           </div>
           {error && (
             <p className="approval-card-error" role="alert">

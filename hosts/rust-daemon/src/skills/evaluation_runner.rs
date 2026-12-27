@@ -3,13 +3,14 @@
 use super::evaluation::*;
 use super::evaluation_service::{identity_current, CapturedEvaluation};
 use super::{DraftApproval, SkillError, SkillService};
+use crate::usage::evaluation::EvaluationUsage;
 use anima_core::primitives::now_millis;
 use anima_core::skill_evaluation::{
     grade, EvaluationTrial, EvaluationVerdict, TrialVariant, MAX_RESPONSE_BYTES,
 };
 use anima_core::{
     AgentConfig, Content, Message, MessageRole, ModelGenerateRequest, ModelGenerateResponse,
-    ModelStopReason, ModelStreamFrame, ModelStreamSink, TokenUsage,
+    ModelStopReason, ModelStreamFrame, ModelStreamSink, TokenUsage, TokenUsageStatus,
 };
 use async_trait::async_trait;
 use futures::FutureExt;
@@ -40,7 +41,7 @@ impl TrialCustody {
 
 enum TrialObservation {
     Deadline,
-    Retired,
+    Retired(Option<TokenUsageStatus>),
 }
 
 fn bounded(mut text: String) -> String {
@@ -356,7 +357,7 @@ impl SkillService {
                     let timer_custody = custody.clone();
                     let timer = tokio::spawn(async move {
                         tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
-                        let observed = timer_sink.trial(
+                        let (observed, _) = timer_sink.trial(
                             timer_trial,
                             started,
                             Some(
@@ -387,14 +388,14 @@ impl SkillService {
                     .unwrap_or_else(|_| Err("Evaluation adapter exited unexpectedly".into()));
                     timer.abort();
                     let error = stream.err().map(bounded);
-                    let observed = sink.trial(trial, started, error);
+                    let (observed, status) = sink.trial(trial, started, error);
                     let failed = observed.error.is_some();
                     self.save_evaluation_trial(
                         &report_id,
                         observed,
                         &config,
                         custody,
-                        TrialObservation::Retired,
+                        TrialObservation::Retired(status),
                     )
                     .await;
                     if failed {
@@ -492,7 +493,7 @@ impl SkillService {
         custody: TrialCustody,
         observation: TrialObservation,
     ) {
-        let physical_retirement = matches!(observation, TrialObservation::Retired);
+        let physical_retirement = matches!(observation, TrialObservation::Retired(_));
         if physical_retirement && custody.retired.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -550,26 +551,33 @@ impl SkillService {
                 let agent_id = row.agent_id.clone();
                 // Deadline reports preserve partial provider evidence, but only
                 // actual transport retirement settles the immutable global row.
-                let usage = (physical_retirement && trial.usage_reported).then(|| {
-                    crate::usage::usage_record(
-                        &crate::usage::UsageCall {
-                            id: format!(
-                                "{}_{}_{:?}_{}",
-                                id, trial.fixture_id, trial.variant, trial.repetition
-                            ),
-                            agent_id,
-                            session_id: None,
-                            run_id: None,
-                            source: crate::usage::UsageSource::SkillEvaluation,
-                            provider: config.provider.clone().unwrap_or_else(|| "unknown".into()),
-                            model: config.model.clone(),
-                            duration_ms: trial.duration_ms,
-                            created_at_ms: custody.started_at_ms,
-                        },
-                        &trial.usage,
-                        &state.pricing_overrides,
-                    )
-                });
+                let usage = match observation {
+                    TrialObservation::Retired(Some(status)) => {
+                        Some(crate::usage::usage_record_with_status(
+                            &crate::usage::UsageCall {
+                                id: format!(
+                                    "{}_{}_{:?}_{}",
+                                    id, trial.fixture_id, trial.variant, trial.repetition
+                                ),
+                                agent_id,
+                                session_id: None,
+                                run_id: None,
+                                source: crate::usage::UsageSource::SkillEvaluation,
+                                provider: config
+                                    .provider
+                                    .clone()
+                                    .unwrap_or_else(|| "unknown".into()),
+                                model: config.model.clone(),
+                                duration_ms: trial.duration_ms,
+                                created_at_ms: custody.started_at_ms,
+                            },
+                            &trial.usage,
+                            Some(status),
+                            &state.pricing_overrides,
+                        ))
+                    }
+                    TrialObservation::Deadline | TrialObservation::Retired(None) => None,
+                };
                 let history = state.history.clone();
                 let inserted_usage = match usage {
                     Some(usage) => match history.enqueue_usage(vec![usage]) {
@@ -673,13 +681,11 @@ fn trial_request(
         max_tokens: config.settings.as_ref().and_then(|s| s.max_tokens),
     }
 }
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct StreamData {
     bytes: usize,
     rejected: bool,
-    usage: TokenUsage,
-    usage_reported: bool,
-    final_usage_reported: bool,
+    usage: EvaluationUsage,
     response: Option<ModelGenerateResponse>,
 }
 struct EvaluationSink {
@@ -695,11 +701,12 @@ impl EvaluationSink {
         mut trial: EvaluationTrial,
         started: Instant,
         error: Option<String>,
-    ) -> EvaluationTrial {
+    ) -> (EvaluationTrial, Option<TokenUsageStatus>) {
         let data = self.data.lock().unwrap_or_else(|p| p.into_inner());
-        trial.usage = data.usage.clone();
-        trial.usage_reported = data.usage_reported;
-        trial.usage_complete = data.final_usage_reported;
+        let usage = data.usage.report();
+        trial.usage = usage.map(|(usage, _)| usage.clone()).unwrap_or_default();
+        trial.usage_reported = usage.is_some_and(|(_, status)| status != TokenUsageStatus::Unknown);
+        trial.usage_complete = data.usage.matched_final();
         trial.duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
         trial.response = data.response.as_ref().map(|r| r.content.text.clone());
         trial.error = error.or_else(|| {
@@ -708,11 +715,20 @@ impl EvaluationSink {
             else if data.response.is_none() { Some("Evaluation stream ended without a final response".into()) }
             else { None }
         });
-        trial
+        (trial, usage.map(|(_, status)| status))
     }
 }
 #[async_trait]
 impl ModelStreamSink for EvaluationSink {
+    async fn complete_usage(&self, usage: TokenUsage) -> Result<(), String> {
+        self.data
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .usage
+            .attest(usage);
+        Ok(())
+    }
+
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String> {
         let permitted = Instant::now() < self.deadline
             && self
@@ -720,18 +736,7 @@ impl ModelStreamSink for EvaluationSink {
                 .active_evaluation(&self.report_id, &self.identity)
                 .await;
         let mut data = self.data.lock().unwrap_or_else(|p| p.into_inner());
-        let usage = match &frame {
-            ModelStreamFrame::Usage(u) => Some(u),
-            ModelStreamFrame::Final(r) => Some(&r.usage),
-            _ => None,
-        };
-        if let Some(usage) = usage.filter(|u| **u != TokenUsage::default()) {
-            data.usage = usage.clone();
-            data.usage_reported = true;
-        }
-        if let ModelStreamFrame::Final(response) = &frame {
-            data.final_usage_reported = response.usage != TokenUsage::default();
-        }
+        data.usage.observe(&frame);
         if !permitted || data.rejected || data.response.is_some() {
             data.rejected = true;
             return Err("Skill evaluation stream is no longer eligible".into());
@@ -780,8 +785,7 @@ impl ModelStreamSink for EvaluationSink {
 mod usage_settlement_tests {
     use super::*;
 
-    #[tokio::test]
-    async fn stale_logical_timeout_cannot_downgrade_retired_trial_evidence() {
+    async fn retired_fixture() -> (crate::app::SharedDaemonState, SkillService, EvaluationTrial) {
         let state = Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
         let service = crate::skills::test_support::service(&state);
         let digest = "0".repeat(64);
@@ -832,6 +836,83 @@ mod usage_settlement_tests {
             usage_complete: true,
             duration_ms: 20,
         };
+        (state, service, final_trial)
+    }
+
+    #[tokio::test]
+    async fn skill_evaluation_usage_survives_rejection_once_with_status() {
+        for (reported, attested, expected) in [
+            (0, None, TokenUsageStatus::Unknown),
+            (0, Some(0), TokenUsageStatus::Known),
+            (5, None, TokenUsageStatus::Partial),
+            (5, Some(4), TokenUsageStatus::Partial),
+            (5, Some(5), TokenUsageStatus::Known),
+        ] {
+            let (state, service, base) = retired_fixture().await;
+            let row = state.read().await.skill_evaluations.reports[0].clone();
+            let started = Instant::now();
+            let sink = EvaluationSink {
+                service: service.clone(),
+                identity: row.identity,
+                report_id: row.id.clone(),
+                deadline: started,
+                data: Mutex::default(),
+            };
+            let usage = |tokens| TokenUsage {
+                prompt_tokens: tokens,
+                total_tokens: tokens,
+                ..TokenUsage::default()
+            };
+            if let Some(total) = attested {
+                sink.complete_usage(usage(total)).await.unwrap();
+            }
+            assert!(sink
+                .emit(ModelStreamFrame::Final(ModelGenerateResponse {
+                    usage: usage(reported),
+                    content: Content::default(),
+                    stop_reason: ModelStopReason::End,
+                    tool_calls: None,
+                }))
+                .await
+                .is_err());
+            let (trial, status) = sink.trial(base, started, None);
+            assert!(trial.error.is_some() && trial.response.is_none());
+            assert_eq!(trial.usage, usage(reported));
+            assert_eq!(trial.usage_reported, expected != TokenUsageStatus::Unknown);
+            assert_eq!(trial.usage_complete, expected == TokenUsageStatus::Known);
+            let config = crate::agent_runs::test_support::companion_config("Eval");
+            let custody = TrialCustody::new();
+            service
+                .save_evaluation_trial(
+                    &row.id,
+                    trial.clone(),
+                    &config,
+                    custody.clone(),
+                    TrialObservation::Deadline,
+                )
+                .await;
+            assert!(state.read().await.history.pending_usage().is_empty());
+            for _ in 0..2 {
+                service
+                    .save_evaluation_trial(
+                        &row.id,
+                        trial.clone(),
+                        &config,
+                        custody.clone(),
+                        TrialObservation::Retired(status),
+                    )
+                    .await;
+            }
+            let pending = state.read().await.history.pending_usage();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].total_tokens, reported);
+            assert_eq!(pending[0].usage_status, Some(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_logical_timeout_cannot_downgrade_retired_trial_evidence() {
+        let (state, service, final_trial) = retired_fixture().await;
         let mut stale_timeout = final_trial.clone();
         stale_timeout.usage.total_tokens = 3;
         stale_timeout.usage.prompt_tokens = 2;
@@ -845,7 +926,7 @@ mod usage_settlement_tests {
                 final_trial.clone(),
                 &config,
                 custody.clone(),
-                TrialObservation::Retired,
+                TrialObservation::Retired(Some(TokenUsageStatus::Known)),
             )
             .await;
         service

@@ -29,7 +29,7 @@ impl From<&ApprovalMatcher> for ApprovalMatcherResponse {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApprovalResolutionResponse {
-    /// `allow_once`, `allow_session`, `allow_always`, or `deny`; `null` for
+    /// `allow_once`, `allow_run`, `allow_session`, `allow_always`, or `deny`; `null` for
     /// a stopped or expired request.
     pub(crate) decision: Option<String>,
     pub(crate) note: Option<String>,
@@ -73,6 +73,9 @@ pub(crate) struct ApprovalResponse {
     /// them: show them as text, never as markup.
     pub(crate) arguments: String,
     pub(crate) arguments_truncated: bool,
+    /// Only present for a pending, bound inspection eligible for `allow_run`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) can_allow_run: Option<bool>,
     pub(crate) suggested_matcher: ApprovalMatcherResponse,
     /// The matcher kinds an allowance or rule for this tool may use.
     pub(crate) matcher_kinds: Vec<String>,
@@ -103,8 +106,9 @@ impl From<&ApprovalRequest> for ApprovalResponse {
             tool_call_id: approval.tool_call_id.clone(),
             tool: approval.tool.clone(),
             class: approval.class.as_str().into(),
-            arguments: approval.arguments.clone(),
+            arguments: approval.arguments_for_owner(),
             arguments_truncated: approval.arguments_truncated,
+            can_allow_run: (approval.is_pending() && approval.run_scope.is_some()).then_some(true),
             suggested_matcher: ApprovalMatcherResponse::from(&approval.suggested_matcher),
             matcher_kinds: matcher_kinds(&approval.tool)
                 .iter()

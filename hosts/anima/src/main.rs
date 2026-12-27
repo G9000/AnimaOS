@@ -30,14 +30,24 @@ fn main() -> ExitCode {
             action: NodeAction::Serve { config },
         }) => report(anima_daemon::node_serve(&config)),
         Some(Command::BuildInfo) => {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "version": env!("CARGO_PKG_VERSION"),
-                    "bundledUi": cfg!(feature = "bundled-ui"),
-                    "nativeInstall": cfg!(feature = "native-install"),
-                })
-            );
+            let info = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "bundledUi": cfg!(feature = "bundled-ui"),
+                "nativeInstall": cfg!(feature = "native-install"),
+            });
+            // Portable preflight reads this exact marker without running the archived program.
+            #[cfg(all(feature = "bundled-ui", not(feature = "native-install")))]
+            let info = {
+                let mut info = info;
+                info["portableBuild"] = concat!(
+                    "ANIMAOS-PORTABLE-BUNDLED-UI[",
+                    env!("CARGO_PKG_VERSION"),
+                    "]"
+                )
+                .into();
+                info
+            };
+            println!("{info}");
             ExitCode::SUCCESS
         }
         Some(Command::Run) => report(commands::run::run()),

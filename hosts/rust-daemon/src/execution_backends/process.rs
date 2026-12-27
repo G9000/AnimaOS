@@ -1,7 +1,6 @@
 //! Owned children run on a service runtime and are always retired before settlement.
 use anima_core::CancelSignal;
 use anima_process::Custody;
-use process_wrap::tokio::CommandWrap;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -10,7 +9,11 @@ use std::{
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 pub(super) const CAPTURE_BYTES: usize = 8192;
-fn prepare_command(executable: &Path, mut args: Vec<String>) -> (Custody, tokio::process::Command) {
+fn prepare_command(
+    executable: &Path,
+    mut args: Vec<String>,
+    require_strong: bool,
+) -> std::io::Result<(Custody, tokio::process::Command)> {
     #[cfg(windows)]
     if executable
         .file_name()
@@ -23,13 +26,13 @@ fn prepare_command(executable: &Path, mut args: Vec<String>) -> (Custody, tokio:
         // cmd parses its own command line rather than normal Windows argv
         // quoting rules. Keep /c command syntax intact inside one outer pair.
         let executable = PathBuf::from(executable.to_string_lossy().replace('/', "\\"));
-        let (custody, mut native) = Custody::prepare(&executable, args);
+        let (custody, mut native) = Custody::prepare_for(&executable, args, require_strong)?;
         native.as_std_mut().raw_arg(format!("\"{command}\""));
-        return (custody, native);
+        return Ok((custody, native));
     }
     #[cfg(not(windows))]
     let _ = &mut args;
-    Custody::prepare(executable, args)
+    Custody::prepare_for(executable, args, require_strong)
 }
 pub(super) struct ProcessOutput {
     pub exit_code: Option<i32>,
@@ -156,21 +159,19 @@ async fn run_with_binding(
     require_strong: bool,
     binding: Option<&crate::tools::command_binding::CommandBinding>,
 ) -> Result<ProcessOutput, String> {
-    if call.is_cancelled() || cancel.is_some_and(CancelSignal::is_cancelled) {
-        return Ok(ProcessOutput {
-            exit_code: None,
-            stdout: String::new(),
-            stderr: String::new(),
-            stop: Some(super::ExecutionStatus::Cancelled),
-            cleanup: true,
-        });
+    let cancelled = || call.is_cancelled() || cancel.is_some_and(CancelSignal::is_cancelled);
+    let stopped = || ProcessOutput {
+        exit_code: None,
+        stdout: String::new(),
+        stderr: String::new(),
+        stop: Some(super::ExecutionStatus::Cancelled),
+        cleanup: true,
+    };
+    if cancelled() {
+        return Ok(stopped());
     }
-    let (mut custody, mut native) = prepare_command(executable, args);
-    if require_strong {
-        custody
-            .require_strong()
-            .map_err(|error| error.to_string())?;
-    }
+    let (mut custody, mut native) =
+        prepare_command(executable, args, require_strong).map_err(|error| error.to_string())?;
     native
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -183,13 +184,23 @@ async fn run_with_binding(
         native.current_dir(cwd);
     }
     clean_environment(&mut native);
-    let mut wrapped = CommandWrap::from(native);
-    custody.wrap(&mut wrapped);
-    if let Some(binding) = binding {
-        binding.revalidate()?;
-    }
-    let mut child = match wrapped.spawn() {
+    let refused = std::cell::Cell::new(false);
+    let mut child = match custody.spawn_checked(native, || {
+        if let Some(binding) = binding {
+            binding.revalidate().map_err(|error| {
+                refused.set(true);
+                std::io::Error::other(error)
+            })?;
+        }
+        if cancelled() {
+            refused.set(true);
+            return Err(std::io::Error::other("Execution cancelled before launch"));
+        }
+        Ok(())
+    }) {
         Ok(child) => child,
+        Err(_) if refused.get() && cancelled() => return Ok(stopped()),
+        Err(error) if refused.get() => return Err(error.to_string()),
         Err(error) => {
             return Ok(ProcessOutput {
                 exit_code: None,
@@ -200,7 +211,6 @@ async fn run_with_binding(
             })
         }
     };
-    custody.attach(child.as_ref());
     let (Some(stdout), Some(stderr)) = (child.stdout().take(), child.stderr().take()) else {
         let cleanup = custody.retire(&mut child).await;
         return Ok(ProcessOutput {

@@ -952,6 +952,8 @@ export function SettingsPanel({
             {(!isMainAgent || editingTools || permissionMode === savedMode) && (
               <CustomToolGrants
                 tools={customTools}
+                mode={permissionMode}
+                execution={customPolicy?.exec}
                 onChange={(tools) => {
                   setCustomTools(tools);
                   if (isMainAgent && permissionMode !== null)

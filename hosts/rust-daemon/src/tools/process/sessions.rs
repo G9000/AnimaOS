@@ -16,7 +16,7 @@ use super::super::workspace::{
 use super::super::{ctx_workspace_root, ToolExecutionContext};
 use super::live::{
     acp_snapshot, app_snapshot, judge_until, live_sessions, AcpLive, AppLive, DaemonAcpHost, Live,
-    LiveKind, PermissionQueue,
+    LiveKind, PermissionQueue, REVOKED,
 };
 use super::shell::{resolve_shell_launcher, revalidate_shell_launch, shell_env};
 
@@ -135,6 +135,7 @@ fn new_live(agent: &AgentState, command: &str, cwd: PathBuf, kind: LiveKind) -> 
         last_used: Instant::now(),
         finished_at: None,
         stopped: false,
+        revoked: false,
         kind,
     }
 }
@@ -176,6 +177,7 @@ async fn app_start(
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
     let slot = live_sessions().reserve("app", &agent_id)?;
+    let stop = context.cancel.clone().unwrap_or_default();
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
     args.push(command.clone());
@@ -186,21 +188,30 @@ async fn app_start(
     let binding = context.command_binding.as_deref().ok_or_else(|| {
         "Execution identity binding is missing; the app did not start".to_string()
     })?;
-    revalidate_shell_launch(Some(binding), &shell, &flags, &command, &cwd)?;
     let session = Arc::new(
-        AppSession::start_contained(config)
-            .map_err(|error| format!("app_start failed to start: {error}"))?,
+        AppSession::start_contained_checked(config, || {
+            revalidate_shell_launch(Some(binding), &shell, &flags, &command, &cwd)
+                .map_err(std::io::Error::other)?;
+            if slot.revoked.is_cancelled() || stop.is_cancelled() {
+                return Err(std::io::Error::other(
+                    "App launch cancelled before starting",
+                ));
+            }
+            Ok(())
+        })
+        .map_err(|error| format!("app_start failed to start: {error}"))?,
     );
-    let outcome = session
-        .wait(
-            0,
-            &WaitFor {
-                until: None,
-                settle: Some(SETTLE),
-                max: GLANCE,
-            },
-        )
-        .await;
+    let glance = WaitFor {
+        until: None,
+        settle: Some(SETTLE),
+        max: GLANCE,
+    };
+    let outcome = tokio::select! {
+        biased;
+        _ = slot.revoked.cancelled() => return Err(REVOKED.into()),
+        _ = stop.cancelled() => return Err(stop.tool_result().into()),
+        outcome = session.wait(0, &glance) => outcome,
+    };
     // Cancellation during the first read drops the unpublished session and its tree.
     let id = slot.publish(new_live(
         agent,
@@ -210,7 +221,7 @@ async fn app_start(
             session,
             read_from: 0,
         }),
-    ));
+    ))?;
     let snapshot = app_snapshot_of(&agent_id, &id, Some(outcome))?;
     if snapshot["status"] == "running" {
         if let Some(catalog) = &context.tool_catalog {
@@ -463,6 +474,7 @@ async fn acp_start(
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
     let slot = live_sessions().reserve("acp", &agent_id)?;
+    let stop = context.cancel.clone().unwrap_or_default();
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
     args.push(command.clone());
@@ -482,12 +494,22 @@ async fn acp_start(
     let binding = context.command_binding.as_deref().ok_or_else(|| {
         "Execution identity binding is missing; the agent session did not start".to_string()
     })?;
-    revalidate_shell_launch(Some(binding), &shell, &flags, &command, &cwd)?;
-    let session = Arc::new(
-        AcpSession::start_contained(launch, host)
-            .await
-            .map_err(|error| acp_error(&command, error))?,
-    );
+    let check = || {
+        revalidate_shell_launch(Some(binding), &shell, &flags, &command, &cwd)
+            .map_err(std::io::Error::other)?;
+        if slot.revoked.is_cancelled() || stop.is_cancelled() {
+            return Err(std::io::Error::other(
+                "Agent launch cancelled before starting",
+            ));
+        }
+        Ok(())
+    };
+    let session = Arc::new(tokio::select! {
+        biased;
+        _ = slot.revoked.cancelled() => return Err(REVOKED.into()),
+        _ = stop.cancelled() => return Err(stop.tool_result().into()),
+        result = AcpSession::start_contained_checked(launch, host, check) => result.map_err(|error| acp_error(&command, error))?,
+    });
     let info = session.agent_info();
     let agent_name = info
         .title
@@ -504,7 +526,7 @@ async fn acp_start(
             agent_name,
             permissions: queue,
         }),
-    ));
+    ))?;
     let snapshot = acp_snapshot_of(&agent_id, &id)?;
     if matches!(
         snapshot["status"].as_str(),

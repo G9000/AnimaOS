@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import type {
   ApprovalDecision,
   LearningDecision,
@@ -21,6 +22,7 @@ import {
 import { PLAN_TOOL } from '../../lib/plan';
 import { XIcon } from '../icons';
 import { SectionTabs } from '../SectionTabs';
+import { ApprovalCard } from '../sessions/ApprovalCard';
 
 export type DoneToday =
   | { state: 'loading' }
@@ -32,6 +34,16 @@ const KIND_LABEL: Record<Exclude<NeedsYouItem['kind'], 'review'>, string> = {
   pair: 'Approve',
   fix: 'Fix',
 };
+
+const FULL_REVIEW = new Map([
+  ['desktop_observe', 'Read a desktop window'],
+  ['desktop_act', 'Interact with a desktop window'],
+  ['bash', 'Run a command'],
+  ['bg_start', 'Start a background command'],
+  ['app_start', 'Start an app'],
+  ['acp_start', 'Start an external agent'],
+  ['acp_execute', 'Run an external agent’s command'],
+]);
 
 const LESSON_LABEL = {
   skill: 'New skill',
@@ -94,6 +106,7 @@ export function NeedsYouPanel({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'needs' | 'done'>('needs');
+  const [reviewId, setReviewId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -153,41 +166,59 @@ export function NeedsYouPanel({
             </p>
           ) : (
             <ul className="needs-you-list" aria-label="Waiting for you">
-              {items.map((item) => (
-                <li
-                  key={item.id}
-                  className="needs-you-item"
-                  data-kind={item.kind}
-                >
-                  <div className="needs-you-meta">
-                    <span className="needs-you-kind">{kindLabel(item)}</span>
-                    <span>{timeAgo(item.atMs)}</span>
-                  </div>
-                  <ItemBody item={item} />
-                  <div className="needs-you-actions">
-                    {item.kind === 'approve' && (
-                      <>
-                        <button
-                          type="button"
+              {items.map((item) => {
+                const key =
+                  item.kind === 'approve' && FULL_REVIEW.has(item.approval.tool)
+                    ? `${item.id}:${item.approval.revision}`
+                    : null;
+                const expanded = key !== null && key === reviewId;
+                return (
+                  <li
+                    key={item.id}
+                    className="needs-you-item"
+                    data-kind={item.kind}
+                    data-agent-hidden={item.kind === 'approve' || undefined}
+                  >
+                    <div className="needs-you-meta">
+                      <span className="needs-you-kind">{kindLabel(item)}</span>
+                      <span>{timeAgo(item.atMs)}</span>
+                    </div>
+                    <ItemBody item={item} />
+                    <div className="needs-you-actions">
+                      {item.kind === 'approve' && !key && (
+                        <>
+                          <button
+                            type="button"
+                            className="needs-you-primary"
+                            disabled={busy === item.id}
+                            onClick={() => void decide(item, 'allow_once')}
+                          >
+                            {item.approval.tool === PLAN_TOOL
+                              ? 'Start plan'
+                              : 'Allow once'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy === item.id}
+                            onClick={() => void decide(item, 'deny')}
+                          >
+                            {item.approval.tool === PLAN_TOOL
+                              ? 'Not now'
+                              : 'Deny'}
+                          </button>
+                        </>
+                      )}
+                      {key && (
+                        <Button
                           className="needs-you-primary"
-                          disabled={busy === item.id}
-                          onClick={() => void decide(item, 'allow_once')}
+                          aria-expanded={expanded}
+                          onClick={() => setReviewId(expanded ? null : key)}
                         >
-                          {item.approval.tool === PLAN_TOOL
-                            ? 'Start plan'
-                            : 'Allow once'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy === item.id}
-                          onClick={() => void decide(item, 'deny')}
-                        >
-                          {item.approval.tool === PLAN_TOOL
-                            ? 'Not now'
-                            : 'Deny'}
-                        </button>
-                        <button
-                          type="button"
+                          {expanded ? 'Hide request' : 'Review request'}
+                        </Button>
+                      )}
+                      {item.kind === 'approve' && (
+                        <Button
                           onClick={() =>
                             go(() =>
                               openSession(
@@ -198,77 +229,87 @@ export function NeedsYouPanel({
                           }
                         >
                           Open chat
-                        </button>
-                      </>
-                    )}
-                    {item.kind === 'pair' && (
-                      <>
+                        </Button>
+                      )}
+                      {item.kind === 'pair' && (
+                        <>
+                          <button
+                            type="button"
+                            className="needs-you-primary"
+                            disabled={busy === item.id}
+                            onClick={() =>
+                              void run(item.id, async () =>
+                                (await approvePairing(
+                                  item.connector.id,
+                                  item.chatId,
+                                ))
+                                  ? null
+                                  : 'Could not approve the chat. Try again from Connections.',
+                              )
+                            }
+                          >
+                            Approve chat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => go(() => openPage('connections'))}
+                          >
+                            Open Connections
+                          </button>
+                        </>
+                      )}
+                      {item.kind === 'fix' && (
                         <button
                           type="button"
                           className="needs-you-primary"
-                          disabled={busy === item.id}
-                          onClick={() =>
-                            void run(item.id, async () =>
-                              (await approvePairing(
-                                item.connector.id,
-                                item.chatId,
-                              ))
-                                ? null
-                                : 'Could not approve the chat. Try again from Connections.',
-                            )
-                          }
-                        >
-                          Approve chat
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => go(() => openPage('connections'))}
                         >
                           Open Connections
                         </button>
-                      </>
+                      )}
+                      {item.kind === 'review' &&
+                        (proposalKind(item.proposal) === 'skill' ? (
+                          <button
+                            type="button"
+                            className="needs-you-primary"
+                            onClick={() =>
+                              go(() => openPage('models', 'skills'))
+                            }
+                          >
+                            Look at it
+                          </button>
+                        ) : (
+                          <LessonActions
+                            memory={item.proposal.coreEdit != null}
+                            disabled={busy === item.id}
+                            decide={(decision) =>
+                              void run(item.id, () =>
+                                decideLesson(
+                                  item.review,
+                                  item.proposal,
+                                  decision,
+                                ),
+                              )
+                            }
+                          />
+                        ))}
+                    </div>
+                    {expanded && item.kind === 'approve' && (
+                      <ApprovalCard
+                        key={key}
+                        currentRunOnly
+                        approval={item.approval}
+                        onDecide={decideApproval}
+                      />
                     )}
-                    {item.kind === 'fix' && (
-                      <button
-                        type="button"
-                        className="needs-you-primary"
-                        onClick={() => go(() => openPage('connections'))}
-                      >
-                        Open Connections
-                      </button>
+                    {errors[item.id] && (
+                      <p className="needs-you-error" role="alert">
+                        {errors[item.id]}
+                      </p>
                     )}
-                    {item.kind === 'review' &&
-                      (proposalKind(item.proposal) === 'skill' ? (
-                        <button
-                          type="button"
-                          className="needs-you-primary"
-                          onClick={() => go(() => openPage('models', 'skills'))}
-                        >
-                          Look at it
-                        </button>
-                      ) : (
-                        <LessonActions
-                          memory={item.proposal.coreEdit != null}
-                          disabled={busy === item.id}
-                          decide={(decision) =>
-                            void run(item.id, () =>
-                              decideLesson(
-                                item.review,
-                                item.proposal,
-                                decision,
-                              ),
-                            )
-                          }
-                        />
-                      ))}
-                  </div>
-                  {errors[item.id] && (
-                    <p className="needs-you-error" role="alert">
-                      {errors[item.id]}
-                    </p>
-                  )}
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )
         ) : done.state === 'loading' ? (
@@ -353,6 +394,8 @@ function LessonActions({
 
 function ItemBody({ item }: { item: NeedsYouItem }) {
   if (item.kind === 'approve') {
+    const review = FULL_REVIEW.get(item.approval.tool);
+    if (review) return <strong className="needs-you-title">{review}</strong>;
     const { title, detail } = approvalHeadline(item.approval);
     return (
       <>

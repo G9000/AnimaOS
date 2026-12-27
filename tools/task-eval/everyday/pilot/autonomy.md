@@ -6,6 +6,8 @@ The [Windows trials](windows-autonomy.md) report outcomes separately from the re
 
 Use an isolated Windows test account with Edge, Node, Bun, a trusted local `llama-server.exe`, a compatible tool-calling GGUF model and the Chromium version installed for the repository's Playwright package. Use a machine without external network access if you need a hard network boundary. The model uses loopback and offline mode. The supervisor and browser use private test profiles. **A permitted host command still has the Windows account's access.** Keep secrets and personal accounts off the test machine.
 
+For `ANIMA_AUTONOMY_MODEL`, choose a local `.gguf` file or an installed Ollama model's GGUF file under `blobs/sha256-<digest>`. The runner checks the GGUF header and verifies a blob's SHA-256 against its filename before starting inference. It reads that file directly, so no model copy or Ollama service is needed.
+
 Prepare two [native builds](README.md#repeat-the-offline-checks) with their own embedded web assets. Use separate normal checkouts, or copy the first executable out and clean the idle build cache with `bun run rust:cache:clean` before switching revisions. Two source archives with earlier modification times can reuse stale compiled libraries in a shared target. Keep each executable with its corresponding web distribution and full commit ID. The older app must support the five grants listed below.
 
 Run the scoring tests independently from the repository root.
@@ -37,15 +39,20 @@ In another terminal, review each `pending-<key>.json` in the active case directo
 
 ```powershell
 $card = Get-Content -Raw -LiteralPath $pendingPath | ConvertFrom-Json
-if ($decision -cnotin @('allow','deny') -or $card.key -cnotmatch '^[0-9a-f]{64}$') {
+if ($decision -cnotin @('allow','allow_run','deny') -or $card.key -cnotmatch '^[0-9a-f]{64}$') {
   throw 'Invalid decision or review key'
+}
+if ($decision -ceq 'allow_run' -and ($card.tool -cne 'bash' -or $card.canAllowRun -ne $true)) {
+  throw 'This inspection is not eligible for repeat approval'
 }
 $folder = Split-Path -Parent $pendingPath
 $answer = Join-Path $folder ("decision-" + $card.key + ".txt")
 New-Item -ItemType File -Path $answer -Value ($decision + " " + $card.key)
 ```
 
-One decision applies to one request. The runner rechecks the approval ID, revision, tool, arguments, run, agent, session and workspace snapshot. An unanswered request defaults to denial after 210 seconds or just before it expires, whichever comes first. Only the browser case can approve its fixed browser controls automatically. Its policy permits the generated site’s home page and booking route. The reviewer gives no hints or replacement commands.
+Use `allow` for one request. To test the optional repeat decision, a reviewer may explicitly choose `allow_run` on a shell inspection marked `canAllowRun`. That allows only identical eligible inspections in the current run. Record the decision when comparing interruption counts. Keep one-time decisions for comparisons with the original pilot.
+
+The runner rechecks the approval ID, revision, tool, arguments, repeat eligibility, run, agent, session and workspace snapshot. An unanswered request defaults to denial after 210 seconds or just before it expires, whichever comes first. Only the browser case can approve its fixed browser controls automatically. Its policy permits the generated site’s home page and booking route. The reviewer gives no hints or replacement commands.
 
 The [runner](../../../../apps/web-e2e/src/console/pilot/autonomy/installed.acceptance.ts) saves a plan, per-case results and a final score. A missing score means the run was interrupted or setup failed. Inspect the evidence before considering another run. The suite has zero Playwright retries. To try the alternate layout, use `SLG2` and a new output directory. Each invocation draws fresh data. Each pair shares the same task data. Ports and temporary paths differ across profiles. The marker is unique to the invocation.
 

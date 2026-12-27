@@ -432,6 +432,14 @@ impl AgentRuntime {
         self.observer = Some(observer);
     }
 
+    fn recorded_tool_call<'a>(&self, call: &'a ToolCall) -> std::borrow::Cow<'a, ToolCall> {
+        self.observer
+            .as_ref()
+            .map_or(std::borrow::Cow::Borrowed(call), |observer| {
+                observer.recorded_tool_call(call)
+            })
+    }
+
     /// Lets the host stop this run and steer messages into it.
     pub fn set_run_control(&mut self, control: RunControl) {
         if let Some(context) = &mut self.execution_context {
@@ -1009,7 +1017,7 @@ impl AgentRuntime {
                     self.emit_response_usage(&sink, &step_id, &response.usage);
                     self.record_stopped_model_response(&room_id, &step_id, &response);
                 } else {
-                    self.record_partial_usage(&sink, &step_id);
+                    self.record_partial_usage(&sink);
                     let message_id = self.record_unfinished_step(
                         &room_id,
                         &step_id,
@@ -1368,7 +1376,11 @@ impl AgentRuntime {
                                     cycle_hint_pending = false;
                                     // Pair the refusal without dispatching or persisting a step.
                                     let assistant = self.tag_for_run(
-                                        content_with_tool_calls(response.content, &tool_calls),
+                                        content_with_tool_calls(
+                                            self,
+                                            response.content,
+                                            &tool_calls,
+                                        ),
                                         Some(&step_id),
                                         Vec::new(),
                                     );
@@ -1412,7 +1424,7 @@ impl AgentRuntime {
 
                             iterations += 1;
                             let assistant_content = self.tag_for_run(
-                                content_with_tool_calls(response.content, &tool_calls),
+                                content_with_tool_calls(self, response.content, &tool_calls),
                                 Some(&step_id),
                                 Vec::new(),
                             );
@@ -1463,7 +1475,7 @@ impl AgentRuntime {
                             for tool_call in &tool_calls {
                                 self.record_event(
                                     EventType::ToolBefore,
-                                    tool_before_event_data(tool_call),
+                                    tool_before_event_data(&self.recorded_tool_call(tool_call)),
                                 );
                             }
 
@@ -1571,7 +1583,7 @@ impl AgentRuntime {
                 }
                 Err(error) => {
                     // A failed stream still incurs the usage already reported.
-                    self.record_partial_usage(&sink, &step_id);
+                    self.record_partial_usage(&sink);
                     return self.fail_step(
                         &room_id,
                         &step_id,
@@ -1600,10 +1612,7 @@ impl AgentRuntime {
                 reason: served.reason,
             });
         }
-        self.emit_frame(RunFrame::StepUsage {
-            step_id: step.into(),
-            usage: usage.clone(),
-        });
+        sink.report_usage(usage);
     }
 
     /// A stop during response persistence cannot leave an observed tool request
@@ -1638,7 +1647,7 @@ impl AgentRuntime {
             });
         } else {
             let assistant = self.tag_for_run(
-                content_with_tool_calls(response.content.clone(), calls),
+                content_with_tool_calls(self, response.content.clone(), calls),
                 Some(step),
                 Vec::new(),
             );
@@ -2089,7 +2098,9 @@ impl AgentRuntime {
                     idempotency_key: prepared_step.idempotency_key.clone(),
                     step_type: "tool".to_string(),
                     status: StepStatus::Pending,
-                    input: Some(tool_step_input_json(&prepared_step.tool_call)),
+                    input: Some(tool_step_input_json(
+                        &self.recorded_tool_call(&prepared_step.tool_call),
+                    )),
                     output: None,
                 };
                 db.write_step(&step).await.map_err(|error| format!(
@@ -2101,13 +2112,10 @@ impl AgentRuntime {
     }
 
     /// Records the usage a call reported before it was stopped or failed.
-    fn record_partial_usage(&mut self, sink: &StepSink, step_id: &str) {
+    fn record_partial_usage(&mut self, sink: &StepSink) {
         if let Some(usage) = sink.partial_usage() {
             self.apply_token_usage(&usage);
-            self.emit_frame(RunFrame::StepUsage {
-                step_id: step_id.to_string(),
-                usage,
-            });
+            sink.report_usage(&usage);
         }
     }
 
@@ -2133,7 +2141,11 @@ impl AgentRuntime {
     }
 }
 
-fn content_with_tool_calls(mut content: Content, tool_calls: &[ToolCall]) -> Content {
+fn content_with_tool_calls(
+    runtime: &AgentRuntime,
+    mut content: Content,
+    tool_calls: &[ToolCall],
+) -> Content {
     let mut metadata = content.metadata.take().unwrap_or_default();
     metadata.insert(
         "toolCalls".into(),
@@ -2141,6 +2153,7 @@ fn content_with_tool_calls(mut content: Content, tool_calls: &[ToolCall]) -> Con
             tool_calls
                 .iter()
                 .map(|tool_call| {
+                    let tool_call = runtime.recorded_tool_call(tool_call);
                     let mut value = BTreeMap::new();
                     value.insert("id".into(), DataValue::String(tool_call.id.clone()));
                     value.insert("name".into(), DataValue::String(tool_call.name.clone()));

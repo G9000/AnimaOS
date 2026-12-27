@@ -1,5 +1,5 @@
-//! A PTY through `portable-pty`. The child leads its own process group, inside
-//! a cgroup leaf when one is delegated, and Stop retires the tree.
+//! A PTY through `portable-pty`. Contained launches require a PID namespace
+//! on Linux. Cooperative embeddings can still use ordinary process groups.
 use super::{other, AppExit, AppSessionConfig, Launched};
 use crate::{Containment, Custody};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -16,18 +16,24 @@ pub(super) struct Terminal {
 }
 
 pub(super) fn supports_contained_start() -> bool {
-    Containment::ProcessGroup.is_strong()
-        || (cfg!(target_os = "linux") && Containment::Cgroup.is_strong())
+    Custody::supports_strong()
 }
 
 pub(super) fn launch(
     config: &AppSessionConfig,
     (cols, rows): (u16, u16),
     require_strong: bool,
+    revalidate: impl Fn() -> std::io::Result<()>,
 ) -> std::io::Result<Launched> {
-    let (mut custody, wrapper) = Custody::prepare(&config.program, config.args.clone());
+    let (mut custody, wrapper) =
+        Custody::prepare_for(&config.program, config.args.clone(), require_strong)?;
+    #[cfg(target_os = "linux")]
     if require_strong {
-        custody.require_strong()?;
+        crate::custody::linux::check_environment(
+            config
+                .terminal_env()
+                .map(|(key, _)| std::ffi::OsStr::new(key)),
+        )?;
     }
     let pair = portable_pty::native_pty_system()
         .openpty(size(cols, rows))
@@ -40,16 +46,19 @@ pub(super) fn launch(
         command.env(name, value);
     }
     command.cwd(&config.cwd);
+    let reader = pair.master.try_clone_reader().map_err(other)?;
+    let writer = pair.master.take_writer().map_err(other)?;
+    revalidate()?;
     let mut child = pair.slave.spawn_command(command).map_err(other)?;
     // The app holds the only slave handle, so reads end when it exits.
     drop(pair.slave);
     let pid = child.process_id();
-    if let Some(pid) = pid {
-        custody.attach_leader(pid);
+    if let Err(error) = custody.bind(pid, revalidate) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
     }
     let killer = child.clone_killer();
-    let reader = pair.master.try_clone_reader().map_err(other)?;
-    let writer = pair.master.take_writer().map_err(other)?;
     Ok(Launched {
         reader,
         writer,
@@ -94,7 +103,9 @@ impl Terminal {
 
     pub(super) fn kill_now(&self) {
         self.custody.kill_now();
-        self.kill_leader();
+        if self.custody.containment() != Containment::PidNamespace {
+            self.kill_leader();
+        }
     }
 
     fn kill_leader(&self) {

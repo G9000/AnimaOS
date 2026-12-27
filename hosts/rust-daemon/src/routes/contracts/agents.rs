@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::approvals::ApprovalPolicy;
 use crate::permissions::{PermissionMode, MODE_KEY};
+use crate::state::DaemonState;
 
 use anima_core::{
-    AgentConfig, AgentConfigUpdate, AgentRuntimeSnapshot, AgentSettings, AgentState, DataValue,
+    AgentConfig, AgentConfigUpdate, AgentRuntimeSnapshot, AgentSettings, DataValue,
     DelegationPolicy, DelegationRoute, Message, MessageRole, ModelChoice, PluginDescriptor,
     ToolDescriptor, ToolExample,
 };
@@ -154,10 +155,10 @@ pub(crate) struct AgentSummariesEnvelope {
     pub(crate) agents: Vec<AgentSummaryResponse>,
 }
 
-impl From<&AgentRuntimeSnapshot> for AgentSummaryResponse {
-    fn from(value: &AgentRuntimeSnapshot) -> Self {
+impl AgentSummaryResponse {
+    pub(crate) fn new(value: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
         Self {
-            state: AgentStateResponse::from(&value.state),
+            state: AgentStateResponse::new(value, state),
             message_count: value.message_count,
             event_count: value.event_count,
             last_task: value.last_task.as_ref().map(TaskResultResponse::from),
@@ -889,23 +890,33 @@ impl From<&AgentConfig> for AgentConfigResponse {
     }
 }
 
-impl From<&AgentState> for AgentStateResponse {
-    fn from(value: &AgentState) -> Self {
+impl AgentStateResponse {
+    fn new(snapshot: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
+        let value = &snapshot.state;
+        let status = state
+            .agent_usage
+            .get(&value.id)
+            .and_then(|coverage| coverage.status())
+            .or_else(|| {
+                (value.token_usage == Default::default()
+                    && (snapshot.message_count > 0 || snapshot.last_task.is_some()))
+                .then_some(anima_core::TokenUsageStatus::Unknown)
+            });
         Self {
             id: value.id.clone(),
             name: value.name.clone(),
             status: value.status.as_str().to_string(),
             config: AgentConfigResponse::from(&value.config),
             created_at_ms: value.created_at_ms,
-            token_usage: TokenUsageResponse::from(&value.token_usage),
+            token_usage: TokenUsageResponse::with_status(&value.token_usage, status),
         }
     }
 }
 
-impl From<&AgentRuntimeSnapshot> for AgentRuntimeSnapshotResponse {
-    fn from(value: &AgentRuntimeSnapshot) -> Self {
+impl AgentRuntimeSnapshotResponse {
+    pub(crate) fn new(value: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
         Self {
-            state: AgentStateResponse::from(&value.state),
+            state: AgentStateResponse::new(value, state),
             message_count: value.message_count,
             messages: value
                 .messages

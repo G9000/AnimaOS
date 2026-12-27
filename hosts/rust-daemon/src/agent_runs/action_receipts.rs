@@ -780,6 +780,7 @@ impl RunActionJournal {
                     } else if crate::tools::skill_sources::is_source_tool(&call.name) {
                         crate::tools::skill_sources::arguments_preview(&call)
                     } else {
+                        let call = crate::tools::desktop::privacy::recorded(&call);
                         crate::routes::data_value_to_json(&DataValue::Object(call.args.clone()))
                             .to_string()
                     };

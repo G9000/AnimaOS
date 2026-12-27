@@ -77,6 +77,11 @@ async fn a_run_announces_its_start_text_messages_and_result_in_order() {
     assert_eq!(completed["run"]["replyMessageId"], messages[1]["messageId"]);
     assert_eq!(completed["run"]["steps"][0]["stepId"], step_id.as_str());
     assert_eq!(completed["run"]["steps"][0]["usage"]["totalTokens"], 12);
+    assert_eq!(
+        completed["run"]["steps"][0]["usage"]["usageStatus"],
+        "known"
+    );
+    assert_eq!(completed["run"]["usage"]["usageStatus"], "known");
     for event in &events {
         assert_eq!(event["agentId"], agent_id.as_str());
         assert_eq!(event["sessionId"], "chat:live");
@@ -166,6 +171,106 @@ async fn a_completed_run_records_a_usage_row_per_model_call_after_a_flush() {
     }
 }
 
+#[tokio::test]
+async fn agent_usage_survives_missing_counts_history_flush_and_restart() {
+    use anima_core::{TokenUsage, TokenUsageStatus};
+
+    let model = ScriptedModel::new(vec![
+        Step::Report {
+            usage: TokenUsage::default(),
+            complete: false,
+        },
+        Step::Text(vec!["answer"]),
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model).await;
+    let first = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "first"))
+        .await
+        .unwrap();
+    let first = serde_json::to_value(first).unwrap();
+    let usage = &first["agent"]["state"]["tokenUsage"];
+    assert_eq!(usage["usageStatus"], "unknown");
+    assert_eq!(usage["totalTokens"], 0);
+    let second = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "second"))
+        .await
+        .unwrap();
+    assert_eq!(second.agent.state.token_usage.total_tokens, 12);
+    assert_eq!(
+        second.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+    let rows = flushed_usage(&coordinator, &agent_id).await;
+    assert_eq!(rows.len(), 2);
+    let missing = rows.iter().find(|row| row.total_tokens == 0).unwrap();
+    assert_eq!(missing.usage_status, Some(TokenUsageStatus::Unknown));
+    assert_eq!(missing.cost_micros, None);
+    let counted = rows.iter().find(|row| row.total_tokens == 12).unwrap();
+    assert_eq!(counted.usage_status, Some(TokenUsageStatus::Known));
+    assert!(counted.cost_micros.is_some());
+
+    let saved = coordinator.state.read().await.control_plane_snapshot();
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let mut restored = crate::state::DaemonState::new();
+    restored
+        .restore_control_plane_snapshot(serde_json::from_slice(&bytes).unwrap())
+        .unwrap();
+    let snapshot = restored.get_agent(&agent_id).unwrap();
+    let response = crate::routes::AgentRuntimeSnapshotResponse::new(&snapshot, &restored);
+    assert_eq!(response.state.token_usage.total_tokens, 12);
+    assert_eq!(
+        response.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+}
+
+#[tokio::test]
+async fn agent_usage_keeps_explicit_zero_and_partial_counts_distinct() {
+    use anima_core::{TokenUsage, TokenUsageStatus};
+
+    let model = ScriptedModel::new(vec![
+        Step::Report {
+            usage: TokenUsage::default(),
+            complete: true,
+        },
+        Step::Report {
+            usage: TokenUsage {
+                prompt_tokens: 8,
+                total_tokens: 8,
+                ..TokenUsage::default()
+            },
+            complete: false,
+        },
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model).await;
+    let zero = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "first"))
+        .await
+        .unwrap();
+    assert_eq!(zero.agent.state.token_usage.total_tokens, 0);
+    assert_eq!(
+        zero.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Known)
+    );
+    let mixed = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "second"))
+        .await
+        .unwrap();
+    assert_eq!(mixed.agent.state.token_usage.total_tokens, 8);
+    assert_eq!(
+        mixed.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+    let rows = flushed_usage(&coordinator, &agent_id).await;
+    assert_eq!(rows.len(), 2);
+    let zero = rows.iter().find(|row| row.total_tokens == 0).unwrap();
+    assert_eq!(zero.usage_status, Some(TokenUsageStatus::Known));
+    assert_eq!(zero.cost_micros, Some(0));
+    let partial = rows.iter().find(|row| row.total_tokens == 8).unwrap();
+    assert_eq!(partial.usage_status, Some(TokenUsageStatus::Partial));
+    assert_eq!(partial.cost_micros, None);
+}
+
 /// M8 Task 4 with Task 1: a stopped call keeps the usage its provider
 /// already reported, and the run's mirror records it.
 #[tokio::test]
@@ -206,6 +311,10 @@ async fn a_stopped_run_records_its_partial_usage_row() {
     assert_eq!(rows[0].id, format!("{run_id}:1"));
     assert_eq!(rows[0].prompt_tokens, 25);
     assert_eq!(rows[0].total_tokens, 25);
+    assert_eq!(
+        rows[0].usage_status,
+        Some(anima_core::TokenUsageStatus::Partial)
+    );
     assert_eq!(rows[0].source, crate::usage::UsageSource::Api);
 }
 
@@ -314,6 +423,13 @@ async fn a_rejected_commit_is_announced_as_a_failed_run_without_its_messages() {
     let failed = events.last().unwrap();
     assert_eq!(failed["run"]["error"]["code"], "commit_rejected");
     assert_eq!(failed["run"]["replyMessageId"], Value::Null);
+    assert_eq!(failed["run"]["usage"]["usageStatus"], "known");
+    assert!(!coordinator
+        .state
+        .read()
+        .await
+        .agent_usage
+        .contains_key(&agent_id));
 }
 
 fn run_events<'a>(events: &'a [Value], prefix: &str) -> Vec<&'a str> {
@@ -452,6 +568,11 @@ async fn a_stop_through_the_registered_control_ends_a_held_model_call() {
         "a stop is not a failure"
     );
     assert_eq!(announced["type"], expected["type"]);
+    assert_eq!(announced["run"]["usage"]["usageStatus"], "unknown");
+    assert_eq!(
+        announced["run"]["steps"][0]["usage"]["usageStatus"],
+        "unknown"
+    );
     assert_eq!(
         announced["run"], expected["run"],
         "the announced result is the ledger's"

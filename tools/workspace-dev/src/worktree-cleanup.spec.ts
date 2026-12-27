@@ -22,7 +22,8 @@ async function repository() {
   const managed = join(root, 'managed');
   await mkdir(main);
   const git = (cwd: string, ...args: string[]) => execFileSync(
-    'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' },
+    'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
+    { cwd, encoding: 'utf8', stdio: 'pipe' },
   ).trim();
   git(main, 'init', '-q', '-b', 'main');
   await writeFile(join(main, '.gitignore'), 'node_modules\ntarget/\ntest-output\n.env\n');

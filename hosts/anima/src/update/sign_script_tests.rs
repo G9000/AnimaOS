@@ -1,7 +1,7 @@
 //! The release workflow signs archives with `tools/release/sign-assets.sh`; these tests
 //! prove its signatures pass [`verify`]. The round trip shells out to a real minisign
 //! CLI, so it is ignored in the normal suite. Run it with `minisign` on `PATH` (or
-//! `MINISIGN` naming a compatible binary):
+//! `MINISIGN` naming a compatible binary). Windows also needs Git Bash on `PATH`.
 //!
 //! ```text
 //! cargo test -p anima sign_script -- --include-ignored
@@ -26,9 +26,32 @@ fn script() -> PathBuf {
 }
 
 fn run_script(args: &[&Path]) -> Output {
-    Command::new("bash")
-        .arg(script())
-        .args(args)
+    #[cfg(windows)]
+    let mut command = {
+        // The system bash.exe launches WSL, which cannot read Windows drive paths.
+        let path = std::env::var_os("PATH").expect("PATH");
+        let bash = std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .find(|dir| {
+                dir.join("bash.exe").is_file()
+                    && (dir.join("msys-2.0.dll").is_file()
+                        || dir.join("../usr/bin/msys-2.0.dll").is_file())
+            })
+            .expect("add the Git for Windows bin directory to PATH");
+        let mut command = Command::new(bash.join("bash.exe"));
+        for path in std::iter::once(script().as_path()).chain(args.iter().copied()) {
+            command.arg(path.to_str().expect("test path").replace('\\', "/"));
+        }
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = Command::new("bash");
+        command.arg(script()).args(args);
+        command
+    };
+    command
+        .env_remove("BASH_ENV")
         .env("MINISIGN_PASSWORD", PASSWORD)
         .output()
         .expect("run bash")

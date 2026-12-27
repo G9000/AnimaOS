@@ -134,6 +134,29 @@ async fn discovery_omits_disconnected_and_policy_denied_candidates_before_hydrat
 }
 
 #[tokio::test]
+async fn tool_discovery_paraphrases_recheck_policy_before_consuming_the_limit() {
+    let (state, agent, run, catalog) = fixture(&["todo_write", "todo_read"]).await;
+    let query = "update my to-do list";
+    let first = catalog.search(&agent, &run, query, 1).await.unwrap();
+    let first: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(first["tools"][0]["name"], "todo_write");
+    state.write().await.approvals.set_policy(
+        &agent.id,
+        crate::approvals::ApprovalPolicy::default().with(
+            crate::approvals::RiskClass::Write,
+            crate::approvals::PolicyAction::Deny,
+        ),
+    );
+    let next = catalog.search(&agent, &run, query, 1).await.unwrap();
+    let next: serde_json::Value = serde_json::from_str(&next).unwrap();
+    assert_eq!(next["tools"][0]["name"], "todo_read");
+    assert_eq!(next["tools"].as_array().unwrap().len(), 1);
+    let visible = catalog.visible_tool_names_for_request().await;
+    assert!(visible.contains("todo_read"));
+    assert!(!visible.contains("todo_write"));
+}
+
+#[tokio::test]
 async fn tool_discovery_revoke_before_target_or_discovery_fails_closed() {
     let (state, agent, run, catalog) = fixture(&["calculate", "memory_add"]).await;
     catalog.describe(&agent, &run, "calculate").await.unwrap();

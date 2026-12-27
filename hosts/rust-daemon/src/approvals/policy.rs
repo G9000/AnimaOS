@@ -120,6 +120,8 @@ const EXEC_TOOLS: &[&str] = &[
     "browser_observe",
     "browser_act",
     "browser_transfer",
+    "desktop_observe",
+    "desktop_act",
     "app_start",
     "app_send",
     "app_stop",
@@ -546,7 +548,7 @@ pub(crate) fn validate_matcher(
     tool: &str,
     matcher: &ApprovalMatcher,
 ) -> Result<ApprovalMatcher, &'static str> {
-    if !matcher_kinds(tool).contains(&matcher.kind) {
+    if crate::tools::desktop::is_tool(tool) || !matcher_kinds(tool).contains(&matcher.kind) {
         return Err(MATCHER_KIND_NOT_FOR_TOOL);
     }
     let value = matcher.value.trim();

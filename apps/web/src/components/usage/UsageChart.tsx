@@ -1,6 +1,6 @@
 import type { UsageGroup } from '@animaos/sdk';
 
-import { formatTokens } from '../../lib/usage';
+import { formatTokens, incompleteUsage, tokenLabel } from '../../lib/usage';
 
 const WIDTH = 640;
 const HEIGHT = 160;
@@ -23,11 +23,16 @@ export function UsageChart({
     null,
   );
   const peak = busiest?.totals.totalTokens ?? 0;
+  const incomplete = days.some((day) =>
+    incompleteUsage(day.totals.usageStatus),
+  );
   const slot = WIDTH / Math.max(days.length, 1);
   const barWidth = Math.max(slot - 2, 1);
-  const label = busiest
-    ? `Tokens per day, ${rangeDays} days, busiest day ${busiest.key} with ${formatTokens(peak)} tokens`
-    : `Tokens per day, ${rangeDays} days, no tokens used`;
+  const label = incomplete
+    ? `Reported tokens per day, ${rangeDays} days, ${peak ? 'counts incomplete' : 'token count unavailable'}`
+    : busiest
+      ? `Tokens per day, ${rangeDays} days, busiest day ${busiest.key} with ${formatTokens(peak)} tokens`
+      : `Tokens per day, ${rangeDays} days, no tokens used`;
   const lastIndex = days.length - 1;
   const labelled = new Set([0, Math.floor(lastIndex / 2), lastIndex]);
 
@@ -53,14 +58,14 @@ export function UsageChart({
           <g key={day.key}>
             <rect
               className="usage-bar"
-              data-peak={day === busiest || undefined}
+              data-peak={(!incomplete && day === busiest) || undefined}
               x={x}
               y={TOP + PLOT - height}
               width={barWidth}
               height={height}
               rx={2}
             >
-              <title>{`${day.key}: ${formatTokens(tokens)} tokens`}</title>
+              <title>{`${day.key}: ${tokenLabel(tokens, day.totals.usageStatus)}`}</title>
             </rect>
             {labelled.has(index) && (
               <text

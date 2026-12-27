@@ -1,4 +1,4 @@
-//! Owner-only inventory. A local check never opens a connection, invokes a tool or confers a grant.
+//! Owner-only inventory. A local check never opens a connection, invokes an agent tool or confers a grant.
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ChatToolCapability, Serialize, ToSchema, ToolDescriptor};
@@ -136,6 +136,15 @@ fn native_setup(
                     .then_some("Enable a connected source for search."),
             )
         },
+        _ if crate::tools::desktop::is_tool(name) => Setup {
+            verified: false,
+            ..Setup::local(
+                "Windows desktop controls",
+                (!crate::tools::desktop::available(&state.execution)).then_some(
+                    "Desktop access needs a local Windows daemon with host execution and Windows PowerShell.",
+                ),
+            )
+        },
         _ if crate::tools::requires_host_execution(name) => {
             let problem = if !state.execution.supports_host_execution() {
                 Some("Host execution is disabled by the daemon operator.")
@@ -151,10 +160,10 @@ fn native_setup(
                         Some("Choose Operate or grant commands in Custom to run local programs."),
                     )
                 };
-            } else if name == "app_start"
-                && !anima_process::session::AppSession::supports_contained_start()
+            } else if matches!(name, "bash" | "bg_start" | "acp_start" | "app_start")
+                && !anima_process::Custody::supports_strong()
             {
-                Some("This host cannot stop all descendants of an interactive terminal program.")
+                Some("This host cannot stop every child process. Use a Windows host or a Linux host with supported PID namespaces.")
             } else if name == "execute_code"
                 && state.tool_rpc_service.configuration_status() != "configured"
             {

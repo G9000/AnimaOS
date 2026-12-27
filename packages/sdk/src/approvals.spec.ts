@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  approvalDecisions,
   createDaemonClient,
   DaemonHttpError,
   DEFAULT_APPROVAL_POLICY,
@@ -41,6 +42,49 @@ const approval: Approval = {
 };
 
 describe('approvals client', () => {
+  it('offers exact repeats only when the daemon can bind the whole check', () => {
+    const check = {
+      ...approval,
+      arguments: '{"command":"pwd"}',
+      canAllowRun: true,
+    };
+    expect(approvalDecisions(check)).toEqual([
+      'allow_once',
+      'allow_run',
+      'allow_session',
+      'allow_always',
+      'deny',
+    ]);
+    for (const change of [
+      { canAllowRun: undefined },
+      { argumentsTruncated: true },
+      { reason: 'dangerous_command' },
+      { status: 'expired' as const },
+      { tool: 'app_start' },
+    ]) {
+      expect(approvalDecisions({ ...check, ...change })).not.toContain(
+        'allow_run',
+      );
+    }
+    for (const tool of ['desktop_observe', 'desktop_act']) {
+      expect(approvalDecisions({ ...check, tool })).toEqual([
+        'allow_once',
+        'deny',
+      ]);
+    }
+  });
+
+  it('sends the run decision with its revision and no matcher', async () => {
+    const { approvals, requests } = transport(() =>
+      Response.json({ approval }),
+    );
+    await approvals.decide('apr_1', { decision: 'allow_run', revision: 1 });
+    expect(JSON.parse(String(requests[0].init?.body))).toEqual({
+      decision: 'allow_run',
+      revision: 1,
+    });
+  });
+
   it('lists pending and decided approvals', async () => {
     const { approvals, requests } = transport(() =>
       Response.json({ approvals: [approval], nextCursor: '10:apr_1' }),

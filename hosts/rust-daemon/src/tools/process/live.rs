@@ -20,7 +20,7 @@ use anima_acp::{
     AcpClientHost, AcpEvent, AcpSession, BoxFuture, PermissionOptionKind, PermissionRequest,
     ToolKind, TurnStatus,
 };
-use anima_core::{AgentState, DataValue, ToolCall};
+use anima_core::{AgentState, CancelSignal, DataValue, ToolCall};
 use anima_process::session::{AppSession, Screen, WaitOutcome};
 use anima_process::Containment;
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ pub(crate) struct LiveSessions(Mutex<Registry>);
 #[derive(Default)]
 struct Registry {
     entries: HashMap<String, Live>,
-    starting: HashMap<String, String>,
+    starting: HashMap<String, (String, CancelSignal)>,
     next_id: u64,
 }
 
@@ -49,15 +49,21 @@ struct Registry {
 pub(super) struct LaunchSlot<'a> {
     sessions: &'a LiveSessions,
     id: String,
+    pub(super) revoked: CancelSignal,
 }
 
+pub(super) const REVOKED: &str = "Session launch permission was revoked";
+
 impl LaunchSlot<'_> {
-    pub(super) fn publish(mut self, live: Live) -> String {
+    pub(super) fn publish(mut self, live: Live) -> Result<String, String> {
         let mut registry = self.sessions.lock();
         let id = std::mem::take(&mut self.id);
         registry.starting.remove(&id);
+        if self.revoked.is_cancelled() {
+            return Err(REVOKED.into());
+        }
         registry.entries.insert(id.clone(), live);
-        id
+        Ok(id)
     }
 }
 
@@ -78,6 +84,7 @@ pub(super) struct Live {
     /// Set when the session was stopped or seen finished.
     pub(super) finished_at: Option<Instant>,
     pub(super) stopped: bool,
+    pub(super) revoked: bool,
     pub(super) kind: LiveKind,
 }
 
@@ -99,13 +106,50 @@ pub(super) struct AcpLive {
     pub(super) permissions: Arc<PermissionQueue>,
 }
 
+static SESSIONS: std::sync::OnceLock<LiveSessions> = std::sync::OnceLock::new();
+
 /// The process-wide registry; sessions belong to the daemon, not a run.
 pub(crate) fn live_sessions() -> &'static LiveSessions {
-    static SESSIONS: std::sync::OnceLock<LiveSessions> = std::sync::OnceLock::new();
     SESSIONS.get_or_init(|| {
         super::process_runtime().spawn(sweep_forever());
         LiveSessions::default()
     })
+}
+
+/// The state writer fences input and publication synchronously. Reaping takes
+/// place on the process runtime, outside both the state and registry locks.
+pub(super) fn revoke(agent_id: &str, apps: bool, acp: bool) {
+    let Some(sessions) = SESSIONS.get() else {
+        return;
+    };
+    let matches = |id: &str| (apps && id.starts_with("app-")) || (acp && id.starts_with("acp-"));
+    let mut stopping = Vec::new();
+    {
+        let mut registry = sessions.lock();
+        for (id, (owner, cancel)) in &registry.starting {
+            if owner == agent_id && matches(id) {
+                cancel.cancel();
+            }
+        }
+        for (id, entry) in &mut registry.entries {
+            if entry.agent_id != agent_id || !matches(id) || entry.revoked {
+                continue;
+            }
+            entry.revoked = true;
+            if let LiveKind::Acp(live) = &entry.kind {
+                live.permissions.close();
+            }
+            if entry.finished_at.is_none() {
+                stopping.push(id.clone());
+            }
+        }
+    }
+    for id in stopping {
+        let owner = agent_id.to_owned();
+        super::process_runtime().spawn(async move {
+            let _ = sessions.stop(&owner, &id).await;
+        });
+    }
 }
 
 async fn sweep_forever() {
@@ -131,7 +175,7 @@ impl LiveSessions {
         let starting = registry
             .starting
             .values()
-            .filter(|id| *id == agent_id)
+            .filter(|(owner, _)| owner == agent_id)
             .count();
         if live + starting >= MAX_LIVE_PER_AGENT {
             return Err(format!(
@@ -140,12 +184,34 @@ impl LiveSessions {
         }
         registry.next_id += 1;
         let id = format!("{prefix}-{}", registry.next_id);
-        registry.starting.insert(id.clone(), agent_id.to_owned());
-        Ok(LaunchSlot { sessions: self, id })
+        let revoked = CancelSignal::new();
+        registry
+            .starting
+            .insert(id.clone(), (agent_id.to_owned(), revoked.clone()));
+        Ok(LaunchSlot {
+            sessions: self,
+            id,
+            revoked,
+        })
     }
 
     /// Runs `f` on the agent's own session; another agent's id is unknown.
     pub(super) fn with<T>(
+        &self,
+        agent_id: &str,
+        id: &str,
+        f: impl FnOnce(&mut Live) -> T,
+    ) -> Result<T, String> {
+        self.with_owned(agent_id, id, |entry| {
+            if entry.revoked {
+                Err(REVOKED.to_string())
+            } else {
+                Ok(f(entry))
+            }
+        })?
+    }
+
+    fn with_owned<T>(
         &self,
         agent_id: &str,
         id: &str,
@@ -166,7 +232,9 @@ impl LiveSessions {
             .lock()
             .entries
             .iter_mut()
-            .filter(|(id, entry)| entry.agent_id == agent_id && id.starts_with(prefix))
+            .filter(|(id, entry)| {
+                !entry.revoked && entry.agent_id == agent_id && id.starts_with(prefix)
+            })
             .map(|(id, entry)| (id.clone(), summary(id, entry)))
             .collect();
         rows.sort_by(|a, b| natural_id(&a.0).cmp(&natural_id(&b.0)));
@@ -179,7 +247,7 @@ impl LiveSessions {
             App(Arc<AppSession>),
             Acp(Arc<AcpSession>),
         }
-        let handle = self.with(agent_id, id, |entry| match &entry.kind {
+        let handle = self.with_owned(agent_id, id, |entry| match &entry.kind {
             LiveKind::App(app) => Handle::App(Arc::clone(&app.session)),
             LiveKind::Acp(acp) => {
                 acp.permissions.close();
@@ -191,7 +259,7 @@ impl LiveSessions {
             Handle::Acp(session) => session.stop().await,
         };
         if gone {
-            self.with(agent_id, id, |entry| {
+            self.with_owned(agent_id, id, |entry| {
                 entry.stopped = true;
                 entry.finished_at.get_or_insert_with(Instant::now);
             })?;
@@ -217,7 +285,7 @@ impl LiveSessions {
         let pending = registry
             .starting
             .iter()
-            .filter(|(_, owner)| owns(owner))
+            .filter(|(_, (owner, _))| owns(owner))
             .fold((0, 0), |(apps, acp), (id, _)| {
                 if id.starts_with("app-") {
                     (apps + 1, acp)
@@ -272,7 +340,7 @@ impl LiveSessions {
                     }
                     LiveKind::Acp(_) => now.duration_since(entry.last_used),
                 };
-                if quiet >= IDLE_STOP {
+                if entry.revoked || quiet >= IDLE_STOP {
                     idle.push((entry.agent_id.clone(), id.clone()));
                 }
             }
@@ -313,6 +381,7 @@ fn summary(id: &str, entry: &mut Live) -> Value {
 pub(super) fn containment_name(containment: Containment) -> &'static str {
     match containment {
         Containment::JobObject => "job_object",
+        Containment::PidNamespace => "pid_namespace",
         Containment::Cgroup => "cgroup",
         Containment::ProcessGroup => "process_group",
         Containment::ProcessTree => "process_tree",
@@ -568,7 +637,7 @@ pub(super) struct PermissionQueue {
     granted_paths: Mutex<HashSet<PathBuf>>,
     /// How each permission was decided, by the agent's tool-call id.
     decisions: Mutex<HashMap<String, Decision>>,
-    closed: std::sync::atomic::AtomicBool,
+    closed: CancelSignal,
 }
 
 impl PermissionQueue {
@@ -585,11 +654,18 @@ impl PermissionQueue {
     }
 
     pub(super) fn waiting(&self) -> usize {
+        if self.closed.is_cancelled() {
+            return 0;
+        }
         self.waiting.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn close(&self) {
-        self.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.closed.cancel();
+        self.granted_paths
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         self.cancel_waiting();
     }
 
@@ -606,7 +682,7 @@ impl PermissionQueue {
     }
 
     async fn ask(&self, what: Pending) -> Decision {
-        if self.closed.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.closed.is_cancelled() {
             return Decision::Cancel;
         }
         let (reply, answer) = oneshot::channel();
@@ -617,7 +693,11 @@ impl PermissionQueue {
                 .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             return Decision::Cancel;
         }
-        answer.await.unwrap_or(Decision::Cancel)
+        tokio::select! {
+            biased;
+            _ = self.closed.cancelled() => Decision::Cancel,
+            answer = answer => answer.unwrap_or(Decision::Cancel),
+        }
     }
 
     /// Takes the next request, waiting until `deadline`.
@@ -632,11 +712,13 @@ impl PermissionQueue {
         Some(item)
     }
 
-    pub(super) fn grant(&self, paths: &[PathBuf]) {
-        self.granted_paths
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .extend(paths.iter().cloned());
+    fn grant(&self, paths: &[PathBuf]) -> bool {
+        let mut granted = self.granted_paths.lock().unwrap_or_else(|p| p.into_inner());
+        if self.closed.is_cancelled() {
+            return false;
+        }
+        granted.extend(paths.iter().cloned());
+        true
     }
 
     fn record(&self, tool_call_id: &str, decision: Decision) {
@@ -660,10 +742,8 @@ impl PermissionQueue {
     }
 
     fn granted(&self, path: &Path) -> bool {
-        self.granted_paths
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .contains(path)
+        let granted = self.granted_paths.lock().unwrap_or_else(|p| p.into_inner());
+        !self.closed.is_cancelled() && granted.contains(path)
     }
 }
 
@@ -673,6 +753,10 @@ pub(super) struct DaemonAcpHost {
 }
 
 impl AcpClientHost for DaemonAcpHost {
+    fn is_revoked(&self) -> bool {
+        self.queue.closed.is_cancelled()
+    }
+
     fn request_permission(&self, request: PermissionRequest) -> BoxFuture<'static, Option<String>> {
         let queue = Arc::clone(&self.queue);
         Box::pin(async move {
@@ -683,7 +767,21 @@ impl AcpClientHost for DaemonAcpHost {
                 ToolKind::Edit | ToolKind::Delete | ToolKind::Move
             );
             let tool_call_id = request.tool_call_id.clone();
-            let decision = queue.ask(Pending::Permission(request)).await;
+            // A standing grant belongs to the owner's rules. Do not cache an
+            // edit path when the peer offers no one-time approval.
+            let Some(allow_once) = options
+                .iter()
+                .find(|option| option.kind == PermissionOptionKind::AllowOnce)
+            else {
+                queue.record(&tool_call_id, Decision::Cancel);
+                return None;
+            };
+            let mut decision = queue.ask(Pending::Permission(request)).await;
+            if queue.closed.is_cancelled()
+                || (decision == Decision::Allow && is_edit && !queue.grant(&paths))
+            {
+                decision = Decision::Cancel;
+            }
             queue.record(&tool_call_id, decision);
             let pick = |kind: PermissionOptionKind| {
                 options
@@ -692,14 +790,7 @@ impl AcpClientHost for DaemonAcpHost {
                     .map(|option| option.id.clone())
             };
             match decision {
-                Decision::Allow => {
-                    if is_edit {
-                        queue.grant(&paths);
-                    }
-                    // Never "allow always": standing grants are the owner's
-                    // rules, made in Anima.
-                    pick(PermissionOptionKind::AllowOnce)
-                }
+                Decision::Allow => Some(allow_once.id.clone()),
                 Decision::Deny => pick(PermissionOptionKind::RejectOnce)
                     .or_else(|| pick(PermissionOptionKind::RejectAlways)),
                 Decision::Cancel => None,
@@ -715,10 +806,7 @@ impl AcpClientHost for DaemonAcpHost {
                 return Ok(());
             }
             match queue.ask(Pending::Write(path.clone())).await {
-                Decision::Allow => {
-                    queue.grant(std::slice::from_ref(&path));
-                    Ok(())
-                }
+                Decision::Allow if queue.grant(std::slice::from_ref(&path)) => Ok(()),
                 _ => Err("the owner's approval policy did not allow this write".to_string()),
             }
         })
@@ -832,6 +920,8 @@ pub(super) async fn judge_until(
     tokio::pin!(done);
     loop {
         let item = tokio::select! {
+            biased;
+            () = queue.closed.cancelled() => return,
             () = &mut done => return,
             item = queue.next(deadline) => match item {
                 Some(item) => item,
@@ -842,14 +932,23 @@ pub(super) async fn judge_until(
             None => Decision::Allow,
             Some(call) => match gate {
                 None => Decision::Cancel,
-                Some(gate) => match gate.check(agent, &call).await {
+                Some(gate) => match tokio::select! {
+                    biased;
+                    () = queue.closed.cancelled() => return,
+                    outcome = gate.check(agent, &call) => outcome,
+                } {
                     crate::approvals::GateOutcome::Proceed
-                    | crate::approvals::GateOutcome::Approved => Decision::Allow,
-                    crate::approvals::GateOutcome::Refuse(_) => Decision::Deny,
+                    | crate::approvals::GateOutcome::Approved(None) => Decision::Allow,
+                    crate::approvals::GateOutcome::Approved(Some(_))
+                    | crate::approvals::GateOutcome::Refuse(_) => Decision::Deny,
                 },
             },
         };
-        let _ = item.reply.send(decision);
+        let _ = item.reply.send(if queue.closed.is_cancelled() {
+            Decision::Cancel
+        } else {
+            decision
+        });
     }
 }
 
@@ -934,6 +1033,67 @@ mod tests {
         let write =
             approval_call("Codex", "acp-1", &Pending::Write(PathBuf::from("/w/a.txt"))).unwrap();
         assert_eq!(write.name, "acp_edit");
+    }
+
+    #[tokio::test]
+    async fn acp_cannot_cache_a_path_by_offering_only_standing_approval() {
+        let queue = PermissionQueue::new();
+        let host = DaemonAcpHost {
+            queue: queue.clone(),
+        };
+        let mut edit = request(ToolKind::Edit, None);
+        let path = edit.locations[0].clone();
+        edit.options.push(anima_acp::PermissionOption {
+            id: "always".into(),
+            name: "Always".into(),
+            kind: PermissionOptionKind::AllowAlways,
+        });
+        let response = tokio::time::timeout(Duration::from_secs(1), host.request_permission(edit))
+            .await
+            .unwrap();
+        assert!(response.is_none());
+        assert_eq!(queue.decision_label("t1"), "cancelled");
+        assert_eq!(queue.waiting(), 0);
+        assert!(!queue.granted(&path));
+    }
+
+    #[tokio::test]
+    async fn closing_acp_invalidates_cached_writes_and_in_flight_answers() {
+        let queue = PermissionQueue::new();
+        let host = DaemonAcpHost {
+            queue: queue.clone(),
+        };
+        let cached = PathBuf::from("/w/cached");
+        assert!(queue.grant(std::slice::from_ref(&cached)));
+        host.approve_write(&cached).await.unwrap();
+
+        let mut write = host.approve_write(Path::new("/w/new"));
+        assert!(futures::poll!(&mut write).is_pending());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let pending_write = queue.next(deadline).await.unwrap();
+        let mut edit = request(ToolKind::Edit, None);
+        edit.options.push(anima_acp::PermissionOption {
+            id: "allow".into(),
+            name: "Allow".into(),
+            kind: PermissionOptionKind::AllowOnce,
+        });
+        let mut permission = host.request_permission(edit);
+        assert!(futures::poll!(&mut permission).is_pending());
+        let pending_edit = queue.next(deadline).await.unwrap();
+
+        // Both a reply already queued for delivery and a late owner approval
+        // must be ineffective once the session is closed.
+        pending_write.reply.send(Decision::Allow).unwrap();
+        queue.close();
+        let _ = pending_edit.reply.send(Decision::Allow);
+        assert!(host.approve_write(&cached).await.is_err());
+        assert!(write.await.is_err());
+        assert_eq!(permission.await, None);
+        assert_eq!(queue.decision_label("t1"), "cancelled");
+        assert!(!queue.grant(&[cached]));
+        assert!(queue.granted_paths.lock().unwrap().is_empty());
+        assert!(host.is_revoked());
+        assert_eq!(queue.waiting(), 0);
     }
 
     #[tokio::test]

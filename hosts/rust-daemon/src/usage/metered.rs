@@ -8,11 +8,12 @@ use std::time::Instant;
 use anima_core::primitives::now_millis;
 use anima_core::{
     AgentConfig, ModelAdapter, ModelGenerateRequest, ModelGenerateResponse, TokenUsage,
+    TokenUsageStatus,
 };
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::{is_zero, usage_record, UsageCall, UsageSource};
+use super::{usage_record_with_status, UsageCall, UsageSource};
 use crate::app::SharedDaemonState;
 use crate::history::HistoryError;
 
@@ -21,8 +22,8 @@ use crate::history::HistoryError;
 pub(crate) const USAGE_NO_AGENT: &str = "system";
 
 /// A `ModelAdapter` that forwards to `inner` and remembers each completed
-/// `generate` (its usage, start time, and duration). A failed or cancelled
-/// call remembers nothing. `stream` is not overridden, so the default
+/// `generate` and any usage observed before a failed stream.
+/// `stream` is not overridden, so the default
 /// (`generate`, then `Final`) is metered too.
 pub(crate) struct Metered {
     inner: Arc<dyn ModelAdapter>,
@@ -34,6 +35,7 @@ pub(crate) struct Metered {
 #[derive(Clone, Debug)]
 pub(crate) struct MeteredCall {
     pub(crate) usage: TokenUsage,
+    pub(crate) usage_status: TokenUsageStatus,
     pub(crate) at_ms: u64,
     pub(crate) duration_ms: u64,
     /// The provider and model of the config the call ran with, so one meter
@@ -49,10 +51,12 @@ impl Metered {
         config: &AgentConfig,
         at_ms: u64,
         started: Instant,
-        response: &ModelGenerateResponse,
+        usage: &TokenUsage,
+        attested: Option<&TokenUsage>,
     ) {
         self.calls().push(MeteredCall {
-            usage: response.usage.clone(),
+            usage: usage.clone(),
+            usage_status: usage.reporting_status(attested),
             at_ms,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             provider: config.provider.clone(),
@@ -84,6 +88,10 @@ impl ModelAdapter for Metered {
         self.inner.provider()
     }
 
+    fn generated_usage_is_complete(&self, response: &ModelGenerateResponse) -> bool {
+        self.inner.generated_usage_is_complete(response)
+    }
+
     async fn generate_controlled(
         &self,
         config: &AgentConfig,
@@ -94,19 +102,13 @@ impl ModelAdapter for Metered {
         let started = Instant::now();
         let capture = MeteredFinal {
             downstream: None,
-            response: StdMutex::new(None),
+            observation: StdMutex::default(),
         };
         let result = self
             .inner
             .stream_controlled(config, request, &capture, context)
             .await;
-        let response = capture
-            .response
-            .into_inner()
-            .map_err(|_| "Metered response unavailable")?;
-        if let Some(response) = &response {
-            self.record(config, at_ms, started, response);
-        }
+        let response = capture.finish(self, config, at_ms, started)?;
         result?;
         response.ok_or("Metered model stream ended without a final response".into())
     }
@@ -122,19 +124,13 @@ impl ModelAdapter for Metered {
         let started = Instant::now();
         let capture = MeteredFinal {
             downstream: Some(sink),
-            response: StdMutex::new(None),
+            observation: StdMutex::default(),
         };
         let result = self
             .inner
             .stream_controlled(config, request, &capture, context)
             .await;
-        if let Some(response) = capture
-            .response
-            .into_inner()
-            .map_err(|_| "Metered response unavailable")?
-        {
-            self.record(config, at_ms, started, &response);
-        }
+        let _ = capture.finish(self, config, at_ms, started)?;
         result
     }
 
@@ -146,30 +142,72 @@ impl ModelAdapter for Metered {
         let at_ms = now_millis();
         let started = Instant::now();
         let response = self.inner.generate(config, request).await?;
-        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.calls().push(MeteredCall {
-            usage: response.usage.clone(),
-            at_ms,
-            duration_ms,
-            provider: config.provider.clone(),
-            model: config.model.clone(),
-        });
+        let attested = self
+            .generated_usage_is_complete(&response)
+            .then_some(&response.usage);
+        self.record(config, at_ms, started, &response.usage, attested);
         Ok(response)
     }
 }
 
 struct MeteredFinal<'a> {
     downstream: Option<&'a dyn anima_core::ModelStreamSink>,
-    response: StdMutex<Option<ModelGenerateResponse>>,
+    observation: StdMutex<MeteredObservation>,
 }
+
+#[derive(Default)]
+struct MeteredObservation {
+    response: Option<ModelGenerateResponse>,
+    partial: Option<TokenUsage>,
+    attested: Option<TokenUsage>,
+}
+
+impl MeteredFinal<'_> {
+    fn finish(
+        self,
+        meter: &Metered,
+        config: &AgentConfig,
+        at_ms: u64,
+        started: Instant,
+    ) -> Result<Option<ModelGenerateResponse>, String> {
+        let MeteredObservation {
+            mut response,
+            partial,
+            attested,
+        } = self
+            .observation
+            .into_inner()
+            .map_err(|_| "Metered response unavailable")?;
+        let observed = attested.as_ref().or(partial.as_ref());
+        if let Some(reply) = &mut response {
+            if reply.usage == TokenUsage::default() {
+                reply.usage = observed.cloned().unwrap_or_default();
+            }
+            meter.record(config, at_ms, started, &reply.usage, attested.as_ref());
+        } else if let Some(usage) = observed {
+            meter.record(config, at_ms, started, usage, attested.as_ref());
+        }
+        Ok(response)
+    }
+}
+
 #[async_trait]
 impl anima_core::ModelStreamSink for MeteredFinal<'_> {
     async fn emit(&self, frame: anima_core::ModelStreamFrame) -> Result<(), String> {
-        if let anima_core::ModelStreamFrame::Final(response) = &frame {
-            *self
-                .response
-                .lock()
-                .map_err(|_| "Metered response unavailable")? = Some(response.clone());
+        match &frame {
+            anima_core::ModelStreamFrame::Final(response) => {
+                self.observation
+                    .lock()
+                    .map_err(|_| "Metered response unavailable")?
+                    .response = Some(response.clone());
+            }
+            anima_core::ModelStreamFrame::Usage(usage) if usage != &TokenUsage::default() => {
+                self.observation
+                    .lock()
+                    .map_err(|_| "Metered response unavailable")?
+                    .partial = Some(usage.clone());
+            }
+            _ => {}
         }
         match self.downstream {
             Some(sink) => sink.emit(frame).await,
@@ -177,6 +215,10 @@ impl anima_core::ModelStreamSink for MeteredFinal<'_> {
         }
     }
     async fn complete_usage(&self, usage: TokenUsage) -> Result<(), String> {
+        self.observation
+            .lock()
+            .map_err(|_| "Metered response unavailable")?
+            .attested = Some(usage.clone());
         match self.downstream {
             Some(sink) => sink.complete_usage(usage).await,
             None => Ok(()),
@@ -215,19 +257,14 @@ impl SecondaryCall {
 
 /// Prices the calls the meter holds with the overrides now in force (a
 /// short state read lock) and queues the rows on the history service. Ids
-/// are `usage_<uuid-v4>`. A no-op when the meter is empty; a call whose
-/// usage is all zero makes no row, as a run step's does not.
+/// are `usage_<uuid-v4>`. A completed call stays visible even without counts.
 pub(crate) async fn record_secondary(
     state: &SharedDaemonState,
     transactions: Arc<tokio::sync::Mutex<()>>,
     meter: &Metered,
     call: SecondaryCall,
 ) -> Result<(), HistoryError> {
-    let calls = meter
-        .take()
-        .into_iter()
-        .filter(|metered| !is_zero(&metered.usage))
-        .collect::<Vec<_>>();
+    let calls = meter.take();
     if calls.is_empty() {
         return Ok(());
     }
@@ -242,7 +279,7 @@ pub(crate) async fn record_secondary(
                 Some(provider) => (provider.clone(), metered.model.clone()),
                 None => (call.provider.clone(), call.model.clone()),
             };
-            usage_record(
+            usage_record_with_status(
                 &UsageCall {
                     id: format!("usage_{}", Uuid::new_v4()),
                     agent_id: call.agent_id.clone(),
@@ -255,6 +292,7 @@ pub(crate) async fn record_secondary(
                     created_at_ms: metered.at_ms,
                 },
                 &metered.usage,
+                Some(metered.usage_status),
                 &overrides,
             )
         })
@@ -278,6 +316,7 @@ mod tests {
 
     enum Reply {
         Usage(TokenUsage),
+        Unattested(TokenUsage),
         Fail,
         Hold(Arc<Semaphore>),
     }
@@ -290,7 +329,7 @@ mod tests {
             true
         }
         fn generated_usage_is_complete(&self, _: &anima_core::ModelGenerateResponse) -> bool {
-            true
+            matches!(&self.0, Reply::Usage(_))
         }
         fn provider(&self) -> &str {
             "fixed"
@@ -302,7 +341,7 @@ mod tests {
             _request: &ModelGenerateRequest,
         ) -> Result<ModelGenerateResponse, String> {
             match &self.0 {
-                Reply::Usage(usage) => Ok(ModelGenerateResponse {
+                Reply::Usage(usage) | Reply::Unattested(usage) => Ok(ModelGenerateResponse {
                     content: Content {
                         text: "ok".into(),
                         ..Content::default()
@@ -437,22 +476,44 @@ mod tests {
         let empty = meter(Reply::Fail);
         let _ = empty.generate(&config(), &request()).await;
         let call = SecondaryCall::for_config("agent-a", None, UsageSource::Title, &config());
-        record_secondary(
-            &state,
-            Arc::new(tokio::sync::Mutex::new(())),
-            &empty,
-            call.clone(),
-        )
-        .await
-        .unwrap();
-
-        let zero = meter(Reply::Usage(TokenUsage::default()));
-        zero.generate(&config(), &request()).await.unwrap();
-        record_secondary(&state, Arc::new(tokio::sync::Mutex::new(())), &zero, call)
+        record_secondary(&state, Arc::new(tokio::sync::Mutex::new(())), &empty, call)
             .await
             .unwrap();
 
         assert!(state.read().await.history.pending_usage().is_empty());
+    }
+
+    #[tokio::test]
+    async fn secondary_usage_distinguishes_zero_missing_and_partial_counts() {
+        for (reply, status, total) in [
+            (Reply::Usage(tokens(0, 0)), TokenUsageStatus::Known, 0),
+            (
+                Reply::Unattested(tokens(0, 0)),
+                TokenUsageStatus::Unknown,
+                0,
+            ),
+            (
+                Reply::Unattested(tokens(9, 0)),
+                TokenUsageStatus::Partial,
+                9,
+            ),
+        ] {
+            let state = shared_state();
+            let meter = meter(reply);
+            meter.generate(&config(), &request()).await.unwrap();
+            record_secondary(
+                &state,
+                Arc::new(tokio::sync::Mutex::new(())),
+                &meter,
+                SecondaryCall::for_config("agent-a", None, UsageSource::Title, &config()),
+            )
+            .await
+            .unwrap();
+            let rows = state.read().await.history.pending_usage();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].usage_status, Some(status));
+            assert_eq!(rows[0].total_tokens, total);
+        }
     }
 
     #[tokio::test]

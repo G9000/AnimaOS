@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   POLICY_CLASSES,
+  supportsApprovalRules,
   type Approval,
   type ApprovalMatcherKind,
   type ApprovalPolicy,
@@ -79,8 +80,11 @@ function AddException({
   const [kind, setKind] = useState<ApprovalMatcherKind | null>(null);
   const [value, setValue] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const eligibleTools = view.tools.filter(
+    (item) => item.matcherKinds.length && supportsApprovalRules(item.name),
+  );
   const tool =
-    view.tools.find((item) => item.name === toolName) ?? view.tools[0];
+    eligibleTools.find((item) => item.name === toolName) ?? eligibleTools[0];
   const matcherKind =
     tool && kind && tool.matcherKinds.includes(kind)
       ? kind
@@ -146,7 +150,7 @@ function AddException({
                 onChange={(event) => setToolName(event.target.value)}
               >
                 {POLICY_CLASSES.map((klass) => {
-                  const tools = view.tools.filter(
+                  const tools = eligibleTools.filter(
                     (item) => item.class === klass,
                   );
                   return (

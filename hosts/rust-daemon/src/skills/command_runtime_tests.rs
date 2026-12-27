@@ -392,9 +392,11 @@ async fn command_mutable_root_cannot_alias_the_original_source_snapshot() {
     assert_eq!(status.status, "needs_prepare");
 }
 
-#[cfg(windows)]
 #[tokio::test]
 async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates_success() {
+    if !anima_process::Custody::supports_strong() {
+        return;
+    }
     let private = crate::private_storage::test_support::private_directory();
     let workspace = tempfile::tempdir().unwrap();
     let root = private.path().join("runtimes");
@@ -411,9 +413,11 @@ async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates
     let expected_cwd = PathBuf::from(prepared.working_directory.as_ref().unwrap());
     let mut run = request(RuntimeAction::Run);
     run.state_hash = prepared.state_hash;
-    run.command = Some(
-        "echo created>generated.txt && echo \"literal-shell-command\" && echo cwd:%CD%".into(),
-    );
+    run.command = Some(if cfg!(windows) {
+        "echo created>generated.txt && echo \"literal-shell-command\" && echo cwd:%CD%".into()
+    } else {
+        "echo created > generated.txt && echo literal-shell-command && echo \"cwd:$PWD\"".into()
+    });
     let checked = execute(
         root.clone(),
         workspace.path().into(),
@@ -438,11 +442,11 @@ async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates
         .stdout
         .lines()
         .find_map(|line| line.strip_prefix("cwd:"))
-        .expect("CMD must report its actual working directory");
+        .expect("the shell must report its actual working directory");
     assert_eq!(
         PathBuf::from(actual_cwd).canonicalize().unwrap(),
         expected_cwd.canonicalize().unwrap(),
-        "CMD must not fall back to its Windows directory"
+        "the shell must stay in the selected working directory"
     );
     assert!(expected_cwd.join("generated.txt").is_file());
     assert_eq!(
@@ -462,7 +466,11 @@ async fn command_exact_shell_execution_reseals_mutations_and_failure_invalidates
     .unwrap_err()
     .contains("state"));
     run.state_hash = checked.state_hash;
-    run.command = Some("echo failed>failed.txt && exit /b 7".into());
+    run.command = Some(if cfg!(windows) {
+        "echo failed>failed.txt && exit /b 7".into()
+    } else {
+        "echo failed > failed.txt && exit 7".into()
+    });
     let failed = execute(
         root.clone(),
         workspace.path().into(),

@@ -27,6 +27,7 @@ mod everyday;
 mod everyday_manifest;
 mod response_model;
 mod skill_baseline;
+mod usage;
 
 fn development_suite() -> RegressionSuite {
     serde_json::from_str(include_str!(
