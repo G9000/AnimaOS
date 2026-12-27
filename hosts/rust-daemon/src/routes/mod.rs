@@ -339,8 +339,14 @@ use crate::runtime_model::provider_summaries_with_pool;
         voice::capabilities, voice::transcribe, voice::dictate, voice::cancel,
         voice::preview_capabilities, voice::preview_local, voice::cancel_preview, voice::check_local,
         speech::capabilities, speech::generate, speech::cancel,
+        speech::kokoro_status, speech::install_kokoro, speech::preview_kokoro,
+        speech::cancel_kokoro_preview, speech::generate_kokoro,
+        speech::ming_status, speech::install_ming, speech::preview_ming,
+        speech::cancel_ming_preview, speech::generate_ming,
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
+        self::contracts::VoicePackState, self::contracts::KokoroVoice, self::contracts::MingVoice, self::contracts::LocalVoice, self::contracts::VoicePackStatus,
+        self::contracts::VoicePackInstallRequest, self::contracts::VoicePreviewRequest, self::contracts::LocalSpeechRequest,
         crate::chatgpt_auth::ChatGptModelsSnapshot,crate::chatgpt_auth::ChatGptModelEntry,chatgpt::ModelsRefreshRequest,
         crate::skills::experience::SkillFeedback, crate::skills::feedback::Correction, crate::skills::feedback::RunFeedback,
         self::contracts::mcp::McpToolDescriptorResponse, self::contracts::mcp::ReviewedMcpToolResponse,
@@ -1836,7 +1842,40 @@ fn router_with_services_with_policies_and_integrations(
             |response: AxumResponse| async move { jobs::no_store(response) },
         ));
 
+    let ming_routes = Router::new()
+        .route(
+            "/api/voice/ming/preview",
+            axum::routing::post(speech::preview_ming),
+        )
+        .route(
+            "/api/voice/ming/preview/{operation_id}",
+            axum::routing::delete(speech::cancel_ming_preview),
+        )
+        .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/ming",
+            axum::routing::post(speech::generate_ming),
+        )
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            crate::speech::MING_BUDGET + std::time::Duration::from_secs(1),
+        ))
+        .layer(axum::middleware::map_response(
+            |response: AxumResponse| async move { jobs::no_store(response) },
+        ));
+
     let speech_routes = Router::new()
+        .route(
+            "/api/voice/kokoro/preview",
+            axum::routing::post(speech::preview_kokoro),
+        )
+        .route(
+            "/api/voice/kokoro/preview/{operation_id}",
+            axum::routing::delete(speech::cancel_kokoro_preview),
+        )
+        .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro",
+            axum::routing::post(speech::generate_kokoro),
+        )
         .route(
             "/api/agents/{agent_id}/sessions/{session_id}/voice/speech",
             get(speech::capabilities).post(speech::generate),
@@ -1858,6 +1897,31 @@ fn router_with_services_with_policies_and_integrations(
         .merge(run_routes)
         .merge(voice_routes)
         .merge(speech_routes)
+        .merge(ming_routes)
+        .route(
+            "/api/voice/kokoro",
+            get(speech::kokoro_status)
+                .post(speech::install_kokoro)
+                .layer(TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    std::time::Duration::from_secs(300),
+                ))
+                .layer(axum::middleware::map_response(
+                    |response: AxumResponse| async move { jobs::no_store(response) },
+                )),
+        )
+        .route(
+            "/api/voice/ming",
+            get(speech::ming_status)
+                .post(speech::install_ming)
+                .layer(TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    std::time::Duration::from_secs(1800),
+                ))
+                .layer(axum::middleware::map_response(
+                    |response: AxumResponse| async move { jobs::no_store(response) },
+                )),
+        )
         .route("/api/connectors/gdrive/callback", get(gdrive::callback))
         .route(
             "/api/connectors/microsoft-files/callback",

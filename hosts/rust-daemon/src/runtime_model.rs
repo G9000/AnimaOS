@@ -235,6 +235,16 @@ mod speech_configuration_tests {
 /// Speech has independent explicit API charge consent. Never read STT enablement,
 /// OAuth credentials, model subscriptions, or connector profiles here.
 pub(crate) fn speech_service_from_env() -> crate::speech::SpeechService {
+    let service = openai_speech_service_from_env();
+    match crate::memory_embeddings::user_model_cache_dir() {
+        Some(root) => {
+            service.with_local_models(root.join("kokoro-82m-v1.0"), root.join("ming-3.0-tts-0.5b"))
+        }
+        None => service,
+    }
+}
+
+fn openai_speech_service_from_env() -> crate::speech::SpeechService {
     let enabled = std::env::var("ANIMAOS_TTS_ENABLED").ok();
     if !matches!(enabled.as_deref(), Some("true" | "1")) {
         return crate::speech::SpeechService::disabled();

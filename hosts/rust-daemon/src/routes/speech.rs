@@ -1,11 +1,14 @@
 use super::{
-    contracts::{SpeechCapabilities, SpeechReason, SpeechRequest, VoiceProvider},
+    contracts::{
+        LocalSpeechRequest, SpeechCapabilities, SpeechReason, SpeechRequest,
+        VoicePackInstallRequest, VoicePackStatus, VoicePreviewRequest, VoiceProvider,
+    },
     jobs::{authorize, no_store},
     json_response, ApiError, ApiErrorKind, AppState,
 };
 use crate::{
     sessions::is_valid_session_id,
-    speech::{check_scope, ServiceError},
+    speech::{check_scope, local::Model, ServiceError, SpeechOutput},
 };
 use anima_service_adapters::{
     SpeechAvailability, SpeechText, MAX_SPEECH_DURATION_MS, MAX_SPEECH_INPUT_BYTES,
@@ -61,6 +64,150 @@ fn operation_id(id: &str) -> Option<uuid::Uuid> {
     (id.get_version_num() == 4 && id.get_variant() == uuid::Variant::RFC4122).then_some(id)
 }
 
+#[utoipa::path(get, path="/api/voice/kokoro", tag="voice",
+    responses((status=200,description="Local voice pack status, without downloading or starting inference",body=VoicePackStatus),
+    (status=403,description="Owner required")))]
+pub(super) async fn kokoro_status(State(state): State<AppState>, request: Request) -> Response {
+    pack_status(state, request, Model::Kokoro).await
+}
+
+#[utoipa::path(get, path="/api/voice/ming", tag="voice",
+    responses((status=200,description="Local voice pack status, without downloading or starting inference",body=VoicePackStatus),
+    (status=403,description="Owner required")))]
+pub(super) async fn ming_status(State(state): State<AppState>, request: Request) -> Response {
+    pack_status(state, request, Model::Ming).await
+}
+
+async fn pack_status(state: AppState, request: Request, model: Model) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    let status = match &state.speech.models {
+        Some(models) => models.pack(model).status().await,
+        None => model.unavailable(),
+    };
+    no_store(json_response(StatusCode::OK, &status))
+}
+
+#[utoipa::path(post, path="/api/voice/kokoro", tag="voice", request_body=VoicePackInstallRequest,
+    responses((status=200,description="Pinned voice pack installed",body=VoicePackStatus),
+    (status=400,description="Consent required"),(status=403,description="Owner required"),
+    (status=429,description="Already installing"),(status=502,description="Download failed"),
+    (status=503,description="Model cache unavailable")))]
+pub(super) async fn install_kokoro(State(state): State<AppState>, request: Request) -> Response {
+    install_pack(state, request, Model::Kokoro).await
+}
+
+#[utoipa::path(post, path="/api/voice/ming", tag="voice", request_body=VoicePackInstallRequest,
+    responses((status=200,description="Pinned voice pack installed",body=VoicePackStatus),
+    (status=400,description="Consent required"),(status=403,description="Owner required"),
+    (status=429,description="Already installing"),(status=502,description="Download failed"),
+    (status=503,description="Model cache unavailable")))]
+pub(super) async fn install_ming(State(state): State<AppState>, request: Request) -> Response {
+    install_pack(state, request, Model::Ming).await
+}
+
+async fn install_pack(state: AppState, request: Request, model: Model) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Ok(bytes) = to_bytes(request.into_body(), 256).await else {
+        return invalid();
+    };
+    if !matches!(
+        serde_json::from_slice(&bytes),
+        Ok(VoicePackInstallRequest { consent: true })
+    ) {
+        return invalid();
+    }
+    let Some(models) = &state.speech.models else {
+        return error(ServiceError::Unavailable);
+    };
+    match models.pack(model).install().await {
+        Ok(status) => no_store(json_response(StatusCode::OK, &status)),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(post, path="/api/voice/kokoro/preview", tag="voice", request_body=VoicePreviewRequest,
+    responses((status=200,description="Fixed local voice sample",body=Vec<u8>,content_type="audio/wav"),
+    (status=400,description="Invalid request"),(status=403,description="Owner required"),
+    (status=409,description="Duplicate or cancelled"),(status=429,description="Busy"),
+    (status=503,description="Model unavailable"),(status=504,description="Timed out")))]
+pub(super) async fn preview_kokoro(State(state): State<AppState>, request: Request) -> Response {
+    preview_local(state, request, Model::Kokoro).await
+}
+
+#[utoipa::path(post, path="/api/voice/ming/preview", tag="voice", request_body=VoicePreviewRequest,
+    responses((status=200,description="Fixed local Ming sample at 44.1 kHz",body=Vec<u8>,content_type="audio/wav"),
+    (status=400,description="Invalid request"),(status=403,description="Owner required"),
+    (status=409,description="Duplicate or cancelled"),(status=429,description="Busy"),
+    (status=503,description="Model unavailable"),(status=504,description="Timed out")))]
+pub(super) async fn preview_ming(State(state): State<AppState>, request: Request) -> Response {
+    preview_local(state, request, Model::Ming).await
+}
+
+async fn preview_local(state: AppState, request: Request, model: Model) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Ok(bytes) = to_bytes(request.into_body(), 512).await else {
+        return invalid();
+    };
+    let Ok(input) = serde_json::from_slice::<VoicePreviewRequest>(&bytes) else {
+        return invalid();
+    };
+    let Some(operation) = operation_id(&input.operation_id) else {
+        return invalid();
+    };
+    if input.voice.model() != model {
+        return invalid();
+    }
+    audio_response(state.speech.preview(operation, input.voice).await)
+}
+
+#[utoipa::path(delete, path="/api/voice/kokoro/preview/{operation_id}", tag="voice",
+    params(("operation_id"=String,Path)),
+    responses((status=204,description="Cancel a local sample"),(status=400,description="Invalid operation"),
+    (status=403,description="Owner required"),(status=429,description="Busy")))]
+pub(super) async fn cancel_kokoro_preview(
+    State(state): State<AppState>,
+    Path(operation): Path<String>,
+    request: Request,
+) -> Response {
+    cancel_local_preview(state, operation, request, Model::Kokoro).await
+}
+
+#[utoipa::path(delete, path="/api/voice/ming/preview/{operation_id}", tag="voice",
+    params(("operation_id"=String,Path)),
+    responses((status=204,description="Cancel a local sample"),(status=400,description="Invalid operation"),
+    (status=403,description="Owner required"),(status=429,description="Busy")))]
+pub(super) async fn cancel_ming_preview(
+    State(state): State<AppState>,
+    Path(operation): Path<String>,
+    request: Request,
+) -> Response {
+    cancel_local_preview(state, operation, request, Model::Ming).await
+}
+
+async fn cancel_local_preview(
+    state: AppState,
+    operation: String,
+    request: Request,
+    model: Model,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    let Some(operation) = operation_id(&operation) else {
+        return invalid();
+    };
+    match state.speech.cancel_preview(model, operation) {
+        Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
+        Err(e) => error(e),
+    }
+}
+
 #[utoipa::path(get, path="/api/agents/{agent_id}/sessions/{session_id}/voice/speech", tag="voice", params(("agent_id"=String,Path),("session_id"=String,Path)), responses((status=200,description="Safe speech capability; no provider request",body=SpeechCapabilities),(status=400,description="Invalid scope"),(status=403,description="Owner required"),(status=404,description="Own Web Chat not found"),(status=408,description="Outer deadline expired")))]
 pub(super) async fn capabilities(
     State(state): State<AppState>,
@@ -108,6 +255,44 @@ pub(super) async fn generate(
     Path((agent, session)): Path<(String, String)>,
     request: Request,
 ) -> Response {
+    generate_reply(state, agent, session, request, None).await
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path)), request_body=LocalSpeechRequest,
+    responses((status=200,description="Locally synthesized reply",body=Vec<u8>,content_type="audio/wav"),
+    (status=400,description="Invalid request"), (status=403,description="Owner required"),
+    (status=404,description="Source unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=429,description="Busy"), (status=503,description="Model unavailable"), (status=504,description="Timed out")))]
+pub(super) async fn generate_kokoro(
+    State(state): State<AppState>,
+    Path((agent, session)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    generate_reply(state, agent, session, request, Some(Model::Kokoro)).await
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/ming", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path)), request_body=LocalSpeechRequest,
+    responses((status=200,description="Local Ming speech at 44.1 kHz",body=Vec<u8>,content_type="audio/wav"),
+    (status=400,description="Invalid request"), (status=403,description="Owner required"),
+    (status=404,description="Source unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=429,description="Busy"), (status=503,description="Model unavailable"), (status=504,description="Timed out")))]
+pub(super) async fn generate_ming(
+    State(state): State<AppState>,
+    Path((agent, session)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    generate_reply(state, agent, session, request, Some(Model::Ming)).await
+}
+
+async fn generate_reply(
+    state: AppState,
+    agent: String,
+    session: String,
+    request: Request,
+    model: Option<Model>,
+) -> Response {
     if let Err(response) = authorize(&state, &request, false) {
         return response;
     }
@@ -122,9 +307,30 @@ pub(super) async fn generate(
         Ok(bytes) => bytes,
         Err(_) => return invalid(),
     };
-    let input: SpeechRequest = match serde_json::from_slice(&bytes) {
-        Ok(input) => input,
-        Err(_) => return invalid(),
+    let (input, voice) = match model {
+        None => {
+            let Ok(input) = serde_json::from_slice::<SpeechRequest>(&bytes) else {
+                return invalid();
+            };
+            (input, None)
+        }
+        Some(model) => {
+            let Ok(input) = serde_json::from_slice::<LocalSpeechRequest>(&bytes) else {
+                return invalid();
+            };
+            if input.voice.model() != model {
+                return invalid();
+            }
+            (
+                SpeechRequest {
+                    operation_id: input.operation_id,
+                    message_id: input.message_id,
+                    text: input.text,
+                    consent: input.consent,
+                },
+                Some(input.voice),
+            )
+        }
     };
     let Some(operation) = operation_id(&input.operation_id) else {
         return invalid();
@@ -136,18 +342,29 @@ pub(super) async fn generate(
     {
         return invalid();
     }
-    match state
-        .speech
-        .generate(
-            state.daemon.clone(),
-            agent,
-            session,
-            operation,
-            input.message_id,
-            input.text,
-        )
-        .await
-    {
+    let service = match voice {
+        Some(voice) => match state.speech.local(voice) {
+            Ok(service) => service,
+            Err(e) => return error(e),
+        },
+        None => state.speech,
+    };
+    audio_response(
+        service
+            .generate(
+                state.daemon.clone(),
+                agent,
+                session,
+                operation,
+                input.message_id,
+                input.text,
+            )
+            .await,
+    )
+}
+
+fn audio_response(result: Result<SpeechOutput, ServiceError>) -> Response {
+    match result {
         Ok(output) => {
             let duration = output.duration_ms();
             let bytes = output.into_bytes();

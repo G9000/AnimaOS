@@ -1,7 +1,34 @@
 import { useEffect, useState } from 'react';
-import { DICTATION_LANGUAGES, type DictationLanguage } from '@animaos/sdk';
+import {
+  DICTATION_LANGUAGES,
+  isKokoroVoice,
+  isMingVoice,
+  type DictationLanguage,
+  type KokoroVoice,
+  type MingVoice,
+} from '@animaos/sdk';
+import { readPreferredVoice } from './voice-preference';
+
+export type LocalVoice =
+  | { engine: 'ming'; voice: MingVoice }
+  | { engine: 'kokoro'; voice: KokoroVoice };
+
+export const LOCAL_NAMES = { ming: 'Ming', kokoro: 'Kokoro' };
+export const VOICE_LABELS: Record<LocalVoice['voice'], string> = {
+  US_Emma: 'Emma',
+  US_James: 'James',
+  UK_George: 'George',
+  UK_Charlotte: 'Charlotte',
+  af_heart: 'Heart',
+  am_michael: 'Michael',
+  bf_emma: 'Emma',
+  bm_george: 'George',
+};
 
 export interface VoiceSettings {
+  playbackEngine: 'browser' | LocalVoice['engine'];
+  mingVoice: MingVoice;
+  kokoroVoice: KokoroVoice;
   dictationEngine: 'auto' | 'browser' | 'local' | 'off';
   language: 'auto' | DictationLanguage;
   microphoneId: string;
@@ -9,6 +36,17 @@ export interface VoiceSettings {
   autoClean: boolean;
   pushToTalk: boolean;
   readRepliesAfterSpeech: boolean;
+}
+
+export function localVoice(settings: VoiceSettings): LocalVoice | null {
+  switch (settings.playbackEngine) {
+    case 'ming':
+      return { engine: 'ming', voice: settings.mingVoice };
+    case 'kokoro':
+      return { engine: 'kokoro', voice: settings.kokoroVoice };
+    case 'browser':
+      return null;
+  }
 }
 
 export const DICTIONARY_LIMIT = 4096;
@@ -43,6 +81,9 @@ const BROWSER_CHOICE = 'anima.voiceBrowserAllowed';
 const SPOKEN_PREFIX = 'anima.spoken-input:';
 const CHANGE_EVENT = 'anima:voice-settings-changed';
 const DEFAULTS: VoiceSettings = {
+  playbackEngine: 'ming',
+  mingVoice: 'US_Emma',
+  kokoroVoice: 'af_heart',
   dictationEngine: 'auto',
   language: 'auto',
   microphoneId: '',
@@ -73,6 +114,14 @@ export function allowBrowserSpeech(allowed: boolean): void {
   }
 }
 
+function playbackEngine(value: unknown): VoiceSettings['playbackEngine'] {
+  if (value === 'ming' || value === 'kokoro' || value === 'browser')
+    return value;
+  // Older profiles saved a browser voice before there was an engine picker.
+  if (value === undefined && readPreferredVoice()) return 'browser';
+  return DEFAULTS.playbackEngine;
+}
+
 export function readVoiceSettings(): VoiceSettings {
   if (sessionSettings) return sessionSettings;
   try {
@@ -82,6 +131,13 @@ export function readVoiceSettings(): VoiceSettings {
     if (typeof value !== 'object' || value === null) return DEFAULTS;
     const settings = value as Partial<VoiceSettings>;
     return {
+      playbackEngine: playbackEngine(settings.playbackEngine),
+      mingVoice: isMingVoice(settings.mingVoice)
+        ? settings.mingVoice
+        : DEFAULTS.mingVoice,
+      kokoroVoice: isKokoroVoice(settings.kokoroVoice)
+        ? settings.kokoroVoice
+        : DEFAULTS.kokoroVoice,
       dictationEngine:
         settings.dictationEngine === 'off' ||
         settings.dictationEngine === 'local' ||

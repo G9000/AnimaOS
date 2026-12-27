@@ -4,7 +4,7 @@ import { expect, it, vi, type Mock } from 'vitest';
 import type { Session } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import * as attachmentTransport from '../lib/attachments';
-import { allowBrowserSpeech } from '../lib/voice-settings';
+import { allowBrowserSpeech, saveVoiceSettings } from '../lib/voice-settings';
 import { ViewHarness } from '../ViewHarness';
 import { deferred, snapshot } from './view-harness';
 import { sessionFixture } from './sessions';
@@ -148,6 +148,7 @@ export function registerAttachmentJourneys({
     const cancel = vi.fn();
     vi.stubGlobal('SpeechRecognition', Recognition);
     vi.stubGlobal('speechSynthesis', { speak, cancel });
+    saveVoiceSettings({ playbackEngine: 'browser' });
     vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
     vi.mocked(daemon.sessionMessages).mockResolvedValue({
       messages: [
@@ -186,6 +187,7 @@ export function registerAttachmentJourneys({
       await user.keyboard('{Enter}');
       await check({ cancel, input, lateResult, lateStart, recognition, speak });
     } finally {
+      localStorage.removeItem('anima.voiceSettings');
       allowBrowserSpeech(false);
       vi.unstubAllGlobals();
     }

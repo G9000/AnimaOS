@@ -1,10 +1,10 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readPreferredVoice } from '../lib/voice-preference';
-import { readVoiceSettings } from '../lib/voice-settings';
+import { readVoiceSettings, saveVoiceSettings } from '../lib/voice-settings';
 import { ProfileVoice } from './ProfileVoice';
 
 const voices = [
@@ -40,6 +40,8 @@ afterEach(() => {
 });
 
 describe('ProfileVoice', () => {
+  beforeEach(() => saveVoiceSettings({ playbackEngine: 'browser' }));
+
   it('turns off the chat mic while keeping playback and saved dictation preferences', async () => {
     stubSpeech();
     const user = userEvent.setup();

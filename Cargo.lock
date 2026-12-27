@@ -195,6 +195,7 @@ dependencies = [
  "sha2 0.11.1",
  "sqlx",
  "sse-stream",
+ "tar",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -206,12 +207,14 @@ dependencies = [
  "twilight-gateway",
  "twilight-model",
  "unicode-normalization",
+ "unicode-segmentation",
  "utoipa",
  "utoipa-scalar",
  "uuid",
  "win-custody",
  "winreg 0.56.0",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -347,6 +350,8 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures",
+ "loqui-g2p",
+ "ort",
  "png",
  "reqwest 0.12.28",
  "serde_json",
@@ -1796,6 +1801,17 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fancy-regex"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e24cb5a94bcae1e5408b0effca5cd7172ea3c5755049c5f3af4cd283a165298"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "fancy-regex"
 version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d301f5bf187b3c295fce6468d3875037a0bccc5f6b151c63cac2f85babf21912"
@@ -2955,7 +2971,7 @@ dependencies = [
  "bytecount",
  "data-encoding",
  "email_address",
- "fancy-regex",
+ "fancy-regex 0.19.2",
  "fraction",
  "getrandom 0.3.4",
  "itoa",
@@ -3169,6 +3185,20 @@ dependencies = [
  "thiserror 2.0.18",
  "ttf-parser",
  "weezl",
+]
+
+[[package]]
+name = "loqui-g2p"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a3f233ea8cca8ed1d1b1cc56496cd1cf24ab242bd345f5c065d611e482a84ba"
+dependencies = [
+ "fancy-regex 0.14.0",
+ "libm",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -5867,7 +5897,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bstr",
- "fancy-regex",
+ "fancy-regex 0.19.2",
  "regex",
  "rustc-hash",
 ]

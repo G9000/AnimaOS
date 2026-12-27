@@ -36,6 +36,30 @@ fn pcm_wraps_as_canonical_mono_24k_pcm16_wav() {
 }
 
 #[test]
+fn ming_preserves_44100_hz_without_relaxing_the_24k_limit() {
+    let second = SpeechAudio::from_pcm44k1(vec![0; 88_200]).unwrap();
+    assert_eq!(second.duration_ms(), 1000);
+    let bytes = second.wav_bytes();
+    assert_eq!(&bytes[24..28], &44_100_u32.to_le_bytes());
+    assert_eq!(&bytes[28..32], &88_200_u32.to_le_bytes());
+    assert_eq!(bytes.len(), 88_244);
+    assert_eq!(
+        SpeechAudio::from_pcm44k1(vec![0; 2]).unwrap().duration_ms(),
+        1
+    );
+    for length in [0, 1, 10_584_002] {
+        assert_eq!(
+            SpeechAudio::from_pcm44k1(vec![0; length]).unwrap_err(),
+            SpeechError::InvalidResponse
+        );
+    }
+    let max = SpeechAudio::from_pcm44k1(vec![0; 10_584_000]).unwrap();
+    assert_eq!(max.duration_ms(), MAX_SPEECH_DURATION_MS);
+    assert_eq!(max.wav_bytes().len(), 10_584_044);
+    assert!(SpeechAudio::from_pcm24k(vec![0; MAX_SPEECH_PCM_BYTES + 2]).is_err());
+}
+
+#[test]
 fn pcm_rejects_empty_odd_and_oversized_and_accepts_maximum() {
     assert_eq!(
         SpeechAudio::from_pcm24k(vec![]).unwrap_err(),

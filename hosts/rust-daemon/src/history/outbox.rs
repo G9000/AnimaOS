@@ -156,6 +156,7 @@ pub(crate) struct HistoryService {
     pruned_messages: AtomicU64,
     /// Hot message ids the store is known to hold; only these may be pruned.
     mirrored: StdMutex<HashSet<String>>,
+    mirror_changed: Notify,
     reconciled: AtomicBool,
     wake: Notify,
     flushing: Mutex<()>,
@@ -185,6 +186,7 @@ impl HistoryService {
             usage: StdMutex::new(UsageQueue::default()),
             pruned_messages: AtomicU64::new(0),
             mirrored: StdMutex::new(HashSet::new()),
+            mirror_changed: Notify::new(),
             reconciled: AtomicBool::new(false),
             wake: Notify::new(),
             flushing: Mutex::new(()),
@@ -307,6 +309,20 @@ impl HistoryService {
         self.mirrored().contains(message_id)
     }
 
+    /// Allow a newly visible reply to reach the store. Callers must still read the saved row.
+    pub(crate) async fn wait_for_mirror(&self, message_id: &str) {
+        let _ = tokio::time::timeout(HISTORY_FLUSH_INTERVAL * 2, async {
+            loop {
+                let changed = self.mirror_changed.notified();
+                if self.is_mirrored(message_id) {
+                    return;
+                }
+                changed.await;
+            }
+        })
+        .await;
+    }
+
     /// Drops ids that are no longer hot (pruned or deleted).
     pub(crate) fn forget_mirrored<'a>(&self, message_ids: impl IntoIterator<Item = &'a str>) {
         let mut mirrored = self.mirrored();
@@ -328,6 +344,8 @@ impl HistoryService {
         for id in message_ids {
             mirrored.insert(id.to_string());
         }
+        drop(mirrored);
+        self.mirror_changed.notify_waiters();
     }
 
     /// A snapshot of the outbox's health for the status and metrics routes.

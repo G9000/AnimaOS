@@ -17,7 +17,7 @@ This repository contains the system: a reusable Rust agent runtime, the daemon t
 - **Delegate bigger jobs.** An agent can bring in helpers for research, coding, or review, supervise their work, and bring the results back to your conversation.
 - **Build useful memory and skills.** Save preferences and facts, recall earlier work, and turn successful tasks into reusable skills. Review and manage what your agents keep.
 - **Schedule recurring work.** Automations and background tasks run in the daemon while the console is closed. The daemon must stay running for that work to continue.
-- **Use chat and voice.** Type, dictate, or listen to replies. Paired private Telegram messages join the main conversation; Telegram groups and Discord channels have separate threads. Recorded-audio transcription and selected-reply speech are available as server opt-ins.
+- **Use chat and voice.** Type, dictate or listen to replies. [Ming is the default voice model](docs/companion/voice.md#hear-a-reply-with-a-local-voice), with Kokoro as a smaller option. Both speak English offline after a one-time download. Paired private Telegram messages join the main conversation. Telegram groups and Discord channels have separate threads.
 - **See what happened.** Plans, helper progress, action records and a Needs-you inbox make work, approvals, failures, and recorded usage visible.
 
 ## Choose how independently agents work

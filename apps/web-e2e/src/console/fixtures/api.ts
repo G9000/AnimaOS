@@ -131,6 +131,12 @@ const noOauthApp = {
 };
 /** Empty answers, by path; an agent's own paths leave out `/api/agents/<id>/`. */
 const settingsReads: Record<string, unknown> = {
+  '/api/voice/ming': {
+    model: 'Ming-3.0-TTS-0.5B',
+    status: 'not_installed',
+    downloadBytes: 1_801_691_983,
+    downloadedBytes: 0,
+  },
   '/api/memories/recent': { memories: [] },
   '/api/memories/facts': { facts: [], total: 0 },
   '/api/memories/entities': { entities: [] },

@@ -15,16 +15,22 @@ export function ReadAloud({
 }: ReadAloudProps) {
   if (!controller.supported || !text.trim()) return null;
   const speaking = controller.speakingMessageId === messageId;
+  const preparing = controller.preparingMessageId === messageId;
+  const active = speaking || preparing;
   return (
     <button
       type="button"
-      disabled={disabled || controller.disabled}
-      aria-pressed={speaking}
+      disabled={
+        disabled ||
+        controller.disabled ||
+        Boolean(controller.preparingMessageId && !preparing)
+      }
+      aria-pressed={active}
       onClick={() => controller.read(messageId, text)}
       className="studio-read-aloud"
     >
-      <PhosphorIcon name={speaking ? 'stop' : 'speaker'} />
-      {speaking ? 'Stop reading' : 'Read aloud'}
+      <PhosphorIcon name={active ? 'stop' : 'speaker'} />
+      {preparing ? 'Cancel speech' : speaking ? 'Stop reading' : 'Read aloud'}
     </button>
   );
 }
