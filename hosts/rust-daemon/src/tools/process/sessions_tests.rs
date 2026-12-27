@@ -451,6 +451,90 @@ async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request
 }
 
 #[tokio::test]
+async fn revocation_after_final_checks_reaches_all_unpublished_launches() {
+    fn revoke_before_handler(
+        context: ToolExecutionContext,
+        agent: AgentState,
+        message: Message,
+        call: ToolCall,
+    ) -> futures::future::BoxFuture<'static, anima_core::TaskResult<Content>> {
+        super::super::revoke_all(&context.process_manager, &agent.id);
+        let handler = ToolRegistry::new().lookup(&call.name).unwrap();
+        handler(context, agent, message, call)
+    }
+
+    if !Custody::supports_strong() {
+        return;
+    }
+    let mut owner = harness("revoked-before-handler");
+    let starts = ["app_start", "acp_start", "bg_start"];
+    owner.agent.config.tools = Some(ToolRegistry::new().resolve_descriptors(starts).unwrap());
+    let registrations = Arc::make_mut(&mut owner.context.tool_registry.registrations);
+    for name in starts {
+        registrations.get_mut(name).unwrap().handler = revoke_before_handler;
+    }
+    std::fs::write(
+        owner._root.path().join("marker.cjs"),
+        "require('fs').writeFileSync('started', 'started')",
+    )
+    .unwrap();
+    for name in starts {
+        let error = owner
+            .call(name, json!({"command": "node marker.cjs"}))
+            .await
+            .unwrap_err();
+        assert!(error.contains("revoked"), "{name}: {error}");
+        assert!(!owner._root.path().join("started").exists(), "{name}");
+        assert_eq!(launch_counts(&owner), (0, 0, 0), "{name}");
+    }
+}
+
+fn launch_counts(owner: &Harness) -> (usize, usize, usize) {
+    let (apps, peers) =
+        super::super::live::live_sessions().open_counts(|agent| agent == owner.agent.id);
+    let jobs = super::super::background_process_count(&owner.context.process_manager).unwrap();
+    (apps, peers, jobs)
+}
+
+#[tokio::test]
+async fn invalid_and_abandoned_starts_release_their_reservations() {
+    if !Custody::supports_strong() {
+        return;
+    }
+    let mut owner = harness("abandoned-before-handler");
+    let starts = ["app_start", "acp_start", "bg_start"];
+    owner.agent.config.tools = Some(ToolRegistry::new().resolve_descriptors(starts).unwrap());
+    for (name, key) in [
+        ("app_start", "cols"),
+        ("acp_start", "session_id"),
+        ("bg_start", "notify_on"),
+    ] {
+        let error = owner
+            .call(name, json!({"command":"pwd", (key): 1}))
+            .await
+            .unwrap_err();
+        assert!(error.contains(key), "{name}: {error}");
+        assert_eq!(launch_counts(&owner), (0, 0, 0), "{name}");
+    }
+    for (name, expected) in starts.into_iter().zip([(1, 0, 0), (0, 1, 0), (0, 0, 1)]) {
+        let registrations = Arc::make_mut(&mut owner.context.tool_registry.registrations);
+        registrations.get_mut(name).unwrap().handler = |context, _, _, _| {
+            Box::pin(async move {
+                let _context = context;
+                futures::future::pending().await
+            })
+        };
+        {
+            let pending = owner.call(name, json!({"command":"pwd"}));
+            tokio::pin!(pending);
+            assert!(futures::poll!(&mut pending).is_pending(), "{name}");
+            assert_eq!(launch_counts(&owner), expected, "{name}");
+        }
+        assert_eq!(launch_counts(&owner), (0, 0, 0), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn command_policy_alone_revokes_existing_launches_without_reviving_them_on_undo() {
     use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
     let (state, agent, _, _) = crate::tools::catalog_tests::fixture(&TOOLS).await;

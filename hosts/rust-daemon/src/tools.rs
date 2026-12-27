@@ -130,6 +130,7 @@ pub(crate) struct ToolExecutionContext {
     pub(super) tool_refresh: Option<Arc<mcp_refresh::McpToolRefresh>>,
     pub(super) execution: Arc<crate::execution_backends::ExecutionService>,
     pub(super) command_binding: Option<Arc<command_binding::CommandBinding>>,
+    process_launch: Option<Arc<process::Reservation>>,
     pub(super) mcp_stamp: Option<crate::mcp::McpDispatchStamp>,
     pub(super) browser: Option<crate::browser::BrowserService>,
     pub(super) browser_stamp: Option<crate::browser::BrowserDispatchStamp>,
@@ -265,6 +266,7 @@ impl ToolExecutionContext {
             tool_refresh: None,
             execution: Arc::new(crate::execution_backends::ExecutionService::default()),
             command_binding: None,
+            process_launch: None,
             mcp_stamp: None,
             workspace_context: None,
             text_attachments: None,
@@ -893,6 +895,23 @@ impl ToolExecutionContext {
         };
         let mut approved = false;
         let mut approval_scope = None;
+        // Register before the final gate. Journaled calls can wait for the
+        // owner without occupying capacity because they recheck after saving.
+        let reserve = || {
+            process::reserve(
+                &self.process_manager,
+                &agent.id,
+                &tool_call.name,
+                self.cancel.as_ref(),
+            )
+        };
+        let mut launch = None;
+        if self.action_journal.is_none() {
+            launch = match reserve() {
+                Ok(slot) => slot,
+                Err(error) => return TaskResult::error(error, 0),
+            };
+        }
         let configured = if let Some(gate) = self
             .approvals
             .as_ref()
@@ -979,6 +998,10 @@ impl ToolExecutionContext {
             if !journal.owns_caller(&agent.id, &user_message.agent_id) {
                 return TaskResult::error("Native action caller does not own this run", 0);
             }
+            launch = match reserve() {
+                Ok(slot) => slot,
+                Err(error) => return TaskResult::error(error, 0),
+            };
             if let Err(error) = journal.begin(&tool_call).await {
                 return TaskResult::error(error, 0);
             }
@@ -1132,6 +1155,7 @@ impl ToolExecutionContext {
             };
             self.command_binding = Some(gate.bind_inspection(scope, &call, binding, journal));
         }
+        self.process_launch = launch.map(Arc::new);
         handler_started.store(true, Ordering::Release);
         let mut result = handler(self, agent, user_message, tool_call).await;
         drop(desktop);

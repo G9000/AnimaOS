@@ -101,6 +101,47 @@ pub(crate) fn revoke_all(manager: &SharedProcessManager, agent_id: &str) {
     background::revoke(manager, agent_id);
 }
 
+pub(super) struct Reservation(Launch);
+
+enum Launch {
+    App(live::LaunchSlot<'static>),
+    Acp(live::LaunchSlot<'static>),
+    Background(background::PendingJob),
+}
+
+pub(super) fn reserve(
+    manager: &SharedProcessManager,
+    agent_id: &str,
+    name: &str,
+    cancel: Option<&anima_core::CancelSignal>,
+) -> Result<Option<Reservation>, String> {
+    let launch = match name {
+        "app_start" => Launch::App(live::live_sessions().reserve("app", agent_id)?),
+        "acp_start" => Launch::Acp(live::live_sessions().reserve("acp", agent_id)?),
+        "bg_start" => Launch::Background(AgentProcesses::new(manager, agent_id, cancel).reserve()?),
+        _ => return Ok(None),
+    };
+    Ok(Some(Reservation(launch)))
+}
+
+const MISSING_RESERVATION: &str = "Process launch reservation is unavailable";
+
+fn take_launch(context: &mut ToolExecutionContext) -> Result<Launch, String> {
+    let Reservation(launch) = context
+        .process_launch
+        .take()
+        .and_then(Arc::into_inner)
+        .ok_or(MISSING_RESERVATION)?;
+    let revoked = match &launch {
+        Launch::App(slot) | Launch::Acp(slot) => &slot.revoked,
+        Launch::Background(slot) => &slot.revoked,
+    };
+    if revoked.is_cancelled() {
+        return Err(live::REVOKED.into());
+    }
+    Ok(launch)
+}
+
 struct BashCallCancellation(anima_core::CancelSignal);
 impl Drop for BashCallCancellation {
     fn drop(&mut self) {
@@ -219,8 +260,8 @@ pub(super) fn execute_bash(
 }
 
 pub(super) fn execute_bg_start(
-    context: ToolExecutionContext,
-    agent: AgentState,
+    mut context: ToolExecutionContext,
+    _agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -291,8 +332,13 @@ pub(super) fn execute_bg_start(
             );
         };
 
+        let slot = match take_launch(&mut context) {
+            Ok(Launch::Background(slot)) => slot,
+            Ok(_) => return TaskResult::error(MISSING_RESERVATION, 0),
+            Err(error) => return TaskResult::error(error, 0),
+        };
         match start_background_process(
-            AgentProcesses::new(&context.process_manager, &agent.id, context.cancel.as_ref()),
+            slot,
             ctx_workspace_root(&context),
             &command,
             &cwd,

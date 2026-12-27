@@ -74,7 +74,7 @@ impl<'a> AgentProcesses<'a> {
             .ok_or_else(|| unknown_process(id))
     }
 
-    fn reserve(&self) -> Result<PendingJob<'a>, String> {
+    pub(super) fn reserve(&self) -> Result<PendingJob, String> {
         let mut manager = self
             .manager
             .lock()
@@ -93,7 +93,9 @@ impl<'a> AgentProcesses<'a> {
             .starting
             .insert(id.clone(), (self.agent_id.to_owned(), revoked.clone()));
         Ok(PendingJob {
-            manager: self.manager,
+            manager: Arc::clone(self.manager),
+            agent_id: self.agent_id.to_owned(),
+            cancel: self.cancel.cloned(),
             id,
             revoked,
         })
@@ -107,13 +109,15 @@ impl<'a> From<&'a SharedProcessManager> for AgentProcesses<'a> {
     }
 }
 
-struct PendingJob<'a> {
-    manager: &'a SharedProcessManager,
+pub(super) struct PendingJob {
+    manager: SharedProcessManager,
+    agent_id: String,
+    cancel: Option<CancelSignal>,
     id: String,
-    revoked: CancelSignal,
+    pub(super) revoked: CancelSignal,
 }
 
-impl Drop for PendingJob<'_> {
+impl Drop for PendingJob {
     fn drop(&mut self) {
         if !self.id.is_empty() {
             self.manager
@@ -381,7 +385,7 @@ fn revoke_job(manager: &SharedProcessManager, job: &mut ManagedProcess) {
 }
 
 pub(super) fn start_background_process(
-    access: AgentProcesses<'_>,
+    slot: PendingJob,
     configured_root: Option<&Path>,
     command: &str,
     cwd: &str,
@@ -392,7 +396,7 @@ pub(super) fn start_background_process(
 ) -> Result<String, String> {
     let workspace_root = workspace_root_path("bg_start", configured_root)?;
     start_background_process_watching(
-        access,
+        slot,
         &workspace_root,
         command,
         cwd,
@@ -423,7 +427,7 @@ fn start_background_process_with_notifier(
     notifier: Option<ExitNotifier>,
 ) -> Result<String, String> {
     start_background_process_watching(
-        process_manager,
+        AgentProcesses::from(process_manager).reserve()?,
         workspace_root,
         command,
         cwd,
@@ -435,8 +439,8 @@ fn start_background_process_with_notifier(
     )
 }
 
-fn start_background_process_watching<'a>(
-    access: impl Into<AgentProcesses<'a>>,
+fn start_background_process_watching(
+    mut slot: PendingJob,
     workspace_root: &Path,
     command: &str,
     cwd: &str,
@@ -455,10 +459,9 @@ fn start_background_process_watching<'a>(
         "bg_start",
     )?;
 
-    let access = access.into();
-    let mut slot = access.reserve()?;
-    let cancelled =
-        || slot.revoked.is_cancelled() || access.cancel.is_some_and(CancelSignal::is_cancelled);
+    let cancelled = || {
+        slot.revoked.is_cancelled() || slot.cancel.as_ref().is_some_and(CancelSignal::is_cancelled)
+    };
 
     let (executable, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
@@ -510,7 +513,7 @@ fn start_background_process_watching<'a>(
         return Err("bg_start output could not be captured".to_string());
     };
 
-    let mut manager = access
+    let mut manager = slot
         .manager
         .lock()
         .map_err(|_| "background process manager lock poisoned")?;
@@ -558,7 +561,7 @@ fn start_background_process_watching<'a>(
         id.clone(),
         ManagedProcess {
             id: id.clone(),
-            agent_id: access.agent_id.into(),
+            agent_id: std::mem::take(&mut slot.agent_id),
             command: command.to_string(),
             containment,
             shared,
@@ -568,7 +571,7 @@ fn start_background_process_watching<'a>(
     );
     if revoked {
         let job = manager.processes.get_mut(&id).expect("just registered");
-        revoke_job(access.manager, job);
+        revoke_job(&slot.manager, job);
         return Err("Background launch was cancelled and cleanup was requested".into());
     }
 
@@ -1106,9 +1109,9 @@ mod tests {
         let manager = state.read().await.process_manager.clone();
         let owner = AgentProcesses::new(&manager, &agent.id, None);
         let other = AgentProcesses::new(&manager, "other", None);
-        let start_for = |access, text| {
+        let start_for = |access: AgentProcesses<'_>, text| {
             start_background_process_watching(
-                access,
+                access.reserve()?,
                 root.path(),
                 text,
                 ".",
@@ -1197,7 +1200,9 @@ mod tests {
         let cancellation = CancelSignal::new();
         cancellation.cancel();
         let refused = start_background_process_watching(
-            AgentProcesses::new(&manager, "owner", Some(&cancellation)),
+            AgentProcesses::new(&manager, "owner", Some(&cancellation))
+                .reserve()
+                .unwrap(),
             root.path(),
             "echo stale > marker",
             ".",
@@ -1416,7 +1421,7 @@ mod tests {
         let manager = new_shared_process_manager();
         let (sender, mut notes) = tokio::sync::mpsc::unbounded_channel();
         start_background_process_watching(
-            &manager,
+            AgentProcesses::from(&manager).reserve().unwrap(),
             root.path(),
             "echo booting; echo 'listening on 4000'; echo 'listening on 4001'; sleep 30",
             ".",
@@ -1486,7 +1491,7 @@ mod tests {
         let manager = new_shared_process_manager();
         let (sender, mut notes) = tokio::sync::mpsc::unbounded_channel::<String>();
         start_background_process_watching(
-            &manager,
+            AgentProcesses::from(&manager).reserve().unwrap(),
             root.path(),
             "echo ready; sleep 30",
             ".",
@@ -1590,7 +1595,7 @@ mod tests {
         let owner = crate::profile_owner::ProfileOwner::acquire([profile.clone()]).unwrap();
         let manager = new_shared_process_manager();
         start_background_process_watching(
-            &manager,
+            AgentProcesses::from(&manager).reserve().unwrap(),
             root.path(),
             "echo ready; sleep 30",
             ".",

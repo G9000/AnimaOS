@@ -158,16 +158,16 @@ fn app_snapshot_of(
 // --- app_* -------------------------------------------------------------------
 
 pub(in super::super) fn execute_app_start(
-    context: ToolExecutionContext,
+    mut context: ToolExecutionContext,
     agent: AgentState,
     _user_message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
-    Box::pin(async move { reply(app_start(&context, &agent, &call).await) })
+    Box::pin(async move { reply(app_start(&mut context, &agent, &call).await) })
 }
 
 async fn app_start(
-    context: &ToolExecutionContext,
+    context: &mut ToolExecutionContext,
     agent: &AgentState,
     call: &ToolCall,
 ) -> Result<Value, String> {
@@ -176,7 +176,9 @@ async fn app_start(
     let rows = integer_arg(call, "rows", (5, 100))?.unwrap_or(40) as u16;
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
-    let slot = live_sessions().reserve("app", &agent_id)?;
+    let super::Launch::App(slot) = super::take_launch(context)? else {
+        return Err(super::MISSING_RESERVATION.into());
+    };
     let stop = context.cancel.clone().unwrap_or_default();
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
@@ -456,16 +458,16 @@ async fn pump(
 }
 
 pub(in super::super) fn execute_acp_start(
-    context: ToolExecutionContext,
+    mut context: ToolExecutionContext,
     agent: AgentState,
     _user_message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
-    Box::pin(async move { reply(acp_start(&context, &agent, &call).await) })
+    Box::pin(async move { reply(acp_start(&mut context, &agent, &call).await) })
 }
 
 async fn acp_start(
-    context: &ToolExecutionContext,
+    context: &mut ToolExecutionContext,
     agent: &AgentState,
     call: &ToolCall,
 ) -> Result<Value, String> {
@@ -473,7 +475,9 @@ async fn acp_start(
     let resume = string_arg(call, "session_id")?;
     let cwd = session_cwd(context, call)?;
     let agent_id = agent.id.to_string();
-    let slot = live_sessions().reserve("acp", &agent_id)?;
+    let super::Launch::Acp(slot) = super::take_launch(context)? else {
+        return Err(super::MISSING_RESERVATION.into());
+    };
     let stop = context.cancel.clone().unwrap_or_default();
     let (shell, flags) = resolve_shell_launcher()?;
     let mut args = flags.clone();
