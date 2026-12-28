@@ -42,7 +42,7 @@ def check_key(text):
         pass
     raise ValueError(
         "hosts/anima/release-key.pub is a placeholder or malformed. "
-        "Commit the two-line minisign public key before tagging. "
+        "Commit a two-line Ed25519 minisign public key before tagging. "
         "See tools/release/README.md. Never commit the private key."
     )
 

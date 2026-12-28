@@ -279,9 +279,12 @@ build". Updates are disabled by design until then. A binary built with the
 placeholder can never update itself, so people on such a build reinstall with the
 installer.
 
+The updater expects an Ed25519 key. Use `-E` with Minisign 2.x to select that
+format. With Minisign 0.12 or earlier, omit `-E` because Ed25519 is the default.
+
 ```sh
 brew install minisign      # Windows: scoop install minisign
-minisign -G -p anima-release.pub -s anima-release.key
+minisign -G -E -p anima-release.pub -s anima-release.key
 ```
 
 Choose a strong password when asked. Then:

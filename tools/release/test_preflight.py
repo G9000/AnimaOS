@@ -224,8 +224,13 @@ class PreflightTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("minisign") and BASH, "needs minisign and native Bash")
     def test_disposable_signatures_from_release_script(self):
         public = self.assets / "fixture.pub"
+        # The updater accepts Ed25519. Minisign 2 changed its key generation default.
+        version = subprocess.check_output(
+            ["minisign", "-v"], stderr=subprocess.STDOUT, text=True, timeout=10,
+        )
+        key_format = ["-E"] if int(version.split()[-1].split(".")[0]) >= 2 else []
         subprocess.run(
-            ["minisign", "-G", "-W", "-p", "fixture.pub", "-s", "fixture.key"],
+            ["minisign", "-G", *key_format, "-W", "-p", "fixture.pub", "-s", "fixture.key"],
             cwd=self.assets, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=30,
         )
         marker = preflight.check_key(public.read_text("ascii"))
