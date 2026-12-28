@@ -205,6 +205,7 @@
     "components/usage/UsageTable.tsx": "screens/usage",
     "components/voice/DictationControl.tsx": "screens/voice",
     "components/voice/LocalVoicePreview.tsx": "screens/voice-sample",
+    "components/voice/LocalVoiceSettings.tsx": "screens/voice-settings",
     "components/voice/MicrophoneCapture.tsx": "screens/recording",
     "components/voice/NativeSpeech.tsx": "screens/speech",
     "components/voice/NativeTranscription.tsx": "screens/transcribe",
@@ -227,6 +228,7 @@
     "shared/primitives/text.tsx": "type"
   },
   "studies": {
+    "components/AnimaUpdateNotice.tsx": "screens/update-ready",
     "components/artifacts/ArtifactContentPreview.tsx": "screens/file-preview",
     "components/coding/CodingKeys.tsx": "screens/coding-access",
     "components/documents/DocumentEditCard.tsx": "screens/edit-document",

@@ -724,7 +724,7 @@ const phScreenGroups = [
       [
         'voice-settings',
         'Voice settings',
-        'Choose input, playback voice, rate and how transcription is handled.',
+        'Preview Ming, try a sample Kokoro download or choose a browser voice. Playback is silent.',
       ],
       [
         'transcript',
@@ -1333,6 +1333,11 @@ const phScreenGroups = [
         'Group version, login behavior, workspace location and lifecycle controls.',
       ],
       [
+        'update-ready',
+        'Update ready',
+        'Defer a desktop update for a day or let the active task finish before a simulated restart.',
+      ],
+      [
         'restart',
         'Restart confirmation',
         'Show the active work that could be interrupted before restarting.',
@@ -1758,6 +1763,7 @@ const phRelated = [
     [
       'runtime',
       'desktop',
+      'update-ready',
       'restart',
       'boot',
       'unavailable',

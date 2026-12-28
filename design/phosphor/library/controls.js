@@ -3,16 +3,25 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
   const { notice, icon, actions, b, quiet, primary, row } = phPatterns;
   let wave;
   const scoped = (element) => element.querySelector('.ph-window') || element;
+  function waveButton(trigger, playing) {
+    const glyph = icon(playing ? 'stop' : 'play');
+    if (trigger.dataset.act === 'voice-preview') {
+      mount(trigger, glyph + (playing ? 'Stop' : 'Preview'));
+      return;
+    }
+    const label = playing ? 'Stop voice wave' : 'Play voice wave';
+    trigger.setAttribute('aria-label', label);
+    trigger.title = label;
+    trigger.setAttribute('aria-pressed', String(playing));
+    mount(trigger, glyph);
+  }
   function stop() {
     if (!wave) return;
     const { frame, canvas, trigger } = wave;
     cancelAnimationFrame(frame);
     canvas.hidden = true;
     canvas.previousElementSibling.hidden = false;
-    trigger.setAttribute('aria-label', 'Play voice wave');
-    trigger.title = 'Play voice wave';
-    trigger.setAttribute('aria-pressed', 'false');
-    mount(trigger, icon('play'));
+    waveButton(trigger, false);
     wave = undefined;
   }
   document.addEventListener('visibilitychange', () => {
@@ -29,10 +38,7 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     const canvas = root.querySelector('.ph-sound canvas');
     canvas.previousElementSibling.hidden = true;
     canvas.hidden = false;
-    trigger.setAttribute('aria-label', 'Stop voice wave');
-    trigger.title = 'Stop voice wave';
-    trigger.setAttribute('aria-pressed', 'true');
-    mount(trigger, icon('stop'));
+    waveButton(trigger, true);
     wave = { trigger, canvas };
     let start = performance.now(),
       last = 0;
@@ -301,6 +307,12 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     scope.querySelector('[data-act="prev-page"]').disabled = page === 1;
     scope.querySelector('[data-act="next-page"]').disabled = page === 32;
   }
+  function showNextStep(current) {
+    const next = current.nextElementSibling;
+    current.hidden = true;
+    next.hidden = false;
+    next.querySelector('summary, button, select').focus();
+  }
   function run(button, root) {
     const scope = scoped(root);
     const id = button.dataset.act;
@@ -498,8 +510,20 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
         );
         return;
       }
-      case 'update-check':
-        return notify('Sample version is up to date');
+      case 'advance-update':
+        return showNextStep(button.closest('.ph-update'));
+      case 'remind-update':
+      case 'reload-update':
+      case 'dismiss-update':
+        button.closest('aside').remove();
+        scope
+          .querySelector('.ph-compose textarea')
+          .focus({ preventScroll: true });
+        if (id === 'remind-update')
+          return notify('Reminder deferred for 24 hours in this example.');
+        if (id === 'reload-update')
+          return notify('Simulated reload. Your draft is unchanged.');
+        return;
       case 'stop-check': {
         mount(
           button.closest('.ph-actions'),
@@ -516,6 +540,12 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
         return sendDraft(button);
       case 'segment':
         return segment(button);
+      case 'install-voice':
+        showNextStep(button.closest('.ph-item'));
+        return notify(
+          'Kokoro is ready in this example. No files were downloaded.',
+        );
+      case 'voice-preview':
       case 'wave':
         return play(scope, button);
       case 'reset':
@@ -687,6 +717,15 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     });
     root.addEventListener('change', (event) => {
       const el = event.target;
+      if (el.closest('[data-voice-engine], [data-voice-panel]')) stop();
+      if (el.closest('[data-voice-engine]')) {
+        const panels = el
+          .closest('.ph-inset')
+          .querySelectorAll('[data-voice-panel]');
+        panels.forEach((panel, i) => {
+          panel.hidden = el.selectedIndex !== i;
+        });
+      }
       if (el.hasAttribute('data-destination')) jump(el.value);
       if (
         el.hasAttribute('data-memory-type') ||

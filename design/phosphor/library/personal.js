@@ -84,16 +84,56 @@
       'Review what anima remembers about you.',
     );
   const script = 'Ask Lumen whether they can include a recycled paper sample.';
+  const voiceWave = () =>
+    `<div class="ph-sound">${art('voice', 'Still voice wave')}<canvas aria-hidden="true" hidden></canvas></div>`;
   const listen = (mode) =>
     shell(
-      `<div class="ph-voice">${status(mode === 'voice' ? 'Listening · Voice preview' : 'Speaking · Voice preview', 'accent')}<div class="ph-sound">${art('voice', 'Still voice wave')}<canvas aria-hidden="true" hidden></canvas></div>${intro(mode === 'voice' ? '“' + script + '”' : '“Lumen Press can deliver by Friday. The total is RM 840.”')}${actions(quiet('Cancel', 'conversation'), ib('Play voice wave', '!wave', 'play', 'wave-play'), mode === 'voice' ? primary('Use text', 'voice-approval', 'check') : primary('Stop reading', 'conversation', 'stop'))}${note('Visual preview only · Microphone and audio are off')}</div>`,
+      `<div class="ph-voice">${status(mode === 'voice' ? 'Listening · Voice preview' : 'Speaking · Voice preview', 'accent')}${voiceWave()}${intro(mode === 'voice' ? '“' + script + '”' : '“Lumen Press can deliver by Friday. The total is RM 840.”')}${actions(quiet('Cancel', 'conversation'), ib('Play voice wave', '!wave', 'play', 'wave-play'), mode === 'voice' ? primary('Use text', 'voice-approval', 'check') : primary('Stop reading', 'conversation', 'stop'))}${note('Visual preview only · Microphone and audio are off')}</div>`,
       'Field guide',
     );
-  const previewVoice = () =>
-    box(
-      art('voice', 'Example voice wave', 'wave') +
-        link('Open voice preview', 'voice', 'play'),
+  const previewVoice = () => b('Preview', '!voice-preview', 'play');
+  const installedVoice = (engine, model, voices) =>
+    select(engine + ' voice', voices) +
+    row('', model, 'Installed · Works offline', previewVoice());
+  function playback() {
+    const engines = {
+      'Ming · Local': installedVoice('Ming', 'Ming 3.0 · 0.5B', [
+        'Emma · American English',
+        'James · American English',
+        'George · British English',
+        'Charlotte · British English',
+      ]),
+      'Kokoro · Local':
+        row(
+          '',
+          'Kokoro-82M',
+          'Download four English voices once. Replies stay on your AnimaOS computer.',
+          b('Download 95 MB', '!install-voice', 'download'),
+        ) +
+        `<div class="ph-stack" hidden>${installedVoice('Kokoro', 'Kokoro-82M', [
+          'Heart · American English',
+          'Michael · American English',
+          'Emma · British English',
+          'George · British English',
+        ])}</div>`,
+      Browser: row(
+        'speaker',
+        'This computer’s own',
+        'Some browser voices use an online service',
+        previewVoice(),
+      ),
+    };
+    return box(
+      `<div data-voice-engine>${select('Read aloud with', Object.keys(engines), 'speaker')}</div>`,
+      ...Object.values(engines).map(
+        (body, i) =>
+          `<div class="ph-stack" data-voice-panel ${i ? 'hidden' : ''}>${body}</div>`,
+      ),
+      voiceWave(),
+      note('Silent preview. No files will be downloaded.'),
+      toggle('Read replies aloud', 'Only when you spoke first'),
     );
+  }
   const self = (name, role, image = 'presence') =>
     `<div class="ph-identity">${art(image, '', 'emblem')}${intro(name, role)}</div>`;
   const prefs = () =>
@@ -105,13 +145,7 @@
         list(
           ['image', 'Agent image', 'Change or remove the image', '', 'avatar'],
           ['smile', 'Personality', 'Balanced · Everyday tone', '', 'balanced'],
-          [
-            'speaker',
-            'Voice',
-            'Local voice · Normal speed',
-            '',
-            'voice-settings',
-          ],
+          ['speaker', 'Voice', 'Ming · Local · Emma', '', 'voice-settings'],
           [
             'book',
             'Workspace instructions',
@@ -164,24 +198,25 @@
       settings(
         'profile',
         'Voice',
-        cols(
+        playback() +
           select(
             'Microphone',
             ['System default', 'External microphone'],
             'mic',
-          ),
-          select('Voice', ['Local voice', 'System voice'], 'speaker'),
-        ) +
-          slider('Playback speed', 50) +
-          toggle(
-            'Transcribe on this device',
-            'Use the local speech model when available.',
-            true,
           ) +
-          previewVoice() +
-          link('Local voice sample', 'voice-sample', 'mic') +
-          save(),
-        'Choose how you speak to anima and hear replies.',
+          disclosure(
+            'More voice options',
+            stack(
+              select('Turn speech into text', [
+                'Prefer this computer',
+                'Only this computer',
+                'In the browser',
+              ]),
+              select('Spoken language', ['Automatic', 'English']),
+            ),
+          ) +
+          link('Local voice sample', 'voice-sample', 'mic'),
+        'For all agents',
       ),
     transcript: () =>
       overlay(

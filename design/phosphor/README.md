@@ -2,7 +2,7 @@
 
 Open [index.html](index.html). The guide works offline with the folder intact. No install, server or account is needed. The standalone HTML can be moved by itself.
 
-The [screen index](index.html#overview) opens with 15 groups. Choose a group to scan its screens or search by task, screen, source filename or design frame. The thumbnails use the same markup as the interactive previews. There are 256 screens and states, 74 component examples and 80 pixel SVGs.
+The [screen index](index.html#overview) opens with 15 groups. Choose a group to scan its screens or search by task, screen, source filename or design frame. The thumbnails use the same markup as the interactive previews. There are 257 screens and states, 74 component examples and 80 pixel SVGs.
 
 The previews use fictional content and local interactions. Edits stay in the current example. Downloads contain sample data or design assets. The guide cannot change a workspace, grant access, contact a provider, request a microphone, message anyone or control the desktop app.
 
@@ -12,6 +12,8 @@ The previews use fictional content and local interactions. Edits stay in the cur
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Screens](index.html#screens/welcome)           | Use the two welcome choices, then switch between Fit and Phone. Reset restores the example. Expand opens a larger view and Escape closes it.                                                                           |
 | [Conversation](index.html#screens/conversation) | Review a quote, compare the [draft](index.html#screens/mail-review) with the [changed source](index.html#screens/quote-changed), or explore the [split preview](index.html#screens/artifact).                          |
+| [Voice](index.html#screens/voice-settings)      | Preview the silent waveform with Ming, switch to Kokoro for a simulated download, or try the browser voice.                                                                                                            |
+| [Update ready](index.html#screens/update-ready) | Defer the reminder or choose Restart to update. Open View tasks and finish the sample task to see the reload prompt.                                                                                                   |
 | [Components](index.html#components)             | Explore nine families of controls, including [fields](index.html#components/fields), [states](index.html#components/feedback) and all 29 [chat-kit parts](index.html#components/chat-kit). Copy HTML for each example. |
 | [Icons](index.html#icons/key)                   | Search by use, inspect the pixel grid, test compact sizes and save or copy a drawing. Isolate each color in the API key.                                                                                               |
 | [Color](index.html#color)                       | Copy a hex value or CSS variable. Use Anima pink for the brand and the lighter action color for primary buttons.                                                                                                       |
@@ -37,13 +39,13 @@ Welcome uses the original framed eye artwork. **Try a task** is available from e
 
 ## How coverage is counted
 
-The [CSV](downloads/ui-coverage.csv) contains 524 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
+The [CSV](downloads/ui-coverage.csv) contains 526 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
 
 | Inputs                                                             | Links |
 | ------------------------------------------------------------------ | ----: |
 | Console destinations, including 17 settings sections               |    25 |
-| Web and shared UI source files                                     |   198 |
-| UI studies for retired or proposed components                      |    11 |
+| Web and shared UI source files                                     |   199 |
+| UI studies for retired or proposed components                      |    12 |
 | Stylesheets                                                        |    30 |
 | Top-level design-board frames, including dividers and studies      |   121 |
 | Nested board states, including 29 chat parts and 23 setup variants |    52 |

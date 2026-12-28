@@ -689,6 +689,30 @@
   min-height: 66px;
   padding: 10px clamp(16px, 3cqw, 32px);
 }
+.ph-scene .ph-update {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: var(--ph-panel);
+  border-bottom: 1px solid var(--scene-rule);
+}
+.ph-scene .ph-update .ph-item {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.ph-scene .ph-update .ph-actions {
+  margin: 0;
+  gap: 8px;
+  justify-content: center;
+}
+.ph-update .ph-action:not(.primary, .quiet) {
+  background: var(--ph-field);
+}
 .ph-appbar .ph-caption {
   margin: 0;
 }
@@ -1368,6 +1392,15 @@
 }
 .ph-scene .ph-voice .ph-actions {
   justify-content: center;
+}
+.ph-scene [data-voice-panel] .ph-item {
+  flex-wrap: wrap;
+}
+.ph-scene [data-voice-panel] .ph-label {
+  flex-basis: 155px;
+}
+.ph-scene [data-voice-panel] .ph-value {
+  max-width: 100%;
 }
 .ph-scene .ph-sound {
   width: min(90%, 452px);

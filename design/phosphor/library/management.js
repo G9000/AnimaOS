@@ -42,6 +42,9 @@
     settings('automations', name, body, 'Friday print report · Field guide');
   const device = (name, body) =>
     settings('runtime', name, body, 'Local desktop · Sample device');
+  const updateVersion = 'v0.4.0-preview.12';
+  const updateNotice = (summary, controls, hidden = false) =>
+    `<div class="ph-update" ${hidden ? 'hidden' : ''}>${summary}${controls}</div>`;
   const sampleActions = (back, action, dest) =>
     actions(quiet('Cancel', back), primary(action, dest, 'check'));
   const studio = () =>
@@ -437,7 +440,7 @@
         ) +
           toggle('Start at login', 'Launch the app when you sign in.', true) +
           actions(
-            b('Check for updates', '!update-check', 'again'),
+            b('Check for updates', 'update-ready', 'again'),
             quiet('Restart', 'restart', 'return'),
             quiet('Stop', '!stop-check', 'stop'),
           ) +
@@ -445,6 +448,42 @@
             'The sample controls cannot start, stop or update the installed app.',
           ),
       ),
+    'update-ready': () =>
+      '<aside aria-label="Anima update" aria-live="polite">' +
+      updateNotice(
+        row(
+          'download',
+          `Anima ${updateVersion} is ready`,
+          'Active tasks will finish before the restart.',
+        ),
+        actions(
+          primary('Restart to update', '!advance-update'),
+          b('Remind me later', '!remind-update'),
+        ),
+      ) +
+      updateNotice(
+        row('clock', 'Waiting for active tasks to finish before updating…'),
+        disclosure(
+          'View tasks',
+          row('agents', 'Scout · Comparing quotes', 'Field guide') +
+            b('Finish sample task', '!advance-update'),
+        ),
+        true,
+      ) +
+      updateNotice(
+        row(
+          'check',
+          `Anima ${updateVersion} is running.`,
+          'Save any changes before reloading.',
+        ),
+        actions(
+          b('Reload console', '!reload-update'),
+          quiet('Dismiss', '!dismiss-update'),
+        ),
+        true,
+      ) +
+      '</aside>' +
+      chat(seed),
     restart: () =>
       device(
         'Restart Anima?',
