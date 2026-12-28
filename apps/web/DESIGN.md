@@ -415,11 +415,11 @@ Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Ge
 
 ## Layout
 
-Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left and Search on the right. It takes 64px on desktop and 60px below 768px. In Settings and Projects the name of the place sits in the middle, above a hairline. In a chat the bar has no fill or rule: messages run behind it to the top edge of the window and start clear of it when scrolled to the beginning. Where the controls sit over the words, below 1280px or beside an open preview, they take the same panel fill and edge as Jump to latest. A quiet agent gives its status line to the name of a side chat. That chat’s own actions open from Chat options beside Search, never from a row above the messages.
+Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left and Search on the right. It takes 64px on desktop and 60px below 768px. In Settings and Projects the name of the place sits in the middle, above a hairline. In a chat, messages run behind the transparent bar to the top edge of the window and start clear of it when scrolled to the beginning. Below 1280px or beside an open preview, give the controls a solid panel fill and a thin edge so they stay legible over the words. A quiet agent gives its status line to the name of a side chat. That chat’s own actions open from Chat options beside Search, never from a row above the messages.
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
-Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Put Jump to latest beside the reading column or below it on narrow screens.
+Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Centre the quiet **Jump to latest** button between the scrollable transcript and the composer at every width. Show it only while the reader is away from the latest message, without covering text or moving the composer.
 
 **Settings.** Centre one 720px column, the same width as the chat. From 1180px the 176px page list stands beside it. Below that, “All settings” leads back to a list of every page with how each stands now. The message box stays at the bottom of every page, on one line until it is used, and asks about that page. Changing pages starts at the top.
 
@@ -509,7 +509,7 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 
 ### Conversation
 
-- **Messages** share a left edge. Use a small pixel mark beside the agent’s name, 14px names and muted 12px times. Keep actions available by hover, keyboard and touch. On narrow screens, a three-dot button beside the sender reveals the actions below that message.
+- **Messages** share a left edge. Use a small pixel mark beside the agent’s name, 14px names and muted 12px times. When completed work is hidden, keep the name and time with the reply. Keep actions available by hover, keyboard and touch. On narrow screens, a three-dot button beside the sender reveals the actions below that message.
 - **Composer.** Use one solid box with a thin border. Give the draft the full width and put Add, a short hint and the main button on the row below. On narrow or short screens an empty, unfocused composer rests on one line.
 - **Main button.** Show one filled or labelled action at a time. It reads Talk while the box is empty, Send once there is something to send and Stop while the agent works and the box is empty. Keep a small Stop beside Send when the owner writes during a reply.
 - **Actions.** Add and `/` offer the same actions, from one list in the code. `@` finds a workspace file and attaches a copy. Show files and Plan first as removable chips above the draft.

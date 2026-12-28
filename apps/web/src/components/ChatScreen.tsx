@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import { pixelOrb } from './PixelArt';
 import { CopyMessage } from './CopyMessage';
 import { ConversationStarters, type RecentChats } from './ConversationStarters';
@@ -1114,14 +1115,13 @@ export const MessageList = memo(function MessageList({
           )}
         </div>
         {awayFromBottom && (
-          <button
-            type="button"
-            className="studio-jump-latest"
+          <Button
+            className="ui-button is-quiet studio-jump-latest"
             onClick={jumpToLatest}
           >
             <PhosphorIcon name="down" />
             Jump to latest
-          </button>
+          </Button>
         )}
       </div>
     </>

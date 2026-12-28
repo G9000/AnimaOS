@@ -487,8 +487,7 @@
   }
 }
 
-/* Without a clear margin beside the column, the controls float over the
- * words, so they take the same fill and edge as Jump to latest. */
+/* Give navigation a solid surface wherever messages scroll underneath it. */
 .scenic-topbar:has(
   + .studio-view .workspace-artifact-layout[data-open='true']
 ) {
@@ -1225,6 +1224,7 @@
 
 .friendly-shell .chat-turn > :is(.chat-user-head, .chat-agent-head) {
   grid-area: 1 / 1;
+  align-self: center;
   margin: 0;
 }
 
@@ -1290,6 +1290,9 @@
 }
 
 @media (hover: none), (max-width: 767px) {
+  .friendly-shell .chat-turn .chat-actions {
+    margin-block: -4px;
+  }
   .friendly-shell .chat-actions button {
     min-height: var(--ph-touch);
   }

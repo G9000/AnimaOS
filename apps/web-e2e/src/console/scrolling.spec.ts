@@ -59,6 +59,20 @@ test('settings keep one readable column, with the page list beside it when there
   fixture.assertClean();
 });
 
+async function expectCenteredJump(scroller: Locator) {
+  const page = scroller.page();
+  const latest = page.getByRole('button', { name: 'Jump to latest' });
+  await expect(latest).toBeInViewport({ ratio: 1 });
+  const jump = (await latest.boundingBox())!;
+  const viewport = (await scroller.boundingBox())!;
+  const composer = (await page.locator('.composer-bar').boundingBox())!;
+  expect(
+    Math.abs(jump.x + jump.width / 2 - (composer.x + composer.width / 2)),
+  ).toBeLessThan(1);
+  expect(jump.y).toBeGreaterThanOrEqual(viewport.y + viewport.height - 1);
+  expect(jump.y + jump.height).toBeLessThanOrEqual(composer.y);
+}
+
 test('chat runs behind the navigation controls to the top of the window', async ({
   page,
 }) => {
@@ -78,10 +92,9 @@ test('chat runs behind the navigation controls to the top of the window', async 
     await scroller.evaluate((el) => {
       el.scrollTop = 420;
     });
-    await expect(latest).toBeVisible();
+    await expectCenteredJump(scroller);
     const viewport = (await scroller.boundingBox())!;
     const text = (await page.locator('.chat-turn').first().boundingBox())!;
-    const jump = (await latest.boundingBox())!;
     // Nothing cuts the messages: they reach the window's top edge.
     expect(viewport.y).toBe(0);
     const bar = (await top.boundingBox())!;
@@ -94,10 +107,6 @@ test('chat runs behind the navigation controls to the top of the window', async 
           ),
         [agent.x + agent.width + 12, bar.y + bar.height / 2],
       ),
-    ).toBe(true);
-    expect(
-      jump.x >= text.x + text.width ||
-        jump.y >= viewport.y + viewport.height - 1,
     ).toBe(true);
     if (width >= 1280) {
       const identity = (await page.locator('.agent-switch').boundingBox())!;
@@ -113,7 +122,8 @@ test('chat runs behind the navigation controls to the top of the window', async 
     });
     const first = (await page.locator('.chat-turn').first().boundingBox())!;
     expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-    await latest.click();
+    await latest.press('Enter');
+    await expect(latest).toBeHidden();
     await expect
       .poll(() =>
         scroller.evaluate(
@@ -141,6 +151,10 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
   );
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
+    await scroller.evaluate((el) => {
+      el.scrollTop = 420;
+    });
+    await expectCenteredJump(scroller);
     expect((await scroller.boundingBox())!.y).toBe(0);
     await page.getByRole('button', { name: 'Chat options' }).click();
     const options = page.getByRole('group', { name: 'Chat options' });
@@ -153,6 +167,53 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
     await page.keyboard.press('Escape');
     await expect(options).toHaveCount(0);
   }
+  fixture.assertClean();
+});
+
+test('a reply after hidden work keeps the same sender spacing as a plain reply', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:reply'), mainChat: true, messageCount: 6 };
+  state.sessions = [main];
+  const [question, call, result, reply, followUp, plain] = turns(0, 6);
+  state.messages[main.id] = [
+    { ...question, role: 'user' },
+    {
+      ...call,
+      text: '',
+      metadata: { toolCalls: [{ id: 'lookup', name: 'read_file', args: {} }] },
+    },
+    { ...result, role: 'tool', metadata: { toolCallId: 'lookup' } },
+    reply,
+    { ...followUp, role: 'user' },
+    plain,
+  ];
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/');
+  const heads = page.locator('.chat-agent-head:visible');
+  const replies = page.locator('.chat-turn.is-agent .chat-body');
+  await expect(replies).toHaveCount(2);
+  await expect(heads).toHaveCount(2);
+  for (const width of [1440, 820, 680, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const gap = async (index: number) => {
+      const head = (await heads.nth(index).boundingBox())!;
+      const body = (await replies.nth(index).boundingBox())!;
+      return body.y - head.y - head.height;
+    };
+    const afterWork = await gap(0);
+    expect(afterWork).toBeCloseTo(await gap(1), 0);
+    expect(afterWork).toBeLessThanOrEqual(12);
+  }
+  await page.evaluate(() => {
+    const key = 'anima.appearance';
+    const newValue = JSON.stringify({ showWork: true });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+  });
+  await expect(page.getByRole('button', { name: /Worked for/ })).toBeVisible();
+  await expect(heads).toHaveCount(2);
   fixture.assertClean();
 });
 

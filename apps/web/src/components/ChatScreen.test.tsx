@@ -756,7 +756,7 @@ describe('MessageList', () => {
     expect(screen.getByText('brief.txt')).toBeVisible();
   });
   it('preserves the reading position when new messages arrive and offers an explicit jump', async () => {
-    const user = userEvent.setup();
+    const ui = createAgent();
     const scrollerRef = { current: null as HTMLDivElement | null };
     const view = render(
       <MessageList
@@ -783,7 +783,16 @@ describe('MessageList', () => {
       />,
     );
     expect(scroller.scrollTop).toBe(100);
-    await user.click(screen.getByRole('button', { name: 'Jump to latest' }));
+    expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeEnabled();
+    expect(ui.snapshot()).toContainEqual(
+      expect.objectContaining({ component: 'button', label: 'Jump to latest' }),
+    );
+    await act(async () => {
+      const result = await ui.act({
+        steps: [{ ref: 'Jump to latest', action: 'press' }],
+      });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
     expect(scroller.scrollTop).toBe(1200);
     expect(
       screen.queryByRole('button', { name: 'Jump to latest' }),
