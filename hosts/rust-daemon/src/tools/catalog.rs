@@ -9,7 +9,7 @@ use anima_core::{
 use futures::future::BoxFuture;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::RwLock;
 
 mod ranking;
@@ -135,8 +135,8 @@ enum Origin {
     OwnerChatControl,
     Mcp(crate::mcp::McpDispatchStamp),
 }
-/// A captured ceiling over the final, filtered run descriptors. Its only
-/// mutable state is bounded advertisement history, never grants or schemas.
+/// A captured ceiling over the final, filtered run descriptors. Advertisement
+/// history and the decision to finish a run can never expand its grants.
 pub(crate) struct RunToolCatalog {
     state: Weak<RwLock<DaemonState>>,
     run: RunLink,
@@ -147,6 +147,7 @@ pub(crate) struct RunToolCatalog {
     native_configured: fn(&DaemonState, &str, &str) -> bool,
     owner_route: Option<routing::OwnerRoute>,
     hydrated: Mutex<VecDeque<String>>,
+    final_reply: Arc<OnceLock<&'static str>>,
     discovery_enabled: bool,
     delegated_parent: Option<String>,
     peer_sources: Vec<String>,
@@ -261,6 +262,7 @@ impl RunToolCatalog {
             native_configured: crate::agent_runs::tool_scope::readiness::candidate_configured,
             owner_route: None,
             hydrated: Mutex::new(VecDeque::new()),
+            final_reply: Arc::default(),
             discovery_enabled: crate::agent_runs::tool_scope::discovery_configured(original),
             delegated_parent: None,
             peer_sources: Vec::new(),
@@ -295,8 +297,13 @@ impl RunToolCatalog {
             && self.peer_sources.as_slice() == peers
     }
 
+    pub(super) fn finish_with_reply(&self, guidance: &'static str) {
+        self.final_reply.get_or_init(|| guidance);
+    }
+
     fn scope_current(&self, state: &DaemonState) -> Result<(), &'static str> {
-        if self.cancel.is_cancelled()
+        if self.final_reply.get().is_some()
+            || self.cancel.is_cancelled()
             || !state.agents.contains_key(&self.run.agent_id)
             || !state
                 .sessions
@@ -490,23 +497,36 @@ impl RunToolCatalog {
     }
 
     fn candidate_current(&self, state: &DaemonState, name: &str) -> bool {
+        if super::is_browser_tool(name)
+            && state
+                .browser_service
+                .as_ref()
+                .is_some_and(|service| service.controls_blocked(&self.run))
+        {
+            return false;
+        }
         self.route_available(state, name) && self.accessible(state, name)
     }
 
     fn accessible(&self, state: &DaemonState, name: &str) -> bool {
         let owner =
             crate::agent_runs::config_helper_parent(&self.agent.config).unwrap_or(&self.agent.id);
+        let Some(current) = state.agents.get(&self.run.agent_id) else {
+            return false;
+        };
+        let policy = crate::permissions::PermissionMode::policy_for_call(
+            current.config(),
+            name,
+            state.approvals.policy(owner),
+        );
         self.entry_current(state, name).is_ok()
-            && state
-                .approvals
-                .policy(owner)
-                .action(crate::approvals::policy::risk_class(name))
+            && policy.action(crate::approvals::policy::risk_class(name))
                 != Some(crate::approvals::PolicyAction::Deny)
             && (name.starts_with("mcp_")
                 || (self.native_configured)(state, &self.run.agent_id, name))
     }
 
-    pub(super) fn offer_session_controls(&self, names: &[&str]) {
+    pub(crate) fn offer_session_controls(&self, names: &[&str]) {
         if !self.discovery_enabled {
             return;
         }
@@ -572,6 +592,7 @@ impl RunToolCatalog {
     }
 
     pub(super) fn inherit_hydration(&mut self, previous: &Self) {
+        self.final_reply.clone_from(&previous.final_reply);
         self.owner_route.clone_from(&previous.owner_route);
         let names = previous
             .hydrated
@@ -821,6 +842,10 @@ impl RunToolCatalog {
 }
 #[async_trait::async_trait]
 impl ModelToolSelector for RunToolCatalog {
+    fn final_reply_guidance(&self) -> Option<&'static str> {
+        self.final_reply.get().copied()
+    }
+
     fn visible_tool_names(&self) -> BTreeSet<String> {
         let names = self.candidate_names();
         let Some(state) = self.state.upgrade() else {

@@ -260,6 +260,8 @@ export function BrowserTaskControls({
                     {item.interactive
                       ? `${item.origin}${item.authenticated ? ' (sign-in)' : ''}`
                       : `${item.id} — ${item.origin}`}
+                    {item.typesenseOrigin &&
+                      ` (search via ${item.typesenseOrigin})`}
                     {item.workerAvailable ? '' : ' (unavailable)'}
                   </option>
                 ))}
@@ -322,7 +324,11 @@ export function BrowserTaskControls({
                 {policy.interactive ? (
                   <ul aria-label="Allowed websites">
                     {policy.allowedOrigins.map((origin) => (
-                      <li key={origin}>{origin}</li>
+                      <li key={origin}>
+                        {origin}
+                        {policy.typesenseOrigin === origin &&
+                          ' (delayed Typesense search by POST to /multi_search)'}
+                      </li>
                     ))}
                   </ul>
                 ) : (

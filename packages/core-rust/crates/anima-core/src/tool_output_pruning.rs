@@ -2,6 +2,13 @@
 use crate::{Content, DataValue, Message, MessageRole};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+
+/// Request-only presentation for a sequence of observations. A static hint is
+/// shown only on the current observation while its named tool is offered.
+pub struct ToolObservationView {
+    pub earlier: String,
+    pub current_hint: Option<(&'static str, &'static str)>,
+}
 #[derive(Clone, Debug, Default)]
 pub struct ToolOutputPruning {
     pub eligible: BTreeMap<String, ToolOutputIdentity>,
@@ -23,6 +30,24 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 impl ToolOutputPruning {
+    /// The runtime can supply shorter views of superseded observations from
+    /// this turn. They never become eligible for historical output pruning.
+    pub(crate) fn project_with_views<'a>(
+        &self,
+        messages: &'a [Message],
+        views: &[(usize, &'a Message)],
+    ) -> Vec<Cow<'a, Message>> {
+        let mut projected = self.project_borrowed(messages);
+        for (index, view) in views {
+            if let Some(row) = projected.get_mut(*index) {
+                if row.id == view.id && row.role == MessageRole::Tool {
+                    *row = Cow::Borrowed(*view);
+                }
+            }
+        }
+        projected
+    }
+
     /// Host admission is frozen before execution. New tool results in this run
     /// cannot enter the allowlist as the conversation grows.
     pub fn project(&self, messages: &[Message]) -> Vec<Message> {

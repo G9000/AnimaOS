@@ -630,6 +630,60 @@ fn profile_owner_tool_result_store_retains_lease_and_refuses_revoked_mutations()
 }
 
 #[test]
+fn only_bounded_plain_browser_observations_keep_all_controls_inline() {
+    use anima_service_adapters::browser::{MAX_BROWSER_FRAME_BYTES, MAX_BROWSER_OBSERVATION_NODES};
+    use serde_json::json;
+
+    let nodes = (0..MAX_BROWSER_OBSERVATION_NODES)
+        .map(|i| {
+            json!({
+                "node": {"id": format!("node-{i:058}")},
+                "role":"button", "label":"View this result", "states":["pressed"]
+            })
+        })
+        .collect::<Vec<_>>();
+    let source = json!({
+        "document":{"documentGeneration":2}, "currentUrl":"https://example.com/", "artifacts":[]
+    });
+    let page = json!({"documentGeneration":2,"nodes":nodes});
+    let original = result(&format!(
+        "Browser provenance: {source}\nUntrusted page evidence: {page}"
+    ));
+    assert!(serde_json::to_vec(&original).unwrap().len() > INLINE_LIMIT);
+    let project = |name: &str, value| {
+        let call = anima_core::ToolCall {
+            id: "read".into(),
+            name: name.into(),
+            args: Default::default(),
+        };
+        project_result(None, "agent", None, None, &call, value)
+    };
+    assert_eq!(project("browser_observe", original.clone()), original);
+    assert_ne!(project("unrelated_tool", original.clone()), original);
+    let mut structured = original.clone();
+    structured.data.as_mut().unwrap().metadata = Some(Default::default());
+    let mut mismatched = original.clone();
+    mismatched.data.as_mut().unwrap().text = format!(
+        "Browser provenance: {source}\nUntrusted page evidence: {}",
+        json!({"documentGeneration":3,"nodes":nodes})
+    );
+    let mut oversized = original;
+    oversized
+        .data
+        .as_mut()
+        .unwrap()
+        .text
+        .push_str(&" ".repeat(MAX_BROWSER_FRAME_BYTES));
+    for invalid in [structured, mismatched, oversized] {
+        let projected = project("browser_observe", invalid);
+        assert_eq!(
+            projected.data.unwrap().metadata.unwrap()["inlineTruncated"],
+            anima_core::DataValue::Bool(true)
+        );
+    }
+}
+
+#[test]
 fn bounded_batch_receipts_keep_json_and_reject_malformed_native_shapes() {
     let call = anima_core::ToolCall {
         id: "batch".into(),

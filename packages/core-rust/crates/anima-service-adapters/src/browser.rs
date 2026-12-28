@@ -51,7 +51,7 @@ pub struct BrowserScope {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present_string"
+        deserialize_with = "present"
     )]
     pub public_ipv4_pin: Option<String>,
     /// Separate owner-authenticated lane; hosts must require a profile witness.
@@ -78,6 +78,13 @@ pub struct BrowserOrigin {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserInteractive {
     pub origins: Vec<BrowserOrigin>,
+    /// One anonymous multi-search per eligible action on this specific secondary origin.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub typesense_origin: Option<String>,
     pub resource_bytes: u32,
     pub network_bytes: u32,
 }
@@ -179,9 +186,44 @@ pub enum BrowserKey {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserNode {
-    pub node: BrowserNodeRef,
+    /// Only elements resolved in this snapshot can be action targets.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub node: Option<BrowserNodeRef>,
     pub role: String,
     pub label: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "node_states"
+    )]
+    pub states: Vec<BrowserNodeState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserNodeState {
+    Active,
+    Checked,
+    MixedChecked,
+    Disabled,
+    Expanded,
+    Invalid,
+    Pressed,
+    MixedPressed,
+    Required,
+    Selected,
+}
+
+fn node_states<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<BrowserNodeState>, D::Error> {
+    let states = Vec::<BrowserNodeState>::deserialize(decoder)?;
+    if states.is_empty() {
+        return Err(de::Error::custom("omit empty browser node states"));
+    }
+    Ok(states)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -363,8 +405,10 @@ fn safe_positive_integer(value: u64) -> Result<(), BrowserError> {
     }
     Ok(())
 }
-fn present_string<'de, D: Deserializer<'de>>(decoder: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(decoder).map(Some)
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(decoder).map(Some)
 }
 fn loopback_origin(value: &str) -> Result<(), BrowserError> {
     let port = value
@@ -548,6 +592,15 @@ pub fn validate_scope(scope: &BrowserScope) -> Result<(), BrowserError> {
             if !origins.insert(&origin.origin) {
                 return Err(invalid());
             }
+        }
+        if interactive
+            .typesense_origin
+            .as_ref()
+            .is_some_and(|service| {
+                scope.authenticated || service == &scope.origin || !origins.contains(service)
+            })
+        {
+            return Err(invalid());
         }
         if !interactive.origins.iter().any(|o| {
             o.origin == scope.origin && Some(&o.public_ipv4_pin) == scope.public_ipv4_pin.as_ref()
@@ -762,8 +815,25 @@ pub fn validate_observation(
     let mut tokens = HashSet::new();
     let mut text_bytes = 0usize;
     for node in &observation.nodes {
-        identifier(&node.node.token)?;
-        if node.role.is_empty() || node.role.len() > 64 || !tokens.insert(&node.node.token) {
+        if let Some(target) = &node.node {
+            identifier(&target.token)?;
+            if !tokens.insert(&target.token) {
+                return Err(invalid());
+            }
+        }
+        use BrowserNodeState::{Checked, Disabled, MixedChecked, MixedPressed, Pressed};
+        let states = &node.states;
+        if node.role.is_empty()
+            || node.role.len() > 64
+            || states.len() > 8
+            || (node.node.is_some() && states.contains(&Disabled))
+            || states
+                .iter()
+                .enumerate()
+                .any(|(i, flag)| states[..i].contains(flag))
+            || (states.contains(&Checked) && states.contains(&MixedChecked))
+            || (states.contains(&Pressed) && states.contains(&MixedPressed))
+        {
             return Err(invalid());
         }
         text_bytes = text_bytes
@@ -1048,9 +1118,10 @@ mod tests {
             document_generation: 1,
             route_id: "resources".into(),
             nodes: vec![BrowserNode {
-                node: node(),
+                node: Some(node()),
                 role: "button".into(),
                 label: "Resource A".into(),
+                states: vec![],
             }],
             shortened: false,
             omitted_nodes: 0,
@@ -1737,18 +1808,20 @@ mod tests {
         let mut view = observation();
         view.nodes = (0..128)
             .map(|i| BrowserNode {
-                node: BrowserNodeRef {
+                node: Some(BrowserNodeRef {
                     token: format!("node_{i}"),
-                },
+                }),
                 role: "button".into(),
                 label: "".into(),
+                states: vec![],
             })
             .collect();
         validate_observation(&scope, &view).unwrap();
         view.nodes.push(BrowserNode {
-            node: node(),
+            node: Some(node()),
             role: "button".into(),
             label: "".into(),
+            states: vec![],
         });
         rejects(
             validate_observation(&scope, &view),
@@ -1804,6 +1877,42 @@ mod tests {
     }
 
     #[test]
+    fn delayed_public_search_is_digest_bound_and_requires_a_pinned_secondary_origin() {
+        let mut scope = sample();
+        scope.origin = "https://example.com".into();
+        scope.public_ipv4_pin = Some("93.184.216.34".into());
+        scope.input_ids.clear();
+        scope.routes.truncate(1);
+        let service = "https://search.example.com";
+        scope.interactive = Some(BrowserInteractive {
+            origins: [&scope.origin, service]
+                .into_iter()
+                .map(|origin| BrowserOrigin {
+                    origin: origin.into(),
+                    public_ipv4_pin: "93.184.216.34".into(),
+                })
+                .collect(),
+            typesense_origin: None,
+            resource_bytes: 1024,
+            network_bytes: 4096,
+        });
+        let plain = scope_digest(&scope).unwrap();
+        let mut wire = serde_json::to_value(&scope).unwrap();
+        assert!(wire["interactive"].get("typesenseOrigin").is_none());
+        wire["interactive"]["typesenseOrigin"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<BrowserScope>(wire).is_err());
+        for origin in ["https://example.com", "https://unknown.example.com"] {
+            scope.interactive.as_mut().unwrap().typesense_origin = Some(origin.into());
+            assert!(validate_scope(&scope).is_err());
+        }
+        scope.interactive.as_mut().unwrap().typesense_origin = Some(service.into());
+        assert_ne!(scope_digest(&scope).unwrap(), plain);
+        validate_scope(&scope).unwrap();
+        scope.authenticated = true;
+        assert!(validate_scope(&scope).is_err());
+    }
+
+    #[test]
     fn m84_general_download_kinds_require_an_interactive_authorization() {
         let legacy = sample();
         let mut interactive = legacy.clone();
@@ -1811,6 +1920,7 @@ mod tests {
         interactive.public_ipv4_pin = Some("93.184.216.34".into());
         interactive.input_ids.clear();
         interactive.interactive = Some(BrowserInteractive {
+            typesense_origin: None,
             origins: vec![BrowserOrigin {
                 origin: interactive.origin.clone(),
                 public_ipv4_pin: "93.184.216.34".into(),
@@ -1835,6 +1945,35 @@ mod tests {
             assert!(validate_observation(&legacy, &evidence).is_err());
             assert!(validate_observation(&interactive, &evidence).is_ok());
         }
+    }
+
+    #[test]
+    fn browser_observation_states_are_bounded_and_text_needs_no_action_target() {
+        let scope = sample();
+        let mut value = serde_json::to_value(observation()).unwrap();
+        assert!(value["nodes"][0].get("states").is_none());
+        value["nodes"][0] = serde_json::json!({
+            "role": "option", "label": "Yearly", "states": ["selected", "disabled"]
+        });
+        let decode = |v: &Value| decode_observation(&scope, &serde_json::to_vec(v).unwrap());
+        let view = decode(&value).unwrap();
+        assert!(view.nodes[0].node.is_none());
+        assert_eq!(serde_json::to_value(view).unwrap(), value);
+        for states in [
+            serde_json::json!([]),
+            serde_json::json!(["unknown"]),
+            serde_json::json!(["selected", "selected"]),
+            serde_json::json!(["checked", "mixedChecked"]),
+            serde_json::json!(["mixedPressed", "pressed"]),
+        ] {
+            let mut invalid = value.clone();
+            invalid["nodes"][0]["states"] = states;
+            rejects(decode(&invalid), BrowserErrorCode::Invalid);
+        }
+        value["nodes"][0]["node"] = serde_json::json!({"token":"disabled-node"});
+        rejects(decode(&value), BrowserErrorCode::Invalid);
+        value["nodes"][0]["node"] = Value::Null;
+        rejects(decode(&value), BrowserErrorCode::Invalid);
     }
 
     #[test]

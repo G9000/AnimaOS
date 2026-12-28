@@ -51,6 +51,25 @@ describe('ordinary-run browser owner client', () => {
     ).toBe(true);
   });
 
+  it('passes the optional delayed search origin only with the reviewed destination', async () => {
+    const input = {
+      startUrl: 'https://example.com/search',
+      allowedOrigins: ['https://example.com', 'https://search.example.com'],
+      authenticated: false,
+      typesenseOrigin: 'https://search.example.com',
+    };
+    const { client, requests } = harness(() =>
+      Response.json({ policy: { id: 'search', ...input } }),
+    );
+    const policy = await client.browserScopes.createDestination(
+      'agent/a',
+      input,
+    );
+    expect(policy.typesenseOrigin).toBe(input.typesenseOrigin);
+    expect(requests).toHaveLength(1);
+    expect(JSON.parse(requests[0].init?.body as string)).toEqual(input);
+  });
+
   it('sends reviewed destinations and exact owner versions without retrying conflicts', async () => {
     const { client, requests } = harness((url) => {
       if (url.endsWith('/revoke')) return Response.json({ revoked: true });

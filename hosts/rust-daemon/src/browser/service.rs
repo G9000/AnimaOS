@@ -334,7 +334,7 @@ impl BrowserService {
         agent: &str,
         session: &str,
         run: &str,
-    ) -> Option<serde_json::Value> {
+    ) -> Option<BrowserNavigation> {
         let scopes = self.inner.scopes.lock().unwrap_or_else(|p| p.into_inner());
         let row = scopes.get(run)?;
         if row.view.agent_id != agent
@@ -348,21 +348,22 @@ impl BrowserService {
                 .tool_names
                 .iter()
                 .any(|name| name == "browser_navigate")
-            || row._scope.interactive.is_some()
         {
             return None;
         }
-        let mut ids = Vec::new();
-        let mut root = None;
-        for route in &row._scope.routes {
-            if route.method == BrowserMethod::Get {
-                ids.push(&route.id);
-                if route.path == "/" {
-                    root = Some(&route.id);
-                }
-            }
-        }
-        (!ids.is_empty()).then(|| serde_json::json!({"getRouteIds": ids, "rootRouteId": root}))
+        let routes = row
+            ._scope
+            .routes
+            .iter()
+            .filter(|r| r.method == BrowserMethod::Get);
+        let root_route_id = routes.clone().find(|r| r.path == "/").map(|r| r.id.clone());
+        let get_route_ids: Vec<_> = routes.map(|r| r.id.clone()).collect();
+        let first = get_route_ids.first()?;
+        Some(BrowserNavigation {
+            start_route_id: row._scope.interactive.as_ref().map(|_| first.clone()),
+            get_route_ids,
+            root_route_id,
+        })
     }
 
     pub(crate) async fn bind_prepared(
@@ -630,6 +631,11 @@ impl BrowserService {
             .map(|p| {
                 Ok(BrowserPolicyView {
                     interactive: p.template.interactive.is_some(),
+                    typesense_origin: p
+                        .template
+                        .interactive
+                        .as_ref()
+                        .and_then(|i| i.typesense_origin.clone()),
                     allowed_origins: p
                         .template
                         .interactive
@@ -1129,7 +1135,9 @@ fn observation_for_model(
     let mut public =
         serde_json::to_value(observation).map_err(|_| browser_error(BrowserErrorCode::Protocol))?;
     for (index, node) in observation.nodes.iter().enumerate() {
-        public["nodes"][index]["node"] = serde_json::json!({"id": node.node.token});
+        if let Some(target) = &node.node {
+            public["nodes"][index]["node"] = serde_json::json!({"id": target.token});
+        }
     }
     Ok(public)
 }
@@ -1231,19 +1239,38 @@ impl BrowserService {
         Self::check_row(row, &stamp)?;
         Ok(stamp)
     }
-    fn check_row(row: &ScopeRecord, stamp: &BrowserDispatchStamp) -> Result<(), BrowserError> {
+    /// Manual scopes can be attached during a turn. Once a scope exists, stop
+    /// offering controls as soon as dispatch is no longer possible.
+    pub(crate) fn controls_blocked(&self, run: &crate::runs::RunLink) -> bool {
+        let scopes = self.inner.scopes.lock().unwrap_or_else(|p| p.into_inner());
+        scopes.get(&run.run_id).is_some_and(|row| {
+            row.view.agent_id != run.agent_id
+                || row.view.session_id != run.session_id
+                || Self::check_scope_active(row).is_err()
+                || row.admitted_actions >= row._scope.limits.actions
+        })
+    }
+
+    fn check_scope_active(row: &ScopeRecord) -> Result<(), BrowserError> {
         if row.cancel.is_cancelled() || !row.view.enabled || Instant::now() >= row.deadline {
             return Err(browser_error(BrowserErrorCode::Cancelled));
         }
+        if !matches!(
+            row.view.state,
+            BrowserScopeState::Scoped | BrowserScopeState::Active
+        ) {
+            return Err(browser_error(BrowserErrorCode::Stale));
+        }
+        Ok(())
+    }
+
+    fn check_row(row: &ScopeRecord, stamp: &BrowserDispatchStamp) -> Result<(), BrowserError> {
+        Self::check_scope_active(row)?;
         if row.profile != stamp.profile
             || row.view.agent_id != stamp.agent_id
             || row.view.session_id != stamp.session_id
             || row.view.id != stamp.scope_id
             || row.view.version != stamp.version
-            || !matches!(
-                row.view.state,
-                BrowserScopeState::Scoped | BrowserScopeState::Active
-            )
             || stamp
                 .expected
                 .as_ref()

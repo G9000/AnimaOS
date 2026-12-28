@@ -443,7 +443,13 @@ export function validateScope(scope) {
   identifier(scope.id);
   integer(scope.revision);
   if (scope.interactive) {
-    exact(scope.interactive, ['origins', 'resourceBytes', 'networkBytes']);
+    const hasSearch = Object.hasOwn(scope.interactive, 'typesenseOrigin');
+    exact(scope.interactive, [
+      'origins',
+      'resourceBytes',
+      'networkBytes',
+      ...(hasSearch ? ['typesenseOrigin'] : []),
+    ]);
     array(scope.interactive.origins, 8);
     if (!pinned || !scope.interactive.origins.length) fail();
     const origins = new Set();
@@ -459,6 +465,13 @@ export function validateScope(scope) {
         (o) =>
           o.origin === scope.origin && o.publicIpv4Pin === scope.publicIpv4Pin,
       )
+    )
+      fail();
+    if (
+      hasSearch &&
+      (scope.authenticated ||
+        scope.interactive.typesenseOrigin === scope.origin ||
+        !origins.has(scope.interactive.typesenseOrigin))
     )
       fail();
     integer(scope.interactive.resourceBytes);
@@ -845,6 +858,39 @@ function artifact(value, scope) {
   );
 }
 
+function observationNodeBytes(item, tokens) {
+  const target = Object.hasOwn(item ?? {}, 'node');
+  const states = Object.hasOwn(item ?? {}, 'states');
+  exact(item, [
+    'role',
+    'label',
+    ...(target ? ['node'] : []),
+    ...(states ? ['states'] : []),
+  ]);
+  if (target) {
+    nodeRef(item.node);
+    if (tokens.has(item.node.token)) fail();
+    tokens.add(item.node.token);
+  }
+  if (states) {
+    array(item.states, stateFlags.length);
+    const flags = new Set(item.states);
+    if (!flags.size || flags.size !== item.states.length) fail();
+    if (target && flags.has('disabled')) fail();
+    for (const [flag, mixed] of mixedFlags) {
+      if (flags.has(mixed)) {
+        if (flags.has(flag)) fail();
+        flags.delete(mixed);
+      }
+    }
+    for (const flag of flags) if (!stateFlags.includes(flag)) fail();
+  }
+  validString(item.role);
+  validString(item.label);
+  if (!item.role || Buffer.byteLength(item.role) > 64) fail();
+  return Buffer.byteLength(item.role) + Buffer.byteLength(item.label);
+}
+
 export function validateObservation(scope, observation) {
   validateScope(scope);
   exact(observation, [
@@ -870,18 +916,7 @@ export function validateObservation(scope, observation) {
   const tokens = new Set();
   let textBytes = 0;
   for (const node of observation.nodes) {
-    exact(node, ['node', 'role', 'label']);
-    nodeRef(node.node);
-    validString(node.role);
-    validString(node.label);
-    if (
-      !node.role ||
-      Buffer.byteLength(node.role) > 64 ||
-      tokens.has(node.node.token)
-    )
-      fail();
-    tokens.add(node.node.token);
-    textBytes += Buffer.byteLength(node.role) + Buffer.byteLength(node.label);
+    textBytes += observationNodeBytes(node, tokens);
     cap(textBytes, scope.limits.observationTextBytes);
   }
   array(observation.artifacts, LIMITS.observationArtifacts);
@@ -928,18 +963,7 @@ export function boundObservation(
   let textBytes = 0;
   const tokens = new Set();
   for (const item of source.nodes) {
-    exact(item, ['node', 'role', 'label']);
-    nodeRef(item.node);
-    validString(item.role);
-    validString(item.label);
-    if (
-      !item.role ||
-      Buffer.byteLength(item.role) > 64 ||
-      tokens.has(item.node.token)
-    )
-      fail();
-    tokens.add(item.node.token);
-    const size = Buffer.byteLength(item.role) + Buffer.byteLength(item.label);
+    const size = observationNodeBytes(item, tokens);
     if (
       output.nodes.length >= scope.limits.observationNodes ||
       textBytes + size > scope.limits.observationTextBytes
@@ -947,7 +971,8 @@ export function boundObservation(
       output.omittedNodes++;
     else {
       output.nodes.push({
-        node: { ...item.node },
+        ...(item.node ? { node: { ...item.node } } : {}),
+        ...(item.states ? { states: [...item.states] } : {}),
         role: item.role,
         label: item.label,
       });
@@ -1309,7 +1334,56 @@ export function validateExecute(
 }
 
 /** Each call represents one actual intercepted request, including an actual denied one. */
-export function guardRequest(scope, intercepted, window) {
+function publicSearchRequest(scope, request, target, details) {
+  const { headers, body, source } = details ?? {};
+  if (
+    request.method !== 'POST' ||
+    request.navigation !== false ||
+    request.download !== false ||
+    !['fetch', 'xhr'].includes(request.resourceType) ||
+    target.pathname !== '/multi_search' ||
+    (target.search &&
+      !/^\?x-typesense-api-key=[A-Za-z0-9_-]+$/.test(target.search)) ||
+    headers?.origin !== scope.origin ||
+    headers.authorization !== undefined ||
+    headers.cookie !== undefined ||
+    !/^application\/json(?:;\s*charset=utf-8)?$/i.test(
+      headers['content-type'],
+    ) ||
+    !Buffer.isBuffer(body) ||
+    body.length !== request.bodyBytes
+  )
+    return false;
+  try {
+    if (new URL(source).origin !== scope.origin) return false;
+    const data = JSON.parse(body.toString('utf8'));
+    if (
+      Object.keys(data).length !== 1 ||
+      !Array.isArray(data.searches) ||
+      data.searches.length < 1 ||
+      data.searches.length > 8 ||
+      !body.equals(Buffer.from(JSON.stringify(data)))
+    )
+      return false;
+    return data.searches.every(
+      (query) =>
+        typeof query?.collection === 'string' &&
+        query.collection.length > 0 &&
+        typeof query.q === 'string' &&
+        Object.entries(query).every(([key, value]) =>
+          ['q', 'collection', 'preset', 'facet_by', 'filter_by'].includes(key)
+            ? typeof value === 'string'
+            : ['page', 'per_page', 'max_facet_values'].includes(key) &&
+              Number.isSafeInteger(value) &&
+              value >= 0,
+        ),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function guardRequest(scope, intercepted, window, details) {
   validateScope(scope);
   integer(window.requestsUsed, false);
   integer(window.blockedRequests, false);
@@ -1346,9 +1420,7 @@ export function guardRequest(scope, intercepted, window) {
     if (
       !['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(
         intercepted.method,
-      ) ||
-      (!['GET', 'HEAD', 'OPTIONS'].includes(intercepted.method) &&
-        !window.effectActive)
+      )
     )
       denied();
     if (
@@ -1360,7 +1432,34 @@ export function guardRequest(scope, intercepted, window) {
       intercepted.headerBytes > 32768
     )
       denied('limitsExceeded');
-    if (intercepted.navigation && !window.effectActive) denied();
+    // Chromium identifies sendBeacon traffic separately from fetch/XHR.
+    // Drop third-party telemetry locally, even during an active action.
+    if (
+      !scope.authenticated &&
+      intercepted.resourceType === 'ping' &&
+      intercepted.method === 'POST' &&
+      intercepted.navigation === false &&
+      intercepted.download === false &&
+      target.origin !== scope.origin &&
+      target.origin !== scope.interactive.typesenseOrigin
+    ) {
+      window.blockedRequests++;
+      return null;
+    }
+    const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(intercepted.method);
+    const search =
+      unsafe && target.origin === scope.interactive.typesenseOrigin;
+    if (search) {
+      if (
+        !window.search ||
+        window.search.started ||
+        window.nowMs >= window.search.until ||
+        !publicSearchRequest(scope, intercepted, target, details)
+      )
+        denied();
+      window.search.started = true;
+    } else if ((unsafe || intercepted.navigation) && !window.effectActive)
+      denied();
     const pin = scope.interactive.origins.find(
       (o) => o.origin === target.origin,
     ).publicIpv4Pin;
@@ -1369,6 +1468,7 @@ export function guardRequest(scope, intercepted, window) {
       method: intercepted.method,
       path: target.pathname + target.search,
       origin: target.origin,
+      ...(search ? { search: true } : {}),
       publicIpv4Pin: pin,
     });
   }
@@ -1478,10 +1578,15 @@ export async function readBoundedResponse(response, limits, control) {
     cancelled();
     cap(control.aggregateBytes, limits.totalBytes);
     if (response.redirected === true) fail('denied');
+    const missingAsset =
+      response.status === 404 &&
+      limits.kind === 'asset' &&
+      limits.interactive === true &&
+      limits.allowMissingAsset === true;
     if (
       !Number.isInteger(response.status) ||
       response.status < 200 ||
-      response.status >= 300
+      (response.status >= 300 && !missingAsset)
     ) {
       if (
         response.status >= 300 &&
@@ -1579,10 +1684,13 @@ export async function readBoundedResponse(response, limits, control) {
         cap(count, bodyCap);
         cap(control.aggregateBytes, limits.totalBytes);
         cancelled();
-        chunks.push(Buffer.from(chunk));
+        if (!missingAsset) chunks.push(Buffer.from(chunk));
       }
     }
     if (announced !== null && Number(announced) !== count) fail('protocol');
+    // Preserve the failure in Chromium without rendering the server's error page.
+    if (missingAsset)
+      return { status: 404, headers: Object.freeze({}), body: Buffer.alloc(0) };
     const body = Buffer.concat(chunks, count);
     if (
       limits.kind === 'pdf' &&
@@ -1977,134 +2085,208 @@ export function openProfileState(profile, sealed) {
   }
 }
 
-function snapshotKey(key) {
-  const roleMatch = key.match(/^([A-Za-z]+)(?: |$(?![\s\S]))/);
-  if (!roleMatch) fail('unavailable');
-  const role = roleMatch[1];
-  let remaining = key.slice(role.length);
-  let label = '';
-  if (remaining.startsWith(' "')) {
-    const quoted = remaining.slice(1).match(/^"(?:\\.|[^"\\])*"/);
-    if (!quoted) fail('unavailable');
-    try {
-      label = JSON.parse(quoted[0]);
-    } catch {
-      fail('unavailable');
-    }
-    remaining = remaining.slice(quoted[0].length + 1);
-  } else if (remaining.startsWith(' /')) {
-    const boundary = remaining.indexOf(' [');
-    label = remaining.slice(1, boundary < 0 ? undefined : boundary);
-    if (!label.endsWith('/')) fail('unavailable');
-    remaining = boundary < 0 ? '' : remaining.slice(boundary);
-  }
-  let ref;
-  while (remaining) {
-    const attribute = remaining.match(
-      /^ \[([A-Za-z]+)(?:=([A-Za-z0-9_-]+))?\]/,
-    );
-    if (
-      !attribute ||
-      ![
-        'checked',
-        'disabled',
-        'expanded',
-        'active',
-        'level',
-        'pressed',
-        'selected',
-        'ref',
-        'cursor',
-      ].includes(attribute[1])
-    )
-      fail('unavailable');
-    if (attribute[1] === 'ref') {
-      if (
-        ref ||
-        !/^(?:f[1-9][0-9]*)?e[1-9][0-9]*$(?![\s\S])/.test(attribute[2] ?? '')
-      )
-        fail('unavailable');
-      ref = attribute[2];
-    }
-    remaining = remaining.slice(attribute[0].length);
-  }
-  validString(label);
-  return { role, label, ref };
+const stateFlags = [
+  'active',
+  'checked',
+  'disabled',
+  'expanded',
+  'invalid',
+  'pressed',
+  'required',
+  'selected',
+];
+const mixedFlags = new Map([
+  ['checked', 'mixedChecked'],
+  ['pressed', 'mixedPressed'],
+]);
+const fieldRoles = new Set(['textbox', 'searchbox', 'spinbutton', 'combobox']);
+const viewport = Object.freeze({ width: 1024, height: 768 });
+// Private input from Playwright. Only the bounded projection crosses the wire.
+const interactiveTree = { bytes: 4 * 1024 * 1024, nodes: 65_536, depth: 16 };
+const fixedTree = {
+  bytes: LIMITS.frameBytes,
+  nodes: LIMITS.jsonNodes,
+  depth: LIMITS.depth,
+};
+
+function viewportDistance(box, parent) {
+  if (box === undefined) return parent;
+  const { x, y, width, height } = box ?? {};
+  if (![x, y, width, height].every(Number.isFinite) || width < 0 || height < 0)
+    fail('unavailable');
+  if (!width || !height) return parent;
+  return Math.max(
+    0,
+    -x - width,
+    -y - height,
+    x - viewport.width,
+    y - viewport.height,
+  );
 }
 
-/** Adapt maintained snapshot serialization; no DOM traversal or selector engine. */
-export function snapshotEvidence(snapshot, yaml) {
-  validString(snapshot);
-  cap(Buffer.byteLength(snapshot), LIMITS.frameBytes);
-  if (!snapshot.trim()) return { entries: [], omittedNodes: 0 };
-  let document;
-  try {
-    document = yaml.parseDocument(snapshot, {
-      uniqueKeys: true,
-      customTags: [],
-    });
-  } catch {
-    fail('unavailable');
+function nearbyEntries(entries, positions, limits) {
+  // Share the visible part of the budget between content and navigation.
+  positions.sort((a, b) => a.distance - b.distance || a.rank - b.rank);
+  let bytes = limits.observationTextBytes;
+  const selected = [];
+  for (const { index } of positions) {
+    if (selected.length === limits.observationNodes) break;
+    const { role, label } = entries[index];
+    const size = Buffer.byteLength(role) + Buffer.byteLength(label);
+    if (size > bytes) continue;
+    bytes -= size;
+    selected.push(index);
   }
-  if (document.errors.length) fail('unavailable');
-  let count = 0;
-  function checkAst(node, depth) {
-    if (!node) return;
-    cap(++count, LIMITS.jsonNodes);
-    cap(depth, 24);
-    if (yaml.isAlias(node) || node.tag) fail('unavailable');
-    for (const child of node.items ?? []) {
-      if (yaml.isPair(child)) {
-        checkAst(child.key, depth + 1);
-        checkAst(child.value, depth + 1);
-      } else checkAst(child, depth + 1);
-    }
+  // Keep headings, controls and their descriptions in document order.
+  return selected.sort((a, b) => a - b).map((i) => entries[i]);
+}
+
+function inlineButtonLabel(item) {
+  if (
+    item.role !== 'button' ||
+    !item.ref ||
+    !Array.isArray(item.children) ||
+    item.text !== undefined
+  )
+    return '';
+  const parts = [];
+  for (const child of item.children) {
+    if (typeof child === 'string') parts.push(child);
+    else if (
+      child?.role === 'generic' &&
+      !child.name &&
+      !child.children &&
+      typeof child.text === 'string'
+    )
+      parts.push(child.text);
+    else return '';
   }
-  checkAst(document.contents, 1);
-  let source;
-  try {
-    source = document.toJS({ maxAliasCount: 0 });
-  } catch {
-    fail('unavailable');
+  const label = parts.join(' ').replace(/\s+/g, ' ').trim();
+  return label.length <= 900 ? label : '';
+}
+
+function snapshotStates(item) {
+  const states = [];
+  for (const flag of stateFlags) {
+    const value = item[flag];
+    if (value === true) states.push(flag);
+    else if (value === 'mixed' && mixedFlags.has(flag))
+      states.push(mixedFlags.get(flag));
+    else if (value !== undefined && value !== false) fail('unavailable');
   }
-  if (!Array.isArray(source)) fail('unavailable');
+  return states;
+}
+
+/** Project only named controls, explicit states and visible text. Other page
+ * attributes, including link targets, are not model instructions or selectors. */
+export function snapshotEvidence(snapshot, scope) {
+  const tree = scope?.interactive ? interactiveTree : fixedTree;
+  const raw = serializedBytes(snapshot);
+  cap(raw.length, tree.bytes);
   const entries = [];
+  const positions = [];
+  const visibleCounts = new Map();
   let omittedNodes = 0;
-  function append(entry) {
-    // The pinned renderer omits names longer than900 characters. An unnamed
-    // interactable therefore cannot honestly be published as a complete name.
-    if (!entry.label) {
+  let visited = 0;
+  function append(role, label, position, ref, states = []) {
+    validString(label);
+    cap(Buffer.byteLength(label), LIMITS.frameBytes);
+    if (!label) {
       omittedNodes++;
       return;
     }
-    entries.push(entry);
-    cap(entries.length + omittedNodes, LIMITS.jsonNodes);
+    if (scope?.interactive) {
+      const { distance, landmark } = position;
+      const rank = distance ? 0 : (visibleCounts.get(landmark) ?? 0);
+      if (!distance) visibleCounts.set(landmark, rank + 1);
+      positions.push({ index: entries.length, distance, rank });
+    }
+    entries.push({
+      role,
+      label,
+      ...(ref ? { ref } : {}),
+      ...(states.length ? { states } : {}),
+    });
+    cap(entries.length, tree.nodes);
   }
-  function visit(sequence) {
-    for (const item of sequence) {
+  function visit(
+    items,
+    depth,
+    inField = false,
+    parent = { distance: 0, landmark: 'page' },
+  ) {
+    cap(depth, tree.depth + 1);
+    array(items, tree.nodes);
+    for (const item of items) {
+      cap(++visited, tree.nodes);
       if (typeof item === 'string') {
-        append(snapshotKey(item));
+        if (inField) omittedNodes++;
+        else append('text', item, parent);
         continue;
       }
       if (!item || typeof item !== 'object' || Array.isArray(item))
         fail('unavailable');
-      for (const [key, value] of Object.entries(item)) {
-        if (key.startsWith('/')) continue;
-        if (key === 'text') {
-          if (typeof value !== 'string') fail('unavailable');
-          append({ role: 'text', label: value });
-          continue;
+      const { role, name, text, ref, children } = item;
+      if (
+        typeof role !== 'string' ||
+        !/^[A-Za-z][A-Za-z0-9-]{0,63}$(?![\s\S])/.test(role)
+      )
+        fail('unavailable');
+      if (
+        ref !== undefined &&
+        (typeof ref !== 'string' ||
+          !/^(?:f[1-9][0-9]*)?e[1-9][0-9]*$(?![\s\S])/.test(ref))
+      )
+        fail('unavailable');
+      // AI snapshots include current values, even for password fields. Keep
+      // these in the private stale-page check only, never in returned evidence.
+      const insideValue = inField && role !== 'option';
+      const position = {
+        distance: viewportDistance(item.box, parent.distance),
+        landmark: [
+          'main',
+          'complementary',
+          'navigation',
+          'banner',
+          'contentinfo',
+          'search',
+        ].includes(role)
+          ? role
+          : parent.landmark,
+      };
+      if (role !== 'text') {
+        if (insideValue) omittedNodes++;
+        else {
+          const label =
+            name ?? (scope?.interactive ? inlineButtonLabel(item) : '');
+          append(role, label, position, ref, snapshotStates(item));
         }
-        append(snapshotKey(key));
-        if (Array.isArray(value)) visit(value);
-        else if (['string', 'number', 'boolean'].includes(typeof value))
-          append({ role: 'text', label: String(value) });
-        else fail('unavailable');
       }
+      const field = insideValue || fieldRoles.has(role);
+      if (text !== undefined) {
+        if (field) omittedNodes++;
+        else append('text', text, position);
+      }
+      if (children !== undefined) visit(children, depth + 1, field, position);
     }
   }
-  visit(source);
-  return { entries, omittedNodes };
+  visit(snapshot, 1);
+  const selected = scope?.interactive
+    ? nearbyEntries(entries, positions, scope.limits)
+    : entries;
+  return {
+    entries: selected,
+    loading:
+      Boolean(scope?.interactive) &&
+      entries.some(
+        ({ role, label }) =>
+          role === 'progressbar' ||
+          (['text', 'status'].includes(role) &&
+            /^loading\s*(?:\.{3}|…)?$/i.test(label.trim())),
+      ),
+    omittedNodes: omittedNodes + entries.length - selected.length,
+    fingerprint: createHash('sha256').update(raw).digest('hex'),
+  };
 }
 
 // All page JavaScript below is fixed worker source installed before page scripts.
@@ -2610,7 +2792,6 @@ export function createPinnedHttpsRequest(
 export async function createMaintainedSession(bootstrap, dependencies) {
   const {
     chromium,
-    yaml,
     environment,
     onFatal = () => {},
     fetchImpl = fetch,
@@ -2857,7 +3038,13 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         network.navigationRemaining = 1;
       }
     }
-    const target = guardRequest(scope, intercepted, network);
+    const target = guardRequest(scope, intercepted, network, {
+      headers,
+      body,
+      source: intercepted.source,
+    });
+    if (target === null) return null;
+    const search = target.search ? network.search : undefined;
     const targetUrl = (target.origin ?? scope.origin) + target.path;
     let cookie;
     if (
@@ -2957,6 +3144,16 @@ export async function createMaintainedSession(bootstrap, dependencies) {
           credentials: 'omit',
           cache: 'no-store',
         });
+      if (
+        search &&
+        (response.status !== 200 ||
+          response.headers
+            .get('content-type')
+            ?.split(';')[0]
+            .trim()
+            .toLowerCase() !== 'application/json')
+      )
+        fail('denied');
       let responseCookieHeaders = {};
       if (
         bootstrap.profile &&
@@ -3086,6 +3283,15 @@ export async function createMaintainedSession(bootstrap, dependencies) {
           totalBytes: scope.interactive?.networkBytes ?? 1048576,
           interactive: Boolean(scope.interactive),
           allowAttachment: downloading,
+          allowMissingAsset:
+            !scope.authenticated &&
+            !bootstrap.profile &&
+            !downloading &&
+            !intercepted.navigation &&
+            intercepted.method === 'GET' &&
+            ['image', 'stylesheet', 'font', 'script'].includes(
+              intercepted.resourceType,
+            ),
         },
         responseControl,
       );
@@ -3094,6 +3300,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         ...bounded,
         headers: { ...bounded.headers, ...responseCookieHeaders },
         kind: downloadKind,
+        search,
       };
     } finally {
       clearTimeout(timer);
@@ -3106,7 +3313,9 @@ export async function createMaintainedSession(bootstrap, dependencies) {
   }
   async function routeHttp(route) {
     const request = route.request();
+    const search = network.search;
     let requestPage,
+      source,
       isMainFrame = false;
     try {
       if (scope.interactive) {
@@ -3120,6 +3329,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       const frame = request.frame();
       requestPage = frame.page();
       isMainFrame = frame === requestPage.mainFrame();
+      if (search) source = frame.url();
     } catch {}
     try {
       const headers = await request.allHeaders();
@@ -3128,9 +3338,11 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         {
           pageId: requestPage === page ? pageId : 'foreign-page',
           isMainFrame,
+          source: search === network.search ? source : undefined,
           channel: 'http',
           method: request.method(),
           url: request.url(),
+          resourceType: request.resourceType?.(),
           navigation: request.isNavigationRequest(),
           download: false,
           bodyBytes: body?.length ?? 0,
@@ -3143,6 +3355,10 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         headers,
         body,
       );
+      if (bounded === null) {
+        await route.abort('blockedbyclient');
+        return;
+      }
       // Joining physical public closure may yield after the last body check.
       // Stop/deadline must still fence publication after that join.
       timeout();
@@ -3151,6 +3367,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         headers: { ...bounded.headers, 'cache-control': 'no-store' },
         body: bounded.body,
       });
+      if (bounded.search) bounded.search.settled = true;
     } catch (error) {
       try {
         await route.abort('blockedbyclient');
@@ -3230,24 +3447,19 @@ export async function createMaintainedSession(bootstrap, dependencies) {
   }
   async function currentEvidence() {
     const before = await documentMarker();
-    const snapshot = await page.ariaSnapshot({
+    const snapshot = await page.ariaSnapshotJSON({
       mode: 'ai',
-      depth: 8,
+      boxes: Boolean(scope.interactive),
+      depth: scope.interactive ? interactiveTree.depth : fixedTree.depth,
       timeout: timeout(),
     });
     const after = await documentMarker();
     if (before.token !== after.token || before.revision !== after.revision)
       fail('stale');
-    cap(Buffer.byteLength(snapshot), LIMITS.frameBytes);
-    return {
-      marker: after,
-      snapshot,
-      fingerprint: createHash('sha256').update(snapshot).digest('hex'),
-    };
+    return { marker: after, ...snapshotEvidence(snapshot, scope) };
   }
   async function observeOnce(artifacts = []) {
     const evidence = await currentEvidence();
-    const parsed = snapshotEvidence(evidence.snapshot, yaml);
     const route = scope.interactive
       ? scope.routes[0]
       : scope.routes.find(
@@ -3256,11 +3468,13 @@ export async function createMaintainedSession(bootstrap, dependencies) {
     if (!route) fail('denied');
     await disposeTokens();
     const generation = ++serial;
-    const candidates = parsed.entries.map((entry, index) => ({
-      node: { token: 'node-' + generation + '-' + index },
-      role: entry.role,
-      label: entry.label,
-    }));
+    const refs = new Map();
+    const candidates = evidence.entries.map(({ ref, ...entry }, index) => {
+      if (!ref || entry.states?.includes('disabled')) return entry;
+      const token = 'node-' + generation + '-' + index;
+      refs.set(token, ref);
+      return { ...entry, node: { token } };
+    });
     // Reserve enough exact envelope/identity/counter space even at64-character IDs.
     const observation = boundObservation(
       scope,
@@ -3269,26 +3483,21 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         ...(scope.interactive ? { currentUrl: page.url() } : {}),
         routeId: route.id,
         nodes: candidates,
-        shortened: parsed.omittedNodes > 0,
-        omittedNodes: parsed.omittedNodes,
+        shortened: evidence.omittedNodes > 0,
+        omittedNodes: evidence.omittedNodes,
         artifacts,
       },
       Math.max(1, scope.limits.frameBytes - 1024),
     );
-    for (const node of observation.nodes) {
-      const entry =
-        parsed.entries[
-          candidates.findIndex(
-            (candidate) => candidate.node.token === node.node.token,
-          )
-        ];
-      if (!entry.ref) continue;
-      const locator = page.locator('aria-ref=' + entry.ref);
+    for (const { node } of observation.nodes) {
+      if (!node) continue;
+      const ref = refs.get(node.token);
+      const locator = page.getByRef(ref);
       if ((await locator.count()) !== 1) fail('stale');
       const handle = await locator.elementHandle({ timeout: timeout() });
       if (!handle || (await handle.ownerFrame()) !== page.mainFrame())
         fail('stale');
-      tokens.set(node.node.token, { ref: entry.ref, handle });
+      tokens.set(node.token, { ref, handle });
     }
     const after = await documentMarker();
     if (
@@ -3305,20 +3514,43 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       document,
       marker: evidence.marker,
       fingerprint: evidence.fingerprint,
+      loading: evidence.loading,
     };
-    return { contextId, pageId, document, observation, counters: counters() };
+    return { contextId, pageId, document, observation };
   }
-  async function observe(artifacts = []) {
+  async function verifyCurrent() {
+    if (!latest) fail('stale');
+    const current = await currentEvidence();
+    if (
+      current.marker.token !== latest.marker.token ||
+      current.marker.revision !== latest.marker.revision ||
+      current.fingerprint !== latest.fingerprint
+    )
+      fail('stale');
+  }
+  async function observe(artifacts = [], afterScroll = false) {
+    const scrollDeadline = afterScroll ? now() + 1000 : 0;
+    if (afterScroll) endEffect();
     // Asynchronous JS forms may mutate while their read-only evidence is being
     // collected. Re-read evidence only; never repeat the dispatched action.
     for (let attempt = 0; ; attempt++) {
       try {
-        return await observeOnce(artifacts);
+        const result = await observeOnce(artifacts);
+        endEffect();
+        if (afterScroll) {
+          // Chromium may dispatch a wheel event before it updates layout.
+          // Compare the boxes too, since scrolling need not mutate the DOM.
+          await new Promise((resolve) =>
+            setTimeout(resolve, Math.min(50, timeout())),
+          );
+          await verifyCurrent();
+        }
+        return result;
       } catch (error) {
         if (
           !(error instanceof BrowserWorkerError) ||
           error.code !== 'stale' ||
-          attempt >= 2
+          (attempt >= 2 && now() >= scrollDeadline)
         )
           throw error;
         timeout();
@@ -3329,7 +3561,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
   async function pinNode(token) {
     const known = tokens.get(token);
     if (!known) fail('stale');
-    const locator = page.locator('aria-ref=' + known.ref);
+    const locator = page.getByRef(known.ref);
     if ((await locator.count()) !== 1) fail('stale');
     const resolved = await locator.elementHandle({ timeout: timeout() });
     if (!resolved) fail('stale');
@@ -3374,6 +3606,50 @@ export async function createMaintainedSession(bootstrap, dependencies) {
     });
     return allowedRoute(destination.value, destination.method);
   }
+  function endEffect() {
+    admittedNavigationAuthority = undefined;
+    ownerNavigationActive = false;
+    network.effectActive =
+      bootstrap.profile?.ownerLogin === true || ownerControl;
+    network.navigationRemaining = 0;
+    network.navigationRouteId = undefined;
+    network.downloadRouteId = undefined;
+    expectedNavigation = undefined;
+  }
+  async function settleSearch() {
+    // Close all ordinary action permissions before waiting for the site's debounce.
+    endEffect();
+    const search = network.search;
+    search.until = Math.min(expiresAtMs, now() + 1500);
+    while (search.started ? !search.settled : now() < search.until) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(35, timeout())),
+      );
+    }
+    network.search = undefined;
+    if (search.settled) {
+      // The old results can stay still until rendering starts. If the page
+      // already updated or the results are identical, use the bounded fallback.
+      const until = now() + 750;
+      let last = await documentMarker();
+      let changed = false;
+      let quiet = 0;
+      while (quiet < 2 && now() < until) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(60, timeout(), until - now())),
+        );
+        const current = await documentMarker();
+        if (
+          current.token !== last.token ||
+          current.revision !== last.revision
+        ) {
+          changed = true;
+          quiet = 0;
+        } else if (changed) quiet++;
+        last = current;
+      }
+    }
+  }
   async function execute(message) {
     let dispatched = false;
     try {
@@ -3416,16 +3692,8 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       if (['navigate', 'navigateUrl'].includes(operation.kind))
         redirectHops = 0;
       if (actionsUsed >= scope.limits.actions) fail('limitsExceeded');
-      if (!['navigate', 'navigateUrl', 'observe'].includes(operation.kind)) {
-        if (!latest) fail('stale');
-        const current = await currentEvidence();
-        if (
-          current.marker.token !== latest.marker.token ||
-          current.marker.revision !== latest.marker.revision ||
-          current.fingerprint !== latest.fingerprint
-        )
-          fail('stale');
-      }
+      if (!['navigate', 'navigateUrl', 'observe'].includes(operation.kind))
+        await verifyCurrent();
       const handle = operation.node
         ? await pinNode(operation.node.token)
         : undefined;
@@ -3468,6 +3736,19 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       timeout();
       actionsUsed++;
       network.effectActive = !['observe', 'download'].includes(operation.kind);
+      if (
+        scope.interactive?.typesenseOrigin &&
+        [
+          'navigate',
+          'navigateUrl',
+          'click',
+          'type',
+          'selectOption',
+          'pressKey',
+        ].includes(operation.kind)
+      ) {
+        network.search = { until: expiresAtMs, started: false, settled: false };
+      }
       const navigates =
         operation.kind === 'navigate' ||
         operation.kind === 'navigateUrl' ||
@@ -3523,7 +3804,10 @@ export async function createMaintainedSession(bootstrap, dependencies) {
           break;
         case 'selectOption':
           dispatched = true;
-          await handle.selectOption(operation.value, { timeout: timeout() });
+          await handle.selectOption(
+            scope.interactive ? { label: operation.value } : operation.value,
+            { timeout: timeout() },
+          );
           break;
         case 'pressKey':
           dispatched = true;
@@ -3564,6 +3848,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         }
       }
       timeout();
+      if (network.search) await settleSearch();
       if (operation.kind === 'observe' && operation.screenshot) {
         const image = await page.screenshot({
           type: 'jpeg',
@@ -3576,7 +3861,26 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         });
         artifacts.push(await writeArtifact('screenshot', image));
       }
-      return await observe(artifacts);
+      let result = await observe(
+        artifacts,
+        Boolean(scope.interactive) && operation.kind === 'scroll',
+      );
+      // An accessible loading notice can outlive the load event. Allow a
+      // bounded read-only refresh before publishing references to the caller.
+      const until = now() + 1500;
+      while (latest.loading && !artifacts.length && now() < until) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(75, timeout())),
+        );
+        const current = await documentMarker();
+        if (
+          current.token !== latest.marker.token ||
+          current.revision !== latest.marker.revision
+        )
+          result = await observe();
+      }
+      timeout();
+      return { ...result, counters: counters() };
     } catch (error) {
       const failure = staticFailure(
         fatal ??
@@ -3596,14 +3900,8 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         retire(failure.code);
       throw failure;
     } finally {
-      admittedNavigationAuthority = undefined;
-      ownerNavigationActive = false;
-      network.effectActive =
-        bootstrap.profile?.ownerLogin === true || ownerControl;
-      network.navigationRemaining = 0;
-      network.navigationRouteId = undefined;
-      network.downloadRouteId = undefined;
-      expectedNavigation = undefined;
+      network.search = undefined;
+      endEffect();
     }
   }
   try {
@@ -3699,6 +3997,9 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         '--proxy-bypass-list=<-loopback>',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--disable-background-networking',
+        // The pinned browser can still request a component on startup. Keep
+        // that request local so it cannot race the first navigation.
+        '--component-updater=url-source=about:blank,disable-pings',
         // A disposable browser has no Chromium account. Keep its built-in
         // ListAccounts retries local without exempting any site from the proxy.
         '--gaia-config-contents={"urls":{"list_accounts_url":{"url":"about:blank"}}}',
@@ -3710,7 +4011,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
     const contextOptions = {
       serviceWorkers: 'block',
       acceptDownloads: false,
-      viewport: { width: 1024, height: 768 },
+      viewport,
       permissions: [],
       ignoreHTTPSErrors: false,
       bypassCSP: false,
@@ -3722,7 +4023,15 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       windowsPath.join(bootstrap.privateRoot, 'profile-context'),
       { ...launchOptions, ...contextOptions },
     );
-    for (const startupPage of context.pages()) await startupPage.close();
+    // Headed Chromium can exit when its last tab closes. Keep one blank tab
+    // until the guarded page exists, then close it before any navigation.
+    const startupPages = context.pages();
+    const startupTab = launchOptions.headless
+      ? undefined
+      : startupPages.find((tab) => tab.url() === 'about:blank');
+    for (const startupPage of startupPages) {
+      if (startupPage !== startupTab) await startupPage.close();
+    }
     if (!bootstrap.profile && !scope.interactive) {
       // Chromium reads prediction settings from its startup profile. Keep
       // anonymous task data in a separate, non-persistent context.
@@ -3825,6 +4134,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
     expectPage = true;
     const created = await context.newPage();
     if (page !== created || expectPage) fail('unavailable');
+    if (startupTab) await startupTab.close();
     timeout();
     await documentMarker();
     if (bootstrap.profile?.ownerLogin) {
@@ -4038,7 +4348,6 @@ export async function runCli(options = {}) {
     const bootstrap = await loadBootstrap(bootstrapPath, cwd);
     const runtime = async (onFatal, signal, profileKey) => {
       const { chromium } = await import('playwright-core');
-      const { yaml } = require('playwright-core/lib/utilsBundle');
       const authenticatedBootstrap = bootstrap.profile
         ? {
             ...bootstrap,
@@ -4047,7 +4356,6 @@ export async function runCli(options = {}) {
         : bootstrap;
       return createMaintainedSession(authenticatedBootstrap, {
         chromium,
-        yaml,
         environment: browserEnvironment,
         onFatal,
         signal,
