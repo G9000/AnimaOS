@@ -529,7 +529,7 @@ test('mobile chat keeps its navigation on screen and reports disconnection', asy
 test('keyboard can submit companion setup after entering a valid folder', async ({
   page,
 }) => {
-  await installApiFixture(page);
+  const fixture = await installApiFixture(page);
   await page.goto('/');
   await startSetup(page);
   const folder = page.getByRole('textbox', { name: 'Workspace folder' });
@@ -541,7 +541,10 @@ test('keyboard can submit companion setup after entering a valid folder', async 
   await folder.press('Enter');
   await expect(
     page.getByRole('heading', { name: 'Choose a model' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Create workspace' }).press('Enter');
+  ).toBeFocused();
+  const create = page.getByRole('button', { name: 'Create workspace' });
+  await expect(create).toBeEnabled();
+  await create.press('Enter');
   await expect(page.getByPlaceholder('Message Anima…')).toBeVisible();
+  expect(fixture.bootstraps).toHaveLength(1);
 });
