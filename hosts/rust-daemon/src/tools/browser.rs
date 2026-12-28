@@ -1,6 +1,9 @@
 use super::*;
 use crate::browser::transport::BrowserDocumentWitness;
-use anima_service_adapters::browser::{BrowserEffect, BrowserErrorCode, BrowserOperation};
+use anima_service_adapters::browser::{
+    BrowserEffect, BrowserErrorCode, BrowserOperation, MAX_BROWSER_FRAME_BYTES,
+    MAX_BROWSER_OBSERVATION_NODES,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -10,7 +13,8 @@ pub(crate) fn browser_observation_view(
     name: &str,
     text: &str,
 ) -> Option<anima_core::tool_output_pruning::ToolObservationView> {
-    if !is_browser_tool(name) {
+    // The service validates the worker frame before adding provenance and public attachment IDs.
+    if !is_browser_tool(name) || text.len() > MAX_BROWSER_FRAME_BYTES + 8 * 1024 {
         return None;
     }
     let (header, page) = text
@@ -19,12 +23,15 @@ pub(crate) fn browser_observation_view(
     let source: Value = serde_json::from_str(header).ok()?;
     let evidence: Value = serde_json::from_str(page).ok()?;
     let generation = source["document"]["documentGeneration"].as_u64()?;
-    if evidence["documentGeneration"].as_u64()? != generation {
+    let nodes = evidence["nodes"].as_array()?;
+    if generation == 0
+        || evidence["documentGeneration"].as_u64()? != generation
+        || nodes.len() > MAX_BROWSER_OBSERVATION_NODES
+    {
         return None;
     }
     let mut facts = Vec::new();
     let mut remaining = 1200usize;
-    let nodes = evidence["nodes"].as_array()?;
     for priority in 0..3 {
         for node in nodes {
             let label = node["label"].as_str()?;

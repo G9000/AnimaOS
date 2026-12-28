@@ -206,7 +206,7 @@ impl BrowserTransportHandle for FakeHandle {
             omitted_nodes: 0,
             artifacts: self.artifact.lock().unwrap().clone().into_iter().collect(),
         };
-        if self.task.scope.interactive.is_some() {
+        if self.task.scope.interactive.is_some() && generation == 1 {
             observation.nodes[0].role = "combobox".into();
             for label in ["All", "New only"] {
                 observation.nodes.push(BrowserNode {
@@ -216,6 +216,17 @@ impl BrowserTransportHandle for FakeHandle {
                     states: vec![],
                 });
             }
+        } else if self.task.scope.interactive.is_some() {
+            observation.nodes = (0..MAX_BROWSER_OBSERVATION_NODES)
+                .map(|index| BrowserNode {
+                    node: Some(BrowserNodeRef {
+                        token: format!("node-{generation}-{index}"),
+                    }),
+                    role: "button".into(),
+                    label: format!("Result {index:03} — View available options for this listing"),
+                    states: vec![BrowserNodeState::Pressed],
+                })
+                .collect();
         }
         let document = BrowserDocumentWitness {
             document_id: "document-controlled".into(),
@@ -1389,7 +1400,9 @@ async fn selected_interactive_turn(read_only: bool, fail_navigation: bool) {
         .any(|message| message.contains("Which exact dropdown label")));
     assert!(last[0].contains("Earlier browser view"));
     assert!(!last[0].contains("node-1") && !last[0].contains("observationDigest"));
-    assert!(last[1].contains("node-2") && last[1].contains("observationDigest"));
+    assert!(last[1].len() > crate::tool_results::INLINE_LIMIT);
+    assert!(last[1].contains("node-2-127") && last[1].contains("observationDigest"));
+    assert!(!last[1].contains("inlineTruncated"));
     assert_eq!(
         requests[1]
             .messages

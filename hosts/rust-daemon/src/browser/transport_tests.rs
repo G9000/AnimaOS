@@ -108,6 +108,101 @@ fn budget(maximum: usize) -> Arc<Budget> {
     })
 }
 
+#[tokio::test]
+async fn interactive_download_keeps_pdf_kind_through_transport_and_private_files() {
+    let root = tempfile::tempdir().unwrap();
+    let install = installation(root.path());
+    let mut task = prepared(&install);
+    task.scope = crate::browser::tests::interactive_policies()
+        .policies
+        .remove("controlled-operator-policy")
+        .unwrap()
+        .template;
+    task.inputs.clear();
+    let files = PrivateFiles::create(&task.scope, &task.inputs, &task.outputs).unwrap();
+    let bytes = b"%PDF-1.7\nfixture\n%%EOF";
+    std::fs::write(&files.outputs[0].file_path, bytes).unwrap();
+    let inner = Arc::new(Inner {
+        digest: scope_digest(&task.scope).unwrap(),
+        task,
+        installation: Arc::new(install),
+        runtime: Arc::new(BrowserPhysicalRuntime::default()),
+        state: StdMutex::new(State {
+            view: BrowserTransportSnapshot {
+                context_id: Some("context".into()),
+                page_id: Some("page".into()),
+                ..Default::default()
+            },
+            files: Some(Arc::new(files)),
+            ..Default::default()
+        }),
+        opened: AtomicBool::new(true),
+        stop: CancellationToken::new(),
+        closed: Notify::new(),
+    });
+    let reply = |id: &str, kind| {
+        let observation = BrowserObservation {
+            current_url: None,
+            document_generation: 1,
+            route_id: inner.task.scope.routes[0].id.clone(),
+            nodes: vec![],
+            shortened: false,
+            omitted_nodes: 0,
+            artifacts: vec![BrowserArtifact {
+                id: id.into(),
+                kind,
+                bytes: bytes.len() as u64,
+                sha256: super::super::files::hash(bytes),
+            }],
+        };
+        BrowserTransportReply {
+            context_id: "context".into(),
+            page_id: "page".into(),
+            document: BrowserDocumentWitness {
+                document_id: "document".into(),
+                document_generation: 1,
+                observation_digest: canonical_digest(&observation).unwrap(),
+            },
+            observation,
+            counters: BrowserCounters::default(),
+        }
+    };
+    let budget = budget(65536);
+    for invalid in [
+        reply("csv_1", BrowserArtifactKind::Screenshot),
+        reply("shot_1", BrowserArtifactKind::Pdf),
+        reply("unknown", BrowserArtifactKind::Pdf),
+    ] {
+        assert_eq!(
+            code(record_reply(&inner, &invalid, &budget)),
+            BrowserErrorCode::Protocol
+        );
+    }
+    let pdf = reply("csv_1", BrowserArtifactKind::Pdf);
+    let mut legacy = scope();
+    legacy.routes[0].id.clone_from(&pdf.observation.route_id);
+    assert_eq!(
+        code(validate_observation(&legacy, &pdf.observation)),
+        BrowserErrorCode::Denied
+    );
+    record_reply(&inner, &pdf, &budget).unwrap();
+    let handle = Handle(inner.clone());
+    let verified = handle
+        .read_output(&pdf.observation.artifacts[0])
+        .await
+        .unwrap();
+    assert_eq!(verified.bytes.as_ref(), bytes);
+    let changed = reply("csv_1", BrowserArtifactKind::Text);
+    assert_eq!(
+        code(record_reply(&inner, &changed, &budget)),
+        BrowserErrorCode::Protocol
+    );
+    assert_eq!(
+        code(handle.read_output(&changed.observation.artifacts[0]).await),
+        BrowserErrorCode::Denied
+    );
+}
+
 #[test]
 fn m46_transport_strict_json_rejects_recursive_duplicates_null_unsafe_ids_and_limits() {
     for input in [
