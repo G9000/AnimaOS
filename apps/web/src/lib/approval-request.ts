@@ -14,6 +14,16 @@ export interface RequestWords {
 }
 
 const WORDS: Readonly<Record<string, RequestWords>> = {
+  desktop_observe: {
+    question: 'Look at your desktop once?',
+    yes: 'Allow once',
+    no: 'Deny',
+  },
+  desktop_act: {
+    question: 'Perform this desktop action once?',
+    yes: 'Allow once',
+    no: 'Deny',
+  },
   write_file: {
     question: 'Save this file?',
     yes: 'Save file',

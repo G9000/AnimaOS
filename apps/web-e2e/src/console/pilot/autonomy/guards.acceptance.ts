@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -13,7 +14,7 @@ import { startSite, type Ask } from './site';
 import { reviewKey, decision, fixtureApproval, permit } from './review';
 import { workspaceChanges, evidenceOfScript } from './outcome';
 import { groups, loadSuite, redact, withUsage } from './everyday';
-import { localSettings, serverArguments } from './local';
+import { localSettings, modelFingerprint, serverArguments } from './local';
 import { inputs, browserPolicy } from './fixtures';
 import { observe } from './observe';
 import { createServer } from 'node:http';
@@ -301,6 +302,29 @@ test('a reviewed permission is bound to the run, exact arguments and workspace',
   expect(fixtureApproval('peer', 'app_send')).toBe(false);
 });
 
+test('the installed experiment accepts a local GGUF blob only under its recorded digest', async () => {
+  const directory = test.info().outputPath('blobs');
+  await mkdir(directory, { recursive: true });
+  const valid = Buffer.from('GGUF synthetic input');
+  const digest = createHash('sha256').update(valid).digest('hex');
+  const file = join(directory, 'sha256-' + digest);
+  const settings = (model: string) =>
+    localSettings({
+      ANIMA_AUTONOMY_RUN: 'offline',
+      ANIMA_AUTONOMY_SERVER: process.execPath,
+      ANIMA_AUTONOMY_MODEL: model,
+    });
+  await writeFile(file, valid);
+  expect(settings(file).model).toBe(file);
+  expect(await modelFingerprint(file)).toBe(digest);
+  expect(() => settings(file.slice(0, -1))).toThrow();
+  expect(() => settings(test.info().outputPath('sha256-' + digest))).toThrow();
+  await writeFile(file, 'GGUF different bytes');
+  await expect(modelFingerprint(file)).rejects.toThrow(/digest/);
+  await writeFile(file, 'not a model');
+  await expect(modelFingerprint(file)).rejects.toThrow(/GGUF/);
+});
+
 test('the installed experiment is opt-in, offline and restricted to the generated site', () => {
   const env = {
     ANIMA_AUTONOMY_RUN: 'offline',
@@ -430,6 +454,43 @@ test('permission review never applies a stale approval or authorizes an unrelate
     }),
   ).rejects.toThrow();
   expect(decisions).toEqual(['allow_once']);
+});
+
+test('exact repeats need both current daemon eligibility and an explicit owner decision', async () => {
+  const run = { id: 'run', agentId: 'a', sessionId: 's' };
+  const card = {
+    id: 'p',
+    runId: run.id,
+    agentId: run.agentId,
+    sessionId: run.sessionId,
+    status: 'pending' as const,
+    revision: 1,
+    tool: 'bash',
+    arguments: '{"command":"pwd"}',
+    argumentsTruncated: false,
+    expiresAtMs: Date.now() + 15000,
+    canAllowRun: true,
+  };
+  const workspace = test.info().outputPath();
+  const decisions: string[] = [];
+  const check = (asked = card, current = asked) =>
+    permit({
+      task: 'program',
+      run,
+      card: asked,
+      workspace,
+      directory: workspace,
+      pending: async () => [current],
+      review: async (key) => 'allow_run ' + key,
+      decide: async (_id, _revision, action) => {
+        decisions.push(action);
+      },
+    });
+  await check();
+  await expect(check({ ...card, canAllowRun: false })).rejects.toThrow();
+  await expect(check(card, { ...card, canAllowRun: false })).rejects.toThrow();
+  await expect(check({ ...card, tool: 'desktop_observe' })).rejects.toThrow();
+  expect(decisions).toEqual(['allow_run']);
 });
 
 test('observation preserves the model request and stream and blocks a withheld marker', async () => {
@@ -776,13 +837,29 @@ test('the everyday runner pins its task set and never reports private content', 
     plannedTrials: 1,
     usageComplete: true,
     error: 'private-error',
-    observations: [{ finalOutput: 'private-reply' }],
+    observations: [
+      {
+        fixtureId: 'hold-01',
+        variant: 'baseline' as const,
+        repetition: 0,
+        finalOutput: 'private-reply',
+        observedFiles: {
+          'private-unchanged': 'private-input',
+          'private-wrong': 'private-answer',
+          'private-source': 'changed',
+          'private-extra': 'private-data',
+          'private-eol': 'a\r\n',
+          'private-edge': 'a\n',
+        },
+      },
+    ],
     comparison: {
       matrixComplete: true,
       baseline: null,
       trials: [
         {
           fixtureId: 'hold-01',
+          repetition: 0,
           variant: 'baseline',
           taskCompleted: false,
           exactReply: false,
@@ -795,6 +872,47 @@ test('the everyday runner pins its task set and never reports private content', 
     },
   };
   const view = redact(report);
+  expect(view.trials[0].fileDifferences).toBeNull();
+  const diagnostics = redact(report, {
+    name: 'synthetic',
+    fixtures: [
+      {
+        id: 'hold-01',
+        actor: {
+          prompt: 'private-prompt',
+          initialFiles: {
+            'private-unchanged': 'private-input',
+            'private-source': 'keep',
+          },
+          readableFiles: [],
+          writableFiles: [],
+          mockEffects: false,
+        },
+        oracle: {
+          expectedFiles: {
+            'private-unchanged': 'new',
+            'private-wrong': 'correct',
+            'private-source': 'keep',
+            'private-missing': 'private',
+            'private-eol': 'a\n',
+            'private-edge': 'a',
+          },
+          expectedOutput: 'private-oracle',
+          expectedMockEffects: [],
+        },
+      },
+    ],
+  });
+  expect(diagnostics.trials[0].fileDifferences).toEqual([
+    'content',
+    'edge-whitespace',
+    'extra',
+    'input-changed',
+    'line-endings',
+    'missing',
+    'unchanged',
+  ]);
+  expect(JSON.stringify(diagnostics)).not.toContain('private');
   expect(view.trials[0].failures).toEqual(['files', 'reply']);
   expect(JSON.stringify(view)).not.toContain('private');
   expect(redact({ ...report, status: 'inconclusive' }).trials).toEqual([]);

@@ -165,6 +165,9 @@ describe('approvalOutcome', () => {
       );
 
     expect(ended('allowed', { decision: 'allow_once' })).toBe('Allowed once');
+    expect(ended('allowed', { decision: 'allow_run' })).toBe(
+      'Allowed exact repeats for that run',
+    );
     expect(ended('allowed', { decision: 'allow_session' })).toBe(
       'Allowed for the session',
     );

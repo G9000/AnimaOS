@@ -28,28 +28,36 @@ async fn lookup(catalog: &RunToolCatalog, agent: &AgentState, run: &RunLink, que
 }
 
 #[tokio::test]
-async fn an_interactive_terminal_is_offered_only_where_stop_covers_every_child() {
-    let (state, agent, run, catalog) = fixture(&["app_start", "bash"]).await;
+async fn local_launchers_are_offered_only_where_stop_covers_every_child() {
+    let launchers = ["app_start", "bash", "bg_start", "acp_start"];
+    let (state, agent, run, catalog) = fixture(&launchers).await;
     state.write().await.execution = Arc::new(
         crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
     );
-    assert!(agent.config.allows_tool("app_start"));
-    assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
-    let result = lookup(&catalog, &agent, &run, "app_start").await;
-    let offered = cfg!(windows);
-    assert_eq!(
-        result["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == "app_start"),
-        offered
-    );
-    assert_eq!(
-        catalog.describe(&agent, &run, "app_start").await.is_ok(),
-        offered
-    );
-    assert_eq!(catalog.visible_tool_names().contains("app_start"), offered);
+    let offered = anima_process::Custody::supports_strong();
+    for name in launchers {
+        assert!(agent.config.allows_tool(name));
+        let result = lookup(&catalog, &agent, &run, name).await;
+        assert_eq!(
+            result["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == name),
+            offered,
+            "{name}"
+        );
+        assert_eq!(
+            catalog.describe(&agent, &run, name).await.is_ok(),
+            offered,
+            "{name}"
+        );
+        assert_eq!(
+            catalog.visible_tool_names().contains(name),
+            offered,
+            "{name}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -59,7 +67,10 @@ async fn a_shell_grant_does_not_grant_an_interactive_terminal() {
         crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
     );
     assert!(!agent.config.allows_tool("app_start"));
-    assert!(catalog.describe(&agent, &run, "bash").await.is_ok());
+    assert_eq!(
+        catalog.describe(&agent, &run, "bash").await.is_ok(),
+        anima_process::Custody::supports_strong()
+    );
     let result = lookup(&catalog, &agent, &run, "app_start").await;
     assert!(result["tools"]
         .as_array()

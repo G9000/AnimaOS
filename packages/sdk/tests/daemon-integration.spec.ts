@@ -253,20 +253,49 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       const capabilities = () =>
         client.chatCapabilities.get(state.id, session.id);
       const readOnly = await capabilities();
+      const launchers = ['bash', 'bg_start', 'app_start', 'acp_start'];
       expect(readOnly.tools.map((t) => t.name)).toContain('read_file');
-      for (const name of ['bash', 'write_file', 'spawn_helper', 'manage_mcp']) {
+      for (const name of [
+        ...launchers,
+        'write_file',
+        'spawn_helper',
+        'manage_mcp',
+      ]) {
         expect(readOnly.tools.map((t) => t.name)).not.toContain(name);
       }
+      // Linux probes PID namespace support once per daemon, independently of the grant.
+      const containmentProblem = expect.stringContaining(
+        'cannot stop every child process',
+      );
+      let canContain =
+        process.platform === 'linux' ? undefined : process.platform === 'win32';
       for (const permissionMode of ['operate', 'full_access'] as const) {
         await client.agents.update(state.id, { permissionMode });
         const current = await capabilities();
-        expect(
-          current.readiness?.tools.find((t) => t.name === 'bash'),
-        ).toMatchObject({
-          configured: true,
-          permitted: true,
-          approval: permissionMode === 'operate' ? 'ask' : 'allow',
-        });
+        canContain ??= current.tools.find(
+          (t) => t.name === 'app_start',
+        )?.available;
+        const approval = permissionMode === 'operate' ? 'ask' : 'allow';
+        const reason = canContain ? null : containmentProblem;
+        for (const name of launchers) {
+          expect(
+            current.readiness?.tools.find((t) => t.name === name),
+          ).toMatchObject({
+            installed: true,
+            configured: canContain,
+            permitted: true,
+            verified: canContain,
+            available: canContain,
+            approval,
+            reason,
+            repair: canContain ? null : 'refresh',
+          });
+          expect(current.tools.find((t) => t.name === name)).toMatchObject({
+            available: canContain,
+            approval,
+            reason,
+          });
+        }
       }
       const custom = await client.agents.update(state.id, {
         permissionMode: 'custom',

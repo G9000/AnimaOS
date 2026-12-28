@@ -14,7 +14,6 @@ use std::{
     time::Instant,
 };
 
-const TOKEN: &str = "isolated-turn-crash-owner";
 pub(super) fn durable_marker(root: &Path, name: &str, value: &str) {
     let mut f = OpenOptions::new()
         .create(true)
@@ -141,9 +140,16 @@ fn turn_crash_worker() {
             max_runs_per_agent: 1,
             ..Default::default()
         };
-        let accounts = stage == connected_accounts_tests::STAGE;
-        let model: Arc<dyn ModelAdapter> = if accounts {
-            Arc::new(connected_accounts_tests::ObedientModel(root.clone()))
+        let simulated = matches!(
+            stage.as_str(),
+            connected_accounts_tests::STAGE | connected_accounts_tests::ROUND_TRIP
+        );
+        let model: Arc<dyn ModelAdapter> = if simulated || connected_accounts_tests::is_live(&stage)
+        {
+            Arc::new(connected_accounts_tests::AccountModel {
+                root: root.clone(),
+                follow_inbox_orders: stage == connected_accounts_tests::STAGE,
+            })
         } else {
             Arc::new(CrashModel {
                 root: root.clone(),
@@ -234,7 +240,14 @@ fn turn_crash_worker() {
             durable_marker(&root, "usage-saved", "durable-before-history-worker");
             std::future::pending::<()>().await;
         }
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = if stage == connected_accounts_tests::LIVE_CALENDAR {
+            connected_accounts_tests::CALLBACK_ADDRESS
+        } else {
+            "127.0.0.1:0"
+        };
+        let listener = TcpListener::bind(address)
+            .await
+            .expect("bind private test daemon");
         fs::write(
             std::env::var_os("ANIMA_TURN_CRASH_READY").unwrap(),
             listener.local_addr().unwrap().to_string(),
@@ -249,7 +262,7 @@ fn turn_crash_worker() {
             crate::voice::VoiceService::disabled(),
             crate::speech::SpeechService::disabled(),
             None,
-            if accounts {
+            if simulated {
                 connected_accounts_tests::router
             } else {
                 router_with_runtime
@@ -263,6 +276,8 @@ pub(super) struct OwnedDaemon {
     child: Child,
     url: String,
     client: reqwest::Client,
+    token: String,
+    live: bool,
     log_path: PathBuf,
 }
 impl Drop for OwnedDaemon {
@@ -273,6 +288,13 @@ impl Drop for OwnedDaemon {
 }
 impl OwnedDaemon {
     pub(super) async fn start(root: &Path, stage: &str) -> Self {
+        let namespace = uuid::Uuid::new_v4().simple().to_string();
+        Self::start_scoped(root, stage, &namespace).await
+    }
+    pub(super) async fn start_scoped(root: &Path, stage: &str, namespace: &str) -> Self {
+        crate::keychain::validate_namespace(namespace).expect("isolated keychain namespace");
+        let token = uuid::Uuid::new_v4().to_string();
+        let live = connected_accounts_tests::is_live(stage);
         let ready = root.join(format!("ready-{}", uuid::Uuid::new_v4()));
         let log = OpenOptions::new()
             .create(true)
@@ -298,7 +320,7 @@ impl OwnedDaemon {
         c.env("ANIMA_TURN_CRASH_ROOT", root)
             .env("ANIMA_TURN_CRASH_STAGE", stage)
             .env("ANIMA_TURN_CRASH_READY", &ready)
-            .env("ANIMA_LOCAL_ADMIN_TOKEN", TOKEN)
+            .env("ANIMA_LOCAL_ADMIN_TOKEN", &token)
             .env("ANIMAOS_RS_MEMORY_EMBEDDINGS", "local")
             .env(
                 "ANIMAOS_RS_CONTROL_PLANE_FILE",
@@ -310,13 +332,16 @@ impl OwnedDaemon {
             )
             .env("ANIMAOS_RS_MEMORY_FILE", root.join("memory.json"))
             .env("ANIMAOS_WORKSPACE_ROOT", root.join("workspace"))
-            .env(
-                "ANIMAOS_RS_KEYCHAIN_NAMESPACE",
-                format!("turn-crash-{}", uuid::Uuid::new_v4()),
-            )
+            .env("ANIMAOS_RS_KEYCHAIN_NAMESPACE", namespace)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log.try_clone().unwrap()))
             .stderr(Stdio::from(log));
+        if live {
+            c.current_dir(root);
+        }
+        if stage == connected_accounts_tests::LIVE_CALENDAR {
+            connected_accounts_tests::configure_calendar_worker(&mut c);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -326,9 +351,13 @@ impl OwnedDaemon {
         let mut d = Self {
             child,
             url: String::new(),
+            token,
+            live,
             log_path: root.join("worker.log"),
             client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(3))
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(if live { 60 } else { 3 }))
                 .build()
                 .unwrap(),
         };
@@ -351,7 +380,7 @@ impl OwnedDaemon {
             assert!(
                 d.child.try_wait().unwrap().is_none(),
                 "worker exited: {}",
-                fs::read_to_string(root.join("worker.log")).unwrap_or_default()
+                d.diagnostics()
             );
             assert!(Instant::now() < deadline, "worker readiness timeout");
             tokio::time::sleep(Duration::from_millis(30)).await;
@@ -360,6 +389,22 @@ impl OwnedDaemon {
     }
     pub(super) fn address(&self, route: &str) -> String {
         format!("{}{route}", self.url)
+    }
+    fn diagnostics(&self) -> String {
+        if self.live {
+            "private account test, worker log withheld".into()
+        } else {
+            fs::read_to_string(&self.log_path).unwrap_or_default()
+        }
+    }
+    pub(super) async fn post_without_owner(&self, route: &str) -> u16 {
+        self.client
+            .post(self.address(route))
+            .send()
+            .await
+            .expect("anonymous test request")
+            .status()
+            .as_u16()
     }
     pub(super) fn kill(&mut self) {
         self.child.kill().unwrap();
@@ -375,7 +420,7 @@ impl OwnedDaemon {
         let mut r = self
             .client
             .request(method.parse().unwrap(), format!("{}{route}", self.url))
-            .bearer_auth(TOKEN);
+            .bearer_auth(&self.token);
         if method != "GET" && !body.is_null() {
             r = r.json(&body);
         }
@@ -385,7 +430,7 @@ impl OwnedDaemon {
         let response = r.send().await.unwrap_or_else(|error| {
             panic!(
                 "{method} {route} failed: {error}; worker log: {}",
-                fs::read_to_string(&self.log_path).unwrap_or_default()
+                self.diagnostics()
             )
         });
         let status = response.status().as_u16();
@@ -401,7 +446,14 @@ impl OwnedDaemon {
         key: Option<&str>,
     ) -> Value {
         let (s, v) = self.request(method, route, body, key).await;
-        assert!((200..300).contains(&s), "{method} {route}: {s} {v}");
+        if self.live {
+            assert!(
+                (200..300).contains(&s),
+                "{method} {route}: HTTP {s}, private response withheld"
+            );
+        } else {
+            assert!((200..300).contains(&s), "{method} {route}: {s} {v}");
+        }
         v
     }
     pub(super) async fn setup(&self, root: &Path) -> (String, String) {
@@ -453,13 +505,20 @@ impl OwnedDaemon {
             .clone()
     }
     pub(super) async fn wait_run(&self, agent: &str, id: &str, status: &str) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(if self.live { 75 } else { 30 });
         loop {
             let r = self.run(agent, id).await;
             if r["status"] == status {
                 return r;
             }
-            assert!(Instant::now() < deadline, "run did not reach {status}: {r}");
+            if self.live {
+                assert!(
+                    Instant::now() < deadline,
+                    "private account run did not reach {status}"
+                );
+            } else {
+                assert!(Instant::now() < deadline, "run did not reach {status}: {r}");
+            }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
     }

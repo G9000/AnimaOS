@@ -154,6 +154,11 @@ impl PermissionMode {
     }
 
     pub(crate) fn permits(config: &AgentConfig, name: &str) -> bool {
+        if crate::tools::desktop::is_tool(name) {
+            return Self::of(config) == Some(Self::Custom)
+                && config.allows_tool("desktop_observe")
+                && config.allows_tool(name);
+        }
         Self::of(config) != Some(Self::ReadOnly)
             || INSPECTION.contains(&name)
             || ACCOUNT_READS.contains(&name)
@@ -231,7 +236,7 @@ impl PermissionMode {
         };
         PermissionUndo {
             autonomy: state.autonomy.set(record),
-            policy: state.approvals.set_policy(id, policy),
+            policy: state.set_approval_policy(id, policy),
         }
     }
 }
@@ -244,6 +249,34 @@ pub(crate) struct PermissionUndo {
 impl PermissionUndo {
     pub(crate) fn restore(self, state: &mut DaemonState, id: &str) {
         state.autonomy.restore(id, self.autonomy);
-        state.approvals.restore_policy(id, self.policy);
+        state.restore_approval_policy(id, self.policy);
+    }
+}
+
+impl DaemonState {
+    fn revoke_blocked_programs(&self, agent_id: &str, policy: ApprovalPolicy) {
+        if policy.exec == PolicyAction::Deny
+            && self.approvals.policy(agent_id).exec != PolicyAction::Deny
+        {
+            crate::tools::process::revoke_all(&self.process_manager, agent_id);
+        }
+    }
+
+    pub(crate) fn set_approval_policy(
+        &mut self,
+        agent_id: &str,
+        policy: ApprovalPolicy,
+    ) -> Option<ApprovalPolicy> {
+        self.revoke_blocked_programs(agent_id, policy);
+        self.approvals.set_policy(agent_id, policy)
+    }
+
+    pub(crate) fn restore_approval_policy(
+        &mut self,
+        agent_id: &str,
+        previous: Option<ApprovalPolicy>,
+    ) {
+        self.revoke_blocked_programs(agent_id, previous.unwrap_or_default());
+        self.approvals.restore_policy(agent_id, previous);
     }
 }

@@ -26,6 +26,34 @@ describe('session review state', () => {
     expect(reviewLiteral('line\nnext')).toBe('line\nnext');
   });
 
+  it('rejects stale or broadened run approval choices before submission', () => {
+    const item = approval({
+      tool: 'bash',
+      arguments: '{"command":"pwd"}',
+      canAllowRun: true,
+    });
+    const choice = { revision: 1, decision: 'allow_run' } as const;
+    expect(approvalInputError(item, choice)).toBeNull();
+    expect(
+      approvalInputError(item, { ...choice, matcher: item.suggestedMatcher }),
+    ).toContain('matcher');
+    expect(
+      approvalInputError({ ...item, canAllowRun: false }, choice),
+    ).toContain('unavailable');
+    for (const tool of ['desktop_observe', 'desktop_act']) {
+      const desktop = { ...item, tool };
+      for (const decision of [
+        'allow_run',
+        'allow_session',
+        'allow_always',
+      ] as const) {
+        expect(
+          approvalInputError(desktop, { revision: 1, decision }),
+        ).toContain('unavailable');
+      }
+    }
+  });
+
   it('blocks expired requests and unsafe scoped grants but permits allow-once for truncated data', () => {
     const item = approval({ argumentsTruncated: true });
     expect(

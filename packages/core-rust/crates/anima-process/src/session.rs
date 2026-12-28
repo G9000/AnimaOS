@@ -3,10 +3,9 @@
 //!
 //! - The screen is a `vt100` model, so a full-screen app reads as its visible
 //!   rows; the transcript is the plain text that scrolled past.
-//! - Unix: the app runs under [`Custody`](crate::Custody) (its PTY child leads a
-//!   new process group, inside a cgroup leaf when delegated) and Stop retires
-//!   the tree. Windows: the app joins a Job Object before it runs and Stop ends
-//!   the job.
+//! - [`AppSession::start_contained`] uses a private PID namespace on supported
+//!   Linux hosts or a Job Object on Windows. [`AppSession::start`] also accepts
+//!   cooperative Unix custody where a detached process can outlive the session.
 //! - Terminal queries that reach us are answered here, since no terminal sits
 //!   behind the session.
 #[cfg(windows)]
@@ -197,10 +196,11 @@ pub struct AppSession {
 
 impl AppSession {
     pub fn start(config: AppSessionConfig) -> std::io::Result<Self> {
-        Self::start_with_requirement(config, false)
+        Self::start_with_requirement(config, false, || Ok(()))
     }
 
-    /// Check terminal backends without allocating a PTY, cgroup or child process.
+    /// Check terminal backends without allocating a PTY. The first Linux check
+    /// probes the kernel with a fixed command and an empty environment.
     /// The actual launch still checks the custody obtained for that session.
     pub fn supports_contained_start() -> bool {
         backend::supports_contained_start()
@@ -208,15 +208,24 @@ impl AppSession {
 
     /// Start only when detached descendants can also be retired by Stop.
     pub fn start_contained(config: AppSessionConfig) -> std::io::Result<Self> {
-        Self::start_with_requirement(config, true)
+        Self::start_contained_checked(config, || Ok(()))
+    }
+
+    /// Apply a caller's cancellation and approval checks at the launch boundary.
+    pub fn start_contained_checked(
+        config: AppSessionConfig,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> std::io::Result<Self> {
+        Self::start_with_requirement(config, true, revalidate)
     }
 
     fn start_with_requirement(
         config: AppSessionConfig,
         require_strong: bool,
+        revalidate: impl Fn() -> std::io::Result<()>,
     ) -> std::io::Result<Self> {
         let (cols, rows) = (config.cols.max(10), config.rows.max(2));
-        let launched = backend::launch(&config, (cols, rows), require_strong)?;
+        let launched = backend::launch(&config, (cols, rows), require_strong, revalidate)?;
         let writer = Arc::new(Mutex::new(launched.writer));
 
         let now = Instant::now();

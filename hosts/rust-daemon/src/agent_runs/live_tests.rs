@@ -77,6 +77,11 @@ async fn a_run_announces_its_start_text_messages_and_result_in_order() {
     assert_eq!(completed["run"]["replyMessageId"], messages[1]["messageId"]);
     assert_eq!(completed["run"]["steps"][0]["stepId"], step_id.as_str());
     assert_eq!(completed["run"]["steps"][0]["usage"]["totalTokens"], 12);
+    assert_eq!(
+        completed["run"]["steps"][0]["usage"]["usageStatus"],
+        "known"
+    );
+    assert_eq!(completed["run"]["usage"]["usageStatus"], "known");
     for event in &events {
         assert_eq!(event["agentId"], agent_id.as_str());
         assert_eq!(event["sessionId"], "chat:live");
@@ -166,6 +171,293 @@ async fn a_completed_run_records_a_usage_row_per_model_call_after_a_flush() {
     }
 }
 
+#[tokio::test]
+async fn fallback_usage_is_isolated_from_the_failed_attempt() {
+    use anima_core::{AgentConfigUpdate, ModelChoice, TokenUsage, TokenUsageStatus};
+
+    for (complete, fallback_complete, fallback_fails, expected) in [
+        (false, false, false, TokenUsageStatus::Unknown),
+        (true, false, false, TokenUsageStatus::Unknown),
+        (true, true, false, TokenUsageStatus::Known),
+        (true, false, true, TokenUsageStatus::Partial),
+        (true, true, true, TokenUsageStatus::Known),
+    ] {
+        let fallback_tokens = if fallback_fails { 11 } else { 0 };
+        let model = ScriptedModel::new(vec![
+            Step::FailAfterUsage {
+                usage: TokenUsage {
+                    prompt_tokens: 7,
+                    total_tokens: 7,
+                    ..TokenUsage::default()
+                },
+                complete,
+            },
+            if fallback_fails {
+                Step::FailAfterUsage {
+                    usage: TokenUsage {
+                        prompt_tokens: fallback_tokens,
+                        total_tokens: fallback_tokens,
+                        ..TokenUsage::default()
+                    },
+                    complete: fallback_complete,
+                }
+            } else {
+                Step::Report {
+                    usage: TokenUsage::default(),
+                    complete: fallback_complete,
+                }
+            },
+        ]);
+        let (coordinator, agent_id) = coordinator_with(model).await;
+        coordinator
+            .state
+            .write()
+            .await
+            .update_agent(
+                &agent_id,
+                AgentConfigUpdate {
+                    fallbacks: Some(vec![ModelChoice {
+                        provider: "anthropic".into(),
+                        model: "claude-fable-5-1".into(),
+                    }]),
+                    ..AgentConfigUpdate::default()
+                },
+            )
+            .unwrap();
+        let result = coordinator
+            .run(chat_request(&agent_id, "chat:usage", "retry"))
+            .await
+            .unwrap();
+        assert_eq!(
+            result.result.status,
+            if fallback_fails { "error" } else { "success" },
+            "{:?}",
+            result.result.error
+        );
+        assert_eq!(
+            result.agent.state.token_usage.total_tokens,
+            7 + fallback_tokens
+        );
+        let rows = flushed_usage(&coordinator, &agent_id).await;
+        assert_eq!(rows.len(), 2);
+        let primary = rows.iter().find(|row| row.model == "gpt-5.4").unwrap();
+        assert_eq!(primary.provider, "openai");
+        assert_eq!(primary.total_tokens, 7);
+        assert_eq!(
+            primary.usage_status,
+            Some(if complete {
+                TokenUsageStatus::Known
+            } else {
+                TokenUsageStatus::Partial
+            })
+        );
+        assert_eq!(primary.cost_micros.is_some(), complete);
+        let row = rows
+            .iter()
+            .find(|row| row.model == "claude-fable-5-1")
+            .unwrap();
+        assert_ne!(primary.id, row.id);
+        assert_eq!(row.provider, "anthropic");
+        assert_eq!(row.total_tokens, fallback_tokens);
+        assert_eq!(row.usage_status, Some(expected));
+        if fallback_tokens == 0 {
+            assert_eq!(row.cost_micros, fallback_complete.then_some(0));
+        } else {
+            assert_eq!(
+                row.cost_micros.is_some_and(|cost| cost > 0),
+                fallback_complete
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancelled_fallback_without_counters_cannot_be_priced_as_the_free_primary() {
+    use anima_core::{AgentConfigUpdate, ModelChoice, TokenUsageStatus};
+
+    let model = ScriptedModel::new(vec![
+        Step::Fail("Anthropic stream error: overloaded_error"),
+        Step::Hold(vec!["Half"]),
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model).await;
+    let hub = {
+        let mut state = coordinator.state.write().await;
+        state.monthly_spend_limit_micros = Some(1_000_000);
+        state
+            .update_agent(
+                &agent_id,
+                AgentConfigUpdate {
+                    provider: Some("ollama".into()),
+                    model: Some("local".into()),
+                    fallbacks: Some(vec![ModelChoice {
+                        provider: "openai".into(),
+                        model: "gpt-5.4".into(),
+                    }]),
+                    ..AgentConfigUpdate::default()
+                },
+            )
+            .unwrap();
+        state.live.clone()
+    };
+    let mut subscription = hub.subscribe(&agent_id).unwrap();
+    let running = {
+        let coordinator = coordinator.clone();
+        let request = chat_request(&agent_id, "chat:stopped", "think");
+        tokio::spawn(async move { coordinator.run(request).await })
+    };
+    let events = events_until(&mut subscription, "step.delta").await;
+    let run_id = events.last().unwrap()["runId"].as_str().unwrap();
+    hub.runs().control(run_id).unwrap().cancel.cancel();
+    within("the run", running).await.unwrap().unwrap();
+    let rows = flushed_usage(&coordinator, &agent_id).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider, "openai");
+    assert_eq!(rows[0].model, "gpt-5.4");
+    assert_eq!(rows[0].usage_status, Some(TokenUsageStatus::Unknown));
+    assert_eq!(rows[0].cost_micros, None);
+    assert!(coordinator.enforce_monthly_spend_limit().await.is_err());
+}
+
+#[tokio::test]
+async fn a_run_without_a_model_receipt_does_not_taint_later_usage_after_restart() {
+    use anima_core::TokenUsageStatus;
+    use std::sync::Arc;
+    use tokio::sync::{RwLock, Semaphore};
+
+    let model = ScriptedModel::new(vec![
+        Step::Fail("no provider configured"),
+        Step::Text(vec!["answer"]),
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model.clone()).await;
+    let first = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "first"))
+        .await
+        .unwrap();
+    assert_eq!(first.result.status, "error");
+    assert!(first.agent.message_count > 0);
+    assert!(flushed_usage(&coordinator, &agent_id).await.is_empty());
+    let saved = coordinator.state.read().await.control_plane_snapshot();
+    assert!(saved.agent_usage[&agent_id].is_empty());
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let mut restored = crate::state::DaemonState::with_model_adapter(model);
+    restored
+        .restore_control_plane_snapshot(serde_json::from_slice(&bytes).unwrap())
+        .unwrap();
+    let coordinator = super::AgentRunCoordinator::new(
+        Arc::new(RwLock::new(restored)),
+        Arc::new(Semaphore::new(8)),
+    );
+    let second = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "second"))
+        .await
+        .unwrap();
+    assert_eq!(second.agent.state.token_usage.total_tokens, 12);
+    assert_eq!(
+        second.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Known)
+    );
+}
+
+#[tokio::test]
+async fn agent_usage_survives_missing_counts_history_flush_and_restart() {
+    use anima_core::{TokenUsage, TokenUsageStatus};
+
+    let model = ScriptedModel::new(vec![
+        Step::Report {
+            usage: TokenUsage::default(),
+            complete: false,
+        },
+        Step::Text(vec!["answer"]),
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model).await;
+    let first = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "first"))
+        .await
+        .unwrap();
+    let first = serde_json::to_value(first).unwrap();
+    let usage = &first["agent"]["state"]["tokenUsage"];
+    assert_eq!(usage["usageStatus"], "unknown");
+    assert_eq!(usage["totalTokens"], 0);
+    let second = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "second"))
+        .await
+        .unwrap();
+    assert_eq!(second.agent.state.token_usage.total_tokens, 12);
+    assert_eq!(
+        second.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+    let rows = flushed_usage(&coordinator, &agent_id).await;
+    assert_eq!(rows.len(), 2);
+    let missing = rows.iter().find(|row| row.total_tokens == 0).unwrap();
+    assert_eq!(missing.usage_status, Some(TokenUsageStatus::Unknown));
+    assert_eq!(missing.cost_micros, None);
+    let counted = rows.iter().find(|row| row.total_tokens == 12).unwrap();
+    assert_eq!(counted.usage_status, Some(TokenUsageStatus::Known));
+    assert!(counted.cost_micros.is_some());
+
+    let saved = coordinator.state.read().await.control_plane_snapshot();
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let mut restored = crate::state::DaemonState::new();
+    restored
+        .restore_control_plane_snapshot(serde_json::from_slice(&bytes).unwrap())
+        .unwrap();
+    let snapshot = restored.get_agent(&agent_id).unwrap();
+    let response = crate::routes::AgentRuntimeSnapshotResponse::new(&snapshot, &restored);
+    assert_eq!(response.state.token_usage.total_tokens, 12);
+    assert_eq!(
+        response.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+}
+
+#[tokio::test]
+async fn agent_usage_keeps_explicit_zero_and_partial_counts_distinct() {
+    use anima_core::{TokenUsage, TokenUsageStatus};
+
+    let model = ScriptedModel::new(vec![
+        Step::Report {
+            usage: TokenUsage::default(),
+            complete: true,
+        },
+        Step::Report {
+            usage: TokenUsage {
+                prompt_tokens: 8,
+                total_tokens: 8,
+                ..TokenUsage::default()
+            },
+            complete: false,
+        },
+    ]);
+    let (coordinator, agent_id) = coordinator_with(model).await;
+    let zero = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "first"))
+        .await
+        .unwrap();
+    assert_eq!(zero.agent.state.token_usage.total_tokens, 0);
+    assert_eq!(
+        zero.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Known)
+    );
+    let mixed = coordinator
+        .run(chat_request(&agent_id, "chat:usage", "second"))
+        .await
+        .unwrap();
+    assert_eq!(mixed.agent.state.token_usage.total_tokens, 8);
+    assert_eq!(
+        mixed.agent.state.token_usage.usage_status,
+        Some(TokenUsageStatus::Partial)
+    );
+    let rows = flushed_usage(&coordinator, &agent_id).await;
+    assert_eq!(rows.len(), 2);
+    let zero = rows.iter().find(|row| row.total_tokens == 0).unwrap();
+    assert_eq!(zero.usage_status, Some(TokenUsageStatus::Known));
+    assert_eq!(zero.cost_micros, Some(0));
+    let partial = rows.iter().find(|row| row.total_tokens == 8).unwrap();
+    assert_eq!(partial.usage_status, Some(TokenUsageStatus::Partial));
+    assert_eq!(partial.cost_micros, None);
+}
+
 /// M8 Task 4 with Task 1: a stopped call keeps the usage its provider
 /// already reported, and the run's mirror records it.
 #[tokio::test]
@@ -206,6 +498,10 @@ async fn a_stopped_run_records_its_partial_usage_row() {
     assert_eq!(rows[0].id, format!("{run_id}:1"));
     assert_eq!(rows[0].prompt_tokens, 25);
     assert_eq!(rows[0].total_tokens, 25);
+    assert_eq!(
+        rows[0].usage_status,
+        Some(anima_core::TokenUsageStatus::Partial)
+    );
     assert_eq!(rows[0].source, crate::usage::UsageSource::Api);
 }
 
@@ -314,6 +610,13 @@ async fn a_rejected_commit_is_announced_as_a_failed_run_without_its_messages() {
     let failed = events.last().unwrap();
     assert_eq!(failed["run"]["error"]["code"], "commit_rejected");
     assert_eq!(failed["run"]["replyMessageId"], Value::Null);
+    assert_eq!(failed["run"]["usage"]["usageStatus"], "known");
+    assert!(!coordinator
+        .state
+        .read()
+        .await
+        .agent_usage
+        .contains_key(&agent_id));
 }
 
 fn run_events<'a>(events: &'a [Value], prefix: &str) -> Vec<&'a str> {
@@ -452,6 +755,11 @@ async fn a_stop_through_the_registered_control_ends_a_held_model_call() {
         "a stop is not a failure"
     );
     assert_eq!(announced["type"], expected["type"]);
+    assert_eq!(announced["run"]["usage"]["usageStatus"], "unknown");
+    assert_eq!(
+        announced["run"]["steps"][0]["usage"]["usageStatus"],
+        "unknown"
+    );
     assert_eq!(
         announced["run"], expected["run"],
         "the announced result is the ledger's"

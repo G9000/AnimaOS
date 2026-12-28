@@ -5,6 +5,7 @@ import {
   DAEMON_APPROVAL_HINT,
   DAEMON_PROVIDER_HELP,
   SINGLE_AGENT_DEFAULTS,
+  displayTokenCount,
   getErrorMessage,
   resolveDaemonModelSettings,
 } from './utils.js';
@@ -73,7 +74,7 @@ async function runSingleAgent(
 
   const duration = execution.result.durationMs ?? 0;
   console.log(
-    `\nDuration: ${duration}ms | Tokens: ${execution.agent.state.tokenUsage.totalTokens}`,
+    `\nDuration: ${duration}ms | Tokens: ${displayTokenCount(execution.agent.state.tokenUsage)}`,
   );
 }
 
@@ -104,7 +105,7 @@ async function runSwarm(
 
   const duration = execution.result.durationMs ?? 0;
   console.log(
-    `\nDuration: ${duration}ms | Tokens: ${execution.swarm.tokenUsage.totalTokens}`,
+    `\nDuration: ${duration}ms | Tokens: ${displayTokenCount(execution.swarm.tokenUsage)}`,
   );
 }
 

@@ -8,11 +8,14 @@ import {
   USAGE_EMPTY,
   USAGE_RANGES_DAYS,
   USAGE_TRUNCATED_NOTE,
+  costCell,
   costNote,
   formatCost,
   formatTokens,
+  incompleteUsage,
   sourceLabel,
   subscriptionNote,
+  tokenLabel,
   type UsageRangeDays,
 } from '../../lib/usage';
 import {
@@ -233,6 +236,7 @@ export function CostSection({
   const forecast =
     monthSummary &&
     monthTotals &&
+    monthTotals.unpricedCalls === 0 &&
     monthForecast(monthTotals.costMicros, monthSummary.at);
   const preset = LIMITS.find((amount) => amount * MICROS === monthlyLimit);
   const chooseLimit = (value: string) => {
@@ -262,7 +266,7 @@ export function CostSection({
             <SettingsRow
               title={
                 monthTotals
-                  ? `${formatCost(monthTotals.costMicros)} this month`
+                  ? `${costCell(monthTotals)} this month`
                   : monthLoaded
                     ? 'This month is not available'
                     : LOADING_TEXT
@@ -272,6 +276,8 @@ export function CostSection({
                 ([
                   forecast,
                   previousMonthTotals &&
+                    previousMonthTotals.unpricedCalls === 0 &&
+                    monthTotals.unpricedCalls === 0 &&
                     monthComparison(
                       monthTotals.costMicros,
                       previousMonthTotals.costMicros,
@@ -289,7 +295,9 @@ export function CostSection({
               description={
                 monthlyLimitState?.error && limitLoaded
                   ? monthlyLimitState.error
-                  : monthlyLimit !== null && monthTotals
+                  : monthlyLimit !== null &&
+                      monthTotals &&
+                      monthTotals.unpricedCalls === 0
                     ? `${Math.floor((monthTotals.costMicros / monthlyLimit) * 100)}% used. Everything pauses and asks you at 90%`
                     : 'Everything pauses and asks you when 90% of it is used'
               }
@@ -484,9 +492,11 @@ function CostDetails({
     }
   };
   const { totals } = view;
-  const busiestChat = [...view.sessions].sort(
-    (left, right) => right.totals.totalTokens - left.totals.totalTokens,
-  )[0];
+  const busiestChat =
+    !incompleteUsage(totals?.usageStatus) &&
+    [...view.sessions].sort(
+      (left, right) => right.totals.totalTokens - left.totals.totalTokens,
+    )[0];
   const chatName = (key: string) =>
     key === '' ? NO_SESSION_LABEL : sessionTitles[key] || key;
   const gone = view.errorStatus === 404;
@@ -527,20 +537,28 @@ function CostDetails({
       {!gone && totals && (
         <>
           <SettingsLine label="Cost">
-            <span>{formatCost(totals.costMicros)}</span>
+            <span>{costCell(totals)}</span>
           </SettingsLine>
           <SettingsLine
             label="Tokens"
-            description={`${formatTokens(totals.promptTokens)} in, ${formatTokens(totals.completionTokens)} out`}
+            description={
+              totals.usageStatus === 'unknown'
+                ? 'No model reported a token count.'
+                : totals.usageStatus === 'partial'
+                  ? 'Some token counts are missing.'
+                  : `${formatTokens(totals.promptTokens)} in, ${formatTokens(totals.completionTokens)} out`
+            }
           >
-            <span>{formatTokens(totals.totalTokens)}</span>
+            <span>
+              {tokenLabel(totals.totalTokens, totals.usageStatus, 'cell')}
+            </span>
           </SettingsLine>
           {busiestChat && (
             <SettingsLine
               label="Busiest chat"
               description={chatName(busiestChat.key)}
             >
-              <span>{formatCost(busiestChat.totals.costMicros)}</span>
+              <span>{costCell(busiestChat.totals)}</span>
             </SettingsLine>
           )}
           {view.truncated && <p role="status">{USAGE_TRUNCATED_NOTE}</p>}

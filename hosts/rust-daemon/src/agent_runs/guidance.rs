@@ -5,11 +5,11 @@ use anima_core::{AgentConfig, AgentRuntime};
 pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     runtime.add_tool_guidance(
         &["write_file"],
-        "Match the requested output format and preserve exact content when asked. Check the saved result when authorized.".into(),
+        "Match the requested output format. When extracting values, separate them from surrounding labels and commentary. For verbatim copies preserve the entire source. When authorized, compare the saved result with the original inputs and the request. A matching readback confirms only what was saved.".into(),
     );
     runtime.add_tool_guidance(
-        &["bash", "execute_code", "app_start"],
-        "Inspect available programs and their help when needed. You can write a small script to handle unfamiliar input or combine steps. Keep commands, scripts and their outputs within the authorized scope. Verify the result independently of the exit status.".into(),
+        &["bash", "execute_code", "app_start", "execution_run"],
+        "Prefer available workspace readers for simple inspections. Inspect available programs and their help when needed. For unfamiliar or binary data, find a suitable reader or write a small script. If a script is a means to the requested result, run it when authorized and inspect the output against the source. Check for partial effects after failure. Keep programs and outputs within scope.".into(),
     );
 }
 
@@ -45,7 +45,7 @@ pub(super) fn integration_setup(runtime: &mut AgentRuntime) {
     );
     runtime.add_tool_guidance(
         &["manage_mcp"],
-        "For an MCP server, use manage_mcp. Keep credentials in connector controls. Verify discovery and account access separately.".into(),
+        "Use manage_mcp only for requests to inspect or manage connections. Use the available tools to perform work on an account. If the required connection is missing, respect the owner's stopping point. Keep credentials in connector controls. Verify discovery and account access separately.".into(),
     );
 }
 

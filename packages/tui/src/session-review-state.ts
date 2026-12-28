@@ -1,4 +1,8 @@
-import type { Approval, ApprovalDecisionInput } from '@animaos/sdk';
+import {
+  approvalDecisions,
+  type Approval,
+  type ApprovalDecisionInput,
+} from '@animaos/sdk';
 
 /** Render model-authored text without granting it terminal control. */
 export function reviewLiteral(value: string): string {
@@ -39,6 +43,10 @@ export function approvalInputError(
     return 'This request has expired. Refresh the queue.';
   if (input.revision !== approval.revision)
     return 'This request changed. Review the new revision.';
+  if (!approvalDecisions(approval).includes(input.decision))
+    return 'That decision is unavailable for this request.';
+  if (input.decision === 'allow_run' && input.matcher)
+    return 'Exact repeats cannot use a matcher.';
   if (Array.from(input.note ?? '').length > 1_000)
     return 'Notes may contain at most 1,000 characters.';
   if (input.decision === 'allow_session' || input.decision === 'allow_always') {

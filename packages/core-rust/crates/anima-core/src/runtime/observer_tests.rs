@@ -882,6 +882,51 @@ fn a_completed_call_counts_its_usage_once() {
 }
 
 #[test]
+fn usage_reporting_keeps_a_streamed_subtotal_and_an_attested_zero() {
+    use crate::TokenUsageStatus;
+
+    #[derive(Default)]
+    struct Reports(Mutex<Vec<(TokenUsage, TokenUsageStatus)>>);
+    impl RunObserver for Reports {
+        fn on_frame(&self, _: RunFrame) {}
+
+        fn on_step_usage(&self, _: &str, usage: &TokenUsage, status: TokenUsageStatus) {
+            self.0.lock_recover().push((usage.clone(), status));
+        }
+    }
+    let reports = Arc::new(Reports::default());
+    for (running, attested) in [
+        (None, None),
+        (Some(usage(4, 0)), None),
+        (None, Some(TokenUsage::default())),
+    ] {
+        let sink = StepSink::new(Some(reports.clone()), "run:1".into());
+        if let Some(tokens) = running {
+            block_on(sink.emit(ModelStreamFrame::Usage(tokens))).unwrap();
+        }
+        if let Some(tokens) = attested {
+            block_on(sink.complete_usage(tokens)).unwrap();
+        }
+        block_on(sink.emit(ModelStreamFrame::Final(ModelGenerateResponse {
+            content: text("ok"),
+            tool_calls: None,
+            usage: TokenUsage::default(),
+            stop_reason: ModelStopReason::End,
+        })))
+        .unwrap();
+        sink.report_usage(&sink.take_response().unwrap().usage);
+    }
+    assert_eq!(
+        *reports.0.lock_recover(),
+        [
+            (TokenUsage::default(), TokenUsageStatus::Unknown),
+            (usage(4, 0), TokenUsageStatus::Partial),
+            (TokenUsage::default(), TokenUsageStatus::Known),
+        ]
+    );
+}
+
+#[test]
 fn partial_usage_is_none_for_a_zero_total() {
     let sink = StepSink::new(None, "run:1".into());
     assert_eq!(sink.partial_usage(), None);

@@ -130,7 +130,7 @@ async function exercise(
               prior = app.build;
               const page = await consolePage(app);
               try {
-                await setup(page, app, model.provider.model);
+                await setup(page, app, model.provider.model, 'upgrade-source');
                 priorId = (await readOwner(app)).id;
                 await app.setTools(priorId, legacy, priorPolicy);
                 files = await snapshot(app.workspace);

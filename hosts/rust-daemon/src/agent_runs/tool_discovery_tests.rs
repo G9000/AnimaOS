@@ -139,8 +139,9 @@ async fn command_search_shows_both_lifetimes_when_available() {
     assert_eq!(configs.len(), 2);
     assert!(!configs[0].allows_tool("bash"));
     assert!(!configs[0].allows_tool("app_start"));
-    assert!(configs[1].allows_tool("bash"));
-    assert_eq!(configs[1].allows_tool("app_start"), cfg!(windows));
+    let available = anima_process::Custody::supports_strong();
+    assert_eq!(configs[1].allows_tool("bash"), available);
+    assert_eq!(configs[1].allows_tool("app_start"), available);
 }
 
 #[tokio::test]
@@ -199,6 +200,7 @@ async fn file_output_guidance_only_accompanies_the_visible_writer() {
             request.system.contains("Match the requested output format"),
             index == 1
         );
+        assert_eq!(request.system.contains("extracting values"), index == 1);
         assert!(!request.system.contains("write a small script"));
     }
 }

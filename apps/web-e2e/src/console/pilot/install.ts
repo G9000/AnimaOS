@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { ApprovalPolicy } from '@animaos/sdk';
 import { expect } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../../tools/workspace-dev/src/owner-console';
@@ -103,7 +103,7 @@ export type Installation = {
   decide: (
     id: string,
     revision: number,
-    decision: 'allow_once' | 'deny',
+    decision: 'allow_once' | 'allow_run' | 'deny',
   ) => Promise<void>;
   setTools: (
     agent: string,
@@ -121,18 +121,45 @@ type Upgrade = {
   checkRestored: Check;
 };
 
+type Portable = { portableSha256: string };
+
+export function portablePilot(env: NodeJS.ProcessEnv): Portable | undefined {
+  const hash = env.ANIMA_PILOT_PORTABLE_SHA256;
+  if (hash === undefined) return;
+  assert.match(
+    hash,
+    /^[a-f0-9]{64}$/i,
+    'Expected the extracted executable digest',
+  );
+  assert.ok(
+    isAbsolute(env.ANIMA_PILOT_BINARY ?? ''),
+    'Select the extracted executable',
+  );
+  assert.ok(
+    !env.ANIMA_PILOT_BILL &&
+      !env.ANIMA_PILOT_DISCOVERY &&
+      !env.ANIMA_PILOT_UPGRADE_BINARY &&
+      !env.ANIMA_PILOT_UPGRADE_DIST &&
+      !env.ANIMA_PILOT_UPGRADE_REVISION,
+    'Portable checks require a fresh offline pilot',
+  );
+  return { portableSha256: hash.toLowerCase() };
+}
+
 export async function withInstallation(
   provider: { port: number; key: string; id: string },
   run: Check,
-  previous?: Upgrade,
+  variant?: Upgrade | Portable,
   browserConfig?: string,
 ) {
+  const previous = variant && 'source' in variant ? variant : undefined;
+  const portable = variant && 'portableSha256' in variant ? variant : undefined;
   const revision = process.env.ANIMA_PILOT_REVISION ?? '';
   assert.match(revision, /^[a-f0-9]{40}$/);
   assert.equal(
     process.platform,
     'win32',
-    'Only the Windows native install is covered',
+    'Only the Windows packages are covered',
   );
   const source = resolve(
     process.env.ANIMA_PILOT_BINARY ?? '../../target/cargo/release/anima.exe',
@@ -217,14 +244,21 @@ export async function withInstallation(
       await copyFile(stage.source, exe, constants.COPYFILE_EXCL);
       const binary = digest(await readFile(exe));
       assert.equal(binary, digest(await readFile(stage.source)));
+      if (portable) assert.equal(binary, portable.portableSha256);
       const info = invoke('build-info');
       assert.equal(
         info.status,
         0,
         'Could not read the installed build identity',
       );
-      const { version, nativeInstall, bundledUi } = JSON.parse(info.stdout);
-      assert.ok(nativeInstall === true && bundledUi === true && version);
+      const { version, nativeInstall, bundledUi, portableBuild } = JSON.parse(
+        info.stdout,
+      );
+      assert.ok(bundledUi === true && version);
+      assert.equal(nativeInstall, !portable);
+      if (portable) {
+        assert.equal(portableBuild, `ANIMAOS-PORTABLE-BUNDLED-UI[${version}]`);
+      }
       shutdownUncertain = true;
       try {
         const launch = invoke();

@@ -7,7 +7,7 @@ Use a permitted command or supported protocol for the requested result. An agent
 
 ## Approvals
 
-`bash`, `bg_start`, `bg_stop`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop` and `execute_code` are **exec** class. With the daemon default (`exec: ask`) each waits for the owner. A matching command-prefix rule covers `bash`, `bg_start`, `app_start` and `acp_start`. Picking **Operate** in settings or onboarding also sets `exec: allow`. Read tools (`bg_list`, `bg_output`, `bg_wait`, `app_read`, `app_list`, `acp_read`, `acp_list`) never ask. See [Runs and Sessions](/hosts/rust-daemon/runs/#approvals).
+`bash`, `bg_start`, `bg_stop`, `app_start`, `app_send`, `app_stop`, `acp_start`, `acp_prompt`, `acp_cancel`, `acp_stop` and `execute_code` are **exec** class. The daemon default and **Operate** both set `exec: ask`. A matching command-prefix rule covers `bash`, `bg_start`, `app_start` and `acp_start`. Read tools (`bg_list`, `bg_output`, `bg_wait`, `app_read`, `app_list`, `acp_read`, `acp_list`) never ask. See [Runs and Sessions](/hosts/rust-daemon/runs/#approvals).
 
 A rule for an HTTP client, interpreter, shell, package runner or git lets the agent act as the owner on the machine, including changing its own approval policy through the loopback API. Keep exec rules narrow.
 
@@ -17,9 +17,13 @@ A rule for an HTTP client, interpreter, shell, package runner or git lets the ag
 
 ## App Sessions
 
-The daemon requires `AppSession::start_contained`. The current terminal backends cannot guarantee that Stop will retire detached child processes. The capability view reports `app_start` as unavailable and discovery omits it, even when the owner has granted shell execution. The launch handler checks containment independently.
+The daemon requires a contained terminal. When the host cannot stop detached descendants, readiness marks `app_start` unavailable and discovery omits it even if the owner granted shell execution. The launch handler checks containment independently.
 
-The underlying terminal library supports sending text and keys, reading a screen and waiting for output. Its cooperative mode is available to embedding applications. The daemon cannot use it to satisfy a request for a contained session.
+Use `app_send` to send text and keys and `app_read` to read the terminal. The underlying library also supports a cooperative mode for embedding applications. Daemon launches require containment.
+
+## Windows desktop
+
+In a direct owner chat, a Custom grant for `desktop_observe` lets the owner select one window locally for the turn. The model receives its accessible labels and supported values. With a separate `desktop_act` grant, the model can request a button press or replace the text in an editable field. Each read and action requires one-time approval. Observe again after an action to verify the result. A browser selection disables desktop access for that turn.
 
 ## External agents
 
@@ -40,7 +44,9 @@ Each agent can have four terminal and ACP sessions open in total. Sessions can o
 
 ## Containment
 
-The daemon checks whether it can stop all descendants before launching local work. A Windows Job Object meets this requirement for commands, ACP sessions and interactive terminal programs, which all join their job before they run. The current Unix process groups and delegated cgroups cannot guarantee control of detached or migrated descendants. A refused launch leaves the program unstarted.
+The daemon checks whether it can stop all descendants before launching commands, ACP sessions and interactive terminal programs. Windows assigns each process to a Job Object before it runs. A supported Linux host creates a private PID namespace and tracks its init process with a pidfd. The daemon probes this capability as a regular user. On macOS and Linux hosts without the necessary permissions, these launches are unavailable. Process groups alone cannot protect against detached descendants.
+
+Each background job belongs to its agent. Removing the launch grant or blocking command execution revokes the affected programs, including pending launches. Restoring the grant lets the agent request new work.
 
 An execution target has separate permissions. Access to a host process also grants that process the operating system account’s access to resources.
 

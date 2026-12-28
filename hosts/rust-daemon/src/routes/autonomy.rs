@@ -143,7 +143,7 @@ pub(super) async fn put_autonomy(
             if let Some(mode) = input.mode {
                 record.mode = mode;
                 if let Some(policy) = mode.preset() {
-                    previous_policy = Some(guard.approvals.set_policy(&agent_id, policy));
+                    previous_policy = Some(guard.set_approval_policy(&agent_id, policy));
                 }
             }
             if let Some(smart_check) = input.smart_check {
@@ -155,11 +155,14 @@ pub(super) async fn put_autonomy(
             if let Some(policy) = smart_policy {
                 record.smart_policy = policy;
             }
+            if record.deny_patterns != previous_record.deny_patterns {
+                guard.approvals.revoke_run_approvals(&agent_id);
+            }
             guard.autonomy.set(record);
             if let Err(error) = guard.refresh_mcp_permissions(&agent_id) {
                 guard.autonomy.set(previous_record);
                 if let Some(previous) = previous_policy {
-                    guard.approvals.restore_policy(&agent_id, previous);
+                    guard.restore_approval_policy(&agent_id, previous);
                 }
                 let _ = guard.refresh_mcp_permissions(&agent_id);
                 return rejected(ApiError::service_unavailable(error));
@@ -174,7 +177,7 @@ pub(super) async fn put_autonomy(
             let mut guard = state.daemon.write().await;
             guard.autonomy.set(previous_record);
             if let Some(previous) = previous_policy {
-                guard.approvals.restore_policy(&agent_id, previous);
+                guard.restore_approval_policy(&agent_id, previous);
             }
             let _ = guard.refresh_mcp_permissions(&agent_id);
             return rejected(ApiError::service_unavailable(error.to_string()));

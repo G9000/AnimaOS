@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use self::background::{
     list_background_processes, read_background_process_output, start_background_process,
-    stop_background_process, wait_background_process, ExitNotifier, WaitUntil,
+    stop_background_process, wait_background_process, AgentProcesses, ExitNotifier, WaitUntil,
 };
 #[cfg(not(windows))]
 use self::shell::execute_bash_command_bound;
@@ -73,9 +73,76 @@ pub(crate) use self::background::{
     DEFAULT_MAX_BACKGROUND_PROCESSES,
 };
 
-#[cfg(windows)]
+pub(crate) fn revoke_removed_grants(
+    manager: &SharedProcessManager,
+    agent_id: &str,
+    before: &anima_core::AgentConfig,
+    after: &[anima_core::ToolDescriptor],
+) {
+    let removed = |names: &[&str]| {
+        before
+            .tools
+            .iter()
+            .flatten()
+            .any(|old| names.contains(&old.name.as_str()) && !after.contains(old))
+    };
+    let apps = removed(&["app_start", "app_send"]);
+    let acp = removed(&["acp_start", "acp_prompt"]);
+    if apps || acp {
+        live::revoke(agent_id, apps, acp);
+    }
+    if removed(&["bg_start"]) {
+        background::revoke(manager, agent_id);
+    }
+}
+
+pub(crate) fn revoke_all(manager: &SharedProcessManager, agent_id: &str) {
+    live::revoke(agent_id, true, true);
+    background::revoke(manager, agent_id);
+}
+
+pub(super) struct Reservation(Launch);
+
+enum Launch {
+    App(live::LaunchSlot<'static>),
+    Acp(live::LaunchSlot<'static>),
+    Background(background::PendingJob),
+}
+
+pub(super) fn reserve(
+    manager: &SharedProcessManager,
+    agent_id: &str,
+    name: &str,
+    cancel: Option<&anima_core::CancelSignal>,
+) -> Result<Option<Reservation>, String> {
+    let launch = match name {
+        "app_start" => Launch::App(live::live_sessions().reserve("app", agent_id)?),
+        "acp_start" => Launch::Acp(live::live_sessions().reserve("acp", agent_id)?),
+        "bg_start" => Launch::Background(AgentProcesses::new(manager, agent_id, cancel).reserve()?),
+        _ => return Ok(None),
+    };
+    Ok(Some(Reservation(launch)))
+}
+
+const MISSING_RESERVATION: &str = "Process launch reservation is unavailable";
+
+fn take_launch(context: &mut ToolExecutionContext) -> Result<Launch, String> {
+    let Reservation(launch) = context
+        .process_launch
+        .take()
+        .and_then(Arc::into_inner)
+        .ok_or(MISSING_RESERVATION)?;
+    let revoked = match &launch {
+        Launch::App(slot) | Launch::Acp(slot) => &slot.revoked,
+        Launch::Background(slot) => &slot.revoked,
+    };
+    if revoked.is_cancelled() {
+        return Err(live::REVOKED.into());
+    }
+    Ok(launch)
+}
+
 struct BashCallCancellation(anima_core::CancelSignal);
-#[cfg(windows)]
 impl Drop for BashCallCancellation {
     fn drop(&mut self) {
         self.0.cancel();
@@ -116,7 +183,6 @@ pub(super) fn execute_bash(
         // execute_bash_command spawns a child + polls in a busy-loop on a
         // worker thread; running it directly on a tokio worker would block the
         // entire runtime. spawn_blocking moves it onto the blocking pool.
-        #[cfg(windows)]
         if let Some(error) = shell::cleanup_disabled() {
             return TaskResult::error(error, 0);
         }
@@ -129,13 +195,9 @@ pub(super) fn execute_bash(
         };
         let cancel = context.cancel.clone();
         let profile_owner = context.profile_owner.clone();
-        #[cfg(windows)]
         let call = BashCallCancellation(anima_core::CancelSignal::new());
-        #[cfg(windows)]
         let worker_cancel = call.0.clone();
-        #[cfg(windows)]
         let unproven_journal = context.action_journal.clone();
-        #[cfg(windows)]
         let unproven_run_cancel = context.cancel.clone();
         let result = tokio::task::spawn_blocking(move || {
             if let Some(owner) = &profile_owner {
@@ -163,12 +225,12 @@ pub(super) fn execute_bash(
                     timeout_ms,
                     &cwd,
                     cancel.as_ref(),
+                    worker_cancel,
                     command_binding,
                 )
             }
         })
         .await;
-        #[cfg(windows)]
         if result.as_ref().is_ok_and(|result| {
             result
                 .as_ref()
@@ -198,7 +260,7 @@ pub(super) fn execute_bash(
 }
 
 pub(super) fn execute_bg_start(
-    context: ToolExecutionContext,
+    mut context: ToolExecutionContext,
     _agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
@@ -270,8 +332,13 @@ pub(super) fn execute_bg_start(
             );
         };
 
+        let slot = match take_launch(&mut context) {
+            Ok(Launch::Background(slot)) => slot,
+            Ok(_) => return TaskResult::error(MISSING_RESERVATION, 0),
+            Err(error) => return TaskResult::error(error, 0),
+        };
         match start_background_process(
-            &context.process_manager,
+            slot,
             ctx_workspace_root(&context),
             &command,
             &cwd,
@@ -295,7 +362,7 @@ pub(super) fn execute_bg_start(
 
 pub(super) fn execute_bg_output(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -311,7 +378,11 @@ pub(super) fn execute_bg_output(
             None => false,
         };
 
-        match read_background_process_output(&context.process_manager, &id, all) {
+        match read_background_process_output(
+            AgentProcesses::new(&context.process_manager, &agent.id, None),
+            &id,
+            all,
+        ) {
             Ok(text) => TaskResult::success(
                 Content {
                     text,
@@ -327,7 +398,7 @@ pub(super) fn execute_bg_output(
 
 pub(super) fn execute_bg_stop(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -342,7 +413,7 @@ pub(super) fn execute_bg_stop(
         let profile_owner = context.profile_owner.clone();
         let stopped = tokio::task::spawn_blocking(move || {
             let _profile_owner = profile_owner;
-            stop_background_process(&manager, &id)
+            stop_background_process(AgentProcesses::new(&manager, &agent.id, None), &id)
         })
         .await
         .unwrap_or_else(|error| Err(format!("bg_stop worker panicked: {error}")));
@@ -362,12 +433,16 @@ pub(super) fn execute_bg_stop(
 
 pub(super) fn execute_bg_list(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     _tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
-        match list_background_processes(&context.process_manager) {
+        match list_background_processes(AgentProcesses::new(
+            &context.process_manager,
+            &agent.id,
+            None,
+        )) {
             Ok(text) => TaskResult::success(
                 Content {
                     text,
@@ -438,7 +513,7 @@ fn parse_wait_until(value: &str) -> Result<WaitUntil, String> {
 
 pub(super) fn execute_bg_wait(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -468,7 +543,7 @@ pub(super) fn execute_bg_wait(
         };
 
         match wait_background_process(
-            &context.process_manager,
+            AgentProcesses::new(&context.process_manager, &agent.id, None),
             &id,
             std::time::Duration::from_millis(timeout_ms),
             until,

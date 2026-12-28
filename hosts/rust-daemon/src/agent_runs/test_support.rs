@@ -54,10 +54,14 @@ pub(crate) async fn discovery_config(
 pub(crate) enum Step {
     /// Streams these chunks, then finishes with their concatenation.
     Text(Vec<&'static str>),
+    /// A streamed final reply with explicit control over the usage attestation.
+    Report { usage: TokenUsage, complete: bool },
     /// Asks for these tool calls.
     Tools(Vec<ToolCall>),
     /// Fails the call with this error.
     Fail(&'static str),
+    /// An overloaded stream failed before text, after reporting counters.
+    FailAfterUsage { usage: TokenUsage, complete: bool },
     /// Streams these chunks, then never finishes: the call ends only when
     /// the run drops it (a stop).
     Hold(Vec<&'static str>),
@@ -282,6 +286,9 @@ impl ModelAdapter for ScriptedModel {
         }
         match self.next_secondary(request) {
             Step::Text(chunks) => Ok(response(chunks.concat(), None)),
+            Step::Report { .. } | Step::FailAfterUsage { .. } => {
+                Err("Report requires the streaming fixture".into())
+            }
             Step::Tools(calls) => Ok(response(String::new(), Some(calls))),
             Step::Fail(error) => Err(error.to_string()),
             Step::Hold(_) | Step::HoldAfterUsage(..) => std::future::pending().await,
@@ -297,6 +304,21 @@ impl ModelAdapter for ScriptedModel {
     ) -> Result<(), String> {
         self.configs.lock().unwrap().push(config.clone());
         match self.next(request).await {
+            Step::FailAfterUsage { usage, complete } => {
+                sink.emit(ModelStreamFrame::Usage(usage.clone())).await?;
+                if complete {
+                    sink.complete_usage(usage).await?;
+                }
+                Err("Anthropic stream error: overloaded_error".into())
+            }
+            Step::Report { usage, complete } => {
+                let mut response = response("ok".into(), None);
+                if complete {
+                    sink.complete_usage(usage.clone()).await?;
+                }
+                response.usage = usage;
+                sink.emit(ModelStreamFrame::Final(response)).await
+            }
             Step::Text(chunks) => {
                 for chunk in &chunks {
                     sink.emit(ModelStreamFrame::TextDelta((*chunk).to_string()))

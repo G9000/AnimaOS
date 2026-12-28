@@ -4,6 +4,8 @@ export interface RuntimeCapabilityObservation {
   observedAtMs: number;
   daemonVersion: string;
   buildRevision?: string | null;
+  /** Local window interaction is available on this host. Access still requires separate owner grants. */
+  desktopAvailable?: boolean;
   images: {
     ledgerVersion: 1;
     observationVersion: 1;
@@ -27,6 +29,7 @@ export interface DaemonCapabilityTool {
     | 'research'
     | 'productivity'
     | 'browser'
+    | 'desktop'
     | 'utility';
   requirements: string[];
 }

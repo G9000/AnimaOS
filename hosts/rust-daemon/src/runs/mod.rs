@@ -57,6 +57,7 @@ pub(crate) struct RunChangeSet {
     pub(crate) message_ids: Vec<String>,
     pub(crate) event_ids: Vec<String>,
     pub(crate) token_delta: TokenUsage,
+    pub(crate) usage_coverage: crate::usage::UsageCoverage,
     pub(crate) step_delta: u64,
     pub(crate) delta: RuntimeRunDelta,
     /// Set by `DaemonState::commit_run`; read by `rollback_run`.
@@ -80,6 +81,7 @@ impl RunChangeSet {
                 .collect(),
             event_ids: delta.events.iter().map(|event| event.id.clone()).collect(),
             token_delta: delta.token_usage.clone(),
+            usage_coverage: Default::default(),
             step_delta: delta.step_count,
             run_id,
             agent_id,

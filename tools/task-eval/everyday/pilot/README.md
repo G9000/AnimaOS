@@ -1,5 +1,7 @@
 # Installed chat pilot
 
+The [27 December readiness report](windows-readiness.md) records two local model trials, a profile upgrade, approval counts and unsigned package checks. It lists the remaining release gates.
+
 [ANI-60](https://linear.app/animaos/issue/ANI-60) asks whether a new owner can get two useful results in ordinary chat. The Windows test copies the native release executable into a private temporary installation. Its no-argument launcher starts the supervisor, embedded UI and daemon. It uses a fresh home, workspace, keychain namespace and Edge context. Autostart, updates and tray integration are off. The test does not register an installation or touch the everyday owner's daemon.
 
 The [independent model trial](autonomy.md) uses one owner message per task. A local model chooses the commands and browser actions. The [Windows results](windows-autonomy.md) include [four failed replays and 24 checks on the latest build](windows-sessions.csv). The original [first build](windows-autonomy.csv), [follow-up](windows-autonomy-followup.csv) and [unpredictable conversations](windows-dialogue.csv) remain separate. The [Windows feature parity report](windows-parity.md) records the earlier scripted and operator-assisted checks and the permissions each task needed.
@@ -48,6 +50,21 @@ bun run --filter @animaos/web-e2e e2e-pilot
 
 The default output is `apps/web-e2e/test-output/installed-pilot`. Preserve the per-owner `evidence.json` reports before another run. With a separate clean build tree, set `ANIMA_PILOT_BINARY` and `ANIMA_PILOT_DIST` to the absolute executable and corresponding built web directory. The pilot fails on a mismatched runtime or UI.
 
+## Verify the portable Windows build offline
+
+Use a separate PowerShell session with no paid, upgrade or discovery settings. Check the ZIP and its checksum against the local build first. Use the extracted `anima.exe`, the matching Vite output and the revision embedded at build time. Keep the checksum of the extracted executable distinct from the ZIP checksum.
+
+```powershell
+$env:ANIMA_PILOT_BINARY = (Resolve-Path -LiteralPath $portableExe).Path
+$env:ANIMA_PILOT_DIST = (Resolve-Path -LiteralPath $webDist).Path
+$env:ANIMA_PILOT_REVISION = $revision
+$env:ANIMA_PILOT_PORTABLE_SHA256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $portableExe).Hash
+$report = Join-Path $PWD ("test-output/pilot-portable-" + [guid]::NewGuid())
+bun run --filter @animaos/web-e2e e2e-pilot installed.acceptance.ts --output $report
+```
+
+The runner checks the private executable copy against the supplied digest before starting it. The build must report a bundled UI, portable mode and the versioned portable marker. The same nine offline requests run through the embedded console. Close this session before running a native pilot. A local checksum identifies what was tested. Release authenticity requires the [owner’s signing checks](../../../release/README.md#before-tagging).
+
 ## Check an upgrade offline
 
 Keep the previous native executable, its built web directory and its full commit ID together. Use a version that still offers `read_document`. Build the candidate as above. Set the following three variables only for this check. Both executable paths and both web directories must refer to the builds under test. Leave paid and discovery settings unset.
@@ -64,7 +81,25 @@ try {
 }
 ```
 
-The previous executable completes `file-totals` and saves eight grants. Its policy allows writes, denies commands and delegation, and asks before network use. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the original conversation, saved files, all four policy decisions and exactly five surviving grants. It completes `join-files` in that conversation. The runner then stops the candidate, sets aside its data and starts the previous executable on the restored backup. The first result, original policy and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
+The previous executable completes `file-totals` and saves eight grants. Its policy allows writes, denies commands and delegation, and asks before network use. After a verified stop, the runner backs up the private profile and starts the candidate. It checks the conversation, saved files, all four policy decisions and seven surviving grants. These include `mail_list_messages` and `calendar_list_events`. The retired `read_document` grant must be gone. No provider account is connected.
+
+The candidate completes `join-files` in that conversation. The runner stops it, sets aside its data and starts the previous executable on the restored backup. The first result, original policy and all eight original grants must return. Inspect the three build identities and both task results in `evidence.json`. This exercises profile recovery in a disposable installation. The production updater and connected accounts need separate evidence.
+
+## Count approvals in a disposable profile
+
+This Windows-only check uses a scripted provider on loopback and an installed copy of the native executable. The only shell command is the literal `pwd`. The test checks the command, arguments and approval ID before clicking the owner decision. No model supplies commands. Use the same native build settings as above. To test an upgrade, also supply the three previous-build variables from the upgrade check. Leave the paid, portable and discovery variables unset.
+
+```powershell
+$env:ANIMA_PILOT_REPEAT = 'pwd'
+$report = Join-Path $PWD ("test-output/pilot-approvals-" + [guid]::NewGuid())
+try {
+  bun run --filter @animaos/web-e2e e2e-pilot repeat.acceptance.ts --output $report
+} finally {
+  Remove-Item Env:ANIMA_PILOT_REPEAT
+}
+```
+
+On upgrade, the test verifies the earlier grant and approval policy, then explicitly selects Custom with only `bash` on the new build. A saved tool name alone cannot authorize host execution. Three checks using one-time approval need three prompts. Three identical checks with **Allow exact repeats this run** need one prompt. The next turn must ask again. All seven receipts must name the same test workspace, and the list of saved rules must stay empty. Upgrade checks finish by restoring the earlier backup.
 
 ## Compare tool visibility offline
 

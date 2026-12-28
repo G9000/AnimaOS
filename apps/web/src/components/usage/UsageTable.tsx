@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { UsageGroup } from '@animaos/sdk';
 
-import { costCell, formatTokens } from '../../lib/usage';
+import { costCell, tokenLabel } from '../../lib/usage';
 
 /** One breakdown of the Usage page. The group keys (provider and model
  *  names from config, session ids from the daemon) render as text nodes. */
@@ -34,7 +34,13 @@ export function UsageTable({
             <tr key={row.key}>
               <th scope="row">{renderKey(row.key)}</th>
               <td>{row.totals.calls}</td>
-              <td>{formatTokens(row.totals.totalTokens)}</td>
+              <td>
+                {tokenLabel(
+                  row.totals.totalTokens,
+                  row.totals.usageStatus,
+                  'cell',
+                )}
+              </td>
               <td>{costCell(row.totals)}</td>
             </tr>
           ))}

@@ -324,10 +324,12 @@ export type {
   WebSource,
 } from './events.js';
 export {
+  approvalDecisions,
   ApprovalsClient,
   DEFAULT_APPROVAL_POLICY,
   MAX_APPROVAL_NOTE_CHARS,
   POLICY_CLASSES,
+  supportsApprovalRules,
 } from './approvals.js';
 export type {
   Approval,
@@ -641,6 +643,7 @@ export type {
   PermissionMode,
   TaskResult,
   TokenUsage,
+  TokenUsageStatus,
   UUID,
 } from './types.js';
 

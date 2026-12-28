@@ -11,6 +11,33 @@ const days = [
 ];
 
 describe('UsageChart', () => {
+  it('does not claim no use or rank days with incomplete counts', () => {
+    const missing = groupFixture('2026-09-21', {
+      calls: 1,
+      usageStatus: 'unknown',
+    });
+    const partial = groupFixture('2026-09-22', {
+      calls: 2,
+      totalTokens: 51,
+      usageStatus: 'partial',
+    });
+    const { container, rerender } = render(
+      <UsageChart days={[missing]} rangeDays={1} />,
+    );
+    expect(screen.getByRole('img')).toHaveAccessibleName(
+      /token count unavailable/i,
+    );
+    expect(container.querySelector('title')).toHaveTextContent(
+      'Token count unavailable',
+    );
+    rerender(<UsageChart days={[missing, partial]} rangeDays={2} />);
+    expect(screen.getByRole('img')).toHaveAccessibleName(/incomplete/i);
+    expect(screen.getByRole('img')).not.toHaveAccessibleName(/busiest day/i);
+    expect(container.querySelectorAll('title')[1]).toHaveTextContent(
+      '51 tokens reported',
+    );
+  });
+
   it('draws a bar per day with a title and a label', () => {
     const { container } = render(<UsageChart days={days} rangeDays={3} />);
 

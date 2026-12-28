@@ -336,6 +336,7 @@ async fn leave_a_request(coordinator: &AgentRunCoordinator, agent_id: &str) -> A
         },
         call: remember_call("call-gone", "x"),
         timeout_ms: 60_000,
+        bound_inspection: false,
     };
     guard
         .open_approval(&ask, anima_core::primitives::now_millis())

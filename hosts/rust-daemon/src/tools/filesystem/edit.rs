@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 
+use super::super::completion::FileObservation;
 use super::super::workspace::{
     resolve_existing_workspace_file, workspace_root_path, write_workspace_bytes_with_witness,
 };
@@ -110,9 +111,16 @@ pub(in super::super) fn edit_workspace_file(
     file_path: &str,
     old_string: &str,
     new_string: &str,
+    observation: Option<&FileObservation>,
 ) -> Result<String, String> {
     let workspace_root = workspace_root_path("edit_file", configured_root)?;
-    edit_workspace_file_from_root(&workspace_root, file_path, old_string, new_string)
+    edit_workspace_file_from_root(
+        &workspace_root,
+        file_path,
+        old_string,
+        new_string,
+        observation,
+    )
 }
 
 pub(in super::super) fn edit_workspace_file_from_root(
@@ -120,6 +128,7 @@ pub(in super::super) fn edit_workspace_file_from_root(
     file_path: &str,
     old_string: &str,
     new_string: &str,
+    observation: Option<&FileObservation>,
 ) -> Result<String, String> {
     let target = resolve_existing_workspace_file(workspace_root, file_path, "edit_file")?;
     let content = fs::read_to_string(&target)
@@ -134,8 +143,11 @@ pub(in super::super) fn edit_workspace_file_from_root(
         file_path,
     )?;
 
-    fs::write(&target, updated)
+    fs::write(&target, &updated)
         .map_err(|error| format!("edit_file failed to write {file_path}: {error}"))?;
+    if let Some(observation) = observation {
+        observation.record(updated.as_bytes());
+    }
 
     Ok(format!("Edited {}", file_path))
 }
@@ -144,15 +156,17 @@ pub(in super::super) fn multi_edit_workspace_file(
     configured_root: Option<&Path>,
     file_path: &str,
     edits: &[FileEditOperation],
+    observation: Option<&FileObservation>,
 ) -> Result<String, String> {
     let workspace_root = workspace_root_path("multi_edit", configured_root)?;
-    multi_edit_workspace_file_from_root(&workspace_root, file_path, edits)
+    multi_edit_workspace_file_from_root(&workspace_root, file_path, edits, observation)
 }
 
 pub(in super::super) fn multi_edit_workspace_file_from_root(
     workspace_root: &Path,
     file_path: &str,
     edits: &[FileEditOperation],
+    observation: Option<&FileObservation>,
 ) -> Result<String, String> {
     if edits.is_empty() {
         return Err("No edits provided".to_string());
@@ -175,8 +189,11 @@ pub(in super::super) fn multi_edit_workspace_file_from_root(
         )?;
     }
 
-    fs::write(&target, dry_run)
+    fs::write(&target, &dry_run)
         .map_err(|error| format!("multi_edit failed to write {file_path}: {error}"))?;
+    if let Some(observation) = observation {
+        observation.record(dry_run.as_bytes());
+    }
 
     Ok(format!("Applied {} edit(s) to {}", edits.len(), file_path))
 }

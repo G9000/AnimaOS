@@ -73,6 +73,7 @@ impl DaemonState {
     /// The pending approvals of a new stream's runs (spec §6), oldest first,
     /// so a client that reconnects shows them again.
     pub(crate) fn live_snapshot_approvals(&self, runs: &[SnapshotRun]) -> Vec<ApprovalRequest> {
+        let now = anima_core::primitives::now_millis();
         let run_ids = runs
             .iter()
             .map(|run| run.record.id.as_str())
@@ -81,7 +82,13 @@ impl DaemonState {
             .pending()
             .into_iter()
             .filter(|approval| run_ids.contains(approval.run_id.as_str()))
-            .cloned()
+            .map(|approval| {
+                let mut pending = approval.clone();
+                if !approval.can_allow_run(self, now) {
+                    pending.run_scope = None;
+                }
+                pending
+            })
             .collect()
     }
 

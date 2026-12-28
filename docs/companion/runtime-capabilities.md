@@ -147,8 +147,9 @@ Shared native process custody, Stop, revocation, private storage, durable
 invalidation before launch and unresolved-operation fences apply to both command
 and Python setup. A failed command or rejected post-command state cannot become
 a successful action receipt. Local process retirement does not prove rollback
-of container, network or other external effects. Strong local physical execution
-currently requires Windows Job Object custody; unsupported hosts refuse launch.
+of container, network or other external effects. Local commands require a
+Windows Job Object or [supported Linux PID namespaces](linux-execution.md).
+Unsupported hosts refuse launch.
 Windows command working directories must have a safe local drive spelling under
 260 UTF-16 code units; unsupported UNC or longer paths fail before launch.
 Interactive credential entry remains in supported connector controls.
@@ -180,9 +181,9 @@ languages and dependencies can use the documented `manage_skill_setup` command
 path when installed tools support them. Credentials remain in their supported
 connector controls.
 
-The managed local Python path currently requires Windows Job Object custody.
-Hosts without the required strong process custody refuse execution before launch;
-use an operator-configured supported execution target there.
+Managed local Python uses the same operating system checks as local commands.
+On a host that cannot contain detached processes, use an operator-configured
+execution target that supports the requested work.
 
 Report imported, owner-kept, environment-prepared, exact-command-verified and
 account-connected as separate observations. A passing `--help` verifies that

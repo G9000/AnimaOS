@@ -2311,6 +2311,104 @@ fn exact_failure_round(id: &str) -> ModelGenerateResponse {
 mod parallel_failures;
 
 #[test]
+fn recording_a_private_argument_preserves_dispatch_and_original_retry_identity() {
+    struct PrivatePath;
+    impl super::RunObserver for PrivatePath {
+        fn on_frame(&self, frame: super::RunFrame) {
+            if let super::RunFrame::ToolStarted { tool_call, .. } = frame {
+                assert!(!tool_call.args.contains_key("path"));
+            }
+        }
+        fn recorded_tool_call<'a>(&self, call: &'a ToolCall) -> std::borrow::Cow<'a, ToolCall> {
+            let mut copy = call.clone();
+            copy.args.remove("path");
+            std::borrow::Cow::Owned(copy)
+        }
+    }
+    let model = BudgetBoundaryModel::new(vec![
+        Ok(exact_failure_round("private")),
+        Ok(budget_reply(ModelStopReason::End, "Checked.", false)),
+    ]);
+    let mut runtime = AgentRuntime::new(budget_config(1), model);
+    let db = Arc::new(InMemoryAdapter::new());
+    runtime.set_database(db.clone());
+    runtime.set_run_id("redacted");
+    runtime.set_run_observer(Arc::new(PrivatePath));
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Read the input"),
+        |agent, message, call| {
+            assert_eq!(
+                call.args["path"],
+                DataValue::String("private-argument-sentinel".into())
+            );
+            let steps = db.recorded_steps();
+            assert_eq!(steps.len(), 1);
+            assert_eq!(steps[0].status, StepStatus::Pending);
+            assert_eq!(
+                steps[0].idempotency_key,
+                super::tool_step_idempotency_key(
+                    &agent.id,
+                    Some("redacted"),
+                    &message,
+                    1,
+                    0,
+                    &call
+                )
+            );
+            assert!(steps[0].input.as_ref().unwrap()["args"]
+                .get("path")
+                .is_none());
+            async { TaskResult::success(text("Checked"), 0) }
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    let steps = db.recorded_steps();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].status, StepStatus::Done);
+    assert!(steps[0].input.as_ref().unwrap()["args"]
+        .get("path")
+        .is_none());
+}
+
+#[test]
+fn varied_failures_prompt_a_different_approach_without_spending_an_extra_round() {
+    let model = BudgetBoundaryModel::new(
+        (0..8)
+            .map(|index| Ok(cycle_round(&format!("attempt-{index}"), index)))
+            .chain([Ok(budget_reply(ModelStopReason::End, "Blocked.", false))])
+            .collect(),
+    );
+    let mut runtime = AgentRuntime::new(budget_config(12), model.clone());
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Inspect these inputs"),
+        |_, _, call| async move {
+            if call.id == "attempt-3" {
+                TaskResult::success(text("available"), 0)
+            } else {
+                TaskResult::error(format!("private error {}", call.id), 0)
+            }
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 9);
+    for (index, (config, request)) in requests.iter().enumerate() {
+        assert!(config.allows_tool("read"));
+        assert_eq!(
+            request
+                .system
+                .contains("Three attempts with this tool failed"),
+            matches!(index, 3 | 7)
+        );
+        assert!(!request.system.contains(EXACT_FAILURE_HINT));
+        assert!(!request.system.contains("private error"));
+        assert!(!request.system.contains("private-argument-sentinel"));
+    }
+}
+
+#[test]
 fn autonomy_six_exact_failures_force_one_existing_tools_disabled_wrapup() {
     let model = BudgetBoundaryModel::new(
         (0..6)

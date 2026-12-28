@@ -47,6 +47,9 @@ See the [installation guide](docs/companion/installing.md) for platform steps,
 updates, and the current validation and signing status. Build packages from source
 with the [release guide](tools/release/README.md#native-desktop-installers).
 
+On Windows, both the installed app and the portable ZIP require the
+[Microsoft Visual C++ v14 Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
+
 Setup asks for a folder and its permissions, then a model. It creates your
 workspace once that model replies. In the chat, describe what you want in your
 own words.

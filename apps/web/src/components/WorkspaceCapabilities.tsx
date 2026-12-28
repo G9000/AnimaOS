@@ -12,7 +12,12 @@ const groups = [
   [
     'terminal',
     'Apps & terminals',
-    'Run commands, background work and any app on this computer, such as external agents.',
+    'Run commands, background jobs and interactive terminal programs.',
+  ],
+  [
+    'desktop',
+    'Windows desktop',
+    'Read or interact with one window you select. Each request needs your approval.',
   ],
   [
     'memory',

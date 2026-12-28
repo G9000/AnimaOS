@@ -88,11 +88,24 @@ An `Approval` carries `tool`, `class`, `arguments` (the call's arguments as JSON
 | `decision`      | Effect                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------- |
 | `allow_once`    | Let this call run                                                                         |
+| `allow_run`     | Allow this exact inspection and its unchanged repeats in the current run only             |
 | `allow_session` | Also allow matching calls for the rest of the session (at most 50 allowances per session) |
 | `allow_always`  | Create a rule that allows matching calls (at most 100 rules per agent)                    |
 | `deny`          | Refuse; the model is told `Denied by owner: <note>`                                       |
 
 `decide(approvalId, { decision, revision, note?, matcher? })` needs the `revision` you read; a stale one is a `409` (`This approval changed; reload it and decide again`). `note` is at most `MAX_APPROVAL_NOTE_CHARS` (1,000) characters, and a denial's note reaches the model. `matcher` (`{ kind, value }`) applies to `allow_session` and `allow_always`; the approval's `suggestedMatcher` is used when it is absent. Repeating the same decision returns the approval unchanged, and deciding one already resolved another way (timeout, Stop or restart) is a `409`.
+
+### Repeat an inspection in one run
+
+In the inbox, select **Review request** to inspect a command or desktop action. The inbox offers one-time decisions and eligible exact repeats. It cannot create session or persistent rules. You can review the request here even if its chat has not loaded the run.
+
+In a direct owner chat, choose **Ask less often → Allow exact repeats this run** to approve a check such as `pwd`, `ls -la` or `test -f report.txt`. Three identical checks then need one owner decision. Each check still runs and gets its own action receipt, so it can return fresh results. **Allow once** still covers a single call.
+
+Show this choice only when the pending approval has `canAllowRun: true`. Send `{ decision: 'allow_run', revision: approval.revision }` without a matcher. The daemon checks the full arguments, working directory and executable identity again before dispatch. Changing even the timeout requires a separate review under the same ask policy.
+
+Only simple, bound shell inspections in direct web or API chats qualify. Compound commands, scripts, background processes, risky commands, writes, helpers and scheduled runs are excluded. Desktop observation and control always require **Allow once** or **Deny**.
+
+The choice creates no session allowance or saved rule. Stop the run, send a steering message or deny a request to end repeat access. Changes to permissions or approval rules also invalidate it. Repeat access ends on completion or restart. If the daemon rejects an expired scope, review the pending call again and choose **Allow once** or **Deny**.
 
 ### Timing
 

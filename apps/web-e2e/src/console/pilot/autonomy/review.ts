@@ -10,7 +10,14 @@ import type { Task } from './cases';
 
 type Card = Pick<
   Approval,
-  'id' | 'runId' | 'sessionId' | 'agentId' | 'revision' | 'tool' | 'arguments'
+  | 'id'
+  | 'runId'
+  | 'sessionId'
+  | 'agentId'
+  | 'revision'
+  | 'tool'
+  | 'arguments'
+  | 'canAllowRun'
 >;
 
 export function reviewKey(card: Card, workspaceDigest: string) {
@@ -23,6 +30,7 @@ export function reviewKey(card: Card, workspaceDigest: string) {
       card.revision,
       card.tool,
       card.arguments,
+      card.canAllowRun === true,
       workspaceDigest,
     ]),
   );
@@ -30,6 +38,7 @@ export function reviewKey(card: Card, workspaceDigest: string) {
 
 export function decision(input: string, key: string) {
   if (input.trim() === 'allow ' + key) return 'allow';
+  if (input.trim() === 'allow_run ' + key) return 'allow_run';
   if (input.trim() === 'deny ' + key) return 'deny';
   return 'stale';
 }
@@ -68,6 +77,7 @@ async function requestReview(
       workspace,
       tool: card.tool,
       arguments: card.arguments,
+      canAllowRun: card.tool === 'bash' && card.canAllowRun === true,
     }),
     { flag: 'wx' },
   );
@@ -109,6 +119,12 @@ export async function permit(request: Review) {
     : await (request.review?.(key) ?? requestReview(request, key));
   const action = decision(input, key);
   assert.notEqual(action, 'stale', 'Review must identify this exact request');
+  if (action === 'allow_run') {
+    assert.ok(
+      card.tool === 'bash' && card.canAllowRun === true,
+      'This request is not eligible for repeat approval',
+    );
+  }
   const current = (await pending()).find((x) => x.id === card.id);
   assert.ok(current);
   assert.equal(
@@ -119,7 +135,11 @@ export async function permit(request: Review) {
   await decide(
     card.id,
     card.revision,
-    action === 'allow' ? 'allow_once' : 'deny',
+    action === 'allow'
+      ? 'allow_once'
+      : action === 'allow_run'
+        ? 'allow_run'
+        : 'deny',
   );
   return { tool: card.tool, action, fixture };
 }

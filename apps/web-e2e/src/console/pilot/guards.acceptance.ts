@@ -1,10 +1,33 @@
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { balance, checkCalls, decode, HAIKU, reserve } from './live';
 import { Turn } from './provider';
 import { decide, type Request } from './actor';
 import { scenarios } from './cases';
-import { digest } from './install';
+import { digest, portablePilot } from './install';
 import { freezeUsage, matchBaseline, reviewUsage, usagePlan } from './baseline';
+
+test('portable checks require an explicit executable digest and fresh offline profiles', () => {
+  const sha = 'ab'.repeat(32);
+  const valid = {
+    ANIMA_PILOT_BINARY: resolve('anima.exe'),
+    ANIMA_PILOT_PORTABLE_SHA256: sha.toUpperCase(),
+  };
+  expect(portablePilot({})).toBeUndefined();
+  expect(portablePilot(valid)).toEqual({ portableSha256: sha });
+  for (const change of [
+    { ANIMA_PILOT_BINARY: 'relative.exe' },
+    { ANIMA_PILOT_PORTABLE_SHA256: 'bad' },
+    { ANIMA_PILOT_PORTABLE_SHA256: '' },
+    { ANIMA_PILOT_UPGRADE_BINARY: valid.ANIMA_PILOT_BINARY },
+    { ANIMA_PILOT_UPGRADE_DIST: 'prior' },
+    { ANIMA_PILOT_UPGRADE_REVISION: 'a'.repeat(40) },
+    { ANIMA_PILOT_BILL: 'haiku-0.31' },
+    { ANIMA_PILOT_DISCOVERY: 'compare' },
+  ]) {
+    expect(() => portablePilot({ ...valid, ...change })).toThrow();
+  }
+});
 
 const priorBuild = {
   revision: 'a'.repeat(40),

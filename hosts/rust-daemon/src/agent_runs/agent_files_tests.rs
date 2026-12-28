@@ -65,6 +65,13 @@ async fn prompt_contract_tracks_identity_and_actual_tool_rounds() {
             assert_eq!(prompt.contains("like a field biologist"), kind == "soul");
             assert_eq!(prompt.matches("Check the project totals.").count(), 1);
             assert_eq!(prompt.matches("## Run instructions").count(), 1, "{kind}");
+            assert_eq!(
+                prompt.matches("follow the requested fallback").count(),
+                1,
+                "{kind}"
+            );
+            assert!(!prompt.contains("extracting values"));
+            assert!(!prompt.contains("Use manage_mcp"));
             for unavailable in [
                 "spawn_helpers",
                 "wait_helper_runs",

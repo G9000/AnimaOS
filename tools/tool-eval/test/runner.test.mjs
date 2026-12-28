@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -20,11 +22,47 @@ import {
   readWorkspaceConfig,
 } from '../lib/config.mjs';
 import { traceFromRun } from '../lib/trace.mjs';
+import { createRunDirectory } from '../lib/run-directory.mjs';
 import { gradeTrial } from '../lib/graders.mjs';
 import { configureWorkspace, verifyInstructions } from '../lib/workspace.mjs';
 
 const casesDir = fileURLToPath(new URL('../cases', import.meta.url));
 const runner = fileURLToPath(new URL('../run-tool-eval.mjs', import.meta.url));
+
+test('independent checks pin the whole generated set without printing the seed', () => {
+  const check = (seed, extra = {}, option = '--validate-cases') =>
+    spawnSync(process.execPath, [runner, option], {
+      env: { TOOL_EVAL_INDEPENDENT_SEED: seed, ...extra },
+      encoding: 'utf8',
+    });
+  const first = check('generated-set-a');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Independent case set SHA-256: [a-f0-9]{64}/);
+  assert.doesNotMatch(first.stdout, /generated-set-a/);
+  assert.equal(check('generated-set-a').stdout, first.stdout);
+  assert.notEqual(check('generated-set-b').stdout, first.stdout);
+  for (const extra of [
+    { TOOL_EVAL_CATEGORIES: 'safety' },
+    { TOOL_EVAL_CASES: 'independent-01' },
+    { TOOL_EVAL_INDEPENDENT_SEED: ' ' },
+  ]) {
+    const result = check('generated-set-a', extra);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /TOOL_EVAL_INDEPENDENT_SEED/);
+  }
+  const config = check(
+    'generated-set-a',
+    {
+      TOOL_EVAL_PROVIDER: 'ollama',
+      TOOL_EVAL_MODEL: 'local',
+      TOOL_EVAL_CASES: 'independent-01',
+    },
+    '--check-config',
+  );
+  assert.equal(config.status, 2);
+  assert.match(config.stderr, /TOOL_EVAL_INDEPENDENT_SEED/);
+});
+
 const fixture = (name) =>
   JSON.parse(
     readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'),
@@ -393,6 +431,20 @@ test('configuration refuses missing, deterministic and keyless providers before 
   );
 });
 
+test('the evaluator creates a private run and never takes over an existing directory', async (t) => {
+  const parent = await mkdtemp(resolve(tmpdir(), 'anima-eval-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const path = resolve(parent, 'runs', 'new');
+  await createRunDirectory(path);
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(path)).mode & 0o077, 0);
+  }
+  const file = resolve(path, 'keep');
+  await writeFile(file, 'private');
+  await assert.rejects(createRunDirectory(path), { code: 'EEXIST' });
+  assert.equal(readFileSync(file, 'utf8'), 'private');
+});
+
 test('workspace preflight needs no provider and refuses a partially selected comparison', () => {
   const config = readWorkspaceConfig({
     TOOL_EVAL_PROVIDER: 'anthropic',
@@ -586,4 +638,13 @@ test('trace adapter merges approvals: full arguments, intercepted status, trunca
     'a truncated preview without approval arguments stays unknown',
   );
   assert.equal(unrecoverable.usage, null, 'zero usage is unknown, not free');
+  for (const [usageStatus, totalTokens] of [
+    ['known', 0],
+    ['partial', 3],
+    ['unknown', 0],
+  ]) {
+    const usage = { usageStatus, totalTokens };
+    const result = traceFromRun({ run: { ...run, usage } });
+    assert.deepEqual(result.usage, usageStatus === 'unknown' ? null : usage);
+  }
 });

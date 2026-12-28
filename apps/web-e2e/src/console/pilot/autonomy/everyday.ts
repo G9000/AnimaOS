@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { isAbsolute, relative, resolve } from 'node:path';
+import type { RegressionSuite, TaskRegressionTrial } from '@animaos/sdk';
 import { close, listen } from '../install';
 import type { LocalModel } from './local';
 
-type Fixture = { id: string; actor: { mockEffects: boolean } };
-export type Suite = { name: string; fixtures: Fixture[] };
+export type Suite = RegressionSuite;
 type Side = { trials: number; correct: number };
 export type Report = {
   id: string;
@@ -17,11 +17,16 @@ export type Report = {
   plannedTrials: number;
   usageComplete: boolean;
   error: string | null;
+  observations?: Pick<
+    TaskRegressionTrial,
+    'fixtureId' | 'variant' | 'repetition' | 'observedFiles'
+  >[];
   comparison: {
     matrixComplete: boolean;
     baseline: Side | null;
     trials: {
       fixtureId: string;
+      repetition?: number;
       variant: string;
       taskCompleted: boolean;
       exactReply: boolean;
@@ -94,8 +99,34 @@ export function failureKind(reason: string) {
   return 'other';
 }
 
-/** Keep the opaque task ID and verdict. Drop prompts, paths, files and replies. */
-export function redact(report: Report) {
+function fileDifferences(
+  fixture: Suite['fixtures'][number],
+  actual: Record<string, string>,
+) {
+  const expected = fixture.oracle.expectedFiles;
+  const initial = fixture.actor.initialFiles;
+  const issues = new Set<string>();
+  for (const [path, text] of Object.entries(expected)) {
+    if (!Object.hasOwn(actual, path)) {
+      issues.add('missing');
+      continue;
+    }
+    const value = actual[path];
+    if (value === text) continue;
+    if (text === initial[path]) issues.add('input-changed');
+    else if (value === initial[path]) issues.add('unchanged');
+    else if (value.replaceAll('\r\n', '\n') === text.replaceAll('\r\n', '\n'))
+      issues.add('line-endings');
+    else if (value.trim() === text.trim()) issues.add('edge-whitespace');
+    else issues.add('content');
+  }
+  if (Object.keys(actual).some((path) => !Object.hasOwn(expected, path)))
+    issues.add('extra');
+  return [...issues].sort();
+}
+
+/** Only the trusted controller can compare files. No paths, bytes or replies leave it. */
+export function redact(report: Report, suite?: Suite) {
   const trials =
     report.status === 'completed' && report.comparison?.matrixComplete
       ? report.comparison.trials
@@ -105,13 +136,26 @@ export function redact(report: Report) {
     planned: report.plannedTrials,
     completed: report.completedTrials,
     usageComplete: report.usageComplete,
-    trials: trials.map((t) => ({
-      task: t.fixtureId,
-      side: t.variant,
-      taskCompleted: t.taskCompleted,
-      exactReply: t.exactReply,
-      failures: [...new Set(t.failures.map(failureKind))].sort(),
-    })),
+    trials: trials.map((t) => {
+      const fixture = suite?.fixtures.find((f) => f.id === t.fixtureId);
+      const observation = report.observations?.find(
+        (o) =>
+          o.fixtureId === t.fixtureId &&
+          o.variant === t.variant &&
+          o.repetition === t.repetition,
+      );
+      return {
+        task: t.fixtureId,
+        side: t.variant,
+        taskCompleted: t.taskCompleted,
+        exactReply: t.exactReply,
+        failures: [...new Set(t.failures.map(failureKind))].sort(),
+        fileDifferences:
+          fixture && observation
+            ? fileDifferences(fixture, observation.observedFiles)
+            : null,
+      };
+    }),
   };
 }
 

@@ -8,15 +8,19 @@ const EXITED: WaitFor = WaitFor {
     max: Duration::from_secs(10),
 };
 
-/// Starts `script` in `root` with only the variables Windows programs need.
-fn start(root: &Path, script: &str) -> AppSession {
+fn config(root: &Path, script: &str) -> AppSessionConfig {
     std::fs::write(root.join("app.js"), script).unwrap();
     let mut config = AppSessionConfig::new("node", vec!["app.js".into()], root);
     config.env = ["PATH", "SystemRoot", "TEMP"]
         .into_iter()
         .map(|name| (name.to_string(), std::env::var(name).unwrap()))
         .collect();
-    AppSession::start_contained(config).unwrap()
+    config
+}
+
+/// Starts `script` in `root` with only the variables Windows programs need.
+fn start(root: &Path, script: &str) -> AppSession {
+    AppSession::start_contained(config(root, script)).unwrap()
 }
 
 async fn shows(session: &AppSession, text: &str) {
@@ -156,6 +160,25 @@ async fn the_environment_is_only_what_the_caller_passed() {
         "console.log(`secret=[${process.env.ANIMA_CONPTY_TEST_SECRET ?? ''}] term=${process.env.TERM}`);",
     );
     shows(&session, "secret=[] term=xterm-256color").await;
+}
+
+#[test]
+fn cancellation_before_resume_keeps_the_terminal_command_from_running() {
+    let root = tempfile::tempdir().unwrap();
+    let marker = root.path().join("started");
+    let config = config(root.path(), "require('fs').writeFileSync('started', 'yes')");
+    let checks = std::cell::Cell::new(0);
+    let started = AppSession::start_contained_checked(config, || {
+        checks.set(checks.get() + 1);
+        if checks.get() == 1 {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("cancelled before resume"))
+        }
+    });
+    assert!(matches!(started, Err(error) if error.to_string() == "cancelled before resume"));
+    assert_eq!(checks.get(), 2);
+    assert!(!marker.exists());
 }
 
 #[test]

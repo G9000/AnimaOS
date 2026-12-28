@@ -507,10 +507,11 @@ pub(crate) async fn handle_bootstrap_workspace(
         return Err(ApiError::service_unavailable(error.to_string()));
     }
 
+    let guard = state.read().await;
     Ok(WorkspaceBootstrapResponse {
         workspace: config_response(&workspace_config),
-        agent: AgentRuntimeSnapshotResponse::from(&snapshots[0]),
-        steward: AgentRuntimeSnapshotResponse::from(&snapshots[1]),
+        agent: AgentRuntimeSnapshotResponse::new(&snapshots[0], &guard),
+        steward: AgentRuntimeSnapshotResponse::new(&snapshots[1], &guard),
     })
 }
 
@@ -779,14 +780,15 @@ pub(crate) async fn handle_resume_workspace(
     }
 
     // Every agent the file lists, existing or new, in file order.
-    let agents = {
+    let (agents, steward) = {
         let guard = state.read().await;
         let live = guard.list_agents();
-        names_in_file
+        let agents = names_in_file
             .iter()
             .filter_map(|name| live.iter().find(|snapshot| &snapshot.state.name == name))
-            .map(AgentRuntimeSnapshotResponse::from)
-            .collect::<Vec<_>>()
+            .map(|snapshot| AgentRuntimeSnapshotResponse::new(snapshot, &guard))
+            .collect::<Vec<_>>();
+        (agents, AgentRuntimeSnapshotResponse::new(&steward, &guard))
     };
     if agents.is_empty() {
         return Err(ApiError::conflict(
@@ -796,7 +798,7 @@ pub(crate) async fn handle_resume_workspace(
     Ok(WorkspaceResumeResponse {
         workspace: config_response(&workspace_config),
         agents,
-        steward: AgentRuntimeSnapshotResponse::from(&steward),
+        steward,
         skipped,
     })
 }

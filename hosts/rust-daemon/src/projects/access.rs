@@ -313,7 +313,9 @@ impl ModelStreamSink for ProjectSink<'_> {
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String> {
         if let Err(error) = self.lease.check() {
             if let ModelStreamFrame::Final(response) = frame {
-                self.downstream.complete_usage(response.usage).await?;
+                self.downstream
+                    .emit(ModelStreamFrame::Usage(response.usage))
+                    .await?;
             }
             return Err(error.to_string());
         }

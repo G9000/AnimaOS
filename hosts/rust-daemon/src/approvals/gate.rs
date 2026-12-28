@@ -14,14 +14,16 @@ use anima_core::{
 };
 use tokio::sync::oneshot;
 
+use super::repeats::{self, RunApprovals, RunScope};
 use super::{
-    risk_class, ApprovalRequest, ApprovalStatus, RiskClass, Verdict, ALREADY_DENIED_BY_OWNER,
-    APPROVAL_LOST, APPROVAL_TIMEOUT_MS, DENIED_BY_OWNER, DENIED_BY_POLICY, HELPER_NEEDS_APPROVAL,
-    REFUSAL_BREAKER, TELEGRAM_APPROVAL_TIMEOUT_MS,
+    risk_class, ApprovalDecisionKind, ApprovalRequest, ApprovalStatus, RiskClass, Verdict,
+    ALREADY_DENIED_BY_OWNER, APPROVAL_LOST, APPROVAL_TIMEOUT_MS, DENIED_BY_OWNER, DENIED_BY_POLICY,
+    HELPER_NEEDS_APPROVAL, REFUSAL_BREAKER, TELEGRAM_APPROVAL_TIMEOUT_MS,
 };
 use crate::agent_runs::{is_helper_config, AgentRunCoordinator};
 use crate::runs::{RunLink, RunSource};
 use crate::state::{ApprovalAsk, Settlement};
+use crate::tools::command_binding::CommandBinding;
 
 /// How long a call waits for the owner (spec §7.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,9 +60,49 @@ type Senders = HashMap<String, oneshot::Sender<ApprovalRequest>>;
 #[derive(Clone, Default)]
 pub(crate) struct ApprovalWaiters {
     senders: Arc<StdMutex<Senders>>,
+    #[cfg(test)]
+    before_spawn: Arc<StdMutex<Option<BeforeSpawn>>>,
+}
+
+#[cfg(test)]
+struct BeforeSpawn {
+    call_id: String,
+    entered: oneshot::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl ApprovalWaiters {
+    #[cfg(test)]
+    pub(crate) fn gate_spawn(
+        &self,
+        call_id: &str,
+    ) -> (oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered, waiting) = oneshot::channel();
+        let (resume, release) = std::sync::mpsc::channel();
+        *self.before_spawn.lock().unwrap() = Some(BeforeSpawn {
+            call_id: call_id.to_string(),
+            entered,
+            release,
+        });
+        (waiting, resume)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_spawn(&self, call_id: &str) -> Result<(), String> {
+        let gate = self
+            .before_spawn
+            .lock()
+            .unwrap()
+            .take_if(|gate| gate.call_id == call_id);
+        if let Some(gate) = gate {
+            let _ = gate.entered.send(());
+            gate.release
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(|_| "Test spawn gate was not released")?;
+        }
+        Ok(())
+    }
+
     fn senders(&self) -> MutexGuard<'_, Senders> {
         self.senders
             .lock()
@@ -182,8 +224,8 @@ fn lost_during_wait(configured_then: Option<bool>, configured_now: Option<bool>)
 pub(crate) enum GateOutcome {
     /// Allowed without asking: dispatch.
     Proceed,
-    /// The owner allowed it after a wait: check again, then dispatch.
-    Approved,
+    /// Recheck before dispatch, including the live scope for an exact repeat.
+    Approved(Option<RunScope>),
     /// Answer the model with this instead of running the tool.
     Refuse(TaskResult<Content>),
 }
@@ -199,6 +241,7 @@ pub(crate) struct ApprovalGate {
     refusals: RefusalStreak,
     /// What the owner already said no to in this run.
     denied: DeniedCalls,
+    repeats: RunApprovals,
 }
 
 /// Calls the owner denied without a note, each with the number of messages
@@ -216,6 +259,11 @@ impl DeniedCalls {
     }
 
     fn add(&self, call: &ToolCall, owner_messages: usize) {
+        // A desktop refusal closes sharing for the turn. Its exact review
+        // never consults this cache, which must not keep proposed field text.
+        if crate::tools::desktop::is_tool(&call.name) {
+            return;
+        }
         self.lock().push((call.clone(), owner_messages));
     }
 
@@ -296,13 +344,23 @@ impl ApprovalGate {
             cancel,
             refusals: RefusalStreak::default(),
             denied: DeniedCalls::default(),
+            repeats: RunApprovals::default(),
         }
     }
 
     /// Judges `call`, then appends the breaker note once the run has had
     /// `REFUSAL_BREAKER` refusals in a row.
     pub(crate) async fn check(&self, agent: &AgentState, call: &ToolCall) -> GateOutcome {
-        let (outcome, streak) = self.check_inner(agent, call).await;
+        self.check_bound(agent, call, None).await
+    }
+
+    pub(crate) async fn check_bound(
+        &self,
+        agent: &AgentState,
+        call: &ToolCall,
+        binding: Option<&CommandBinding>,
+    ) -> GateOutcome {
+        let (outcome, streak) = self.check_inner(agent, call, binding).await;
         self.finish_check(call, outcome, streak).await
     }
 
@@ -320,7 +378,12 @@ impl ApprovalGate {
         self.refusals.apply(outcome, streak)
     }
 
-    async fn check_inner(&self, agent: &AgentState, call: &ToolCall) -> (GateOutcome, Streak) {
+    async fn check_inner(
+        &self,
+        agent: &AgentState,
+        call: &ToolCall,
+        binding: Option<&CommandBinding>,
+    ) -> (GateOutcome, Streak) {
         // Read-class tools never ask (spec §7.2), so they never wait for the
         // state lock either: a read tool runs while the lock is held (M3).
         if risk_class(&call.name) == RiskClass::Read {
@@ -386,7 +449,13 @@ impl ApprovalGate {
                         SmartVerdict::Escalate => {}
                     }
                 }
-                self.ask_counted(agent, call).await
+                let inspection = binding.filter(|binding| {
+                    matches!(floor, Floor::Ordinary)
+                        && agent.id == self.run.agent_id
+                        && matches!(self.source, RunSource::Web | RunSource::Api)
+                        && repeats::eligible(call, binding)
+                });
+                self.ask_counted(agent, call, inspection).await
             }
         }
     }
@@ -409,6 +478,7 @@ impl ApprovalGate {
         call: &ToolCall,
         configured: Option<bool>,
         approved: bool,
+        scope: Option<RunScope>,
     ) -> Result<(), TaskResult<Content>> {
         if self.cancel.is_cancelled() {
             return Err(TaskResult::error(self.cancel.tool_result(), 0));
@@ -433,6 +503,9 @@ impl ApprovalGate {
                 Verdict::Ask if approved => {}
                 _ => return Err(TaskResult::error(DENIED_BY_POLICY, 0)),
             }
+        }
+        if scope.is_some() && self.coordinator.run_approval_scope(&self.run).await != scope {
+            return Err(TaskResult::error(APPROVAL_LOST, 0));
         }
         Ok(())
     }
@@ -485,8 +558,9 @@ impl ApprovalGate {
                 None,
             );
         }
-        let (outcome, streak, record) = Box::pin(self.ask_counted_record(agent, redacted)).await;
-        if matches!(outcome, GateOutcome::Approved)
+        let (outcome, streak, record) =
+            Box::pin(self.ask_counted_record(agent, redacted, false)).await;
+        if matches!(outcome, GateOutcome::Approved(_))
             && self
                 .coordinator
                 .approval_verdict(agent, &self.run.session_id, original)
@@ -504,7 +578,12 @@ impl ApprovalGate {
 
     /// Asks the owner; an owner Deny counts toward the refusal streak. The
     /// owner answers the same call once: a repeat is refused without asking.
-    async fn ask_counted(&self, agent: &AgentState, call: &ToolCall) -> (GateOutcome, Streak) {
+    async fn ask_counted(
+        &self,
+        agent: &AgentState,
+        call: &ToolCall,
+        inspection: Option<&CommandBinding>,
+    ) -> (GateOutcome, Streak) {
         if self
             .denied
             .covers(call, self.coordinator.owner_messages(&self.run).await)
@@ -514,8 +593,45 @@ impl ApprovalGate {
                 Streak::Counts,
             );
         }
-        let (outcome, streak, _) = Box::pin(self.ask_counted_record(agent, call)).await;
+        if let Some(binding) = inspection {
+            if self.cancel.is_cancelled() {
+                return (
+                    GateOutcome::Refuse(TaskResult::error(self.cancel.tool_result(), 0)),
+                    Streak::Neutral,
+                );
+            }
+            if let Some(scope) = self.coordinator.run_approval_scope(&self.run).await {
+                if self.repeats.covers(scope, call, binding) {
+                    return (GateOutcome::Approved(Some(scope)), Streak::Resets);
+                }
+            }
+        }
+        let (outcome, streak, record) =
+            Box::pin(self.ask_counted_record(agent, call, inspection.is_some())).await;
+        if let (Some(_), Some(approval)) = (inspection, record) {
+            if approval.was_decided_as(ApprovalDecisionKind::AllowRun) {
+                let Some(scope) = approval.run_scope else {
+                    return (
+                        GateOutcome::Refuse(TaskResult::error(APPROVAL_LOST, 0)),
+                        Streak::Neutral,
+                    );
+                };
+                return (GateOutcome::Approved(Some(scope)), streak);
+            }
+        }
         (outcome, streak)
+    }
+
+    /// Keep the grant separate from the next launch's fresh, revocable witness.
+    pub(crate) fn bind_inspection(
+        &self,
+        scope: RunScope,
+        call: &ToolCall,
+        binding: &Arc<CommandBinding>,
+        journal: &crate::agent_runs::action_receipts::RunActionJournal,
+    ) -> Arc<CommandBinding> {
+        self.repeats
+            .bind(&self.coordinator, journal, scope, call, binding)
     }
 
     // Box this wait at both call sites to keep the approval transaction off
@@ -524,6 +640,7 @@ impl ApprovalGate {
         &self,
         agent: &AgentState,
         call: &ToolCall,
+        bound_inspection: bool,
     ) -> (GateOutcome, Streak, Option<ApprovalRequest>) {
         let timeout = self.coordinator.approval_timeout(self.source);
         // Taken before the request is made, so the wait ends when the
@@ -533,6 +650,7 @@ impl ApprovalGate {
             run: self.run.clone(),
             call: call.clone(),
             timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+            bound_inspection,
         };
         // What the agent's own configuration said when it asked, for the
         // check after an approval.
@@ -573,7 +691,7 @@ impl ApprovalGate {
         };
         // The owner may have changed the agent during the wait: what runs is
         // what the agent allows now, not what it allowed when it asked.
-        if matches!(outcome, GateOutcome::Approved)
+        if matches!(outcome, GateOutcome::Approved(_))
             && lost_during_wait(
                 configured,
                 self.coordinator
@@ -587,7 +705,7 @@ impl ApprovalGate {
                 None,
             );
         }
-        let record = matches!(outcome, GateOutcome::Approved)
+        let record = matches!(outcome, GateOutcome::Approved(_))
             .then_some(record)
             .flatten();
         (outcome, streak, record)
@@ -651,7 +769,7 @@ impl ApprovalGate {
 
     fn outcome(&self, approval: &ApprovalRequest) -> GateOutcome {
         match approval.status {
-            ApprovalStatus::Allowed if !self.cancel.is_cancelled() => GateOutcome::Approved,
+            ApprovalStatus::Allowed if !self.cancel.is_cancelled() => GateOutcome::Approved(None),
             ApprovalStatus::Denied => GateOutcome::Refuse(TaskResult::error(
                 denial_text(
                     approval
@@ -715,6 +833,25 @@ mod tests {
 
     use super::*;
     use crate::approvals::PendingApprovalStart;
+
+    #[test]
+    fn a_denied_desktop_value_is_not_cached_for_retries() {
+        let denied = DeniedCalls::default();
+        let mut call = ToolCall {
+            id: "request".into(),
+            name: "desktop_act".into(),
+            args: BTreeMap::from([(
+                "value".into(),
+                anima_core::DataValue::String("private desktop text".into()),
+            )]),
+        };
+        denied.add(&call, 1);
+        assert!(denied.lock().is_empty());
+        call.name = "memory_add".into();
+        denied.add(&call, 1);
+        assert!(denied.covers(&call, 1));
+        assert!(!denied.covers(&call, 2));
+    }
 
     fn approval(id: &str) -> ApprovalRequest {
         let call = ToolCall {

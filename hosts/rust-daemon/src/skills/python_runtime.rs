@@ -4,7 +4,6 @@ use super::package::SkillPackage;
 use anima_core::CancelSignal;
 use anima_process::Custody;
 use futures::future::BoxFuture;
-use process_wrap::tokio::CommandWrap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -1426,16 +1425,14 @@ pub(super) async fn launch_invocation(
         #[cfg(windows)]
         ProcessInvocation::ShellCommand(_) => Vec::new(),
     };
-    let (mut custody, mut native) = Custody::prepare(executable, args);
+    let (mut custody, mut native) =
+        Custody::prepare_for(executable, args, true).map_err(|error| error.to_string())?;
     #[cfg(windows)]
     if let ProcessInvocation::ShellCommand(command) = &invocation {
         // CMD has different quoting rules from the normal Windows argv parser.
         // One raw argument preserves the exact approved command, including quotes.
         native.raw_arg(format!("/d /e:on /v:off /s /c \"{command}\""));
     }
-    custody
-        .require_strong()
-        .map_err(|error| error.to_string())?;
     native
         .current_dir(&process_cwd)
         .stdin(Stdio::null())
@@ -1503,12 +1500,12 @@ pub(super) async fn launch_invocation(
         "PATH",
         std::env::join_paths(path).map_err(|_| "Python runtime path is invalid")?,
     );
-    let mut wrapped = CommandWrap::from(native);
-    custody.wrap(&mut wrapped);
     require_authority(authority, deadline, cancel, call).await?;
     ensure_operation_live(deadline, cancel, call)?;
     physical.settled.store(false, Ordering::Release);
-    let mut child = match wrapped.spawn() {
+    let mut child = match custody.spawn_checked(native, || {
+        ensure_operation_live(deadline, cancel, call).map_err(std::io::Error::other)
+    }) {
         Ok(child) => child,
         Err(_) => {
             // A wrapper can fail after the native child starts. Preserve the
@@ -1516,7 +1513,6 @@ pub(super) async fn launch_invocation(
             return Err("Python runtime launch has unresolved physical custody; reconcile it before retrying".into());
         }
     };
-    custody.attach(child.as_ref());
     let (Some(stdout), Some(stderr)) = (child.stdout().take(), child.stderr().take()) else {
         physical
             .settled

@@ -213,7 +213,16 @@ pub(crate) fn select(
     if scope.owner_main {
         tools.push(registry.descriptor("clear_main_chat").unwrap());
     }
-    tools.retain(|tool| crate::permissions::PermissionMode::permits(config, &tool.name));
+    tools.retain(|tool| {
+        (!crate::tools::desktop::is_tool(&tool.name)
+            || (scope.owner_chat
+                && !scope.peers
+                && !scope.delegated
+                && !scope.helper_completion
+                && !scope.workflow_job
+                && !super::is_helper_config(config)))
+            && crate::permissions::PermissionMode::permits(config, &tool.name)
+    });
     tools
 }
 
@@ -314,6 +323,7 @@ impl super::AgentRunCoordinator {
                 id: "capabilities".into(), name: tool.name.clone(), args: Default::default(),
             });
             let approval = match verdict {
+                crate::approvals::Verdict::Allow if crate::tools::desktop::is_tool(&tool.name) => "ask",
                 crate::approvals::Verdict::Allow if matches!(tool.name.as_str(), "manage_skill_runtime" | "manage_skill_setup") => "ask",
                 crate::approvals::Verdict::Allow => "allow",
                 crate::approvals::Verdict::Ask => "ask",

@@ -82,6 +82,7 @@ function graders() {
   const files = readdirSync(dir)
     .filter((name) => name.endsWith('.test.mjs'))
     .map((name) => join(dir, name));
+  files.push(join(ROOT, 'tools/tool-eval/independent/index.test.mjs'));
   return run('node', ['--test', ...files]);
 }
 

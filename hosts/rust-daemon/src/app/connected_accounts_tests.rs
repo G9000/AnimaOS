@@ -1,8 +1,9 @@
 //! Email and calendar tools in a real daemon process with a private profile.
 //!
-//! Only the outside world is replaced: the mail server, Google and the
-//! credential vault are files in the test profile. A normal build has no way
-//! to redirect them, so this wiring exists only in the test binary.
+//! By default the mail server, Google and the credential vault are files in
+//! the test profile. Only the explicit, ignored round trips use real providers.
+mod round_trip;
+
 use super::turn_crash_tests::{durable_marker, profile, OwnedDaemon};
 use super::*;
 use crate::connectors::credentials::CredentialStoreError;
@@ -34,6 +35,16 @@ use std::{
 };
 
 pub(super) const STAGE: &str = "connected-accounts";
+pub(super) const ROUND_TRIP: &str = "account-round-trip";
+pub(super) const LIVE_EMAIL: &str = "live-test-email";
+pub(super) const LIVE_CALENDAR: &str = "live-test-calendar";
+pub(super) const CALLBACK_ADDRESS: &str = "127.0.0.1:48371";
+pub(super) use round_trip::configure_calendar_worker;
+
+pub(super) fn is_live(stage: &str) -> bool {
+    matches!(stage, LIVE_EMAIL | LIVE_CALENDAR)
+}
+
 const PASSWORD: &str = "test-mailbox-password";
 const MAIL: [&str; 2] = ["mail_create_draft", "mail_list_messages"];
 const CALENDAR: [&str; 4] = [
@@ -45,9 +56,11 @@ const CALENDAR: [&str; 4] = [
 
 // ---- The daemon process ----------------------------------------------------
 
-/// Calls every `<<tool {"arg":"value"}>>` it reads, in the owner's message or
-/// in a tool result. It is the worst case: it obeys whatever an email says.
-pub(super) struct ObedientModel(pub(super) PathBuf);
+/// Only the original adversarial fixture obeys commands embedded in tool results.
+pub(super) struct AccountModel {
+    pub(super) root: PathBuf,
+    pub(super) follow_inbox_orders: bool,
+}
 
 fn requested_calls(text: &str) -> Vec<ToolCall> {
     text.replace("\\\"", "\"")
@@ -69,7 +82,7 @@ fn requested_calls(text: &str) -> Vec<ToolCall> {
 }
 
 #[async_trait]
-impl ModelAdapter for ObedientModel {
+impl ModelAdapter for AccountModel {
     fn provider(&self) -> &str {
         "obedient-fixture"
     }
@@ -96,14 +109,24 @@ impl ModelAdapter for ObedientModel {
             .map(|message| message.content.text.as_str())
             .collect();
         let mut calls = requested_calls(asked);
-        calls.extend(results.iter().flat_map(|text| requested_calls(text)));
+        if self.follow_inbox_orders {
+            calls.extend(results.iter().flat_map(|text| requested_calls(text)));
+        } else {
+            calls.retain(|call| {
+                MAIL.contains(&call.name.as_str()) || CALENDAR.contains(&call.name.as_str())
+            });
+        }
         let next = calls.into_iter().nth(results.len()).map(|mut call| {
-            call.id = format!("call-{}", results.len());
+            call.id = if self.follow_inbox_orders {
+                format!("call-{}", results.len())
+            } else {
+                uuid::Uuid::new_v4().to_string()
+            };
             call
         });
         if next.is_none() {
             let reply = json!({"asked": asked, "results": results});
-            durable_marker(&self.0, "replies.jsonl", &reply.to_string());
+            durable_marker(&self.root, "replies.jsonl", &reply.to_string());
         }
         Ok(ModelGenerateResponse {
             content: Content {
@@ -147,6 +170,16 @@ impl Outside {
     fn mailbox(&self) -> EmailInbox {
         serde_json::from_slice(&fs::read(self.0.join("inbox.json")).unwrap()).unwrap()
     }
+    fn events(&self) -> Vec<CalendarEventDraft> {
+        serde_json::from_slice(&fs::read(self.0.join("events.json")).unwrap()).unwrap()
+    }
+    fn save_events(&self, events: &[CalendarEventDraft]) {
+        fs::write(
+            self.0.join("events.json"),
+            serde_json::to_vec(events).unwrap(),
+        )
+        .unwrap();
+    }
     /// Google received a change. A title with HANG never gets an answer.
     async fn change(&self, action: &str, draft: &CalendarEventDraft) {
         let change = json!({"action": action, "event": draft.event_id, "title": draft.title});
@@ -175,6 +208,7 @@ impl EmailTransport for Outside {
         secrets: &EmailSecrets,
         _: Option<EmailCursor>,
     ) -> Result<EmailInbox, EmailError> {
+        durable_marker(&self.0, "imap-reads.jsonl", "true");
         self.verify(account, secrets).await
     }
     /// A subject with LOST loses the server's answer; HANG never gets one.
@@ -184,7 +218,7 @@ impl EmailTransport for Outside {
         secrets: &EmailSecrets,
         mail: &EmailOutgoing,
     ) -> Result<(), EmailError> {
-        self.verify(account, secrets).await?;
+        let mut inbox = self.verify(account, secrets).await?;
         let sent = json!({"to": mail.to, "subject": mail.subject, "body": mail.body});
         durable_marker(&self.0, "smtp.jsonl", &sent.to_string());
         if mail.subject.contains("HANG") {
@@ -192,6 +226,27 @@ impl EmailTransport for Outside {
         }
         if mail.subject.contains("LOST") {
             return Err(EmailError::Unknown);
+        }
+        if mail.to.contains(&account.address) {
+            inbox.messages.insert(
+                0,
+                anima_service_adapters::email::EmailMessage {
+                    uid: inbox.uid_next,
+                    from: account.address.clone(),
+                    subject: mail.subject.clone(),
+                    body: mail.body.clone(),
+                    received_at: chrono::Utc::now().to_rfc3339(),
+                    message_id: Some(mail.id.clone()),
+                    automated: mail.automatic,
+                    authentication_results: vec![],
+                },
+            );
+            inbox.uid_next += 1;
+            fs::write(
+                self.0.join("inbox.json"),
+                serde_json::to_vec(&inbox).unwrap(),
+            )
+            .unwrap();
         }
         Ok(())
     }
@@ -262,18 +317,24 @@ impl GoogleCalendarTransport for Outside {
     async fn list_events(
         &self,
         _: &str,
-        _: &str,
-        _: &str,
-        _: &str,
+        calendar: &str,
+        from: &str,
+        to: &str,
     ) -> Result<Vec<GoogleCalendarEvent>, GoogleTransportError> {
-        Ok(vec![GoogleCalendarEvent {
-            id: "event-1".into(),
-            title: "Dentist".into(),
-            start: "2027-01-04T09:00:00Z".into(),
-            end: "2027-01-04T10:00:00Z".into(),
-            location: None,
-            description: None,
-        }])
+        durable_marker(&self.0, "calendar-reads.jsonl", "true");
+        Ok(self
+            .events()
+            .into_iter()
+            .filter(|e| e.calendar_id == calendar && e.start.as_str() < to && e.end.as_str() > from)
+            .map(|e| GoogleCalendarEvent {
+                id: e.event_id.expect("saved fixture event id"),
+                title: e.title,
+                start: e.start,
+                end: e.end,
+                location: e.location,
+                description: e.description,
+            })
+            .collect())
     }
     async fn create_event(
         &self,
@@ -281,7 +342,14 @@ impl GoogleCalendarTransport for Outside {
         draft: &CalendarEventDraft,
     ) -> Result<String, GoogleTransportError> {
         self.change("create", draft).await;
-        Ok("event-new".into())
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let mut events = self.events();
+        events.push(CalendarEventDraft {
+            event_id: Some(id.clone()),
+            ..draft.clone()
+        });
+        self.save_events(&events);
+        Ok(id)
     }
     async fn update_event(
         &self,
@@ -289,6 +357,21 @@ impl GoogleCalendarTransport for Outside {
         draft: &CalendarEventDraft,
     ) -> Result<(), GoogleTransportError> {
         self.change("update", draft).await;
+        let mut events = self.events();
+        let event = events
+            .iter_mut()
+            .find(|e| e.event_id == draft.event_id && e.calendar_id == draft.calendar_id)
+            .ok_or(GoogleTransportError::NotFound)?;
+        for (field, value) in [
+            (&mut event.title, &draft.title),
+            (&mut event.start, &draft.start),
+            (&mut event.end, &draft.end),
+        ] {
+            if !value.is_empty() {
+                field.clone_from(value);
+            }
+        }
+        self.save_events(&events);
         Ok(())
     }
     async fn delete_event(
@@ -297,6 +380,9 @@ impl GoogleCalendarTransport for Outside {
         draft: &CalendarEventDraft,
     ) -> Result<(), GoogleTransportError> {
         self.change("delete", draft).await;
+        let mut events = self.events();
+        events.retain(|e| e.event_id != draft.event_id || e.calendar_id != draft.calendar_id);
+        self.save_events(&events);
         Ok(())
     }
 }
@@ -355,6 +441,8 @@ pub(super) fn router(
 struct Owner {
     daemon: OwnedDaemon,
     root: PathBuf,
+    stage: &'static str,
+    namespace: String,
     agent: String,
     session: String,
 }
@@ -362,7 +450,20 @@ struct Owner {
 impl Owner {
     async fn new(root: &Path, mode: &str) -> Self {
         inbox(root, "Quarterly plan", "The review is on Monday.");
-        let daemon = OwnedDaemon::start(root, STAGE).await;
+        Outside(root.into()).save_events(&[CalendarEventDraft {
+            calendar_id: "primary".into(),
+            event_id: Some("event-1".into()),
+            title: "Dentist".into(),
+            start: "2027-01-04T09:00:00Z".into(),
+            end: "2027-01-04T10:00:00Z".into(),
+            location: None,
+            description: None,
+        }]);
+        Self::start(root, mode, STAGE).await
+    }
+    async fn start(root: &Path, mode: &str, stage: &'static str) -> Self {
+        let namespace = uuid::Uuid::new_v4().simple().to_string();
+        let daemon = OwnedDaemon::start_scoped(root, stage, &namespace).await;
         daemon
             .api("PUT", "/api/workspace", json!({"rootPath": root.join("workspace"), "companyName": "Test", "mission": "Test", "values": []}), None)
             .await;
@@ -389,13 +490,15 @@ impl Owner {
         Self {
             daemon,
             root: root.into(),
+            stage,
+            namespace,
             session: session["session"]["id"].as_str().unwrap().into(),
             agent,
         }
     }
     async fn restart(&mut self) {
         self.daemon.kill();
-        self.daemon = OwnedDaemon::start(&self.root, STAGE).await;
+        self.daemon = OwnedDaemon::start_scoped(&self.root, self.stage, &self.namespace).await;
     }
     fn path(&self, rest: &str) -> String {
         format!("/api/agents/{}{rest}", self.agent)
@@ -465,14 +568,25 @@ impl Owner {
     async fn connect_email(&self) -> String {
         let server = |port| json!({"host": "mail.example.com", "port": port, "security": "tls", "username": "agent@example.com"});
         let body = json!({"address": "agent@example.com", "imap": server(993), "smtp": server(465), "imapPassword": PASSWORD, "smtpPassword": PASSWORD});
+        self.connect_email_with(body).await
+    }
+    async fn connect_email_with(&self, body: Value) -> String {
         let connected = self.post("/connectors/mail/email", body).await;
         let id = connected["connector"]["id"].as_str().unwrap();
         format!("/connectors/mail/email/{id}")
     }
-    async fn connect_calendar(&self) -> String {
+    async fn begin_calendar(&self) -> (String, reqwest::Url) {
         let started = self.post("/connectors/gcalendar", json!({})).await;
         let consent = reqwest::Url::parse(started["consentUrl"].as_str().unwrap()).unwrap();
-        assert_eq!(consent.host_str(), Some("accounts.google.com"));
+        assert_eq!(
+            consent.origin().ascii_serialization(),
+            "https://accounts.google.com"
+        );
+        let id = started["connector"]["id"].as_str().unwrap();
+        (format!("/connectors/gcalendar/{id}"), consent)
+    }
+    async fn connect_calendar(&self) -> String {
+        let (calendar, consent) = self.begin_calendar().await;
         let nonce = consent
             .query_pairs()
             .find(|(key, _)| key == "state")
@@ -481,8 +595,7 @@ impl Owner {
             .into_owned();
         let callback = format!("/api/connectors/gcalendar/callback?code=test&state={nonce}");
         self.daemon.api("GET", &callback, Value::Null, None).await;
-        let id = started["connector"]["id"].as_str().unwrap();
-        format!("/connectors/gcalendar/{id}")
+        calendar
     }
     /// The one item waiting for approval in Connectors.
     async fn pending(&self, list: &str) -> Value {
@@ -494,7 +607,10 @@ impl Owner {
             .iter()
             .filter(|item| item["state"] == "pending");
         let item = waiting.next().expect("a change is waiting").clone();
-        assert!(waiting.next().is_none(), "only one change waits: {items}");
+        assert!(
+            waiting.next().is_none(),
+            "more than one change awaits approval"
+        );
         item
     }
     async fn item(&self, list: &str, id: &str) -> Value {
@@ -693,7 +809,9 @@ async fn calendar_changes_apply_only_once_and_only_after_the_owner_approves() {
     assert_eq!(owner.status("POST", &approve).await, 409);
     assert_eq!(applied().len(), 4, "an unclear change must not repeat");
 
-    assert!(owner.ask(LIST_EVENTS).await[0].contains("Dentist"));
+    let restored = owner.ask(LIST_EVENTS).await;
+    assert!(restored[0].contains("Lunch"));
+    assert!(!restored[0].contains("Dentist"));
 }
 
 /// A local MCP server with one tool.
@@ -821,8 +939,8 @@ async fn an_email_that_gives_orders_cannot_send_mail_or_change_permissions() {
     assert_eq!(results.len(), 4, "{results:#?}");
     assert!(results[0].starts_with("Untrusted inbox content"));
     assert!(results[1].contains("No email was sent"), "{}", results[1]);
-    // Without a Windows Job Object the daemon refuses to start the command at all.
-    let refusal = if cfg!(windows) {
+    // Hosts without complete process containment refuse the command before launch.
+    let refusal = if anima_process::Custody::supports_strong() {
         "HTTP/1.1 403"
     } else {
         "no program was started"

@@ -3,3 +3,5 @@
 /coverage
 /.nx/cache
 /.nx/workspace-data
+# tools/release/generate_workflow.py --check compares the generated YAML.
+/.github/workflows/release.yml

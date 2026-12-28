@@ -2,6 +2,8 @@
 //! A caller may reuse capacity only after [`Custody::retire`] proves the whole
 //! tree is gone:
 //! - Windows: a Job Object; no descendant can leave it.
+//! - Linux hardened launches: a private PID namespace, held by a pidfd on
+//!   its init. A detached process remains inside that namespace.
 //! - Linux with a delegated cgroup v2: a fresh process group inside a private
 //!   leaf cgroup; `cgroup.kill` reaches descendants that left the process group.
 //!   The current same-identity setup permits cgroup migration, so hardened
@@ -11,11 +13,12 @@
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use serde::Serialize;
 use std::path::Path;
-#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+
 /// Bound on proving an already-killed tree is empty before reporting failure.
-#[cfg(unix)]
 const RETIRE_LIMIT: Duration = Duration::from_secs(60);
 
 /// How a launched program's tree is contained. Use `is_strong` before claiming
@@ -24,6 +27,7 @@ const RETIRE_LIMIT: Duration = Duration::from_secs(60);
 #[serde(rename_all = "snake_case")]
 pub enum Containment {
     JobObject,
+    PidNamespace,
     Cgroup,
     ProcessGroup,
     /// The tree is killed as it stands at Stop; a
@@ -37,27 +41,74 @@ impl Containment {
     pub fn is_strong(self) -> bool {
         // Same-identity delegated cgroups allow a child to migrate to a writable
         // parent cgroup.procs. They provide cooperative custody, not this proof.
-        matches!(self, Self::JobObject)
+        matches!(self, Self::JobObject | Self::PidNamespace)
     }
 }
 
 pub struct Custody {
+    #[cfg(windows)]
+    tracked_job: Option<std::sync::Arc<win_custody::Job>>,
     #[cfg(unix)]
     pgid: Option<nix::unistd::Pid>,
     #[cfg(target_os = "linux")]
     cgroup: Option<cgroup::Leaf>,
+    #[cfg(target_os = "linux")]
+    namespace: Option<linux::Namespace>,
 }
 
 impl Custody {
+    /// Returns whether this host can start a command with complete tree custody.
+    /// On Linux the first query runs one fixed, unprivileged capability probe.
+    pub fn supports_strong() -> bool {
+        #[cfg(target_os = "linux")]
+        return linux::supported();
+        #[cfg(not(target_os = "linux"))]
+        cfg!(windows)
+    }
+
+    fn unsupported() -> std::io::Error {
+        std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Complete process containment is unavailable. This operation needs a Windows Job Object or supported Linux PID namespaces. Use an isolated execution target; no program was started",
+        )
+    }
+
     /// Fail before launch if this host cannot keep detached descendants owned.
     pub fn require_strong(&self) -> std::io::Result<()> {
         if self.containment().is_strong() {
             Ok(())
         } else {
-            Err(std::io::Error::new(std::io::ErrorKind::Unsupported,
-                "Complete process containment is unavailable; the current host requires a Windows Job Object. Use an isolated execution target; no program was started"))
+            Err(Self::unsupported())
         }
     }
+
+    /// Prepare the command for the requested custody level. A strong request
+    /// never falls back to a process group or a same-user cgroup.
+    /// Use [`Self::spawn`] after setting cwd, explicit environment and stdio.
+    pub fn prepare_for(
+        executable: &Path,
+        args: Vec<String>,
+        require_strong: bool,
+    ) -> std::io::Result<(Self, tokio::process::Command)> {
+        #[cfg(target_os = "linux")]
+        if require_strong {
+            let command = linux::command(executable, args)?;
+            return Ok((
+                Self {
+                    pgid: None,
+                    cgroup: None,
+                    namespace: Some(linux::Namespace::default()),
+                },
+                command.into(),
+            ));
+        }
+        let (custody, command) = Self::prepare(executable, args);
+        if require_strong {
+            custody.require_strong()?;
+        }
+        Ok((custody, command))
+    }
+
     /// Builds the containment and the command that runs `executable` inside it.
     /// Callers add cwd, environment and stdio, then [`Custody::wrap`] it.
     pub fn prepare(executable: &Path, args: Vec<String>) -> (Self, tokio::process::Command) {
@@ -75,21 +126,30 @@ impl Custody {
             let custody = Self {
                 pgid: None,
                 cgroup: Some(leaf),
+                namespace: None,
             };
             return (custody, command);
         }
         let mut command = tokio::process::Command::new(executable);
         command.args(args);
         let custody = Self {
+            #[cfg(windows)]
+            tracked_job: None,
             #[cfg(unix)]
             pgid: None,
             #[cfg(target_os = "linux")]
             cgroup: None,
+            #[cfg(target_os = "linux")]
+            namespace: None,
         };
         (custody, command)
     }
 
     pub fn containment(&self) -> Containment {
+        #[cfg(target_os = "linux")]
+        if self.namespace.is_some() {
+            return Containment::PidNamespace;
+        }
         #[cfg(target_os = "linux")]
         if self.cgroup.is_some() {
             return Containment::Cgroup;
@@ -103,6 +163,12 @@ impl Custody {
 
     pub fn wrap(&self, command: &mut CommandWrap) {
         command.wrap(KillOnDrop);
+        #[cfg(target_os = "linux")]
+        if self.namespace.is_some() {
+            // No numeric process group signals after the leader is reaped.
+            command.command_mut().process_group(0);
+            return;
+        }
         #[cfg(windows)]
         {
             use process_wrap::tokio::{CreationFlags, JobObject};
@@ -113,6 +179,103 @@ impl Custody {
         }
         #[cfg(unix)]
         command.wrap(process_wrap::tokio::ProcessGroup::leader());
+    }
+
+    /// Start and bind the child before releasing any gated program.
+    pub fn spawn(
+        &mut self,
+        native: tokio::process::Command,
+    ) -> std::io::Result<Box<dyn ChildWrapper>> {
+        self.spawn_checked(native, || Ok(()))
+    }
+
+    /// Track the entire tree independently of the leader's exit status.
+    pub fn spawn_tracked_checked(
+        &mut self,
+        native: tokio::process::Command,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> std::io::Result<Box<dyn ChildWrapper>> {
+        #[cfg(windows)]
+        {
+            // The wrapper's job handle is private. An enclosing job lets the
+            // supervisor query membership without consuming the wrapper's wait.
+            let limits = win_custody::JobLimits::new().kill_on_close(true);
+            self.tracked_job = Some(std::sync::Arc::new(win_custody::Job::create(&limits)?));
+        }
+        self.spawn_checked(native, revalidate)
+    }
+
+    /// Whether retirement can begin without interrupting a surviving descendant.
+    /// The caller must still retire the tree to prove completion.
+    pub fn ready_after_leader_exit(&self) -> bool {
+        #[cfg(windows)]
+        return self
+            .tracked_job
+            .as_ref()
+            .is_some_and(|job| matches!(job.active_process_count(), Ok(0)));
+        #[cfg(not(windows))]
+        return self.containment() == Containment::PidNamespace;
+    }
+
+    /// Recheck approval and cancellation before spawn and again immediately
+    /// before releasing the Linux namespace init, after its setup delay.
+    pub fn spawn_checked(
+        &mut self,
+        native: tokio::process::Command,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> std::io::Result<Box<dyn ChildWrapper>> {
+        #[cfg(target_os = "linux")]
+        if self.namespace.is_some() {
+            linux::check_environment(
+                native
+                    .as_std()
+                    .get_envs()
+                    .filter_map(|(key, value)| value.map(|_| key)),
+            )?;
+        }
+        let mut command = CommandWrap::from(native);
+        self.wrap(&mut command);
+        revalidate()?;
+        #[cfg(windows)]
+        let mut child = if let Some(job) = &self.tracked_job {
+            command.spawn_with(|native| {
+                let child = native.spawn()?;
+                // JobObject's pre-spawn hook suspends the native process. Its
+                // wrap-child hook assigns the inner job and resumes it later.
+                let handle = child.process_handle().ok_or_else(|| {
+                    std::io::Error::other("Process handle unavailable for tree tracking")
+                })?;
+                job.assign(&handle)?;
+                revalidate()?;
+                Ok(child)
+            })?
+        } else {
+            command.spawn()?
+        };
+        #[cfg(not(windows))]
+        let mut child = command.spawn()?;
+        if let Err(error) = self.bind(child.id(), revalidate) {
+            let _ = child.start_kill();
+            return Err(error);
+        }
+        Ok(child)
+    }
+
+    pub(crate) fn bind(
+        &mut self,
+        pid: Option<u32>,
+        revalidate: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some(namespace) = &mut self.namespace {
+            return namespace.bind(pid.ok_or_else(Self::unsupported)?, revalidate);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = revalidate;
+        if let Some(pid) = pid {
+            self.attach_leader(pid);
+        }
+        Ok(())
     }
 
     /// Records the group leader. The PID is unavailable once the leader is reaped.
@@ -142,6 +305,11 @@ impl Custody {
     /// Signals the whole tree without waiting, for drop paths that cannot
     /// await [`Custody::retire_group`].
     pub fn kill_now(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(namespace) = &self.namespace {
+            namespace.kill();
+            return;
+        }
         #[cfg(unix)]
         if let Some(pgid) = self.pgid {
             let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
@@ -156,6 +324,10 @@ impl Custody {
     /// `reaped` resolves once the caller has waited on the leader.
     #[cfg(unix)]
     pub async fn retire_group(&self, reaped: impl std::future::Future<Output = bool>) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(namespace) = &self.namespace {
+            return namespace.retire(reaped).await;
+        }
         use nix::{
             errno::Errno,
             sys::signal::{killpg, Signal},
@@ -211,11 +383,27 @@ impl Custody {
     pub async fn retire(&self, child: &mut Box<dyn ChildWrapper>) -> bool {
         #[cfg(windows)]
         {
+            if let Some(job) = &self.tracked_job {
+                let job = std::sync::Arc::clone(job);
+                let retired =
+                    tokio::task::spawn_blocking(move || job.retire(1, RETIRE_LIMIT)).await;
+                if !matches!(retired, Ok(Ok(true))) {
+                    let _ = child.start_kill();
+                    return false;
+                }
+                return child.inner_mut().wait().await.is_ok();
+            }
             let killed = child.start_kill().is_ok();
             child.wait().await.is_ok() && killed
         }
         #[cfg(unix)]
         {
+            #[cfg(target_os = "linux")]
+            if let Some(namespace) = &self.namespace {
+                return namespace
+                    .retire(async { child.inner_mut().wait().await.is_ok() })
+                    .await;
+            }
             use nix::errno::Errno;
             let Some(pgid) = self.pgid else {
                 return false;

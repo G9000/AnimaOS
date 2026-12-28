@@ -70,7 +70,9 @@ impl ModelAdapter for DeterministicModelAdapter {
                 .emit(ModelStreamFrame::TextDelta(delta.to_owned()))
                 .await;
         }
-        let _ = sink.emit(ModelStreamFrame::Final(self.response())).await;
+        let response = self.response();
+        sink.complete_usage(response.usage.clone()).await?;
+        let _ = sink.emit(ModelStreamFrame::Final(response)).await;
         Ok(())
     }
 }

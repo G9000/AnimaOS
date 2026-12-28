@@ -298,6 +298,12 @@ fn usd(micros: u64) -> String {
 
 fn csv_row(record: &UsageRecord) -> String {
     let optional = |value: &Option<String>| csv_cell(value.as_deref().unwrap_or_default());
+    // Keep the established columns. A missing counter exports as an empty cell.
+    let tokens = |value: u64| match record.reporting_status() {
+        anima_core::TokenUsageStatus::Unknown => String::new(),
+        anima_core::TokenUsageStatus::Partial if value == 0 => String::new(),
+        _ => value.to_string(),
+    };
     [
         csv_cell(&record.id),
         iso(record.created_at_ms),
@@ -307,11 +313,11 @@ fn csv_row(record: &UsageRecord) -> String {
         csv_cell(record.source.as_str()),
         csv_cell(&record.provider),
         csv_cell(&record.model),
-        record.prompt_tokens.to_string(),
-        record.completion_tokens.to_string(),
-        record.cached_prompt_tokens.to_string(),
-        record.reasoning_tokens.to_string(),
-        record.total_tokens.to_string(),
+        tokens(record.prompt_tokens),
+        tokens(record.completion_tokens),
+        tokens(record.cached_prompt_tokens),
+        tokens(record.reasoning_tokens),
+        tokens(record.total_tokens),
         record.cost_micros.map(usd).unwrap_or_default(),
         csv_cell(record.pricing_source.as_str()),
         record.duration_ms.to_string(),

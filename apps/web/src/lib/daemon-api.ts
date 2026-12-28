@@ -38,6 +38,7 @@ import {
   type LogsQuery,
   type MemoryPatch,
   type PricingOverride,
+  type TokenUsage as DaemonTokenUsage,
   type RelationshipEndpointKind,
   type WorkspaceBootstrapRequest,
   type AgentMemory,
@@ -223,12 +224,6 @@ export interface DaemonProvider {
 export function isMockProvider(id: string): boolean {
   const normalized = id.trim().toLowerCase();
   return normalized === 'deterministic' || normalized === 'test';
-}
-
-interface DaemonTokenUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
 }
 
 interface DaemonMessage {
@@ -1302,6 +1297,14 @@ export function toAgentDetail(snapshot: DaemonSnapshot): AgentDetail {
       prompt_tokens: state.tokenUsage.promptTokens,
       completion_tokens: state.tokenUsage.completionTokens,
       total_tokens: state.tokenUsage.totalTokens,
+      usage_status:
+        state.tokenUsage.usageStatus ??
+        (state.tokenUsage.totalTokens === 0 &&
+        (snapshot.messageCount > 0 ||
+          snapshot.messages.length > 0 ||
+          state.status === 'completed')
+          ? 'unknown'
+          : undefined),
     },
     system: state.config.system,
     ...(state.config.fallbacks?.length

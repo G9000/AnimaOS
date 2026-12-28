@@ -584,6 +584,16 @@ impl ModelAdapter for RuntimeModelAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
+        self.generate_with_usage(config, request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         configured_model_call(config, async {
             let provider = config
                 .provider
@@ -595,21 +605,23 @@ impl ModelAdapter for RuntimeModelAdapter {
 
             match provider.as_str() {
                 "deterministic" | "test" => {
-                    DeterministicModelAdapter.generate(config, request).await
+                    DeterministicModelAdapter
+                        .generate_with_usage(config, request)
+                        .await
                 }
                 crate::steward::STEWARD_PROVIDER => {
                     crate::steward::StewardRulesAdapter
-                        .generate(config, request)
+                        .generate_with_usage(config, request)
                         .await
                 }
                 "chatgpt" => {
                     let (access_token, account_id) = self.chatgpt_auth.usable_credential().await?;
                     self.chatgpt_transport
                         .with_credentials(access_token, account_id)?
-                        .generate(config, request)
+                        .generate_with_usage(config, request)
                         .await
                 }
-                _ => self.providers.generate(config, request).await,
+                _ => self.providers.generate_with_usage(config, request).await,
             }
         })
         .await

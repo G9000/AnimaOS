@@ -13,6 +13,8 @@ use tokio::sync::{RwLock, Semaphore};
 #[path = "goal_price_live.rs"]
 mod goal_price_live;
 
+mod file_evidence;
+
 const INPUT: &str = "customer,status,cents\nCedar,open,1250\nCedar,paid,900\nCedar,open,750\nOrchid,open,30\nOrchid,open,0\n";
 const OUTPUT: &str = "customer,open_count,total_cents\nCedar,2,2000\nOrchid,2,30\n";
 

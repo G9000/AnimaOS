@@ -537,10 +537,11 @@ async fn routes_anthropic_google_and_ollama_native_protocols() {
         Json(json!({"content":[{"type":"text","text":"anthropic"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3}}))
     }));
     let base_url = spawn_server(anthropic).await;
-    let response = adapter_with(&[("anthropic", Some("key"), &base_url)])
-        .generate(&agent_config("anthropic", false), &request())
+    let (response, complete) = adapter_with(&[("anthropic", Some("key"), &base_url)])
+        .generate_with_usage(&agent_config("anthropic", false), &request())
         .await
         .expect("anthropic response");
+    assert!(complete);
     assert_eq!(response.content.text, "anthropic");
     assert_eq!(response.usage.total_tokens, 5);
 
@@ -553,10 +554,11 @@ async fn routes_anthropic_google_and_ollama_native_protocols() {
     let base_url = spawn_server(google).await;
     let mut config = agent_config("google", false);
     config.model = "gemini-2.0-flash".into();
-    let response = adapter_with(&[("google", Some("key"), &base_url)])
-        .generate(&config, &request())
+    let (response, complete) = adapter_with(&[("google", Some("key"), &base_url)])
+        .generate_with_usage(&config, &request())
         .await
         .expect("google response");
+    assert!(complete);
     assert_eq!(response.content.text, "google");
     assert_eq!(response.usage.total_tokens, 7);
 
@@ -565,10 +567,11 @@ async fn routes_anthropic_google_and_ollama_native_protocols() {
         Json(json!({"message":{"role":"assistant","content":"ollama"},"done":true,"done_reason":"stop","prompt_eval_count":5,"eval_count":7}))
     }));
     let base_url = spawn_server(ollama).await;
-    let response = adapter_with(&[("ollama", None, &base_url)])
-        .generate(&agent_config("ollama", false), &request())
+    let (response, complete) = adapter_with(&[("ollama", None, &base_url)])
+        .generate_with_usage(&agent_config("ollama", false), &request())
         .await
         .expect("ollama works without key");
+    assert!(complete);
     assert_eq!(response.content.text, "ollama");
     assert_eq!(response.usage.total_tokens, 12);
 }

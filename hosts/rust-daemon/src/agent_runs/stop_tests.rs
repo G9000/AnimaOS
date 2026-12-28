@@ -971,14 +971,11 @@ async fn shell_agent(coordinator: &AgentRunCoordinator, workspace: &std::path::P
 /// The bash polling loop kills its child when the run is stopped (spec
 /// §4.6), so a stop does not wait for a long command, not even for a process
 /// the command started that keeps its output open (fix round 1).
-///
-/// Windows only: an agent's native shell needs complete process containment,
-/// which only a Job Object gives, so other hosts refuse to start the command
-/// (see `an_uncontained_host_refuses_bash_before_it_starts`). The Unix kill
-/// itself is covered by `tools::tests::execute_bash_command_*`.
-#[cfg(windows)]
 #[tokio::test]
 async fn a_stop_kills_the_bash_command_its_run_waits_for() {
+    if !anima_process::Custody::supports_strong() {
+        return;
+    }
     let bash = ToolCall {
         id: "bash-1".into(),
         name: "bash".into(),
@@ -1046,17 +1043,16 @@ async fn a_stop_kills_the_bash_command_its_run_waits_for() {
     std::fs::remove_dir_all(workspace).ok();
 }
 
-/// Unix process groups and same-identity cgroups can be escaped, so a run's
-/// native shell is refused there and the command never executes.
+/// Unix process groups and same-identity cgroups alone cannot admit a run.
 #[cfg(unix)]
 #[tokio::test]
-async fn an_uncontained_host_refuses_bash_before_it_starts() {
+async fn bash_only_starts_on_a_contained_host() {
     let bash = ToolCall {
         id: "bash-1".into(),
         name: "bash".into(),
         args: BTreeMap::from([(
             "command".to_string(),
-            DataValue::String("touch must-not-exist".into()),
+            DataValue::String("touch command-ran".into()),
         )]),
     };
     let model = ScriptedModel::new(vec![Step::Tools(vec![bash]), Step::Text(vec!["done"])]);
@@ -1074,8 +1070,16 @@ async fn an_uncontained_host_refuses_bash_before_it_starts() {
         .messages()
         .iter()
         .find(|message| message.role == MessageRole::Tool)
-        .expect("the refused command has a result")
+        .expect("the command has a result")
         .clone();
+    if anima_process::Custody::supports_strong() {
+        assert!(
+            workspace.path().join("command-ran").is_file(),
+            "{}",
+            result.content.text
+        );
+        return;
+    }
     assert!(
         result
             .content
@@ -1084,7 +1088,7 @@ async fn an_uncontained_host_refuses_bash_before_it_starts() {
         "{}",
         result.content.text
     );
-    assert!(!workspace.path().join("must-not-exist").exists());
+    assert!(!workspace.path().join("command-ran").exists());
 }
 
 #[cfg(windows)]

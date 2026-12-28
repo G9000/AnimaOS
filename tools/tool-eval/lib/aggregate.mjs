@@ -2,6 +2,7 @@
 // pass^k = E_task[ C(c, k) / C(n, k) ], the chance that k i.i.d. trials of a
 // task all succeed, averaged over tasks (n trials run, c succeeded). pass@k is
 // the matching "at least one of k" estimator, 1 - C(n - c, k) / C(n, k).
+import { tokenStatus } from './trace.mjs';
 
 export function binomial(n, k) {
   if (k < 0 || k > n) return 0;
@@ -100,9 +101,13 @@ function summarize(cases, ks, requireEvidence) {
   const passed = gatedTrials.filter(
     (trial) => trial.pass && !trial.inconclusive,
   ).length;
-  const tokens = all
-    .map((trial) => trial.usage?.totalTokens)
-    .filter((value) => typeof value === 'number');
+  const tokens = [];
+  let partial = 0;
+  for (const { usage } of all) {
+    const status = tokenStatus(usage);
+    if (status === 'known') tokens.push(usage.totalTokens);
+    else if (status === 'partial') partial++;
+  }
   return {
     cases: cases.size,
     gatedCases: gated.length,
@@ -118,6 +123,8 @@ function summarize(cases, ks, requireEvidence) {
     meanToolCalls: round(mean(all.map((trial) => trial.toolCalls))),
     meanTotalTokens: round(mean(tokens)),
     tokensReportedTrials: tokens.length,
+    tokensPartialTrials: partial,
+    tokensUnknownTrials: all.length - tokens.length - partial,
     meanLatencyMs: round(
       mean(
         all

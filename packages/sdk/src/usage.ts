@@ -1,4 +1,5 @@
 import type { DaemonClient } from './client.js';
+import type { TokenUsageStatus } from './types.js';
 
 export type UsageSource =
   | 'chat'
@@ -33,6 +34,7 @@ export interface UsageRecord {
   cachedPromptTokens: number;
   reasoningTokens: number;
   totalTokens: number;
+  usageStatus?: TokenUsageStatus;
   /** Null when the call could not be priced. */
   costMicros: number | null;
   pricingSource: PricingSource;
@@ -47,6 +49,8 @@ export interface UsageTotals {
   cachedPromptTokens: number;
   reasoningTokens: number;
   totalTokens: number;
+  /** A partial total sums the counts reported across these calls. */
+  usageStatus?: TokenUsageStatus;
   /** The sum of the priced calls. */
   costMicros: number;
   /** Calls with no cost that are not subscription calls. */
@@ -208,7 +212,9 @@ export class UsageClient {
     return this.client.requestJson<MonthlySpendLimit>('/api/usage/limit');
   }
 
-  async setMonthlySpendLimit(limitMicros: number | null): Promise<MonthlySpendLimit> {
+  async setMonthlySpendLimit(
+    limitMicros: number | null,
+  ): Promise<MonthlySpendLimit> {
     return this.client.requestJson<MonthlySpendLimit>('/api/usage/limit', {
       method: 'PUT',
       body: { limitMicros },

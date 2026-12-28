@@ -122,6 +122,28 @@ describe('formatting', () => {
       ),
     ).toBe('12.3k tokens · —');
   });
+
+  it('marks incomplete token counts in chat headers without losing the priced subtotal', () => {
+    expect(
+      sessionUsageLine(
+        totalsFixture({ calls: 1, usageStatus: 'unknown', unpricedCalls: 1 }),
+      ),
+    ).toBe('Token count unavailable · —');
+    expect(
+      sessionUsageLine(
+        totalsFixture({
+          calls: 2,
+          usageStatus: 'partial',
+          totalTokens: 73,
+          costMicros: 40_000,
+          unpricedCalls: 1,
+        }),
+      ),
+    ).toBe('73 tokens reported · $0.04 + unpriced');
+    expect(
+      sessionUsageLine(totalsFixture({ calls: 1, usageStatus: 'known' })),
+    ).toBe('0 tokens · $0.00');
+  });
 });
 
 describe('usageErrorMessage', () => {

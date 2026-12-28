@@ -1,10 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createAgent } from '@ui-sdk/react/agent';
 import { describe, expect, it, vi } from 'vitest';
 import type { Approval, LearningProposal, LearningReview } from '@animaos/sdk';
 
 import type { TelegramConnector } from '../../lib/daemon-api';
 import type { NeedsYouItem } from '../../lib/needs-you';
+import { approvalFixture } from '../../test/live';
 import { NeedsYouPanel, type DoneToday } from './NeedsYouPanel';
 
 const approval = {
@@ -54,6 +56,105 @@ function renderPanel(
 }
 
 describe('NeedsYouPanel', () => {
+  it.each([
+    'desktop_act',
+    'desktop_observe',
+    'bash',
+    'bg_start',
+    'app_start',
+    'acp_start',
+    'acp_execute',
+  ])(
+    'keeps %s details and the approval decision in the full owner review',
+    async (tool) => {
+      const user = userEvent.setup();
+      const request = approvalFixture('private', {
+        tool,
+        arguments: JSON.stringify({
+          command: 'private-command ' + 'x'.repeat(150),
+          cwd: 'private-folder',
+          target: 'private-window',
+          value: 'private-entry',
+        }),
+      });
+      const props = renderPanel({
+        items: [
+          { kind: 'approve', id: request.id, atMs: 1, approval: request },
+        ],
+      });
+      const list = screen.getByRole('list', { name: 'Waiting for you' });
+      expect(list).not.toHaveTextContent('private-');
+      expect(
+        within(list).queryByRole('button', { name: 'Allow once' }),
+      ).toBeNull();
+      const review = within(list).getByRole('button', {
+        name: 'Review request',
+      });
+      expect(review.closest('[data-agent-hidden]')).toBeTruthy();
+      const agent = createAgent({ allow: () => true });
+      expect(
+        agent.snapshot().some((entry) => entry.label === 'Review request'),
+      ).toBe(false);
+      review.focus();
+      await user.keyboard('{Enter}');
+      expect(props.openSession).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+      expect(props.decideApproval).not.toHaveBeenCalled();
+      const details = within(list).getByRole('region', {
+        name: `Approval needed: ${tool}`,
+      });
+      expect(details).toHaveTextContent('private-folder');
+      expect(details).toHaveTextContent('private-window');
+      expect(details).toHaveTextContent('private-entry');
+      expect(details).toHaveTextContent('x'.repeat(150));
+      expect(JSON.stringify(agent.snapshot())).not.toContain('private-');
+      expect(
+        within(details).getByRole('button', { name: 'Allow once' }),
+      ).toBeVisible();
+      await user.click(
+        within(list).getByRole('button', { name: 'Hide request' }),
+      );
+      expect(list).not.toHaveTextContent('private-');
+      await user.click(within(list).getByRole('button', { name: 'Open chat' }));
+      expect(props.openSession).toHaveBeenCalledExactlyOnceWith(
+        request.agentId,
+        request.sessionId,
+      );
+      expect(props.onClose).toHaveBeenCalledOnce();
+      expect(props.decideApproval).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows exact inspections for this run without creating a broader rule', async () => {
+    const user = userEvent.setup();
+    const request = approvalFixture('inspect', {
+      tool: 'bash',
+      class: 'exec',
+      arguments: '{"command":"pwd"}',
+      canAllowRun: true,
+      matcherKinds: ['command_prefix', 'any'],
+      suggestedMatcher: { kind: 'command_prefix', value: 'pwd' },
+    });
+    const props = renderPanel({
+      items: [{ kind: 'approve', id: request.id, atMs: 1, approval: request }],
+    });
+    await user.click(screen.getByRole('button', { name: 'Review request' }));
+    const card = within(
+      screen.getByRole('region', { name: 'Approval needed: bash' }),
+    );
+    expect(
+      card.queryByRole('button', { name: 'Allow for this session' }),
+    ).toBeNull();
+    expect(card.queryByRole('button', { name: 'Always allow' })).toBeNull();
+    await user.click(
+      card.getByRole('button', { name: 'Allow exact repeats this run' }),
+    );
+    expect(props.decideApproval).toHaveBeenCalledExactlyOnceWith(
+      request,
+      expect.objectContaining({ decision: 'allow_run' }),
+    );
+  });
+
   it('starts a plan with the approval’s own decision and approves a Telegram chat', async () => {
     const user = userEvent.setup();
     const props = renderPanel();

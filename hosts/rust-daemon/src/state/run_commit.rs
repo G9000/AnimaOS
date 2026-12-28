@@ -456,11 +456,13 @@ impl DaemonState {
         outcome: &RunOutcome,
     ) -> bool {
         let now_ms = now_millis();
+        change_set.usage_coverage = self.live.runs().usage_coverage(&change_set.run_id);
         if !self.agents.contains_key(&change_set.agent_id) {
             if let Some(record) = self.runs.get_mut(&change_set.run_id) {
                 // What the run spent stays on its record (spec §11).
                 record.usage = change_set.token_delta.clone();
-                record.steps = self.live.runs().steps(&change_set.run_id);
+                record.usage_coverage = change_set.usage_coverage;
+                self.live.runs().copy_usage_to(record);
                 record.finish(
                     RunStatus::Failed,
                     Some(RunError::new(
@@ -476,6 +478,21 @@ impl DaemonState {
             .agents
             .get_mut(&change_set.agent_id)
             .expect("agent existence was checked above");
+        // An empty entry distinguishes a tracked run without a model receipt
+        // from legacy messages whose usage coverage was never persisted.
+        let coverage = self
+            .agent_usage
+            .entry(change_set.agent_id.clone())
+            .or_insert_with(|| {
+                let mut prior = crate::usage::UsageCoverage::default();
+                if runtime.state().token_usage.total_tokens > 0 {
+                    prior.record(anima_core::TokenUsageStatus::Known);
+                } else if !runtime.messages().is_empty() {
+                    prior.record(anima_core::TokenUsageStatus::Unknown);
+                }
+                prior
+            });
+        coverage.add(change_set.usage_coverage);
         change_set.undo = Some(runtime.apply_run_delta(&change_set.delta));
         // Spec §3.2: activity follows the commit, and the owner's own turn is read.
         // Host-originated follow-ups can use API transport without becoming
@@ -497,9 +514,10 @@ impl DaemonState {
         );
         if let Some(record) = self.runs.get_mut(&change_set.run_id) {
             record.usage = change_set.token_delta.clone();
+            record.usage_coverage = change_set.usage_coverage;
             record.tools_started = change_set.tools_started();
             // Per-model-call usage the observer kept (spec §4.1 `steps`).
-            record.steps = self.live.runs().steps(&change_set.run_id);
+            self.live.runs().copy_usage_to(record);
             record.reply_message_id = outcome.reply_message_id.clone();
             // The steers the run took in are in its transcript now (spec §4.7).
             record.commit_steers(&crate::agent_runs::steers_taken_in(
@@ -550,16 +568,20 @@ impl DaemonState {
             change_set.undo.clone(),
         ) {
             runtime.revert_run_delta(&change_set.delta, undo);
+            if let Some(coverage) = self.agent_usage.get_mut(&change_set.agent_id) {
+                coverage.subtract(change_set.usage_coverage);
+                if coverage.is_empty() && runtime.messages().is_empty() {
+                    self.agent_usage.remove(&change_set.agent_id);
+                }
+            }
         }
         if let Some(record) = self.runs.get_mut(&change_set.run_id) {
             record.reply_message_id = None;
             record.usage = change_set.token_delta.clone();
+            record.usage_coverage = change_set.usage_coverage;
             // `commit_run` copied them already; a live entry gone since
             // leaves that copy.
-            let steps = self.live.runs().steps(&change_set.run_id);
-            if !steps.is_empty() {
-                record.steps = steps;
-            }
+            self.live.runs().copy_usage_to(record);
             // The steers its transcript took in did not stand with it.
             record.revert_steers(&crate::agent_runs::steers_taken_in(
                 &change_set.delta.messages,

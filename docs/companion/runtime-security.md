@@ -34,7 +34,9 @@ The supported binding grammar is deliberately finite: static POSIX commands, sup
 
 Each binding reads at most 64 executable, script or launcher-configuration files and 1 GiB in total. On Windows, Git Bash's compatibility launcher and actual shell image are both checked. The default `fstab` mount configuration is checked too; custom `fstab` or `fstab.d` mounts, legacy MSYS symlink files and virtual `/tmp` operands are refused because their shell resolution cannot be safely inferred. Use native filesystem symlinks and explicit Windows absolute entry-script paths. Mount configuration files are limited to 4 KiB each.
 
-Hardened host launches require complete descendant custody before starting. The currently supported mechanism is Windows Job Objects. Commands, ACP sessions and interactive ConPTY programs all join a Job before their first instruction. The ConPTY host process is started by Windows outside that Job and closes with the session. Unix process groups and the existing same-identity delegated cgroups do not qualify: a child can detach or migrate to a writable parent. Use an isolated execution target on those paths. Generic embeddable process APIs retain their explicitly cooperative behavior; they do not establish an isolation guarantee.
+Host commands, ACP sessions and interactive terminals require complete descendant custody before starting. On Windows the program joins a Job Object before its first instruction. Windows starts the ConPTY host outside that Job and closes it with the session. On [supported Linux hosts](linux-execution.md) the daemon verifies a private PID namespace and holds a kernel handle to its init before releasing the command.
+
+An ordinary Unix process group lets a descendant detach. A delegated cgroup writable by the same account can permit migration to a parent cgroup. Neither qualifies for these launches. Generic embeddable process APIs still allow cooperative callers to use those mechanisms. Process lifetime controls do not restrict access to files or network services.
 
 ## Network and credential handling
 

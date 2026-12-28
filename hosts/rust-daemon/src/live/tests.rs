@@ -200,6 +200,56 @@ fn the_registry_tracks_a_steps_text_in_utf16_units_and_keeps_its_tail() {
 }
 
 #[test]
+fn a_retry_at_the_step_cap_preserves_fallback_prices_after_reload() {
+    use anima_core::TokenUsageStatus::{Known, Unknown};
+
+    let hub = LiveHub::new(8);
+    let runs = hub.runs();
+    let mut run = record("agent-1");
+    run.provider = Some("ollama".into());
+    run.model = "local".into();
+    let id = run.id.clone();
+    let _control = runs.register(&id);
+    for n in 1..MAX_RUN_STEPS {
+        runs.record_reported_usage(
+            &id,
+            &format!("{id}:{n}"),
+            TokenUsage::default(),
+            Some(Known),
+            1,
+        );
+    }
+    let step = format!("{id}:{MAX_RUN_STEPS}");
+    let tokens = |n| TokenUsage {
+        prompt_tokens: n,
+        total_tokens: n,
+        ..TokenUsage::default()
+    };
+    runs.record_attempt_usage(&id, &step, tokens(7), Known, None, true);
+    let paid = Some(("openai", "gpt-5.4"));
+    runs.record_attempt_usage(&id, &step, tokens(11), Known, paid, false);
+    runs.record_attempt_usage(&id, "another", tokens(13), Known, paid, false);
+    runs.record_attempt_usage(&id, "stopped", tokens(0), Unknown, paid, false);
+    run.usage = tokens(31);
+    run.usage_coverage = runs.usage_coverage(&id);
+    runs.copy_usage_to(&mut run);
+    let saved = serde_json::to_vec(&run).unwrap();
+    let loaded: RunRecord = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(loaded.steps.len(), MAX_RUN_STEPS);
+    let rows = crate::usage::usage_records_for_run(&loaded, &[]);
+    assert_eq!(rows.len(), MAX_RUN_STEPS + 2);
+    assert_eq!(rows.iter().map(|row| row.total_tokens).sum::<u64>(), 31);
+    let paid = &rows[MAX_RUN_STEPS];
+    assert_eq!(paid.provider, "openai");
+    assert_eq!(paid.total_tokens, 24);
+    assert!(paid.cost_micros.is_some_and(|cost| cost > 0));
+    let stopped = &rows[MAX_RUN_STEPS + 1];
+    assert_eq!(stopped.provider, "openai");
+    assert_eq!(stopped.usage_status, Some(Unknown));
+    assert_eq!(stopped.cost_micros, None);
+}
+
+#[test]
 fn a_step_usage_records_when_and_how_long() {
     let hub = LiveHub::new(8);
     let runs = hub.runs();

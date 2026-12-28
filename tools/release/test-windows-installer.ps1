@@ -1,5 +1,8 @@
-param()
+param([switch] $DisposableVm)
 $ErrorActionPreference = 'Stop'
+if (-not $DisposableVm -or ($env:GITHUB_ACTIONS -and $env:RUNNER_ENVIRONMENT -ne 'github-hosted')) {
+  throw 'This test writes HKCU. Run with -DisposableVm only on a throwaway Windows VM.'
+}
 if (-not $IsWindows) { throw 'This installer regression requires Windows' }
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $runId = [Guid]::NewGuid().ToString('N')
@@ -80,7 +83,8 @@ try {
 
   # A matching enabled preference must survive the old uninstaller removing it,
   # then be retargeted to the new installation directory after successful setup.
-  Set-ItemProperty -LiteralPath $uninstall -Name DisplayVersion -Value '0.0.0'
+  # Older than the documented dry release, 0.0.0-test.1.
+  Set-ItemProperty -LiteralPath $uninstall -Name DisplayVersion -Value '0.0.0-0'
   if (-not (Test-Path -LiteralPath $login)) { New-Item -Path $login | Out-Null }
   New-ItemProperty -LiteralPath $login -Name $runValue -Value ('"' + $previous + '\' + $binaryName + '.exe" supervise --background') -PropertyType String | Out-Null
   $exitCode = Invoke-FixtureInstaller $installer @('/S','/NS',"/D=$destination")

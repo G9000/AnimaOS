@@ -84,6 +84,8 @@ export function PermissionsField({
               <span className="onboarding__label">Tools</span>
               <CustomToolGrants
                 tools={tools}
+                mode={mode}
+                execution={policy.exec}
                 onChange={(next) => onChange({ ...value, tools: next })}
               />
             </div>

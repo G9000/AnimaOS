@@ -100,7 +100,7 @@ impl AgentRuntime {
         if let Some(observer) = &self.observer {
             observer.on_frame(RunFrame::ToolStarted {
                 step_id: step_id.to_owned(),
-                tool_call: step.tool_call.clone(),
+                tool_call: observer.recorded_tool_call(&step.tool_call).into_owned(),
             });
         }
         if let Some(result) = step.recovered_result.take() {
@@ -155,7 +155,9 @@ impl AgentRuntime {
                     TaskStatus::Success => StepStatus::Done,
                     TaskStatus::Error => StepStatus::Failed,
                 },
-                input: Some(tool_step_input_json(&step.tool_call)),
+                input: Some(tool_step_input_json(
+                    &self.recorded_tool_call(&step.tool_call),
+                )),
                 output: Some(tool_step_output_json(&step.result)),
             };
             if let Err(error) = db.write_step(&terminal).await {

@@ -8,7 +8,7 @@ use async_trait::async_trait;
 
 use super::repetition_guard::{RunawayStreamWatch, REPETITION_ERROR, REPETITION_INTERRUPTED};
 use super::{CancelSignal, CancelWait};
-use crate::agent::TokenUsage;
+use crate::agent::{TokenUsage, TokenUsageStatus};
 use crate::model::{ModelGenerateResponse, ModelStreamFrame, ModelStreamSink, ToolCall};
 use crate::primitives::{Content, LockRecover, TaskResult, TaskStatus};
 
@@ -79,6 +79,33 @@ pub enum RunFrame {
 /// implementation must return quickly and never block on I/O.
 pub trait RunObserver: Send + Sync {
     fn on_frame(&self, frame: RunFrame);
+
+    /// Hosts can hide private arguments from transcripts, events and stored
+    /// steps. Dispatch and idempotency always use the original request.
+    fn recorded_tool_call<'a>(&self, call: &'a ToolCall) -> std::borrow::Cow<'a, ToolCall> {
+        std::borrow::Cow::Borrowed(call)
+    }
+
+    /// The default preserves the original frame contract for existing observers.
+    fn on_step_usage(&self, step_id: &str, usage: &TokenUsage, _status: TokenUsageStatus) {
+        self.on_frame(RunFrame::StepUsage {
+            step_id: step_id.to_owned(),
+            usage: usage.clone(),
+        });
+    }
+
+    /// Report each attempt separately, including a failed or interrupted fallback.
+    fn on_attempt_usage(
+        &self,
+        step_id: &str,
+        usage: &TokenUsage,
+        status: TokenUsageStatus,
+        _provider: Option<&str>,
+        _model: &str,
+        _retrying: bool,
+    ) {
+        self.on_step_usage(step_id, usage, status);
+    }
 }
 
 /// The id of a run's `step`-th model call, counting from 1 (spec §4.5).
@@ -109,6 +136,9 @@ pub(crate) struct StepSink {
     text: Mutex<String>,
     response: Mutex<Option<ModelGenerateResponse>>,
     usage: Mutex<Option<TokenUsage>>,
+    attested: Mutex<Option<TokenUsage>>,
+    attempt: Mutex<Option<(Option<String>, String)>>,
+    retry_usage: Mutex<TokenUsage>,
     served: Mutex<Option<ServedBy>>,
     repetition_watch: Mutex<RunawayStreamWatch>,
     repetition_signal: CancelSignal,
@@ -129,6 +159,9 @@ impl StepSink {
             text: Mutex::new(String::new()),
             response: Mutex::new(None),
             usage: Mutex::new(None),
+            attested: Mutex::new(None),
+            attempt: Mutex::new(None),
+            retry_usage: Mutex::default(),
             served: Mutex::new(None),
             repetition_watch: Mutex::new(RunawayStreamWatch::default()),
             repetition_signal: CancelSignal::new(),
@@ -151,13 +184,41 @@ impl StepSink {
         self.repetition_signal.cancelled()
     }
 
-    /// The latest provider-reported usage of a call that has not finished;
-    /// `None` until a usage frame arrives and for a zero total.
+    /// Keep a terminal attestation even if the stream stopped before Final.
     pub(crate) fn partial_usage(&self) -> Option<TokenUsage> {
-        self.usage
+        self.attested
             .lock_recover()
             .clone()
-            .filter(|usage| usage.total_tokens > 0)
+            .or_else(|| {
+                self.usage
+                    .lock_recover()
+                    .clone()
+                    .filter(|usage| usage != &TokenUsage::default())
+            })
+            .or_else(|| {
+                // An interrupted stream can prove a call happened without reporting a count.
+                (self.attempt.lock_recover().is_some()
+                    && (self.repetition_detected() || !self.text.lock_recover().is_empty()))
+                .then(TokenUsage::default)
+            })
+    }
+
+    pub(crate) fn report_usage(&self, usage: &TokenUsage) {
+        if let Some(observer) = &self.observer {
+            let status = usage.reporting_status(self.attested.lock_recover().as_ref());
+            if let Some((provider, model)) = self.attempt.lock_recover().take() {
+                observer.on_attempt_usage(
+                    &self.step_id,
+                    usage,
+                    status,
+                    provider.as_deref(),
+                    &model,
+                    false,
+                );
+            } else {
+                observer.on_step_usage(&self.step_id, usage, status);
+            }
+        }
     }
 
     /// The fallback model that answered, when one did.
@@ -165,13 +226,54 @@ impl StepSink {
         self.served.lock_recover().take()
     }
 
+    pub(crate) fn take_retry_usage(&self) -> TokenUsage {
+        std::mem::take(&mut *self.retry_usage.lock_recover())
+    }
+
     pub(crate) fn take_response(&self) -> Option<ModelGenerateResponse> {
-        self.response.lock_recover().take()
+        let mut response = self.response.lock_recover().take()?;
+        if response.usage == TokenUsage::default() {
+            response.usage = self.partial_usage().unwrap_or_default();
+        }
+        Some(response)
     }
 }
 
 #[async_trait]
 impl ModelStreamSink for StepSink {
+    fn begin_attempt(&self, provider: Option<&str>, model: &str) {
+        let source = (provider.map(str::to_owned), model.to_owned());
+        let Some((previous_provider, previous_model)) = self.attempt.lock_recover().replace(source)
+        else {
+            return;
+        };
+        let attested = self.attested.lock_recover().take();
+        let partial = self
+            .usage
+            .lock_recover()
+            .take()
+            .filter(|u| u != &TokenUsage::default());
+        *self.served.lock_recover() = None;
+        if let Some(usage) = attested.as_ref().or(partial.as_ref()) {
+            self.retry_usage.lock_recover().saturating_add(usage);
+            if let Some(observer) = &self.observer {
+                observer.on_attempt_usage(
+                    &self.step_id,
+                    usage,
+                    usage.reporting_status(attested.as_ref()),
+                    previous_provider.as_deref(),
+                    &previous_model,
+                    true,
+                );
+            }
+        }
+    }
+
+    async fn complete_usage(&self, usage: TokenUsage) -> Result<(), String> {
+        *self.attested.lock_recover() = Some(usage);
+        Ok(())
+    }
+
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String> {
         if self.repetition_detected() {
             return Err(REPETITION_ERROR.to_string());

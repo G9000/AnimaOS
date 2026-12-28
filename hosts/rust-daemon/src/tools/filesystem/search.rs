@@ -3,7 +3,9 @@ use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 use regex::Regex;
+use sha2::{Digest, Sha256};
 
+use super::super::completion::FileObservation;
 use super::super::workspace::{
     canonical_workspace_root, ensure_path_within_workspace, normalized_relative_path,
     resolve_input_path, resolve_workspace_search_path, resolve_workspace_search_root,
@@ -23,26 +25,34 @@ pub(in super::super) async fn read_workspace_file(
     offset: isize,
     limit: usize,
     selected: bool,
+    observation: Option<&FileObservation>,
 ) -> Result<(FileRange, Option<String>), String> {
     let workspace_root = workspace_root_path("read_file", configured_root)?;
     let path = resolve_read_path(&workspace_root, file_path)?;
-    let from_snapshot = |bytes: Vec<u8>| {
+    let from_snapshot = |bytes: Vec<u8>, observed: Option<&FileObservation>| {
         let version = selected.then(|| super::super::handoff::digest(&bytes));
-        read_range(Cursor::new(bytes), file_path, offset, limit, selected)
-            .map(|range| (range, version))
+        read_observed_range(
+            Cursor::new(bytes),
+            file_path,
+            offset,
+            limit,
+            selected,
+            observed,
+        )
+        .map(|range| (range, version))
     };
     if let Some(attachments) = attachments {
         let root = canonical_workspace_root(&workspace_root, "read_file")?;
         if let Some(bytes) = attachments.read(&root, Path::new(file_path), &path).await? {
             // Serve the exact checked bytes. Reopening the path could read a replacement.
-            return from_snapshot(bytes);
+            return from_snapshot(bytes, None);
         }
     }
     if selected {
         let bytes = super::super::handoff::snapshot(&workspace_root, file_path)?;
-        return from_snapshot(bytes);
+        return from_snapshot(bytes, observation);
     }
-    read_path_range(&path, file_path, offset, limit).map(|range| (range, None))
+    read_path_range(&path, file_path, offset, limit, observation).map(|range| (range, None))
 }
 
 #[cfg(test)]
@@ -53,7 +63,7 @@ pub(in super::super) fn read_workspace_file_from_root(
     limit: usize,
 ) -> Result<FileRange, String> {
     let path = resolve_read_path(workspace_root, file_path)?;
-    read_path_range(&path, file_path, offset, limit)
+    read_path_range(&path, file_path, offset, limit, None)
 }
 
 pub(in super::super) fn resolve_read_path(
@@ -69,19 +79,40 @@ fn read_path_range(
     file_path: &str,
     offset: isize,
     limit: usize,
+    observation: Option<&FileObservation>,
 ) -> Result<FileRange, String> {
     let file = fs::File::open(path)
         .map_err(|err| format!("read_file failed to read {file_path}: {err}"))?;
-    read_range(BufReader::new(file), file_path, offset, limit, false)
+    read_observed_range(
+        BufReader::new(file),
+        file_path,
+        offset,
+        limit,
+        false,
+        observation,
+    )
 }
 
 pub(in super::super) fn read_range(
-    mut input: impl BufRead + Seek,
+    input: impl BufRead + Seek,
     file_path: &str,
     offset: isize,
     limit: usize,
     selected: bool,
 ) -> Result<FileRange, String> {
+    read_observed_range(input, file_path, offset, limit, selected, None)
+}
+
+fn read_observed_range(
+    mut input: impl BufRead + Seek,
+    file_path: &str,
+    offset: isize,
+    limit: usize,
+    selected: bool,
+    observation: Option<&FileObservation>,
+) -> Result<FileRange, String> {
+    let observation = observation.filter(|_| offset == 0 && limit > 0);
+    let mut digest = observation.map(|_| Sha256::new());
     let read_error = |err| format!("read_file failed to read {file_path}: {err}");
     let start = if offset < 0 {
         let mut count = 0usize;
@@ -135,6 +166,9 @@ pub(in super::super) fn read_range(
         if !text.is_empty() {
             text.push('\n');
         }
+        if let Some(digest) = &mut digest {
+            digest.update(&line);
+        }
         text.push_str(&prefix);
         text.push_str(
             std::str::from_utf8(body)
@@ -143,6 +177,9 @@ pub(in super::super) fn read_range(
         next_line += 1;
     }
     let more = !input.fill_buf().map_err(read_error)?.is_empty();
+    if let (false, Some(observed), Some(digest)) = (more, observation, digest) {
+        observed.finish(digest.finalize().into());
+    }
     // Forward numbered reads historically include the final empty line when
     // it fits in the requested range. A terminal newline needs no extra page.
     if !more && offset >= 0 && next_line - start < limit && line.ends_with(b"\n") {

@@ -83,6 +83,7 @@ fn row(id: &str, agent: &str, session: Option<&str>, at_ms: u64) -> UsageRecord 
         cached_prompt_tokens: 0,
         reasoning_tokens: 0,
         total_tokens: 15,
+        usage_status: None,
         cost_micros: Some(100),
         pricing_source: PricingSource::Table,
         duration_ms: 7,
@@ -139,6 +140,60 @@ async fn the_usage_routes_refuse_a_non_owner() {
         assert_eq!(refused.headers()["cache-control"], "no-store");
     }
     assert!(state.read().await.pricing_overrides.is_empty());
+}
+
+#[tokio::test]
+async fn usage_reporting_keeps_subtotals_and_marks_incomplete_groups_and_rows() {
+    use anima_core::TokenUsageStatus;
+
+    let state = empty_daemon();
+    let legacy = row("u1", "a", None, 1);
+    let mut missing = row("u2", "b", None, 2);
+    missing.prompt_tokens = 0;
+    missing.completion_tokens = 0;
+    missing.total_tokens = 0;
+    missing.cost_micros = None;
+    missing.usage_status = Some(TokenUsageStatus::Unknown);
+    let mut zero = missing.clone();
+    zero.id = "u3".into();
+    zero.agent_id = "c".into();
+    zero.created_at_ms = 3;
+    zero.cost_micros = Some(0);
+    zero.usage_status = Some(TokenUsageStatus::Known);
+    let mut part = row("u4", "d", None, 4);
+    part.completion_tokens = 0;
+    part.total_tokens = 10;
+    part.cost_micros = None;
+    part.usage_status = Some(TokenUsageStatus::Partial);
+    seed(&state, vec![legacy, missing, zero, part]).await;
+    let app = router(state, DaemonConfig::default());
+    let base = "/api/usage/summary?from=0&to=10&groupBy=model";
+    let summary = json_body(send(&app, "GET", base, None).await).await;
+    assert_eq!(summary["totals"]["calls"], 4);
+    assert_eq!(summary["totals"]["usageStatus"], "partial");
+    assert_eq!(summary["totals"]["totalTokens"], 25);
+    assert_eq!(summary["totals"]["costMicros"], 100);
+    assert_eq!(summary["totals"]["unpricedCalls"], 2);
+    assert_eq!(summary["groups"][0]["totals"]["usageStatus"], "partial");
+    for (id, status) in [("b", "unknown"), ("c", "known"), ("d", "partial")] {
+        let url = format!("{base}&agentId={id}");
+        let body = json_body(send(&app, "GET", &url, None).await).await;
+        assert_eq!(body["totals"]["usageStatus"], status);
+        assert_eq!(body["groups"][0]["totals"]["usageStatus"], status);
+    }
+    let records = json_body(send(&app, "GET", "/api/usage/records?from=0&to=10", None).await).await;
+    assert_eq!(records["records"][0]["usageStatus"], "partial");
+    assert_eq!(records["records"][1]["usageStatus"], "known");
+    assert_eq!(records["records"][2]["usageStatus"], "unknown");
+    assert!(records["records"][3].get("usageStatus").is_none());
+    let csv = text_body(send(&app, "GET", "/api/usage/export.csv?from=0&to=10", None).await).await;
+    let cells: Vec<_> = csv
+        .lines()
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .collect();
+    assert_eq!(&cells[2][8..13], &["", "", "", "", ""]);
+    assert_eq!(&cells[3][8..13], &["0", "0", "0", "0", "0"]);
+    assert_eq!(&cells[4][8..13], &["10", "", "", "", "10"]);
 }
 
 #[tokio::test]
@@ -527,6 +582,7 @@ fn finished_run(agent_id: &str, run_id: &str) -> RunRecord {
     run.steps = vec![RunStepUsage {
         step_id: format!("{run_id}:1"),
         usage: usage.clone(),
+        usage_status: None,
         at_ms: 1_001,
         duration_ms: 5,
         provider: None,

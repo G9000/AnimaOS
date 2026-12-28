@@ -36,10 +36,11 @@ The crate's own warning matters: PDF dependencies build internal objects, so inp
 
 Process custody: launch a program so its whole process tree can be stopped and proven gone.
 
-- `Custody::prepare(executable, args)` builds the containment and the command. `Containment` reports the guarantee: `JobObject` (Windows background commands and app sessions), `Cgroup` (Linux with a delegated cgroup v2), `ProcessGroup` (macOS and Linux without delegation; a descendant that calls `setsid` escapes) or `ProcessTree` (a tree killed by walking its live parent links; a descendant whose parent already exited is missed).
+- For commands that require full containment, use `Custody::prepare_for(executable, args, true)`. Set the working directory, environment and streams, then use `spawn_checked` to recheck authorization at launch. This requires a Windows `JobObject` or a supported Linux `PidNamespace`. Launch fails if the host cannot provide it.
+- `Custody::prepare(executable, args)` can also return weaker containment. `Cgroup` uses a delegated Linux cgroup v2. A detached descendant can leave a `ProcessGroup`, and a `ProcessTree` walk can miss descendants whose parents have exited.
 - `session::AppSession` runs a program on a real terminal: ConPTY on Windows (`win-custody`, with the program in a Job Object), a PTY elsewhere (`portable-pty`), with a `vt100` screen model. `AppSession::start(AppSessionConfig)`, `send(text, keys)`, `screen()`, `output_since(cursor, max_bytes)`, `wait(from, WaitFor)` (text, regex, or output settled), `resize`, `exit`, `idle_for`, `stop`. The session answers terminal queries that full-screen apps block on (cursor position, size, status, device attributes).
 
-The daemon checks `AppSession::supports_contained_start()` before offering an interactive launch. The Windows backend guarantees full process containment. The Unix backend cannot, so the daemon refuses interactive launches there. Background commands have a separate launch path. See [Programs and Helpers](/hosts/rust-daemon/coding/).
+The daemon checks `AppSession::supports_contained_start()` before offering an interactive launch. Windows and Linux hosts that pass the check can start sessions. macOS and Linux hosts without the required isolation refuse the launch. Background commands have a separate launch path. See [Programs and Helpers](/hosts/rust-daemon/coding/).
 
 ## anima-acp
 

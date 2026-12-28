@@ -12,6 +12,7 @@ use crate::model::ToolCall;
 use crate::primitives::{Content, DataValue, TaskResult, TaskStatus};
 
 const EXACT_FAILURE_HINT: &str = "This same tool call has returned the same error three times. Inspect the latest error, change the inputs or approach, or explain the blocker.";
+const VARIED_FAILURE_HINT: &str = "Three attempts with this tool failed despite different calls or errors. Check for a shared missing prerequisite. Respect denials and reconcile possible effects before trying another authorized approach. If blocked, explain what remains.";
 const BATCH_FAILURE_HINT: &str = "The same batch of tool calls has failed three times with the same errors. Inspect the latest results, change the inputs or approach, or explain the blocker.";
 pub(super) const REPEATED_SUCCESS_HINT: &str = "This same tool call has returned the same result three times. If that result is sufficient, use it; otherwise change the inputs or approach, or continue necessary polling.";
 pub(super) const REPEATED_TOOL_CYCLE_HINT: &str = "The same sequence of tool calls has returned the same results three times. If those results are sufficient, use them; otherwise change the inputs or approach, or continue necessary polling.";
@@ -195,6 +196,8 @@ enum FailureSignature {
 pub(super) struct ExactFailureStreak {
     signature: Option<FailureSignature>,
     count: u8,
+    last_tool: Option<[u8; 32]>,
+    same_tool_failures: u8,
 }
 
 impl ExactFailureStreak {
@@ -208,10 +211,21 @@ impl ExactFailureStreak {
 
     pub(super) fn observe_round(&mut self, steps: &[FinishedToolStep]) -> Option<&'static str> {
         if let [step] = steps {
-            return self
-                .observe(&step.tool_call, &step.result, step.recovered)
-                .then_some(EXACT_FAILURE_HINT);
+            let exact = self.observe(&step.tool_call, &step.result, step.recovered);
+            self.signature.as_ref()?;
+            let tool = Sha256::digest(step.tool_call.name.as_bytes()).into();
+            if self.last_tool != Some(tool) {
+                self.last_tool = Some(tool);
+                self.same_tool_failures = 0;
+            }
+            self.same_tool_failures = self.same_tool_failures.saturating_add(1);
+            return if exact {
+                Some(EXACT_FAILURE_HINT)
+            } else {
+                (self.same_tool_failures == 3).then_some(VARIED_FAILURE_HINT)
+            };
         }
+        self.last_tool = None;
         self.record(batch_fingerprint(steps).map(FailureSignature::Batch))
             .then_some(BATCH_FAILURE_HINT)
     }

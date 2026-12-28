@@ -56,7 +56,9 @@ export interface LiveState {
    *  read again. */
   automationsVersion: number;
   /** Content-free invalidations; project payloads are never stored in this stream. */
-  projectUpdates?: Readonly<Record<string, { revision: number; accessEpoch: number; deleted: boolean }>>;
+  projectUpdates?: Readonly<
+    Record<string, { revision: number; accessEpoch: number; deleted: boolean }>
+  >;
 }
 
 export const EMPTY_LIVE_STATE: LiveState = {
@@ -145,6 +147,20 @@ function withoutApprovals(state: LiveState, ids: readonly string[]): LiveState {
       };
   }
   return { ...state, approvals, runs };
+}
+
+function withoutRepeatAccess(state: LiveState, runId: string): LiveState {
+  const revoked = Object.values(state.approvals).filter(
+    (item) => item.runId === runId && item.canAllowRun,
+  );
+  if (!revoked.length) return state;
+  const approvals = { ...state.approvals };
+  for (const item of revoked)
+    approvals[item.id] = { ...item, canAllowRun: false };
+  return updateRun({ ...state, approvals }, runId, (live) => ({
+    ...live,
+    approvals: runApprovals(approvals, runId),
+  }));
 }
 
 /** Running or waiting for an approval: the session's reply is in progress. */
@@ -340,9 +356,17 @@ export function applyEvent(state: LiveState, event: AgentEvent): LiveState {
   if (event.type === 'project.updated') {
     const previous = state.projectUpdates?.[event.projectId];
     if (previous && previous.revision > event.revision) return next;
-    return { ...next, projectUpdates: { ...state.projectUpdates, [event.projectId]: {
-      revision: event.revision, accessEpoch: event.accessEpoch, deleted: event.deleted,
-    } } };
+    return {
+      ...next,
+      projectUpdates: {
+        ...state.projectUpdates,
+        [event.projectId]: {
+          revision: event.revision,
+          accessEpoch: event.accessEpoch,
+          deleted: event.deleted,
+        },
+      },
+    };
   }
   if (event.type === 'session.cleared') {
     const keep = (item: { agentId: string; sessionId: string }) =>
@@ -368,8 +392,12 @@ export function applyEvent(state: LiveState, event: AgentEvent): LiveState {
   if (isRunLifecycleEvent(event)) return withRun(next, event.run);
   if (event.type === 'approval.requested')
     return withApproval(next, event.approval);
-  if (event.type === 'approval.resolved')
-    return withoutApprovals(next, [event.approval.id]);
+  if (event.type === 'approval.resolved') {
+    const resolved = withoutApprovals(next, [event.approval.id]);
+    return event.approval.status === 'allowed'
+      ? resolved
+      : withoutRepeatAccess(resolved, event.approval.runId);
+  }
   const runId = event.runId;
   if (!runId) return next;
   switch (event.type) {
@@ -379,26 +407,28 @@ export function applyEvent(state: LiveState, event: AgentEvent): LiveState {
         phase: event.phase,
       }));
     case 'run.steered':
-      return updateRun(next, runId, (live) =>
-        live.steers.some((steer) => steer.messageId === event.messageId)
-          ? live
-          : {
-              ...live,
-              steers: [
-                ...live.steers,
-                {
-                  messageId: event.messageId,
-                  text: event.text,
-                  ...(event.attachmentIds
-                    ? { attachmentIds: event.attachmentIds }
-                    : {}),
-                  ...(event.attachments
-                    ? { attachments: event.attachments.map(messageAttachment) }
-                    : {}),
-                },
-              ],
-            },
-      );
+      if (
+        next.runs[runId]?.steers.some(
+          (steer) => steer.messageId === event.messageId,
+        )
+      )
+        return next;
+      return updateRun(withoutRepeatAccess(next, runId), runId, (live) => ({
+        ...live,
+        steers: [
+          ...live.steers,
+          {
+            messageId: event.messageId,
+            text: event.text,
+            ...(event.attachmentIds
+              ? { attachmentIds: event.attachmentIds }
+              : {}),
+            ...(event.attachments
+              ? { attachments: event.attachments.map(messageAttachment) }
+              : {}),
+          },
+        ],
+      }));
     case 'step.delta':
       return updateRun(next, runId, (live) => {
         const index = live.steps.findIndex(

@@ -94,6 +94,105 @@ async fn runtime_adapter_routes_openai_requests_through_provider_adapter() {
     );
 }
 
+#[tokio::test]
+async fn profile_owned_generation_prices_only_attested_provider_counts() {
+    use crate::usage::metered::{record_secondary, Metered, SecondaryCall};
+    use crate::usage::UsageSource;
+    use anima_core::TokenUsageStatus;
+
+    let temp = tempfile::tempdir().unwrap();
+    let owner =
+        crate::profile_owner::ProfileOwner::acquire([temp.path().join("profile.json")]).unwrap();
+    let mut config = agent_config("openai");
+    config.model = "gpt-5.4".into();
+    for (usage, status, total) in [
+        (
+            json!({"prompt_tokens": 8, "completion_tokens": 4, "total_tokens": 12}),
+            TokenUsageStatus::Known,
+            12,
+        ),
+        (
+            json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}),
+            TokenUsageStatus::Known,
+            0,
+        ),
+        (
+            json!({"prompt_tokens": 8, "completion_tokens": 4}),
+            TokenUsageStatus::Partial,
+            12,
+        ),
+        (Value::Null, TokenUsageStatus::Unknown, 0),
+    ] {
+        let mut reply =
+            json!({"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]});
+        if !usage.is_null() {
+            reply["usage"] = usage;
+        }
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let reply = reply.clone();
+                async move {
+                    assert_ne!(body["stream"], true);
+                    Json(reply)
+                }
+            }),
+        );
+        let base_url = spawn_server(app).await;
+        let adapter = RuntimeModelAdapter::with_config(ProviderAdapterConfig {
+            providers: BTreeMap::from([(
+                "openai".into(),
+                ProviderCredential {
+                    api_key: Some("test-key".into()),
+                    base_url: format!("{base_url}/v1"),
+                },
+            )]),
+            ..ProviderAdapterConfig::default()
+        });
+        let meter = Metered::new(crate::owned_model::bind(
+            Arc::new(adapter),
+            Some(owner.clone()),
+        ));
+        let state = Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
+        state.write().await.monthly_spend_limit_micros = Some(1_000_000);
+        let coordinator = crate::agent_runs::AgentRunCoordinator::new(
+            state.clone(),
+            Arc::new(tokio::sync::Semaphore::new(1)),
+        );
+        let response = meter.generate(&config, &request()).await.unwrap();
+        assert_eq!(response.content.text, "ok");
+        record_secondary(
+            &state,
+            coordinator.control_plane_transactions(),
+            &meter,
+            SecondaryCall::for_config("agent-1", None, UsageSource::Profile, &config),
+        )
+        .await
+        .unwrap();
+        let history = state.read().await.history.clone();
+        let rows = history.pending_usage();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].usage_status, Some(status));
+        assert_eq!(rows[0].total_tokens, total);
+        assert_eq!(
+            rows[0].cost_micros.is_some(),
+            status == TokenUsageStatus::Known
+        );
+        history
+            .flush_once(
+                &state,
+                &coordinator.control_plane_transactions(),
+                anima_core::primitives::now_millis(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            coordinator.enforce_monthly_spend_limit().await.is_ok(),
+            status == TokenUsageStatus::Known
+        );
+    }
+}
+
 #[test]
 fn provider_summaries_are_canonical_and_never_include_credentials() {
     let secret = "not-for-provider-output";

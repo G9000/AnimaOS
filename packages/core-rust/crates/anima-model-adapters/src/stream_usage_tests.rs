@@ -46,13 +46,14 @@ fn refusal(status: StatusCode) -> Response {
 
 /// Streams once. Returns the reply and the counts the provider vouched for,
 /// `None` when it reported none.
-async fn reply(
+async fn observed_reply(
     adapter: &ProviderModelAdapter,
     provider: &str,
-) -> Result<(String, Option<TokenUsage>), String> {
+) -> Result<(String, TokenUsage, Option<TokenUsage>), String> {
     #[derive(Default)]
     struct Sink {
         text: Mutex<Option<String>>,
+        usage: Mutex<TokenUsage>,
         counts: Mutex<Option<TokenUsage>>,
     }
     #[async_trait]
@@ -61,6 +62,7 @@ async fn reply(
             match frame {
                 ModelStreamFrame::Final(response) => {
                     *self.text.lock().unwrap() = Some(response.content.text);
+                    *self.usage.lock().unwrap() = response.usage;
                 }
                 ModelStreamFrame::Usage(usage) => assert!(usage.total_tokens > 0),
                 _ => {}
@@ -77,7 +79,46 @@ async fn reply(
         .stream(&agent_config(provider, false), &request(), &sink)
         .await?;
     let text = sink.text.into_inner().unwrap().expect("a final frame");
-    Ok((text, sink.counts.into_inner().unwrap()))
+    Ok((
+        text,
+        sink.usage.into_inner().unwrap(),
+        sink.counts.into_inner().unwrap(),
+    ))
+}
+
+async fn reply(
+    adapter: &ProviderModelAdapter,
+    provider: &str,
+) -> Result<(String, Option<TokenUsage>), String> {
+    let (text, _, attested) = observed_reply(adapter, provider).await?;
+    Ok((text, attested))
+}
+
+#[tokio::test]
+async fn usage_reporting_distinguishes_omitted_zero_and_incomplete_stream_counts() {
+    use anima_core::TokenUsageStatus;
+
+    const ZERO: &str = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}}\n\n";
+    const PART: &str = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\n";
+    const TOTAL: &str = "data: {\"choices\":[],\"usage\":{\"total_tokens\":29}}\n\n";
+    for (answer, status, total) in [
+        (
+            (|_| sse(&[TEXT])) as fn(bool) -> Response,
+            TokenUsageStatus::Unknown,
+            0,
+        ),
+        (|_| sse(&[TEXT, ZERO]), TokenUsageStatus::Known, 0),
+        (|_| sse(&[TEXT, PART]), TokenUsageStatus::Partial, 7),
+        (|_| sse(&[TEXT, TOTAL]), TokenUsageStatus::Partial, 29),
+    ] {
+        let (base, asked) = server(answer).await;
+        let adapter = adapter_with(&[("openai", Some("key"), &base)]);
+        let (text, usage, attested) = observed_reply(&adapter, "openai").await.unwrap();
+        assert_eq!(text, "ok");
+        assert_eq!(usage.total_tokens, total);
+        assert_eq!(usage.reporting_status(attested.as_ref()), status);
+        assert_eq!(*asked.lock().unwrap(), [true]);
+    }
 }
 
 #[tokio::test]

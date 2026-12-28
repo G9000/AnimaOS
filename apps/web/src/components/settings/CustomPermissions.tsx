@@ -93,7 +93,7 @@ export function CustomApprovalRules({
           title={CLASS_LABELS[klass]}
           description={
             klass === 'exec'
-              ? 'Includes programs and browser actions.'
+              ? 'Covers programs, browser actions and desktop access. Desktop requests always need your approval.'
               : undefined
           }
           control={
@@ -156,6 +156,8 @@ const EXECUTION_TARGET_TOOLS = [
   'execution_status',
   'execution_run',
 ] as const;
+
+const DESKTOP_TOOLS = ['desktop_observe', 'desktop_act'];
 
 const BUILT_IN_TOOL_GROUPS = [
   {
@@ -299,11 +301,17 @@ export function groupToolNames(
     const label =
       BUILT_IN_TOOL_GROUPS.find((group) =>
         (group.tools as readonly string[]).includes(name),
-      )?.label ?? (name.startsWith('mcp_') ? 'Connected tools' : 'Other');
+      )?.label ??
+      (DESKTOP_TOOLS.includes(name)
+        ? 'Windows desktop'
+        : name.startsWith('mcp_')
+          ? 'Connected tools'
+          : 'Other');
     groups.set(label, [...(groups.get(label) ?? []), name]);
   }
   const order = [
     ...BUILT_IN_TOOL_GROUPS.map((group) => group.label),
+    'Windows desktop',
     'Connected tools',
     'Other',
   ];
@@ -315,12 +323,16 @@ export function groupToolNames(
 export function CustomToolGrants({
   tools,
   onChange,
+  mode,
+  execution,
   helper = false,
   rows = false,
   note,
 }: {
   tools: readonly string[];
   onChange: (tools: string[]) => void;
+  mode: PermissionMode | null;
+  execution?: ApprovalPolicyAction;
   helper?: boolean;
   /** Settings lists the tools as opening rows; setup shows them in place. */
   rows?: boolean;
@@ -328,18 +340,22 @@ export function CustomToolGrants({
   note?: string;
 }) {
   const [toolChainStatus, setToolChainStatus] = useState('loading');
+  const [desktopAvailable, setDesktopAvailable] = useState<boolean | null>(
+    null,
+  );
   useEffect(() => {
     let active = true;
     daemon
       .capabilities()
       .then((capabilities) => {
-        if (active)
-          setToolChainStatus(
-            capabilities.programmaticTools?.status ?? 'unknown',
-          );
+        if (!active) return;
+        setToolChainStatus(capabilities.programmaticTools?.status ?? 'unknown');
+        setDesktopAvailable(capabilities.runtime?.desktopAvailable === true);
       })
       .catch(() => {
-        if (active) setToolChainStatus('unknown');
+        if (!active) return;
+        setToolChainStatus('unknown');
+        setDesktopAvailable(false);
       });
     return () => {
       active = false;
@@ -496,8 +512,57 @@ export function CustomToolGrants({
       })}
     </SettingsCard>
   );
+  const canObserve = tools.includes('desktop_observe');
+  const canAct = tools.includes('desktop_act');
+  const desktopBlock = helper
+    ? 'Helpers cannot use desktop tools.'
+    : mode !== 'custom'
+      ? 'Choose Custom to grant access to a window.'
+      : execution === 'deny'
+        ? 'Your command policy blocks desktop access.'
+        : canAct && !canObserve
+          ? 'Turn off window interaction before you enable window reading.'
+          : desktopAvailable === null
+            ? 'Checking desktop availability…'
+            : !desktopAvailable
+              ? 'Desktop access is unavailable on this host.'
+              : null;
   const specific = (
     <>
+      {(!helper || canObserve || canAct) && (
+        <div data-agent-hidden>
+          <SettingsCard>
+            <SettingsRow
+              title="Windows desktop"
+              description={
+                desktopBlock ??
+                'In a direct chat, choose one window for the turn. Approve each read and action separately.'
+              }
+            />
+            <AbilityToggle
+              id="desktop-observe"
+              label="Read a selected window"
+              help="Shares accessible text and controls with the model. Choose a window without private information."
+              checked={canObserve}
+              disabled={!!desktopBlock && !canObserve}
+              onChange={(enabled) =>
+                changeGrants(
+                  enabled ? ['desktop_observe'] : DESKTOP_TOOLS,
+                  enabled,
+                )
+              }
+            />
+            <AbilityToggle
+              id="desktop-act"
+              label="Interact with window controls"
+              help="Requires window reading. The agent can press a button or fill in an editable field."
+              checked={canAct}
+              disabled={(!canObserve || !!desktopBlock) && !canAct}
+              onChange={(enabled) => changeGrants(['desktop_act'], enabled)}
+            />
+          </SettingsCard>
+        </div>
+      )}
       <SettingsCard>
         {abilities.map(({ id, label, tools: grants, help, disabled }) => (
           <AbilityToggle

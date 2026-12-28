@@ -12,7 +12,7 @@ import {
   SettingsSection,
 } from '../components/settings/SettingsKit';
 import { CostSection } from '../components/usage/CostSection';
-import { formatTokens } from '../components/ui-bits';
+import { tokenLabel } from '../lib/usage';
 import { useStatus } from '../hooks/useStatus';
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon, type DaemonWorkspaceState } from '../lib/daemon-api';
@@ -77,7 +77,13 @@ export function SystemPage({
               </span>
             </SettingsLine>
             <SettingsLine label="Tokens used so far">
-              <span>{formatTokens(agent.token_usage.total_tokens)}</span>
+              <span>
+                {tokenLabel(
+                  agent.token_usage.total_tokens,
+                  agent.token_usage.usage_status,
+                  'cell',
+                )}
+              </span>
             </SettingsLine>
           </SettingsMore>
           <SettingsMore

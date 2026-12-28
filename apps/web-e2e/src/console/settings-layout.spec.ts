@@ -434,14 +434,30 @@ test('pending approvals stay reachable on a narrow light screen and Escape retur
   await trigger.click();
   const inbox = page.getByRole('dialog', { name: 'Inbox' });
   await expect(inbox).toBeInViewport({ ratio: 1 });
-  for (const name of ['Allow once', 'Deny', 'Open chat']) {
-    await expect(
-      inbox.getByRole('button', { name, exact: true }),
-    ).toBeInViewport({ ratio: 1 });
-  }
+  await expect(inbox.getByRole('button', { name: 'Allow once' })).toHaveCount(
+    0,
+  );
+  await expect(inbox.getByText('git status')).toHaveCount(0);
+  await expect(
+    inbox.getByRole('button', { name: 'Review request' }),
+  ).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(inbox).toHaveCount(0);
   await expect(trigger).toBeFocused();
+  expect(state.approvals[0].status).toBe('pending');
+
+  await trigger.click();
+  await inbox.getByRole('button', { name: 'Review request' }).click();
+  const card = inbox.getByRole('region', { name: 'Approval needed: bash' });
+  await expect(card.getByLabel('Arguments')).toHaveText(
+    '{"command":"git status"}',
+  );
+  const allow = card.getByRole('button', { name: 'Allow once' });
+  await allow.scrollIntoViewIfNeeded();
+  await expect(allow).toBeInViewport({ ratio: 1 });
+  expect(
+    await inbox.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
   expect(state.approvals[0].status).toBe('pending');
 });
 

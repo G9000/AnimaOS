@@ -58,6 +58,7 @@ pub(super) fn execute_read_file(
             offset,
             limit,
             tool_call.args.contains_key("for_use"),
+            context.observed_file.as_deref(),
         )
         .await
         {
@@ -352,7 +353,11 @@ pub(super) fn execute_edit_file(
         };
 
         match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            edit::prepare_edit_bytes(bytes, &old_string, &new_string, &file_path)
+            let edited = edit::prepare_edit_bytes(bytes, &old_string, &new_string, &file_path)?;
+            if let Some(probe) = &context.observed_file {
+                probe.record(&edited);
+            }
+            Ok(edited)
         }) {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
@@ -368,6 +373,7 @@ pub(super) fn execute_edit_file(
             &file_path,
             &old_string,
             &new_string,
+            context.observed_file.as_deref(),
         ) {
             Ok(text) => TaskResult::success(
                 Content {
@@ -438,7 +444,11 @@ pub(super) fn execute_multi_edit(
         };
 
         match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            edit::prepare_multi_edit_bytes(bytes, &edits, &file_path)
+            let edited = edit::prepare_multi_edit_bytes(bytes, &edits, &file_path)?;
+            if let Some(probe) = &context.observed_file {
+                probe.record(&edited);
+            }
+            Ok(edited)
         }) {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
@@ -449,7 +459,12 @@ pub(super) fn execute_multi_edit(
             Err(error) => return TaskResult::error(error, 0),
             Ok(None) => {}
         }
-        match multi_edit_workspace_file(ctx_workspace_root(&context), &file_path, &edits) {
+        match multi_edit_workspace_file(
+            ctx_workspace_root(&context),
+            &file_path,
+            &edits,
+            context.observed_file.as_deref(),
+        ) {
             Ok(text) => TaskResult::success(
                 Content {
                     text,

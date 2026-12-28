@@ -285,6 +285,29 @@ describe('ApprovalsPage', () => {
     expect(screen.queryByText(/always allowed/i)).toBeNull();
   });
 
+  it('keeps desktop actions and tools without matchers out of saved exceptions', async () => {
+    const user = userEvent.setup();
+    vi.mocked(daemon.approvalRules).mockResolvedValue({
+      rules: [gitRule],
+      tools: [
+        { name: 'desktop_observe', class: 'exec', matcherKinds: ['any'] },
+        { name: 'desktop_act', class: 'exec', matcherKinds: ['any'] },
+        { name: 'one_time', class: 'exec', matcherKinds: [] },
+        ...tools,
+      ],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: /Remove rule: bash commands/ });
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const selector = screen.getByLabelText('Tool');
+    expect(selector).toHaveValue('bash');
+    expect(
+      within(selector)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['memory_add', 'bash']);
+  });
+
   it('shows saved class decisions and manages their exceptions', async () => {
     const user = userEvent.setup();
     const remove = vi.spyOn(daemon, 'removeApprovalRule').mockResolvedValue();

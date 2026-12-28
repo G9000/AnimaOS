@@ -139,11 +139,12 @@ async fn synthetic_first_request(host_execution: bool) -> Value {
         .iter()
         .map(|tool| tool.name.as_str())
         .collect::<BTreeSet<_>>();
+    let shell_available = host_execution && anima_process::Custody::supports_strong();
     let expected = SELECTED
         .iter()
         .chain(AUGMENTED)
         .copied()
-        .filter(|name| host_execution || *name != "bash")
+        .filter(|name| shell_available || *name != "bash")
         .collect::<BTreeSet<_>>();
     assert_eq!(names, expected);
     assert_eq!(
@@ -183,7 +184,7 @@ async fn synthetic_first_request(host_execution: bool) -> Value {
     assert!(request.system.contains(CONTEXT));
     assert_eq!(
         request.system.contains("write a small script"),
-        host_execution
+        shell_available
     );
     assert_eq!(request.temperature, None);
     assert_eq!(request.max_tokens, Some(2048));

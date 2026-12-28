@@ -32,6 +32,10 @@ pub trait AcpClientHost: Send + Sync + 'static {
     /// Called before an `fs/write_text_file` inside cwd is applied, with the
     /// resolved path. Err(reason) refuses the write.
     fn approve_write(&self, path: &Path) -> BoxFuture<'static, Result<(), String>>;
+    /// A host may revoke the session while an approval or filesystem call is pending.
+    fn is_revoked(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -236,6 +240,42 @@ pub enum TurnStatus {
 pub struct PromptHandle {
     pub turn: u64,
     pub cursor: u64,
+}
+
+/// Startup failures distinguish a stopped handshake from an unproven cleanup.
+pub enum AcpStartError {
+    Failed(AcpError),
+    /// The agent started and was stopped before the handshake completed.
+    Interrupted,
+    /// The caller must retain the session and retry cleanup before releasing capacity.
+    CleanupUnconfirmed(Box<crate::AcpSession>),
+}
+
+impl fmt::Debug for AcpStartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl fmt::Display for AcpStartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) => fmt::Display::fmt(error, f),
+            Self::Interrupted => f.write_str("ACP startup interrupted after launch"),
+            Self::CleanupUnconfirmed(_) => {
+                f.write_str("ACP startup cleanup could not be confirmed")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AcpStartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]

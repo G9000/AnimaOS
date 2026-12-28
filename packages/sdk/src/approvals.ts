@@ -22,10 +22,7 @@ export const DEFAULT_APPROVAL_POLICY: ApprovalPolicy = {
 };
 
 export type ApprovalMatcherKind =
-  | 'command_prefix'
-  | 'path_glob'
-  | 'domain'
-  | 'any';
+  'command_prefix' | 'path_glob' | 'domain' | 'any';
 export interface ApprovalMatcher {
   kind: ApprovalMatcherKind;
   /** Empty for `any`. */
@@ -33,16 +30,9 @@ export interface ApprovalMatcher {
 }
 
 export type ApprovalStatus =
-  | 'pending'
-  | 'allowed'
-  | 'denied'
-  | 'stopped'
-  | 'expired';
+  'pending' | 'allowed' | 'denied' | 'stopped' | 'expired';
 export type ApprovalDecision =
-  | 'allow_once'
-  | 'allow_session'
-  | 'allow_always'
-  | 'deny';
+  'allow_once' | 'allow_run' | 'allow_session' | 'allow_always' | 'deny';
 export type ApprovalResolvedBy = 'owner' | 'timeout' | 'stop' | 'restart';
 
 export interface ApprovalResolution {
@@ -69,6 +59,8 @@ export interface Approval {
    *  them: show them as text, never as markup. */
   arguments: string;
   argumentsTruncated: boolean;
+  /** The daemon can repeat this exact inspection in this run without a matcher. */
+  canAllowRun?: boolean;
   suggestedMatcher: ApprovalMatcher;
   /** The matcher kinds an allowance or rule for this tool may use. */
   matcherKinds: ApprovalMatcherKind[];
@@ -101,6 +93,29 @@ export interface ApprovalTool {
   name: string;
   class: PolicyClass;
   matcherKinds: ApprovalMatcherKind[];
+}
+
+export function supportsApprovalRules(tool: string): boolean {
+  return tool !== 'desktop_observe' && tool !== 'desktop_act';
+}
+
+/** Display choices only. The daemon checks the decision and every dispatch. */
+export function approvalDecisions(
+  approval: Approval,
+): readonly ApprovalDecision[] {
+  if (!supportsApprovalRules(approval.tool) || !approval.matcherKinds.length)
+    return ['allow_once', 'deny'];
+  const exact =
+    approval.canAllowRun === true &&
+    approval.status === 'pending' &&
+    approval.tool === 'bash' &&
+    approval.class === 'exec' &&
+    !approval.argumentsTruncated &&
+    !approval.reason &&
+    !approval.reasonDetail;
+  return exact
+    ? ['allow_once', 'allow_run', 'allow_session', 'allow_always', 'deny']
+    : ['allow_once', 'allow_session', 'allow_always', 'deny'];
 }
 
 export interface ApprovalRules {

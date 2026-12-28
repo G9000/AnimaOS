@@ -2389,6 +2389,12 @@ impl AgentRunCoordinator {
             }),
         };
         let mut tools = tool_scope::select(&original_config, &ready_mcp, scope);
+        let desktop_enabled = tools.iter().any(|tool| tool.name == "desktop_observe")
+            && !selected_browser
+            && crate::tools::desktop::available(&self.state.read().await.execution);
+        if !desktop_enabled {
+            tools.retain(|tool| !crate::tools::desktop::is_tool(&tool.name));
+        }
         let opening = welcome::is_welcome(&started);
         if owner_chat {
             runtime.register_provider(Arc::new(chat_goals::GoalProvider::new(
@@ -2733,6 +2739,7 @@ impl AgentRunCoordinator {
         let mut tool_context = tool_context
             .with_workspace_context(workspace_context)
             .with_standing_owner_turn(standing_admission.local_owner)
+            .with_desktop(desktop_enabled)
             .with_tool_catalog(tool_catalog)
             .with_tool_refresh(tool_refresh)
             .with_completion_review(completion_review)
@@ -2761,6 +2768,11 @@ impl AgentRunCoordinator {
                 live_run.control().cancel,
             )));
         tool_context.goal_check_run = goal_check_run;
+        if owner_chat && !opening && !goal_check_run && !is_reminder_verification {
+            let evidence = Arc::new(crate::tools::completion::ActionEvidence::default());
+            runtime.register_provider(evidence.clone());
+            tool_context.action_evidence = Some(evidence);
+        }
         if let Some(turn) = &started.turn {
             runtime.set_turn_checkpoint_sink(
                 turn.binding.clone(),
@@ -3081,6 +3093,7 @@ impl AgentRunCoordinator {
             let snapshot = guard
                 .get_agent(&agent_id)
                 .expect("a committed agent stays registered");
+            let snapshot = AgentRuntimeSnapshotResponse::new(&snapshot, &guard);
             let finished = guard.runs.get(&run_id).cloned();
             let previous_skills = guard.skills.clone();
             if let Some(run) = &finished {
@@ -3232,14 +3245,10 @@ impl AgentRunCoordinator {
             .await
         {
             self.clear_main_chat_locked(&agent_id, &session_id).await?;
-            let snapshot = self
-                .state
-                .read()
-                .await
-                .get_agent(&agent_id)
-                .ok_or_else(ApiError::not_found)?;
+            let guard = self.state.read().await;
+            let snapshot = guard.get_agent(&agent_id).ok_or_else(ApiError::not_found)?;
             return Ok(AgentRunEnvelope {
-                agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+                agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
                 result: TaskResultResponse::from(&TaskResult::success(
                     Content {
                         text: main_chat_clear::CLEAR_DONE.into(),
@@ -3328,7 +3337,7 @@ impl AgentRunCoordinator {
         }
 
         Ok(AgentRunEnvelope {
-            agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+            agent: snapshot,
             result: TaskResultResponse::from(&result),
         })
     }

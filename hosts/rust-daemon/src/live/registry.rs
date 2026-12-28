@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use anima_core::primitives::now_millis;
-use anima_core::{RunControl, TokenUsage, ToolDescriptor};
+use anima_core::{RunControl, TokenUsage, TokenUsageStatus, ToolDescriptor};
 use serde::Serialize;
 
 use super::{MAX_LIVE_TOOL_CARDS, MAX_SNAPSHOT_TEXT_BYTES};
 use crate::runs::{RunStepUsage, MAX_RUN_STEPS, MAX_RUN_TOOLS_STARTED};
 use crate::tools::catalog::RunToolCatalog;
+use crate::usage::{FallbackUsage, UsageCoverage};
 
 /// One tool card of a run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -61,6 +62,8 @@ struct LiveRunState {
     /// length rather than a recount of the retained text.
     text_units: u64,
     steps: Vec<RunStepUsage>,
+    fallback_overflow: Vec<FallbackUsage>,
+    usage_coverage: UsageCoverage,
     /// The fallback model that answered the step now finishing; its usage
     /// frame follows, and takes this with it.
     served: Option<ServedStep>,
@@ -69,6 +72,56 @@ struct LiveRunState {
     /// Distinct tool names, noted here instead of under the state write lock
     /// (M1 carry-forward); saves and reads merge them into the ledger record.
     tools_started: Vec<String>,
+}
+
+impl LiveRunState {
+    fn record_usage(
+        &mut self,
+        step_id: &str,
+        usage: TokenUsage,
+        usage_status: Option<TokenUsageStatus>,
+        now_ms: u64,
+        source: Option<(&str, &str)>,
+        retrying: bool,
+    ) {
+        if let Some(status) = usage_status {
+            self.usage_coverage.record(status);
+        }
+        let duration_ms = self
+            .step_started
+            .take()
+            .filter(|(started_id, _)| started_id == step_id)
+            .map_or(0, |(_, started_ms)| now_ms.saturating_sub(started_ms));
+        let served = self
+            .served
+            .take()
+            .filter(|served| served.step_id == step_id);
+        if retrying {
+            self.step_started = Some((step_id.to_owned(), now_ms));
+        }
+        let source = served
+            .as_ref()
+            .map(|s| (s.provider.as_str(), s.model.as_str()))
+            .or(source);
+        if self.steps.len() < MAX_RUN_STEPS {
+            self.steps.push(RunStepUsage {
+                step_id: if retrying {
+                    format!("{step_id}:attempt:{}", self.steps.len() + 1)
+                } else {
+                    step_id.to_owned()
+                },
+                usage,
+                usage_status,
+                at_ms: now_ms,
+                duration_ms,
+                provider: source.map(|(p, _)| p.to_owned()),
+                model: source.map(|(_, m)| m.to_owned()),
+                fallback_reason: served.map(|served| served.reason),
+            });
+        } else if let Some(source) = source {
+            FallbackUsage::record(&mut self.fallback_overflow, source, &usage, usage_status);
+        }
+    }
 }
 
 /// A fallback model that answered one step.
@@ -119,6 +172,8 @@ impl LiveRuns {
                 view: LiveRunView::default(),
                 text_units: 0,
                 steps: Vec::new(),
+                fallback_overflow: Vec::new(),
+                usage_coverage: UsageCoverage::default(),
                 served: None,
                 step_started: None,
                 tools_started: Vec::new(),
@@ -347,25 +402,63 @@ impl LiveRuns {
         usage: TokenUsage,
         now_ms: u64,
     ) {
+        self.record_reported_usage(run_id, step_id, usage, None, now_ms);
+    }
+
+    pub(crate) fn record_reported_usage(
+        &self,
+        run_id: &str,
+        step_id: &str,
+        usage: TokenUsage,
+        usage_status: Option<TokenUsageStatus>,
+        now_ms: u64,
+    ) {
         if let Some(run) = self.lock().get_mut(run_id) {
-            if run.steps.len() < MAX_RUN_STEPS {
-                let duration_ms = run
+            run.record_usage(step_id, usage, usage_status, now_ms, None, false);
+        }
+    }
+
+    pub(crate) fn record_attempt_usage(
+        &self,
+        run_id: &str,
+        step_id: &str,
+        usage: TokenUsage,
+        status: TokenUsageStatus,
+        source: Option<(&str, &str)>,
+        retrying: bool,
+    ) {
+        if let Some(run) = self.lock().get_mut(run_id) {
+            run.record_usage(step_id, usage, Some(status), now_millis(), source, retrying);
+        }
+    }
+
+    /// A cancelled stream may have shown output without reaching a final
+    /// usage frame. A pre-dispatch failure has no such evidence of a call.
+    pub(crate) fn finish_step(&self, run_id: &str, step_id: &str) {
+        if let Some(run) = self.lock().get_mut(run_id) {
+            if run.text_units > 0
+                && run
                     .step_started
                     .as_ref()
-                    .filter(|(started_id, _)| started_id == step_id)
-                    .map_or(0, |(_, started_ms)| now_ms.saturating_sub(*started_ms));
-                let served = run.served.take().filter(|served| served.step_id == step_id);
-                run.steps.push(RunStepUsage {
-                    step_id: step_id.to_string(),
-                    usage,
-                    at_ms: now_ms,
-                    duration_ms,
-                    provider: served.as_ref().map(|served| served.provider.clone()),
-                    model: served.as_ref().map(|served| served.model.clone()),
-                    fallback_reason: served.map(|served| served.reason),
-                });
+                    .is_some_and(|(id, _)| id == step_id)
+            {
+                run.record_usage(
+                    step_id,
+                    TokenUsage::default(),
+                    Some(TokenUsageStatus::Unknown),
+                    now_millis(),
+                    None,
+                    false,
+                );
             }
         }
+    }
+
+    pub(crate) fn usage_coverage(&self, run_id: &str) -> UsageCoverage {
+        self.lock()
+            .get(run_id)
+            .map(|run| run.usage_coverage)
+            .unwrap_or_default()
     }
 
     pub(crate) fn steps(&self, run_id: &str) -> Vec<RunStepUsage> {
@@ -373,6 +466,13 @@ impl LiveRuns {
             .get(run_id)
             .map(|run| run.steps.clone())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn copy_usage_to(&self, record: &mut crate::runs::RunRecord) {
+        if let Some(run) = self.lock().get(&record.id) {
+            record.steps.clone_from(&run.steps);
+            record.fallback_overflow.clone_from(&run.fallback_overflow);
+        }
     }
 
     /// Distinct tools the run started, in first-use order.

@@ -5,6 +5,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use crate::tools::desktop::privacy::{self, LiveReview};
 use anima_core::{DataValue, ToolCall};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -38,11 +39,12 @@ impl ApprovalStatus {
     }
 }
 
-/// The owner's four decisions (spec §7.3).
+/// The owner's decision. Only session and permanent grants accept matchers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ApprovalDecisionKind {
     AllowOnce,
+    AllowRun,
     AllowSession,
     AllowAlways,
     Deny,
@@ -52,6 +54,7 @@ impl ApprovalDecisionKind {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::AllowOnce => "allow_once",
+            Self::AllowRun => "allow_run",
             Self::AllowSession => "allow_session",
             Self::AllowAlways => "allow_always",
             Self::Deny => "deny",
@@ -112,8 +115,13 @@ pub(crate) struct ApprovalRequest {
     /// The call's arguments as JSON text, cut to 16 KiB. The model wrote
     /// them: they are untrusted text to the owner.
     pub(crate) arguments: String,
+    #[serde(skip)]
+    live_review: Option<LiveReview>,
     #[serde(default)]
     pub(crate) arguments_truncated: bool,
+    /// Only a live, bound dispatch can offer this. Never restored from history.
+    #[serde(skip)]
+    pub(crate) run_scope: Option<super::RunScope>,
     pub(crate) suggested_matcher: ApprovalMatcher,
     pub(crate) created_at_ms: u64,
     pub(crate) expires_at_ms: u64,
@@ -166,7 +174,12 @@ pub(crate) fn bounded_arguments(call: &ToolCall) -> (String, bool) {
 
 impl ApprovalRequest {
     pub(crate) fn pending(start: PendingApprovalStart<'_>, now_ms: u64) -> Self {
-        let (arguments, arguments_truncated) = bounded_arguments(start.call);
+        let recorded = privacy::recorded(start.call);
+        let (arguments, arguments_truncated) = bounded_arguments(&recorded);
+        let live_review = match recorded {
+            std::borrow::Cow::Owned(_) => Some(LiveReview::new(bounded_arguments(start.call).0)),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
         Self {
             id: format!("apr_{}", uuid::Uuid::new_v4()),
             agent_id: start.agent_id.to_string(),
@@ -176,7 +189,9 @@ impl ApprovalRequest {
             tool: start.call.name.clone(),
             class: risk_class(&start.call.name),
             arguments,
+            live_review,
             arguments_truncated,
+            run_scope: None,
             suggested_matcher: suggested_matcher(start.call),
             created_at_ms: now_ms,
             expires_at_ms: now_ms.saturating_add(start.timeout_ms),
@@ -194,6 +209,27 @@ impl ApprovalRequest {
 
     pub(crate) fn is_pending(&self) -> bool {
         self.status == ApprovalStatus::Pending
+    }
+
+    pub(crate) fn arguments_for_owner(&self) -> String {
+        self.live_review
+            .as_ref()
+            .filter(|_| self.is_pending())
+            .and_then(LiveReview::read)
+            .unwrap_or_else(|| self.arguments.clone())
+    }
+
+    pub(crate) fn end_review(&self) {
+        if let Some(review) = &self.live_review {
+            review.clear();
+        }
+    }
+
+    fn stored(&self) -> Self {
+        Self {
+            live_review: None,
+            ..self.clone()
+        }
     }
 
     /// Resolves this request; its revision moves on.
@@ -246,9 +282,32 @@ pub(crate) struct ApprovalRegistry {
     approvals: HashMap<String, ApprovalRequest>,
     policies: HashMap<String, ApprovalPolicy>,
     rules: HashMap<String, ApprovalRule>,
+    run_authority: HashMap<String, (String, uuid::Uuid)>,
 }
 
 impl ApprovalRegistry {
+    pub(crate) fn start_run_authority(&mut self, run: &crate::runs::RunLink) {
+        self.run_authority
+            .entry(run.run_id.clone())
+            .or_insert_with(|| (run.agent_id.clone(), uuid::Uuid::new_v4()));
+    }
+
+    pub(crate) fn run_authority(&self, run: &crate::runs::RunLink) -> Option<uuid::Uuid> {
+        self.run_authority
+            .get(&run.run_id)
+            .filter(|(agent, _)| agent == &run.agent_id)
+            .map(|(_, authority)| *authority)
+    }
+
+    pub(crate) fn forget_run_authority(&mut self, run_id: &str) {
+        self.run_authority.remove(run_id);
+    }
+
+    pub(crate) fn revoke_run_approvals(&mut self, agent_id: &str) {
+        self.run_authority
+            .retain(|_, (owner, _)| owner.as_str() != agent_id);
+    }
+
     pub(crate) fn records(&self) -> impl Iterator<Item = &ApprovalRequest> {
         self.approvals.values()
     }
@@ -322,11 +381,13 @@ impl ApprovalRegistry {
         agent_id: &str,
         policy: ApprovalPolicy,
     ) -> Option<ApprovalPolicy> {
+        self.revoke_run_approvals(agent_id);
         self.policies.insert(agent_id.to_string(), policy)
     }
 
     /// Puts back what `set_policy` replaced, after its save failed.
     pub(crate) fn restore_policy(&mut self, agent_id: &str, previous: Option<ApprovalPolicy>) {
+        self.revoke_run_approvals(agent_id);
         match previous {
             Some(policy) => {
                 self.policies.insert(agent_id.to_string(), policy);
@@ -371,6 +432,7 @@ impl ApprovalRegistry {
         if held >= MAX_APPROVAL_RULES_PER_AGENT {
             return Err(TOO_MANY_RULES);
         }
+        self.revoke_run_approvals(&rule.agent_id);
         self.rules.insert(rule.id.clone(), rule);
         Ok(())
     }
@@ -382,6 +444,7 @@ impl ApprovalRegistry {
             .get(rule_id)
             .is_some_and(|rule| rule.agent_id == agent_id)
         {
+            self.revoke_run_approvals(agent_id);
             self.rules.remove(rule_id)
         } else {
             None
@@ -469,7 +532,7 @@ impl ApprovalRegistry {
             ))
         });
         ApprovalSnapshot {
-            approvals: approvals.into_iter().cloned().collect(),
+            approvals: approvals.into_iter().map(ApprovalRequest::stored).collect(),
             policies,
             rules,
         }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -330,6 +331,8 @@ pub(crate) struct ControlPlaneSnapshot {
     /// the exact pending-row acknowledgement have both settled.
     #[serde(default)]
     pub(crate) pending_usage: Vec<crate::usage::UsageRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) agent_usage: BTreeMap<String, crate::usage::UsageCoverage>,
     /// Repositories where helper worktrees were created, for the startup sweep.
     #[serde(default)]
     pub(crate) helper_worktree_repos: Vec<String>,
@@ -897,6 +900,7 @@ impl ControlPlaneSnapshot {
             skill_evaluations: crate::skills::evaluation::EvaluationRegistry::default(),
             task_regressions: crate::task_regressions::RegressionRegistry::default(),
             pending_usage: Vec::new(),
+            agent_usage: BTreeMap::new(),
             helper_worktree_repos: vec![],
             skills: vec![],
             skill_drafts: vec![],

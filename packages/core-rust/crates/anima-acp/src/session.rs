@@ -6,12 +6,12 @@ use crate::{
         CallError, Rpc, AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND,
         RESOURCE_NOT_FOUND,
     },
-    AcpClientHost, AcpError, AcpEvent, AcpLaunch, AgentInfo, AuthMethod, PermissionOption,
-    PermissionOptionKind, PermissionRequest, PlanEntry, PromptHandle, ToolCallStatus, ToolKind,
-    TurnStatus,
+    AcpClientHost, AcpError, AcpEvent, AcpLaunch, AcpStartError, AgentInfo, AuthMethod,
+    PermissionOption, PermissionOptionKind, PermissionRequest, PlanEntry, PromptHandle,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use anima_process::{Containment, Custody};
-use process_wrap::tokio::{ChildWrapper, CommandWrap};
+use process_wrap::tokio::ChildWrapper;
 use serde_json::{json, Value};
 use std::{
     io,
@@ -34,6 +34,7 @@ use tokio::{
 /// The only ACP major version this client speaks.
 const PROTOCOL_VERSION: u64 = 1;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
+const STARTUP_CLEANUP_LIMIT: Duration = Duration::from_secs(10);
 /// File writes arrive as one JSON line, so this bounds the largest write.
 const MAX_LINE: usize = 32 * 1024 * 1024;
 const MAX_STDERR_LINE: usize = 4 * 1024;
@@ -66,6 +67,8 @@ struct Inner {
     stdout_done: watch::Sender<bool>,
     stderr_tail: Mutex<String>,
     produced_output: AtomicBool,
+    custody: Custody,
+    retired: AtomicBool,
 }
 
 pub struct AcpSession {
@@ -74,7 +77,6 @@ pub struct AcpSession {
     session_id: String,
     /// The agent's session mode after setup, when it reports modes.
     mode: Option<String>,
-    custody: Custody,
     child: SharedChild,
     tasks: Vec<JoinHandle<()>>,
     turns: AtomicU64,
@@ -84,7 +86,7 @@ impl AcpSession {
     /// Runs the agent under custody, then `initialize` and `session/new` (or
     /// `session/load` for a resume id). Any failure retires the process.
     pub async fn start(launch: AcpLaunch, host: Arc<dyn AcpClientHost>) -> Result<Self, AcpError> {
-        Self::start_with_requirement(launch, host, false).await
+        Self::start_with_requirement(launch, host, false, || Ok(())).await
     }
 
     /// Host-facing execution with complete descendant custody required.
@@ -92,13 +94,51 @@ impl AcpSession {
         launch: AcpLaunch,
         host: Arc<dyn AcpClientHost>,
     ) -> Result<Self, AcpError> {
-        Self::start_with_requirement(launch, host, true).await
+        Self::start_contained_checked(launch, host, || Ok(())).await
+    }
+
+    /// Recheck host authority and executable identity at the launch boundary.
+    pub async fn start_contained_checked(
+        launch: AcpLaunch,
+        host: Arc<dyn AcpClientHost>,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> Result<Self, AcpError> {
+        Self::start_with_requirement(launch, host, true, revalidate).await
     }
 
     async fn start_with_requirement(
         launch: AcpLaunch,
         host: Arc<dyn AcpClientHost>,
         require_strong: bool,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> Result<Self, AcpError> {
+        let session = Self::spawn(&launch, host, require_strong, revalidate)?;
+        session
+            .open(&launch, std::future::pending())
+            .await
+            .map_err(|error| match error {
+                AcpStartError::Failed(cause) => cause,
+                other => AcpError::Spawn(other.to_string()),
+            })
+    }
+
+    /// Revalidate before launch and stop a spawned agent if its handshake is interrupted.
+    pub async fn start_contained_interruptible(
+        launch: AcpLaunch,
+        host: Arc<dyn AcpClientHost>,
+        revalidate: impl Fn() -> std::io::Result<()>,
+        interrupted: impl std::future::Future<Output = ()>,
+    ) -> Result<Self, AcpStartError> {
+        let session =
+            Self::spawn(&launch, host, true, revalidate).map_err(AcpStartError::Failed)?;
+        session.open(&launch, interrupted).await
+    }
+
+    fn spawn(
+        launch: &AcpLaunch,
+        host: Arc<dyn AcpClientHost>,
+        require_strong: bool,
+        revalidate: impl Fn() -> std::io::Result<()>,
     ) -> Result<Self, AcpError> {
         if !launch.cwd.is_absolute() {
             return Err(AcpError::Spawn(format!(
@@ -112,12 +152,9 @@ impl AcpSession {
             .ok_or_else(|| {
                 AcpError::Spawn(format!("cwd {} is not a directory", launch.cwd.display()))
             })?;
-        let (mut custody, mut native) = Custody::prepare(&launch.program, launch.args.clone());
-        if require_strong {
-            custody
-                .require_strong()
+        let (mut custody, mut native) =
+            Custody::prepare_for(&launch.program, launch.args.clone(), require_strong)
                 .map_err(|error| AcpError::Spawn(error.to_string()))?;
-        }
         native
             .current_dir(&root)
             .stdin(Stdio::piped())
@@ -127,12 +164,9 @@ impl AcpSession {
             native.env_clear();
         }
         native.envs(launch.env.iter().map(|(k, v)| (k, v)));
-        let mut command = CommandWrap::from(native);
-        custody.wrap(&mut command);
-        let mut child = command
-            .spawn()
+        let mut child = custody
+            .spawn_tracked_checked(native, revalidate)
             .map_err(|error| AcpError::Spawn(format!("{}: {error}", launch.program.display())))?;
-        custody.attach(child.as_ref());
         let stdin = child.stdin().take();
         let stdout = child.stdout().take();
         let stderr = child.stderr().take();
@@ -150,6 +184,8 @@ impl AcpSession {
             stdout_done: watch::Sender::new(false),
             stderr_tail: Mutex::new(String::new()),
             produced_output: AtomicBool::new(false),
+            custody,
+            retired: AtomicBool::new(false),
         });
         let child: SharedChild = Arc::new(tokio::sync::Mutex::new(child));
         let mut tasks = Vec::new();
@@ -167,23 +203,36 @@ impl AcpSession {
             Arc::downgrade(&child),
         )));
 
-        let mut session = Self {
+        Ok(Self {
             inner,
             info: AgentInfo::default(),
             session_id: String::new(),
             mode: None,
-            custody,
             child,
             tasks,
             turns: AtomicU64::new(0),
+        })
+    }
+
+    async fn open(
+        mut self,
+        launch: &AcpLaunch,
+        interrupted: impl std::future::Future<Output = ()>,
+    ) -> Result<Self, AcpStartError> {
+        let outcome = tokio::select! {
+            biased;
+            () = interrupted => Err(AcpStartError::Interrupted),
+            result = self.handshake(launch) => result.map_err(AcpStartError::Failed),
         };
-        match session.handshake(&launch).await {
-            Ok(()) => Ok(session),
-            Err(error) => {
-                let error = session.spawn_failure(error);
-                session.stop().await;
-                Err(error)
-            }
+        let error = match outcome {
+            Ok(()) => return Ok(self),
+            Err(AcpStartError::Failed(error)) => AcpStartError::Failed(self.spawn_failure(error)),
+            Err(error) => error,
+        };
+        if matches!(timeout(STARTUP_CLEANUP_LIMIT, self.stop()).await, Ok(true)) {
+            Err(error)
+        } else {
+            Err(AcpStartError::CleanupUnconfirmed(Box::new(self)))
         }
     }
 
@@ -335,10 +384,10 @@ impl AcpSession {
             return error;
         };
         let produced = self.inner.produced_output.load(Ordering::Relaxed);
-        if self.custody.join_failed(*code, produced) {
+        if self.inner.custody.join_failed(*code, produced) {
             return AcpError::Spawn("could not join the process cgroup".into());
         }
-        if self.custody.containment() == Containment::Cgroup && *code == 127 && !produced {
+        if self.inner.custody.containment() == Containment::Cgroup && *code == 127 && !produced {
             return AcpError::Spawn(format!("program not found ({error})"));
         }
         error
@@ -353,7 +402,7 @@ impl AcpSession {
     }
 
     pub fn containment(&self) -> Containment {
-        self.custody.containment()
+        self.inner.custody.containment()
     }
 
     /// Starts a turn and returns at once; follow it with [`Self::wait`] and
@@ -406,6 +455,11 @@ impl AcpSession {
         self.inner.status.borrow().clone()
     }
 
+    /// True only after the agent and all its descendants are confirmed gone.
+    pub fn is_retired(&self) -> bool {
+        self.inner.retired.load(Ordering::Acquire)
+    }
+
     /// Events from `cursor` on and the next cursor. Older events beyond the
     /// 1 MiB budget are gone; [`Self::dropped_events`] counts them.
     pub fn events_since(&self, cursor: u64) -> (Vec<AcpEvent>, u64) {
@@ -436,8 +490,13 @@ impl AcpSession {
     pub async fn stop(&self) -> bool {
         self.inner.interrupt.send_modify(|n| *n += 1);
         let mut child = self.child.lock().await;
-        let retired = self.custody.retire(&mut child).await;
-        let code = child.try_wait().ok().flatten().and_then(|s| s.code());
+        let retired = self.inner.retire(&mut child).await;
+        let code = child
+            .inner_mut()
+            .try_wait()
+            .ok()
+            .flatten()
+            .and_then(|s| s.code());
         drop(child);
         self.inner.on_exit(code);
         for task in &self.tasks {
@@ -466,6 +525,18 @@ impl Drop for AcpSession {
 }
 
 impl Inner {
+    // The child lock serializes explicit stop with retirement on natural exit.
+    async fn retire(&self, child: &mut Box<dyn ChildWrapper>) -> bool {
+        if self.retired.load(Ordering::Acquire) {
+            return true;
+        }
+        let gone = self.custody.retire(child).await;
+        if gone {
+            self.retired.store(true, Ordering::Release);
+        }
+        gone
+    }
+
     fn lock_log(&self) -> std::sync::MutexGuard<'_, EventLog> {
         self.log.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -631,6 +702,7 @@ impl Inner {
             _ = async { let _ = exit.wait_for(Option::is_some).await; } => None,
         };
         let answer = match answer {
+            _ if self.host.is_revoked() => None,
             Some(id) if !offered.contains(&id) => {
                 self.diagnostic(format!("host chose unoffered permission option {id}"));
                 None
@@ -648,6 +720,9 @@ impl Inner {
     }
 
     async fn read_file(&self, params: &Value) -> Result<Value, (i64, String)> {
+        if self.host.is_revoked() {
+            return Err((INVALID_PARAMS, "read refused: session revoked".into()));
+        }
         let path = self.confined(params)?;
         let metadata = tokio::fs::metadata(&path).await.map_err(io_error)?;
         if metadata.len() > MAX_READ {
@@ -657,6 +732,9 @@ impl Inner {
             ));
         }
         let content = tokio::fs::read_to_string(&path).await.map_err(io_error)?;
+        if self.host.is_revoked() {
+            return Err((INVALID_PARAMS, "read refused: session revoked".into()));
+        }
         let content = fs::slice_lines(content, params["line"].as_u64(), params["limit"].as_u64());
         Ok(json!({"content": content}))
     }
@@ -667,14 +745,32 @@ impl Inner {
             return Err((INVALID_PARAMS, "content is required".into()));
         };
         let mut exit = self.exit.subscribe();
+        let mut interrupt = self.interrupt.subscribe();
         let approval = tokio::select! {
+            biased;
+            _ = interrupt.changed() => Err("session interrupted".into()),
             approval = self.host.approve_write(&path) => approval,
             _ = async { let _ = exit.wait_for(Option::is_some).await; } => Err("session ended".into()),
         };
         approval.map_err(|reason| (INVALID_PARAMS, format!("write refused: {reason}")))?;
+        let ensure_live = || {
+            if self.host.is_revoked()
+                || interrupt.has_changed().unwrap_or(true)
+                || exit.borrow().is_some()
+            {
+                Err((
+                    INVALID_PARAMS,
+                    "write refused: session ended or permission revoked".into(),
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        ensure_live()?;
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(io_error)?;
         }
+        ensure_live()?;
         tokio::fs::write(&path, content).await.map_err(io_error)?;
         self.push(AcpEvent::FileWritten { path });
         Ok(json!({}))
@@ -888,7 +984,8 @@ async fn exit_loop(inner: Arc<Inner>, child: Weak<tokio::sync::Mutex<Box<dyn Chi
             return;
         };
         let polled = match child.try_lock() {
-            Ok(mut child) => child.try_wait(),
+            // Poll the leader without consuming the Windows job's completion notifications.
+            Ok(mut child) => child.inner_mut().try_wait(),
             Err(_) => continue,
         };
         match polled {
@@ -902,6 +999,12 @@ async fn exit_loop(inner: Arc<Inner>, child: Weak<tokio::sync::Mutex<Box<dyn Chi
         let _ = done.wait_for(|done| *done).await;
     })
     .await;
+    if inner.custody.containment().is_strong() {
+        if let Some(child) = child.upgrade() {
+            let mut child = child.lock().await;
+            inner.retire(&mut child).await;
+        }
+    }
     inner.on_exit(code);
 }
 

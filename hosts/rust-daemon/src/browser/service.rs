@@ -320,6 +320,15 @@ impl BrowserService {
             && p.session == session
             && Self::selection_admission(state, agent, session).is_ok_and(|a| a == p.admission)
     }
+    /// An owner can bind a browser to an existing run while another approval is open.
+    pub(crate) fn has_scope(&self, run: &str) -> bool {
+        self.inner
+            .scopes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(run)
+    }
+
     pub(crate) fn navigation_ids(
         &self,
         agent: &str,

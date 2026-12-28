@@ -10,10 +10,17 @@ dist = false
 cargo-dist-version = "0.32.0"
 # CI backends to support
 ci = "github"
+# tools/release/generate_workflow.py checks the generated CI plus the required
+# signing gate. The stock dist host condition accepts skipped signing jobs.
+allow-dirty = ["ci"]
 # The installers to generate for each app
 installers = ["shell", "powershell"]
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+# The prebuilt ONNX Runtime uses the shared Windows C runtime, as does the native installer.
+msvc-crt-static = false
+# dist 0.32 otherwise selects the retired macos-14 runner.
+github-custom-runners = { aarch64-apple-darwin = "macos-15" }
 # The archive format to use for non-windows builds (defaults .tar.xz)
 unix-archive = ".tar.gz"
 # The archive format to use for windows builds (defaults .zip)
@@ -33,7 +40,7 @@ install-success-msg = "Run 'anima setup' to finish installing Anima."
 github-build-setup = "../build-setup.yml"
 # Sign the macOS binary with the CODESIGN_* secrets
 macos-sign = true
-# Sign portable archives and build/upload native installers after announcement
-post-announce-jobs = ["./sign-release", "./native-installers"]
-# These custom jobs upload only artifacts built by this workflow run
-github-custom-job-permissions = { "sign-release" = { contents = "write" }, "native-installers" = { contents = "write", actions = "read" } }
+# The host job must wait for verified signatures from this run's local builds.
+global-artifacts-jobs = ["./sign-release"]
+post-announce-jobs = ["./native-installers"]
+github-custom-job-permissions = { "sign-release" = { contents = "read" }, "native-installers" = { contents = "write", actions = "read" } }

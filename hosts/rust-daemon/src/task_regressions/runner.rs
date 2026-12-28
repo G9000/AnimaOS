@@ -21,23 +21,21 @@ use tokio::sync::OwnedSemaphorePermit;
 use super::contracts::*;
 use super::fixture_tools::FixtureWorkspace;
 use super::service::{unavailable, TaskRegressionService};
+use crate::usage::evaluation::EvaluationUsage;
 
 struct RetiredTrial {
     fixture_index: usize,
     repetition: u32,
     variant: TraceVariant,
     observation: Result<TrialObservation, String>,
-    usage: BTreeMap<String, TokenUsage>,
-    served: BTreeMap<String, (String, String)>,
+    facts: BTreeMap<String, CallFacts>,
     complete: bool,
     duration_ms: u64,
 }
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct CallFacts {
-    usage: Option<TokenUsage>,
-    attested_usage: Option<TokenUsage>,
+    usage: EvaluationUsage,
     served: Option<(String, String)>,
-    final_seen: bool,
 }
 
 enum ForwardEvent {
@@ -78,24 +76,12 @@ impl ModelStreamSink for DetachedSink {
                 .lock()
                 .map_err(|_| "Task usage witness unavailable")?;
             let fact = all.entry(self.key.clone()).or_default();
-            match &frame {
-                ModelStreamFrame::Usage(usage) => {
-                    if usage.total_tokens > 0 {
-                        fact.usage = Some(usage.clone());
-                    }
-                }
-                ModelStreamFrame::Final(response) => {
-                    fact.final_seen = true;
-                    if response.usage.total_tokens > 0 {
-                        fact.usage = Some(response.usage.clone());
-                    }
-                }
-                ModelStreamFrame::Served {
-                    provider, model, ..
-                } => {
-                    fact.served = Some((provider.clone(), model.clone()));
-                }
-                _ => {}
+            fact.usage.observe(&frame);
+            if let ModelStreamFrame::Served {
+                provider, model, ..
+            } = &frame
+            {
+                fact.served = Some((provider.clone(), model.clone()));
             }
         }
         let bytes = match &frame {
@@ -132,7 +118,8 @@ impl ModelStreamSink for DetachedSink {
             .map_err(|_| "Task usage witness unavailable")?
             .entry(self.key.clone())
             .or_default()
-            .attested_usage = Some(usage.clone());
+            .usage
+            .attest(usage.clone());
         let _ = self.sender.send(ForwardEvent::Complete(usage)).await;
         Ok(())
     }
@@ -224,12 +211,7 @@ impl ModelAdapter for AttestedAdapter {
             let attested = facts
                 .lock()
                 .ok()
-                .and_then(|all| all.get(&key).cloned())
-                .is_some_and(|fact| {
-                    fact.final_seen
-                        && fact.attested_usage.is_some()
-                        && fact.attested_usage == fact.usage
-                });
+                .is_some_and(|all| all.get(&key).is_some_and(|fact| fact.usage.matched_final()));
             if result.is_ok() && attested {
                 complete.fetch_add(1, Ordering::SeqCst);
             }
@@ -481,25 +463,12 @@ impl TaskRegressionService {
                     let complete = adapter.calls.load(Ordering::SeqCst) > 0
                         && adapter.calls.load(Ordering::SeqCst)
                             == adapter.complete.load(Ordering::SeqCst);
-                    let (usage, served) = {
-                        let facts = adapter
+                    let facts = {
+                        let mut facts = adapter
                             .facts
                             .lock()
                             .map_err(|_| "Task usage evidence unavailable")?;
-                        (
-                            facts
-                                .iter()
-                                .filter_map(|(key, value)| {
-                                    value.usage.clone().map(|usage| (key.clone(), usage))
-                                })
-                                .collect(),
-                            facts
-                                .iter()
-                                .filter_map(|(key, value)| {
-                                    value.served.clone().map(|served| (key.clone(), served))
-                                })
-                                .collect(),
-                        )
+                        std::mem::take(&mut *facts)
                     };
                     self.save_trial(
                         run,
@@ -509,8 +478,7 @@ impl TaskRegressionService {
                             repetition,
                             variant,
                             observation: observed,
-                            usage,
-                            served,
+                            facts,
                             complete,
                             duration_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
                         },
@@ -567,8 +535,7 @@ impl TaskRegressionService {
             repetition,
             variant,
             observation,
-            usage,
-            served,
+            facts,
             complete,
             duration_ms,
         } = trial;
@@ -576,10 +543,10 @@ impl TaskRegressionService {
         self.transaction(move |service| async move {
             let mut state = service.state.write().await;
             let mut records = Vec::new();
-            for (step, counters) in usage {
-                if counters.total_tokens == 0 {
+            for (step, fact) in facts {
+                let Some((counters, status)) = fact.usage.report() else {
                     continue;
-                }
+                };
                 let key = format!("{id}:{fixture_index}:{repetition}:{variant:?}:{step}");
                 let already = state
                     .task_regressions
@@ -590,11 +557,10 @@ impl TaskRegressionService {
                 if already {
                     continue;
                 }
-                let (provider, model) = served
-                    .get(&step)
-                    .cloned()
+                let (provider, model) = fact
+                    .served
                     .unwrap_or_else(|| (selected.pin.provider.clone(), selected.pin.model.clone()));
-                records.push(crate::usage::usage_record(
+                records.push(crate::usage::usage_record_with_status(
                     &crate::usage::UsageCall {
                         id: key,
                         agent_id: selected.pin.agent_id.clone(),
@@ -606,7 +572,8 @@ impl TaskRegressionService {
                         duration_ms,
                         created_at_ms: now_millis(),
                     },
-                    &counters,
+                    counters,
+                    Some(status),
                     &state.pricing_overrides,
                 ));
             }

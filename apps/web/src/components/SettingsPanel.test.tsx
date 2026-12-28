@@ -288,6 +288,124 @@ function renderPanel(
   return { ...view, props };
 }
 
+describe('Windows desktop access', () => {
+  const observe = () =>
+    screen.getByRole('checkbox', { name: 'Read a selected window' });
+  const actOnWindow = () =>
+    screen.getByRole('checkbox', { name: 'Interact with window controls' });
+  async function enableDesktop() {
+    const inventory = await daemon.capabilities();
+    vi.mocked(daemon.capabilities).mockResolvedValue({
+      ...inventory,
+      runtime: {
+        instanceId: 'windows',
+        observedAtMs: 1,
+        daemonVersion: '1.0',
+        desktopAvailable: true,
+        pdfPages: { version: 1 },
+        images: {
+          ledgerVersion: 1,
+          observationVersion: 1,
+          configuration: { state: 'unknown', reason: 'test' },
+        },
+        limits: '',
+      },
+    });
+  }
+
+  it('keeps desktop actions separate from observing, browsing and running programs', async () => {
+    await enableDesktop();
+    const user = userEvent.setup();
+    const saveSettings = vi.fn(async () => true);
+    const toolNames = ['read_file', 'browser_act', 'app_start', 'legacy'];
+    renderPanel(agent({ permissionMode: 'custom', toolNames }), {
+      sections: ['access'],
+      saveSettings,
+    });
+    await waitFor(() => expect(observe()).toBeEnabled());
+    expect(observe()).not.toBeChecked();
+    expect(actOnWindow()).toBeDisabled();
+    expect(observe().closest('[data-agent-hidden]')).toBeTruthy();
+    observe().focus();
+    await user.keyboard('[Space]');
+    expect(observe()).toBeChecked();
+    expect(actOnWindow()).not.toBeChecked();
+    actOnWindow().focus();
+    await user.keyboard('[Space]');
+    expect(actOnWindow()).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: [...toolNames, 'desktop_observe', 'desktop_act'],
+    });
+  });
+
+  it('does not activate a dormant action grant when enabling window reading', async () => {
+    await enableDesktop();
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(
+      agent({
+        permissionMode: 'custom',
+        toolNames: ['read_file', 'desktop_act'],
+      }),
+      { sections: ['access'], saveSettings },
+    );
+    await screen.findByText(/Turn off window interaction/);
+    expect(observe()).toBeDisabled();
+    expect(actOnWindow()).toBeEnabled();
+    fireEvent.click(actOnWindow());
+    await waitFor(() => expect(observe()).toBeEnabled());
+    fireEvent.click(observe());
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: ['read_file', 'desktop_observe'],
+    });
+  });
+
+  it('allows revocation on an older daemon and removes dependent actions', async () => {
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(
+      agent({
+        permissionMode: 'custom',
+        toolNames: ['browser_act', 'desktop_act', 'desktop_observe'],
+      }),
+      { sections: ['access'], saveSettings },
+    );
+    await screen.findByText(/Desktop access is unavailable/);
+    fireEvent.click(observe());
+    expect(observe()).toBeDisabled();
+    expect(actOnWindow()).toBeDisabled();
+    expect(actOnWindow()).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'custom',
+      tools: ['browser_act'],
+    });
+  });
+
+  it('does not offer desktop access to a helper or with a command block', async () => {
+    await enableDesktop();
+    const helper = renderPanel(agent({ workspaceRole: 'helper' }), {
+      sections: ['access'],
+    });
+    expect(screen.queryByLabelText('Read a selected window')).toBeNull();
+    helper.unmount();
+    renderPanel(agent({ permissionMode: 'custom' }), {
+      sections: ['access'],
+      approvalPolicy: {
+        write: 'ask',
+        exec: 'deny',
+        network: 'ask',
+        delegate: 'ask',
+      },
+    });
+    await screen.findByText(/Your command policy blocks desktop access/);
+    expect(observe()).toBeDisabled();
+    expect(actOnWindow()).toBeDisabled();
+  });
+});
+
 describe('talking with other agents', () => {
   const talkTools = [
     'list_workspace_agents',

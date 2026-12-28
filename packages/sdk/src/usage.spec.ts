@@ -7,6 +7,7 @@ import {
   MAX_PRICING_OVERRIDES,
   MAX_USAGE_RECORDS_LIMIT,
   type PricingOverride,
+  type UsageRecord,
   type UsageSummary,
   type UsageTotals,
 } from './index.js';
@@ -44,6 +45,54 @@ const override: PricingOverride = {
 };
 
 describe('usage client', () => {
+  it('retains missing counts, reported zero and partial subtotals beside legacy records', async () => {
+    const base: UsageRecord = {
+      id: 'older',
+      agentId: 'a',
+      sessionId: null,
+      runId: null,
+      source: 'chat',
+      provider: 'local',
+      model: 'fixture',
+      promptTokens: 0,
+      completionTokens: 0,
+      cachedPromptTokens: 0,
+      reasoningTokens: 0,
+      totalTokens: 0,
+      costMicros: null,
+      pricingSource: 'unknown',
+      durationMs: 1,
+      createdAtMs: 1,
+    };
+    const records: UsageRecord[] = [
+      { ...base, id: 'unknown', usageStatus: 'unknown' },
+      { ...base, id: 'zero', usageStatus: 'known' },
+      { ...base, id: 'partial', totalTokens: 7, usageStatus: 'partial' },
+      { ...base, totalTokens: 143 },
+    ];
+    const summary: UsageSummary = {
+      from: 0,
+      to: 2,
+      groupBy: 'model',
+      tzOffsetMinutes: 0,
+      truncated: false,
+      totals: { ...totals, calls: 4, usageStatus: 'partial' },
+      groups: [
+        {
+          key: 'local/fixture',
+          totals: { ...totals, calls: 4, usageStatus: 'partial' },
+        },
+      ],
+    };
+    const { usage } = transport((url) =>
+      Response.json(
+        url.includes('/records') ? { records, nextCursor: null } : summary,
+      ),
+    );
+    expect((await usage.records()).records).toEqual(records);
+    expect(await usage.summary({ groupBy: 'model' })).toEqual(summary);
+  });
+
   it('summary sends only the options that are set', async () => {
     const { usage, requests } = transport(() => Response.json({}));
 

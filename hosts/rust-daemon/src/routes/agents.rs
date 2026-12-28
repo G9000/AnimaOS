@@ -231,22 +231,20 @@ pub(crate) async fn handle_create_agent(
     }
 
     Ok(AgentEnvelope {
-        agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+        agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
     })
 }
 
 pub(crate) async fn handle_list_agents(
     state: &SharedDaemonState,
 ) -> Result<AgentsEnvelope, ApiError> {
-    let snapshots = {
-        let guard = state.read().await;
-        guard.list_agents()
-    };
+    let guard = state.read().await;
+    let snapshots = guard.list_agents();
 
     Ok(AgentsEnvelope {
         agents: snapshots
             .iter()
-            .map(AgentRuntimeSnapshotResponse::from)
+            .map(|snapshot| AgentRuntimeSnapshotResponse::new(snapshot, &guard))
             .collect(),
     })
 }
@@ -254,9 +252,13 @@ pub(crate) async fn handle_list_agents(
 pub(crate) async fn handle_list_agent_summaries(
     state: &SharedDaemonState,
 ) -> AgentSummariesEnvelope {
-    let summaries = state.read().await.agent_summaries();
+    let guard = state.read().await;
+    let summaries = guard.agent_summaries();
     AgentSummariesEnvelope {
-        agents: summaries.iter().map(AgentSummaryResponse::from).collect(),
+        agents: summaries
+            .iter()
+            .map(|snapshot| AgentSummaryResponse::new(snapshot, &guard))
+            .collect(),
     }
 }
 
@@ -264,14 +266,12 @@ pub(crate) async fn handle_get_agent(
     agent_id: &str,
     state: &SharedDaemonState,
 ) -> Result<AgentEnvelope, ApiError> {
-    let snapshot = {
-        let guard = state.read().await;
-        guard.get_agent(agent_id)
-    };
+    let guard = state.read().await;
+    let snapshot = guard.get_agent(agent_id);
 
     match snapshot {
         Some(snapshot) => Ok(AgentEnvelope {
-            agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+            agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
         }),
         None => Err(ApiError::not_found()),
     }
@@ -500,7 +500,7 @@ pub(crate) async fn handle_update_agent(
     }
 
     Ok(AgentEnvelope {
-        agent: AgentRuntimeSnapshotResponse::from(&snapshot),
+        agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
     })
 }
 
@@ -770,13 +770,25 @@ mod tests {
 
     #[tokio::test]
     async fn create_then_run_passes_canonical_tool_schemas_to_model_adapter() {
+        assert_create_then_run_tool_schemas(true).await;
+    }
+
+    #[tokio::test]
+    async fn create_then_run_omits_shell_when_host_execution_is_disabled() {
+        assert_create_then_run_tool_schemas(false).await;
+    }
+
+    async fn assert_create_then_run_tool_schemas(host_execution: bool) {
         let configs = Arc::new(Mutex::new(Vec::new()));
         let mut daemon = DaemonState::with_model_adapter(Arc::new(CapturingModelAdapter {
             configs: Arc::clone(&configs),
         }));
-        daemon.execution = Arc::new(
-            crate::execution_backends::ExecutionService::default().with_host_execution_for_test(),
-        );
+        if host_execution {
+            daemon.execution = Arc::new(
+                crate::execution_backends::ExecutionService::default()
+                    .with_host_execution_for_test(),
+            );
+        }
         let state = Arc::new(RwLock::new(daemon));
         let created = handle_create_agent(
             br#"{"name":"Anima","model":"deterministic","tools":["read_file","write_file","bash"]}"#
@@ -801,6 +813,7 @@ mod tests {
             .tools
             .as_ref()
             .expect("model adapter should receive tools");
+        let shell_available = host_execution && anima_process::Custody::supports_strong();
         assert_eq!(
             tools
                 .iter()
@@ -823,8 +836,11 @@ mod tests {
                 "change_look",
                 "set_agent_talk",
                 "show_result",
-                "list_results"
+                "list_results",
             ]
+            .into_iter()
+            .filter(|name| shell_available || *name != "bash")
+            .collect::<Vec<_>>()
         );
         for tool in tools {
             assert!(!tool.description.is_empty());

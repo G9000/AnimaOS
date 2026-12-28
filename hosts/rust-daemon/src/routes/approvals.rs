@@ -121,16 +121,20 @@ pub(super) async fn list_approvals(State(state): State<AppState>, request: Reque
             .is_none_or(|agent_id| approval.agent_id == agent_id)
     };
     if query.status == ListStatus::Pending {
-        let approvals = state
-            .daemon
-            .read()
-            .await
+        let guard = state.daemon.read().await;
+        let now = now_millis();
+        let approvals = guard
             .approvals
             .pending()
             .into_iter()
             .filter(|approval| for_agent(*approval))
-            .map(ApprovalResponse::from)
+            .map(|approval| {
+                let mut response = ApprovalResponse::from(approval);
+                response.can_allow_run = approval.can_allow_run(&guard, now).then_some(true);
+                response
+            })
             .collect();
+        drop(guard);
         return no_store(json_response(
             StatusCode::OK,
             &ApprovalsEnvelope {
@@ -369,11 +373,11 @@ pub(super) async fn put_approval_policy(
                 ));
             }
             let previous_autonomy = guard.autonomy_of(&agent_id);
-            let previous = guard.approvals.set_policy(&agent_id, policy);
+            let previous = guard.set_approval_policy(&agent_id, policy);
             // A class choice made by hand is Custom unless it equals a preset.
             guard.autonomy.follow_policy(&agent_id, &policy);
             if let Err(error) = guard.refresh_mcp_permissions(&agent_id) {
-                guard.approvals.restore_policy(&agent_id, previous);
+                guard.restore_approval_policy(&agent_id, previous);
                 guard.autonomy.set(previous_autonomy);
                 let _ = guard.refresh_mcp_permissions(&agent_id);
                 return rejected(ApiError::service_unavailable(error));
@@ -403,7 +407,7 @@ pub(super) async fn put_approval_policy(
         }
         if let Err(error) = saved {
             let mut guard = state.daemon.write().await;
-            guard.approvals.restore_policy(&agent_id, previous);
+            guard.restore_approval_policy(&agent_id, previous);
             guard.autonomy.set(previous_autonomy);
             let _ = guard.refresh_mcp_permissions(&agent_id);
             drop(guard);
@@ -425,12 +429,12 @@ pub(super) async fn put_approval_policy(
     }
 }
 
-/// Every registered tool a rule can cover (all but the read class), by name.
+/// Every registered tool a reusable approval rule can cover, by name.
 fn rule_tools(registry: &ToolRegistry) -> Vec<ApprovalToolResponse> {
     registry
         .tool_names()
         .into_iter()
-        .filter(|name| risk_class(name) != RiskClass::Read)
+        .filter(|name| risk_class(name) != RiskClass::Read && !matcher_kinds(name).is_empty())
         .map(|name| ApprovalToolResponse {
             class: risk_class(&name).as_str().into(),
             matcher_kinds: matcher_kinds(&name)

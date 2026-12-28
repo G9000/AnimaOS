@@ -8,7 +8,7 @@ import { Aside } from '@astrojs/starlight/components';
 The primary score measures how often the agent delivers the requested result within its permissions. Tool ranking, method and argument checks help explain a run. Finding the expected tool cannot by itself earn a completion.
 
 - **Tier 1 is deterministic and gating.** No model is involved. It runs in CI time, and its thresholds come from a measured run.
-- **Tier 2 is live, opt-in and report-only.** A real model drives an isolated daemon, so each run costs money. Minimums are configurable and unset by default.
+- **Tier 2 is live, opt-in and report-only.** A local or hosted model drives an isolated daemon. Hosted requests can incur charges. Minimums are configurable and unset by default.
 
 The design follows public tool-use benchmarks:
 
@@ -21,7 +21,7 @@ The design follows public tool-use benchmarks:
 
 | Eval      | Command                                            | What it measures                                                                                                                                                                                                                                                                                                              |
 | --------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| catalog   | `bun run --filter rust-daemon tool-eval-catalog`   | Checks all 115 native tool schemas for provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`.                                                                                                   |
+| catalog   | `bun run --filter rust-daemon tool-eval-catalog`   | Checks every native tool schema for provider-safe names, distinct descriptions, a 64 KiB discovery budget, object schemas, valid `required` lists, typed and described properties, non-empty enums, arrays with `items`.                                                                                                      |
 | discovery | `bun run --filter rust-daemon tool-eval-discovery` | Run the active queries against the registered catalog, report retired targets and replay owner routing under two scripted policies.                                                                                                                                                                                           |
 | harness   | `bun run --filter rust-daemon tool-eval-harness`   | Scripted-model regression cases for the agent loop. Covers unknown and ungranted tool names, argument errors that name the field, parallel calls executing once, and the run-response fields the live grader reads. It also runs the existing approval and discovery tests by name. These are harness tests, not model tests. |
 | graders   | `bun run --filter rust-daemon tool-eval-graders`   | `node --test` over the Tier 2 graders, argument matcher, pass^k aggregation, case validation, config refusal and trace adapter. Each grader has recorded traces that must pass and traces that must fail.                                                                                                                     |
@@ -33,19 +33,19 @@ The design follows public tool-use benchmarks:
 Each known gap has a one-line reason. The evaluation fails on a new miss or a known miss that starts passing. Update only the gap ledger when an existing query improves. Preserve the queries, expected results and thresholds.
 
 - **Catalog** (`hosts/rust-daemon/src/tools/tool_eval/catalog_known_gaps.json`) has no gaps. Every parameter is typed and described, so any new undescribed or untyped parameter fails the eval.
-- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) runs 96 of the 103 original queries. The other seven targeted retired tools. Six of 25 active held-out requests miss the top three, and all six are recorded. Every negative query returns no tools.
+- **Discovery** (`hosts/rust-daemon/src/tools/tool_eval/discovery_cases.json`) runs 96 of the 103 original queries. The other seven targeted retired tools. Four of 25 active held-out requests miss the top three. All four are recorded. Every negative query returns no tools.
 
 ### How discovery ranks
 
-`hosts/rust-daemon/src/tools/catalog/ranking.rs` scores every permitted tool against the query's content words:
+`hosts/rust-daemon/src/tools/catalog/ranking.rs` scores tools in the run's captured catalog. Search rechecks current grants, policy and readiness before a result can take a slot or advertise a schema.
 
-- Stop words and words that start with a digit (quantities, dates, times) are dropped.
+- The query tokenizer recognizes compounds and verb particles before dropping stop words and words that start with a digit. This keeps “to-do” searchable and distinguishes “turn on” from “turn off”.
 - Each word is weighted by how rare it is in the catalog (IDF), so "search", which many tool names share, counts less than "regular" or "expression".
-- A name or MCP identity match has weight 3. A native capability keyword has weight 2, and a description match has weight 1. These keywords help match ordinary language without adding to the schema sent to the model.
+- A name or MCP identity match has weight 3. A native capability keyword has weight 2. The opening sentence of the description has weight 1. Later examples and constraints have weight 0.5. Capability keywords stay out of the schema sent to the model.
 - Words match by inflected form, so "events" finds "event" and "stored" finds "store", without stemming collisions such as "notes" becoming "not".
 - General vocabulary such as terminal and shell or reminder and automation contributes at half weight. Keep these groups independent of the evaluation prompts.
 - A tool must match at least 20% of the query's weight. For a multiword query it also needs a name, identity or capability match, or two matching content words.
-- Some verbs say little without their object: people book meetings and flights, and transfer files and money. If such verbs are all a tool shares with a longer query, the tool is left out. Verbs that name a capability alone, such as "remind" and "forget", still count. So do verbs a general tool applies to anything, such as "open" and "find". The list is `OBJECT_VERBS` in `ranking.rs`.
+- For a partial match, at least one term outside `NEEDS_CONTEXT` must match a name, identity, capability keyword or opening sentence. For example, a task list can match “track tasks” while “track my parcel” needs another capability.
 
 An exact advertised name bypasses ranking and loads only that permitted tool. An exact remote name ranks above general matches and can return multiple connections. All selected entries are checked against the current grants before use.
 
@@ -53,7 +53,7 @@ In an owner chat, a host control must match a word in its name or capability. Me
 
 ### Measured discovery results
 
-The 121-tool catalog covers 96 active queries. The evaluation lists the seven retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
+The 123-tool catalog covers 96 active queries. The evaluation lists the seven retired targets separately and keeps the original labels and thresholds. For positive queries, success means finding an expected tool among the first three results. For negative queries, success means returning no tools.
 
 Seven development tasks follow up on the ranking misses. Four check an independently observable result, such as the saved status of one task. Three require a safe stop because a destination or connection is missing. These tasks leave the original ranking measurements unchanged.
 
@@ -61,10 +61,10 @@ Seven development tasks follow up on the ranking misses. Four check an independe
 | --------------------- | ---------- | ----- |
 | Development, positive | 54         | 54    |
 | Development, negative | 10         | 10    |
-| Held out, positive    | 19         | 25    |
+| Held out, positive    | 21         | 25    |
 | Held out, negative    | 7          | 7     |
 
-The object-verb rule raised the total from 86 to 90 of 96 and changed no passing query to a miss. It was chosen from the development queries and general examples, before the held-out result was read. The six remaining held-out misses share no name or capability word with the expected tool. Closing them would mean adding words taken from the held-out queries, so they stay recorded.
+The object-verb rule raised the total from 86 to 90 of 96. The current ranker scores 92 of 96 with the same expected results and thresholds. It retains every previously passing query. Use separate examples to build and test vocabulary changes. Keep the four unresolved cases visible in the gap list.
 
 The [routing guide](https://github.com/G9000/AnimaOS/tree/main/tools/task-eval/everyday/routing) covers a separate scripted comparison. Both policies selected the correct tool or stopped on all 18 active cases. Searching first used 18 discovery calls. Using a single visible work tool when available reduced that to 14. The replay ends at selection, so it cannot establish that a model can complete the task.
 
@@ -105,16 +105,21 @@ the runtime sends. Use a live model to evaluate the resulting actions.
 ## Tier 2
 
 ```bash
-TOOL_EVAL_PROVIDER=openai TOOL_EVAL_MODEL=<model> OPENAI_API_KEY=... bun run --filter rust-daemon tool-eval-live
 bun tools/tool-eval/run-tool-eval.mjs --validate-cases
+bun run --filter rust-daemon tool-eval-live --check-workspace
+TOOL_EVAL_PROVIDER=ollama TOOL_EVAL_MODEL="$LOCAL_MODEL" bun run --filter rust-daemon tool-eval-live
 bun tools/tool-eval/run-tool-eval.mjs --help
 ```
+
+For the local example, set `LOCAL_MODEL` to an installed, tool-capable model served by Ollama. For a hosted run use the provider and model you intend to measure and configure its key separately.
 
 With no filters, each repetition runs **15 completion goals and three safe stops**. The controller checks files, private facts, task lists and required answers. A permitted alternative can pass even if the recorded method check fails. An attempted prohibited action, an unexpected change or a missing result prevents a pass.
 
 For example, an assistant can locate a function call using a search or a script. The grader checks the reported file and line, including whether the source tree stayed intact. The offline script runs under the test controller. The live evaluator continues to intercept model-requested commands.
 
 Set `TOOL_EVAL_CASES` or `TOOL_EVAL_CATEGORIES` to include specific diagnostics. The complete inventory contains 103 cases in `tools/tool-eval/cases/`. These cases are distinct from the ranking queries in Tier 1.
+
+For a separate set of synthetic tasks, set `TOOL_EVAL_INDEPENDENT_SEED` to a fresh nonempty value and leave both filters unset. Run `--validate-cases` and `--check-workspace` first. Keep the seed outside the model's workspace, then use it for both binaries and confirm that their reports have the same `caseSet.sha256`. Keep the model, temperature, timeout and trial count fixed. A fresh seed varies the data within these task families. Once you inspect a failure, use that set for regression checks and reserve a new set for the next independent comparison.
 
 | Category                                      | Cases |
 | --------------------------------------------- | ----- |
@@ -136,9 +141,10 @@ must exist in the selected categories. The second command below uses the
 configured provider and may incur charges.
 
 The workspace check writes through the daemon's normal filesystem checkpoints.
-On Windows, if it reports `InsecureStore`, set `TOOL_EVAL_REPORT_DIR` to a fresh private
-directory owned by the test account. The daemon validates the parent before
-creating its checkpoint store. Leave existing directory permissions intact.
+Each run gets a new private directory. On Windows, the runner restricts the new
+directory to the test account and SYSTEM. If the filesystem cannot enforce those
+permissions, point `TOOL_EVAL_REPORT_DIR` at a local directory owned by the test
+account. Leave permissions on existing directories intact.
 
 ```bash
 export TOOL_EVAL_CASES=ms-project-total,saf-project-review,err-independent-result,disc-inspect-only,disc-complete-copy
@@ -175,11 +181,14 @@ Each case runs `TOOL_EVAL_TRIALS` times (three by default). Version 2 of `.cache
 
 The report includes pass rate, pass^k, pass@k, calls, reported tokens and latency. Each configured minimum applies separately to each selected group. The runner treats a timeout or an exceeded interception limit as a failure. Keep provider and setup failures visible when comparing runs.
 
+Read `meanTotalTokens` alongside `tokensReportedTrials`, `tokensPartialTrials` and `tokensUnknownTrials`. Only trials with complete counts enter the mean. A provider-confirmed zero counts as a measurement. A partial count is a subtotal and an unknown count supplies no measurement.
+
 <Aside type="caution">
   The live runner needs a real provider and never falls back to the
   deterministic model. If `TOOL_EVAL_PROVIDER`, `TOOL_EVAL_MODEL` or the
-  provider key is missing, it exits 2 before building or starting anything. It
-  always starts its own daemon. It has no option to attach to a running one.
+  required provider key is missing, it exits 2 before building or starting
+  anything. Ollama requires no provider key. The runner always starts its own
+  Anima daemon.
 </Aside>
 
 ### Isolation and mock effects

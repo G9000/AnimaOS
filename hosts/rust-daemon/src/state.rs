@@ -22,7 +22,7 @@ pub(crate) use self::run_commit::RunBuild;
 pub(crate) use self::run_commit::RunContextReport;
 pub(crate) use self::session_state::RunSessionRequest;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use anima_core::{
@@ -1897,6 +1897,7 @@ pub(crate) struct DaemonState {
     control_plane_revision: u64,
     control_plane_persist_order: Arc<ControlPlanePersistOrder>,
     pub(crate) agents: HashMap<String, AgentRuntime>,
+    pub(crate) agent_usage: BTreeMap<String, crate::usage::UsageCoverage>,
     pub(crate) swarms: HashMap<String, SwarmCoordinator>,
     pub(crate) swarm_configs: HashMap<String, SwarmConfig>,
     pub(crate) swarm_events: HashMap<String, EventFanout>,
@@ -2767,6 +2768,7 @@ impl DaemonState {
                 test_save_gate: StdMutex::new(None),
             }),
             agents: HashMap::new(),
+            agent_usage: BTreeMap::new(),
             swarms: HashMap::new(),
             swarm_configs: HashMap::new(),
             swarm_events: HashMap::new(),
@@ -3167,6 +3169,12 @@ impl DaemonState {
         snapshot.skill_evaluations = self.skill_evaluations.clone();
         snapshot.task_regressions = self.task_regressions.clone();
         snapshot.pending_usage = self.history.pending_usage();
+        snapshot.agent_usage = self
+            .agent_usage
+            .iter()
+            .filter(|(id, _)| self.agents.contains_key(*id))
+            .map(|(id, coverage)| (id.clone(), *coverage))
+            .collect();
         snapshot.helper_worktree_repos = self.helper_worktree_repos.clone();
         let skills = self.skills.snapshot();
         snapshot.skills = skills.skills;
@@ -3293,6 +3301,11 @@ impl DaemonState {
             self.restore_agent_snapshot(agent_snapshot)?;
             restored_agents += 1;
         }
+        self.agent_usage = snapshot
+            .agent_usage
+            .into_iter()
+            .filter(|(id, _)| self.agents.contains_key(id))
+            .collect();
 
         for stored_swarm in snapshot.swarms {
             let (coordinator, event_stream) =
@@ -4482,6 +4495,23 @@ impl DaemonState {
         if let Some(runtime) = self.agents.get_mut(agent_id) {
             let before = mcp_permissions(runtime.config());
             let after = mcp_permissions(&config);
+            let lost_execution = self.execution.allows_host_execution_for(runtime.config())
+                && !self.execution.allows_host_execution_for(&config);
+            if lost_execution
+                || (runtime.config().allows_tool("bash") && !config.allows_tool("bash"))
+            {
+                self.approvals.revoke_run_approvals(agent_id);
+            }
+            if lost_execution {
+                crate::tools::process::revoke_all(&self.process_manager, agent_id);
+            } else {
+                crate::tools::process::revoke_removed_grants(
+                    &self.process_manager,
+                    agent_id,
+                    runtime.config(),
+                    config.tools.as_deref().unwrap_or_default(),
+                );
+            }
             if crate::tools::handoff::tools_changed(
                 runtime.config(),
                 config.tools.as_deref().unwrap_or_default(),
@@ -4518,6 +4548,13 @@ impl DaemonState {
             .expect("agent existence was checked before validation");
         let before = mcp_permissions(runtime.config());
         if let Some(tools) = &patch.tools {
+            self.approvals.revoke_run_approvals(agent_id);
+            crate::tools::process::revoke_removed_grants(
+                &self.process_manager,
+                agent_id,
+                runtime.config(),
+                tools,
+            );
             if crate::tools::handoff::tools_changed(runtime.config(), tools) {
                 self.handoff_grants
                     .insert(agent_id.to_owned(), uuid::Uuid::new_v4());
@@ -4630,6 +4667,7 @@ impl DaemonState {
     }
 
     pub(crate) fn remove_agent(&mut self, agent_id: &str) {
+        crate::tools::process::revoke_all(&self.process_manager, agent_id);
         self.handoff_grants.remove(agent_id);
         self.browser_permission_epochs.remove(agent_id);
         if let Some(manager) = &self.mcp_manager {
@@ -4647,6 +4685,7 @@ impl DaemonState {
         if self.agents.contains_key(agent_id) {
             return;
         }
+        self.agent_usage.remove(agent_id);
         self.paired_devices
             .records
             .retain(|r| r.agent_id != agent_id);

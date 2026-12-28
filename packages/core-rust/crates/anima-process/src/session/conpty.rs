@@ -46,6 +46,7 @@ pub(super) fn launch(
     config: &AppSessionConfig,
     (cols, rows): (u16, u16),
     _require_strong: bool,
+    revalidate: impl Fn() -> std::io::Result<()>,
 ) -> std::io::Result<Launched> {
     let program = find_program(&config.program, &config.env)?;
     let (console_input, writer) = anonymous_pipe()?;
@@ -53,6 +54,8 @@ pub(super) fn launch(
     let console = PseudoConsole::create(cols, rows, &console_input, &console_output)?;
     // The console keeps its own copies; reads end once it closes them.
     drop((console_input, console_output));
+    // On an aborted launch, disconnect the pipes before ConPTY flushes on close.
+    let (reader, writer) = (File::from(reader), File::from(writer));
 
     let job = Job::create(&JobLimits::new().kill_on_close(true))?;
     let mut launch = Launch::new(program);
@@ -64,7 +67,12 @@ pub(super) fn launch(
     for (name, value) in config.terminal_env() {
         launch.env(name, value);
     }
-    let child = launch.spawn_in_job(&job)?;
+    revalidate()?;
+    let child = launch.spawn_suspended()?;
+    job.assign(child.process())?;
+    // A failed check drops the suspended child before it executes any code.
+    revalidate()?;
+    let child = child.resume()?;
     let tree = Arc::new(Tree {
         job,
         retired: Mutex::new(false),
@@ -74,8 +82,8 @@ pub(super) fn launch(
     let console = Arc::new(Mutex::new(Some(console)));
     let closing = Arc::clone(&console);
     Ok(Launched {
-        reader: Box::new(File::from(reader)),
-        writer: Box::new(File::from(writer)),
+        reader: Box::new(reader),
+        writer: Box::new(writer),
         pid,
         wait: Box::new(move || {
             let code = child.wait(None).and_then(|_| child.exit_code());

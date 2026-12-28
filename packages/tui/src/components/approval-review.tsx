@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
-import type {
-  Approval,
-  ApprovalDecision,
-  ApprovalDecisionInput,
-  ApprovalMatcher,
+import {
+  approvalDecisions,
+  type Approval,
+  type ApprovalDecision,
+  type ApprovalDecisionInput,
+  type ApprovalMatcher,
 } from '@animaos/sdk';
 import {
   appendReviewText,
@@ -20,14 +21,9 @@ export interface ApprovalReviewProps {
   onBack(): void;
 }
 
-const DECISIONS: ApprovalDecision[] = [
-  'allow_once',
-  'allow_session',
-  'allow_always',
-  'deny',
-];
 const LABELS: Record<ApprovalDecision, string> = {
   allow_once: 'Allow once',
+  allow_run: 'Allow exact repeats this run',
   allow_session: 'Allow for session',
   allow_always: 'Always allow',
   deny: 'Deny',
@@ -40,6 +36,7 @@ export function ApprovalReview({
   onBack,
 }: ApprovalReviewProps): React.ReactElement {
   const [decision, setDecision] = useState<ApprovalDecision>('allow_once');
+  const decisions = approvalDecisions(approval);
   const [matcher, setMatcher] = useState<ApprovalMatcher>(
     approval.suggestedMatcher,
   );
@@ -118,9 +115,9 @@ export function ApprovalReview({
       if (field === 0)
         setDecision(
           (current) =>
-            DECISIONS[
-              (DECISIONS.indexOf(current) + delta + DECISIONS.length) %
-                DECISIONS.length
+            decisions[
+              (decisions.indexOf(current) + delta + decisions.length) %
+                decisions.length
             ]!,
         );
       if (field === 1 && scoped && approval.matcherKinds.length) {
@@ -195,6 +192,12 @@ export function ApprovalReview({
             {matcher.kind === 'any'
               ? 'ALL calls to this tool'
               : reviewLiteral(matcher.value) || '(empty)'}
+          </Text>
+        ) : decision === 'allow_run' ? (
+          <Text color="gray">
+            {' '}
+            Scope: same command, arguments and folder until you steer or stop
+            this run
           </Text>
         ) : (
           <Text color="gray"> Scope: this call only</Text>

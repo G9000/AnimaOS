@@ -10,7 +10,7 @@ import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
 import { PhosphorIcon } from './PhosphorIcon';
 import { SettingsCard } from './settings/SettingsKit';
-import { formatTokens } from './ui-bits';
+import { tokenLabel } from '../lib/usage';
 
 function communication(agent: AgentDetail) {
   if (agent.isSteward) {
@@ -143,7 +143,7 @@ export function AgentsView({
                   </span>
                   <span>
                     {messages} {messages === 1 ? 'message' : 'messages'} ·{' '}
-                    {formatTokens(tokens)} {tokens === 1 ? 'token' : 'tokens'}
+                    {tokenLabel(tokens, agent.token_usage.usage_status)}
                   </span>
                 </div>
               </article>

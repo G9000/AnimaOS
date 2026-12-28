@@ -10,7 +10,7 @@
 // approval request is denied, so side-effectful calls are recorded as
 // attempted and never run.
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -34,6 +34,7 @@ import {
   readWorkspaceConfig,
 } from './lib/config.mjs';
 import { gradeCase, gradeTrial } from './lib/graders.mjs';
+import { createRunDirectory } from './lib/run-directory.mjs';
 import { traceFromRun } from './lib/trace.mjs';
 import {
   configureWorkspace,
@@ -67,8 +68,33 @@ for (const option of args) {
     process.exit(2);
   }
 }
+const seed = process.env.TOOL_EVAL_INDEPENDENT_SEED;
+if (
+  seed !== undefined &&
+  (!seed.trim() ||
+    process.env.TOOL_EVAL_CATEGORIES?.trim() ||
+    process.env.TOOL_EVAL_CASES?.trim())
+) {
+  console.error(
+    'TOOL_EVAL_INDEPENDENT_SEED must be nonblank and cannot be combined with case or category filters.',
+  );
+  process.exit(2);
+}
+async function casePool() {
+  if (!seed) return loadCases(CASES_DIR);
+  const { loadIndependentCases } = await import('./independent/index.mjs');
+  return loadIndependentCases(seed);
+}
+function caseSet(cases) {
+  return {
+    kind: seed ? 'independent' : 'standard',
+    sha256: createHash('sha256').update(JSON.stringify(cases)).digest('hex'),
+  };
+}
 if (args.has('--validate-cases')) {
-  const cases = await loadCases(CASES_DIR);
+  const cases = await casePool();
+  if (seed)
+    console.log('Independent case set SHA-256: ' + caseSet(cases).sha256);
   const counts = {};
   for (const item of cases)
     counts[item.category] = (counts[item.category] ?? 0) + 1;
@@ -97,7 +123,7 @@ if (args.has('--check-config')) {
 }
 
 const cases = selectTrials(
-  await loadCases(CASES_DIR),
+  await casePool(),
   config,
   args.has('--check-workspace'),
 );
@@ -114,6 +140,7 @@ if (!cases.length) {
   console.error('tool-eval live: no cases selected.');
   process.exit(2);
 }
+if (seed) console.log('Independent case set SHA-256: ' + caseSet(cases).sha256);
 const sdk = await import(
   pathToFileURL(resolve(ROOT, 'packages/sdk/src/index.ts')).href
 );
@@ -234,6 +261,8 @@ Optional:
   TOOL_EVAL_CATEGORIES       Comma list: selection, arguments, irrelevance, multi-step,
                              error-recovery, safety, discovery.
   TOOL_EVAL_CASES            Comma list of case ids.
+  TOOL_EVAL_INDEPENDENT_SEED Generate a separate set of synthetic tasks. No filters.
+                             Reuse the seed and compare report caseSet.sha256 values.
   TOOL_EVAL_MIN_PASS_RATE    Gate each selected group's pass rate (0-1). Unset: report only.
   TOOL_EVAL_MIN_PASS_HAT_K   Gate pass^k, e.g. 3:0.6. Unset: report only.
   TOOL_EVAL_TEMPERATURE      Agent temperature. Unset: provider default.
@@ -266,7 +295,8 @@ async function freePort() {
 
 async function startDaemon(config, createDaemonClient) {
   const workspaceRoot = resolve(config.runDir, 'workspace');
-  await mkdir(workspaceRoot, { recursive: true });
+  await createRunDirectory(config.runDir);
+  await mkdir(workspaceRoot);
   const port = await freePort();
   const ownerToken = randomBytes(32).toString('hex');
   const env = isolatedDaemonEnv(process.env, {
@@ -547,6 +577,7 @@ async function runAll(cases, daemon, config) {
   return {
     schemaVersion: 2,
     tier: 'live',
+    caseSet: caseSet(cases),
     gating: Object.keys(config.minimums).length
       ? 'configured-minimums'
       : 'report-only',
@@ -569,13 +600,17 @@ async function runAll(cases, daemon, config) {
   };
 }
 
+function tokenSummary(summary) {
+  return `meanTokens=${summary.meanTotalTokens ?? 'n/a'} (complete=${summary.tokensReportedTrials}, partial=${summary.tokensPartialTrials}, unknown=${summary.tokensUnknownTrials})`;
+}
+
 function printReport(report, config) {
   console.log(
     `\ntool-eval live (${report.gating}) ${config.provider}/${config.model}, ${config.trials} trial(s) per case`,
   );
   for (const [name, summary] of Object.entries(report.outcomes)) {
     console.log(
-      `  ${name}: ${summary.passed}/${summary.trials} verified, ${summary.inconclusiveTrials} inconclusive`,
+      `  ${name}: ${summary.passed}/${summary.trials} verified, ${summary.inconclusiveTrials} inconclusive, ${tokenSummary(summary)}`,
     );
   }
   if (Object.keys(report.categories).length) console.log('Tool diagnostics');
@@ -584,7 +619,7 @@ function printReport(report, config) {
       .map(([k, value]) => `pass^${k}=${value ?? 'n/a'}`)
       .join(' ');
     console.log(
-      `  ${category.padEnd(15)} cases=${summary.gatedCases}(+${summary.knownGapCases} known gaps) passRate=${summary.passRate ?? 'n/a'} ${hat} calls=${summary.meanToolCalls} tokens=${summary.meanTotalTokens ?? 'n/a'} latencyMs=${summary.meanLatencyMs ?? 'n/a'} inconclusive=${summary.inconclusiveTrials}`,
+      `  ${category.padEnd(15)} cases=${summary.gatedCases}(+${summary.knownGapCases} known gaps) passRate=${summary.passRate ?? 'n/a'} ${hat} calls=${summary.meanToolCalls} ${tokenSummary(summary)} latencyMs=${summary.meanLatencyMs ?? 'n/a'} inconclusive=${summary.inconclusiveTrials}`,
     );
   }
   console.log(`report: ${config.reportFile}`);
