@@ -604,6 +604,17 @@ fn bounded_web_search(call: &anima_core::ToolCall, result: &TaskResult<Content>)
         && crate::tools::web_search::sources_from_envelope(&content.text).is_some()
 }
 
+// A preview cannot replace the previous page's controls in the model request.
+fn bounded_browser_observation(call: &anima_core::ToolCall, result: &TaskResult<Content>) -> bool {
+    result.status == anima_core::TaskStatus::Success
+        && result.error.is_none()
+        && result.data.as_ref().is_some_and(|content| {
+            content.attachments.is_none()
+                && content.metadata.is_none()
+                && crate::tools::browser_observation_view(&call.name, &content.text).is_some()
+        })
+}
+
 /// Runs only after effect receipts and completion evidence have settled. A
 /// retention failure changes output completeness, never action success/error.
 pub(crate) fn project_result(
@@ -671,6 +682,7 @@ pub(crate) fn project_result(
             .is_ok_and(|bytes| bytes.len() + range_note_budget <= INLINE_LIMIT)
         || bounded_helper_management(call, &result)
         || bounded_web_search(call, &result)
+        || bounded_browser_observation(call, &result)
         || crate::tools::handoff::bounded_result(call, &result)
         || crate::tools::connected_search::bounded_result(call, &result)
     {

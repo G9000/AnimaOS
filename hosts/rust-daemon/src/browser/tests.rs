@@ -90,6 +90,34 @@ pub(crate) fn policies(scope_ms: u32) -> InstalledBrowserPolicies {
     .unwrap()
 }
 
+pub(crate) fn interactive_policies() -> InstalledBrowserPolicies {
+    use anima_service_adapters::browser::{BrowserInteractive, BrowserOrigin};
+
+    let mut baseline = policies(120_000);
+    let mut policy = baseline
+        .policies
+        .remove("controlled-operator-policy")
+        .unwrap();
+    let origin = BrowserOrigin {
+        origin: "https://example.com".into(),
+        public_ipv4_pin: "93.184.216.34".into(),
+    };
+    policy.template.origin = origin.origin.clone();
+    policy.template.public_ipv4_pin = Some(origin.public_ipv4_pin.clone());
+    policy.template.interactive = Some(BrowserInteractive {
+        typesense_origin: None,
+        origins: vec![origin],
+        resource_bytes: 4096,
+        network_bytes: 16384,
+    });
+    policy.template.routes = vec![BrowserRoute {
+        id: "start".into(),
+        path: "/private/path?query=withheld".into(),
+        method: BrowserMethod::Get,
+    }];
+    InstalledBrowserPolicies::new(baseline.installation.unwrap(), vec![policy]).unwrap()
+}
+
 fn public_policy() -> InstalledBrowserPolicy {
     let mut baseline = policies(120_000);
     let mut policy = baseline
@@ -831,7 +859,7 @@ async fn fixed_browser_routes_include_only_the_current_runs_get_identifiers() {
         .await
         .unwrap();
     assert_eq!(
-        routes(),
+        routes().map(|ids| serde_json::to_value(ids).unwrap()),
         Some(serde_json::json!({"getRouteIds":["page","result"],"rootRouteId":"page"}))
     );
     assert!(service

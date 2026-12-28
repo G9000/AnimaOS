@@ -36,6 +36,25 @@ pub(super) fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// Interactive downloads share CSV slots. Screenshot slots stay exclusive.
+pub(super) fn accepts_output(
+    scope: &BrowserScope,
+    slot_id: &str,
+    slot_kind: BrowserArtifactKind,
+    artifact: &BrowserArtifact,
+) -> bool {
+    if slot_id != artifact.id {
+        return false;
+    }
+    match artifact.kind {
+        BrowserArtifactKind::Csv | BrowserArtifactKind::Screenshot => slot_kind == artifact.kind,
+        kind => {
+            scope.interactive.is_some()
+                && (slot_kind == BrowserArtifactKind::Csv || slot_kind == kind)
+        }
+    }
+}
+
 pub(super) fn validate_slots(
     scope: &BrowserScope,
     inputs: &[VerifiedInput],
@@ -157,24 +176,10 @@ impl PrivateFiles {
         scope: &BrowserScope,
         artifact: &BrowserArtifact,
     ) -> Result<VerifiedOutput, BrowserError> {
-        if scope.interactive.is_none()
-            && !matches!(
-                artifact.kind,
-                BrowserArtifactKind::Csv | BrowserArtifactKind::Screenshot
-            )
-        {
-            return Err(error(BrowserErrorCode::Denied));
-        }
         let slot = self
             .outputs
             .iter()
-            .find(|slot| {
-                slot.id == artifact.id
-                    && (slot.kind == artifact.kind
-                        || scope.interactive.is_some()
-                            && slot.kind == BrowserArtifactKind::Csv
-                            && artifact.kind != BrowserArtifactKind::Screenshot)
-            })
+            .find(|slot| accepts_output(scope, &slot.id, slot.kind, artifact))
             .ok_or_else(|| error(BrowserErrorCode::Denied))?;
         let maximum = match artifact.kind {
             BrowserArtifactKind::Screenshot => scope.limits.screenshot_bytes,

@@ -31,7 +31,12 @@ fn destination_urls(
             origins.push(value.clone());
         }
     }
-    if origins.len() > 8 {
+    if origins.len() > 8
+        || input
+            .typesense_origin
+            .as_ref()
+            .is_some_and(|service| input.authenticated || !origins[1..].contains(service))
+    {
         return Err(BrowserServiceError::Invalid);
     }
     origins.sort();
@@ -42,10 +47,16 @@ fn destination_id(
     agent: &str,
     start: &Url,
     origins: &[String],
-    authenticated: bool,
+    input: &CreateBrowserDestination,
 ) -> Result<String, BrowserServiceError> {
-    let logical = serde_json::to_vec(&(agent, start.as_str(), origins, authenticated))
-        .map_err(|_| BrowserServiceError::Invalid)?;
+    // Keep the original identity for destinations without delayed searches.
+    let logical = match &input.typesense_origin {
+        Some(service) => {
+            serde_json::to_vec(&(agent, start.as_str(), origins, input.authenticated, service))
+        }
+        None => serde_json::to_vec(&(agent, start.as_str(), origins, input.authenticated)),
+    }
+    .map_err(|_| BrowserServiceError::Invalid)?;
     Ok(format!(
         "destination-{}",
         &hex::encode(Sha256::digest(logical))[..32]
@@ -146,7 +157,7 @@ impl BrowserService {
         {
             return Err(BrowserServiceError::Invalid);
         }
-        let id = destination_id(agent, &start, &origins, input.authenticated)?;
+        let id = destination_id(agent, &start, &origins, input)?;
         let origin = start.origin().ascii_serialization();
         let path = format!(
             "{}{}",
@@ -191,6 +202,7 @@ impl BrowserService {
                 authenticated: input.authenticated,
                 interactive: Some(BrowserInteractive {
                     origins: pins,
+                    typesense_origin: input.typesense_origin.clone(),
                     resource_bytes: 4 * 1024 * 1024,
                     network_bytes: 32 * 1024 * 1024,
                 }),
@@ -487,6 +499,7 @@ mod tests {
         let valid = || CreateBrowserDestination {
             start_url: "https://example.com/search?q=one".into(),
             allowed_origins: vec!["https://cdn.example.com".into()],
+            typesense_origin: None,
             authenticated: false,
         };
         assert_eq!(destination_urls(&valid()).unwrap().1.len(), 2);

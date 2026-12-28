@@ -1,6 +1,6 @@
 //! Owned Windows Playwright transport. Lifecycle follows the maintained M44
 //! Job Object owner; no MCP session or authority/catalog is copied.
-use super::files::PrivateFiles;
+use super::files::{accepts_output, PrivateFiles};
 pub(crate) use super::files::{OutputSlot, VerifiedInput, VerifiedOutput};
 use super::{
     config::VerifiedBrowserInstallation,
@@ -985,7 +985,7 @@ fn record_reply(
                 .task
                 .outputs
                 .iter()
-                .any(|slot| slot.id == artifact.id && slot.kind == artifact.kind)
+                .any(|slot| accepts_output(&inner.task.scope, &slot.id, slot.kind, artifact))
             {
                 return Err(error(BrowserErrorCode::Protocol));
             }

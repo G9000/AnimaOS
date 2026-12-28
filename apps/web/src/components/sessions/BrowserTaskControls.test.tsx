@@ -387,6 +387,78 @@ describe('browser task controls', () => {
     expect(mock.startProfileLogin).not.toHaveBeenCalled();
   });
 
+  it('requires a fresh review for a delayed public search on one additional origin', async () => {
+    const mock = api();
+    const service = 'https://search.example.com';
+    const origin = 'https://example.com';
+    const approved = {
+      ...interactivePolicy,
+      origin,
+      authenticated: false,
+      allowedOrigins: [origin, service],
+      typesenseOrigin: service,
+    };
+    vi.mocked(mock.createDestination).mockResolvedValue(approved);
+    render(
+      <BrowserTaskControls
+        agentId="a"
+        runId={null}
+        disabled={false}
+        attachments={[]}
+        selection={null}
+        onSelection={vi.fn()}
+        api={mock}
+      />,
+    );
+    await openControls();
+    await openWebsites();
+    await screen.findByText(
+      'Browser is ready. Sign-in uses a separate browser account.',
+    );
+    const start = screen.getByLabelText('Starting website URL');
+    const origins = screen.getByLabelText('Additional allowed origins');
+    const review = screen.getByLabelText(
+      'Allow this browser task to use these websites',
+    );
+    const auth = screen.getByLabelText('This website needs sign-in');
+    const option = () => screen.getByLabelText('Delayed Typesense search');
+    fireEvent.change(start, { target: { value: origin } });
+    expect(screen.queryByLabelText('Delayed Typesense search')).toBeNull();
+    fireEvent.change(origins, { target: { value: service } });
+    expect(option()).toHaveValue('');
+    fireEvent.click(review);
+    fireEvent.change(option(), { target: { value: service } });
+    expect(review).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Add website' })).toBeDisabled();
+    fireEvent.click(auth);
+    expect(screen.queryByLabelText('Delayed Typesense search')).toBeNull();
+    fireEvent.click(auth);
+    expect(option()).toHaveValue('');
+    fireEvent.change(option(), { target: { value: service } });
+    fireEvent.change(start, { target: { value: origin + '/search' } });
+    expect(option()).toHaveValue('');
+    fireEvent.change(option(), { target: { value: service } });
+    fireEvent.change(origins, { target: { value: service + '\n' } });
+    expect(option()).toHaveValue('');
+    fireEvent.change(option(), { target: { value: service } });
+    fireEvent.click(review);
+    fireEvent.click(screen.getByRole('button', { name: 'Add website' }));
+    await waitFor(() =>
+      expect(mock.createDestination).toHaveBeenCalledExactlyOnceWith('a', {
+        startUrl: origin + '/search',
+        allowedOrigins: [origin, service],
+        authenticated: false,
+        typesenseOrigin: service,
+      }),
+    );
+    expect(
+      await screen.findByRole('option', {
+        name: origin + ' (search via ' + service + ')',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Delayed Typesense search')).toBeNull();
+  });
+
   it('creates and selects only an explicitly reviewed website and revokes it with its current version', async () => {
     const mock = api();
     const onSelection = vi.fn();

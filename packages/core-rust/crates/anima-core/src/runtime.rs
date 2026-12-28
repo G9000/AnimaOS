@@ -22,6 +22,7 @@ use crate::runtime_serde::{
     data_value_json, persisted_task_result, task_result_data_value, tool_result_text_data_value,
     tool_step_input_json,
 };
+use crate::tool_output_pruning::ToolObservationView;
 
 #[path = "runtime/run_delta.rs"]
 mod run_delta;
@@ -110,12 +111,15 @@ pub struct AgentRuntimeSnapshot {
     pub execution_binding: Option<crate::execution_limits::ExecutionBindingHint>,
 }
 
+type ObservationRenderer = fn(&str, &str) -> Option<ToolObservationView>;
+
 pub struct AgentRuntime {
     prompt_context: Option<Arc<dyn prompt_context::PromptContextSource>>,
     agent_files: crate::RenderedAgentFiles,
     host_guidance: String,
     tool_guidance: Vec<(Vec<String>, String)>,
     model_tool_descriptors: BTreeMap<String, crate::ToolDescriptor>,
+    observation_view: Option<ObservationRenderer>,
     /// The host's tool-round budget for agents whose settings leave it unset.
     host_tool_iterations: Option<usize>,
     state: AgentState,
@@ -214,6 +218,7 @@ impl AgentRuntime {
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
             model_tool_descriptors: BTreeMap::new(),
+            observation_view: None,
             host_tool_iterations: None,
         }
     }
@@ -261,6 +266,7 @@ impl AgentRuntime {
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
             model_tool_descriptors: BTreeMap::new(),
+            observation_view: None,
             host_tool_iterations: None,
         }
     }
@@ -331,6 +337,12 @@ impl AgentRuntime {
     pub fn set_model_tool_descriptor(&mut self, descriptor: crate::ToolDescriptor) {
         self.model_tool_descriptors
             .insert(descriptor.name.clone(), descriptor);
+    }
+
+    /// Register a single stream of replaceable tool observations for this run.
+    /// The newest observation stays intact. Older views are request-only.
+    pub fn set_observation_view(&mut self, view: ObservationRenderer) {
+        self.observation_view = Some(view);
     }
 
     /// Installs a host-admitted run-local context source, excluded from snapshots.
@@ -760,6 +772,7 @@ impl AgentRuntime {
         self.last_request_estimate = None;
         let mut conversation = opening::with_cue(history);
         let history_len = conversation.len();
+        let mut views = ObservationHistory::default();
         conversation.push(user_message.clone());
         let mut iterations = 0;
         let mut evaluator_retries = 0;
@@ -820,7 +833,11 @@ impl AgentRuntime {
             // wrap-up rejection below is terminal, including evaluator Retry.
             let budget_wrapup = iterations >= max_tool_iterations;
             let failure_wrapup = exact_failures.exhausted();
-            let wrapup = budget_wrapup || failure_wrapup;
+            let host_wrapup = self
+                .model_tool_selector
+                .as_ref()
+                .and_then(|selector| selector.final_reply_guidance());
+            let wrapup = budget_wrapup || failure_wrapup || host_wrapup.is_some();
             let mut call_config = if wrapup {
                 let mut config = self.state.config.clone();
                 config.tools = Some(Vec::new());
@@ -908,7 +925,10 @@ impl AgentRuntime {
             }
             let config = call_config.as_ref().unwrap_or(&self.state.config);
             let mut system = self.request_instructions(config, &context_parts, identity.as_deref());
-            if budget_wrapup {
+            if let Some(guidance) = host_wrapup {
+                system.push_str("\n\n");
+                system.push_str(guidance);
+            } else if budget_wrapup {
                 system.push_str("\n\n");
                 system.push_str(BUDGET_WRAPUP_GUIDANCE);
             } else if failure_wrapup {
@@ -937,19 +957,27 @@ impl AgentRuntime {
                 system.push_str(REPEATED_TOOL_CYCLE_HINT);
                 cycle_hint_pending = false;
             }
+            let projections = views.for_request(config);
             let messages = if let Some(budget) = &self.request_budget {
-                let (selected, estimate) = budget.project(
+                let (selected, estimate) = budget.project_with_views(
                     &mut system,
                     &conversation,
                     config.tools.as_deref().unwrap_or_default(),
                     history_len,
                     &self.tool_output_pruning,
+                    &projections,
                 );
                 self.first_request_estimate.get_or_insert(estimate);
                 self.last_request_estimate = Some(estimate);
                 selected
-            } else {
+            } else if projections.is_empty() {
                 self.tool_output_pruning.project(&conversation)
+            } else {
+                self.tool_output_pruning
+                    .project_with_views(&conversation, &projections)
+                    .into_iter()
+                    .map(std::borrow::Cow::into_owned)
+                    .collect()
             };
             let request = ModelGenerateRequest {
                 system,
@@ -1126,7 +1154,9 @@ impl AgentRuntime {
                                 &response.content.text,
                                 &conversation[history_len..],
                             ) {
-                            Some(if budget_wrapup {
+                            Some(if host_wrapup.is_some() {
+                                "tool call during host-requested final reply"
+                            } else if budget_wrapup {
                                 "tool iteration limit exceeded"
                             } else {
                                 "exact failure limit exceeded"
@@ -1520,20 +1550,46 @@ impl AgentRuntime {
                                         step.recovered,
                                     ),
                                 );
-                                let tool_content = self.tag_for_run(
-                                    content_from_tool_result(
-                                        &step.tool_call,
-                                        step.result,
-                                        step.recovered,
-                                    ),
-                                    Some(&step_id),
-                                    self.tool_markers(status, step.duration_ms),
-                                );
+                                let build_content = |result| {
+                                    self.tag_for_run(
+                                        content_from_tool_result(
+                                            &step.tool_call,
+                                            result,
+                                            step.recovered,
+                                        ),
+                                        Some(&step_id),
+                                        self.tool_markers(status, step.duration_ms),
+                                    )
+                                };
+                                let view = self.observation_view.and_then(|render| {
+                                    let data = plain_observation(&step.result)?;
+                                    let view = render(&step.tool_call.name, &data.text)?;
+                                    let replace = |text| {
+                                        build_content(TaskResult::success(
+                                            Content {
+                                                text,
+                                                ..Default::default()
+                                            },
+                                            step.result.duration_ms,
+                                        ))
+                                    };
+                                    let earlier = (!view.earlier.is_empty()
+                                        && view.earlier.len() < data.text.len())
+                                    .then(|| replace(view.earlier));
+                                    let hint = view.current_hint.map(|(tool, hint)| {
+                                        (tool, replace(format!("{}\n{hint}", data.text)))
+                                    });
+                                    Some((earlier, hint))
+                                });
+                                let tool_content = build_content(step.result);
                                 let tool_message = self.record_message_in_room(
                                     room_id.clone(),
                                     MessageRole::Tool,
                                     tool_content,
                                 );
+                                if let Some((earlier, hint)) = view {
+                                    views.observe(conversation.len(), &tool_message, earlier, hint);
+                                }
                                 conversation.push(tool_message);
                             }
 
@@ -2239,6 +2295,59 @@ fn recoverable_unconfigured_call(
         }
     }
     true
+}
+
+#[derive(Default)]
+struct ObservationHistory {
+    earlier: Vec<(usize, Message)>,
+    latest: Option<(usize, Message)>,
+    hint: Option<(&'static str, usize, Message)>,
+}
+
+impl ObservationHistory {
+    fn observe(
+        &mut self,
+        index: usize,
+        original: &Message,
+        shorter: Option<Content>,
+        hint: Option<(&'static str, Content)>,
+    ) {
+        if let Some(previous) = self.latest.take() {
+            self.earlier.push(previous);
+        }
+        let view = |content| Message {
+            content,
+            ..original.clone()
+        };
+        self.latest = shorter.map(|content| (index, view(content)));
+        self.hint = hint.map(|(tool, content)| (tool, index, view(content)));
+    }
+
+    fn for_request(&self, config: &AgentConfig) -> Vec<(usize, &Message)> {
+        let mut result = self
+            .earlier
+            .iter()
+            .map(|(i, m)| (*i, m))
+            .collect::<Vec<_>>();
+        if let Some((tool, index, message)) = &self.hint {
+            if config.allows_tool(tool) {
+                result.push((*index, message));
+            }
+        }
+        result
+    }
+}
+
+fn plain_observation(result: &TaskResult<Content>) -> Option<&Content> {
+    let data = result.data.as_ref()?;
+    if result.status != TaskStatus::Success
+        || result.error.is_some()
+        || data.attachments.is_some()
+        || data.metadata.is_some()
+    {
+        return None;
+    }
+    Some(data)
 }
 
 fn content_from_tool_result(

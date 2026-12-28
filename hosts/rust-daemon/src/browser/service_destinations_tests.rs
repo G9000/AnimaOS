@@ -146,6 +146,7 @@ impl Fixture {
         CreateBrowserDestination {
             start_url: "https://example.com/search?q=one".into(),
             allowed_origins: vec!["https://cdn.example.com".into()],
+            typesense_origin: None,
             authenticated: true,
         }
     }
@@ -245,13 +246,43 @@ fn destination_identity_is_canonical_and_does_not_include_dns_pins() {
     let (start, origins) = destination_urls(&first).unwrap();
     let (second_start, second_origins) = destination_urls(&reordered).unwrap();
     assert_eq!(
-        destination_id("owner", &start, &origins, true).unwrap(),
-        destination_id("owner", &second_start, &second_origins, true).unwrap()
+        destination_id("owner", &start, &origins, &first).unwrap(),
+        destination_id("owner", &second_start, &second_origins, &reordered).unwrap()
     );
     assert_ne!(
-        destination_id("owner", &start, &origins, true).unwrap(),
-        destination_id("other", &start, &origins, true).unwrap()
+        destination_id("owner", &start, &origins, &first).unwrap(),
+        destination_id("other", &start, &origins, &first).unwrap()
     );
+}
+
+#[tokio::test]
+async fn public_search_requires_an_explicit_secondary_origin_and_a_distinct_policy() {
+    let fixture = Fixture::new().await;
+    let mut input = Fixture::input();
+    let service = input.allowed_origins[0].clone();
+    input.typesense_origin = Some(service.clone());
+    assert!(destination_urls(&input).is_err());
+    input.authenticated = false;
+    for origin in [
+        "https://example.com",
+        "https://unknown.example.com",
+        "https://cdn.example.com/path",
+    ] {
+        input.typesense_origin = Some(origin.into());
+        assert!(destination_urls(&input).is_err());
+    }
+    input.typesense_origin = None;
+    let ordinary = fixture.publish(input.clone()).await.unwrap();
+    assert!(ordinary.typesense_origin.is_none());
+    assert!(serde_json::to_value(&ordinary)
+        .unwrap()
+        .get("typesenseOrigin")
+        .is_none());
+    input.typesense_origin = Some(service.clone());
+    let search = fixture.publish(input).await.unwrap();
+    assert_eq!(search.typesense_origin.as_ref(), Some(&service));
+    assert_ne!(ordinary.id, search.id);
+    assert_ne!(ordinary.policy_digest, search.policy_digest);
 }
 
 #[tokio::test]

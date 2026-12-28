@@ -1065,6 +1065,57 @@ fn model_output_truncated_end_response_does_not_keep_provider_supplied_provenanc
 }
 
 #[test]
+fn host_requested_final_reply_is_tool_free_and_cannot_dispatch_another_call() {
+    struct Selector(std::sync::OnceLock<&'static str>);
+    impl crate::ModelToolSelector for Selector {
+        fn visible_tool_names(&self) -> std::collections::BTreeSet<String> {
+            ["read".to_owned()].into()
+        }
+        fn final_reply_guidance(&self) -> Option<&'static str> {
+            self.0.get().copied()
+        }
+    }
+    let config = budget_config(5);
+    let model = BudgetBoundaryModel::new(vec![
+        Ok(budget_reply(ModelStopReason::ToolCall, "read", true)),
+        Ok(budget_reply(ModelStopReason::ToolCall, "retry", true)),
+    ]);
+    let mut runtime = AgentRuntime::new(config.clone(), model.clone());
+    let selector = Arc::new(Selector(Default::default()));
+    runtime.set_model_tool_selector(Some(selector.clone()));
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Check status"),
+        |_, _, _| {
+            selector.0.set("Report the uncertain outcome.").unwrap();
+            async { TaskResult::error("tool failed", 1) }
+        },
+    ));
+    assert_eq!(
+        result.error.as_deref(),
+        Some("tool call during host-requested final reply")
+    );
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].0.allows_tool("read"));
+    assert!(!requests[0]
+        .1
+        .system
+        .contains("Report the uncertain outcome."));
+    assert!(requests[1]
+        .1
+        .system
+        .contains("Report the uncertain outcome."));
+    assert!(!requests[1].1.system.contains("Tool-round budget exhausted"));
+    assert_eq!(requests[1].0.tools, Some(Vec::new()));
+    assert_eq!(
+        requests[1].0.settings.as_ref().unwrap().max_retries,
+        Some(0)
+    );
+    assert_eq!(runtime.config(), &config);
+}
+
+#[test]
 fn budget_wrapup_rejects_tools_empty_and_truncated_replies_without_retry_or_unpaired_calls() {
     for (reason, value, tool_calls, expected) in [
         (

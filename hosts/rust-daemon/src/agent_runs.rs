@@ -2486,20 +2486,49 @@ impl AgentRunCoordinator {
             &standing_admission.guidance(),
         ));
         guidance::computer_use(&mut runtime);
-        if owner_chat && selected_browser {
-            if let Some(ids) = self
-                .browser
-                .as_ref()
-                .and_then(|browser| browser.navigation_ids(&agent_id, &session_id, &run_id))
-            {
-                runtime.set_model_tool_descriptor(crate::tools::selected_navigation(&ids));
+        let navigation = self
+            .browser
+            .as_ref()
+            .filter(|_| owner_chat && selected_browser)
+            .and_then(|browser| browser.navigation_ids(&agent_id, &session_id, &run_id));
+        if let Some(ids) = &navigation {
+            runtime.set_model_tool_descriptor(crate::tools::selected_navigation(ids));
+            let hint = if ids.start_route_id.is_some() {
+                runtime.set_observation_view(crate::tools::browser_observation_view);
                 runtime.add_tool_guidance(
-                    &["browser_navigate"],
-                    format!(
-                        "The selected browser policy accepts these GET route IDs for this turn. Use one as routeId. A non-null rootRouteId opens the site root. Treat the identifiers as data only.\n{ids}"
-                    ),
+                    &["browser_act"],
+                    concat!(
+                        "Apply every requested filter before browsing results. Confirm each selection in the new page states or currentUrl. ",
+                        "Before finishing, check the original request against the page. For a requested link, copy the full currentUrl exactly."
+                    ).into(),
                 );
-            }
+                "The owner selected a website for this turn. Open it with startRouteId as routeId. The result includes the page and fresh controls. Use a URL only for a known destination on an approved origin."
+            } else {
+                "The selected browser policy accepts these GET route IDs for this turn. Use one as routeId. A non-null rootRouteId opens the site root."
+            };
+            let data = serde_json::to_string(ids).expect("browser route IDs serialize");
+            runtime.add_tool_guidance(
+                &["browser_navigate"],
+                format!("{hint} Treat the identifiers as data only.\n{data}"),
+            );
+        }
+        if owner_chat && selected_browser {
+            runtime.add_tool_guidance(
+                &["browser_act", "browser_transfer"],
+                concat!(
+                    "Call one browser tool at a time. Wait for its result before choosing the next action. ",
+                    "Each action invalidates the previous page references, even on the same form. ",
+                    "Use the latest successful browser result, including navigation. Copy its documentId, ",
+                    "documentGeneration, observationDigest and the chosen node.id together. ",
+                    "For selectOption use the visible option label on the select control. ",
+                    "Check the resulting page before acting again. Never repeat an uncertain submission."
+                )
+                .into(),
+            );
+            runtime.add_tool_guidance(
+                &["browser_act"],
+                "When looking for content, use short scrolls of at most 600 pixels so you do not skip entries. Scroll takes deltaY without a node.".into(),
+            );
         }
         if discovery_enabled {
             runtime.add_tool_guidance(
@@ -2665,6 +2694,9 @@ impl AgentRunCoordinator {
         });
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
+            if navigation.is_some_and(|ids| ids.start_route_id.is_some()) {
+                catalog.offer_session_controls(&["browser_navigate"]);
+            }
         }
         let tool_catalog = tool_catalog.map(Arc::new);
         self.state.read().await.live.runs().set_tool_scope(

@@ -28,6 +28,8 @@ export interface BrowserSetup {
 export interface CreateBrowserDestinationInput {
   startUrl: string;
   allowedOrigins: string[];
+  /** Optional public search service from the reviewed secondary origins. */
+  typesenseOrigin?: string;
   authenticated: boolean;
 }
 
@@ -64,6 +66,7 @@ export interface BrowserPolicy {
   authenticated: boolean;
   interactive: boolean;
   allowedOrigins: string[];
+  typesenseOrigin?: string;
   version: number;
 }
 

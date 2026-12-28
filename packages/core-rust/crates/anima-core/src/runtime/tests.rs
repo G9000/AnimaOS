@@ -2081,6 +2081,89 @@ fn runtime_run_with_tools_supports_owned_inputs_across_pending_await() {
 }
 
 #[test]
+fn superseded_results_change_only_in_requests_and_are_metered_after_projection() {
+    let mut full = None;
+    for (enabled, budgeted) in [(false, true), (true, true), (true, false)] {
+        let mut runtime = AgentRuntime::new(tool_config(), Arc::new(MultiToolCallingModelAdapter));
+        runtime.init();
+        if enabled {
+            runtime.set_observation_view(|tool, _| {
+                (tool == "memory_search").then(|| super::ToolObservationView {
+                    earlier: "earlier".into(),
+                    current_hint: Some(("memory_search", "Current control")),
+                })
+            });
+        }
+        if budgeted {
+            runtime.set_request_budget(crate::request_budget::RequestBudget::new(
+                32000,
+                crate::TokenEstimator::default(),
+            ));
+        }
+        let result = block_on(runtime.run_with_tools(
+            Content {
+                text: "compare two results".into(),
+                ..Default::default()
+            },
+            |_, _, call| async move {
+                TaskResult::success(
+                    Content {
+                        text: format!("{} {}", call.id, "long observation ".repeat(100)),
+                        ..Default::default()
+                    },
+                    1,
+                )
+            },
+        ));
+        let reply = result.data.unwrap().text;
+        assert_eq!(reply.contains("earlier"), enabled);
+        assert_eq!(reply.contains("tool-1"), !enabled);
+        assert!(reply.contains("tool-2"));
+        assert_eq!(
+            reply.matches("Current control").count(),
+            usize::from(enabled)
+        );
+        let originals = runtime
+            .messages()
+            .iter()
+            .filter(|m| m.role == MessageRole::Tool)
+            .collect::<Vec<_>>();
+        assert_eq!(originals.len(), 2);
+        for message in originals {
+            assert!(message.content.text.contains("long observation"));
+            assert!(!message.content.text.contains("Current control"));
+            assert_eq!(render_tool_result_for_model(message), message.content.text);
+        }
+        if budgeted {
+            let measured = runtime.last_request_estimate().unwrap().message_tokens;
+            if enabled {
+                assert!(measured < full.unwrap());
+            } else {
+                full = Some(measured);
+            }
+        }
+    }
+}
+
+#[test]
+fn superseded_views_do_not_replace_errors_attachments_or_structured_content() {
+    let mut result = TaskResult::success(
+        Content {
+            text: "a longer result".into(),
+            ..Default::default()
+        },
+        1,
+    );
+    assert!(super::plain_observation(&result).is_some());
+    result.data.as_mut().unwrap().metadata = Some(BTreeMap::new());
+    assert!(super::plain_observation(&result).is_none());
+    result.data.as_mut().unwrap().metadata = None;
+    result.data.as_mut().unwrap().attachments = Some(Vec::new());
+    assert!(super::plain_observation(&result).is_none());
+    assert!(super::plain_observation(&TaskResult::error("unavailable", 1)).is_none());
+}
+
+#[test]
 fn runtime_run_executes_multiple_tool_calls_concurrently() {
     let order = Arc::new(Mutex::new(Vec::new()));
     let mut runtime = AgentRuntime::new(tool_config(), Arc::new(MultiToolCallingModelAdapter));

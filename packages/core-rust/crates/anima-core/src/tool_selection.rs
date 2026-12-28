@@ -8,6 +8,12 @@ use crate::{AgentState, ToolDescriptor};
 pub trait ModelToolSelector: Send + Sync {
     fn visible_tool_names(&self) -> BTreeSet<String>;
 
+    /// A host can conclude this turn with one tool-free reply. An empty
+    /// selection alone does not request a final reply.
+    fn final_reply_guidance(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Select request schemas at an asynchronous model-call boundary. Hosts
     /// may wait for authority reads here instead of hiding tools on contention.
     async fn visible_tool_names_for_request(&self) -> BTreeSet<String> {
