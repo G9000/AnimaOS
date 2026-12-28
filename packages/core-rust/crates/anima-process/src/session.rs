@@ -225,12 +225,6 @@ impl AppSession {
         revalidate: impl Fn() -> std::io::Result<()>,
     ) -> std::io::Result<Self> {
         let (cols, rows) = (config.cols.max(10), config.rows.max(2));
-        #[cfg(windows)]
-        let launched = {
-            revalidate()?;
-            backend::launch(&config, (cols, rows), require_strong)?
-        };
-        #[cfg(not(windows))]
         let launched = backend::launch(&config, (cols, rows), require_strong, revalidate)?;
         let writer = Arc::new(Mutex::new(launched.writer));
 

@@ -13,14 +13,12 @@
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use serde::Serialize;
 use std::path::Path;
-#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 
 /// Bound on proving an already-killed tree is empty before reporting failure.
-#[cfg(unix)]
 const RETIRE_LIMIT: Duration = Duration::from_secs(60);
 
 /// How a launched program's tree is contained. Use `is_strong` before claiming
@@ -48,6 +46,8 @@ impl Containment {
 }
 
 pub struct Custody {
+    #[cfg(windows)]
+    tracked_job: Option<std::sync::Arc<win_custody::Job>>,
     #[cfg(unix)]
     pgid: Option<nix::unistd::Pid>,
     #[cfg(target_os = "linux")]
@@ -133,6 +133,8 @@ impl Custody {
         let mut command = tokio::process::Command::new(executable);
         command.args(args);
         let custody = Self {
+            #[cfg(windows)]
+            tracked_job: None,
             #[cfg(unix)]
             pgid: None,
             #[cfg(target_os = "linux")]
@@ -187,6 +189,34 @@ impl Custody {
         self.spawn_checked(native, || Ok(()))
     }
 
+    /// Track the entire tree independently of the leader's exit status.
+    pub fn spawn_tracked_checked(
+        &mut self,
+        native: tokio::process::Command,
+        revalidate: impl Fn() -> std::io::Result<()>,
+    ) -> std::io::Result<Box<dyn ChildWrapper>> {
+        #[cfg(windows)]
+        {
+            // The wrapper's job handle is private. An enclosing job lets the
+            // supervisor query membership without consuming the wrapper's wait.
+            let limits = win_custody::JobLimits::new().kill_on_close(true);
+            self.tracked_job = Some(std::sync::Arc::new(win_custody::Job::create(&limits)?));
+        }
+        self.spawn_checked(native, revalidate)
+    }
+
+    /// Whether retirement can begin without interrupting a surviving descendant.
+    /// The caller must still retire the tree to prove completion.
+    pub fn ready_after_leader_exit(&self) -> bool {
+        #[cfg(windows)]
+        return self
+            .tracked_job
+            .as_ref()
+            .is_some_and(|job| matches!(job.active_process_count(), Ok(0)));
+        #[cfg(not(windows))]
+        return self.containment() == Containment::PidNamespace;
+    }
+
     /// Recheck approval and cancellation before spawn and again immediately
     /// before releasing the Linux namespace init, after its setup delay.
     pub fn spawn_checked(
@@ -206,6 +236,23 @@ impl Custody {
         let mut command = CommandWrap::from(native);
         self.wrap(&mut command);
         revalidate()?;
+        #[cfg(windows)]
+        let mut child = if let Some(job) = &self.tracked_job {
+            command.spawn_with(|native| {
+                let child = native.spawn()?;
+                // JobObject's pre-spawn hook suspends the native process. Its
+                // wrap-child hook assigns the inner job and resumes it later.
+                let handle = child.process_handle().ok_or_else(|| {
+                    std::io::Error::other("Process handle unavailable for tree tracking")
+                })?;
+                job.assign(&handle)?;
+                revalidate()?;
+                Ok(child)
+            })?
+        } else {
+            command.spawn()?
+        };
+        #[cfg(not(windows))]
         let mut child = command.spawn()?;
         if let Err(error) = self.bind(child.id(), revalidate) {
             let _ = child.start_kill();
@@ -336,6 +383,16 @@ impl Custody {
     pub async fn retire(&self, child: &mut Box<dyn ChildWrapper>) -> bool {
         #[cfg(windows)]
         {
+            if let Some(job) = &self.tracked_job {
+                let job = std::sync::Arc::clone(job);
+                let retired =
+                    tokio::task::spawn_blocking(move || job.retire(1, RETIRE_LIMIT)).await;
+                if !matches!(retired, Ok(Ok(true))) {
+                    let _ = child.start_kill();
+                    return false;
+                }
+                return child.inner_mut().wait().await.is_ok();
+            }
             let killed = child.start_kill().is_ok();
             child.wait().await.is_ok() && killed
         }

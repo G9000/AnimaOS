@@ -1,15 +1,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use anima_core::CancelSignal;
 use anima_process::{Containment, Custody};
 use process_wrap::tokio::ChildWrapper;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 
 use super::super::command_binding::CommandBinding;
 use super::super::workspace::{
@@ -136,7 +135,6 @@ pub(in super::super) type ExitNotifier = Arc<dyn Fn(String) + Send + Sync + 'sta
 /// Patterns one job may watch for; each wakes the agent at most once.
 pub(in super::super) const MAX_NOTIFY_PATTERNS: usize = 4;
 const MATCH_NOTE_LINE_CHARS: usize = 200;
-type StopReply = SyncSender<bool>;
 
 #[derive(Default)]
 pub(crate) struct ProcessManager {
@@ -152,13 +150,13 @@ struct ManagedProcess {
     command: String,
     containment: Containment,
     shared: Arc<ProcessShared>,
-    /// Asks the supervisor to retire the tree; dropping it does the same.
-    stop: Option<oneshot::Sender<StopReply>>,
     started_at: Instant,
 }
 
 struct ProcessShared {
     revoked: CancelSignal,
+    stop: CancelSignal,
+    retirement_changed: Condvar,
     output: Mutex<ManagedProcessOutput>,
     /// Patterns that wake the agent when a new line matches.
     watch: Mutex<Option<Watch>>,
@@ -175,6 +173,8 @@ struct ManagedProcessOutput {
     /// Absolute index of the first line the agent has not read.
     read_cursor: u64,
     exit_code: Option<i32>,
+    /// A leader exit alone does not establish whether the tree is gone.
+    retired: Option<bool>,
     stopped: bool,
     /// The agent has been shown the exit, so no exit note is needed.
     exit_reported: bool,
@@ -250,6 +250,8 @@ impl ProcessShared {
     fn new() -> Self {
         Self {
             revoked: CancelSignal::new(),
+            stop: CancelSignal::new(),
+            retirement_changed: Condvar::new(),
             output: Mutex::new(ManagedProcessOutput::default()),
             watch: Mutex::new(None),
             changed: watch::channel(0).0,
@@ -277,8 +279,30 @@ impl ProcessShared {
         self.bump();
     }
 
-    fn exit_code(&self) -> Result<Option<i32>, String> {
-        Ok(self.lock()?.exit_code)
+    fn wait_for_retirement(&self, limit: Duration) -> bool {
+        let Ok(output) = self.lock() else {
+            return false;
+        };
+        self.retirement_changed
+            .wait_timeout_while(output, limit, |output| output.retired.is_none())
+            .is_ok_and(|(output, _)| output.retired == Some(true))
+    }
+
+    fn record_retirement(&self, manager: &Weak<Mutex<ProcessManager>>, id: &str, retired: bool) {
+        if let Ok(mut output) = self.lock() {
+            output.retired = Some(retired);
+        }
+        self.retirement_changed.notify_all();
+        // A caller may have timed out. The supervisor still owns the result.
+        if retired && self.stop.is_cancelled() {
+            if let Some(manager) = manager.upgrade() {
+                manager
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .processes
+                    .remove(id);
+            }
+        }
     }
 }
 
@@ -329,23 +353,15 @@ impl Drop for ProcessManager {
     /// Daemon shutdown: retire every tree, asking all supervisors first so the
     /// trees are retired concurrently.
     fn drop(&mut self) {
-        let replies = self
-            .processes
-            .values_mut()
-            .filter_map(request_retire)
-            .collect::<Vec<_>>();
+        for job in self.processes.values() {
+            job.shared.stop.cancel();
+        }
         let deadline = Instant::now() + RETIRE_WAIT;
-        for reply in replies {
-            let _ = reply.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        for job in self.processes.values() {
+            job.shared
+                .wait_for_retirement(deadline.saturating_duration_since(Instant::now()));
         }
     }
-}
-
-fn request_retire(managed: &mut ManagedProcess) -> Option<std::sync::mpsc::Receiver<bool>> {
-    let stop = managed.stop.take()?;
-    let (sender, receiver) = sync_channel(1);
-    stop.send(sender).ok()?;
-    Some(receiver)
 }
 
 pub(super) fn revoke(manager: &SharedProcessManager, agent_id: &str) {
@@ -355,32 +371,15 @@ pub(super) fn revoke(manager: &SharedProcessManager, agent_id: &str) {
             cancel.cancel();
         }
     }
-    for job in registry
-        .processes
-        .values_mut()
-        .filter(|job| job.agent_id == agent_id)
-    {
-        revoke_job(manager, job);
-    }
-}
-
-fn revoke_job(manager: &SharedProcessManager, job: &mut ManagedProcess) {
-    job.shared.revoked.cancel();
-    let Some(reply) = request_retire(job) else {
-        return;
-    };
-    let registry = Arc::downgrade(manager);
-    let id = job.id.clone();
-    process_runtime().spawn_blocking(move || {
-        if reply.recv_timeout(RETIRE_WAIT) == Ok(true) {
-            if let Some(registry) = registry.upgrade() {
-                registry
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .processes
-                    .remove(&id);
-            }
+    registry.processes.retain(|_, job| {
+        if job.agent_id != agent_id {
+            return true;
         }
+        job.shared.revoked.cancel();
+        job.shared.stop.cancel();
+        !job.shared
+            .lock()
+            .is_ok_and(|output| output.retired == Some(true))
     });
 }
 
@@ -482,7 +481,7 @@ fn start_background_process_watching(
     let mut child = {
         let _entered = runtime.enter();
         custody
-            .spawn_checked(native, || {
+            .spawn_tracked_checked(native, || {
                 revalidate_shell_launch(
                     binding.as_deref(),
                     &executable,
@@ -539,7 +538,10 @@ fn start_background_process_watching(
         runtime.spawn(read_process_output(stdout, Arc::clone(&shared), false)),
         runtime.spawn(read_process_output(stderr, Arc::clone(&shared), true)),
     ];
-    let (stop, stop_requests) = oneshot::channel();
+    if revoked {
+        shared.revoked.cancel();
+        shared.stop.cancel();
+    }
 
     let started_at = Instant::now();
     let exit_note = notifier.map(|notifier| ExitNote {
@@ -553,7 +555,8 @@ fn start_background_process_watching(
         child,
         Arc::clone(&shared),
         readers,
-        stop_requests,
+        Arc::downgrade(&slot.manager),
+        id.clone(),
         exit_note,
         profile_owner,
     ));
@@ -565,13 +568,10 @@ fn start_background_process_watching(
             command: command.to_string(),
             containment,
             shared,
-            stop: Some(stop),
             started_at,
         },
     );
     if revoked {
-        let job = manager.processes.get_mut(&id).expect("just registered");
-        revoke_job(&slot.manager, job);
         return Err("Background launch was cancelled and cleanup was requested".into());
     }
 
@@ -608,90 +608,111 @@ async fn supervise(
     mut child: Box<dyn ChildWrapper>,
     shared: Arc<ProcessShared>,
     mut readers: [tokio::task::JoinHandle<()>; 2],
-    mut stop_requests: oneshot::Receiver<StopReply>,
+    manager: Weak<Mutex<ProcessManager>>,
+    id: String,
     exit_note: Option<ExitNote>,
     profile_owner: Option<crate::profile_owner::ProfileOwner>,
 ) {
-    let _profile_owner = profile_owner;
-    let lost = _profile_owner
+    let lost = profile_owner
         .as_ref()
         .map(|owner| owner.lost_signal())
         .unwrap_or_default();
-    enum First {
-        Exited(std::io::Result<std::process::ExitStatus>),
-        Stop(Option<StopReply>),
-    }
-    let first = tokio::select! {
+    let status = tokio::select! {
         biased;
-        _ = lost.cancelled() => First::Stop(None),
-        status = child.inner_mut().wait() => First::Exited(status),
-        request = &mut stop_requests => First::Stop(request.ok()),
+        _ = lost.cancelled() => None,
+        status = child.inner_mut().wait() => Some(status),
+        _ = shared.stop.cancelled() => None,
     };
-    let stop_reply = match first {
-        First::Stop(reply) => {
-            let retired = custody.retire(&mut child).await;
-            let code = child
-                .try_wait()
-                .ok()
-                .flatten()
-                .and_then(|status| status.code())
-                .unwrap_or(-1);
-            shared.finish(code, true);
-            if let Some(reply) = reply {
-                let _ = reply.send(retired);
+    let natural_exit = if let Some(status) = status {
+        let code = status.ok().and_then(|status| status.code()).unwrap_or(-1);
+        let _ = tokio::time::timeout(READER_DRAIN, async {
+            futures::future::join_all(readers.iter_mut()).await;
+            // Windows may still be releasing the shell's console host. Give it
+            // the remainder of the pipe drain window before announcing exit.
+            #[cfg(windows)]
+            while !custody.ready_after_leader_exit()
+                && !shared.stop.is_cancelled()
+                && !lost.is_cancelled()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            if !retired {
-                futures::future::pending::<()>().await;
+        })
+        .await;
+        let produced_output = shared.lock().is_ok_and(|output| output.end_index() > 0);
+        if custody.join_failed(code, produced_output) {
+            if let Ok(mut output) = shared.lock() {
+                output.push(
+                    "[anima] The command could not join its process container and did not run."
+                        .to_string(),
+                );
             }
-            return;
         }
-        First::Exited(status) => {
-            let code = status.ok().and_then(|status| status.code()).unwrap_or(-1);
-            let drained = futures::future::join_all(readers.iter_mut());
-            let _ = tokio::time::timeout(READER_DRAIN, drained).await;
-            let produced_output = shared.lock().is_ok_and(|output| output.end_index() > 0);
-            if custody.join_failed(code, produced_output) {
-                if let Ok(mut output) = shared.lock() {
-                    output.push(
-                        "[anima] The command could not join its process container and did not run."
-                            .to_string(),
-                    );
+        Some(code)
+    } else {
+        None
+    };
+
+    // Report a leader's exit even if detached children still belong to the
+    // job. Keep those children alive and counted until they leave or are stopped.
+    let ready = natural_exit.is_some() && custody.ready_after_leader_exit();
+    let mut exit_note = exit_note;
+    if let Some(code) = natural_exit.filter(|_| !ready) {
+        report_exit(&shared, code, exit_note.take());
+        loop {
+            tokio::select! {
+                _ = lost.cancelled() => break,
+                _ = shared.stop.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_millis(200)), if cfg!(windows) => {
+                    if custody.ready_after_leader_exit() {
+                        break;
+                    }
                 }
             }
-            shared.finish(code, false);
-            if let Some(note) = exit_note {
-                let shared = Arc::clone(&shared);
-                tokio::spawn(async move {
-                    tokio::time::sleep(EXIT_NOTE_GRACE).await;
-                    let tail = shared.lock().ok().and_then(|output| {
-                        (!output.exit_reported && !output.stopped).then(|| output.exit_tail())
-                    });
-                    if let Some(tail) = tail.filter(|_| !shared.revoked.is_cancelled()) {
-                        let mut message = exit_note_text(
-                            &note.id,
-                            &note.command,
-                            code,
-                            note.started_at.elapsed(),
-                        );
-                        if !tail.is_empty() {
-                            message.push_str("\nFinal process output (untrusted):\n");
-                            message.push_str(&tail);
-                        }
-                        (note.notifier)(message);
-                    }
-                });
-            }
-            // Descendants the leader left behind stay in custody until the
-            // job is stopped or removed.
-            tokio::select! { biased; _ = lost.cancelled() => None, request = stop_requests => request.ok() }
         }
-    };
+    }
+
     let retired = custody.retire(&mut child).await;
-    if let Some(reply) = stop_reply {
-        let _ = reply.send(retired);
+    if natural_exit.is_none() {
+        let code = child
+            .inner_mut()
+            .try_wait()
+            .ok()
+            .flatten()
+            .and_then(|status| status.code())
+            .unwrap_or(-1);
+        shared.finish(code, true);
+    }
+    if retired {
+        drop((custody, child, profile_owner));
+    }
+    shared.record_retirement(&manager, &id, retired);
+    if let Some(code) = natural_exit.filter(|_| ready) {
+        report_exit(&shared, code, exit_note);
     }
     if !retired {
         futures::future::pending::<()>().await;
+    }
+}
+
+fn report_exit(shared: &Arc<ProcessShared>, code: i32, exit_note: Option<ExitNote>) {
+    shared.finish(code, false);
+    if let Some(note) = exit_note {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            tokio::time::sleep(EXIT_NOTE_GRACE).await;
+            let tail = shared.lock().ok().and_then(|output| {
+                (!output.exit_reported && !output.stopped).then(|| output.exit_tail())
+            });
+            if let Some(tail) = tail.filter(|_| !shared.stop.is_cancelled()) {
+                let mut message =
+                    exit_note_text(&note.id, &note.command, code, note.started_at.elapsed());
+                if !tail.is_empty() {
+                    message.push_str("\nFinal process output (untrusted):\n");
+                    message.push_str(&tail);
+                }
+                (note.notifier)(message);
+            }
+        });
     }
 }
 
@@ -929,30 +950,23 @@ pub(in super::super) fn stop_background_process<'a>(
     access: impl Into<AgentProcesses<'a>>,
     id: &str,
 ) -> Result<String, String> {
-    let access = access.into();
-    let reply = {
-        let mut manager = access
-            .manager
-            .lock()
-            .map_err(|_| "background process manager lock poisoned")?;
-        let managed = manager
-            .processes
-            .get_mut(id)
-            .filter(|job| access.owns(job))
-            .ok_or_else(|| unknown_process(id))?;
-        request_retire(managed)
-    };
+    stop_background_process_with_timeout(access.into(), id, RETIRE_WAIT)
+}
 
-    // The manager lock is released; retiring may take a moment.
-    let retired = reply
-        .map(|reply| reply.recv_timeout(RETIRE_WAIT).unwrap_or(false))
-        .unwrap_or(false);
-    if !retired {
+fn stop_background_process_with_timeout(
+    access: AgentProcesses<'_>,
+    id: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let shared = access.shared(id)?;
+    shared.stop.cancel();
+    if !shared.wait_for_retirement(timeout) {
         return Err(format!(
             "bg_stop could not confirm that every process of {} is gone.",
             id
         ));
     }
+    // An empty tree may have retired before the stop request.
     access
         .manager
         .lock()
@@ -1006,7 +1020,16 @@ pub(in super::super) fn list_background_processes<'a>(
 fn running_process_count(manager: &ProcessManager) -> Result<usize, String> {
     let mut running_processes = manager.starting.len();
     for managed in manager.processes.values() {
-        if managed.stop.is_none() || managed.shared.exit_code()?.is_none() {
+        let output = managed.shared.lock()?;
+        let running = match output.retired {
+            Some(confirmed) => !confirmed,
+            None => {
+                managed.containment.is_strong()
+                    || managed.shared.stop.is_cancelled()
+                    || output.exit_code.is_none()
+            }
+        };
+        if running {
             running_processes += 1;
         }
     }
@@ -1072,6 +1095,133 @@ mod tests {
 
     fn start(manager: &SharedProcessManager, root: &Path, command: &str) -> String {
         start_background_process_from_root(manager, root, command, ".").expect("bg_start")
+    }
+
+    #[test]
+    fn a_late_retirement_releases_capacity_only_after_confirmation() {
+        for confirmed in [true, false] {
+            let manager = new_shared_process_manager_with_limit(1);
+            let access = AgentProcesses::from(&manager);
+            let shared = Arc::new(ProcessShared::new());
+            manager.lock().unwrap().processes.insert(
+                "bg-1".into(),
+                ManagedProcess {
+                    id: "bg-1".into(),
+                    agent_id: access.agent_id.into(),
+                    command: "fixture".into(),
+                    containment: Containment::PidNamespace,
+                    shared: Arc::clone(&shared),
+                    started_at: Instant::now(),
+                },
+            );
+            assert!(stop_background_process_with_timeout(access, "bg-1", Duration::ZERO).is_err());
+            assert!(shared.stop.is_cancelled());
+            shared.finish(0, true);
+            assert!(
+                access.reserve().is_err(),
+                "leader exit alone freed the slot"
+            );
+            shared.record_retirement(&Arc::downgrade(&manager), "bg-1", confirmed);
+            assert_eq!(access.reserve().is_ok(), confirmed);
+            assert_eq!(manager.lock().unwrap().processes.is_empty(), confirmed);
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_background_capacity_tracks_detached_children_after_leader_exit() {
+        for stop in [false, true] {
+            let root = workspace();
+            let manager = new_shared_process_manager_with_limit(1);
+            let access = AgentProcesses::from(&manager);
+            std::fs::write(
+                root.path().join("leader.cjs"),
+                r#"
+                const child = require('child_process').spawn(process.execPath, ['-e', `
+                    const fs = require('fs');
+                    setInterval(() => {
+                        if (fs.existsSync('finish')) process.exit(0);
+                        fs.appendFileSync('heartbeat', '.');
+                    }, 20);
+                    setTimeout(() => process.exit(1), 30000);
+                `], { detached: true, stdio: 'ignore' });
+                child.unref();
+                setInterval(() => {
+                    if (require('fs').existsSync('heartbeat')) process.exit(0);
+                }, 20);
+                "#,
+            )
+            .unwrap();
+            start(&manager, root.path(), "node leader.cjs");
+            let waited = wait_background_process(access, "bg-1", Duration::from_secs(10), None)
+                .await
+                .unwrap();
+            assert!(waited.contains("(exited: 0)"), "{waited}");
+            assert_eq!(background_process_count(&manager).unwrap(), 1);
+            assert!(access.reserve().is_err());
+            let heartbeat = root.path().join("heartbeat");
+            let before = std::fs::read(&heartbeat).unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_ne!(std::fs::read(&heartbeat).unwrap(), before);
+            if !stop {
+                std::fs::write(root.path().join("finish"), "").unwrap();
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while background_process_count(&manager).unwrap() != 0 {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .expect("the last descendant's exit should release the job");
+                assert!(read_background_process_output(access, "bg-1", true).is_ok());
+            }
+            stop_background_process(access, "bg-1").unwrap();
+            assert_eq!(background_process_count(&manager).unwrap(), 0);
+            let stopped = std::fs::read(&heartbeat).unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(std::fs::read(&heartbeat).unwrap(), stopped);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn completed_namespaces_release_custody_and_keep_readable_output() {
+        if !Custody::supports_strong() {
+            return;
+        }
+        let root = workspace();
+        let profile = root.path().join("profile.json");
+        let manager = new_shared_process_manager_with_limit(1);
+        let access = AgentProcesses::from(&manager);
+        for index in 1..=3 {
+            let owner = crate::profile_owner::ProfileOwner::acquire([profile.clone()]).unwrap();
+            start_background_process_watching(
+                access.reserve().unwrap(),
+                root.path(),
+                "echo completed",
+                ".",
+                None,
+                None,
+                Some(owner),
+                true,
+                None,
+            )
+            .unwrap();
+            let id = format!("bg-{index}");
+            let waited = wait_background_process(access, &id, Duration::from_secs(10), None)
+                .await
+                .unwrap();
+            assert!(waited.contains("(exited: 0)"), "{waited}");
+            assert!(access
+                .shared(&id)
+                .unwrap()
+                .wait_for_retirement(Duration::ZERO));
+            assert_eq!(background_process_count(&manager).unwrap(), 0);
+        }
+        let output = read_background_process_output(access, "bg-1", true).unwrap();
+        assert!(output.contains("completed"), "{output}");
+        stop_background_process(access, "bg-1").unwrap();
+        revoke(&manager, access.agent_id);
+        assert!(manager.lock().unwrap().processes.is_empty());
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anima_acp::{AcpError, AcpLaunch, AcpSession, TurnStatus};
+use anima_acp::{AcpError, AcpLaunch, AcpSession, AcpStartError, TurnStatus};
 use anima_core::{AgentState, Content, DataValue, Message, TaskResult, ToolCall};
 use anima_process::session::{AppSession, AppSessionConfig, Key, Until, WaitFor};
 use futures::future::BoxFuture;
@@ -15,8 +15,8 @@ use super::super::workspace::{
 };
 use super::super::{ctx_workspace_root, ToolExecutionContext};
 use super::live::{
-    acp_snapshot, app_snapshot, judge_until, live_sessions, AcpLive, AppLive, DaemonAcpHost, Live,
-    LiveKind, PermissionQueue, REVOKED,
+    acp_snapshot, app_snapshot, judge_until, live_sessions, AcpLive, AppLive, DaemonAcpHost,
+    LaunchSlot, Live, LiveKind, PermissionQueue, SessionHandle,
 };
 use super::shell::{resolve_shell_launcher, revalidate_shell_launch, shell_env};
 
@@ -30,6 +30,53 @@ const SETTLE: Duration = Duration::from_millis(700);
 /// A first look after start or typing, so the reply shows what happened.
 const GLANCE: Duration = Duration::from_secs(5);
 const MAX_TEXT_CHARS: usize = 32 * 1024;
+const STARTUP_CLEANUP_LIMIT: Duration = Duration::from_secs(10);
+const STARTUP_CLEANUP_UNKNOWN: &str =
+    "Session startup cleanup is uncertain. Program effects may have occurred. Review before retrying.";
+
+fn supervise_cleanup(
+    slot: LaunchSlot<'static>,
+    cleanup: impl std::future::Future<Output = ()> + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    // A caller timing out must leave both the stop and its reservation alive.
+    super::process_runtime().spawn(async move {
+        cleanup.await;
+        drop(slot);
+    })
+}
+
+async fn retire_unpublished(
+    context: &ToolExecutionContext,
+    slot: LaunchSlot<'static>,
+    session: SessionHandle,
+) -> String {
+    let revoked = slot.revoked.is_cancelled();
+    let cleanup = supervise_cleanup(slot, session.retire());
+    let gone = matches!(
+        tokio::time::timeout(STARTUP_CLEANUP_LIMIT, cleanup).await,
+        Ok(Ok(()))
+    );
+    interrupted_start(context, revoked, gone)
+}
+
+fn interrupted_start(context: &ToolExecutionContext, revoked: bool, gone: bool) -> String {
+    if !gone {
+        if let Some(journal) = &context.action_journal {
+            journal.stop_for_unproven_effects(STARTUP_CLEANUP_UNKNOWN);
+        } else if let Some(cancel) = &context.cancel {
+            cancel.cancel();
+        }
+        return STARTUP_CLEANUP_UNKNOWN.into();
+    }
+    let reason = if revoked {
+        "Permission revoked"
+    } else {
+        "Startup cancelled"
+    };
+    format!(
+        "{reason} after the program started. Process cleanup confirmed, effects may have occurred."
+    )
+}
 
 fn reply(result: Result<Value, String>) -> TaskResult<Content> {
     match result {
@@ -210,21 +257,26 @@ async fn app_start(
     };
     let outcome = tokio::select! {
         biased;
-        _ = slot.revoked.cancelled() => return Err(REVOKED.into()),
-        _ = stop.cancelled() => return Err(stop.tool_result().into()),
-        outcome = session.wait(0, &glance) => outcome,
+        _ = slot.revoked.cancelled() => None,
+        _ = stop.cancelled() => None,
+        outcome = session.wait(0, &glance) => Some(outcome),
     };
-    // Cancellation during the first read drops the unpublished session and its tree.
-    let id = slot.publish(new_live(
+    let live = new_live(
         agent,
         &command,
         cwd,
         LiveKind::App(AppLive {
-            session,
+            session: Arc::clone(&session),
             read_from: 0,
         }),
-    ))?;
-    let snapshot = app_snapshot_of(&agent_id, &id, Some(outcome))?;
+    );
+    let id = match slot.publish(live, &stop) {
+        Ok(id) => id,
+        Err(slot) => {
+            return Err(retire_unpublished(context, slot, SessionHandle::App(session)).await)
+        }
+    };
+    let snapshot = app_snapshot_of(&agent_id, &id, outcome)?;
     if snapshot["status"] == "running" {
         if let Some(catalog) = &context.tool_catalog {
             catalog.offer_session_controls(&["app_read", "app_stop", "app_send"]);
@@ -508,29 +560,58 @@ async fn acp_start(
         }
         Ok(())
     };
-    let session = Arc::new(tokio::select! {
-        biased;
-        _ = slot.revoked.cancelled() => return Err(REVOKED.into()),
-        _ = stop.cancelled() => return Err(stop.tool_result().into()),
-        result = AcpSession::start_contained_checked(launch, host, check) => result.map_err(|error| acp_error(&command, error))?,
-    });
+    let interrupt = async {
+        tokio::select! {
+            () = slot.revoked.cancelled() => (),
+            () = stop.cancelled() => (),
+        }
+        queue.close();
+    };
+    let session =
+        match AcpSession::start_contained_interruptible(launch, host, check, interrupt).await {
+            Ok(session) => Arc::new(session),
+            Err(AcpStartError::Failed(error)) => return Err(acp_error(&command, error)),
+            Err(AcpStartError::Interrupted) => {
+                return Err(interrupted_start(
+                    context,
+                    slot.revoked.is_cancelled(),
+                    true,
+                ));
+            }
+            Err(AcpStartError::CleanupUnconfirmed(session)) => {
+                queue.close();
+                let revoked = slot.revoked.is_cancelled();
+                drop(supervise_cleanup(
+                    slot,
+                    SessionHandle::Acp(Arc::from(session)).retire(),
+                ));
+                return Err(interrupted_start(context, revoked, false));
+            }
+        };
     let info = session.agent_info();
     let agent_name = info
         .title
         .clone()
         .or(info.name.clone())
         .unwrap_or_else(|| program_name(&command));
-    let id = slot.publish(new_live(
+    let live = new_live(
         agent,
         &command,
         cwd,
         LiveKind::Acp(AcpLive {
-            session,
+            session: Arc::clone(&session),
             read_from: 0,
             agent_name,
-            permissions: queue,
+            permissions: Arc::clone(&queue),
         }),
-    ))?;
+    );
+    let id = match slot.publish(live, &stop) {
+        Ok(id) => id,
+        Err(slot) => {
+            queue.close();
+            return Err(retire_unpublished(context, slot, SessionHandle::Acp(session)).await);
+        }
+    };
     let snapshot = acp_snapshot_of(&agent_id, &id)?;
     if matches!(
         snapshot["status"].as_str(),

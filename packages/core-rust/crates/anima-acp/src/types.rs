@@ -242,6 +242,42 @@ pub struct PromptHandle {
     pub cursor: u64,
 }
 
+/// Startup failures distinguish a stopped handshake from an unproven cleanup.
+pub enum AcpStartError {
+    Failed(AcpError),
+    /// The agent started and was stopped before the handshake completed.
+    Interrupted,
+    /// The caller must retain the session and retry cleanup before releasing capacity.
+    CleanupUnconfirmed(Box<crate::AcpSession>),
+}
+
+impl fmt::Debug for AcpStartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl fmt::Display for AcpStartError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) => fmt::Display::fmt(error, f),
+            Self::Interrupted => f.write_str("ACP startup interrupted after launch"),
+            Self::CleanupUnconfirmed(_) => {
+                f.write_str("ACP startup cleanup could not be confirmed")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AcpStartError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum AcpError {
     /// The program could not be started (missing, not executable, bad cwd).

@@ -28,7 +28,7 @@ mod types;
 pub use anima_process::Containment;
 pub use session::AcpSession;
 pub use types::{
-    AcpClientHost, AcpError, AcpEvent, AcpLaunch, AgentInfo, AuthMethod, BoxFuture,
+    AcpClientHost, AcpError, AcpEvent, AcpLaunch, AcpStartError, AgentInfo, AuthMethod, BoxFuture,
     PermissionOption, PermissionOptionKind, PermissionRequest, PlanEntry, PromptHandle,
     ToolCallStatus, ToolKind, TurnStatus,
 };

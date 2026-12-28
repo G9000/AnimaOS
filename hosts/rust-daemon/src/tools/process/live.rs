@@ -55,13 +55,15 @@ pub(super) struct LaunchSlot<'a> {
 pub(super) const REVOKED: &str = "Session launch permission was revoked";
 
 impl LaunchSlot<'_> {
-    pub(super) fn publish(mut self, live: Live) -> Result<String, String> {
+    /// On cancellation keep the reservation until the caller has retired the child.
+    pub(super) fn publish(mut self, live: Live, stop: &CancelSignal) -> Result<String, Self> {
         let mut registry = self.sessions.lock();
+        if self.revoked.is_cancelled() || stop.is_cancelled() {
+            drop(registry);
+            return Err(self);
+        }
         let id = std::mem::take(&mut self.id);
         registry.starting.remove(&id);
-        if self.revoked.is_cancelled() {
-            return Err(REVOKED.into());
-        }
         registry.entries.insert(id.clone(), live);
         Ok(id)
     }
@@ -88,9 +90,36 @@ pub(super) struct Live {
     pub(super) kind: LiveKind,
 }
 
+impl Live {
+    fn occupies_slot(&self) -> bool {
+        self.finished_at.is_none()
+            && !matches!(&self.kind, LiveKind::Acp(acp) if acp.session.is_retired())
+    }
+}
+
 pub(super) enum LiveKind {
     App(AppLive),
     Acp(AcpLive),
+}
+
+pub(super) enum SessionHandle {
+    App(Arc<AppSession>),
+    Acp(Arc<AcpSession>),
+}
+
+impl SessionHandle {
+    async fn stop(&self) -> bool {
+        match self {
+            Self::App(session) => session.stop().await,
+            Self::Acp(session) => session.stop().await,
+        }
+    }
+
+    pub(super) async fn retire(self) {
+        while !self.stop().await {
+            tokio::time::sleep(SWEEP_EVERY).await;
+        }
+    }
 }
 
 pub(super) struct AppLive {
@@ -139,7 +168,7 @@ pub(super) fn revoke(agent_id: &str, apps: bool, acp: bool) {
             if let LiveKind::Acp(live) = &entry.kind {
                 live.permissions.close();
             }
-            if entry.finished_at.is_none() {
+            if entry.occupies_slot() {
                 stopping.push(id.clone());
             }
         }
@@ -170,7 +199,7 @@ impl LiveSessions {
         let live = registry
             .entries
             .values()
-            .filter(|entry| entry.agent_id == agent_id && entry.finished_at.is_none())
+            .filter(|entry| entry.agent_id == agent_id && entry.occupies_slot())
             .count();
         let starting = registry
             .starting
@@ -243,21 +272,14 @@ impl LiveSessions {
 
     /// Stops the session; true once its process tree is proven gone.
     pub(crate) async fn stop(&self, agent_id: &str, id: &str) -> Result<bool, String> {
-        enum Handle {
-            App(Arc<AppSession>),
-            Acp(Arc<AcpSession>),
-        }
         let handle = self.with_owned(agent_id, id, |entry| match &entry.kind {
-            LiveKind::App(app) => Handle::App(Arc::clone(&app.session)),
+            LiveKind::App(app) => SessionHandle::App(Arc::clone(&app.session)),
             LiveKind::Acp(acp) => {
                 acp.permissions.close();
-                Handle::Acp(Arc::clone(&acp.session))
+                SessionHandle::Acp(Arc::clone(&acp.session))
             }
         })?;
-        let gone = match handle {
-            Handle::App(session) => session.stop().await,
-            Handle::Acp(session) => session.stop().await,
-        };
+        let gone = handle.stop().await;
         if gone {
             self.with_owned(agent_id, id, |entry| {
                 entry.stopped = true;
@@ -296,14 +318,12 @@ impl LiveSessions {
         registry
             .entries
             .values()
-            .filter(|entry| entry.finished_at.is_none() && owns(&entry.agent_id))
+            .filter(|entry| owns(&entry.agent_id) && entry.occupies_slot())
             .fold(pending, |(apps, acp), entry| match &entry.kind {
-                LiveKind::App(app) if app.session.exit().is_none() => (apps + 1, acp),
-                LiveKind::Acp(live)
-                    if !matches!(live.session.status(), TurnStatus::Exited { .. }) =>
-                {
-                    (apps, acp + 1)
+                LiveKind::App(app) if entry.revoked || app.session.exit().is_none() => {
+                    (apps + 1, acp)
                 }
+                LiveKind::Acp(_) => (apps, acp + 1),
                 _ => (apps, acp),
             })
     }
@@ -323,11 +343,13 @@ impl LiveSessions {
                 if entry.finished_at.is_some() {
                     continue;
                 }
+                if entry.revoked && entry.occupies_slot() {
+                    idle.push((entry.agent_id.clone(), id.clone()));
+                    continue;
+                }
                 let ended = match &entry.kind {
                     LiveKind::App(app) => app.session.exit().is_some(),
-                    LiveKind::Acp(acp) => {
-                        matches!(acp.session.status(), TurnStatus::Exited { .. })
-                    }
+                    LiveKind::Acp(acp) => acp.session.is_retired(),
                 };
                 if ended {
                     entry.finished_at = Some(now);
@@ -335,12 +357,13 @@ impl LiveSessions {
                 }
                 let quiet = match &entry.kind {
                     LiveKind::App(app) => app.session.idle_for(),
-                    LiveKind::Acp(acp) if acp.session.status() == TurnStatus::Running => {
-                        Duration::ZERO
-                    }
-                    LiveKind::Acp(_) => now.duration_since(entry.last_used),
+                    LiveKind::Acp(acp) => match acp.session.status() {
+                        TurnStatus::Running => Duration::ZERO,
+                        TurnStatus::Exited { .. } => IDLE_STOP,
+                        _ => now.duration_since(entry.last_used),
+                    },
                 };
-                if entry.revoked || quiet >= IDLE_STOP {
+                if quiet >= IDLE_STOP {
                     idle.push((entry.agent_id.clone(), id.clone()));
                 }
             }
@@ -450,7 +473,7 @@ pub(super) fn acp_snapshot(id: &str, entry: &mut Live) -> Result<Value, String> 
         return Err(format!("{id} is an app session; use the app_ tools"));
     };
     let turn = acp.session.status();
-    if matches!(turn, TurnStatus::Exited { .. }) {
+    if acp.session.is_retired() {
         entry.finished_at.get_or_insert_with(Instant::now);
     }
     let (events, next) = acp.session.events_since(acp.read_from);
@@ -660,7 +683,7 @@ impl PermissionQueue {
         self.waiting.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn close(&self) {
+    pub(super) fn close(&self) {
         self.closed.cancel();
         self.granted_paths
             .lock()

@@ -217,6 +217,88 @@ async fn cancelling_before_the_first_snapshot_retires_the_unpublished_app() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cancelling_after_spawn_reports_possible_effects_and_retires_unpublished_sessions() {
+    if !Custody::supports_strong() {
+        return;
+    }
+    for tool in ["app_start", "acp_start"] {
+        let mut owner = harness(&format!("sessions-interrupt-{tool}"));
+        let stop = anima_core::CancelSignal::new();
+        owner.context = owner.context.with_cancel(Some(stop.clone()));
+        let heartbeat = owner._root.path().join("heartbeat");
+        std::fs::write(
+            owner._root.path().join("silent.cjs"),
+            "setInterval(() => require('fs').appendFileSync('heartbeat', '.'), 20);",
+        )
+        .unwrap();
+        let interrupted = async {
+            let start = owner.call(tool, json!({"command": "node silent.cjs"}));
+            tokio::pin!(start);
+            tokio::select! {
+                result = &mut start => panic!("{tool} finished before cancellation: {result:?}"),
+                () = async {
+                    while !heartbeat.exists() {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
+                } => stop.cancel(),
+            }
+            start.await.unwrap_err()
+        };
+        let error = tokio::time::timeout(std::time::Duration::from_secs(20), interrupted)
+            .await
+            .expect("startup cancellation must be bounded");
+        assert!(
+            error.contains("effects may have occurred"),
+            "{tool}: {error}"
+        );
+        assert!(!error.contains("before running"), "{tool}: {error}");
+        assert!(error.contains("cleanup confirmed"), "{tool}: {error}");
+        assert_eq!(launch_counts(&owner), (0, 0, 0));
+        let before = std::fs::read(&heartbeat).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(std::fs::read(&heartbeat).unwrap(), before, "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn interrupted_start_settles_the_receipt_only_after_confirmed_cleanup() {
+    use crate::agent_runs::action_receipts::RunActionJournal;
+    use crate::runs::ActionStatus;
+
+    for confirmed in [true, false] {
+        let (state, _, run, _) = crate::tools::catalog_tests::fixture(&["acp_start"]).await;
+        let stop = anima_core::CancelSignal::new();
+        let journal =
+            RunActionJournal::new(&state, Arc::default(), run.clone(), stop.clone(), None);
+        let context = harness(&run.agent_id)
+            .context
+            .with_action_journal(journal.clone());
+        let call = ToolCall {
+            id: "interrupted".into(),
+            name: "acp_start".into(),
+            args: BTreeMap::new(),
+        };
+        journal.begin(&call).await.unwrap();
+        stop.cancel();
+        let result = super::reply(Err(super::interrupted_start(&context, false, confirmed)));
+        assert_eq!(journal.finish(&call, &result, 0).await.is_ok(), confirmed);
+        let guard = state.read().await;
+        let receipt = &guard.runs.get(&run.run_id).unwrap().action_receipts[0];
+        if confirmed {
+            assert_eq!(receipt.status, ActionStatus::Failed);
+            assert!(receipt
+                .result_preview
+                .as_deref()
+                .unwrap()
+                .contains("effects may have occurred"));
+        } else {
+            assert_eq!(receipt.status, ActionStatus::Started);
+            assert!(receipt.finished_at_ms.is_none());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_can_keep_a_limited_number_of_apps_open() {
     if !Custody::supports_strong() {
         return;
@@ -351,6 +433,95 @@ require('readline').createInterface({input: process.stdin}).on('line', (line) =>
     }
 });
 "#;
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn acp_releases_capacity_only_after_detached_workers_exit() {
+    use std::time::Duration;
+    use win_custody::{Process, ProcessAccess, WaitOutcome};
+    let peer = FAKE_ACP.replace(
+        "prompt = id;",
+        r#"
+        const fs = require('fs');
+        const pids = [1, 2].map(() => {
+            const child = require('child_process').spawn(process.execPath, ['-e',
+              "setInterval(() => require('fs').appendFileSync('beat-' + process.pid, '.'), 20); setTimeout(() => process.exit(), 30000)"],
+              {detached: true, stdio: 'ignore'});
+            child.unref();
+            return child.pid;
+        });
+        fs.writeFileSync('workers.tmp', JSON.stringify(pids));
+        fs.renameSync('workers.tmp', 'workers.json');
+        setInterval(() => { if (fs.existsSync('exit')) process.exit(3); }, 20);
+        return;
+        "#,
+    );
+    for (name, revoke) in [("sessions-acp-crash", false), ("sessions-acp-revoke", true)] {
+        let owner = harness(name);
+        let root = owner._root.path();
+        std::fs::write(root.join("peer.cjs"), &peer).unwrap();
+        let started = owner
+            .call("acp_start", json!({"command": "node peer.cjs"}))
+            .await
+            .unwrap();
+        let id = started["id"].as_str().unwrap();
+        owner
+            .call(
+                "acp_prompt",
+                json!({"id": id, "text": "start", "wait_ms": 0}),
+            )
+            .await
+            .unwrap();
+        let workers = tokio::time::timeout(Duration::from_secs(10), async {
+            let path = root.join("workers.json");
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let pids: [u32; 2] = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            while !pids
+                .iter()
+                .all(|pid| root.join(format!("beat-{pid}")).exists())
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            pids.map(|pid| Process::open(pid, ProcessAccess::Synchronize).unwrap())
+        })
+        .await
+        .expect("both detached workers must be active");
+        assert_eq!(launch_counts(&owner), (0, 1, 0));
+        for worker in &workers {
+            assert_eq!(
+                worker.wait(Some(Duration::ZERO)).unwrap(),
+                WaitOutcome::TimedOut
+            );
+        }
+        if revoke {
+            super::super::live::revoke(&owner.agent.id, false, true);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while launch_counts(&owner) != (0, 0, 0) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("revocation must retire the agent");
+        } else {
+            std::fs::write(root.join("exit"), []).unwrap();
+            let snapshot = owner
+                .call("acp_read", json!({"id": id, "wait_ms": 10000}))
+                .await
+                .unwrap();
+            assert_eq!(snapshot["status"], "exited", "{snapshot}");
+            assert_eq!(launch_counts(&owner), (0, 0, 0));
+        }
+        for worker in &workers {
+            assert_eq!(
+                worker.wait(Some(Duration::ZERO)).unwrap(),
+                WaitOutcome::Signaled,
+                "{name}"
+            );
+        }
+    }
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_started_session_exposes_only_its_granted_controls_on_the_next_request() {
@@ -494,6 +665,36 @@ fn launch_counts(owner: &Harness) -> (usize, usize, usize) {
         super::super::live::live_sessions().open_counts(|agent| agent == owner.agent.id);
     let jobs = super::super::background_process_count(&owner.context.process_manager).unwrap();
     (apps, peers, jobs)
+}
+
+#[tokio::test]
+async fn timed_out_cleanup_keeps_the_last_launch_slot_until_confirmation() {
+    use super::super::live::{live_sessions, MAX_LIVE_PER_AGENT};
+    use std::time::Duration;
+
+    let sessions = live_sessions();
+    for prefix in ["app", "acp"] {
+        let owner = format!("sessions-late-{prefix}-cleanup");
+        let _others: Vec<_> = (1..MAX_LIVE_PER_AGENT)
+            .map(|_| sessions.reserve("app", &owner).unwrap())
+            .collect();
+        let slot = sessions.reserve(prefix, &owner).unwrap();
+        let (confirm, confirmed) = tokio::sync::oneshot::channel();
+        let cleanup = super::supervise_cleanup(slot, async move {
+            confirmed.await.unwrap();
+        });
+        assert!(tokio::time::timeout(Duration::ZERO, cleanup).await.is_err());
+        assert!(sessions.reserve("acp", &owner).is_err());
+        assert!(sessions.list(&owner, prefix).is_empty());
+        confirm.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while sessions.reserve("app", &owner).is_err() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("a confirmed cleanup releases its slot");
+    }
 }
 
 #[tokio::test]
