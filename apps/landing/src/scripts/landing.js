@@ -72,7 +72,7 @@ function setupExamples(section) {
     if (
       event.pointerType !== 'touch' ||
       !event.isPrimary ||
-      event.target.closest('textarea, summary')
+      event.target.closest('button, input, label, select, textarea, summary')
     )
       return;
     swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -95,3 +95,63 @@ function setupExamples(section) {
 }
 
 document.querySelectorAll('.examples').forEach(setupExamples);
+
+for (const demo of document.querySelectorAll('.approval-demo')) {
+  for (const stage of demo.querySelectorAll('[data-stage]')) {
+    stage.querySelector('.decision-buttons').hidden = false;
+    for (const button of stage.querySelectorAll('[data-next]')) {
+      button.addEventListener('click', () => {
+        const next = demo.querySelector(
+          `[data-stage="${button.dataset.next}"]`,
+        );
+        stage.hidden = true;
+        next.hidden = false;
+        next.querySelector('p').focus();
+      });
+    }
+  }
+}
+
+for (const demo of document.querySelectorAll('.file-demo')) {
+  const stops = [...demo.querySelectorAll('input[type="checkbox"]')];
+  const result = demo.querySelector('output');
+  const names = new Intl.ListFormat('en');
+
+  function compare() {
+    const missing = stops
+      .filter((stop) => !stop.checked)
+      .map((stop) => stop.value);
+    result.textContent = missing.length
+      ? `${names.format(missing)} ${missing.length === 1 ? 'is' : 'are'} missing from route.txt.`
+      : 'Every stop in trail.csv is in route.txt.';
+  }
+
+  for (const stop of stops) {
+    stop.disabled = false;
+    stop.addEventListener('change', compare);
+  }
+  demo.querySelector('button').addEventListener('click', () => {
+    for (const stop of stops) stop.checked = stop.defaultChecked;
+    compare();
+  });
+  demo.querySelector('.file-controls').hidden = false;
+  compare();
+}
+
+for (const demo of document.querySelectorAll('.browser-demo')) {
+  const picker = demo.querySelector('select');
+  const schedules = [...demo.querySelectorAll('.sailings')];
+  const result = demo.querySelector('output');
+
+  function checkTimetable() {
+    schedules.forEach((schedule, i) => {
+      schedule.hidden = i !== picker.selectedIndex;
+    });
+    const next = schedules[picker.selectedIndex].querySelector('.next');
+    result.textContent = `On ${picker.value.toLowerCase()}, the first sailing after 09:00 leaves at ${next.dateTime}.`;
+  }
+
+  picker.addEventListener('change', checkTimetable);
+  demo.querySelector('.sailing-picker').hidden = false;
+  checkTimetable();
+}

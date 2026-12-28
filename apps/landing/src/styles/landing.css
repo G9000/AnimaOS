@@ -211,6 +211,13 @@ a.ph-button:not(.ph-button--primary):hover {
   gap: 16px;
   margin-bottom: clamp(32px, 3.4vw, 54px);
 }
+.example-intro {
+  max-width: 58ch;
+  margin-top: var(--ph-space-4);
+  font-size: clamp(16px, 1.3vw, 18px);
+  color: var(--ph-sub);
+  text-wrap: pretty;
+}
 .example-controls {
   display: flex;
   align-items: center;
@@ -246,7 +253,7 @@ a.ph-button:not(.ph-button--primary):hover {
   display: flex;
   align-items: center;
   gap: 18px;
-  min-height: clamp(62px, 5vw, 76px);
+  min-height: clamp(51px, 4.2vw, 60px);
   border-bottom: 1px solid var(--ph-line);
   font-size: clamp(17px, 1.35vw, 21px);
   line-height: 1.3;
@@ -294,18 +301,25 @@ a.ph-button:not(.ph-button--primary):hover {
   gap: 18px;
   font-size: 14px;
   line-height: 1.3;
+  border-bottom: 1px solid var(--ph-line);
 }
 .preview header span,
-.documents span {
+.sample-bar,
+.pickup,
+.decision,
+.decision-buttons,
+.file-controls,
+.sailing-picker {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ph-space-2);
 }
 .preview header span {
   border-left: 1px solid var(--ph-line-strong);
   padding-left: 18px;
 }
-.preview header small {
+.preview header small,
+.sample-bar small {
   margin-left: auto;
   font: var(--ph-code);
   color: var(--ph-muted);
@@ -320,33 +334,161 @@ a.ph-button:not(.ph-button--primary):hover {
   margin-bottom: 18px;
 }
 .exchange > strong,
-.exchange > .wordmark {
+.exchange .wordmark {
   display: block;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.2;
   margin: 0 0 10px;
 }
-.exchange > .wordmark {
+.exchange .wordmark {
   margin-top: 34px;
 }
-.exchange p {
+.exchange p,
+.exchange output {
   line-height: 1.5;
   text-wrap: pretty;
 }
-.documents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-top: 13px;
-}
-.documents span {
-  font: var(--ph-caption);
-  background: var(--ph-panel);
+.sample-panel {
+  margin-block: var(--ph-space-5);
+  border: 1px solid var(--ph-line-strong);
   border-radius: var(--ph-radius);
-  padding: 7px 10px;
+  font-size: 14px;
+}
+.sample-bar,
+.file-demo thead {
+  background: var(--ph-panel);
   color: var(--ph-sub);
+  font: var(--ph-label);
+}
+.sample-bar {
+  padding: 12px 18px;
+}
+.sample-bar small {
+  white-space: nowrap;
+}
+.exchange .demo-note,
+.file-controls {
+  color: var(--ph-muted);
+  font-size: 14px;
+}
+.approval-demo p:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 4px;
+}
+.pickup {
+  gap: var(--ph-space-3);
+  padding: 22px 18px;
+  font-size: 16px;
+}
+.pickup span {
+  margin-right: auto;
+}
+.pickup s,
+.pickup strong,
+.sailings {
+  font: 500 16px/1.5 var(--ph-mono);
+}
+.pickup s {
+  color: var(--ph-muted);
+}
+.decision,
+.file-controls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--ph-line);
+  padding: 14px 18px;
+}
+.decision > span {
+  color: var(--ph-focus);
+  font: var(--ph-label);
+}
+[data-stage='verified'] .decision > span {
+  color: var(--ph-success);
+}
+[data-stage='unchecked'] .decision > span {
+  color: var(--ph-warning);
+}
+.file-demo table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+.file-demo th,
+.file-demo td {
+  padding: 0 18px;
+  font-weight: 490;
+}
+.file-demo thead th {
+  padding-block: 12px;
+}
+.file-demo thead .pixel {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.file-demo tr + tr {
+  border-top: 1px solid var(--ph-line);
+}
+.file-demo .ph-check {
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+}
+.file-demo input:checked ~ span:last-child,
+.file-demo input:not(:checked) + span {
+  display: none;
+}
+.file-demo input ~ span:last-child,
+.file-controls .text-link {
+  color: var(--ph-focus);
+}
+.file-controls {
+  padding-block: 3px;
+}
+.file-controls .text-link {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  font-size: 14px;
+}
+.file-demo .wordmark,
+.browser-demo .wordmark {
+  margin-top: 24px;
+}
+.exchange output {
+  display: block;
+  margin-bottom: 10px;
+}
+.sailing-picker {
+  justify-content: space-between;
+  padding: 16px 18px 0;
+}
+.sailing-picker select {
+  width: auto;
+  font-size: 15px;
+}
+.sailings {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 20px 18px;
+  color: var(--ph-sub);
+  text-align: center;
+}
+.sailings noscript {
+  grid-column: 1 / -1;
+}
+.sailings time {
+  padding-block: 8px;
+  border-bottom: 2px solid var(--ph-line);
+}
+.sailings .next {
+  border-color: var(--ph-focus);
+  color: var(--ph-focus);
+  background: var(--ph-field-active);
 }
 .exchange ul {
   margin: 16px 0 12px;
@@ -501,7 +643,21 @@ a.ph-button:not(.ph-button--primary):hover {
   overflow-wrap: anywhere;
 }
 .wave {
+  position: relative;
+  min-width: 0;
+}
+.wave > img,
+.wave canvas {
   width: 100%;
+}
+.wave canvas {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.wave[data-live] > img,
+.wave:not([data-live]) canvas {
+  visibility: hidden;
 }
 .footer {
   border-top: 1px solid var(--ph-line);
@@ -557,8 +713,7 @@ a.ph-button:not(.ph-button--primary):hover {
     gap: 12px;
   }
   .access {
-    grid-template-columns: 1.2fr 1fr;
-    gap: 0;
+    grid-template-columns: 1fr 1.2fr;
   }
 }
 
@@ -622,7 +777,7 @@ a.ph-button:not(.ph-button--primary):hover {
     padding-inline: 16px;
   }
   .access {
-    grid-template-columns: 1.35fr 1fr;
+    grid-template-columns: 1fr 1.35fr;
   }
 }
 
@@ -694,8 +849,21 @@ a.ph-button:not(.ph-button--primary):hover {
     gap: 0;
   }
   .example-heading {
-    gap: 6px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px 6px;
     margin-bottom: 18px;
+  }
+  .example-heading > div:first-child {
+    display: contents;
+  }
+  .example-intro {
+    grid-area: 2 / 1 / 3 / -1;
+    margin-top: 0;
+    font-size: 15px;
+  }
+  .example-controls {
+    grid-area: 1 / 2;
   }
   .preview > header {
     min-height: 56px;
@@ -716,10 +884,11 @@ a.ph-button:not(.ph-button--primary):hover {
     width: auto;
     padding: 18px 18px 22px;
   }
-  .exchange > .wordmark {
+  .exchange .wordmark {
     margin-top: 28px;
   }
-  .exchange p {
+  .exchange p,
+  .exchange output {
     font-size: 15px;
   }
   .exchange li {
@@ -734,11 +903,47 @@ a.ph-button:not(.ph-button--primary):hover {
   .exchange li strong {
     grid-area: 1 / 2;
   }
-  .documents {
-    gap: 6px;
+  .sample-bar,
+  .pickup,
+  .decision,
+  .file-demo th,
+  .file-demo td,
+  .file-controls,
+  .sailing-picker,
+  .sailings {
+    padding-inline: 12px;
   }
-  .documents span {
-    padding: 6px 8px;
+  .sample-bar,
+  .file-demo thead,
+  .decision > span {
+    font-size: 14px;
+  }
+  .pickup,
+  .pickup strong,
+  .pickup s {
+    font-size: 15px;
+    gap: 8px;
+  }
+  .decision-buttons {
+    width: 100%;
+  }
+  .decision-buttons button {
+    padding-inline: 12px;
+    flex-grow: 1;
+  }
+  .file-controls {
+    padding-top: 12px;
+    gap: 0 12px;
+  }
+  .file-demo .ph-check {
+    gap: 8px;
+  }
+  .sailings {
+    font-size: 14px;
+  }
+  .exchange .demo-note,
+  .file-controls {
+    font-size: 13px;
   }
   .faq,
   .access {
@@ -757,7 +962,7 @@ a.ph-button:not(.ph-button--primary):hover {
   }
   .access {
     align-items: stretch;
-    gap: 38px;
+    padding-top: 40px;
   }
   .wave {
     width: 100%;
@@ -818,7 +1023,7 @@ a.ph-button:not(.ph-button--primary):hover {
   .masthead .wordmark {
     width: 70px;
   }
-  .masthead nav a:nth-child(2) {
+  .masthead nav a:nth-child(3) {
     display: none;
   }
   .heading {
@@ -833,8 +1038,12 @@ a.ph-button:not(.ph-button--primary):hover {
   .exchange {
     padding-inline: 14px;
   }
-  .documents span {
-    font-size: 11px;
+  .sample-bar small {
+    font-size: 10px;
+  }
+  .file-demo th,
+  .file-demo td {
+    padding-inline: 8px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

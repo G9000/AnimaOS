@@ -1,0 +1,32 @@
+---
+import Icon from './Icon.astro';
+import Wordmark from './Wordmark.astro';
+
+const timetables = [
+  { label: 'Weekdays', times: ['08:30', '09:00', '09:20', '09:50'] },
+  { label: 'Weekends', times: ['08:15', '08:55', '09:40', '10:15'] },
+];
+---
+
+<div class="browser-demo">
+  <div class="sample-panel">
+    <div class="sample-bar"><Icon name="globe" /> River ferries <small>Sample site</small></div>
+    <label class="sailing-picker" hidden>
+      Timetable
+      <select class="ph-control">
+        {timetables.map(({ label }) => <option>{label}</option>)}
+      </select>
+    </label>
+    {timetables.map(({ times, label }) => (
+      <div class="sailings">
+        <noscript>{label}</noscript>
+        {times.map(time => (
+          <time datetime={time} class:list={{ next: time === times.find(t => t > '09:00') }}>{time}</time>
+        ))}
+      </div>
+    ))}
+  </div>
+  <Wordmark width={54} />
+  <output>The first sailing after 09:00 is at 09:20 on weekdays and 09:40 on weekends.</output>
+  <p class="demo-note">On Windows, Anima can use a separate browser for sites you approve. You can take control to sign in.</p>
+</div>

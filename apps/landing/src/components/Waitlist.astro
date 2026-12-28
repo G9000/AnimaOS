@@ -1,5 +1,6 @@
 ---
 import Icon from './Icon.astro';
+import voiceMotion from '../../../../design/phosphor/artwork/motion.js?raw';
 import voice from '../../../../design/phosphor/artwork/voice.png';
 
 interface Props {
@@ -9,6 +10,10 @@ const { install } = Astro.props;
 ---
 
 <section class="shell access" id="waitlist" aria-labelledby="access-heading">
+  <div class="wave" aria-hidden="true">
+    <img src={voice.src} alt="" width={voice.width} height={voice.height} loading="lazy" />
+    <canvas></canvas>
+  </div>
   <div class="signup">
     <h2 class="heading" id="access-heading">Get early access<span>.</span></h2>
     <div id="wl-slot">
@@ -43,5 +48,7 @@ const { install } = Astro.props;
       <Icon name="terminal" /> Run it yourself today <Icon name="external" size={14} />
     </a>
   </div>
-  <img class="wave" src={voice.src} alt="" width={voice.width} height={voice.height} loading="lazy" />
 </section>
+
+<script is:inline set:html={voiceMotion}></script>
+<script src="../scripts/wave.js"></script>

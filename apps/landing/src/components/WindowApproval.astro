@@ -1,0 +1,60 @@
+---
+import Icon from './Icon.astro';
+import Wordmark from './Wordmark.astro';
+
+const steps = [
+  {
+    id: 'edit', label: 'Proposed edit',
+    message: 'I read the window you shared. May I change just the pickup time?',
+    allow: 'check', deny: 'declined',
+  },
+  {
+    id: 'check', label: 'Read window once',
+    message: 'I entered 09:30. May I read the window again to verify the new time?',
+    allow: 'verified', deny: 'unchecked',
+  },
+  {
+    id: 'verified', label: 'Verified',
+    message: 'I read the field again. It now says 09:30. I left the form unsent.',
+  },
+  {
+    id: 'declined', label: 'No change',
+    message: 'I stopped sharing the window without changing the pickup time.',
+  },
+  {
+    id: 'unchecked', label: 'Unverified',
+    message: 'I entered 09:30, but sharing ended before I could check it. Review the time in the app before submitting.',
+  },
+];
+---
+
+<Wordmark width={54} />
+<div class="approval-demo">
+  {steps.map(({ id, label, message, allow, deny }) => (
+    <div data-stage={id} hidden={id !== 'edit'}>
+      <p tabindex="-1">{message}</p>
+      <div class="sample-panel">
+        <div class="sample-bar"><Icon name="computer" /> Airport pickup <small>Windows</small></div>
+        <div class="pickup">
+          <span>{id === 'check' || id === 'unchecked' ? 'Time entered' : 'Pickup time'}</span>
+          {id === 'edit' && <><s>09:00</s> <Icon name="right" size={14} /></>}
+          <strong>{id === 'declined' ? '09:00' : '09:30'}</strong>
+        </div>
+        <div class="decision">
+          <span>{label}</span>
+          <div class="decision-buttons" role="group" aria-label={label} hidden>
+            {allow ? (
+              <>
+                <button type="button" class="ph-button ph-button--primary" data-next={allow}>Allow once</button>
+                <button type="button" class="ph-button" data-next={deny}>Deny</button>
+              </>
+            ) : (
+              <button type="button" class="ph-button" data-next="edit"><Icon name="again" /> Try again</button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  ))}
+  <p class="demo-note">On Windows, you pick a single window. Anima asks before each read or edit.</p>
+</div>

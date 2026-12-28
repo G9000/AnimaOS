@@ -11,15 +11,16 @@ import layers from '../../../../design/phosphor/artwork/layers.png';
 
 const repo = 'https://github.com/G9000/AnimaOS';
 const install = repo + '#development-quick-start';
+const guide = repo + '/blob/main/docs/companion/';
 const features = [
-  { image: pages, title: 'Your workspace', text: 'Choose a folder. Anima can read and edit files right where you keep them.' },
-  { image: memory, title: 'Memory you control', text: 'Save preferences across chats. Review, edit or forget them any time.' },
-  { image: layers, title: 'Your choice of model', text: 'Run a local model with Ollama or connect a hosted provider.' },
+  { image: pages, title: 'Work in your files', text: 'Choose a folder. Ask Anima to compare two lists and save the differences in a new file.' },
+  { image: memory, title: 'Remember preferences', text: 'Ask Anima to remember how you like reports formatted or save a checklist as a reusable skill.' },
+  { image: layers, title: 'Choose your model', text: 'Run a local model with Ollama or connect a hosted provider. Each agent can use a different model.' },
 ];
 const questions = [
   {
     title: 'What do I need to run Anima?',
-    body: 'Anima runs on your computer or a server you manage. Open the console in a browser, choose a workspace and connect a model. You can build it from source today with Bun and Rust.',
+    body: 'You can run Anima on your computer or a server you manage. To build from source, install Bun and Rust. Setup opens in your browser, where you choose a workspace folder, set permissions and connect a model.',
     link: 'Set up from source', href: install,
   },
   {
@@ -28,7 +29,23 @@ const questions = [
   },
   {
     title: 'When will Anima ask me first?',
-    body: 'Set permissions for each agent. Strict mode asks before file changes, commands and delegation. Custom mode lets you choose individual rules. Review the requested action and its destination before approving.',
+    body: 'In Operate, the default mode, Anima can edit files. It asks before running commands or delegating work unless you already approved that action. Choose Read only to prevent edits, Custom to set your own rules or Full access to skip routine prompts.',
+    link: 'Compare permission modes', href: guide + 'runtime-capabilities.md#agent-permissions',
+  },
+  {
+    title: 'Can Anima use my desktop?',
+    body: 'On Windows, you can share one window from a direct chat. Desktop access starts off. After you enable it, you approve each read, button press or change to a supported text field separately. You can deny a request to end sharing.',
+    link: 'How window sharing works', href: guide + 'desktop.md',
+  },
+  {
+    title: 'How does Anima browse the web?',
+    body: 'With browser tools set up on Windows, Anima uses a separate browser for sites you approve. You can sign in yourself, take control during a task and decide whether Anima can fill forms or download files.',
+    link: 'Set up browser access', href: guide + 'browser-work.md',
+  },
+  {
+    title: 'Can I listen to replies offline?',
+    body: 'Yes. Download an English voice in Settings, then choose Read aloud on a reply. Ming and the smaller Kokoro voice model both run on your computer. Dictation has its own setup.',
+    link: 'Choose a voice', href: guide + 'voice.md',
   },
   {
     title: 'Can I close the browser while it works?',
@@ -37,7 +54,7 @@ const questions = [
   {
     title: 'Can I use Anima from my phone?',
     body: 'Connect Telegram or Discord to reach Anima while your computer is running. Paired private Telegram messages share your main conversation. Group chats and Discord channels have their own threads.',
-    link: 'Read the daily guide', href: repo + '/blob/main/docs/companion/daily-use.md',
+    link: 'Read the daily guide', href: guide + 'daily-use.md',
   },
 ];
 ---
@@ -48,7 +65,7 @@ const questions = [
     <a class="brand" href="#top" aria-label="Anima home"><Wordmark /></a>
     <nav aria-label="Main">
       <a href="#overview">Overview</a>
-      <a href="#demo">In action</a>
+      <a href="#demo">Try a demo</a>
       <a href="#faq">FAQ</a>
       <a href={install}>Self-host <Icon name="external" size={13} /></a>
     </nav>
@@ -64,7 +81,7 @@ const questions = [
     <section class="hero" aria-labelledby="pitch">
       <div class="pitch">
         <h1 class="heading" id="pitch">I’m at your <br />command<span>.</span></h1>
-        <p class="visually-hidden">Anima is a personal AI agent that runs on your computer. Give it a task, close the tab, and come back to the result.</p>
+        <p class="intro">Anima is a personal AI agent on your computer. <span>You choose the files, sites and apps it can use.</span></p>
         <div class="ctas">
           <a class="ph-button ph-button--primary ph-button--next" href="#waitlist">
             Get early access <Icon name="right" size={16} />
@@ -92,7 +109,7 @@ const questions = [
     <section id="faq" class="shell faq" aria-labelledby="faq-heading">
       <div>
         <h2 class="heading" id="faq-heading">Questions<span>?</span></h2>
-        <a class="text-link" href={repo + '/blob/main/docs/companion/installing.md'}>
+        <a class="text-link" href={guide + 'installing.md'}>
           Installation guide <Icon name="external" size={14} />
         </a>
       </div>

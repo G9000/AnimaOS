@@ -1,18 +1,25 @@
 ---
 import Icon from './Icon.astro';
 import Wordmark from './Wordmark.astro';
+import WindowApproval from './WindowApproval.astro';
+import CompareFiles from './CompareFiles.astro';
+import BrowserExample from './BrowserExample.astro';
 
 const examples = [
   {
+    name: 'Share a window', icon: 'computer', project: 'Lisbon trip',
+    request: 'Set my airport pickup to 09:30. Check the time, but don’t submit the form.',
+    demo: WindowApproval,
+  },
+  {
     name: 'Compare files', icon: 'doc', project: 'Field guide',
-    request: 'Which stops are missing from the new trail list? Leave both files alone.',
-    result: 'I checked the stop IDs in both files. Two stops are missing from the new list. I kept the originals unchanged.',
-    rows: [
-      ['Old list', 'trail.csv', '28 stops'],
-      ['New list', 'route.txt', '26 stops'],
-    ],
-    action: 'Review the changes',
-    detail: 'Missing from route.txt\n07 · Willow bend\n19 · North lookout\nAll 26 other IDs match.',
+    request: 'Which stops in trail.csv are missing from route.txt?',
+    demo: CompareFiles,
+  },
+  {
+    name: 'Browse a website', icon: 'globe', project: 'Lisbon trip',
+    request: 'Check the ferry timetable on the site I picked. What’s the first sailing after 09:00?',
+    demo: BrowserExample,
   },
   {
     name: 'Delegate research', icon: 'agents', project: 'Launch party',
@@ -59,7 +66,7 @@ const examples = [
     detail: 'Open and close, select a link, tab forward, tab backward, dismiss with Escape and restore focus. All six checks passed in this example.',
   },
   {
-    name: 'Pick up after a restart', icon: 'history', project: 'Photo archive',
+    name: 'After a restart', icon: 'history', project: 'Photo archive',
     request: 'Where did the archive cleanup stop?',
     result: 'The scan finished before the restart. I found 14 possible duplicates. Please review the list before moving any files.',
     rows: [
@@ -85,7 +92,13 @@ const examples = [
 
 <section id="demo" class="shell examples" aria-labelledby="examples-title">
   <div class="example-heading">
-    <h2 id="examples-title" class="heading">See it work<span>.</span></h2>
+    <div>
+      <h2 id="examples-title" class="heading">See it work<span>.</span></h2>
+      <p class="example-intro">
+        Approve an edit, change a list or check a timetable. The demos use sample data in your browser and can’t access your files or apps.
+        <noscript>Enable JavaScript to try the controls.</noscript>
+      </p>
+    </div>
     <div class="example-controls" hidden>
       <span id="position" aria-live="polite"></span>
       <button type="button" data-step="-1" aria-label="Previous example"><Icon name="left" size={18} /></button>
@@ -101,39 +114,32 @@ const examples = [
       ))}
     </div>
     <div class="previews">
-      {examples.map(({ name, project, request, result, rows, action, detail }, index) => (
+      {examples.map((example, index) => (
         <div class="preview" id={'case-' + index}>
           <header>
             <Wordmark width={67} />
-            <span><Icon name="folder" size={16} /> {project}</span>
-            <small>Example</small>
+            <span><Icon name="folder" size={16} /> {example.project}</span>
+            <small>{'demo' in example ? 'Interactive demo' : 'Example'}</small>
           </header>
           <div class="exchange">
-            <h3 class="case-name">{name}</h3>
+            <h3 class="case-name">{example.name}</h3>
             <strong>You</strong>
-            <p>{request}</p>
-            {index === 0 && (
-              <div class="documents">
-                <span><Icon name="doc" size={14} /> trail.csv</span>
-                <span><Icon name="doc" size={14} /> route.txt</span>
-              </div>
+            <p>{example.request}</p>
+            {'demo' in example ? <example.demo /> : (
+              <>
+                <Wordmark width={54} />
+                <p>{example.result}</p>
+                <ul>
+                  {example.rows.map(([what, how, value]) => (
+                    <li><span>{what}</span><span>{how}</span><strong>{value}</strong></li>
+                  ))}
+                </ul>
+                <details>
+                  <summary>{example.action} <Icon name="down" size={14} /></summary>
+                  <p>{example.detail}</p>
+                </details>
+              </>
             )}
-            <Wordmark width={54} />
-            <p>{result}</p>
-            <ul>
-              {rows.map(([what, how, value]) => (
-                <li><span>{what}</span><span>{how}</span><strong>{value}</strong></li>
-              ))}
-            </ul>
-            <details>
-              <summary>{action} <Icon name="down" size={14} /></summary>
-              {index === 0 ? (
-                <label class="ph-field">
-                  <span>Sample notes · Edit to try it</span>
-                  <textarea class="ph-control" rows="4" autocomplete="off" spellcheck="false">{detail}</textarea>
-                </label>
-              ) : <p>{detail}</p>}
-            </details>
           </div>
         </div>
       ))}

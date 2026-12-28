@@ -1,0 +1,50 @@
+---
+import Icon from './Icon.astro';
+import Wordmark from './Wordmark.astro';
+
+const stops = [
+  { name: 'Garden Gate', included: true },
+  { name: 'Willow Bend', included: false },
+  { name: 'Stone Bridge', included: true },
+  { name: 'North Lookout', included: false },
+];
+---
+
+<div class="file-demo">
+  <div class="sample-panel">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col"><Icon name="doc" size={14} /> trail.csv</th>
+          <th scope="col"><Icon name="doc" size={14} /> route.txt</th>
+        </tr>
+      </thead>
+      <tbody>
+        {stops.map(({ name, included }) => (
+          <tr>
+            <th scope="row">{name}</th>
+            <td>
+              <label class="ph-check">
+                <input type="checkbox" checked={included} value={name} aria-label={'Include ' + name + ' in route.txt'} disabled />
+                <span>Included</span><span>Missing</span>
+              </label>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="file-controls" hidden>
+      <span>Toggle stops to compare.</span>
+      <button type="button" class="text-link"><Icon name="again" size={14} /> Reset stops</button>
+    </div>
+  </div>
+  <Wordmark width={54} />
+  <output>Willow Bend and North Lookout are missing from route.txt.</output>
+  <details>
+    <summary>Edit sample notes <Icon name="down" size={14} /></summary>
+    <label class="ph-field">
+      <span>Draft notes for the guide</span>
+      <textarea class="ph-control" rows="3" autocomplete="off">Check the route with the trail crew before printing.</textarea>
+    </label>
+  </details>
+</div>
