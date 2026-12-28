@@ -1038,6 +1038,7 @@ impl AgentRuntime {
                     None => Some(guarded_call.await),
                 }
             };
+            self.apply_token_usage(&sink.take_retry_usage());
             // An adapter can observe cancellation before the outer select does.
             let Some(streamed) = streamed.filter(|_| !self.stop_requested()) else {
                 if let Some(response) = sink.take_response() {

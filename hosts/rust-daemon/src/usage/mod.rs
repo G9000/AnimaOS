@@ -108,6 +108,42 @@ impl PricingSource {
     }
 }
 
+/// Calls beyond the step limit grouped by fallback model and reporting status.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FallbackUsage {
+    provider: String,
+    model: String,
+    usage: TokenUsage,
+    coverage: UsageCoverage,
+}
+
+impl FallbackUsage {
+    pub(crate) fn record(
+        groups: &mut Vec<Self>,
+        (provider, model): (&str, &str),
+        usage: &TokenUsage,
+        status: Option<TokenUsageStatus>,
+    ) {
+        let mut coverage = UsageCoverage::default();
+        if let Some(status) = status {
+            coverage.record(status);
+        }
+        if let Some(group) = groups.iter_mut().find(|group| {
+            group.provider == provider && group.model == model && group.coverage.status() == status
+        }) {
+            group.usage.saturating_add(usage);
+            group.coverage.add(coverage);
+        } else {
+            groups.push(Self {
+                provider: provider.to_owned(),
+                model: model.to_owned(),
+                usage: usage.clone(),
+                coverage,
+            });
+        }
+    }
+}
+
 /// Separate counters allow concurrent runs, rollback and capped step lists
 /// to preserve coverage without treating a numeric zero as an absence.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,9 +299,8 @@ fn saturating_sub(total: &TokenUsage, used: &TokenUsage) -> TokenUsage {
     }
 }
 
-/// One record per `RunStepUsage` (id = the step id), plus one `<runId>:rest`
-/// record for any usage the run total holds beyond the steps (a run past the
-/// step cap). Only unmarked legacy zeros keep their old no-row behavior.
+/// One row per retained step. Beyond the cap, keep fallback charges separate
+/// from the primary's remainder. Legacy runs only have the primary remainder.
 pub(crate) fn usage_records_for_run(
     run: &RunRecord,
     overrides: &[PricingOverride],
@@ -319,9 +354,24 @@ pub(crate) fn usage_records_for_run(
             overrides,
         ));
     }
+    let at_ms = run.finished_at_ms.unwrap_or(fallback_ms);
+    for (index, group) in run.fallback_overflow.iter().enumerate() {
+        accounted.saturating_add(&group.usage);
+        remainder.subtract(group.coverage);
+        records.push(usage_record_with_status(
+            &call(
+                format!("{}:rest:{}", run.id, index + 1),
+                0,
+                at_ms,
+                Some((&group.provider, &group.model)),
+            ),
+            &group.usage,
+            group.coverage.status(),
+            overrides,
+        ));
+    }
     let rest = saturating_sub(&run.usage, &accounted);
     if rest.total_tokens > 0 || !remainder.is_empty() {
-        let at_ms = run.finished_at_ms.unwrap_or(fallback_ms);
         records.push(usage_record_with_status(
             &call(format!("{}:rest", run.id), 0, at_ms, None),
             &rest,

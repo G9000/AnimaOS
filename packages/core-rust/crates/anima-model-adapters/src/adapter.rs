@@ -202,7 +202,7 @@ impl ProviderModelAdapter {
         credential: ProviderCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let api_key = self.key_required(&credential, "ANTHROPIC_API_KEY", "anthropic")?;
         let response = self
             .client
@@ -221,7 +221,10 @@ impl ProviderModelAdapter {
             request_contains_images(request),
         )
         .await?;
-        parse_anthropic_response(&payload)
+        Ok((
+            parse_anthropic_response(&payload)?,
+            json_usage_complete(&payload, "anthropic"),
+        ))
     }
 
     async fn generate_google(
@@ -229,7 +232,7 @@ impl ProviderModelAdapter {
         credential: ProviderCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let api_key = self.key_required(&credential, "GOOGLE_API_KEY", "google")?;
         let endpoint = format!(
             "{}/v1beta/models/{}:generateContent",
@@ -252,7 +255,10 @@ impl ProviderModelAdapter {
             request_contains_images(request),
         )
         .await?;
-        parse_google_response(&payload)
+        Ok((
+            parse_google_response(&payload)?,
+            json_usage_complete(&payload, "google"),
+        ))
     }
 
     async fn generate_openai_compatible(
@@ -263,7 +269,7 @@ impl ProviderModelAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         shape: OpenAiRequestShape,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let mut body = build_openai_compatible_body(config, request)?;
         shape_openai_body(&mut body, shape);
         let mut builder = self
@@ -285,7 +291,10 @@ impl ProviderModelAdapter {
             request_contains_images(request),
         )
         .await?;
-        parse_openai_compatible_response(&payload, provider_name)
+        Ok((
+            parse_openai_compatible_response(&payload, provider_name)?,
+            json_usage_complete(&payload, "openai"),
+        ))
     }
 
     async fn generate_ollama_native(
@@ -293,7 +302,7 @@ impl ProviderModelAdapter {
         credential: &ProviderCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let mut builder = self
             .client
             .post(ollama_native_endpoint(&credential.base_url))
@@ -317,7 +326,10 @@ impl ProviderModelAdapter {
             request_contains_images(request),
         )
         .await?;
-        parse_ollama_response(&payload)
+        Ok((
+            parse_ollama_response(&payload)?,
+            json_usage_complete(&payload, "ollama"),
+        ))
     }
 
     async fn stream_anthropic(
@@ -692,7 +704,7 @@ impl ProviderModelAdapter {
         &self,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let requested = config
             .provider
             .as_deref()
@@ -719,7 +731,7 @@ impl ProviderModelAdapter {
         credential: ProviderCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
-    ) -> Result<ModelGenerateResponse, String> {
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let definition = &entry.definition;
         match entry.kind {
             ProviderKind::Anthropic => self.generate_anthropic(credential, config, request).await,
@@ -973,6 +985,16 @@ impl ModelAdapter for ProviderModelAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
+        self.generate_with_usage(config, request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         self.generate_inner(config, request)
             .await
             .map_err(|error| request_error(error, request_contains_images(request)))

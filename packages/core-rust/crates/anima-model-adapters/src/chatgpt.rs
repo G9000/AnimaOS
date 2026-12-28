@@ -126,13 +126,10 @@ impl ModelAdapter for ChatGptResponsesAdapter {
         request: &ModelGenerateRequest,
         context: &ModelCallContext,
     ) -> Result<ModelGenerateResponse, String> {
-        let sink = FinalSink(Mutex::new(None));
+        let sink = FinalSink::default();
         self.stream_controlled(config, request, &sink, context)
             .await?;
-        sink.0
-            .into_inner()
-            .map_err(|_| "ChatGPT response lock failed")?
-            .ok_or("ChatGPT stream ended without a completed response".into())
+        sink.finish().map(|(response, _)| response)
     }
 
     async fn stream_controlled(
@@ -205,12 +202,19 @@ impl ModelAdapter for ChatGptResponsesAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
-        let sink = FinalSink(Mutex::new(None));
+        self.generate_with_usage(config, request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
+        let sink = FinalSink::default();
         self.stream(config, request, &sink).await?;
-        sink.0
-            .into_inner()
-            .map_err(|_| "ChatGPT response lock failed".to_owned())?
-            .ok_or_else(|| "ChatGPT stream ended without a completed response".into())
+        sink.finish()
     }
 
     async fn stream(
@@ -223,13 +227,41 @@ impl ModelAdapter for ChatGptResponsesAdapter {
     }
 }
 
-struct FinalSink(Mutex<Option<ModelGenerateResponse>>);
+#[derive(Default)]
+struct FinalSink {
+    response: Mutex<Option<ModelGenerateResponse>>,
+    attested: Mutex<Option<TokenUsage>>,
+}
+
+impl FinalSink {
+    fn finish(self) -> Result<(ModelGenerateResponse, bool), String> {
+        let response = self
+            .response
+            .into_inner()
+            .map_err(|_| "ChatGPT response lock failed")?
+            .ok_or("ChatGPT stream ended without a completed response")?;
+        let attested = self
+            .attested
+            .into_inner()
+            .map_err(|_| "ChatGPT response lock failed")?;
+        let complete = attested.as_ref() == Some(&response.usage);
+        Ok((response, complete))
+    }
+}
+
 #[async_trait]
 impl ModelStreamSink for FinalSink {
+    async fn complete_usage(&self, usage: TokenUsage) -> Result<(), String> {
+        *self
+            .attested
+            .lock()
+            .map_err(|_| "ChatGPT response lock failed")? = Some(usage);
+        Ok(())
+    }
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String> {
         if let ModelStreamFrame::Final(response) = frame {
             *self
-                .0
+                .response
                 .lock()
                 .map_err(|_| "ChatGPT response lock failed".to_owned())? = Some(response);
         }

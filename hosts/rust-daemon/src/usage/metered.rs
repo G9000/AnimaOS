@@ -48,7 +48,8 @@ pub(crate) struct MeteredCall {
 impl Metered {
     fn record(
         &self,
-        config: &AgentConfig,
+        provider: Option<&str>,
+        model: &str,
         at_ms: u64,
         started: Instant,
         usage: &TokenUsage,
@@ -59,8 +60,8 @@ impl Metered {
             usage_status: usage.reporting_status(attested),
             at_ms,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            provider: config.provider.clone(),
-            model: config.model.clone(),
+            provider: provider.map(str::to_owned),
+            model: model.to_owned(),
         });
     }
     pub(crate) fn new(inner: Arc<dyn ModelAdapter>) -> Self {
@@ -98,17 +99,12 @@ impl ModelAdapter for Metered {
         request: &ModelGenerateRequest,
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<ModelGenerateResponse, String> {
-        let at_ms = now_millis();
-        let started = Instant::now();
-        let capture = MeteredFinal {
-            downstream: None,
-            observation: StdMutex::default(),
-        };
+        let capture = MeteredFinal::new(self, None);
         let result = self
             .inner
             .stream_controlled(config, request, &capture, context)
             .await;
-        let response = capture.finish(self, config, at_ms, started)?;
+        let response = capture.finish(config)?;
         result?;
         response.ok_or("Metered model stream ended without a final response".into())
     }
@@ -120,17 +116,12 @@ impl ModelAdapter for Metered {
         sink: &dyn anima_core::ModelStreamSink,
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<(), String> {
-        let at_ms = now_millis();
-        let started = Instant::now();
-        let capture = MeteredFinal {
-            downstream: Some(sink),
-            observation: StdMutex::default(),
-        };
+        let capture = MeteredFinal::new(self, Some(sink));
         let result = self
             .inner
             .stream_controlled(config, request, &capture, context)
             .await;
-        let _ = capture.finish(self, config, at_ms, started)?;
+        let _ = capture.finish(config)?;
         result
     }
 
@@ -139,62 +130,145 @@ impl ModelAdapter for Metered {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
+        self.generate_with_usage(config, request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
         let at_ms = now_millis();
         let started = Instant::now();
-        let response = self.inner.generate(config, request).await?;
-        let attested = self
-            .generated_usage_is_complete(&response)
-            .then_some(&response.usage);
-        self.record(config, at_ms, started, &response.usage, attested);
-        Ok(response)
+        let (response, complete) = self.inner.generate_with_usage(config, request).await?;
+        let attested = complete.then_some(&response.usage);
+        self.record(
+            config.provider.as_deref(),
+            &config.model,
+            at_ms,
+            started,
+            &response.usage,
+            attested,
+        );
+        Ok((response, complete))
     }
 }
 
 struct MeteredFinal<'a> {
+    meter: &'a Metered,
     downstream: Option<&'a dyn anima_core::ModelStreamSink>,
     observation: StdMutex<MeteredObservation>,
 }
 
-#[derive(Default)]
 struct MeteredObservation {
+    at_ms: u64,
+    started: Instant,
+    source: Option<(Option<String>, String)>,
     response: Option<ModelGenerateResponse>,
     partial: Option<TokenUsage>,
     attested: Option<TokenUsage>,
 }
 
-impl MeteredFinal<'_> {
-    fn finish(
+impl Default for MeteredObservation {
+    fn default() -> Self {
+        Self {
+            at_ms: now_millis(),
+            started: Instant::now(),
+            source: None,
+            response: None,
+            partial: None,
+            attested: None,
+        }
+    }
+}
+
+impl MeteredObservation {
+    fn record(
         self,
         meter: &Metered,
-        config: &AgentConfig,
-        at_ms: u64,
-        started: Instant,
-    ) -> Result<Option<ModelGenerateResponse>, String> {
+        provider: Option<&str>,
+        model: &str,
+    ) -> Option<ModelGenerateResponse> {
         let MeteredObservation {
+            at_ms,
+            started,
+            source,
             mut response,
             partial,
             attested,
-        } = self
-            .observation
-            .into_inner()
-            .map_err(|_| "Metered response unavailable")?;
+        } = self;
+        let (provider, model) = source
+            .as_ref()
+            .map_or((provider, model), |(p, m)| (p.as_deref(), m.as_str()));
         let observed = attested.as_ref().or(partial.as_ref());
         if let Some(reply) = &mut response {
             if reply.usage == TokenUsage::default() {
                 reply.usage = observed.cloned().unwrap_or_default();
             }
-            meter.record(config, at_ms, started, &reply.usage, attested.as_ref());
+            meter.record(
+                provider,
+                model,
+                at_ms,
+                started,
+                &reply.usage,
+                attested.as_ref(),
+            );
         } else if let Some(usage) = observed {
-            meter.record(config, at_ms, started, usage, attested.as_ref());
+            meter.record(provider, model, at_ms, started, usage, attested.as_ref());
         }
-        Ok(response)
+        response
+    }
+}
+
+impl<'a> MeteredFinal<'a> {
+    fn new(meter: &'a Metered, downstream: Option<&'a dyn anima_core::ModelStreamSink>) -> Self {
+        Self {
+            meter,
+            downstream,
+            observation: StdMutex::default(),
+        }
+    }
+
+    fn finish(self, config: &AgentConfig) -> Result<Option<ModelGenerateResponse>, String> {
+        let observed = self
+            .observation
+            .into_inner()
+            .map_err(|_| "Metered response unavailable")?;
+        Ok(observed.record(self.meter, config.provider.as_deref(), &config.model))
     }
 }
 
 #[async_trait]
 impl anima_core::ModelStreamSink for MeteredFinal<'_> {
+    fn begin_attempt(&self, provider: Option<&str>, model: &str) {
+        let observed = std::mem::replace(
+            &mut *self
+                .observation
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+            MeteredObservation {
+                source: Some((provider.map(str::to_owned), model.to_owned())),
+                ..MeteredObservation::default()
+            },
+        );
+        let _ = observed.record(self.meter, provider, model);
+        if let Some(sink) = self.downstream {
+            sink.begin_attempt(provider, model);
+        }
+    }
+
     async fn emit(&self, frame: anima_core::ModelStreamFrame) -> Result<(), String> {
         match &frame {
+            anima_core::ModelStreamFrame::Served {
+                provider, model, ..
+            } => {
+                self.observation
+                    .lock()
+                    .map_err(|_| "Metered response unavailable")?
+                    .source = Some((Some(provider.clone()), model.clone()));
+            }
             anima_core::ModelStreamFrame::Final(response) => {
                 self.observation
                     .lock()
@@ -206,6 +280,13 @@ impl anima_core::ModelStreamSink for MeteredFinal<'_> {
                     .lock()
                     .map_err(|_| "Metered response unavailable")?
                     .partial = Some(usage.clone());
+            }
+            anima_core::ModelStreamFrame::TextDelta(text) if !text.is_empty() => {
+                self.observation
+                    .lock()
+                    .map_err(|_| "Metered response unavailable")?
+                    .partial
+                    .get_or_insert_default();
             }
             _ => {}
         }
@@ -412,6 +493,43 @@ mod tests {
 
     fn shared_state() -> SharedDaemonState {
         Arc::new(RwLock::new(DaemonState::new()))
+    }
+
+    #[tokio::test]
+    async fn retries_preserve_reported_costs_without_transferring_attestations() {
+        let meter = meter(Reply::Fail);
+        let sink = MeteredFinal::new(&meter, None);
+        sink.begin_attempt(Some("openai"), "gpt-x-mini");
+        sink.complete_usage(tokens(7, 0)).await.unwrap();
+        sink.begin_attempt(Some("skipped"), "no-counters");
+        sink.begin_attempt(Some("anthropic"), "fallback");
+        sink.emit(ModelStreamFrame::Served {
+            provider: "anthropic".into(),
+            model: "fallback".into(),
+            reason: "overloaded".into(),
+        })
+        .await
+        .unwrap();
+        sink.emit(ModelStreamFrame::Final(ModelGenerateResponse {
+            content: Content::default(),
+            tool_calls: None,
+            usage: TokenUsage::default(),
+            stop_reason: ModelStopReason::End,
+        }))
+        .await
+        .unwrap();
+        assert_eq!(
+            sink.finish(&config()).unwrap().unwrap().usage.total_tokens,
+            0
+        );
+        let calls = meter.take();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].provider.as_deref(), Some("openai"));
+        assert_eq!(calls[0].usage.total_tokens, 7);
+        assert_eq!(calls[0].usage_status, TokenUsageStatus::Known);
+        assert_eq!(calls[1].provider.as_deref(), Some("anthropic"));
+        assert_eq!(calls[1].model, "fallback");
+        assert_eq!(calls[1].usage_status, TokenUsageStatus::Unknown);
     }
 
     #[tokio::test]

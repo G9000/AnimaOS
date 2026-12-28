@@ -65,6 +65,9 @@ pub enum ModelStreamFrame {
 #[async_trait]
 pub trait ModelStreamSink: Send + Sync {
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String>;
+    /// Identify a physical attempt before it can emit usage, even if it never reaches Final.
+    fn begin_attempt(&self, _provider: Option<&str>, _model: &str) {}
+
     /// An adapter may attest complete provider counters separately from a Final
     /// whose normalized usage may contain defaults for missing statistics.
     async fn complete_usage(&self, _usage: TokenUsage) -> Result<(), String> {
@@ -94,6 +97,18 @@ pub trait ModelAdapter: Send + Sync {
         false
     }
 
+    /// Returns the response and whether its usage was reported in full. Adapters
+    /// that normalize missing counters to zero can preserve that evidence here.
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
+        let response = self.generate(config, request).await?;
+        let complete = self.generated_usage_is_complete(&response);
+        Ok((response, complete))
+    }
+
     async fn generate_controlled(
         &self,
         config: &AgentConfig,
@@ -107,16 +122,16 @@ pub trait ModelAdapter: Send + Sync {
         permit.revalidate().await?;
         let dispatch = crate::execution_limits::ModelDispatchState::default();
         let result = context
-            .dispatch(&dispatch, self.generate(config, &request))
+            .dispatch(&dispatch, self.generate_with_usage(config, &request))
             .await;
         let outcome = if !dispatch.started() {
             crate::execution_limits::SettlementOutcome::ProvenNeverSent
         } else {
             match &result {
-                Ok(response) if self.generated_usage_is_complete(response) => {
+                Ok((response, true)) => {
                     crate::execution_limits::SettlementOutcome::Known(response.usage.clone())
                 }
-                Ok(response) => crate::execution_limits::SettlementOutcome::Unknown {
+                Ok((response, false)) => crate::execution_limits::SettlementOutcome::Unknown {
                     observed: Some(response.usage.clone()),
                 },
                 Err(_) => permit.observed_outcome(),
@@ -130,7 +145,7 @@ pub trait ModelAdapter: Send + Sync {
                 .finish_with_retirement(outcome, physical_retired)
                 .await;
         }
-        result
+        result.map(|(response, _)| response)
     }
 
     async fn stream_controlled(
@@ -180,8 +195,8 @@ pub trait ModelAdapter: Send + Sync {
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
     ) -> Result<(), String> {
-        let response = self.generate(config, request).await?;
-        if self.generated_usage_is_complete(&response) {
+        let (response, complete) = self.generate_with_usage(config, request).await?;
+        if complete {
             sink.complete_usage(response.usage.clone()).await?;
         }
         let _ = sink.emit(ModelStreamFrame::Final(response)).await;

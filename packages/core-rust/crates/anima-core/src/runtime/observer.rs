@@ -93,6 +93,19 @@ pub trait RunObserver: Send + Sync {
             usage: usage.clone(),
         });
     }
+
+    /// Report each attempt separately, including a failed or interrupted fallback.
+    fn on_attempt_usage(
+        &self,
+        step_id: &str,
+        usage: &TokenUsage,
+        status: TokenUsageStatus,
+        _provider: Option<&str>,
+        _model: &str,
+        _retrying: bool,
+    ) {
+        self.on_step_usage(step_id, usage, status);
+    }
 }
 
 /// The id of a run's `step`-th model call, counting from 1 (spec §4.5).
@@ -124,6 +137,8 @@ pub(crate) struct StepSink {
     response: Mutex<Option<ModelGenerateResponse>>,
     usage: Mutex<Option<TokenUsage>>,
     attested: Mutex<Option<TokenUsage>>,
+    attempt: Mutex<Option<(Option<String>, String)>>,
+    retry_usage: Mutex<TokenUsage>,
     served: Mutex<Option<ServedBy>>,
     repetition_watch: Mutex<RunawayStreamWatch>,
     repetition_signal: CancelSignal,
@@ -145,6 +160,8 @@ impl StepSink {
             response: Mutex::new(None),
             usage: Mutex::new(None),
             attested: Mutex::new(None),
+            attempt: Mutex::new(None),
+            retry_usage: Mutex::default(),
             served: Mutex::new(None),
             repetition_watch: Mutex::new(RunawayStreamWatch::default()),
             repetition_signal: CancelSignal::new(),
@@ -169,24 +186,48 @@ impl StepSink {
 
     /// Keep a terminal attestation even if the stream stopped before Final.
     pub(crate) fn partial_usage(&self) -> Option<TokenUsage> {
-        self.attested.lock_recover().clone().or_else(|| {
-            self.usage
-                .lock_recover()
-                .clone()
-                .filter(|usage| usage != &TokenUsage::default())
-        })
+        self.attested
+            .lock_recover()
+            .clone()
+            .or_else(|| {
+                self.usage
+                    .lock_recover()
+                    .clone()
+                    .filter(|usage| usage != &TokenUsage::default())
+            })
+            .or_else(|| {
+                // An interrupted stream can prove a call happened without reporting a count.
+                (self.attempt.lock_recover().is_some()
+                    && (self.repetition_detected() || !self.text.lock_recover().is_empty()))
+                .then(TokenUsage::default)
+            })
     }
 
     pub(crate) fn report_usage(&self, usage: &TokenUsage) {
         if let Some(observer) = &self.observer {
             let status = usage.reporting_status(self.attested.lock_recover().as_ref());
-            observer.on_step_usage(&self.step_id, usage, status);
+            if let Some((provider, model)) = self.attempt.lock_recover().take() {
+                observer.on_attempt_usage(
+                    &self.step_id,
+                    usage,
+                    status,
+                    provider.as_deref(),
+                    &model,
+                    false,
+                );
+            } else {
+                observer.on_step_usage(&self.step_id, usage, status);
+            }
         }
     }
 
     /// The fallback model that answered, when one did.
     pub(crate) fn take_served(&self) -> Option<ServedBy> {
         self.served.lock_recover().take()
+    }
+
+    pub(crate) fn take_retry_usage(&self) -> TokenUsage {
+        std::mem::take(&mut *self.retry_usage.lock_recover())
     }
 
     pub(crate) fn take_response(&self) -> Option<ModelGenerateResponse> {
@@ -200,6 +241,34 @@ impl StepSink {
 
 #[async_trait]
 impl ModelStreamSink for StepSink {
+    fn begin_attempt(&self, provider: Option<&str>, model: &str) {
+        let source = (provider.map(str::to_owned), model.to_owned());
+        let Some((previous_provider, previous_model)) = self.attempt.lock_recover().replace(source)
+        else {
+            return;
+        };
+        let attested = self.attested.lock_recover().take();
+        let partial = self
+            .usage
+            .lock_recover()
+            .take()
+            .filter(|u| u != &TokenUsage::default());
+        *self.served.lock_recover() = None;
+        if let Some(usage) = attested.as_ref().or(partial.as_ref()) {
+            self.retry_usage.lock_recover().saturating_add(usage);
+            if let Some(observer) = &self.observer {
+                observer.on_attempt_usage(
+                    &self.step_id,
+                    usage,
+                    usage.reporting_status(attested.as_ref()),
+                    previous_provider.as_deref(),
+                    &previous_model,
+                    true,
+                );
+            }
+        }
+    }
+
     async fn complete_usage(&self, usage: TokenUsage) -> Result<(), String> {
         *self.attested.lock_recover() = Some(usage);
         Ok(())

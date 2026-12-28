@@ -236,6 +236,21 @@ struct AttemptSink<'a> {
     committed: AtomicBool,
 }
 
+impl<'a> AttemptSink<'a> {
+    fn new(
+        sink: &'a dyn ModelStreamSink,
+        served: Option<ModelStreamFrame>,
+        choice: &AgentConfig,
+    ) -> Self {
+        sink.begin_attempt(choice.provider.as_deref(), &choice.model);
+        Self {
+            sink,
+            served: Mutex::new(served),
+            committed: AtomicBool::new(false),
+        }
+    }
+}
+
 #[async_trait]
 impl ModelStreamSink for AttemptSink<'_> {
     async fn emit(&self, frame: ModelStreamFrame) -> Result<(), String> {
@@ -305,11 +320,7 @@ impl ModelAdapter for FallbackModelAdapter {
         self.through_chain(config, |choice, served| async move {
             let fitted = fit_fallback(config, &choice, request);
             let request = fitted.as_ref().unwrap_or(request);
-            let attempt = AttemptSink {
-                sink,
-                served: Mutex::new(served),
-                committed: AtomicBool::new(false),
-            };
+            let attempt = AttemptSink::new(sink, served, &choice);
             let mut result = match context.check_live() {
                 Ok(()) => {
                     self.inner
@@ -323,6 +334,7 @@ impl ModelAdapter for FallbackModelAdapter {
                 && context.check_live().is_ok()
             {
                 if let Some(smaller) = overflow_retry(&choice, request) {
+                    sink.begin_attempt(choice.provider.as_deref(), &choice.model);
                     result = self
                         .inner
                         .stream_controlled(&choice, &smaller, &attempt, context)
@@ -365,14 +377,11 @@ impl ModelAdapter for FallbackModelAdapter {
         self.through_chain(config, |choice, served| async move {
             let fitted = fit_fallback(config, &choice, request);
             let request = fitted.as_ref().unwrap_or(request);
-            let attempt = AttemptSink {
-                sink,
-                served: Mutex::new(served),
-                committed: AtomicBool::new(false),
-            };
+            let attempt = AttemptSink::new(sink, served, &choice);
             let mut result = self.inner.stream(&choice, request, &attempt).await;
             if overflowed(&result) && !attempt.committed.load(Ordering::SeqCst) {
                 if let Some(smaller) = overflow_retry(&choice, request) {
+                    sink.begin_attempt(choice.provider.as_deref(), &choice.model);
                     result = self.inner.stream(&choice, &smaller, &attempt).await;
                 }
             }

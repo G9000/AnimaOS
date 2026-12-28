@@ -351,6 +351,8 @@ pub(crate) struct RunRecord {
     pub(crate) action_receipts: Vec<super::ActionReceipt>,
     #[serde(default)]
     pub(crate) steps: Vec<RunStepUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) fallback_overflow: Vec<crate::usage::FallbackUsage>,
     #[serde(default)]
     pub(crate) usage: TokenUsage,
     #[serde(default, skip_serializing_if = "crate::usage::UsageCoverage::is_empty")]
@@ -457,6 +459,7 @@ impl RunRecord {
             unapproved_tools_at_restart: Vec::new(),
             action_receipts: Vec::new(),
             steps: Vec::new(),
+            fallback_overflow: Vec::new(),
             usage: TokenUsage::default(),
             usage_coverage: Default::default(),
             model: start.model,

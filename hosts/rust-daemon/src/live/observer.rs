@@ -218,6 +218,31 @@ impl RunObserver for RunEvents {
         );
     }
 
+    fn on_attempt_usage(
+        &self,
+        step_id: &str,
+        usage: &anima_core::TokenUsage,
+        status: anima_core::TokenUsageStatus,
+        provider: Option<&str>,
+        model: &str,
+        retrying: bool,
+    ) {
+        let inner = &self.inner;
+        let source = provider
+            .filter(|p| {
+                Some(*p) != inner.primary_provider.as_deref() || model != inner.primary_model
+            })
+            .map(|p| (p, model));
+        inner.hub.runs().record_attempt_usage(
+            &inner.run_id,
+            step_id,
+            usage.clone(),
+            status,
+            source,
+            retrying,
+        );
+    }
+
     fn on_frame(&self, frame: RunFrame) {
         let inner = &self.inner;
         match frame {

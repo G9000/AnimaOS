@@ -61,6 +61,20 @@ impl ModelAdapter for OwnedModel {
     fn single_attempt_contract(&self) -> bool {
         self.inner.single_attempt_contract()
     }
+    fn generated_usage_is_complete(&self, response: &ModelGenerateResponse) -> bool {
+        self.inner.generated_usage_is_complete(response)
+    }
+    async fn generate_with_usage(
+        &self,
+        config: &AgentConfig,
+        request: &ModelGenerateRequest,
+    ) -> Result<(ModelGenerateResponse, bool), String> {
+        self.guard(
+            async { self.inner.generate_with_usage(config, request).await },
+            None,
+        )
+        .await
+    }
     async fn generate(
         &self,
         config: &AgentConfig,

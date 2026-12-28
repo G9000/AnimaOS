@@ -270,14 +270,14 @@ async fn subscription_failed_stream_uses_response_error_and_top_level_code_witho
         .await;
         let mut adapter = ChatGptResponsesAdapter::new("fake".into(), "account".into()).unwrap();
         adapter.endpoint = endpoint;
-        let sink = FinalSink(Mutex::new(None));
+        let sink = FinalSink::default();
         let error = adapter
             .stream(&config(), &request(), &sink)
             .await
             .unwrap_err();
         assert!(error.contains(&expected_code), "{error}");
         assert!(!error.contains("secret-sentinel"));
-        assert!(sink.0.lock().unwrap().is_none());
+        assert!(sink.response.lock().unwrap().is_none());
         task.abort();
     }
 }
@@ -334,7 +334,7 @@ async fn attachment_error_subscription_http_and_frames_keep_static_diagnostics()
             let error = adapter.generate(&config(), request).await.unwrap_err();
             assert!(!error.contains("aGVsbG8="));
             let error = adapter
-                .stream(&config(), request, &FinalSink(Mutex::new(None)))
+                .stream(&config(), request, &FinalSink::default())
                 .await
                 .unwrap_err();
             assert!(!error.contains("aGVsbG8="));
@@ -638,7 +638,11 @@ async fn subscription_retains_completed_items_when_terminal_output_is_empty() {
         .await;
         let mut adapter = ChatGptResponsesAdapter::new("fake".into(), "account".into()).unwrap();
         adapter.endpoint = endpoint;
-        let response = adapter.generate(&config(), &request()).await.unwrap();
+        let (response, complete) = adapter
+            .generate_with_usage(&config(), &request())
+            .await
+            .unwrap();
+        assert!(!complete, "an inferred total is not provider evidence");
         assert_eq!(response.content.text, "Checking");
         assert_eq!(response.tool_calls.unwrap()[0].id, "call_1");
         assert_eq!(response.usage.total_tokens, 5);
@@ -675,14 +679,17 @@ async fn subscription_stream_retains_its_own_event_limit() {
         let body = format!(":{}\n\n{}", "x".repeat(size - 1), completed_sse());
         let response =
             reqwest::Response::from(axum::http::Response::new(reqwest::Body::from(body)));
-        let sink = FinalSink(Mutex::new(None));
+        let sink = FinalSink::default();
         let result = consume(response, &sink).await;
         if allowed {
             result.unwrap();
-            assert_eq!(sink.0.into_inner().unwrap().unwrap().content.text, "ok");
+            assert_eq!(
+                sink.response.into_inner().unwrap().unwrap().content.text,
+                "ok"
+            );
         } else {
             assert_eq!(result.unwrap_err(), malformed());
-            assert!(sink.0.into_inner().unwrap().is_none());
+            assert!(sink.response.into_inner().unwrap().is_none());
         }
     }
 }
@@ -741,7 +748,11 @@ async fn subscription_http_uses_only_subscription_auth_and_normalizes_stream() {
     let mut adapter =
         ChatGptResponsesAdapter::new("fake-subscription".into(), "test-account".into()).unwrap();
     adapter.endpoint = endpoint;
-    let response = adapter.generate(&config(), &request()).await.unwrap();
+    let (response, complete) = adapter
+        .generate_with_usage(&config(), &request())
+        .await
+        .unwrap();
+    assert!(complete);
     assert_eq!(response.content.text, "Hello 世界");
     assert_eq!(response.usage.total_tokens, 5);
     task.abort();

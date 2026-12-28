@@ -60,6 +60,8 @@ pub(crate) enum Step {
     Tools(Vec<ToolCall>),
     /// Fails the call with this error.
     Fail(&'static str),
+    /// An overloaded stream failed before text, after reporting counters.
+    FailAfterUsage { usage: TokenUsage, complete: bool },
     /// Streams these chunks, then never finishes: the call ends only when
     /// the run drops it (a stop).
     Hold(Vec<&'static str>),
@@ -284,7 +286,9 @@ impl ModelAdapter for ScriptedModel {
         }
         match self.next_secondary(request) {
             Step::Text(chunks) => Ok(response(chunks.concat(), None)),
-            Step::Report { .. } => Err("Report requires the streaming fixture".into()),
+            Step::Report { .. } | Step::FailAfterUsage { .. } => {
+                Err("Report requires the streaming fixture".into())
+            }
             Step::Tools(calls) => Ok(response(String::new(), Some(calls))),
             Step::Fail(error) => Err(error.to_string()),
             Step::Hold(_) | Step::HoldAfterUsage(..) => std::future::pending().await,
@@ -300,6 +304,13 @@ impl ModelAdapter for ScriptedModel {
     ) -> Result<(), String> {
         self.configs.lock().unwrap().push(config.clone());
         match self.next(request).await {
+            Step::FailAfterUsage { usage, complete } => {
+                sink.emit(ModelStreamFrame::Usage(usage.clone())).await?;
+                if complete {
+                    sink.complete_usage(usage).await?;
+                }
+                Err("Anthropic stream error: overloaded_error".into())
+            }
             Step::Report { usage, complete } => {
                 let mut response = response("ok".into(), None);
                 if complete {
