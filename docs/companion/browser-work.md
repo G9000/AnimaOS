@@ -48,15 +48,17 @@ agent can open and inspect pages under the network policy. Clicking, filling
 forms and transferring files require the corresponding additional permissions.
 
 The page summary includes visible text, control labels and states such as
-checked, selected, disabled or invalid. A dropdown can be changed by its visible
-option label. Controls with a current reference can be addressed directly.
+checked, selected, disabled or invalid. On interactive pages, use the visible
+option label to change a dropdown. A different option with the same internal
+value will not match. Controls with a current reference can be addressed directly.
 On long pages the summary favors the current view and shares space between
 the main content and navigation. If a result is missing, ask the agent to
 scroll toward it. A new observation can reveal different controls.
 During the turn, the model gets the latest page in full within those limits.
 Earlier views become short, untrusted excerpts with the URL, selected states,
-headings and attachment references. Their controls have expired. The original
-tool results stay in the saved conversation.
+headings and attachment references. A successful download also returns fresh
+controls and expires the previous ones. The original tool results stay in the
+saved conversation.
 The worker checks for changes to the observed page and field values before a click.
 The worker omits editable field values from the structured summary. Screenshots,
 URLs and text repeated elsewhere on the page can still contain private data.
@@ -102,8 +104,9 @@ selected search origin. The request must start during the action or within
 1.5 seconds of its end. The worker closes other action permissions before
 waiting for the page to update. It checks the main frame, origin, search
 fields and response type, and rejects cookies, authorization headers and
-redirects. It never retries a search. A scroll, screenshot or observation
-does not open a search window.
+redirects. It waits briefly for results to render without repeating the search.
+If the page still shows the old results, inspect the page again. A scroll,
+screenshot or observation does not open a search window.
 
 CSV, text, JSON, PDF, PNG and JPEG use generated filenames and owned attachment
 IDs; native browser-managed downloads remain disabled. Public pages receive no
@@ -130,7 +133,8 @@ Update the daemon and worker together, then refresh the setup hashes as describe
 above. Custom Rust adapters that construct `BrowserNode` should use `Some(reference)`
 for a current target and `None` for plain text or disabled controls. Use an empty
 `states` vector when there are no flags. The wire format omits both absent targets
-and empty state lists.
+and empty state lists. When constructing `BrowserInteractive`, set
+`typesense_origin` to `None` unless the owner approved a secondary search origin.
 
 Run `bun run --filter core-rust browser-worker-test` on Windows with the paired
 Chromium installed. The interactive test opens real Chromium against a controlled

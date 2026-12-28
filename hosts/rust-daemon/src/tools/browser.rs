@@ -10,7 +10,7 @@ pub(crate) fn browser_observation_view(
     name: &str,
     text: &str,
 ) -> Option<anima_core::tool_output_pruning::ToolObservationView> {
-    if !matches!(name, "browser_navigate" | "browser_observe" | "browser_act") {
+    if !is_browser_tool(name) {
         return None;
     }
     let (header, page) = text

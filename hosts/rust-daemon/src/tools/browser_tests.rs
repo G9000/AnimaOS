@@ -1015,6 +1015,12 @@ async fn m46_accepted_csv_is_an_owned_attachment_after_disposal_without_private_
     let artifact = scope.artifacts[0].clone();
     assert!(artifact.id.starts_with("att-"));
     assert_eq!(artifact.sha256, digest(CSV));
+    let downloaded = &result.data.as_ref().unwrap().text;
+    assert!(downloaded.contains("node-2"));
+    let view = browser_observation_view("browser_transfer", downloaded)
+        .expect("a completed download supersedes the previous page controls");
+    assert!(view.earlier.contains(&artifact.id));
+    assert!(!view.earlier.contains("node-2"));
     assert_eq!(
         f.approved(call(
             "observe-again",
@@ -1141,7 +1147,7 @@ fn earlier_browser_evidence_keeps_selections_and_artifacts_without_live_witnesse
     assert!(!summary.contains("secret-witness") && !summary.contains(r#""id":"expired""#));
     assert_eq!(summary.lines().count(), 1);
     assert!(summary.len() < 1500);
-    assert!(browser_observation_view("browser_transfer", &text).is_none());
+    assert!(browser_observation_view("browser_transfer", "no page returned").is_none());
     assert!(browser_observation_view("memory_search", &text).is_none());
     assert!(browser_observation_view("browser_navigate", "untrusted content").is_none());
     assert!(browser_observation_view(

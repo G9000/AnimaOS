@@ -3529,6 +3529,8 @@ export async function createMaintainedSession(bootstrap, dependencies) {
       fail('stale');
   }
   async function observe(artifacts = [], afterScroll = false) {
+    const scrollDeadline = afterScroll ? now() + 1000 : 0;
+    if (afterScroll) endEffect();
     // Asynchronous JS forms may mutate while their read-only evidence is being
     // collected. Re-read evidence only; never repeat the dispatched action.
     for (let attempt = 0; ; attempt++) {
@@ -3548,7 +3550,7 @@ export async function createMaintainedSession(bootstrap, dependencies) {
         if (
           !(error instanceof BrowserWorkerError) ||
           error.code !== 'stale' ||
-          attempt >= 2
+          (attempt >= 2 && now() >= scrollDeadline)
         )
           throw error;
         timeout();
@@ -3626,19 +3628,24 @@ export async function createMaintainedSession(bootstrap, dependencies) {
     }
     network.search = undefined;
     if (search.settled) {
-      // Fulfillment precedes rendering. Wait for two consecutive quiet reads.
+      // The old results can stay still until rendering starts. If the page
+      // already updated or the results are identical, use the bounded fallback.
       const until = now() + 750;
       let last = await documentMarker();
+      let changed = false;
       let quiet = 0;
       while (quiet < 2 && now() < until) {
         await new Promise((resolve) =>
-          setTimeout(resolve, Math.min(60, timeout())),
+          setTimeout(resolve, Math.min(60, timeout(), until - now())),
         );
         const current = await documentMarker();
-        quiet =
-          current.token === last.token && current.revision === last.revision
-            ? quiet + 1
-            : 0;
+        if (
+          current.token !== last.token ||
+          current.revision !== last.revision
+        ) {
+          changed = true;
+          quiet = 0;
+        } else if (changed) quiet++;
         last = current;
       }
     }
@@ -3797,7 +3804,10 @@ export async function createMaintainedSession(bootstrap, dependencies) {
           break;
         case 'selectOption':
           dispatched = true;
-          await handle.selectOption(operation.value, { timeout: timeout() });
+          await handle.selectOption(
+            scope.interactive ? { label: operation.value } : operation.value,
+            { timeout: timeout() },
+          );
           break;
         case 'pressKey':
           dispatched = true;

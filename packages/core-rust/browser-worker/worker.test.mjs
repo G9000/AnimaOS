@@ -411,7 +411,9 @@ test(
               method:'POST',headers:{'content-type':'application/json'},
               body:JSON.stringify({searches:[{collection:'reports',q:field.value,filter_by:recent.checked?'recent':''}]})
             });
-            document.querySelector('h1').textContent=(await res.json()).results[0].found+' reports';
+            const result=await res.json();
+            if(recent.checked) await new Promise(resolve=>setTimeout(resolve,300));
+            document.querySelector('h1').textContent=result.results[0].found+' reports';
           },120);
         }
         field.oninput=recent.onchange=update;
@@ -3326,27 +3328,30 @@ test('interactive loading announcements settle without repeating navigation or a
   }
 });
 
-test('interactive scrolling waits for the viewport to move without sending another wheel event', async () => {
+test('interactive scrolling waits for smooth movement to finish without sending another wheel event', async () => {
   const supplied = { ...bootstrap(), scope: interactiveScope(), inputs: [] };
   supplied.scope.limits.observationNodes = 1;
   const setup = adapterSetupSpy({}, 'interactive');
   pinDownloadPageSpy(setup);
   let offset = 0;
+  let target = 0;
   let wheels = 0;
   setup.page.mouse = {
     async wheel(x, y) {
       wheels++;
       setImmediate(() => {
-        offset += y;
+        target += y;
       });
     },
   };
-  setup.page.ariaSnapshotJSON = async () =>
-    ['Introduction', 'Results'].map((name, index) => ({
+  setup.page.ariaSnapshotJSON = async () => {
+    offset = Math.min(target, offset + 100);
+    return ['Introduction', 'Results'].map((name, index) => ({
       role: 'heading',
       name,
       box: { x: 50, y: 20 + 900 * index - offset, width: 250, height: 30 },
     }));
+  };
   const session = await createMaintainedSession(supplied, setup.dependencies);
   const message = (operation, document) => {
     const value = executeMessage(operation, 2, document);
@@ -3362,6 +3367,7 @@ test('interactive scrolling waits for the viewport to move without sending anoth
       message({ kind: 'scroll', deltaY: 900 }, first.document),
     );
     assert.equal(second.observation.nodes[0].label, 'Results');
+    assert.equal(offset, 900);
     assert.equal(wheels, 1);
     assert.equal(second.counters.actionsUsed, 2);
   } finally {
@@ -3753,7 +3759,7 @@ test(
       if (request.url === '/app/home' || request.url === '/app/confirmed') {
         response.setHeader('content-type', 'text/html');
         response.end(
-          '<h1>Protected report</h1><form method="post" action="/owner-confirm"><label>Owner code<input name="owner-code"></label><button>Continue as owner</button></form><label>Quantity<input name="quantity" value="1"></label><label>Period<select><option value="month">Monthly</option><option value="year">Yearly</option></select></label><button onclick="fetch(\'/report\',{method:\'POST\',body:document.querySelector(\'input[name=quantity]\').value}).then(()=>{document.body.insertAdjacentHTML(\'beforeend\',\'<a href=/report.pdf>Download PDF</a>\')})">Generate report</button>',
+          '<h1>Protected report</h1><form method="post" action="/owner-confirm"><label>Owner code<input name="owner-code"></label><button>Continue as owner</button></form><label>Quantity<input name="quantity" value="1"></label><label>Period<select><option value="Yearly">Monthly</option><option value="year">Yearly</option></select></label><button onclick="fetch(\'/report\',{method:\'POST\',body:document.querySelector(\'input[name=quantity]\').value}).then(()=>{document.body.insertAdjacentHTML(\'beforeend\',\'<a href=/report.pdf>Download PDF</a>\')})">Generate report</button>',
         );
         return;
       }
@@ -4032,7 +4038,10 @@ test(
           reply.document,
         ),
       );
-      assert.ok(find(reply, 'option', 'Yearly').states.includes('selected'));
+      assert.ok(
+        find(reply, 'option', 'Yearly').states?.includes('selected'),
+        'Select by visible label even when a different option has that value',
+      );
       assert.ok(!find(reply, 'option', 'Monthly').states?.includes('selected'));
       const generate = reply.observation.nodes.find(
         (node) => node.role === 'button' && node.label === 'Generate report',
