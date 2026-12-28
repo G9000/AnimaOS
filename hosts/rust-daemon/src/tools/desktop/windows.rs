@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::Command;
 use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
 
 use super::{
@@ -83,13 +83,13 @@ enum Reply {
     Unavailable,
 }
 
-struct Wire {
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
+struct Wire<I, O> {
+    input: I,
+    output: BufReader<O>,
     dispatched: bool,
 }
 
-impl Wire {
+impl<I: AsyncWrite + Unpin, O: AsyncRead + Unpin> Wire<I, O> {
     async fn send(&mut self, data: impl Serialize) -> Result<(), String> {
         let mut bytes = serde_json::to_vec(&data).map_err(|_| FAILED)?;
         bytes.push(b'\n');
@@ -148,11 +148,17 @@ impl Wire {
             return Err(STALE.into());
         }
         authority(journal, call, true).await?;
+        self.dispatch(action).await?;
+        Ok(None)
+    }
+
+    async fn dispatch(&mut self, action: Action<'_>) -> Result<(), String> {
         self.dispatched = true;
         self.send(action).await?;
         match self.reply().await {
-            Ok(Reply::Accepted) => Ok(None),
-            Err(error) if error == STALE => {
+            Ok(Reply::Accepted) => Ok(()),
+            // Only these two replies prove the worker stopped before invoking the control.
+            Err(error) if error == STALE || error == CLOSED => {
                 self.dispatched = false;
                 Err(error)
             }
@@ -227,4 +233,34 @@ pub(super) async fn exchange(
         return Err(UNKNOWN.into());
     }
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn desktop_dispatch_distinguishes_pre_invoke_refusals_from_uncertain_effects() {
+        for (reply, error, dispatched) in [
+            ("{\"kind\":\"closed\"}\n", CLOSED, false),
+            ("{\"kind\":\"stale\"}\n", STALE, false),
+            ("{\"kind\":\"unavailable\"}\n", UNKNOWN, true),
+            ("", UNKNOWN, true),
+        ] {
+            let mut wire = Wire {
+                input: Vec::new(),
+                output: BufReader::new(reply.as_bytes()),
+                dispatched: false,
+            };
+            let result = wire
+                .dispatch(Action {
+                    index: 0,
+                    value: None,
+                })
+                .await;
+            assert!(!wire.input.is_empty());
+            assert_eq!(result.unwrap_err(), error);
+            assert_eq!(wire.dispatched, dispatched);
+        }
+    }
 }

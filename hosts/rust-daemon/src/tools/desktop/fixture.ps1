@@ -31,7 +31,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient,
 Add-Type -AssemblyName WindowsFormsIntegration, PresentationFramework, PresentationCore, WindowsBase
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'Anima desktop acceptance ' + [Guid]::NewGuid().ToString('N')
-$form.ClientSize = [Drawing.Size]::new(270,380)
+$form.ClientSize = [Drawing.Size]::new(270,415)
 $form.Opacity = 0
 # Windows can attach an untitled input indicator to the first GUI process.
 # Give it a separate process so it cannot become the test peer's main window.
@@ -94,7 +94,22 @@ $apply.add_Click({
     $null = $clicked.Set()
 })
 $script:clicks = 0
-$form.Controls.AddRange(@($field,$private,$sensitive,$status,$actionHost,$credentialGroup,$notes,$hosted))
+$checkHost = [Windows.Forms.Integration.ElementHost]::new()
+$check = [Windows.Controls.CheckBox]::new()
+$check.Content = 'Include details'
+$checkHost.Child = $check
+$checkHost.SetBounds(15,375,210,28)
+$form.Controls.AddRange(@($field,$private,$sensitive,$status,$actionHost,$credentialGroup,$notes,$hosted,$checkHost))
+$toggle = [IO.Path]::Combine([IO.Path]::GetTempPath(), $env:ANIMA_TEST_DESKTOP + '.toggle')
+$change = [Windows.Forms.Timer]::new()
+$change.Interval = 50
+$change.add_Tick({
+    if ([IO.File]::Exists($toggle)) {
+        $change.Stop()
+        $check.IsChecked = $true
+        [IO.File]::Delete($toggle)
+    }
+})
 $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 60000
 $timer.add_Tick({$form.Close()})
@@ -107,6 +122,7 @@ $form.add_Shown({
     [Console]::Out.WriteLine((ConvertTo-Json -InputObject $target -Compress))
     [Console]::Out.Flush()
     $timer.Start()
+    $change.Start()
 })
 try { [Windows.Forms.Application]::Run($form) }
-finally { $timer.Dispose(); $form.Dispose(); $clicked.Dispose() }
+finally { $change.Dispose(); $timer.Dispose(); $form.Dispose(); $clicked.Dispose() }

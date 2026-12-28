@@ -274,9 +274,10 @@ pub(crate) fn is_classified(tool: &str) -> bool {
 }
 
 /// The matcher kinds a rule or allowance for `tool` may use, the narrowest
-/// first; `any` fits every tool.
+/// first. One-time-only tools have no reusable matchers.
 pub(crate) fn matcher_kinds(tool: &str) -> &'static [MatcherKind] {
     match tool {
+        name if crate::tools::desktop::is_tool(name) => &[],
         "bash" | "bg_start" | "app_start" | "acp_start" | "acp_execute" => {
             &[MatcherKind::CommandPrefix, MatcherKind::Any]
         }
@@ -510,7 +511,10 @@ fn path_suggestion(path: &str) -> String {
 /// is empty and the kind stays the tool's own, never `any`; the console
 /// offers no scoped decision for an empty value.
 pub(crate) fn suggested_matcher(call: &ToolCall) -> ApprovalMatcher {
-    let kind = matcher_kinds(&call.name)[0];
+    let Some(&kind) = matcher_kinds(&call.name).first() else {
+        // Recorded requests retain a nonoptional suggestion. No matcher can be applied.
+        return ApprovalMatcher::any();
+    };
     let value = match kind {
         MatcherKind::CommandPrefix => string_arg(call, "command").map(command_suggestion),
         MatcherKind::PathGlob => string_arg(call, "file_path").map(path_suggestion),
@@ -548,7 +552,7 @@ pub(crate) fn validate_matcher(
     tool: &str,
     matcher: &ApprovalMatcher,
 ) -> Result<ApprovalMatcher, &'static str> {
-    if crate::tools::desktop::is_tool(tool) || !matcher_kinds(tool).contains(&matcher.kind) {
+    if !matcher_kinds(tool).contains(&matcher.kind) {
         return Err(MATCHER_KIND_NOT_FOR_TOOL);
     }
     let value = matcher.value.trim();

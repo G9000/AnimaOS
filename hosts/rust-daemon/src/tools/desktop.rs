@@ -1,6 +1,6 @@
 //! An explicit, turn-local grant to one owner-selected Windows application.
 //! Only the fixed host worker knows window handles and accessibility identities.
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use anima_core::{AgentState, Content, DataValue, Message, MessageRole, TaskResult, ToolCall};
@@ -90,8 +90,17 @@ struct Control {
     role: String,
     name: String,
     value: Option<String>,
+    toggle_state: Option<ToggleState>,
+    is_selected: Option<bool>,
     can_invoke: bool,
     can_edit: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+enum ToggleState {
+    Off,
+    On,
+    Indeterminate,
 }
 
 impl Control {
@@ -135,10 +144,17 @@ impl Observation {
                 if control.can_edit {
                     actions.push("set_value");
                 }
-                json!({
+                let mut item = json!({
                     "controlId": format!("c{}", index + 1), "role": control.role,
                     "name": control.name, "value": control.value, "actions": actions
-                })
+                });
+                if let Some(state) = control.toggle_state {
+                    item["toggleState"] = json!(state);
+                }
+                if let Some(selected) = control.is_selected {
+                    item["isSelected"] = json!(selected);
+                }
+                item
             })
             .collect();
         json!({
@@ -169,8 +185,13 @@ impl Observation {
         let value = match get("action")? {
             "invoke" if control.can_invoke && call.args.len() == 3 => None,
             "set_value" if control.can_edit && call.args.len() == 4 => {
+                static HIDDEN: LazyLock<regex::Regex> = LazyLock::new(|| {
+                    regex::Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]")
+                        .expect("desktop text categories")
+                });
                 let value = get("value")?;
-                if value.len() > 512 || value.chars().any(|c| c.is_control() || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
+                if value.len() > 512
+                    || HIDDEN.is_match(value)
                     || crate::logs::redact::redact_secrets(value) != value
                 {
                     return Err(INVALID);

@@ -92,6 +92,8 @@ fn observed() -> Observation {
                     role: "Button".into(),
                     name: "Apply".into(),
                     value: None,
+                    toggle_state: None,
+                    is_selected: None,
                     can_invoke: true,
                     can_edit: false,
                 },
@@ -100,6 +102,8 @@ fn observed() -> Observation {
                     role: "Edit".into(),
                     name: "Name".into(),
                     value: Some("previous".into()),
+                    toggle_state: None,
+                    is_selected: None,
                     can_invoke: false,
                     can_edit: true,
                 },
@@ -151,6 +155,11 @@ fn desktop_action_is_bound_to_the_latest_control_and_pattern() {
     for value in [
         "line\nbreak",
         "unsafe\u{202e}change",
+        "hidden\u{2060}joiner",
+        "hidden\u{034f}joiner",
+        "soft\u{00ad}hyphen",
+        "line\u{2028}separator",
+        "paragraph\u{2029}separator",
         "password=private",
         &"a".repeat(513),
     ] {
@@ -166,6 +175,24 @@ fn desktop_action_is_bound_to_the_latest_control_and_pattern() {
     assert_eq!(snapshot.action(&click).unwrap_err(), INVALID);
     snapshot.id.clear();
     assert_eq!(snapshot.action(&click).unwrap_err(), STALE);
+}
+
+#[test]
+fn desktop_snapshot_binds_toggle_and_selection_state_to_approval() {
+    let mut view = observed();
+    let control = &mut view.snapshot.controls[0];
+    control.toggle_state = Some(ToggleState::Off);
+    control.is_selected = Some(false);
+    let before = view.snapshot.clone();
+    let result: serde_json::Value = serde_json::from_str(&view.result()).unwrap();
+    assert_eq!(result["controls"][0]["toggleState"], "Off");
+    assert_eq!(result["controls"][0]["isSelected"], false);
+    assert!(result["controls"][1].get("toggleState").is_none());
+    view.snapshot.controls[0].toggle_state = Some(ToggleState::On);
+    assert_ne!(before, view.snapshot);
+    view.snapshot.controls[0].toggle_state = Some(ToggleState::Off);
+    view.snapshot.controls[0].is_selected = Some(true);
+    assert_ne!(before, view.snapshot);
 }
 
 #[test]
@@ -527,6 +554,37 @@ mod native {
             .unwrap()
             .iter()
             .any(|item| item["value"] == label));
+        let has_toggle_state = |view: &serde_json::Value, state: &str| {
+            view["controls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["name"] == "Include details" && c["toggleState"] == state)
+        };
+        assert!(has_toggle_state(&updated, "Off"));
+        let pending = owner.start(target(&updated, "Apply test field", None));
+        pending_approvals(&owner.coordinator, 1).await;
+        let toggle = std::env::temp_dir().join(format!(
+            "{}.toggle",
+            std::env::var("ANIMA_TEST_DESKTOP").unwrap()
+        ));
+        std::fs::write(&toggle, b"toggle").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while toggle.try_exists().unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("fixture should confirm the checkbox changed during review");
+        owner.decide(ApprovalDecisionKind::AllowOnce).await;
+        assert_eq!(pending.await.unwrap().error.as_deref(), Some(STALE));
+        let updated = owner.observe().await;
+        assert!(has_toggle_state(&updated, "On"));
+        assert!(updated["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Waiting"));
         let click = target(&updated, "Apply test field", None);
         let result = owner.allow(click).await;
         assert_eq!(result.error, None);
@@ -553,6 +611,27 @@ mod native {
             .unwrap()
             .iter()
             .any(|item| item["name"] == format!("Saved 1 {label}")));
+        let button = target(&checked, "Apply test field", None);
+        turn.view
+            .lock()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .snapshot
+            .window
+            .runtime_id
+            .push_str(".changed");
+        assert_eq!(owner.allow(button).await.error.as_deref(), Some(CLOSED));
+        assert!(turn.view.lock().unwrap().closed);
+        assert!(!owner.context.cancel.as_ref().unwrap().is_cancelled());
+        {
+            let state = owner.state.read().await;
+            let run = state.runs.get(&owner.link.run_id).unwrap();
+            let receipt = run.action_receipts.last().unwrap();
+            assert_eq!(receipt.name, ACT);
+            assert_eq!(receipt.status, crate::runs::ActionStatus::Failed);
+        }
         peer.kill().await.unwrap();
         frame.kill().await.unwrap();
     }

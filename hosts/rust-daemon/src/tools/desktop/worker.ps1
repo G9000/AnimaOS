@@ -140,7 +140,14 @@ function Get-AnimaControl($node) {
             $edit = $nativeEdit -and $details.IsEnabled -and !$pattern.Current.IsReadOnly
         }
     }
-    [ordered]@{runtimeId=$id;role=$role;name=$name;value=$value;canInvoke=$invoke;canEdit=$edit}
+    $entry = [ordered]@{runtimeId=$id;role=$role;name=$name;value=$value;canInvoke=$invoke;canEdit=$edit}
+    if ($node.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) {
+        $entry['toggleState'] = [string]$pattern.Current.ToggleState
+    }
+    if ($node.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {
+        $entry['isSelected'] = [bool]$pattern.Current.IsSelected
+    }
+    $entry
 }
 
 function Read-AnimaChildren($parent, [int]$depth) {

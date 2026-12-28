@@ -242,7 +242,25 @@ async fn repeat_offer_matches_the_owner_list_and_reconnect_snapshot_after_revoca
             timeout_ms: 60_000,
             bound_inspection: true,
         };
-        guard.open_approval(&ask, now_millis()).unwrap().approval
+        let approval = guard.open_approval(&ask, now_millis()).unwrap().approval;
+        for (offset, name) in [(1, "desktop_observe"), (2, "desktop_act")] {
+            guard.approvals.insert(ApprovalRequest::pending(
+                PendingApprovalStart {
+                    agent_id: &agent,
+                    session_id: &ask.run.session_id,
+                    run_id: &ask.run.run_id,
+                    call: &ToolCall {
+                        id: name.into(),
+                        name: name.into(),
+                        args: BTreeMap::new(),
+                    },
+                    timeout_ms: 60_000,
+                    reason: None,
+                },
+                approval.created_at_ms + offset,
+            ));
+        }
+        approval
     };
     let app = router(state.clone(), DaemonConfig::default());
     for eligible in [true, false] {
@@ -271,6 +289,14 @@ async fn repeat_offer_matches_the_owner_list_and_reconnect_snapshot_after_revoca
         assert_eq!(snapshot.data["type"], "stream.snapshot");
         assert_eq!(snapshot.data["approvals"], list["approvals"]);
         assert_eq!(list["approvals"][0]["id"], approval.id);
+        assert_eq!(
+            list["approvals"][0]["matcherKinds"],
+            json!(["command_prefix", "any"])
+        );
+        for index in [1, 2] {
+            assert_eq!(list["approvals"][index]["matcherKinds"], json!([]));
+            assert!(list["approvals"][index].get("canAllowRun").is_none());
+        }
         assert_eq!(
             list["approvals"][0]
                 .get("canAllowRun")

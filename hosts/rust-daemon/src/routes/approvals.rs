@@ -434,7 +434,7 @@ fn rule_tools(registry: &ToolRegistry) -> Vec<ApprovalToolResponse> {
     registry
         .tool_names()
         .into_iter()
-        .filter(|name| risk_class(name) != RiskClass::Read && !crate::tools::desktop::is_tool(name))
+        .filter(|name| risk_class(name) != RiskClass::Read && !matcher_kinds(name).is_empty())
         .map(|name| ApprovalToolResponse {
             class: risk_class(&name).as_str().into(),
             matcher_kinds: matcher_kinds(&name)
