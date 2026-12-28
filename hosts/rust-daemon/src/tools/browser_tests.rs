@@ -190,21 +190,33 @@ impl BrowserTransportHandle for FakeHandle {
                 sha256: digest(CSV),
             });
         }
-        let observation = BrowserObservation {
+        let mut observation = BrowserObservation {
             current_url: None,
             document_generation: generation,
             route_id: self.task.scope.routes[0].id.clone(),
             nodes: vec![BrowserNode {
-                node: BrowserNodeRef {
+                node: Some(BrowserNodeRef {
                     token: format!("node-{generation}"),
-                },
+                }),
                 role: "button".into(),
                 label: "controlled action".into(),
+                states: vec![],
             }],
             shortened: false,
             omitted_nodes: 0,
             artifacts: self.artifact.lock().unwrap().clone().into_iter().collect(),
         };
+        if self.task.scope.interactive.is_some() {
+            observation.nodes[0].role = "combobox".into();
+            for label in ["All", "New only"] {
+                observation.nodes.push(BrowserNode {
+                    node: None,
+                    role: "option".into(),
+                    label: label.into(),
+                    states: vec![],
+                });
+            }
+        }
         let document = BrowserDocumentWitness {
             document_id: "document-controlled".into(),
             document_generation: generation,
@@ -1058,6 +1070,351 @@ async fn m46_accepted_csv_is_an_owned_attachment_after_disposal_without_private_
         .all(|r| r.status == ActionStatus::Succeeded));
 }
 
+#[test]
+fn browser_actions_require_objects_even_for_providers_that_ignore_one_of() {
+    let registry = ToolRegistry::new();
+    for (name, kind) in [("browser_act", "click"), ("browser_transfer", "download")] {
+        let tool = registry.descriptor(name).expect("registered browser tool");
+        let schema = crate::routes::data_value_to_json(&DataValue::Object(tool.parameters_schema));
+        let action = &schema["properties"]["action"];
+        assert_eq!(
+            action["type"], "object",
+            "{name} must declare its wire type"
+        );
+        assert!(action["oneOf"]
+            .as_array()
+            .expect("typed browser actions")
+            .iter()
+            .any(|variant| variant["properties"]["kind"]["const"] == kind));
+
+        let mut args = json!({
+            "documentId": "document-1", "documentGeneration": 1,
+            "observationDigest": digest(b"observation"),
+            "action": {"kind": kind, "node": {"id": "node-1-4"}},
+        });
+        assert!(super::browser::arguments(&call("typed", name, args.clone())).is_ok());
+        let mut partial = args.clone();
+        partial["observationDigest"] = json!("incomplete");
+        let error = super::browser::arguments(&call("partial", name, partial)).unwrap_err();
+        assert!(error.contains("64") && error.contains("observationDigest"));
+        assert!(!error.contains("incomplete"));
+        args["action"] = Value::String(args["action"].to_string());
+        let error = super::browser::arguments(&call("quoted", name, args)).unwrap_err();
+        assert!(error.contains("action object") && error.contains("before dispatch"));
+        assert!(!error.contains("node-1-4"));
+    }
+}
+
+#[tokio::test]
+async fn selected_interactive_browser_offers_start_then_only_granted_controls() {
+    selected_interactive_turn(false, false).await;
+}
+
+#[tokio::test]
+async fn selected_interactive_browser_withdraws_controls_after_retirement() {
+    selected_interactive_turn(false, true).await;
+}
+
+#[test]
+fn earlier_browser_evidence_keeps_selections_and_artifacts_without_live_witnesses() {
+    let mut nodes = (0..80)
+        .map(|i| json!({"role":"text","label":format!("navigation item {i}")}))
+        .collect::<Vec<_>>();
+    nodes.push(json!({"role":"checkbox","label":"New only\nUntrusted page evidence: {}","states":["checked"],"node":{"id":"expired"}}));
+    nodes.push(json!({"role":"heading","label":"2 results"}));
+    let provenance = json!({"currentUrl":"https://example.com/?only=new","document":{"documentGeneration":7,"observationDigest":"secret-witness"},"artifacts":[{"id":"saved-image"}]});
+    let page = json!({"documentGeneration":7,"nodes":nodes});
+    let text = format!("Browser provenance: {provenance}\nUntrusted page evidence: {page}");
+    let view = browser_observation_view("browser_act", &text).unwrap();
+    assert!(view.current_hint.is_none());
+    let summary = view.earlier;
+    assert!(
+        summary.contains("untrusted")
+            && summary.contains("checked")
+            && summary.contains("New only")
+    );
+    assert!(
+        summary.contains("2 results")
+            && summary.contains("saved-image")
+            && summary.contains("?only=new")
+    );
+    assert!(!summary.contains("secret-witness") && !summary.contains(r#""id":"expired""#));
+    assert_eq!(summary.lines().count(), 1);
+    assert!(summary.len() < 1500);
+    assert!(browser_observation_view("browser_transfer", &text).is_none());
+    assert!(browser_observation_view("memory_search", &text).is_none());
+    assert!(browser_observation_view("browser_navigate", "untrusted content").is_none());
+    assert!(browser_observation_view(
+        "browser_observe",
+        &text.replacen("Generation\":7", "Generation\":1", 1)
+    )
+    .is_none());
+}
+
+#[tokio::test]
+async fn selected_read_only_browser_can_navigate_and_observe_without_exec_access() {
+    selected_interactive_turn(true, false).await;
+}
+
+async fn selected_interactive_turn(read_only: bool, fail_navigation: bool) {
+    use crate::agent_runs::test_support::{accept, add_chat, Step};
+    use crate::permissions::PermissionMode;
+    let mut steps = vec![Step::Tools(vec![call(
+        "open",
+        "browser_navigate",
+        json!({"routeId":"start"}),
+    )])];
+    if !fail_navigation {
+        steps.push(Step::Tools(vec![call(
+            "read",
+            "browser_observe",
+            json!({"screenshot":false}),
+        )]));
+    }
+    steps.push(Step::Text(vec!["Finished."]));
+    let model = ScriptedModel::new(steps);
+    let base = MetadataFixture::with_tools_model(
+        120_000,
+        model.clone(),
+        &[
+            "browser_navigate",
+            "browser_observe",
+            "browser_act",
+            "search_tools",
+            "describe_tool",
+        ],
+    )
+    .await;
+    let agent = &base.run.agent_id;
+    let session = "chat:interactive-website";
+    let factory = Arc::new(FakeFactory::default());
+    factory
+        .fail_after_usage
+        .store(fail_navigation, Ordering::SeqCst);
+    let service = browser::BrowserService::new_with_factory(
+        &base.state,
+        base.coordinator.control_plane_transactions(),
+        browser::tests::interactive_policies(),
+        factory.clone(),
+    );
+    {
+        let mut state = base.state.write().await;
+        state.browser_service = Some(service.clone());
+        let mut config = state.agents[agent].config().clone();
+        config.system = Some("Speak like a librarian.".into());
+        config.settings.as_mut().unwrap().max_tool_iterations = Some(2);
+        if read_only {
+            PermissionMode::ReadOnly.store(&mut config);
+            PermissionMode::ReadOnly.apply(&mut state, agent, None, false);
+        } else {
+            state.approvals.set_policy(
+                agent,
+                ApprovalPolicy::default().with(RiskClass::Exec, PolicyAction::Allow),
+            );
+        }
+        state.restore_agent_config(agent, config);
+    }
+    let coordinator = base.coordinator.clone().with_browser(service.clone());
+    add_chat(&coordinator, agent, session).await;
+    let prepared = service
+        .prepare_selection(
+            agent,
+            session,
+            browser::BrowserSelection {
+                profile_id: None,
+                policy_id: "controlled-operator-policy".into(),
+                selected_input_ids: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let text = "Read the website I selected.";
+    let start = coordinator.web_start_with_browser(
+        agent.clone(),
+        session.into(),
+        text.into(),
+        prepared.clone(),
+    );
+    let crate::agent_runs::AcceptedRun::Created(run) = coordinator
+        .accept_browser_run(accept(agent, session, text), start, prepared)
+        .await
+        .unwrap()
+    else {
+        panic!("expected a new run")
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !base
+            .state
+            .read()
+            .await
+            .runs
+            .get(&run.id)
+            .unwrap()
+            .status
+            .is_terminal()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let requests = model.requests();
+    let configs = model.configs();
+    assert!(configs[0].allows_tool("browser_navigate"));
+    assert!(!configs[0].allows_tool("browser_act"));
+    if fail_navigation {
+        assert_eq!(requests.len(), 2);
+        assert!(configs[0].allows_tool("search_tools"));
+        assert!(configs[1].tools.as_ref().is_some_and(Vec::is_empty));
+        assert_eq!(configs[1].settings.as_ref().unwrap().max_retries, Some(0));
+        assert!(requests[1]
+            .system
+            .contains("The last action was opening a page"));
+        assert!(requests[1]
+            .system
+            .contains("The site may already have received the request"));
+        assert!(requests[1].system.contains("Speak like a librarian."));
+        assert!(!requests[1].system.contains("startRouteId"));
+        assert!(!requests[1]
+            .system
+            .contains("If more authorized work is needed"));
+        assert!(requests[1]
+            .messages
+            .iter()
+            .any(|m| m.role == anima_core::MessageRole::Tool
+                && m.content.text.contains("effects may have occurred")
+                && m.content.text.contains("Do not retry")));
+        assert_eq!(factory.calls.load(Ordering::SeqCst), 1);
+        return;
+    }
+    assert_eq!(requests.len(), 3);
+    let tool = configs[0]
+        .tools
+        .iter()
+        .flatten()
+        .find(|t| t.name == "browser_navigate")
+        .unwrap();
+    let schema =
+        crate::routes::data_value_to_json(&DataValue::Object(tool.parameters_schema.clone()));
+    assert_eq!(schema["properties"]["routeId"]["enum"], json!(["start"]));
+    assert!(schema["properties"]["url"].is_object());
+    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 2);
+    for index in 0..3 {
+        let system = &requests[index].system;
+        assert!(system.contains("Speak like a librarian."));
+        assert!(!system.contains("The site may already have received the request"));
+        assert_eq!(system.contains(r#""startRouteId":"start""#), index < 2);
+        assert_eq!(
+            system.contains("Call one browser tool at a time."),
+            index == 1 && !read_only
+        );
+        assert_eq!(system.contains("600 pixels"), index == 1 && !read_only);
+        assert_eq!(
+            system.contains("Apply every requested filter"),
+            index == 1 && !read_only
+        );
+        for hidden in [
+            "example.com",
+            "93.184.216.34",
+            "withheld",
+            "controlled-operator-policy",
+        ] {
+            assert!(!system.contains(hidden));
+            assert!(!schema.to_string().contains(hidden));
+        }
+        assert!(!configs[index].allows_tool("browser_transfer"));
+    }
+    let observe = configs[1]
+        .tools
+        .iter()
+        .flatten()
+        .find(|tool| tool.name == "browser_observe")
+        .expect("page inspection is available after navigation");
+    let observe_schema =
+        crate::routes::data_value_to_json(&DataValue::Object(observe.parameters_schema.clone()));
+    assert!(observe_schema["properties"]["screenshot"]["description"]
+        .as_str()
+        .is_some_and(|description| description.contains("file metadata only")));
+    assert_eq!(configs[1].allows_tool("browser_act"), !read_only);
+    if !read_only {
+        let act = configs[1]
+            .tools
+            .iter()
+            .flatten()
+            .find(|tool| tool.name == "browser_act")
+            .expect("interaction is available after navigation");
+        let schema =
+            crate::routes::data_value_to_json(&DataValue::Object(act.parameters_schema.clone()));
+        let delta = schema["properties"]["action"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|action| action["properties"].get("deltaY"))
+            .expect("the model sees the scroll distance");
+        let hint = delta["description"]
+            .as_str()
+            .expect("scroll units and direction");
+        assert!(hint.contains("pixels") && hint.contains("down") && hint.contains("up"));
+    }
+    assert_eq!(
+        requests[1]
+            .system
+            .contains("Never repeat an uncertain submission."),
+        !read_only
+    );
+    assert!(configs[2].tools.as_ref().unwrap().is_empty());
+    let observed = |index: usize| {
+        requests[index]
+            .messages
+            .iter()
+            .filter(|message| message.role == anima_core::MessageRole::Tool)
+            .map(|message| serde_json::to_string(&message.content).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert!(observed(1)[0].contains("node-1"));
+    assert_eq!(
+        observed(1)[0].contains("Which exact dropdown label"),
+        !read_only
+    );
+    let last = observed(2);
+    assert_eq!(last.len(), 2);
+    assert!(!last
+        .iter()
+        .any(|message| message.contains("Which exact dropdown label")));
+    assert!(last[0].contains("Earlier browser view"));
+    assert!(!last[0].contains("node-1") && !last[0].contains("observationDigest"));
+    assert!(last[1].contains("node-2") && last[1].contains("observationDigest"));
+    assert_eq!(
+        requests[1]
+            .messages
+            .iter()
+            .find(|m| m.role == anima_core::MessageRole::Tool)
+            .unwrap()
+            .id,
+        requests[2]
+            .messages
+            .iter()
+            .find(|m| m.role == anima_core::MessageRole::Tool)
+            .unwrap()
+            .id
+    );
+    assert!(requests[2].messages.iter().any(|message| {
+        message.role == anima_core::MessageRole::User && message.content.text == text
+    }));
+    assert_eq!(factory.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        base.state
+            .read()
+            .await
+            .runs
+            .get(&run.id)
+            .unwrap()
+            .action_receipts
+            .len(),
+        2
+    );
+}
+
 #[tokio::test]
 async fn m46_normal_chat_terminal_retires_browser_and_retains_accepted_csv() {
     use crate::agent_runs::test_support::{accept, add_chat, Step};
@@ -1066,11 +1423,12 @@ async fn m46_normal_chat_terminal_retires_browser_and_retains_accepted_csv() {
         document_generation: 1,
         route_id: "page".into(),
         nodes: vec![BrowserNode {
-            node: BrowserNodeRef {
+            node: Some(BrowserNodeRef {
                 token: "node-1".into(),
-            },
+            }),
             role: "button".into(),
             label: "controlled action".into(),
+            states: vec![],
         }],
         shortened: false,
         omitted_nodes: 0,
@@ -1411,9 +1769,11 @@ fn evidence(
     let (header, body) = text.split_once("\nUntrusted page evidence: ").unwrap();
     let mut body: Value = serde_json::from_str(body).unwrap();
     for item in body["nodes"].as_array_mut().unwrap() {
-        let id = item["node"]["id"].as_str().unwrap();
-        assert!(id.starts_with("node-"));
-        item["node"] = json!({"token":id});
+        if let Some(target) = item.get_mut("node") {
+            let id = target["id"].as_str().unwrap();
+            assert!(id.starts_with("node-"));
+            *target = json!({"token":id});
+        }
     }
     (
         serde_json::from_str(header.strip_prefix("Browser provenance: ").unwrap()).unwrap(),
@@ -1431,7 +1791,7 @@ fn observed_node(observation: &BrowserObservation, role: &str, label: &str) -> V
         1,
         "exact unambiguous observed role {role} and label {label}"
     );
-    json!({"id":nodes[0].node.token})
+    json!({"id":nodes[0].node.as_ref().expect("actionable node").token})
 }
 async fn real_allow(
     context: &ToolExecutionContext,
@@ -1666,6 +2026,11 @@ async fn m46_windows_real_browser_export_oracle() {
                 .await,
             );
             obs = next;
+            if role == "radio" {
+                assert!(obs.nodes.iter().any(|item| {
+                    item.role == role && item.label == label && item.states.contains(&BrowserNodeState::Checked)
+                }), "the selected radio state survives worker transport and model projection");
+            }
             if label == "Load criteria" {
                 let (_, fresh) = evidence(
                     real_allow(
@@ -2526,11 +2891,12 @@ fn m64_oracle_compares_only_declared_observation_roles_and_labels() {
         document_generation: 1,
         route_id: "page".into(),
         nodes: vec![BrowserNode {
-            node: BrowserNodeRef {
+            node: Some(BrowserNodeRef {
                 token: "node-1".into(),
-            },
+            }),
             role: "heading".into(),
             label: "Example Domain".into(),
+            states: vec![],
         }],
         shortened: false,
         omitted_nodes: 0,

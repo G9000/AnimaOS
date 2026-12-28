@@ -118,6 +118,11 @@ impl RunToolRefresher for McpToolRefresh {
 
 #[async_trait::async_trait]
 impl ModelToolSelector for McpToolRefresh {
+    fn final_reply_guidance(&self) -> Option<&'static str> {
+        self.catalog()
+            .and_then(|catalog| catalog.final_reply_guidance())
+    }
+
     fn visible_tool_names(&self) -> BTreeSet<String> {
         self.catalog()
             .map(|catalog| catalog.visible_tool_names())

@@ -363,18 +363,18 @@ fn m77_observation() -> BrowserObservation {
         route_id: "page".into(),
         nodes: vec![
             BrowserNode {
-                node: BrowserNodeRef {
+                node: Some(BrowserNodeRef {
                     token: "heading-1".into(),
-                },
+                }),
                 role: "heading".into(),
                 label: HEADING.into(),
+                states: vec![],
             },
             BrowserNode {
-                node: BrowserNodeRef {
-                    token: "text-1".into(),
-                },
+                node: None,
                 role: "text".into(),
                 label: "A complete\n synthetic   paragraph.".into(),
+                states: vec![],
             },
         ],
         shortened: false,

@@ -75,7 +75,7 @@ use crate::memory_store::MemoryStoreConfig;
 use crate::state::SharedMemoryStore;
 
 pub(crate) use automations::is_automation_tool;
-pub(crate) use browser::{is_browser_tool, selected_navigation};
+pub(crate) use browser::{browser_observation_view, is_browser_tool, selected_navigation};
 
 pub(crate) fn requires_host_execution(name: &str) -> bool {
     matches!(

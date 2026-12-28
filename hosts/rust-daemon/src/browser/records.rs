@@ -32,6 +32,16 @@ fn optional_positive<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Optio
     positive(deserializer).map(Some)
 }
 
+/// Run-local navigation hints deliberately omit URLs, pins and account details.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserNavigation {
+    pub(crate) get_route_ids: Vec<String>,
+    pub(super) root_route_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start_route_id: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SaveBrowserScope {
@@ -68,6 +78,8 @@ pub(crate) struct StopBrowserScope {
 pub(crate) struct CreateBrowserDestination {
     pub(crate) start_url: String,
     pub(crate) allowed_origins: Vec<String>,
+    #[serde(default)]
+    pub(crate) typesense_origin: Option<String>,
     pub(crate) authenticated: bool,
 }
 
@@ -304,6 +316,8 @@ impl From<&anima_service_adapters::browser::BrowserLimits> for BrowserLimitsView
 pub(crate) struct BrowserPolicyView {
     pub(crate) interactive: bool,
     pub(crate) allowed_origins: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) typesense_origin: Option<String>,
     pub(crate) version: u64,
     pub(crate) authenticated: bool,
     pub(crate) id: String,

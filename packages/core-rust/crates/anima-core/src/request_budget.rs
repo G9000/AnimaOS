@@ -150,11 +150,23 @@ impl RequestBudget {
         history_len: usize,
         pruning: &ToolOutputPruning,
     ) -> (Vec<Message>, RequestEstimate) {
-        let (selected, estimate) = if pruning.eligible.is_empty() {
+        self.project_with_views(system, messages, tools, history_len, pruning, &[])
+    }
+
+    pub(crate) fn project_with_views(
+        &self,
+        system: &mut String,
+        messages: &[Message],
+        tools: &[ToolDescriptor],
+        history_len: usize,
+        pruning: &ToolOutputPruning,
+        views: &[(usize, &Message)],
+    ) -> (Vec<Message>, RequestEstimate) {
+        let (selected, estimate) = if pruning.eligible.is_empty() && views.is_empty() {
             let estimate = self.estimate(system, messages, tools, history_len);
             (messages[estimate.omitted_messages..].to_vec(), estimate)
         } else {
-            let projected = pruning.project_borrowed(messages);
+            let projected = pruning.project_with_views(messages, views);
             let estimate = self.estimate(system, &projected, tools, history_len);
             let selected = projected
                 .into_iter()

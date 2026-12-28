@@ -31,6 +31,36 @@ The daemon resolves them once and freezes public IPv4 pins. Reading or creating
 this metadata starts no browsing and grants no tools. Explicit browser tool
 access and action approvals still apply when the task runs.
 
+For a public site that uses Typesense, add its search service under **Additional
+allowed origins** and choose that service in **Delayed Typesense search**.
+This setting is off by default and unavailable for websites that need sign-in.
+It allows the starting page to send search terms and filters to the chosen
+service. Changing the starting URL, origin list or sign-in setting clears the
+selection and requires a fresh review. API clients set `typesenseOrigin` to
+one of the additional HTTPS origins when creating the destination.
+
+Select the saved website for a message and describe what you want to do. For
+example, ask “Open the selected site, choose Yearly and show me the report
+before downloading it.” The agent can open the starting page with the supplied
+`start` route ID. You do not need to paste the URL into chat. Navigation
+returns the current URL and a bounded page summary. In **Read only** mode the
+agent can open and inspect pages under the network policy. Clicking, filling
+forms and transferring files require the corresponding additional permissions.
+
+The page summary includes visible text, control labels and states such as
+checked, selected, disabled or invalid. A dropdown can be changed by its visible
+option label. Controls with a current reference can be addressed directly.
+On long pages the summary favors the current view and shares space between
+the main content and navigation. If a result is missing, ask the agent to
+scroll toward it. A new observation can reveal different controls.
+During the turn, the model gets the latest page in full within those limits.
+Earlier views become short, untrusted excerpts with the URL, selected states,
+headings and attachment references. Their controls have expired. The original
+tool results stay in the saved conversation.
+The worker checks for changes to the observed page and field values before a click.
+The worker omits editable field values from the structured summary. Screenshots,
+URLs and text repeated elsewhere on the page can still contain private data.
+
 For a site requiring sign-in, create a dedicated account, choose **Sign in**, use
 the separate browser window, then choose **Finish sign-in**. Cookies and local
 storage are sealed outside the workspace; no personal browser profile is attached.
@@ -47,9 +77,34 @@ and request control again; dispatched effects are never replayed. These controls
 preserve the original deadline. **Stop browser** retains physical ownership
 until process and socket cleanup completes.
 
-The initial interactive limits are 40 actions, 80 requests and 120 seconds,
-including blocked/background requests. Each resource or accepted download is at
-most 4 MiB, with a 32 MiB aggregate network budget and four output slots.
+If a browser action fails after it may have reached the site, AnimaOS ends
+tool use for that turn and asks the model to report what remains unverified.
+Check the site before repeating a submission.
+
+The initial interactive limits are 40 actions, 80 requests and 120 seconds.
+The timer starts when AnimaOS binds the website to the run, before the first
+model response. Time spent waiting for approvals also counts. For a slow
+local model, send an ordinary chat message first and wait for its reply.
+Then select the website and send the browser task.
+
+Blocked and background requests count toward the request limit. Each resource
+or accepted download is at most 4 MiB, with a 32 MiB aggregate network budget
+and four output slots.
+On a public page without sign-in, an HTTP 404 for an image, stylesheet, font or
+script leaves that resource missing. The error body counts against the budget
+and is discarded. The worker drops third-party analytics beacons sent as
+Chromium pings to approved secondary origins on anonymous pages. They still
+count toward the request limit. A background POST can stop the task.
+
+With delayed search enabled, each navigation, click, text entry, dropdown
+selection or key press can trigger one JSON POST to `/multi_search` on the
+selected search origin. The request must start during the action or within
+1.5 seconds of its end. The worker closes other action permissions before
+waiting for the page to update. It checks the main frame, origin, search
+fields and response type, and rejects cookies, authorization headers and
+redirects. It never retries a search. A scroll, screenshot or observation
+does not open a search window.
+
 CSV, text, JSON, PDF, PNG and JPEG use generated filenames and owned attachment
 IDs; native browser-managed downloads remain disabled. Public pages receive no
 uploaded workspace files.
@@ -61,13 +116,81 @@ identity-provider origins require owner authorization; this does not promise
 compatibility with every site or SSO flow. Pins do not follow changing DNS.
 Controlled acceptance and real-account compatibility are separate checks.
 
+## Browser integration
+
+AnimaOS chooses each action and records its result. The worker uses Playwright's
+[structured accessibility snapshots](https://playwright.dev/docs/api/class-page#page-aria-snapshot-json)
+and [element references](https://playwright.dev/docs/api/class-page#page-get-by-ref)
+to inspect and operate the page. The worker keeps Playwright references local
+and gives the agent short-lived IDs bound to the observed document. This
+keeps execution under the same approvals, handoff and Stop controls without a
+second model or a Python browser agent.
+
+Update the daemon and worker together, then refresh the setup hashes as described
+above. Custom Rust adapters that construct `BrowserNode` should use `Some(reference)`
+for a current target and `None` for plain text or disabled controls. Use an empty
+`states` vector when there are no flags. The wire format omits both absent targets
+and empty state lists.
+
+Run `bun run --filter core-rust browser-worker-test` on Windows with the paired
+Chromium installed. The interactive test opens real Chromium against a controlled
+test site, including a sign-in form, owner handoff and a PDF download. It uses
+synthetic data and requires no account or model API key.
+
+## Try a public website
+
+In **Websites and sign-in**, add one of these starting URLs. Leave additional
+origins and sign-in empty. Select the saved website for your message and review
+any requested actions before approving them.
+
+- **Read only** — [IANA reserved domains](https://www.iana.org/domains/reserved).
+  Ask “Which two example domains does this page mention, and what are they
+  for?” The answer should identify `example.com` and `example.org` as examples
+  for documentation.
+- **With interaction enabled** — [Selenium practice form](https://www.selenium.dev/selenium/web/web-form.html).
+  Ask “Type ‘Local browser demo’ into Text input, pick Two from the select
+  menu, check Default checkbox and take a screenshot. Leave the form
+  unsubmitted.” Open the screenshot to verify all three changes.
+- **Search a large catalogue** — [W3C standards and drafts](https://www.w3.org/TR/).
+  With interaction enabled, ask “Choose Standards only. Search technical reports
+  for ‘Web Content Accessibility Guidelines’ and choose Show results. How many
+  match? Open WCAG 2.2 and capture its title and publication date.”
+- **Filter a dynamic page** — [W3C Quick Reference](https://www.w3.org/WAI/WCAG22/quickref/).
+  With interaction enabled, ask “Filter for the focus tag and only the criteria
+  added in WCAG 2.2. Expand the techniques and failures for 2.4.11. Capture
+  both in one screenshot. Give me its title, level and the first technique
+  and failure codes in one line.” Check the selected filters and the two
+  codes against the screenshot.
+
+To try a delayed search, add [RFC Editor](https://www.rfc-editor.org/search/)
+as a separate website. Its search page used these additional origins during
+testing. Review them before enabling the site.
+
+```text
+https://static.ietf.org
+https://typesense.ietf.org
+https://analytics.ietf.org
+https://surveys.rfc-editor.org
+```
+
+Choose `https://typesense.ietf.org` under **Delayed Typesense search** and
+leave sign-in off. Ask “Search for HTTP Semantics. How many results are there
+before and after filtering to Internet Standard? Capture the filtered page
+and give me the RFC number and publication month for HTTP Semantics.”
+
+These checks use the interactive website feature. Each task contacts a live
+site, so the page content can change. None of these examples needs an account.
+
 ## One pinned public HTTPS site
 
-M64 prepared an ignored real-page test with offline admission checks. Its single independent source read did not establish the required heading, so no pin lookup or real browser case ran. Public rendering remains unverified; ordinary unit-test success does not change that status.
+The optional M63 static-page mode uses a manually pinned address and exact
+routes. Its initial tests used synthetic local TLS peers. M64 stopped before
+pin lookup because its independent source read could not confirm the required
+heading. The later [M77 check](#m77-one-public-static-page-2026-10-16)
+verified a single public static page.
 
-M63 adds an optional static-page mode. It is tested with synthetic local TLS
-peers; actual public browsing/rendering remains unverified. Keep the complete
-installation/template fields below, replacing the destination fields with:
+Keep the installation fields in the template below and replace the destination
+fields with the following values.
 
 ```json
 {
@@ -192,8 +315,8 @@ operator witness and restarting the daemon.
 
 ## Using a task
 
-In Settings, explicitly allow the browser tools you need: navigation, observation,
-interaction and file transfers. Existing Exec approval rules still apply. In a chat,
+In Settings, choose a permission mode or grant individual browser tools under
+**Custom**. Interaction and file transfers follow the Exec approval policy. In a chat,
 choose **Add (+) → Use a browser**. Under **Browser task**, choose an installed
 policy and select the uploaded text files to share. Send the task normally.
 Closing the panel before sending clears the selection. Busy or ineligible runs

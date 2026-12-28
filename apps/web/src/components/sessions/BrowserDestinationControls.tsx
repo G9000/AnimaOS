@@ -20,6 +20,35 @@ export type BrowserDestinationApi = Pick<
   | 'revokeProfile'
 >;
 
+function parseDestination(startUrl: string, origins: string) {
+  let parsed: URL;
+  let allowedOrigins: string[];
+  try {
+    parsed = new URL(startUrl.trim());
+    const additional = origins.split(/\s+/).filter(Boolean);
+    allowedOrigins = [parsed.origin, ...additional];
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hash ||
+      parsed.port ||
+      allowedOrigins.length > 8 ||
+      new Set(allowedOrigins).size !== allowedOrigins.length ||
+      additional.some((origin) => {
+        const value = new URL(origin);
+        return (
+          value.protocol !== 'https:' || value.origin !== origin || value.port
+        );
+      })
+    )
+      throw new Error('invalid');
+    return { startUrl: parsed.href, allowedOrigins, additional };
+  } catch {
+    return null;
+  }
+}
+
 export function BrowserDestinationControls({
   agentId,
   disabled,
@@ -56,6 +85,7 @@ export function BrowserDestinationControls({
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [startUrl, setStartUrl] = useState('');
   const [origins, setOrigins] = useState('');
+  const [typesenseOrigin, setTypesenseOrigin] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const policy = policies.find((item) => item.id === selection?.policyId);
@@ -158,30 +188,13 @@ export function BrowserDestinationControls({
     }
   };
 
+  const destination = parseDestination(startUrl, origins);
   const create = () => {
-    let parsed: URL;
-    let allowedOrigins: string[];
-    try {
-      parsed = new URL(startUrl.trim());
-      const additional = origins.split(/\s+/).filter(Boolean);
-      allowedOrigins = [parsed.origin, ...additional];
-      if (
-        parsed.protocol !== 'https:' ||
-        parsed.username ||
-        parsed.password ||
-        parsed.hash ||
-        parsed.port ||
-        allowedOrigins.length > 8 ||
-        new Set(allowedOrigins).size !== allowedOrigins.length ||
-        additional.some((origin) => {
-          const value = new URL(origin);
-          return (
-            value.protocol !== 'https:' || value.origin !== origin || value.port
-          );
-        })
-      )
-        throw new Error('invalid');
-    } catch {
+    if (
+      !destination ||
+      (typesenseOrigin &&
+        (authenticated || !destination.additional.includes(typesenseOrigin)))
+    ) {
       setFailure(
         'Enter a public HTTPS website and up to seven different HTTPS origins, without paths or extra ports.',
       );
@@ -190,8 +203,9 @@ export function BrowserDestinationControls({
     if (!reviewed) return;
     void mutate(async (selectedAtStart) => {
       const created = await api.createDestination(agentId, {
-        startUrl: parsed.href,
-        allowedOrigins,
+        startUrl: destination.startUrl,
+        allowedOrigins: destination.allowedOrigins,
+        ...(typesenseOrigin ? { typesenseOrigin } : {}),
         authenticated,
       });
       if (!mounted.current) return;
@@ -200,6 +214,7 @@ export function BrowserDestinationControls({
         onSelection({ policyId: created.id, selectedInputIds: [] });
       setStartUrl('');
       setOrigins('');
+      setTypesenseOrigin('');
       setReviewed(false);
       setAuthenticated(false);
     });
@@ -255,6 +270,7 @@ export function BrowserDestinationControls({
                   maxLength={2048}
                   onChange={(event) => {
                     setStartUrl(event.target.value);
+                    setTypesenseOrigin('');
                     setReviewed(false);
                   }}
                   className="block w-full"
@@ -268,6 +284,7 @@ export function BrowserDestinationControls({
                   maxLength={4096}
                   onChange={(event) => {
                     setOrigins(event.target.value);
+                    setTypesenseOrigin('');
                     setReviewed(false);
                   }}
                   className="block w-full"
@@ -284,11 +301,45 @@ export function BrowserDestinationControls({
                   checked={authenticated}
                   onChange={(event) => {
                     setAuthenticated(event.target.checked);
+                    setTypesenseOrigin('');
                     setReviewed(false);
                   }}
                 />{' '}
                 This website needs sign-in
               </label>
+              {!authenticated &&
+                destination &&
+                destination.additional.length > 0 && (
+                  <>
+                    <label className="block">
+                      Delayed Typesense search{' '}
+                      <select
+                        className="block w-full"
+                        value={typesenseOrigin}
+                        onChange={(event) => {
+                          setTypesenseOrigin(event.target.value);
+                          setReviewed(false);
+                        }}
+                      >
+                        <option value="">Off</option>
+                        {destination.additional.map((origin) => (
+                          <option key={origin} value={origin}>
+                            {origin}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {typesenseOrigin && (
+                      <p className="break-words">
+                        Allow the site to send one search to{' '}
+                        <code>{typesenseOrigin}/multi_search</code> by POST
+                        after opening a page, clicking, typing, selecting an
+                        option or pressing a key. Search terms and filters go to
+                        this service.
+                      </p>
+                    )}
+                  </>
+                )}
               <label className="block">
                 <input
                   type="checkbox"
@@ -312,11 +363,15 @@ export function BrowserDestinationControls({
                   key={item.id}
                   className="flex items-center justify-between gap-2"
                 >
-                  <span>{item.origin}</span>
+                  <span className="min-w-0 break-words">
+                    {item.origin}
+                    {item.typesenseOrigin &&
+                      ` (search via ${item.typesenseOrigin})`}
+                  </span>
                   <button
                     type="button"
                     disabled={locked}
-                    aria-label={`Remove website ${item.origin}`}
+                    aria-label={`Remove website ${item.origin}${item.typesenseOrigin ? ' with search via ' + item.typesenseOrigin : ''}`}
                     onClick={() =>
                       void mutate(async () => {
                         await api.revokeDestination(agentId, item.id, {

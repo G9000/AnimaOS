@@ -92,6 +92,450 @@ function interactiveScope() {
   return value;
 }
 
+function searchScope() {
+  const value = interactiveScope();
+  value.interactive.typesenseOrigin = value.origin;
+  value.origin = 'https://wrong-browser.anima.tools';
+  value.interactive.origins.push({
+    origin: value.origin,
+    publicIpv4Pin: value.publicIpv4Pin,
+  });
+  return value;
+}
+
+test('Typesense search is opt-in and bound to a reviewed anonymous secondary origin', () => {
+  const value = searchScope();
+  assert.deepEqual(validateScope(value), value);
+  for (const origin of [
+    null,
+    '',
+    'https://unlisted.anima.tools',
+    value.origin,
+    value.interactive.typesenseOrigin + '/multi_search',
+  ]) {
+    const changed = structuredClone(value);
+    changed.interactive.typesenseOrigin = origin;
+    rejected(() => validateScope(changed));
+  }
+  rejected(() => validateScope({ ...value, authenticated: true }));
+});
+
+test('a delayed Typesense POST needs an unspent search window and an exact read request', () => {
+  const value = searchScope();
+  const url =
+    value.interactive.typesenseOrigin +
+    '/multi_search?x-typesense-api-key=public123';
+  const window = () => ({
+    requestsUsed: 0,
+    blockedRequests: 0,
+    nowMs: 10,
+    expiresAtMs: 200,
+    pageId: 'page',
+    effectActive: false,
+    navigationRemaining: 0,
+    search: { until: 100, started: false },
+  });
+  const request = {
+    pageId: 'page',
+    isMainFrame: true,
+    channel: 'http',
+    method: 'POST',
+    navigation: false,
+    download: false,
+    url,
+    resourceType: 'fetch',
+    headerBytes: 60,
+  };
+  const payload = { origin: value.origin, 'content-type': 'application/json' };
+  const valid = {
+    searches: [
+      {
+        collection: 'reports',
+        q: 'HTTP Semantics',
+        page: 1,
+        filter_by: 'status:standard',
+      },
+    ],
+  };
+  const send = (
+    state,
+    changes = {},
+    headers = payload,
+    params = valid,
+    source = value.origin + '/',
+  ) => {
+    const body = Buffer.from(
+      typeof params === 'string' ? params : JSON.stringify(params),
+    );
+    return guardRequest(
+      value,
+      { ...request, bodyBytes: body.length, ...changes },
+      state,
+      { headers, body, source },
+    );
+  };
+  const opened = window();
+  assert.equal(send(opened).origin, value.interactive.typesenseOrigin);
+  assert.equal(opened.search.started, true);
+  rejected(() => send(opened), 'denied');
+  assert.equal(opened.requestsUsed, 2);
+  assert.equal(opened.blockedRequests, 1);
+  for (const state of [
+    { ...window(), search: undefined },
+    { ...window(), nowMs: 100 },
+  ])
+    rejected(() => send(state), 'denied');
+  for (const changes of [
+    { url: value.origin + '/multi_search' },
+    { url: url + '&write=1' },
+    { url: url + '&x-typesense-api-key=other' },
+    { url: url.replace('multi_search', 'documents') },
+    { method: 'DELETE' },
+    { method: 'PATCH' },
+    { resourceType: 'ping' },
+    { navigation: true },
+    { download: true },
+    { isMainFrame: false },
+    { pageId: 'foreign' },
+  ])
+    rejected(() => send(window(), changes), 'denied');
+  for (const headers of [
+    { ...payload, origin: value.interactive.typesenseOrigin },
+    { ...payload, 'content-type': 'text/plain' },
+    { ...payload, cookie: 'should=not-travel' },
+    { ...payload, authorization: 'private' },
+  ])
+    rejected(() => send(window(), {}, headers), 'denied');
+  rejected(
+    () => send(window(), {}, payload, valid, 'https://foreign.anima.tools/'),
+    'denied',
+  );
+  for (const params of [
+    'invalid',
+    {},
+    { searches: [] },
+    { ...valid, write: true },
+    { searches: [{ ...valid.searches[0], delete: true }] },
+    { searches: [{ collection: 'reports', q: { value: 'wrong' } }] },
+  ])
+    rejected(() => send(window(), {}, payload, params), 'denied');
+  rejected(() => send(window(), { bodyBytes: 32769 }), 'limitsExceeded');
+  rejected(
+    () => send({ ...window(), requestsUsed: value.limits.requests }),
+    'limitsExceeded',
+  );
+  rejected(
+    () => send({ ...window(), signal: AbortSignal.abort() }),
+    'cancelled',
+  );
+  rejected(() => send({ ...window(), nowMs: 200 }), 'deadline');
+});
+
+test('public interactive pings to a secondary origin are counted and dropped without dispatch', async (t) => {
+  const peer = await m63TlsPeer(t, 'server.pem', () =>
+    assert.fail('beacon escaped'),
+  );
+  const supplied = { ...bootstrap(), scope: searchScope(), inputs: [] };
+  supplied.scope.interactive.origins.push({
+    origin: 'https://metrics.anima.tools',
+    publicIpv4Pin: supplied.scope.publicIpv4Pin,
+  });
+  const setup = adapterSetupSpy(
+    { httpsRequestImpl: peer.requestImpl },
+    'interactive',
+  );
+  const session = await createMaintainedSession(supplied, setup.dependencies);
+  try {
+    const attempt = simulatedRoute(setup, 'https://metrics.anima.tools/beacon');
+    const request = attempt.route.request();
+    attempt.route.request = () => ({
+      ...request,
+      resourceType: () => 'ping',
+      method: () => 'POST',
+    });
+    await setup.hooks.http(attempt.route);
+    assert.equal(attempt.aborted(), 1);
+    assert.equal(session.diagnostics().blockedRequests, 1);
+    assert.equal(session.diagnostics().pageViolations, 0);
+    assert.equal(session.counters().requestsUsed, 1);
+    assert.equal(peer.captured.length, 0);
+  } finally {
+    await session.close();
+  }
+});
+
+function simulatedSearch(setup, supplied) {
+  const attempt = simulatedRoute(
+    setup,
+    supplied.scope.interactive.typesenseOrigin +
+      '/multi_search?x-typesense-api-key=public',
+  );
+  const request = attempt.route.request();
+  attempt.route.request = () => ({
+    ...request,
+    resourceType: () => 'fetch',
+    method: () => 'POST',
+    allHeaders: async () => ({
+      origin: supplied.scope.origin,
+      'content-type': 'application/json',
+    }),
+    postDataBuffer: () =>
+      Buffer.from('{"searches":[{"collection":"docs","q":"search"}]}'),
+  });
+  return attempt;
+}
+
+test('Typesense never follows redirects, dispatches other delayed POSTs, or accepts an HTML response', async (t) => {
+  for (const kind of ['redirect', 'html', 'form']) {
+    await t.test(kind, async (t) => {
+      const peer = await m63TlsPeer(t, 'server.pem', (req, res) => {
+        req.resume();
+        if (kind === 'redirect') res.writeHead(303, { location: '/different' });
+        else res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<html>unexpected</html>');
+      });
+      const supplied = { ...bootstrap(), scope: searchScope(), inputs: [] };
+      const setup = adapterSetupSpy(
+        { httpsRequestImpl: peer.requestImpl },
+        'interactive',
+      );
+      pinDownloadPageSpy(setup);
+      const goto = setup.page.goto;
+      let attempt, task;
+      setup.page.goto = async (url) => {
+        await goto(url);
+        attempt = simulatedSearch(setup, supplied);
+        if (kind === 'form') {
+          const base = attempt.route.request();
+          attempt.route.request = () => ({
+            ...base,
+            url: () => supplied.scope.origin + '/save',
+          });
+        }
+        task = new Promise((r) => setTimeout(r, 50)).then(() =>
+          setup.hooks.http(attempt.route),
+        );
+      };
+      const session = await createMaintainedSession(
+        supplied,
+        setup.dependencies,
+      );
+      try {
+        const message = executeMessage({ kind: 'navigate', routeId: 'index' });
+        message.payload.contextId = session.contextId;
+        await assert.rejects(
+          session.execute(message),
+          (e) => e.code === 'denied' && e.effect === 'mayHaveOccurred',
+        );
+        await task;
+        assert.equal(attempt.aborted(), 1);
+        assert.equal(attempt.fulfilled(), 0);
+        assert.equal(peer.captured.length, kind === 'form' ? 0 : 1);
+        assert.equal(session.counters().requestsUsed, 1);
+      } finally {
+        await task;
+        await session.close();
+      }
+    });
+  }
+});
+
+test('an allowed delayed Typesense result reaches the next view once and the grant closes', async (t) => {
+  const peer = await m63TlsPeer(t, 'server.pem', (req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"results":[]}');
+  });
+  const supplied = { ...bootstrap(), scope: searchScope(), inputs: [] };
+  const setup = adapterSetupSpy(
+    { httpsRequestImpl: peer.requestImpl },
+    'interactive',
+  );
+  pinDownloadPageSpy(setup);
+  const makeRoute = () => simulatedSearch(setup, supplied);
+  let rendered = false,
+    task;
+  const goto = setup.page.goto;
+  setup.page.goto = async (url) => {
+    await goto(url);
+    const attempt = makeRoute();
+    attempt.route.fulfill = async () => {
+      rendered = true;
+    };
+    task = new Promise((resolve) => setTimeout(resolve, 75)).then(() =>
+      setup.hooks.http(attempt.route),
+    );
+  };
+  setup.page.ariaSnapshotJSON = async () => [
+    { role: 'heading', name: rendered ? 'Results' : 'Waiting' },
+  ];
+  const session = await createMaintainedSession(supplied, setup.dependencies);
+  try {
+    const message = executeMessage({ kind: 'navigate', routeId: 'index' });
+    message.payload.contextId = session.contextId;
+    const result = await session.execute(message);
+    assert.equal(result.observation.nodes[0].label, 'Results');
+    assert.equal(result.counters.requestsUsed, 1);
+    assert.equal(result.counters.actionsUsed, 1);
+    const late = makeRoute();
+    await setup.hooks.http(late.route);
+    assert.equal(late.aborted(), 1);
+    assert.equal(peer.captured.length, 1);
+    assert.equal(peer.captured[0].headers.Cookie, undefined);
+  } finally {
+    await task;
+    await session.close();
+  }
+});
+
+test(
+  'native Chromium returns fresh Typesense results after each debounced edit without replay',
+  { timeout: 30000 },
+  async (t) => {
+    const scope = searchScope();
+    const searchOrigin = scope.interactive.typesenseOrigin;
+    const calls = [];
+    const site = await m63TlsPeer(t, 'wrong-name.pem', (request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<html><body>
+      <input type="search" aria-label="Find reports">
+      <label><input id="recent" type="checkbox">Recent</label>
+      <h1>Waiting</h1>
+      <script>
+        const field=document.querySelector('input'), recent=document.querySelector('#recent');
+        let timer;
+        function update(){
+          clearTimeout(timer);
+          timer=setTimeout(async()=>{
+            const res=await fetch('${searchOrigin}/multi_search?x-typesense-api-key=public',{
+              method:'POST',headers:{'content-type':'application/json'},
+              body:JSON.stringify({searches:[{collection:'reports',q:field.value,filter_by:recent.checked?'recent':''}]})
+            });
+            document.querySelector('h1').textContent=(await res.json()).results[0].found+' reports';
+          },120);
+        }
+        field.oninput=recent.onchange=update;
+        update();
+      </script></body></html>`);
+    });
+    const index = await m63TlsPeer(t, 'server.pem', (request, response) => {
+      const headers = {
+        'access-control-allow-origin': scope.origin,
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-methods': 'POST',
+        'content-type': 'application/json',
+      };
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, headers);
+        response.end();
+        return;
+      }
+      let raw = '';
+      request.setEncoding('utf8');
+      request.on('data', (chunk) => {
+        raw += chunk;
+      });
+      request.on('end', () => {
+        const query = JSON.parse(raw).searches[0];
+        calls.push([
+          request.method,
+          request.headers.origin,
+          request.headers.cookie,
+          query.q,
+          query.filter_by,
+        ]);
+        response.writeHead(200, headers);
+        response.end(
+          JSON.stringify({
+            results: [{ found: query.filter_by ? 2 : query.q ? 14 : 100 }],
+          }),
+        );
+      });
+    });
+    const { chromium } = createRequire(import.meta.url)('playwright-core');
+    const browserExecutable = chromium.executablePath();
+    const privateRoot = await filesystem.mkdtemp(
+      path.join(tmpdir(), 'anima-search-acceptance-'),
+    );
+    let session;
+    try {
+      const supplied = {
+        ...bootstrap(),
+        scope,
+        inputs: [],
+        outputs: [],
+        privateRoot,
+        installation: {
+          id: 'public-search',
+          browserExecutable,
+          browserSha256: createHash('sha256')
+            .update(await filesystem.readFile(browserExecutable))
+            .digest('hex'),
+        },
+      };
+      session = await createMaintainedSession(supplied, {
+        chromium,
+        profileHeadlessForTests: true,
+        environment: {
+          SystemRoot: process.env.SystemRoot,
+          WINDIR: process.env.WINDIR,
+          TEMP: privateRoot,
+          TMP: privateRoot,
+        },
+        httpsRequestImpl(options) {
+          const origin = 'https://' + options.servername;
+          assert(
+            scope.interactive.origins.some((item) => item.origin === origin),
+          );
+          return (origin === scope.origin ? site : index).requestImpl(options);
+        },
+      });
+      let reply;
+      const act = async (operation, expected) => {
+        const message = executeMessage(
+          operation,
+          2 + calls.length,
+          reply?.document,
+        );
+        message.payload.contextId = session.contextId;
+        reply = await session.execute(message);
+        assert(
+          reply.observation.nodes.some(
+            (n) => n.role === 'heading' && n.label === expected + ' reports',
+          ),
+        );
+      };
+      const node = (role) =>
+        reply.observation.nodes.find((n) => n.role === role).node;
+      await act({ kind: 'navigate', routeId: 'index' }, 100);
+      await act(
+        { kind: 'type', node: node('searchbox'), text: 'Semantics' },
+        14,
+      );
+      await act({ kind: 'click', node: node('checkbox') }, 2);
+      await act({ kind: 'observe', screenshot: false }, 2);
+      assert.deepEqual(calls, [
+        ['POST', scope.origin, undefined, '', ''],
+        ['POST', scope.origin, undefined, 'Semantics', ''],
+        ['POST', scope.origin, undefined, 'Semantics', 'recent'],
+      ]);
+      assert.equal(reply.counters.actionsUsed, 4);
+      assert.equal(
+        reply.counters.requestsUsed,
+        site.captured.length + index.captured.length,
+      );
+      assert.equal(session.diagnostics().pageViolations, 0);
+    } finally {
+      await session?.close();
+      await filesystem.rm(privateRoot, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+      });
+    }
+  },
+);
+
 test('interactive public scope admits JS resource and form requests only on owner approved origins', () => {
   const value = interactiveScope();
   assert.deepEqual(validateScope(value), value);
@@ -206,10 +650,9 @@ test('interactive forms expose typed select and a closed key set', () => {
 });
 
 test('interactive maintained snapshot preserves frame-qualified refs after a real navigation', () => {
-  const parsed = snapshotEvidence(
-    '- heading "Protected report" [level=1] [ref=f2e1]',
-    pinnedYaml,
-  );
+  const parsed = snapshotEvidence([
+    { role: 'heading', name: 'Protected report', level: 1, ref: 'f2e1' },
+  ]);
   assert.equal(parsed.entries[0].ref, 'f2e1');
 });
 
@@ -2126,10 +2569,6 @@ test('m46_bounded_response_stop_interrupts_pending_read_and_deadline_returns_sta
   assert.equal(expired.cancelled(), 1);
 });
 
-const pinnedYaml = createRequire(import.meta.url)(
-  'playwright-core/lib/utilsBundle',
-).yaml;
-
 test('m46_cli_accepts_only_fixed_private_bootstrap_and_cleared_private_environment', async () => {
   const cwd = bootstrap().privateRoot;
   const file = cwd + '\\bootstrap.json';
@@ -2260,44 +2699,261 @@ test(
   },
 );
 
-test('m46_pinned_yaml_snapshot_adaptation_preserves_names_refs_and_honest_omissions', () => {
+test('structured snapshot preserves names, text and references without exposing field values', () => {
   const snapshot = [
-    '- main:',
-    '  - button "Upload criteria" [ref=e1]',
-    '  - textbox "Literal \\"quotes\\"" [active] [ref=e2]',
-    '  - button [ref=e3]',
-    '  - text: resourceA,3,12.50,37.50,2',
-    '  - link "Download CSV" [ref=e4]:',
-    '    - /url: /export.csv',
-  ].join('\n');
-  const evidence = snapshotEvidence(snapshot, pinnedYaml);
-  assert.equal(evidence.omittedNodes, 2);
+    {
+      role: 'main',
+      children: [
+        { role: 'button', name: 'Upload criteria', ref: 'e1' },
+        {
+          role: 'textbox',
+          name: 'Literal "quotes"',
+          active: true,
+          invalid: true,
+          ref: 'e2',
+          text: 'synthetic-password',
+          children: [
+            'typed value',
+            { role: 'link', name: 'private rich text', ref: 'e85' },
+          ],
+        },
+        { role: 'button', ref: 'e3' },
+        'resourceA,3,12.50,37.50,2',
+        {
+          role: 'link',
+          name: 'Download CSV',
+          ref: 'e4',
+          url: '/private?hidden',
+        },
+        { role: 'text', text: '0000123' },
+        { role: 'checkbox', name: "A: B's", checked: 'mixed', ref: 'f2e5' },
+        { role: 'button', name: 'Toggle', pressed: 'mixed' },
+      ],
+    },
+  ];
+  const evidence = snapshotEvidence(snapshot);
+  assert.equal(evidence.omittedNodes, 5);
   assert.deepEqual(evidence.entries, [
     { role: 'button', label: 'Upload criteria', ref: 'e1' },
-    { role: 'textbox', label: 'Literal "quotes"', ref: 'e2' },
+    {
+      role: 'textbox',
+      label: 'Literal "quotes"',
+      states: ['active', 'invalid'],
+      ref: 'e2',
+    },
     { role: 'text', label: 'resourceA,3,12.50,37.50,2' },
     { role: 'link', label: 'Download CSV', ref: 'e4' },
+    { role: 'text', label: '0000123' },
+    {
+      role: 'checkbox',
+      label: "A: B's",
+      states: ['mixedChecked'],
+      ref: 'f2e5',
+    },
+    { role: 'button', label: 'Toggle', states: ['mixedPressed'] },
   ]);
-  const quoted = snapshotEvidence(
-    "- 'button \"A: B''s\" [ref=e1]'",
-    pinnedYaml,
-  );
-  assert.equal(quoted.entries[0].label, "A: B's");
+  snapshot[0].children[1].text = 'another-value';
+  const changed = snapshotEvidence(snapshot);
+  assert.notEqual(changed.fingerprint, evidence.fingerprint);
+  assert.deepEqual(changed.entries, evidence.entries);
+});
+
+test('structured snapshot rejects malformed refs, oversized or nested trees and unsupported states', () => {
   for (const raw of [
-    '- &alias button "One"\n- *alias',
-    '- button "One" [ref=body]',
-    '- button "One" [ref=e1] [selector=body]',
-    '- !untrusted tag',
+    [{ role: 'button', name: 'One', ref: 'body' }],
+    [{ role: 'link', name: 'One', ref: 'e1\n' }],
+    [{ role: 'input', name: 'One', checked: 'selector' }],
+    [{ role: 'text', text: 42 }],
+    [{ role: 'heading', children: {} }],
+    [{ role: 'button [ref=e1]' }],
+    [null],
     'plain-root',
   ])
     assert.throws(
-      () => snapshotEvidence(raw, pinnedYaml),
+      () => snapshotEvidence(raw),
       (error) => ['invalid', 'unavailable'].includes(error.code),
     );
+  rejected(() => snapshotEvidence(['x'.repeat(65537)]), 'limitsExceeded');
+  let deep = ['leaf'];
+  for (let i = 0; i <= LIMITS.depth; i++)
+    deep = [{ role: 'group', children: deep }];
+  rejected(() => snapshotEvidence(deep), 'limitsExceeded');
+});
+
+test('large interactive pages favor nearby controls and preserve the full stale-page check', () => {
+  const scope = interactiveScope();
+  scope.limits.observationNodes = 4;
+  const rows = Array.from({ length: 3000 }, (_, index) => ({
+    role: 'link',
+    name: 'Record ' + index,
+    ref: 'e' + (index + 1),
+    box: { x: 16, y: 30 * (index - 2000), width: 120, height: 20 },
+  }));
+  const first = snapshotEvidence(rows, scope);
+  assert.deepEqual(
+    first.entries.map((entry) => entry.label),
+    ['Record 2000', 'Record 2001', 'Record 2002', 'Record 2003'],
+  );
+  assert.equal(first.omittedNodes, 2996);
+  assert.deepEqual(first.entries[0], {
+    role: 'link',
+    label: 'Record 2000',
+    ref: 'e2001',
+  });
+  rows[0].name = 'Off-screen update';
+  const updated = snapshotEvidence(rows, scope);
+  assert.deepEqual(updated.entries, first.entries);
+  assert.notEqual(updated.fingerprint, first.fingerprint);
+  rows[2999].ref = 'bad-ref';
+  rejected(() => snapshotEvidence(rows, scope), 'unavailable');
+  rejected(() => snapshotEvidence(rows, publicScope()), 'limitsExceeded');
+});
+
+test('interactive page reduction keeps nearby text in order, hides values and enforces source limits', () => {
+  const scope = interactiveScope();
+  scope.limits.observationNodes = 3;
+  scope.limits.observationTextBytes = 45;
+  const box = { x: 4, y: 64, width: 160, height: 20 };
+  const rows = [
+    { role: 'link', name: 'Outside', ref: 'e1', box: { ...box, y: 2400 } },
+    { role: 'textbox', name: 'Find', ref: 'e2', box, text: 'private' },
+    { role: 'group', box, children: ['Matches', 'X'.repeat(200)] },
+    { role: 'link', name: 'Selected', ref: 'e3', box },
+  ];
+  const page = snapshotEvidence(rows, scope);
+  assert.deepEqual(
+    page.entries.map((entry) => entry.label),
+    ['Find', 'Matches', 'Selected'],
+  );
+  assert.equal(page.omittedNodes, 4);
+  assert(!JSON.stringify(page.entries).includes('private'));
+  rows[1].text = 'changed';
+  assert.notEqual(snapshotEvidence(rows, scope).fingerprint, page.fingerprint);
   rejected(
-    () => snapshotEvidence('x'.repeat(65537), pinnedYaml),
+    () => snapshotEvidence(['x'.repeat(65537)], scope),
     'limitsExceeded',
   );
+  rejected(
+    () => snapshotEvidence(Array(65537).fill('x'), scope),
+    'limitsExceeded',
+  );
+  rejected(
+    () => snapshotEvidence(Array(256).fill('x'.repeat(16384)), scope),
+    'limitsExceeded',
+  );
+});
+
+test('a busy sidebar cannot crowd visible main content out of a short interactive page summary', () => {
+  const scope = interactiveScope();
+  scope.limits.observationNodes = 4;
+  const box = { x: 10, y: 20, width: 100, height: 30 };
+  const tree = [
+    {
+      role: 'complementary',
+      children: Array.from({ length: 160 }, (_, i) => ({
+        role: 'button',
+        name: 'Filter ' + i,
+        ref: 'e' + (i + 1),
+        box,
+      })),
+    },
+    {
+      role: 'main',
+      children: [
+        { role: 'heading', name: 'Search results', box },
+        { role: 'link', name: 'First result', box, ref: 'e200' },
+      ],
+    },
+  ];
+  const page = snapshotEvidence(tree, scope);
+  assert.deepEqual(
+    page.entries.map((e) => e.label),
+    ['Filter 0', 'Filter 1', 'Search results', 'First result'],
+  );
+  assert.equal(page.omittedNodes, 160);
+});
+
+test('unnamed interactive buttons can use split visible inline text without collecting private descendants', () => {
+  const tree = [
+    {
+      role: 'button',
+      ref: 'e1',
+      children: [
+        { role: 'generic', ref: 'e2', text: 'Show' },
+        ' available reports',
+      ],
+    },
+    {
+      role: 'button',
+      ref: 'e3',
+      children: [{ role: 'textbox', text: 'private value' }],
+    },
+    {
+      role: 'button',
+      ref: 'e4',
+      children: [
+        'Use',
+        {
+          role: 'generic',
+          children: [{ role: 'textbox', text: 'nested private value' }],
+        },
+      ],
+    },
+    {
+      role: 'button',
+      ref: 'e5',
+      name: 'Better name',
+      children: ['Other text'],
+    },
+    { role: 'button', ref: 'e6', children: ['x'.repeat(901)] },
+    { role: 'button', ref: 'e7', children: [] },
+  ];
+  const page = snapshotEvidence(tree, interactiveScope());
+  assert.deepEqual(
+    page.entries.filter((n) => n.ref),
+    [
+      { role: 'button', label: 'Show available reports', ref: 'e1' },
+      { role: 'button', label: 'Better name', ref: 'e5' },
+    ],
+  );
+  assert(!JSON.stringify(page.entries).includes('private value'));
+  assert(
+    !snapshotEvidence(tree, publicScope()).entries.some((n) => n.ref === 'e1'),
+  );
+});
+
+test('observation keeps bounded control states separate from labels and non-target text', () => {
+  const raw = observation();
+  raw.nodes = [
+    { role: 'option', label: 'Yearly', states: ['selected'] },
+    { role: 'text', label: 'No action' },
+    {
+      node: { token: 'e1' },
+      role: 'button',
+      label: 'Submit',
+      states: ['expanded', 'active'],
+    },
+  ];
+  const bounded = boundObservation(scope(), raw);
+  assert.deepEqual(bounded.nodes, raw.nodes);
+  assert.equal(Object.isFrozen(bounded.nodes[0].states), true);
+  assert.equal(Object.isFrozen(raw.nodes[0].states), false);
+  for (const change of [
+    { states: ['checked', 'mixedChecked'] },
+    { states: ['pressed', 'mixedPressed'] },
+    { states: ['disabled', 'disabled'] },
+    { states: ['disabled'], node: { token: 'e2' } },
+    { states: ['invented'] },
+    { states: [] },
+    { node: null },
+    { ref: 'e1' },
+    { selector: 'input' },
+  ]) {
+    const altered = structuredClone(raw);
+    Object.assign(altered.nodes[0], change);
+    rejected(() => validateObservation(scope(), altered));
+    rejected(() => boundObservation(scope(), altered));
+  }
 });
 
 function adapterSetupSpy(overrides = {}, publicPolicy = false) {
@@ -2378,7 +3034,6 @@ function adapterSetupSpy(overrides = {}, publicPolicy = false) {
     TMP: bootstrap().privateRoot,
   };
   const dependencies = {
-    yaml: pinnedYaml,
     environment,
     async prepareRuntime() {
       order.push('verify-runtime');
@@ -2477,9 +3132,11 @@ function pinDownloadPageSpy(setup) {
   setup.page.goto = async (url) => {
     currentUrl = url;
   };
-  setup.page.ariaSnapshot = async () => '- link "Download export CSV" [ref=e1]';
-  setup.page.locator = (selector) => {
-    assert.equal(selector, 'aria-ref=e1');
+  setup.page.ariaSnapshotJSON = async () => [
+    { role: 'link', name: 'Download export CSV', ref: 'e1' },
+  ];
+  setup.page.getByRef = (ref) => {
+    assert.equal(ref, 'e1');
     return { count: async () => 1, elementHandle: async () => elementHandle() };
   };
   setup.page.waitForEvent = async () => {
@@ -2618,6 +3275,100 @@ test(
   },
 );
 
+test('interactive loading announcements settle without repeating navigation or accepting a later change', async () => {
+  const supplied = { ...bootstrap(), scope: interactiveScope(), inputs: [] };
+  const setup = adapterSetupSpy({}, 'interactive');
+  pinDownloadPageSpy(setup);
+  let navigations = 0;
+  let revision = 0;
+  const goto = setup.page.goto;
+  setup.page.goto = async (url) => {
+    navigations++;
+    await goto(url);
+  };
+  const marker = setup.page.evaluate;
+  setup.page.evaluate = async () => ({ ...(await marker()), revision });
+  setup.page.ariaSnapshotJSON = async () => {
+    if (!revision)
+      setImmediate(() => {
+        revision = 1;
+      });
+    return [
+      { role: 'generic', text: revision ? 'Ready' : 'Loading…' },
+      { role: 'link', name: 'Catalogue', ref: 'e1' },
+    ];
+  };
+  const session = await createMaintainedSession(supplied, setup.dependencies);
+  const message = (operation, document) => {
+    const value = executeMessage(operation, 2, document);
+    value.payload.contextId = session.contextId;
+    return value;
+  };
+  try {
+    const first = await session.execute(
+      message({ kind: 'navigate', routeId: 'index' }),
+    );
+    assert.equal(first.observation.nodes[0].label, 'Ready');
+    assert.equal(navigations, 1);
+    assert.equal(first.counters.actionsUsed, 1);
+    revision++;
+    await assert.rejects(
+      session.execute(
+        message(
+          { kind: 'click', node: first.observation.nodes[1].node },
+          first.document,
+        ),
+      ),
+      (e) => e.code === 'stale' && e.effect === 'notDispatched',
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test('interactive scrolling waits for the viewport to move without sending another wheel event', async () => {
+  const supplied = { ...bootstrap(), scope: interactiveScope(), inputs: [] };
+  supplied.scope.limits.observationNodes = 1;
+  const setup = adapterSetupSpy({}, 'interactive');
+  pinDownloadPageSpy(setup);
+  let offset = 0;
+  let wheels = 0;
+  setup.page.mouse = {
+    async wheel(x, y) {
+      wheels++;
+      setImmediate(() => {
+        offset += y;
+      });
+    },
+  };
+  setup.page.ariaSnapshotJSON = async () =>
+    ['Introduction', 'Results'].map((name, index) => ({
+      role: 'heading',
+      name,
+      box: { x: 50, y: 20 + 900 * index - offset, width: 250, height: 30 },
+    }));
+  const session = await createMaintainedSession(supplied, setup.dependencies);
+  const message = (operation, document) => {
+    const value = executeMessage(operation, 2, document);
+    value.payload.contextId = session.contextId;
+    return value;
+  };
+  try {
+    const first = await session.execute(
+      message({ kind: 'navigate', routeId: 'index' }),
+    );
+    assert.equal(first.observation.nodes[0].label, 'Introduction');
+    const second = await session.execute(
+      message({ kind: 'scroll', deltaY: 900 }, first.document),
+    );
+    assert.equal(second.observation.nodes[0].label, 'Results');
+    assert.equal(wheels, 1);
+    assert.equal(second.counters.actionsUsed, 2);
+  } finally {
+    await session.close();
+  }
+});
+
 test('interactive owner takeover fences observations and invalidates old nodes without extending scope', async () => {
   const supplied = bootstrap();
   supplied.scope = interactiveScope();
@@ -2667,7 +3418,46 @@ test('interactive owner takeover fences observations and invalidates old nodes w
   }
 });
 
-test('disposable Chromium settings suppress browser identity retries without admitting account traffic', async () => {
+test('headed Chromium keeps its blank tab until the guarded page opens', async () => {
+  const supplied = bootstrap();
+  supplied.scope = interactiveScope();
+  supplied.inputs = [];
+  const setup = adapterSetupSpy({}, 'interactive');
+  let startupClosed = false;
+  const startup = {
+    url: () => 'about:blank',
+    async close() {
+      startupClosed = true;
+      setup.order.push('startup-page-close');
+    },
+  };
+  setup.context.pages = () => (startupClosed ? [] : [startup]);
+  const openPage = setup.context.newPage;
+  setup.context.newPage = async () => {
+    if (startupClosed) throw new Error('Chromium closed its last tab');
+    return openPage();
+  };
+  const session = await createMaintainedSession(supplied, setup.dependencies);
+  try {
+    assert.equal(startupClosed, true);
+    const steps = [
+      'http-route',
+      'websocket-route',
+      'new-page',
+      'startup-page-close',
+    ];
+    assert.deepEqual(
+      setup.order.filter((step) => steps.includes(step)),
+      steps,
+    );
+    assert.equal(setup.order.includes('unexpected-page-close'), false);
+    assert.equal(session.counters().requestsUsed, 0);
+  } finally {
+    await session.close();
+  }
+});
+
+test('disposable Chromium suppresses startup retries without exempting background traffic', async () => {
   for (const mode of [false, 'interactive']) {
     const supplied = bootstrap();
     if (mode === 'interactive') {
@@ -2689,6 +3479,11 @@ test('disposable Chromium settings suppress browser identity retries without adm
       assert.ok(
         setup.hooks.launchOptions.args.includes(
           '--gaia-config-contents={"urls":{"list_accounts_url":{"url":"about:blank"}}}',
+        ),
+      );
+      assert.ok(
+        setup.hooks.launchOptions.args.includes(
+          '--component-updater=url-source=about:blank,disable-pings',
         ),
       );
       if (!mode) {
@@ -2723,6 +3518,7 @@ test('interactive speculative CONNECT stays denied and charged only for the exac
     { method: 'GET', authority: approved },
     { method: 'CONNECT', authority: approved + '@foreign.example:443' },
     { method: 'CONNECT', authority: 'background.example:443' },
+    { method: 'CONNECT', authority: 'update.googleapis.com:443' },
     undefined,
   ]) {
     const supplied = bootstrap();
@@ -2888,7 +3684,11 @@ test(
       if (request.url === '/public') {
         response.setHeader('content-type', 'text/html');
         response.end(
-          '<h1>Public application</h1><script src="/public.js"></script>',
+          '<h1>Public application</h1>' +
+            '<input aria-label="Find a station" aria-invalid="true" placeholder="Station">' +
+            '<input type="password" aria-label="Passcode" value="private-test-password">' +
+            '<label><input type="checkbox" checked>Direct only</label>' +
+            '<button disabled>Continue</button><script src="/public.js"></script>',
         );
         return;
       }
@@ -2996,7 +3796,13 @@ test(
       );
       const supplied = {
         ...bootstrap(),
-        scope: { ...base, authenticated: !anonymous },
+        scope: {
+          ...base,
+          authenticated: !anonymous,
+          routes: anonymous
+            ? [{ id: 'start', method: 'GET', path: '/public' }]
+            : base.routes,
+        },
         inputs: [],
         outputs: [
           {
@@ -3050,7 +3856,6 @@ test(
       };
       const session = await createMaintainedSession(supplied, {
         chromium: captured,
-        yaml: pinnedYaml,
         environment: {
           SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
           WINDIR: process.env.WINDIR ?? 'C:\\Windows',
@@ -3066,15 +3871,82 @@ test(
     try {
       publicTask = await make(false, true);
       const publicMessage = executeMessage({
-        kind: 'navigateUrl',
-        url: base.origin + '/public',
+        kind: 'navigate',
+        routeId: 'start',
       });
       publicMessage.payload.contextId = publicTask.session.contextId;
       const publicReply = await publicTask.session.execute(publicMessage);
+      assert.equal(publicReply.observation.currentUrl, base.origin + '/public');
+      assert.equal(publicReply.observation.routeId, 'start');
       assert.ok(
         publicReply.observation.nodes.some(
           (node) => node.label === 'Public JS ready',
         ),
+      );
+      const find = (reply, role, label) => {
+        const node = reply.observation.nodes.find(
+          (item) => item.role === role && item.label === label,
+        );
+        assert.ok(node, 'Missing ' + role + ' ' + label);
+        return node;
+      };
+      assert.ok(
+        find(publicReply, 'textbox', 'Find a station').states.includes(
+          'invalid',
+        ),
+      );
+      assert.ok(
+        find(publicReply, 'button', 'Continue').states.includes('disabled'),
+      );
+      assert.equal(find(publicReply, 'button', 'Continue').node, undefined);
+      assert.ok(!JSON.stringify(publicReply).includes('private-test-password'));
+      const field = find(publicReply, 'textbox', 'Find a station');
+      const typed = executeMessage(
+        { kind: 'type', node: field.node, text: 'private-test-station' },
+        2,
+        publicReply.document,
+      );
+      typed.payload.contextId = publicTask.session.contextId;
+      const afterType = await publicTask.session.execute(typed);
+      const station = publicTask.context
+        .pages()[0]
+        .getByLabel('Find a station');
+      assert.equal(await station.inputValue(), 'private-test-station');
+      assert.ok(!JSON.stringify(afterType).includes('private-test-station'));
+      assert.ok(!JSON.stringify(afterType).includes('private-test-password'));
+      const toggle = find(afterType, 'checkbox', 'Direct only');
+      assert.ok(toggle.states.includes('checked'));
+      const change = executeMessage(
+        { kind: 'click', node: toggle.node },
+        3,
+        afterType.document,
+      );
+      change.payload.contextId = publicTask.session.contextId;
+      const changed = await publicTask.session.execute(change);
+      assert.ok(
+        !find(changed, 'checkbox', 'Direct only').states?.includes('checked'),
+      );
+      await assert.rejects(
+        publicTask.session.execute(change),
+        (error) => error.code === 'stale' && error.effect === 'notDispatched',
+      );
+      await station.fill('owner-changed-value');
+      const stale = executeMessage(
+        { kind: 'click', node: find(changed, 'checkbox', 'Direct only').node },
+        4,
+        changed.document,
+      );
+      stale.payload.contextId = publicTask.session.contextId;
+      await assert.rejects(
+        publicTask.session.execute(stale),
+        (error) => error.code === 'stale' && error.effect === 'notDispatched',
+      );
+      assert.equal(
+        await publicTask.context
+          .pages()[0]
+          .getByLabel('Direct only')
+          .isChecked(),
+        false,
       );
       await publicTask.session.close();
       publicTask = undefined;
@@ -3152,12 +4024,16 @@ test(
         (node) => node.role === 'combobox',
       );
       assert.ok(period);
+      assert.ok(find(reply, 'option', 'Monthly').states.includes('selected'));
+      assert.equal(find(reply, 'option', 'Monthly').node, undefined);
       reply = await task.session.execute(
         message(
-          { kind: 'selectOption', node: period.node, value: 'year' },
+          { kind: 'selectOption', node: period.node, value: 'Yearly' },
           reply.document,
         ),
       );
+      assert.ok(find(reply, 'option', 'Yearly').states.includes('selected'));
+      assert.ok(!find(reply, 'option', 'Monthly').states?.includes('selected'));
       const generate = reply.observation.nodes.find(
         (node) => node.role === 'button' && node.label === 'Generate report',
       );
@@ -3689,6 +4565,156 @@ function simulatedRoute(setup, url, navigation = false) {
     fulfilled: () => fulfilled,
   };
 }
+
+test('read-only settling counts late assets and blocks a background search POST', async (t) => {
+  const peer = await m63TlsPeer(t, 'server.pem', (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('done');
+  });
+  for (const method of ['GET', 'POST']) {
+    const supplied = { ...bootstrap(), scope: interactiveScope(), inputs: [] };
+    const setup = adapterSetupSpy(
+      { httpsRequestImpl: peer.requestImpl },
+      'interactive',
+    );
+    pinDownloadPageSpy(setup);
+    const attempt = simulatedRoute(setup, supplied.scope.origin + '/search');
+    const request = attempt.route.request();
+    attempt.route.request = () => ({ ...request, method: () => method });
+    let task;
+    setup.page.ariaSnapshotJSON = async () => {
+      task ??= new Promise((resolve) => setImmediate(resolve)).then(() =>
+        setup.hooks.http(attempt.route),
+      );
+      return [{ role: 'status', name: 'Loading' }];
+    };
+    const session = await createMaintainedSession(supplied, setup.dependencies);
+    try {
+      const message = executeMessage({ kind: 'navigate', routeId: 'index' });
+      message.payload.contextId = session.contextId;
+      if (method === 'POST') {
+        await assert.rejects(
+          session.execute(message),
+          (error) => error.code === 'denied',
+        );
+        assert.equal(attempt.aborted(), 1);
+        assert.equal(session.diagnostics().fetchAttempts, 0);
+      } else {
+        const result = await session.execute(message);
+        assert.equal(attempt.fulfilled(), 1);
+        assert.equal(result.counters.requestsUsed, 1);
+      }
+    } finally {
+      await task;
+      await session.close();
+    }
+  }
+});
+
+test('anonymous interactive pages can report a missing asset without disclosing its error page', async (t) => {
+  const peer = await m63TlsPeer(t, 'server.pem', (request, response) => {
+    response.writeHead(request.url === '/forbidden.js' ? 403 : 404, {
+      'content-type': 'application/javascript',
+      'set-cookie': 'private=value',
+    });
+    response.end('throw new Error("private response")');
+  });
+  for (const [type, path, allowed] of [
+    ['script', '/missing.js', true],
+    ['image', '/missing.png', true],
+    ['font', '/font.woff2', true],
+    ['stylesheet', '/missing.css', true],
+    ['fetch', '/api/data', false],
+    ['document', '/broken', false],
+    ['script', '/forbidden.js', false],
+  ]) {
+    const supplied = { ...bootstrap(), scope: interactiveScope(), inputs: [] };
+    const failures = [];
+    const setup = adapterSetupSpy(
+      {
+        httpsRequestImpl: peer.requestImpl,
+        onFatal: (error) => failures.push(error.code),
+      },
+      'interactive',
+    );
+    const session = await createMaintainedSession(supplied, setup.dependencies);
+    try {
+      const attempt = simulatedRoute(
+        setup,
+        supplied.scope.origin + path,
+        type === 'document',
+      );
+      const request = attempt.route.request();
+      attempt.route.request = () => ({ ...request, resourceType: () => type });
+      let reply;
+      attempt.route.fulfill = async (response) => {
+        reply = response;
+      };
+      await setup.hooks.http(attempt.route);
+      if (allowed) {
+        assert.deepEqual(failures, []);
+        assert.equal(reply.status, 404);
+        assert.equal(reply.body.length, 0);
+        assert.equal(reply.headers['set-cookie'], undefined);
+        assert.equal(reply.headers['content-type'], undefined);
+        assert.equal(session.diagnostics().fetchAttempts, 1);
+      } else {
+        assert.equal(reply, undefined);
+        assert.equal(attempt.aborted(), 1);
+        assert.deepEqual(failures, ['denied']);
+      }
+    } finally {
+      await session.close();
+    }
+  }
+});
+
+test('missing asset bodies are charged and checked before returning an empty 404', async () => {
+  const policy = responseLimits({ interactive: true, allowMissingAsset: true });
+  const control = responseControl();
+  const reply = await readBoundedResponse(
+    new Response('asset error', { status: 404 }),
+    policy,
+    control,
+  );
+  assert.equal(reply.status, 404);
+  assert.equal(reply.body.byteLength, 0);
+  assert.equal(control.aggregateBytes, 11);
+  for (const limits of [
+    responseLimits(),
+    { ...policy, interactive: false },
+    { ...policy, kind: 'csv' },
+    { ...policy, allowMissingAsset: false },
+  ]) {
+    await assert.rejects(
+      readBoundedResponse(
+        new Response('private', { status: 404 }),
+        limits,
+        responseControl(),
+      ),
+      { code: 'denied' },
+    );
+  }
+  await assert.rejects(
+    readBoundedResponse(
+      new Response('oversize', { status: 404 }),
+      { ...policy, bodyBytes: 4 },
+      responseControl(),
+    ),
+    { code: 'limitsExceeded' },
+  );
+  await assert.rejects(
+    readBoundedResponse(
+      new Response('private', {
+        status: 404,
+        headers: { 'content-disposition': 'attachment' },
+      }),
+      policy,
+      responseControl(),
+    ),
+    { code: 'denied' },
+  );
+});
 
 test('m46_maintained_adapter_http_hook_uses_manual_fetch_and_never_fulfills_a_redirect', async () => {
   let fetches = 0,
@@ -4259,7 +5285,6 @@ test(
     }
     const profileRequire = createRequire(import.meta.url);
     const { chromium } = profileRequire('playwright-core');
-    const { yaml } = profileRequire('playwright-core/lib/utilsBundle');
     const directory = await filesystem.mkdtemp(
       path.join(tmpdir(), 'anima-profile-acceptance-'),
     );
@@ -4321,7 +5346,6 @@ test(
       };
       const session = await createMaintainedSession(supplied, {
         chromium,
-        yaml,
         environment: {
           SystemRoot: 'C:\\Windows',
           WINDIR: 'C:\\Windows',
@@ -4515,7 +5539,6 @@ test(
     }
     const profileRequire = createRequire(import.meta.url);
     const { chromium } = profileRequire('playwright-core');
-    const { yaml } = profileRequire('playwright-core/lib/utilsBundle');
     const directory = await filesystem.mkdtemp(
       path.join(tmpdir(), 'anima-profile-isolation-'),
     );
@@ -4611,7 +5634,6 @@ test(
       };
       const session = await createMaintainedSession(supplied, {
         chromium,
-        yaml,
         environment: {
           SystemRoot: 'C:\\Windows',
           WINDIR: 'C:\\Windows',
