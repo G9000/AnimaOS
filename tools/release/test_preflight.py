@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import preflight
+import sign_macos
 
 
 MAC = "anima-aarch64-apple-darwin.tar.gz"
@@ -65,6 +66,60 @@ class PreflightTests(unittest.TestCase):
             for name, data in entries:
                 archive.writestr(name, data)
         self.checksum(self.win)
+
+    def write_mac_manifest(self):
+        path = self.assets / sign_macos.MANIFEST
+        path.write_text(json.dumps({"artifacts": {MAC: {
+            "checksum": MAC + ".sha256", "checksums": {"sha256": sign_macos.digest(self.mac)}
+        }}}), "utf-8")
+        return path
+
+    def test_macos_signing_replaces_only_the_executable_and_refreshes_dist_hashes(self):
+        self.tar([("package/anima", MACH_HEADER), ("package/WHISPER-NOTICE", b"keep this notice")])
+        path = self.write_mac_manifest()
+        signed = MACH_HEADER + b"signature"
+
+        def sign(binary):
+            self.assertEqual(binary.read_bytes(), MACH_HEADER)
+            binary.write_bytes(signed)
+
+        with patch.object(sign_macos, "sign", sign), patch.object(sign_macos, "verify") as verify:
+            sign_macos.sign_archive(self.assets)
+            verify.assert_called_once()
+        preflight.check_assets(self.assets, KEY_BYTES, TAG)
+        with tarfile.open(self.mac, "r:gz") as archive:
+            self.assertEqual(archive.extractfile("package/anima").read(), signed)
+            self.assertEqual(archive.extractfile("package/WHISPER-NOTICE").read(), b"keep this notice")
+        manifest = json.loads(path.read_text("utf-8"))
+        self.assertEqual(manifest["artifacts"][MAC]["checksums"], {"sha256": sign_macos.digest(self.mac)})
+
+    def test_macos_signing_rejects_stale_metadata_and_duplicate_executables(self):
+        self.write_mac_manifest()
+        self.tar([("another/anima", MACH_HEADER), ("package/anima", MACH_HEADER)])
+        with patch.object(sign_macos, "sign") as sign:
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                sign_macos.sign_archive(self.assets)
+            self.write_mac_manifest()
+            with self.assertRaisesRegex(ValueError, "one macOS executable"):
+                sign_macos.sign_archive(self.assets)
+            sign.assert_not_called()
+
+    def test_wrong_macos_certificate_or_identifier_cannot_replace_the_archive(self):
+        manifest = self.write_mac_manifest()
+        (self.assets / "codesign0").write_bytes(b"other certificate")
+        for identity, message in (("wrong", "identifier"), (sign_macos.IDENTIFIER, "certificate")):
+            with self.subTest(identity=identity), patch.object(sign_macos, "sign"), patch("subprocess.run") as run:
+                run.return_value.stderr = f"Identifier={identity}\n"
+                original = self.mac.read_bytes(), manifest.read_bytes()
+                with self.assertRaisesRegex(ValueError, message):
+                    sign_macos.sign_archive(self.assets)
+                self.assertEqual(original, (self.mac.read_bytes(), manifest.read_bytes()))
+
+    def test_keychain_errors_never_echo_credentials(self):
+        with patch("subprocess.run") as run:
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, "^security import failed$"):
+                sign_macos.security("import", "-P", "never print a password")
 
     def test_public_key_envelope(self):
         comment = "untrusted comment: fixture\n"
@@ -131,6 +186,10 @@ class PreflightTests(unittest.TestCase):
             blocked = run("--ci")
             self.assertNotEqual(blocked.returncode, 0)
             self.assertIn("msvc-crt-static", blocked.stderr)
+        config.write_text(original.replace("macos-sign = false", "macos-sign = true"), "utf-8")
+        blocked = run("--ci")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("protected sign-release", blocked.stderr)
         config.write_text(original, "utf-8")
         for invalid in (
             {"GITHUB_REF_TYPE": "branch"}, {"GITHUB_REPOSITORY": "some/fork"},

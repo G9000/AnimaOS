@@ -231,8 +231,8 @@ def main():
         or dist["unix-archive"] != ".tar.gz"
     ):
         raise ValueError("Align dist-workspace.toml targets, archive types and checksum with the updater")
-    if not dist.get("macos-sign") or "./sign-release" not in dist.get("global-artifacts-jobs", []):
-        raise ValueError("Enable macOS signing and the sign-release global artifacts job before publishing")
+    if dist.get("macos-sign") is not False or "./sign-release" not in dist.get("global-artifacts-jobs", []):
+        raise ValueError("Keep both signing keys in the protected sign-release workflow, outside dist builds")
     settings = package["metadata"]["dist"]
     features = settings["features"]
     if (

@@ -121,9 +121,11 @@ Portable builds use the public key in `hosts/anima/release-key.pub`. Older build
 
 ## Releasing
 
-Follow the [release checklist](https://github.com/G9000/animaos/blob/main/tools/release/README.md) before tagging. When enabled, the Release workflow builds both portable targets and signs the macOS binary. The `release` environment requires owner approval on a `v*` tag. After approval, `.github/workflows/sign-release.yml` uses `tools/release/sign-assets.sh` to sign the archives. The workflow verifies both signatures before publication.
+Follow the [release checklist](https://github.com/G9000/animaos/blob/main/tools/release/README.md) before tagging. **Rehearse release** accepts a `v*-rehearsal.*` tag and runs the same build and signing jobs with read-only repository permissions. It never publishes a release.
 
-The portable Windows update and rollback were [rehearsed locally](https://github.com/G9000/animaos/blob/main/tools/task-eval/everyday/pilot/windows-update.md) with two builds. Not yet verified: an update between two published releases, and a real CI release run (the owner's dry release).
+Both workflows build without signing secrets. The owner approves `macos-signing` on a fresh Mac to sign and verify the executable, then `release` to sign both archives with Minisign. Each environment is restricted to `v*` tags. The publishing workflow verifies the final files again before upload.
+
+The portable Windows update and rollback were [rehearsed locally](https://github.com/G9000/animaos/blob/main/tools/task-eval/everyday/pilot/windows-update.md) with two builds. An update between two published releases still needs a separate live test.
 
 ## Development
 

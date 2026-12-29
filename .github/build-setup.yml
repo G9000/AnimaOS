@@ -2,48 +2,32 @@
 # github-build-setup in dist-workspace.toml): the bundled-ui feature embeds
 # apps/web/dist, so the web console is built first.
 #
-# The build job's environment holds the macOS code-signing secrets (and a token
-# that can write releases). Keep them out of every setup step.
+# The shared build workflow has read-only repository access and no signing secrets.
 - name: Install Python for portable preflight
   uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
   with:
     python-version: '3.12'
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''
 - name: Check portable release configuration before building
   run: python -I tools/release/preflight.py --ci
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''
 - name: Install Node.js
   uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
   with:
     node-version: 24
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''
 - name: Install Bun
   uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
   with:
     bun-version: 1.4.3
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''
 - name: Install JavaScript dependencies
   run: bun install --frozen-lockfile --ignore-scripts
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''
 - name: Build the web console
   run: |
@@ -51,7 +35,4 @@
     bun run --filter @animaos/web build
   shell: bash
   env:
-    CODESIGN_CERTIFICATE: ''
-    CODESIGN_CERTIFICATE_PASSWORD: ''
-    CODESIGN_IDENTITY: ''
     GH_TOKEN: ''

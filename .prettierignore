@@ -5,3 +5,4 @@
 /.nx/workspace-data
 # tools/release/generate_workflow.py --check compares the generated YAML.
 /.github/workflows/release.yml
+/.github/workflows/build-portable.yml

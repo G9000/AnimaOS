@@ -11,7 +11,51 @@ on:
         type: string
 
 jobs:
+  sign-macos:
+    runs-on: macos-15
+    environment: macos-signing
+    permissions:
+      contents: read
+    env:
+      DIST_PLAN: ${{ inputs.plan }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-macos
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: artifacts-build-local-x86_64-pc-windows-msvc
+          path: assets
+      - name: Check both archives before using the certificate
+        run: python -I tools/release/preflight.py --ci --assets assets
+      - name: Sign and verify the packaged macOS executable
+        env:
+          CODESIGN_CERTIFICATE: ${{ secrets.CODESIGN_CERTIFICATE }}
+          CODESIGN_CERTIFICATE_PASSWORD: ${{ secrets.CODESIGN_CERTIFICATE_PASSWORD }}
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+        run: python -I tools/release/sign_macos.py assets
+      - name: Check both archives after signing
+        run: python -I tools/release/preflight.py --ci --assets assets
+      - name: Stage only the signed macOS archive and matching dist metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifacts-build-local-aarch64-apple-darwin
+          path: |
+            assets/anima-aarch64-apple-darwin.tar.gz
+            assets/anima-aarch64-apple-darwin.tar.gz.sha256
+            assets/aarch64-apple-darwin-dist-manifest.json
+          if-no-files-found: error
+          retention-days: 3
+
   sign:
+    needs: sign-macos
     runs-on: ubuntu-24.04
     # Holds the MINISIGN_* secrets; give it required reviewers (README).
     environment: release
@@ -56,4 +100,5 @@ jobs:
         with:
           name: artifacts-release-signatures
           path: assets/*.minisig
+          retention-days: 3
           if-no-files-found: error

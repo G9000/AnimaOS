@@ -166,15 +166,15 @@ existing archive release pipeline below remains independent.
 
 ## Portable archive release
 
-Pushing a tag such as `v0.2.0` starts the GitHub Release workflow for the packaged `anima`
-binary for macOS on Apple Silicon (`aarch64-apple-darwin`) and Windows x64
-(`x86_64-pc-windows-msvc`). Only `hosts/anima` ships; `anima-daemon` and the rest of
-the workspace are excluded.
+When enabled, **Release** builds the packaged `anima` binary for Apple Silicon
+(`aarch64-apple-darwin`) and Windows x64 (`x86_64-pc-windows-msvc`). Only
+`hosts/anima` ships. Keep **Release** and **Native installers** disabled until
+the owner chooses to publish. Use [Rehearse release](#nonpublishing-signing-rehearsal)
+to exercise both production signing gates without publishing.
 
-The Release workflow runs for any pushed tag that looks like a version: dist's
-trigger is the pattern `'**[0-9]+.[0-9]+.[0-9]+*'`, so `v0.2.0`, `0.2.0` and
-`anima/0.2.0` all trigger it. Preflight accepts only `v<workspace-version>` in
-the upstream repository. Protect all tags as described below.
+The publishing workflow excludes `v*-rehearsal*` tags. Its other version-like
+matches still include `v0.2.0`, `0.2.0` and `anima/0.2.0`, so protect every tag.
+Preflight accepts only `v<workspace-version>` in the upstream repository.
 
 | Asset                               | What it is                                                  |
 | ----------------------------------- | ----------------------------------------------------------- |
@@ -240,7 +240,7 @@ bun run --filter anima package-check
 - `dist-workspace.toml` holds the configuration for [cargo-dist](https://opensource.axo.dev/cargo-dist/)
   **0.32.0**.
 - `tools/release/generate_workflow.py` runs dist in a temporary workspace and
-  adds the required signing gate to `.github/workflows/release.yml`. Stock dist
+  generates `release.yml` and the shared `build-portable.yml` under `.github/workflows`. Stock dist
   accepts skipped signing jobs. The `allow-dirty = ["ci"]` setting preserves
   this change. The plan job runs the generator with `--check` on pull requests
   and tags and fails if the checked-in workflow differs. Use this check for CI
@@ -249,13 +249,15 @@ bun run --filter anima package-check
   installation or compilation. It then installs Node and Bun and
   builds the web console (`@animaos/sdk`, then `@animaos/web`).
   `anima` is built with `features = ["bundled-ui"]`, which embeds `apps/web/dist`.
-- dist signs the macOS binary with the `CODESIGN_*` secrets. The binary carries an
-  Info.plist (`hosts/anima/build.rs`), so its signing identifier is
-  `dev.animaos.anima` and not one derived from the file name.
-- `.github/build-setup.yml` installs with `bun install --ignore-scripts`, so no
-  package's install script runs in a job that holds signing secrets, and it blanks
-  the `CODESIGN_*` secrets and `GH_TOKEN` for its own steps. Its actions are pinned
-  to commit SHAs.
+- Both entry points call `build-portable.yml` with read-only access and no
+  signing credentials. The unsigned Mac artifact is named `unsigned-macos` so
+  the release host cannot collect it through its `artifacts-*` pattern.
+- On a fresh Mac, `sign-release.yml` checks the two archives, then
+  `tools/release/sign_macos.py` imports the identity into a temporary keychain.
+  It verifies the signature, the `dev.animaos.anima` identifier embedded by
+  `hosts/anima/build.rs` and the pinned leaf certificate SHA-256. It checks
+  the repacked binary and updates both the checksum file and dist manifest.
+  The keychain is removed even when signing fails.
 - The global artifact job `.github/workflows/sign-release.yml` runs **before**
   publication. It reads only this run's `artifacts-build-local-*`, checks the
   announcement plan and unsigned archives, signs with `tools/release/sign-assets.sh`
@@ -267,7 +269,7 @@ bun run --filter anima package-check
   again on the files it will upload. Native installer uploads follow separately.
 
 To change the configuration, install the same dist version, edit
-`dist-workspace.toml`, regenerate and commit both files:
+`dist-workspace.toml`, regenerate and commit the configuration and both generated workflows.
 
 ```sh
 cargo install cargo-dist --version 0.32.0 --locked
@@ -306,50 +308,47 @@ minisign -G -E -p anima-release.pub -s anima-release.key
 
 ### 2. The code-signing certificate (macOS)
 
-macOS keychain items remember which signed program may read them. A stable signing
-identity keeps that permission across updates, so Anima doesn't ask for keychain
-access again after each update. The certificate is self-signed: it gives a stable
-identity, not Apple notarization.
+AnimaOS uses a self-signed code-signing identity to preserve Keychain access
+across portable updates. Apple Developer ID signing and notarization for public
+distribution are separate steps.
 
-1. Open Keychain Access → Keychain Access menu → Certificate Assistant → Create a
-   Certificate…
-2. Name: `AnimaOS Code Signing`. Identity Type: Self-Signed Root. Certificate Type:
-   Code Signing. Create.
-3. In **My Certificates**, right-click `AnimaOS Code Signing` → Export… → save as
-   `AnimaOS-Code-Signing.p12` with an export password.
-4. Base64-encode it for the secret: `base64 -i AnimaOS-Code-Signing.p12 | pbcopy`.
+Reuse the existing `AnimaOS Code Signing` identity. Keep the encrypted
+`AnimaOS-Code-Signing.p12`, its password and an encrypted recovery copy
+outside the checkout. Back up recovery material off the development machine.
+Before approving, compare the leaf certificate SHA-256 in
+`tools/release/sign_macos.py` with a trusted copy of the public DER certificate.
+Use `shasum -a 256 AnimaOS-Code-Signing.cer` on a Mac.
 
-Keep the `.p12` and its password in your backups. Reuse this certificate for every
-release. A new certificate changes the signature, and the keychain asks people to
-approve access again.
+For a new distribution or an intentional rotation, create a code-signing
+identity in Keychain Access, export its password-protected PKCS#12 and public
+DER certificate, then update the pin and the environment secrets together.
+Changing the identity can prompt users for Keychain access again.
 
-### 3. Secrets
+### 3. Protected environments
 
-Set all of these before the first tag.
+Under **Settings → Environments**, configure both environments to require the
+owner's review, disable administrator bypass and allow only **tags** matching
+`v*`. An owner who creates the tag must be able to review their own deployment.
+Keep all five secrets at environment scope. Repository secrets would expose
+them to unrelated jobs.
 
-| Secret                          | Value                                                 | Where                 |
-| ------------------------------- | ----------------------------------------------------- | --------------------- |
-| `CODESIGN_CERTIFICATE`          | the base64 text of `AnimaOS-Code-Signing.p12`         | repository            |
-| `CODESIGN_CERTIFICATE_PASSWORD` | the `.p12` export password                            | repository            |
-| `CODESIGN_IDENTITY`             | `AnimaOS Code Signing` (the certificate's name)       | repository            |
-| `MINISIGN_SECRET_KEY`           | the full contents of `anima-release.key` (both lines) | `release` environment |
-| `MINISIGN_PASSWORD`             | the minisign key password                             | `release` environment |
+| Secret                          | Value                                    | Environment     |
+| ------------------------------- | ---------------------------------------- | --------------- |
+| `CODESIGN_CERTIFICATE`          | Base64-encoded PKCS#12, one line         | `macos-signing` |
+| `CODESIGN_CERTIFICATE_PASSWORD` | PKCS#12 export password                  | `macos-signing` |
+| `CODESIGN_IDENTITY`             | `AnimaOS Code Signing`                   | `macos-signing` |
+| `MINISIGN_SECRET_KEY`           | Both lines of the encrypted Minisign key | `release`       |
+| `MINISIGN_PASSWORD`             | Minisign key password                    | `release`       |
 
-The `CODESIGN_*` secrets go under Settings → Secrets and variables → Actions →
-Repository secrets.
+Review the exact tagged commit, workflows and signing scripts before approving.
+Any approved job that references an environment can access its secrets.
 
-The signing job uses the `release` environment. Under **Settings → Environments**,
-require the release owner's approval, disable administrator bypass and allow only
-**tags** matching `v*`. Keep both `MINISIGN_*` secrets in this environment.
-Before approving any job, inspect the tag's commit, workflow and signing script.
-Any approved job using this environment can access its secrets.
+### 4. Tag rulesets
 
-### 4. A tag ruleset
-
-Anyone who can push a version tag starts a release. Under Settings → Rules →
-Rulesets → New tag ruleset, target all tags (dist's trigger matches any version-like
-tag, not only `v*`), restrict creation, update and deletion to the maintainers who cut
-releases, and block force pushes.
+Under **Settings → Rules → Rulesets**, protect all tags with two active rules.
+Restrict creation and deletion to the release owner. In a separate ruleset
+restrict updates and block force pushes with no bypass. Never move a tag.
+Create a new version for a corrected build.
 
 ## The signature convention
 
@@ -408,34 +407,31 @@ bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- c
 2. Run `python -I tools/release/preflight.py --tag v0.2.0` and `dist plan`.
    Resolve every failure before creating a tag.
 3. Commit and push the reviewed release changes, then push the matching tag.
-4. Watch the **Release** workflow in GitHub Actions. Review the `custom-sign-release`
-   job in the protected `release` environment. Verify the published assets after
-   the host job succeeds and follow the native package jobs through upload.
+4. Watch **Release** in GitHub Actions. Review `macos-signing` first and
+   `release` second. Verify the published assets after the host job succeeds
+   and follow the native package jobs through upload.
 
-The updater only offers stable releases (no `-suffix`) that are newer than the running
-version and have their archive, `.sha256` and `.minisig` uploaded. A tag with a
-suffix, such as `v0.3.0-rc.1`, becomes a GitHub prerelease and is never offered.
+The updater offers only newer stable versions that have an archive, a matching
+`.sha256` and a valid `.minisig`. A version with a suffix is a prerelease.
 
-## Dry release (owner step, before the first real release)
+## Nonpublishing signing rehearsal
 
-Run this once after setting up the secrets, to prove the pipeline end to end. Use the
-main repository: the installers download from the `repository` URL in
-`hosts/anima/Cargo.toml`, so a fork's installer would fetch the main repository's
-assets.
-
-1. On a scratch branch, follow [Cutting a release](#cutting-a-release) with
-   `[workspace.package] version = "0.0.0-test.1"` and tag `v0.0.0-test.1`.
-2. When the workflow finishes, check that the prerelease has:
-   - both archives, their `.sha256` files and both `.minisig` files;
-   - signatures that pass `minisign -V -p hosts/anima/release-key.pub -m <archive>`,
-     with trusted comments of the form `anima 0.0.0-test.1 <target> file:<archive>`.
-3. Download `anima-aarch64-apple-darwin.tar.gz` and unpack it. In the output of
-   `codesign -dv anima`, check that `Identifier=dev.animaos.anima` appears.
-4. Run the shell installer from the release page:
-   `curl --proto '=https' --tlsv1.2 -LsSf https://github.com/G9000/animaos/releases/download/v0.0.0-test.1/anima-installer.sh | sh`.
-   Check that `anima --version` prints `anima 0.0.0-test.1`.
-5. Delete the prerelease and its tag (`git push origin :refs/tags/v0.0.0-test.1`),
-   then the scratch branch.
+1. Leave **Release** and **Native installers** disabled. On a disposable commit
+   based on the reviewed source, set `[workspace.package] version` and the
+   matching `Cargo.lock` entries to a unique prerelease such as
+   `0.1.0-rehearsal.1`. Run preflight and `dist plan --tag=v0.1.0-rehearsal.1`.
+   Keep these version edits off `main`.
+2. Push only the matching `v0.1.0-rehearsal.1` tag. **Rehearse release** uses
+   `dist plan`, the same build and signing workflows and a read-only token.
+   It has no release host, announcement or native installer job.
+3. Review the two deployments in order. Check the verified Mac identifier and
+   certificate fingerprint, then both Minisign trusted comments. Download
+   the two `artifacts-build-local-*` artifacts and `artifacts-release-signatures`
+   into one directory on the tagged checkout. Run
+   `python -I tools/release/preflight.py --tag v0.1.0-rehearsal.1 --assets assets --signed`.
+4. Confirm no GitHub Release was created. Check the remote tag still points
+   to the reviewed commit and delete just that tag. Workflow artifacts expire
+   after three days.
 
 ## First published update
 

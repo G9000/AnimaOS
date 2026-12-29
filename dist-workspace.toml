@@ -39,8 +39,9 @@ install-updater = false
 install-success-msg = "Run 'anima setup' to finish installing Anima."
 # Build the web console (embedded by the bundled-ui feature) before cargo runs
 github-build-setup = "../build-setup.yml"
-# Sign the macOS binary with the CODESIGN_* secrets
-macos-sign = true
+# The protected sign-release workflow signs the finished archive on a fresh Mac.
+# Keep credentials out of dist, Cargo build scripts and the Windows runner.
+macos-sign = false
 # The host job must wait for verified signatures from this run's local builds.
 global-artifacts-jobs = ["./sign-release"]
 post-announce-jobs = ["./native-installers"]

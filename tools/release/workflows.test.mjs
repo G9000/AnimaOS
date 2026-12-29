@@ -4,15 +4,17 @@ import { readFileSync } from 'node:fs';
 const read = (path) =>
   readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const dist = Bun.TOML.parse(read('dist-workspace.toml')).dist;
-const workflow = (name) =>
-  Bun.YAML.parse(read('.github/workflows/' + name + '.yml')).jobs;
+const loadWorkflow = (name) =>
+  Bun.YAML.parse(read('.github/workflows/' + name + '.yml'));
+const workflow = (name) => loadWorkflow(name).jobs;
+const { build } = workflow('build-portable');
 const release = workflow('release');
 const { sign } = workflow('sign-release');
 const native = workflow('native-installers');
 
 test('release jobs build only after the source preflight and keep credentials out of setup', () => {
   const setup = Bun.YAML.parse(read('.github/build-setup.yml'));
-  const steps = release['build-local-artifacts'].steps;
+  const steps = build.steps;
   const index = steps.findIndex((step) =>
     step.run?.includes('preflight.py --ci'),
   );
@@ -25,12 +27,75 @@ test('release jobs build only after the source preflight and keep credentials ou
   );
   for (const step of setup) {
     expect(steps).toContainEqual(step);
-    expect(step.env).toMatchObject({
-      CODESIGN_CERTIFICATE: '',
-      CODESIGN_CERTIFICATE_PASSWORD: '',
-      CODESIGN_IDENTITY: '',
-      GH_TOKEN: '',
-    });
+    expect(step.env).toEqual({ GH_TOKEN: '' });
+  }
+});
+
+test('rehearsals are read-only tag creations with no path to publication', () => {
+  const rehearsal = loadWorkflow('rehearse-release');
+  expect(rehearsal.on).toEqual({ push: { tags: ['v*-rehearsal.*'] } });
+  expect(rehearsal.permissions).toEqual({ contents: 'read' });
+  expect(Object.keys(rehearsal.jobs)).toEqual([
+    'plan',
+    'build-local-artifacts',
+    'custom-sign-release',
+  ]);
+  expect(rehearsal.jobs.plan.if).toContain('github.event.created');
+  expect(rehearsal.jobs.plan.if).toContain('!github.event.deleted');
+  expect(loadWorkflow('release').on.push.tags.at(-1)).toBe('!v*-rehearsal*');
+  expect(release.plan.if).toContain('github.event.created');
+  expect(JSON.stringify(rehearsal.jobs.plan)).toContain('dist plan --tag=');
+  for (const name of ['rehearse-release', 'build-portable', 'sign-release']) {
+    expect(read('.github/workflows/' + name + '.yml')).not.toMatch(
+      /dist host|gh release|: write|secrets: inherit|native-installers/,
+    );
+  }
+  for (const job of ['build-local-artifacts', 'custom-sign-release']) {
+    expect(rehearsal.jobs[job].uses).toEqual(release[job].uses);
+    expect(release[job].permissions).toEqual({ contents: 'read' });
+    expect(release[job].secrets).toBeUndefined();
+  }
+  expect(rehearsal.jobs['custom-sign-release'].needs).toContain(
+    'build-local-artifacts',
+  );
+});
+
+test('only the isolated macOS signer gets the certificate before Minisign or installers', () => {
+  expect(dist['macos-sign']).toBe(false);
+  expect(loadWorkflow('build-portable').permissions).toEqual({
+    contents: 'read',
+  });
+  expect(JSON.stringify(build)).not.toMatch(/CODESIGN_|MINISIGN_/);
+  expect(build.steps.at(-1).with.name).toContain("'unsigned-macos'");
+  const mac = workflow('sign-release')['sign-macos'];
+  expect(mac.environment).toBe('macos-signing');
+  expect(mac.permissions).toEqual({ contents: 'read' });
+  expect(mac['runs-on']).toBe(
+    dist['github-custom-runners']['aarch64-apple-darwin'],
+  );
+  const signing = mac.steps.find((step) => step.run?.includes('sign_macos.py'));
+  for (const key of [
+    'CODESIGN_CERTIFICATE',
+    'CODESIGN_CERTIFICATE_PASSWORD',
+    'CODESIGN_IDENTITY',
+  ]) {
+    expect(mac.steps.filter((step) => step.env?.[key])).toEqual([signing]);
+  }
+  const index = mac.steps.indexOf(signing);
+  for (const step of [mac.steps[index - 1], mac.steps[index + 1]]) {
+    expect(step.run).toContain('preflight.py --ci --assets assets');
+  }
+  expect(mac.steps.at(-1).with.name).toBe(
+    'artifacts-build-local-aarch64-apple-darwin',
+  );
+  expect(mac.steps.at(-1).with.path).not.toContain('*');
+  expect(sign.needs).toBe('sign-macos');
+  expect(release['build-global-artifacts'].needs).toContain(
+    'custom-sign-release',
+  );
+  for (const step of mac.steps) {
+    expect(step.if).toBeUndefined();
+    expect(step['continue-on-error']).toBeUndefined();
   }
 });
 
