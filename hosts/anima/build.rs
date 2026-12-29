@@ -15,6 +15,9 @@ fn main() {
         return;
     }
 
+    // Thin LTO leaves Core ML's availability checks to Clang's compiler runtime.
+    println!("cargo:rustc-link-arg-bin=anima=-fapple-link-rtlib");
+
     let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
