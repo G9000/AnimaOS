@@ -444,7 +444,8 @@ test('failed settings save preserves draft, conversation and original identity',
   await expect(settings).toBeVisible();
   // The conversation stays loaded behind Settings but is out of reach.
   await expect(page.getByText('Existing conversation')).toBeHidden();
-  await openRow(settings, 'Name and picture');
+  // The profile row is titled with the agent's saved name.
+  await openRow(settings, 'Nova');
   const name = settings.getByLabel('Name', { exact: true });
   await name.fill('Nova Draft');
   await settings.getByRole('button', { name: 'Save changes' }).click();

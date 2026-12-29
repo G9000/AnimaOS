@@ -343,9 +343,13 @@ fn finish_refuses_records_that_are_not_helper_worktrees() {
 #[test]
 fn a_timed_out_call_is_reported() {
     let (_temp, root) = repo();
-    let worktrees = Worktrees::with_timeout(std::time::Duration::from_nanos(1));
-    assert!(matches!(
-        worktrees.repo_root(&root),
-        Err(WorktreeError::Timeout(_))
-    ));
+    let worktrees = Worktrees::with_timeout(std::time::Duration::from_millis(50));
+    // A real query can finish before the first deadline check, however short
+    // the timeout. An alias that sleeps always outlives it.
+    let output = worktrees.git.run(
+        &root,
+        &["alias.stall=!sleep 5".into()],
+        &[OsStr::new("stall")],
+    );
+    assert!(matches!(output, Err(WorktreeError::Timeout(_))));
 }
