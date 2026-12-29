@@ -42,6 +42,7 @@ export type {
   VoiceTranscriptionInput,
   VoiceTranscription,
   VoiceRequestOptions,
+  WhisperStatus,
   DictationLanguage,
   DictationOptions,
 } from './voice.js';

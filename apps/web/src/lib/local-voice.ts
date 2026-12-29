@@ -61,10 +61,10 @@ export function localVoiceFailure(
     default: {
       const message =
         context === 'preview'
-          ? 'Local Whisper is unavailable. Check that the daemon has local transcription enabled, Python with faster-whisper, and the model files.'
+          ? 'Local Whisper is unavailable. Check your transcription setup in Voice settings.'
           : status === 503
-            ? 'Local Whisper is unavailable. Check the local model in Profile.'
-            : 'Local Whisper could not finish. Check the local model in Profile.';
+            ? 'Local Whisper is unavailable. Check the model in Voice settings.'
+            : 'Local Whisper could not finish. Check the model in Voice settings.';
       return { message, retry: true };
     }
   }

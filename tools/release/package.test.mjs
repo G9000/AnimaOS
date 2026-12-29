@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import cargoConfig from '../../.cargo/config.toml';
+import releaseConfig from '../../dist-workspace.toml';
+import { rustNativeTools } from '../workspace-dev/src/rust-native-tools.ts';
 import * as packaging from './package.mjs';
 const { configuration, generateAssets } = packaging;
 
@@ -120,6 +124,10 @@ describe('native package configuration', () => {
   });
 
   test('selects package formats and preserves the app identity on each supported host', () => {
+    const notice =
+      'packages/core-rust/crates/anima-model-adapters/WHISPER-NOTICE';
+    expect(releaseConfig.dist.include).toContain(notice);
+    expect(existsSync(join(packaging.ROOT, notice))).toBe(true);
     for (const [platform, arch, formats] of [
       ['win32', 'x64', ['nsis']],
       ['linux', 'x64', ['deb', 'appimage']],
@@ -134,6 +142,10 @@ describe('native package configuration', () => {
         '/icons',
       );
       expect(config.formats).toEqual(formats);
+      expect(config.resources).toContainEqual({
+        src: join(packaging.ROOT, notice),
+        target: 'WHISPER-NOTICE.txt',
+      });
       expect(config.identifier).toBe('dev.animaos.anima');
       expect(config.binaries).toEqual([{ path: 'anima', main: true }]);
       expect(config.nsis?.appdataPaths).toBeUndefined();
@@ -226,11 +238,7 @@ describe('native package configuration', () => {
 });
 
 test('native package defaults use the release output from the shared Cargo configuration', () => {
-  const cargoConfig = readFileSync(
-    new URL('../../.cargo/config.toml', import.meta.url),
-    'utf8',
-  );
-  const target = cargoConfig.match(/target-dir\s*=\s*"([^"]+)"/)?.[1];
+  const target = cargoConfig.build['target-dir'];
   expect(target).toBeDefined();
   for (const platform of ['win32', 'linux', 'darwin']) {
     expect(packaging.defaultBinaryPath(platform)).toBe(
@@ -243,3 +251,21 @@ test('native package defaults use the release output from the shared Cargo confi
     );
   }
 });
+
+const cmake =
+  process.env.CMAKE ??
+  rustNativeTools(packaging.ROOT).CMAKE ??
+  Bun.which('cmake');
+
+test.skipIf(!cmake)(
+  'Whisper optimizes MSVC releases without overriding custom flags',
+  () => {
+    const hook = cargoConfig.env['CMAKE_PROJECT_whisper.cpp_INCLUDE'];
+    expect(hook.relative).toBe(true);
+    execFileSync(cmake, [
+      `-DWHISPER_INCLUDE=${resolve(packaging.ROOT, hook.value)}`,
+      '-P',
+      join(packaging.ROOT, 'tools/release/whisper-flags.test.cmake'),
+    ]);
+  },
+);

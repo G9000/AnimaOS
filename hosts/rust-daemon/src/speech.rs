@@ -1,5 +1,5 @@
 //! Explicit speech for one saved owner-selected reply. Payloads and audio are ephemeral.
-mod assets;
+pub(crate) mod assets;
 pub(crate) mod kokoro;
 pub(crate) mod local;
 pub(crate) mod ming;

@@ -79,6 +79,19 @@ pub(super) async fn ming_status(State(state): State<AppState>, request: Request)
     pack_status(state, request, Model::Ming).await
 }
 
+#[utoipa::path(get, path="/api/voice/whisper", tag="voice",
+    responses((status=200,description="Whisper pack status without downloading or loading the models",body=VoicePackStatus),
+    (status=403,description="Owner required")))]
+pub(super) async fn whisper_status(State(state): State<AppState>, request: Request) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    no_store(json_response(
+        StatusCode::OK,
+        &state.voice.whisper_status().await,
+    ))
+}
+
 async fn pack_status(state: AppState, request: Request, model: Model) -> Response {
     if let Err(response) = authorize(&state, &request, true) {
         return response;
@@ -108,18 +121,38 @@ pub(super) async fn install_ming(State(state): State<AppState>, request: Request
     install_pack(state, request, Model::Ming).await
 }
 
-async fn install_pack(state: AppState, request: Request, model: Model) -> Response {
-    if let Err(response) = authorize(&state, &request, false) {
+#[utoipa::path(post, path="/api/voice/whisper", tag="voice", request_body=VoicePackInstallRequest,
+    responses((status=200,description="Verified local Whisper pack installed",body=VoicePackStatus),
+    (status=400,description="Consent required"),(status=403,description="Owner required"),
+    (status=429,description="Already installing"),(status=502,description="Download failed"),
+    (status=503,description="Unavailable cache or transcription managed externally")))]
+pub(super) async fn install_whisper(State(state): State<AppState>, request: Request) -> Response {
+    if let Err(response) = authorize_install(&state, request).await {
         return response;
     }
+    match state.voice.install_whisper().await {
+        Ok(status) => no_store(json_response(StatusCode::OK, &status)),
+        Err(e) => error(e),
+    }
+}
+
+async fn authorize_install(state: &AppState, request: Request) -> Result<(), Response> {
+    authorize(state, &request, false)?;
     let Ok(bytes) = to_bytes(request.into_body(), 256).await else {
-        return invalid();
+        return Err(invalid());
     };
     if !matches!(
         serde_json::from_slice(&bytes),
         Ok(VoicePackInstallRequest { consent: true })
     ) {
-        return invalid();
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+async fn install_pack(state: AppState, request: Request, model: Model) -> Response {
+    if let Err(response) = authorize_install(&state, request).await {
+        return response;
     }
     let Some(models) = &state.speech.models else {
         return error(ServiceError::Unavailable);

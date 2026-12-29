@@ -342,6 +342,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         speech::kokoro_status, speech::install_kokoro, speech::preview_kokoro,
         speech::cancel_kokoro_preview, speech::generate_kokoro,
         speech::ming_status, speech::install_ming, speech::preview_ming,
+        speech::whisper_status, speech::install_whisper,
         speech::cancel_ming_preview, speech::generate_ming,
         speech::talk, speech::warm_talk,
     ),
@@ -1908,6 +1909,18 @@ fn router_with_services_with_policies_and_integrations(
         .merge(voice_routes)
         .merge(speech_routes)
         .merge(ming_routes)
+        .route(
+            "/api/voice/whisper",
+            get(speech::whisper_status)
+                .post(speech::install_whisper)
+                .layer(TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    std::time::Duration::from_secs(300),
+                ))
+                .layer(axum::middleware::map_response(
+                    |response: AxumResponse| async move { jobs::no_store(response) },
+                )),
+        )
         .route(
             "/api/voice/kokoro",
             get(speech::kokoro_status)

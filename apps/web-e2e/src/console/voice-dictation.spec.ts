@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
+import { openRow } from './fixtures/journeys';
 import { createState, session } from './fixtures/state';
 
 const origin = 'http://127.0.0.1:18753';
@@ -10,6 +11,205 @@ test.use({
       '--use-fake-ui-for-media-stream',
     ],
   },
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    // Chromium fetches worklet modules outside page.route(). Load the same
+    // built asset via the isolated static fixture, then run it in the worklet.
+    const addModule = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = async function (url, options) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Missing audio worklet');
+      const module = URL.createObjectURL(await response.blob());
+      try {
+        await addModule.call(this, module, options);
+      } finally {
+        URL.revokeObjectURL(module);
+      }
+    };
+  });
+});
+
+test('installs Whisper from the microphone warning and uses it without a reload', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const state = createState();
+  const main = { ...session('chat:main', 'Conversation'), mainChat: true };
+  state.sessions = [main];
+  state.messages[main.id] = [];
+  const fixture = await installConsoleFixture(page, state, {
+    chatSuite: {},
+    origin,
+  });
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices;
+    const open = media.getUserMedia.bind(media);
+    media.getUserMedia = (options) => {
+      document.documentElement.dataset.micOpened = 'true';
+      return open(options);
+    };
+    Object.defineProperty(window, 'SpeechRecognition', {
+      value: class {
+        start() {
+          document.documentElement.dataset.browserSpeech = 'true';
+        }
+      },
+    });
+  });
+  let installs = 0;
+  let ready = false;
+  let checks = 0;
+  const bytes = 82_653_683;
+  let finishDownload!: () => void;
+  const download = new Promise<void>((resolve) => {
+    finishDownload = resolve;
+  });
+  await page.route('**/api/voice/whisper', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ consent: true });
+      installs++;
+      await download;
+      ready = true;
+    }
+    await route.fulfill({
+      json: {
+        model: 'whisper-base',
+        status: ready ? 'ready' : installs ? 'installing' : 'not_installed',
+        downloadBytes: bytes,
+        downloadedBytes: ready ? bytes : installs ? 42_000_000 : 0,
+      },
+    });
+  });
+  await page.route(
+    /\/api\/(?:agents\/[^/]+\/sessions\/[^/]+\/voice|voice\/local\/capabilities)$/,
+    (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          provider: 'local',
+          model: 'whisper-base',
+          available: ready,
+          reason: ready ? 'available' : 'disabled',
+        },
+      }),
+  );
+  await page.route('**/api/voice/local/preview/*/check', async (route) => {
+    expect(ready).toBe(true);
+    checks++;
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(origin);
+  const input = page.locator('[data-workspace-composer]');
+  await input.fill('Keep this draft');
+  const mic = page.getByRole('button', { name: 'Dictate message' });
+  await expect(mic).toBeVisible();
+  await mic.click();
+  const warning = page.getByRole('alert').filter({ hasText: 'Whisper' });
+  await expect(warning).toContainText('online speech service');
+  await warning.getByRole('link', { name: 'Voice settings' }).click();
+  const install = page.getByRole('button', {
+    name: 'Download Whisper · 83 MB',
+  });
+  await expect(install).toBeInViewport();
+  const section = page.locator('#settings-microphone');
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(install).toBeVisible();
+    expect(
+      await section.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+  expect(installs).toBe(0);
+  await install.click();
+  await expect(
+    section.getByRole('progressbar', { name: 'Whisper download' }),
+  ).toBeVisible();
+  await expect(section.getByText('Downloading Whisper… 50%')).toBeVisible();
+  finishDownload();
+  await expect(section.getByText(/Installed · Works offline/)).toBeVisible();
+  await openRow(page, 'More voice options');
+  await section.getByRole('button', { name: 'Check local model' }).click();
+  await expect(section.getByText('Local Whisper is ready.')).toBeVisible();
+  expect(checks).toBe(1);
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-mic-opened',
+    'true',
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goBack();
+  await expect(input).toHaveValue('Keep this draft');
+  await mic.click();
+  await expect(page.getByText('Listening locally')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-mic-opened', 'true');
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-browser-speech',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await expect(input).toBeEditable();
+  await expect(input).toHaveValue('Keep this draft');
+  expect(installs).toBe(1);
+  expect(state.messages[main.id]).toEqual([]);
+  fixture.assertClean();
+});
+
+test('phone search finds Whisper for attachments while dictation stays off', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+    origin,
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'anima.voiceSettings',
+      JSON.stringify({ dictationEngine: 'off' }),
+    );
+    navigator.mediaDevices.getUserMedia = async () => {
+      document.documentElement.dataset.micOpened = 'true';
+      throw new Error('Microphone is off');
+    };
+  });
+  let installs = 0;
+  await page.route('**/api/voice/whisper', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ consent: true });
+      installs++;
+    }
+    await route.fulfill({
+      json: {
+        model: 'whisper-base',
+        status: installs ? 'ready' : 'not_installed',
+        downloadBytes: 82_653_683,
+        downloadedBytes: installs ? 82_653_683 : 0,
+      },
+    });
+  });
+  await page.goto(origin + '/#/settings');
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('Whisper');
+  await search.press('Enter');
+  const install = page.getByRole('button', {
+    name: 'Download Whisper · 83 MB',
+  });
+  await expect(install).toBeInViewport();
+  expect(installs).toBe(0);
+  await install.click();
+  await expect(
+    page.getByText('Installed for audio files. Dictation is off.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('combobox', { name: 'Input device' }),
+  ).toHaveValue('off');
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-mic-opened',
+    'true',
+  );
+  expect(installs).toBe(1);
+  fixture.assertClean();
 });
 
 test('records PCM, cancels, retries in memory and inserts at the cursor without sending', async ({
@@ -29,19 +229,6 @@ test('records PCM, cancels, retries in memory and inserts at the cursor without 
     origin,
   });
   await page.addInitScript(() => {
-    // Chromium fetches worklet modules outside page.route(). Load the same
-    // built asset via the isolated static fixture, then run it in the worklet.
-    const addModule = AudioWorklet.prototype.addModule;
-    AudioWorklet.prototype.addModule = async function (url, options) {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Missing audio worklet');
-      const module = URL.createObjectURL(await response.blob());
-      try {
-        await addModule.call(this, module, options);
-      } finally {
-        URL.revokeObjectURL(module);
-      }
-    };
     localStorage.setItem(
       'anima.voiceSettings',
       JSON.stringify({

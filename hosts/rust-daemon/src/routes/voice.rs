@@ -120,7 +120,7 @@ pub(super) async fn capabilities(
     if let Err(e) = check_scope(&*state.daemon.read().await, &agent, &session) {
         return error(e);
     }
-    configured_capabilities(&state)
+    configured_capabilities(&state).await
 }
 
 #[utoipa::path(get, path="/api/voice/local/capabilities", tag="voice", responses((status=200,description="Configured provider before starting a chat. Does not load a model.",body=VoiceCapabilities),(status=403,description="Owner required")))]
@@ -131,12 +131,12 @@ pub(super) async fn preview_capabilities(
     if let Err(response) = authorize(&state, &request, true) {
         return response;
     }
-    configured_capabilities(&state)
+    configured_capabilities(&state).await
 }
 
-fn configured_capabilities(state: &AppState) -> Response {
+async fn configured_capabilities(state: &AppState) -> Response {
     let provider = VoiceProvider::configured(state.voice.local);
-    let availability = state.voice.availability();
+    let availability = state.voice.availability().await;
     let reason = match availability {
         TranscriptionAvailability::Available => VoiceReason::Available,
         TranscriptionAvailability::Disabled => VoiceReason::Disabled,
@@ -151,7 +151,7 @@ fn configured_capabilities(state: &AppState) -> Response {
         &VoiceCapabilities {
             version: 1,
             provider,
-            model: provider.model().into(),
+            model: state.voice.model().into(),
             available: availability == TranscriptionAvailability::Available,
             reason,
         },
@@ -204,7 +204,7 @@ pub(super) async fn transcribe(
                 operation_id: input.operation_id,
                 attachment_id: input.attachment_id,
                 provider: input.provider,
-                model: input.provider.model().into(),
+                model: state.voice.model().into(),
                 text,
             },
         )),

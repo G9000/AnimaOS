@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { spawnManagedProcess, stopManagedProcess } from './process.js';
 import { withRustCacheLease } from './rust-cache-maintenance.js';
+import { rustNativeTools } from './rust-native-tools.js';
 
 interface TaskContext {
   workspaceRoot: string;
@@ -30,31 +31,91 @@ export async function runTask(
   options: TaskOptions = {},
 ): Promise<number> {
   const workspaceRoot = fileURLToPath(new URL('../../..', import.meta.url));
-  const cargoCommand = basename(command).replace(/\.exe$/i, '').toLowerCase() === 'cargo';
+  const cargoCommand =
+    basename(command)
+      .replace(/\.exe$/i, '')
+      .toLowerCase() === 'cargo';
   const separator = args.indexOf('--');
-  const cargoArgs = cargoCommand ? (separator < 0 ? args : args.slice(0, separator)) : [];
-  const builds = new Set(['build', 'check', 'test', 'clippy', 'run', 'bench', 'rustc', 'rustdoc', 'doc']);
-  const rustCache = options.rustCache ?? (cargoCommand && builds.has(cargoArgs[0])
-    ? cargoArgs[0] === 'test' ? 'validation' : cargoArgs.includes('--release') || cargoArgs.includes('-r') || cargoArgs[0] === 'bench' ? 'release' : 'dev'
-    : undefined);
+  const cargoArgs = cargoCommand
+    ? separator < 0
+      ? args
+      : args.slice(0, separator)
+    : [];
+  const builds = new Set([
+    'build',
+    'check',
+    'test',
+    'clippy',
+    'run',
+    'bench',
+    'rustc',
+    'rustdoc',
+    'doc',
+  ]);
+  const rustCache =
+    options.rustCache ??
+    (cargoCommand && builds.has(cargoArgs[0])
+      ? cargoArgs[0] === 'test'
+        ? 'validation'
+        : cargoArgs.includes('--release') ||
+            cargoArgs.includes('-r') ||
+            cargoArgs[0] === 'bench'
+          ? 'release'
+          : 'dev'
+      : undefined);
   if (rustCache) {
     const targetArg = cargoArgs.indexOf('--target-dir');
     const suppliedTarget = cargoCommand
-      ? (targetArg >= 0 ? cargoArgs[targetArg + 1] : cargoArgs.find(value => value.startsWith('--target-dir='))?.slice('--target-dir='.length))
+      ? targetArg >= 0
+        ? cargoArgs[targetArg + 1]
+        : cargoArgs
+            .find((value) => value.startsWith('--target-dir='))
+            ?.slice('--target-dir='.length)
       : undefined;
     const targetDir = suppliedTarget
       ? resolve(options.cwd ?? process.cwd(), suppliedTarget)
-      : resolve(workspaceRoot, process.env.CARGO_TARGET_DIR ?? (rustCache === 'validation' ? 'target/cargo/validation' : 'target/cargo'));
+      : resolve(
+          workspaceRoot,
+          process.env.CARGO_TARGET_DIR ??
+            (rustCache === 'validation'
+              ? 'target/cargo/validation'
+              : 'target/cargo'),
+        );
     const commandArgs = [...args];
-    if (suppliedTarget && targetArg >= 0) commandArgs[targetArg + 1] = targetDir;
-    else if (suppliedTarget) commandArgs[commandArgs.findIndex(value => value.startsWith('--target-dir='))] = `--target-dir=${targetDir}`;
+    if (suppliedTarget && targetArg >= 0)
+      commandArgs[targetArg + 1] = targetDir;
+    else if (suppliedTarget)
+      commandArgs[
+        commandArgs.findIndex((value) => value.startsWith('--target-dir='))
+      ] = `--target-dir=${targetDir}`;
     const profileArg = cargoArgs.indexOf('--profile');
     const suppliedProfile = cargoCommand
-      ? (profileArg >= 0 ? cargoArgs[profileArg + 1] : cargoArgs.find(value => value.startsWith('--profile='))?.slice('--profile='.length))
+      ? profileArg >= 0
+        ? cargoArgs[profileArg + 1]
+        : cargoArgs
+            .find((value) => value.startsWith('--profile='))
+            ?.slice('--profile='.length)
       : undefined;
-    const profile = suppliedProfile ?? (cargoArgs.includes('--release') || cargoArgs.includes('-r') || cargoArgs[0] === 'bench' || rustCache === 'release' ? 'release' : 'dev');
-    return withRustCacheLease({ workspaceRoot, targetDir, profile, monitor: options.rustCacheMonitor }, lease =>
-      executeTask(command, commandArgs, options, workspaceRoot, lease.env, lease.signal));
+    const profile =
+      suppliedProfile ??
+      (cargoArgs.includes('--release') ||
+      cargoArgs.includes('-r') ||
+      cargoArgs[0] === 'bench' ||
+      rustCache === 'release'
+        ? 'release'
+        : 'dev');
+    return withRustCacheLease(
+      { workspaceRoot, targetDir, profile, monitor: options.rustCacheMonitor },
+      (lease) =>
+        executeTask(
+          command,
+          commandArgs,
+          options,
+          workspaceRoot,
+          { ...rustNativeTools(workspaceRoot), ...lease.env },
+          lease.signal,
+        ),
+    );
   }
   return executeTask(command, args, options, workspaceRoot);
 }

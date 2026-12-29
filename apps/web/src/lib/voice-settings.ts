@@ -80,6 +80,7 @@ const STORAGE_KEY = 'anima.voiceSettings';
 const BROWSER_CHOICE = 'anima.voiceBrowserAllowed';
 const SPOKEN_PREFIX = 'anima.spoken-input:';
 const CHANGE_EVENT = 'anima:voice-settings-changed';
+const WHISPER_READY = 'anima:whisper-ready';
 const DEFAULTS: VoiceSettings = {
   playbackEngine: 'ming',
   mingVoice: 'US_Emma',
@@ -94,6 +95,33 @@ const DEFAULTS: VoiceSettings = {
 };
 
 let sessionSettings: VoiceSettings | undefined;
+
+export function notifyWhisperReady() {
+  window.dispatchEvent(new Event(WHISPER_READY));
+  try {
+    localStorage.setItem(WHISPER_READY, String(Date.now()));
+  } catch {
+    // Other tabs can still discover the model when they open a chat.
+  }
+}
+
+export function useWhisperRevision(enabled: boolean) {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const update = () => setRevision((value) => value + 1);
+    const storage = (event: StorageEvent) => {
+      if (event.key === WHISPER_READY) update();
+    };
+    window.addEventListener(WHISPER_READY, update);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener(WHISPER_READY, update);
+      window.removeEventListener('storage', storage);
+    };
+  }, [enabled]);
+  return revision;
+}
 
 // A browser service may be online. Choosing it in automatic mode applies
 // only in this tab, and never overrides a configured local model.

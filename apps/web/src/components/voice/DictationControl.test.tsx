@@ -138,23 +138,33 @@ function renderPushToTalk() {
   saveVoiceSettings({ pushToTalk: true });
   const onTranscript = vi.fn();
   const send = vi.fn();
-  render(<>
-    <textarea data-workspace-composer aria-label="Message" />
-    <DictationControl compact onTranscript={onTranscript} onPushToTalkStop={send} />
-  </>);
+  render(
+    <>
+      <textarea data-workspace-composer aria-label="Message" />
+      <DictationControl
+        compact
+        onTranscript={onTranscript}
+        onPushToTalkStop={send}
+      />
+    </>,
+  );
   const mic = screen.getByRole('button', { name: 'Hold to talk' });
   Object.defineProperty(mic, 'setPointerCapture', { value: vi.fn() });
   return { mic, send, onTranscript };
 }
 
 function finalWords(text: string) {
-  act(() => Recognition.instance.onresult?.({
-    resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }],
-  }));
+  act(() =>
+    Recognition.instance.onresult?.({
+      resultIndex: 0,
+      results: [{ isFinal: true, 0: { transcript: text } }],
+    }),
+  );
 }
 
 it.each(['pointerCancel', 'lostPointerCapture'] as const)(
-  'keeps finalized words in the draft after %s and allows a new hold', (event) => {
+  'keeps finalized words in the draft after %s and allows a new hold',
+  (event) => {
     const { mic, send, onTranscript } = renderPushToTalk();
     const pointer = { pointerId: 1, button: 0 };
     fireEvent.pointerDown(mic, pointer);
@@ -188,7 +198,10 @@ it('leaves spaces in typed text and sends final speech once on focused Space rel
   expect(send).not.toHaveBeenCalled();
   finalWords('last words');
   const end = Recognition.instance.onend;
-  act(() => { end?.(); end?.(); });
+  act(() => {
+    end?.();
+    end?.();
+  });
   expect(onTranscript).toHaveBeenCalledWith('last words');
   expect(send).toHaveBeenCalledOnce();
 });
@@ -227,37 +240,69 @@ it('retries after a quick tap and ignores normal capture loss following a releas
 
 it('holds Space for local Whisper and only appends a draft in the originating chat', async () => {
   saveVoiceSettings({ dictationEngine: 'local', pushToTalk: true });
+  const probe = vi.spyOn(daemon.voice, 'capabilities').mockResolvedValue({
+    version: 1,
+    provider: 'local',
+    model: 'whisper-base',
+    available: true,
+    reason: 'available',
+  });
   const file = new File(['wav'], 'recording.wav', { type: 'audio/wav' });
-  const supported = vi.spyOn(audio, 'isMicrophoneCaptureSupported').mockReturnValue(true);
-  const capture = vi.spyOn(audio, 'createMicrophoneCapture').mockImplementation((observe) => ({
-    start: () => observe({ status: 'recording', startedAt: Date.now() }),
-    stop: () => observe({ status: 'ready', sizeBytes: 3, fileName: 'recording.wav', durationMs: 1, limitReached: false }),
-    takeRecording: () => file, cancel: vi.fn(), dispose: vi.fn(),
-  }));
-  const dictate = vi.spyOn(daemon.voice, 'dictate').mockResolvedValueOnce('hello');
+  const supported = vi
+    .spyOn(audio, 'isMicrophoneCaptureSupported')
+    .mockReturnValue(true);
+  const capture = vi
+    .spyOn(audio, 'createMicrophoneCapture')
+    .mockImplementation((observe) => ({
+      start: () => observe({ status: 'recording', startedAt: Date.now() }),
+      stop: () =>
+        observe({
+          status: 'ready',
+          sizeBytes: 3,
+          fileName: 'recording.wav',
+          durationMs: 1,
+          limitReached: false,
+        }),
+      takeRecording: () => file,
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+    }));
+  const dictate = vi
+    .spyOn(daemon.voice, 'dictate')
+    .mockResolvedValueOnce('hello');
   const cancel = vi.spyOn(daemon.voice, 'cancel').mockResolvedValue();
   try {
     const onTranscript = vi.fn();
     const onSend = vi.fn();
     const scope = { agentId: 'a', sessionId: 's', ensureSession: vi.fn() };
     const props = { scope, onTranscript, onPushToTalkStop: onSend };
-    const view = render(<DictationControl {...props} conversationKey="first" />);
+    const view = render(
+      <DictationControl {...props} conversationKey="first" />,
+    );
     const hold = async () => {
-      const mic = screen.getByRole('button', { name: 'Hold to talk' });
+      const mic = await screen.findByRole('button', { name: 'Hold to talk' });
       fireEvent.keyDown(mic, { key: ' ', code: 'Space' });
-      await act(async () => { fireEvent.keyUp(mic, { key: ' ', code: 'Space' }); });
+      await act(async () => {
+        fireEvent.keyUp(mic, { key: ' ', code: 'Space' });
+      });
     };
     await hold();
     expect(onTranscript).toHaveBeenCalledWith('hello');
     expect(onSend).not.toHaveBeenCalled();
     let finish!: (words: string) => void;
-    dictate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    dictate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     await hold();
     view.rerender(<DictationControl {...props} conversationKey="second" />);
     await act(async () => finish('late'));
     expect(cancel).toHaveBeenCalledOnce();
     expect(onTranscript).toHaveBeenCalledTimes(1);
   } finally {
+    probe.mockRestore();
     dictate.mockRestore();
     cancel.mockRestore();
     supported.mockRestore();

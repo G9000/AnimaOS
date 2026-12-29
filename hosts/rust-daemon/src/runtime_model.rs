@@ -108,20 +108,36 @@ pub(crate) struct ProviderSummary {
 /// Opt-in API-key use only. No OAuth/subscription token lookup or network
 /// request occurs while resolving capability or constructing this adapter.
 pub(crate) fn transcription_service_from_env() -> crate::voice::VoiceService {
-    if !std::env::var("ANIMAOS_STT_ENABLED").is_ok_and(|value| value == "true" || value == "1") {
+    transcription_service_with_settings(|name| std::env::var_os(name))
+}
+
+fn transcription_service_with_settings(
+    get: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> crate::voice::VoiceService {
+    let enabled = get("ANIMAOS_STT_ENABLED");
+    let provider = get("ANIMAOS_STT_PROVIDER");
+    let python = get("ANIMAOS_STT_PYTHON");
+    let model = get("ANIMAOS_STT_MODEL_DIR");
+    if enabled.is_none() && provider.is_none() && python.is_none() && model.is_none() {
+        return crate::voice::VoiceService::with_whisper(
+            crate::memory_embeddings::user_model_cache_dir(),
+        );
+    }
+    if !enabled.is_some_and(|value| value == "true" || value == "1") {
         return crate::voice::VoiceService::disabled();
     }
-    match std::env::var("ANIMAOS_STT_PROVIDER").as_deref() {
-        Ok("local") => {
+    match provider
+        .as_ref()
+        .map(|value| value.to_str().unwrap_or_default())
+    {
+        Some("local") => {
             use anima_model_adapters::LocalTranscriptionAdapter;
-            let local = std::env::var_os("ANIMAOS_STT_PYTHON")
-                .zip(std::env::var_os("ANIMAOS_STT_MODEL_DIR"))
-                .and_then(|(python, model)| {
-                    LocalTranscriptionAdapter::new(python.into(), model.into()).ok()
-                });
+            let local = python.zip(model).and_then(|(python, model)| {
+                LocalTranscriptionAdapter::new(python.into(), model.into()).ok()
+            });
             return crate::voice::VoiceService::configured_local(local);
         }
-        Err(std::env::VarError::NotPresent) | Ok("openai") => {}
+        None | Some("openai") => {}
         _ => {
             return crate::voice::VoiceService::configured(
                 anima_service_adapters::TranscriptionAvailability::UnsupportedConfiguration,
@@ -292,18 +308,53 @@ fn speech_service_for_config(
 mod transcription_configuration_tests {
     use super::*;
     use anima_service_adapters::audio_content::TranscriptionAvailability as Availability;
-    #[test]
-    fn only_canonical_openai_api_configuration_is_eligible_without_discovery() {
+
+    #[tokio::test]
+    async fn only_unconfigured_hosts_use_the_installable_whisper_model() {
+        let default = transcription_service_with_settings(|_| None);
+        assert_eq!(default.model(), "whisper-base");
+        for key in [
+            "ANIMAOS_STT_ENABLED",
+            "ANIMAOS_STT_PROVIDER",
+            "ANIMAOS_STT_PYTHON",
+            "ANIMAOS_STT_MODEL_DIR",
+        ] {
+            let manual =
+                transcription_service_with_settings(|name| (name == key).then(|| "0".into()));
+            assert_eq!(manual.availability().await, Availability::Disabled);
+            assert!(matches!(
+                manual.whisper_status().await.status,
+                crate::speech::local::VoicePackState::Managed
+            ));
+        }
+        let local = transcription_service_with_settings(|name| match name {
+            "ANIMAOS_STT_ENABLED" => Some("true".into()),
+            "ANIMAOS_STT_PROVIDER" => Some("local".into()),
+            _ => None,
+        });
+        assert_eq!(local.model(), "faster-whisper");
+        assert_eq!(
+            local.availability().await,
+            Availability::UnsupportedConfiguration
+        );
+    }
+
+    #[tokio::test]
+    async fn only_canonical_openai_api_configuration_is_eligible_without_discovery() {
         for base in [
             "https://api.openai.com/v1",
             "https://api.openai.com:443/v1/",
         ] {
             assert_eq!(
-                transcription_service_for_config(base, None).availability(),
+                transcription_service_for_config(base, None)
+                    .availability()
+                    .await,
                 Availability::MissingCredentials
             );
             assert_eq!(
-                transcription_service_for_config(base, Some("synthetic-key".into())).availability(),
+                transcription_service_for_config(base, Some("synthetic-key".into()))
+                    .availability()
+                    .await,
                 Availability::Available
             );
         }
@@ -317,21 +368,25 @@ mod transcription_configuration_tests {
             "https://api.openai.com/other",
         ] {
             assert_eq!(
-                transcription_service_for_config(base, Some("synthetic-key".into())).availability(),
+                transcription_service_for_config(base, Some("synthetic-key".into()))
+                    .availability()
+                    .await,
                 Availability::UnsupportedConfiguration
             );
         }
     }
 
-    #[test]
-    fn m56_review_regression_noncanonical_openai_base_spellings_are_unavailable() {
+    #[tokio::test]
+    async fn m56_review_regression_noncanonical_openai_base_spellings_are_unavailable() {
         for base in [
             "https://@api.openai.com/v1",
             "https://api.openai.com/v1/../v1",
             "https://api.openai.com/./v1/",
         ] {
             assert_eq!(
-                transcription_service_for_config(base, Some("synthetic-key".into())).availability(),
+                transcription_service_for_config(base, Some("synthetic-key".into()))
+                    .availability()
+                    .await,
                 Availability::UnsupportedConfiguration,
                 "{base}"
             );

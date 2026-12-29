@@ -62,6 +62,10 @@ debug = false
 [profile.dev.package."sha2:0.11.1"]
 opt-level = 3
 
+# Rebuild existing release caches that predate the native Whisper optimization.
+[profile.release.package.whisper-rs-sys]
+opt-level = 2
+
 [profile.test]
 debug = "line-tables-only"
 incremental = false

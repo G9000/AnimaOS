@@ -131,6 +131,12 @@ const noOauthApp = {
 };
 /** Empty answers, by path; an agent's own paths leave out `/api/agents/<id>/`. */
 const settingsReads: Record<string, unknown> = {
+  '/api/voice/whisper': {
+    model: 'whisper-base',
+    status: 'managed',
+    downloadBytes: 0,
+    downloadedBytes: 0,
+  },
   '/api/voice/ming': {
     model: 'Ming-3.0-TTS-0.5B',
     status: 'not_installed',

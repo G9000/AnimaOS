@@ -23,12 +23,6 @@ impl VoiceProvider {
             Self::Openai
         }
     }
-    pub(crate) fn model(self) -> &'static str {
-        match self {
-            Self::Local => "faster-whisper",
-            Self::Openai => "whisper-1",
-        }
-    }
 }
 #[derive(Clone, Copy, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

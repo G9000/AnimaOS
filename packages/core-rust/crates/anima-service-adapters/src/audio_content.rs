@@ -2,6 +2,7 @@
 //! A validated WAV carries no attachment, filesystem, or provider authority.
 
 use std::fmt;
+use std::ops::Range;
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -26,6 +27,7 @@ pub struct WavInfo {
 pub struct WavAudio {
     bytes: Vec<u8>,
     info: WavInfo,
+    pcm: Range<usize>,
 }
 
 impl fmt::Debug for WavAudio {
@@ -40,8 +42,8 @@ impl fmt::Debug for WavAudio {
 
 impl WavAudio {
     pub fn parse(bytes: Vec<u8>) -> Result<Self, AudioValidationError> {
-        let info = parse_wav_info(&bytes)?;
-        Ok(Self { bytes, info })
+        let (info, pcm) = parse_wav_info(&bytes)?;
+        Ok(Self { bytes, info, pcm })
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -50,6 +52,11 @@ impl WavAudio {
 
     pub fn info(&self) -> WavInfo {
         self.info
+    }
+
+    /// The validated interleaved PCM16LE data without the surrounding RIFF chunks.
+    pub fn pcm_bytes(&self) -> &[u8] {
+        &self.bytes[self.pcm.clone()]
     }
 
     pub fn into_bytes(self) -> Vec<u8> {
@@ -138,7 +145,7 @@ fn parse_pcm_format(bytes: &[u8]) -> Result<PcmFormat, AudioValidationError> {
     })
 }
 
-fn parse_wav_info(bytes: &[u8]) -> Result<WavInfo, AudioValidationError> {
+fn parse_wav_info(bytes: &[u8]) -> Result<(WavInfo, Range<usize>), AudioValidationError> {
     if bytes.len() > MAX_AUDIO_INPUT_BYTES {
         return Err(AudioValidationError::TooLarge);
     }
@@ -160,7 +167,7 @@ fn parse_wav_info(bytes: &[u8]) -> Result<WavInfo, AudioValidationError> {
     let mut offset = 12usize;
     let mut chunks = 0usize;
     let mut format = None;
-    let mut data_len = None;
+    let mut data = None;
     while offset < bytes.len() {
         chunks = chunks
             .checked_add(1)
@@ -190,28 +197,26 @@ fn parse_wav_info(bytes: &[u8]) -> Result<WavInfo, AudioValidationError> {
         }
         match &header[..4] {
             b"fmt " => {
-                if format.is_some() || data_len.is_some() {
+                if format.is_some() || data.is_some() {
                     return Err(AudioValidationError::Malformed);
                 }
                 format = Some(parse_pcm_format(payload)?);
             }
             b"data" => {
                 let pcm = format.as_ref().ok_or(AudioValidationError::Malformed)?;
-                if data_len.is_some()
-                    || chunk_len == 0
-                    || chunk_len % usize::from(pcm.block_align) != 0
+                if data.is_some() || chunk_len == 0 || chunk_len % usize::from(pcm.block_align) != 0
                 {
                     return Err(AudioValidationError::Malformed);
                 }
-                data_len = Some(chunk_len);
+                data = Some(header_end..payload_end);
             }
             _ => {}
         }
         offset = padded_end;
     }
     let pcm = format.ok_or(AudioValidationError::Malformed)?;
-    let data_len = data_len.ok_or(AudioValidationError::Malformed)?;
-    let frames = u64::try_from(data_len / usize::from(pcm.block_align))
+    let data = data.ok_or(AudioValidationError::Malformed)?;
+    let frames = u64::try_from(data.len() / usize::from(pcm.block_align))
         .map_err(|_| AudioValidationError::Malformed)?;
     let rate = u64::from(pcm.sample_rate);
     let duration_ms = frames
@@ -222,11 +227,12 @@ fn parse_wav_info(bytes: &[u8]) -> Result<WavInfo, AudioValidationError> {
     if duration_ms > MAX_AUDIO_DURATION_MS {
         return Err(AudioValidationError::TooLong);
     }
-    Ok(WavInfo {
+    let info = WavInfo {
         sample_rate: pcm.sample_rate,
         channels: pcm.channels,
         duration_ms,
-    })
+    };
+    Ok((info, data))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

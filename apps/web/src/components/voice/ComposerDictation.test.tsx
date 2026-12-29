@@ -6,7 +6,11 @@ import { DaemonHttpError } from '@animaos/sdk';
 import { Composer } from '../ChatScreen';
 import * as audio from '../../lib/audio-capture';
 import { daemon } from '../../lib/daemon-api';
-import { saveVoiceSettings } from '../../lib/voice-settings';
+import {
+  notifyWhisperReady,
+  saveVoiceSettings,
+} from '../../lib/voice-settings';
+import { ProfileVoice } from '../ProfileVoice';
 
 class Recognition {
   static last: Recognition;
@@ -61,6 +65,13 @@ function Chat({
 function localMicrophone() {
   const wav = new File(['wav'], 'recording.wav', { type: 'audio/wav' });
   const start = vi.fn();
+  vi.spyOn(daemon.voice, 'capabilities').mockResolvedValue({
+    version: 1,
+    provider: 'local',
+    model: 'whisper-base',
+    available: true,
+    reason: 'available',
+  });
   vi.spyOn(audio, 'isMicrophoneCaptureSupported').mockReturnValue(true);
   vi.spyOn(audio, 'createMicrophoneCapture').mockImplementation((observe) => ({
     start: () => {
@@ -242,6 +253,61 @@ it('picks an available local model before recording without requesting the brows
   expect(send).not.toHaveBeenCalled();
 });
 
+it('offers installation before capture in local-only mode and never offers the browser', async () => {
+  saveVoiceSettings({ dictationEngine: 'local' });
+  const { start } = localMicrophone();
+  const browser = vi.spyOn(Recognition.prototype, 'start');
+  vi.spyOn(daemon.voice, 'capabilities')
+    .mockResolvedValueOnce({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: false,
+      reason: 'disabled',
+    })
+    .mockResolvedValue({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: true,
+      reason: 'available',
+    });
+  render(<Chat initial="my words" />);
+  const link = await screen.findByRole('link', { name: /download whisper/i });
+  expect(link).toHaveAttribute('href', '#/you/microphone');
+  expect(screen.queryByText('Use browser in this tab')).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  act(() => notifyWhisperReady());
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
+  expect(start).toHaveBeenCalledOnce();
+  expect(browser).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(input()).toHaveValue('my words');
+});
+
+it('keeps local-only input closed when only a cloud provider is available', async () => {
+  saveVoiceSettings({ dictationEngine: 'local' });
+  const { start } = localMicrophone();
+  const browser = vi.spyOn(Recognition.prototype, 'start');
+  vi.mocked(daemon.voice.capabilities).mockResolvedValue({
+    version: 1,
+    provider: 'openai',
+    model: 'whisper-1',
+    available: true,
+    reason: 'available',
+  });
+  render(<Chat initial="private" />);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Retry dictation check' }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Local Whisper is unavailable',
+  );
+  expect(screen.queryByText('Use browser in this tab')).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  expect(browser).not.toHaveBeenCalled();
+});
+
 it('can retry the same recording after contention with a fresh operation and no new capture', async () => {
   saveVoiceSettings({ dictationEngine: 'local', language: 'ms' });
   const { start, dictate, wav } = localMicrophone();
@@ -249,7 +315,7 @@ it('can retry the same recording after contention with a fresh operation and no 
     .mockRejectedValueOnce(new DaemonHttpError(429, {}))
     .mockResolvedValueOnce('selamat pagi');
   render(<Chat />);
-  await userEvent.click(mic());
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   await userEvent.click(stop());
   expect(await screen.findByRole('alert')).toHaveTextContent(/busy/i);
   await userEvent.click(
@@ -277,7 +343,7 @@ it('cancels local processing from the keyboard and fences the late result', asyn
       }),
   );
   render(<Chat initial="keep me" />);
-  await userEvent.click(mic());
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   await userEvent.click(stop());
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   await userEvent.keyboard('{Escape}');
@@ -297,7 +363,7 @@ it('treats a silent clip as an input issue without offering a pointless retry', 
   const { dictate } = localMicrophone();
   dictate.mockRejectedValue(new DaemonHttpError(422, { code: 'no_speech' }));
   render(<Chat initial="my original" />);
-  await userEvent.click(mic());
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
   await userEvent.click(stop());
   expect(await screen.findByRole('alert')).toHaveTextContent(/no speech/i);
   expect(
@@ -372,7 +438,7 @@ it('rechecks failed discovery without recording and never switches a local failu
   );
   expect(screen.getByRole('link', { name: 'Voice settings' })).toHaveAttribute(
     'href',
-    '#/you/voice',
+    '#/you/microphone',
   );
   await userEvent.click(
     await screen.findByRole('button', { name: 'Retry dictation check' }),
@@ -413,6 +479,148 @@ it('uses the chosen browser locale, corrects personal terms and leaves push-to-t
   expect(
     screen.queryByRole('button', { name: 'Clean up dictation' }),
   ).toBeNull();
+});
+
+it.each([
+  ['faster-whisper', 'disabled'],
+  ['whisper-base', 'unavailable'],
+] as const)(
+  'keeps %s failures out of browser speech when %s',
+  async (model, reason) => {
+    saveVoiceSettings({ dictationEngine: 'auto' });
+    const { start } = localMicrophone();
+    const browser = vi.spyOn(Recognition.prototype, 'start');
+    vi.spyOn(daemon.voice, 'capabilities').mockResolvedValue({
+      version: 1,
+      provider: 'local',
+      model,
+      available: false,
+      reason,
+    });
+    render(<Chat />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Retry dictation check' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Local Whisper is unavailable/,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Voice settings' }),
+    ).toHaveAttribute('href', '#/you/microphone');
+    expect(start).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'Use browser in this tab' }),
+    ).toBeNull();
+  },
+);
+
+it('links to the Whisper download and switches an open chat to offline dictation after install', async () => {
+  saveVoiceSettings({ dictationEngine: 'auto', playbackEngine: 'browser' });
+  const { start, dictate } = localMicrophone();
+  const browser = vi.spyOn(Recognition.prototype, 'start');
+  const pack = { model: 'whisper-base' as const, downloadBytes: 100 };
+  vi.spyOn(daemon.voice, 'whisperStatus').mockResolvedValue({
+    ...pack,
+    status: 'not_installed',
+    downloadedBytes: 0,
+  });
+  vi.spyOn(daemon.voice, 'installWhisper').mockResolvedValue({
+    ...pack,
+    status: 'ready',
+    downloadedBytes: 100,
+  });
+  const probe = vi
+    .spyOn(daemon.voice, 'capabilities')
+    .mockResolvedValueOnce({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: false,
+      reason: 'disabled',
+    })
+    .mockResolvedValueOnce({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: true,
+      reason: 'available',
+    });
+  dictate.mockResolvedValue('local words');
+  render(
+    <>
+      <Chat initial="Draft" />
+      <ProfileVoice agentName="Nova" />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    /Download Whisper.*online speech service/,
+  );
+  expect(screen.getByRole('link', { name: 'Voice settings' })).toHaveAttribute(
+    'href',
+    '#/you/microphone',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Use browser in this tab' }),
+  ).toBeEnabled();
+  await userEvent.click(
+    screen.getByRole('button', { name: /Download Whisper/ }),
+  );
+  const localMic = await screen.findByTitle(/Dictate message · Local Whisper/);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByRole('button', { name: 'Use browser in this tab' }),
+  ).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  expect(input()).toHaveValue('Draft');
+  await userEvent.click(localMic);
+  await userEvent.click(stop());
+  expect(input()).toHaveValue('Draft local words');
+  expect(browser).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('waits for browser dictation to finish before applying an installation update', async () => {
+  saveVoiceSettings({ dictationEngine: 'auto' });
+  localMicrophone();
+  const probe = vi
+    .spyOn(daemon.voice, 'capabilities')
+    .mockResolvedValueOnce({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: false,
+      reason: 'disabled',
+    })
+    .mockResolvedValueOnce({
+      version: 1,
+      provider: 'local',
+      model: 'whisper-base',
+      available: true,
+      reason: 'available',
+    });
+  render(<Chat />);
+  await userEvent.click(await screen.findByRole('button', { name: MIC }));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Use browser in this tab' }),
+  );
+  act(() => {
+    Recognition.last.hear(['first words', false]);
+    notifyWhisperReady();
+  });
+  expect(probe).toHaveBeenCalledOnce();
+  expect(Recognition.last.abort).not.toHaveBeenCalled();
+  expect(input()).toHaveValue('first words');
+  act(() => {
+    Recognition.last.hear(['final words', true]);
+    Recognition.last.onend?.();
+  });
+  expect(
+    await screen.findByTitle(/Dictate message · Local Whisper/),
+  ).toBeEnabled();
+  expect(input()).toHaveValue('final words');
+  expect(send).not.toHaveBeenCalled();
 });
 
 it('asks before using browser speech in automatic mode, even when cloud transcription is configured', async () => {
@@ -483,7 +691,7 @@ it('turning off dictation discards a live preview and disables its shortcut', as
   expect(start).toHaveBeenCalledOnce();
 });
 
-it('releases a stalled local microphone request and leaves the original draft editable', () => {
+it('releases a stalled local microphone request and leaves the original draft editable', async () => {
   vi.useFakeTimers();
   saveVoiceSettings({ dictationEngine: 'local' });
   const { dictate } = localMicrophone();
@@ -497,7 +705,9 @@ it('releases a stalled local microphone request and leaves the original draft ed
       dispose,
     }),
   );
-  render(<Chat initial="still mine" />);
+  await act(async () => {
+    render(<Chat initial="still mine" />);
+  });
   fireEvent.click(mic());
   expect(input()).toHaveAttribute('readonly');
   act(() => {
@@ -523,7 +733,9 @@ it('times out a lost local response, cancels that operation and lets the owner r
         }),
     )
     .mockResolvedValueOnce('recovered');
-  render(<Chat initial="draft" />);
+  await act(async () => {
+    render(<Chat initial="draft" />);
+  });
   fireEvent.click(mic());
   fireEvent.click(stop());
   act(() => {

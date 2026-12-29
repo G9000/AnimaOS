@@ -4,6 +4,27 @@ Choose **Talk** to send messages as you speak and hear short answers. The
 microphone beside it dictates into a draft that you can edit before sending.
 You can also transcribe a selected WAV attachment.
 
+## Install Whisper for offline dictation
+
+1. Open **Settings → You and Anima → Voice → Microphone**. If the chat
+   microphone offers to download Whisper, follow **Voice settings**.
+2. Choose **Download Whisper · 83 MB**. AnimaOS downloads multilingual
+   Whisper Base and the Silero voice detector from Hugging Face. It verifies
+   both files before use. Cancel during the download if needed. A retry
+   reuses verified files.
+3. If you previously chose browser dictation, choose **Use Whisper** to
+   switch. If **Input device** is off, choose a microphone for dictation.
+   You can leave it off to transcribe only WAV attachments.
+4. Open **More voice options** and choose **Check local model**. To try the
+   microphone, choose **Record sample**. The check itself records nothing.
+5. Return to your chat. The default **Prefer this computer** setting uses
+   Whisper on localhost as soon as the download finishes. Select **Only
+   this computer** to require local transcription on any connection.
+
+The download goes to the computer running AnimaOS. Whisper runs on its CPU
+without a restart, Python, or an API key. An administrator's manual speech
+configuration takes precedence over the installer.
+
 ## Hear a reply with a local voice
 
 1. Open **Settings → You and Anima → Voice**. **Read aloud with** defaults
@@ -69,41 +90,45 @@ start and stop, or press **Ctrl+Shift+D** (**⌘+Shift+D** on Mac) in the compos
 hold the mic or focus it and hold **Space**. Releasing inserts text into your
 draft. You decide when to send it.
 
-Under **Settings → You and Anima → Voice → Chat microphone**, choose where
-speech is processed.
+Under **Microphone → More voice options → Turn speech into text**, choose
+where speech is processed. AnimaOS keeps any choice already saved in this
+browser.
 
-- **Prefer local** is the default. On localhost with microphone capture support,
-  the console checks the daemon's configuration before requesting the mic.
-  It uses configured local Whisper when available. If the check fails, retry
-  it or select another engine explicitly. Elsewhere, or if the daemon uses
-  a different provider, **Use browser in this tab** asks before starting
-  browser dictation. Existing explicit choices are preserved.
-- **Local Whisper** processes a mono WAV in memory on the AnimaOS computer.
+- **Only this computer** requires Whisper. It transcribes audio in memory
+  on the computer running AnimaOS. If you connect to another computer, your
+  recording goes to that computer. AnimaOS never falls back to browser speech
+  in this mode. If Whisper needs installing, the mic opens Voice settings.
   The meter shows microphone activity. Stop to transcribe the complete clip
   (up to two minutes). The first draft works before creating a chat.
   A busy or timed-out worker lets you **Retry transcription** from memory or
   **Discard** the recording. Starting over, switching chats or leaving the
   composer releases the pending recording. A failed clip stays local.
-- **Browser dictation** previews words while you speak. It uses the browser's
+- **Prefer this computer** is the default. On localhost with microphone
+  capture support, AnimaOS checks for local Whisper. If the check fails,
+  retry it or select another engine. Before installation, on remote consoles
+  or with a different provider, you can choose **Use browser in this tab**
+  to allow browser speech.
+- **In the browser** previews words while you speak. It uses the browser's
   default microphone and may send speech to the browser vendor's online
   service. If the service stops before confirming the last words, review the
-  recovered text. Choose Local Whisper to keep processing on your daemon.
-- **Off** hides the chat mic and disables the dictation shortcut on this
-  device. It keeps your language, dictionary and read-aloud preferences.
+  recovered text. Choose **Only this computer** to keep processing on your daemon.
+- **Input device → Off** hides the chat mic and disables the dictation shortcut
+  on this device. Choosing a microphone again restores **Prefer this computer**
+  and keeps your language, dictionary and read-aloud preferences.
 
 **Spoken language** defaults to detection in Whisper and the browser language
 in browser dictation. Choose a language for short or ambiguous phrases.
-**Personal dictionary** applies literal corrections such as
+**Words to spell your way** applies literal corrections such as
 `tea three code = T3 Code` to dictated words. Enter one pair per line, up to
 100 pairs of 100 characters per side. The dictionary stays in this browser.
-**Clean up automatically** optionally removes common English hesitations and
+**Tidy up what you say** optionally removes common English hesitations and
 restarts. You can also choose **Clean up dictation** or **Undo cleanup** after
 recording. Edits to file transcripts and the surrounding draft are preserved.
 
 Use **Check local model** to verify that the daemon can load Whisper.
 **Record sample** uses the selected microphone for up to six seconds and
 returns editable sample text. If the browser hides input names, allow access
-with this sample, then choose a **Microphone input**. The preview creates no
+with this sample, then choose an **Input device**. The preview creates no
 chat, attachment or message. A silent recording reports **No speech detected**.
 
 ## Speak a selected reply
@@ -174,8 +199,13 @@ retention and download rules.
 
 ## Server configuration
 
-Native transcription is disabled by default. Set the following variables for the
-daemon and restart it to use local Whisper.
+Leave the four variables below unset to manage Whisper in Voice settings.
+AnimaOS checks its per-user model cache and only downloads files on explicit
+approval. Reopening the app reuses the verified models. The local worker
+releases its models after five idle minutes.
+
+Setting any of these variables puts transcription under manual control. To use
+your own faster-whisper installation, set all four and restart the daemon.
 
 | Variable                | Value                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -237,10 +267,18 @@ replays transcription; this is not durable exactly-once delivery.
 
 ## Acceptance boundary
 
-The console dictation test uses a synthetic browser microphone, the built
-audio worklet and a simulated daemon response. It checks the PCM bytes,
-selection, cancellation, retry and draft behavior. To test a real installed
-model offline, configure the two local paths above, point
+The console dictation tests use a synthetic browser microphone, the built
+audio worklet and simulated daemon responses. They check installation,
+PCM bytes, selection, cancellation, retry and draft behavior.
+
+For a real download, point `ANIMAOS_WHISPER_TEST_DIR` at a dedicated test
+cache and run the ignored daemon test
+`install_whisper_from_pinned_sources_and_activate_immediately`. Keep that
+cache, set `ANIMAOS_STT_TEST_WAV` to a spoken WAV and run
+`offline_whisper_survives_restart_and_transcribes_without_sending` to exercise
+the offline model. Set `ANIMAOS_STT_TEST_PHRASE` to check a known phrase.
+
+To test a manual faster-whisper installation, configure the two local paths above, point
 `ANIMAOS_STT_TEST_WAV` to a supported WAV containing speech and run the ignored
 daemon test `local_dictation_distinguishes_silence_then_accepts_speech`.
 It checks the silent fixture and the spoken clip through the owner route.

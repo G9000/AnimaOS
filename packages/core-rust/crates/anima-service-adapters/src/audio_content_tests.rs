@@ -35,6 +35,18 @@ fn pcm_wav(sample_rate: u32, channels: u16, frames: usize) -> Vec<u8> {
 }
 
 #[test]
+fn pcm_excludes_riff_headers_metadata_and_padding() {
+    let bytes = riff(vec![
+        (*b"fmt ", pcm_format(44_100, 2)),
+        (*b"LIST", vec![42, 42, 42]),
+        (*b"data", vec![1, 2, 3, 4]),
+        (*b"tail", vec![5, 6]),
+    ]);
+    let audio = WavAudio::parse(bytes).unwrap();
+    assert_eq!(audio.pcm_bytes(), &[1, 2, 3, 4]);
+}
+
+#[test]
 fn accepted_pcm_preserves_original_bytes_and_reports_ceiling_duration() {
     for (sample_rate, channels, frames, duration_ms) in
         [(8_000, 1, 8_001, 1_001), (48_000, 2, 1, 1)]

@@ -7,6 +7,8 @@ use crate::{
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{RwLock, Semaphore};
 
+mod whisper_install;
+
 pub(crate) const WAV: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/audio/m56-selected.wav"
@@ -86,6 +88,10 @@ fn config() -> anima_core::AgentConfig {
     }
 }
 async fn fixture() -> (Temp, SharedDaemonState, String, AttachmentRecord) {
+    fixture_with_audio(WAV).await
+}
+
+async fn fixture_with_audio(audio: &[u8]) -> (Temp, SharedDaemonState, String, AttachmentRecord) {
     let temp = Temp::new();
     let mut daemon = DaemonState::new();
     daemon.workspace = Some(crate::control_plane_store::WorkspaceConfig {
@@ -104,14 +110,14 @@ async fn fixture() -> (Temp, SharedDaemonState, String, AttachmentRecord) {
         TitleSource::FirstMessage,
         1,
     ));
-    let saved = save_upload(&temp.0, "2026-10-16", "speech.wav", WAV).unwrap();
+    let saved = save_upload(&temp.0, "2026-10-16", "speech.wav", audio).unwrap();
     let record = AttachmentRecord {
         id: "att-voice".into(),
         agent_id: agent.clone(),
         session_id: "chat:voice".into(),
         name: "speech.wav".into(),
         mime: "audio/wav".into(),
-        size: WAV.len() as u64,
+        size: audio.len() as u64,
         kind: AttachmentKind::Audio,
         path: saved.path,
         created_at_ms: 1,

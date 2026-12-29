@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DICTATION_LANGUAGES } from '@animaos/sdk';
+import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
   DICTIONARY_LIMIT,
@@ -13,6 +14,7 @@ import {
   SettingsRow,
 } from '../settings/SettingsKit';
 import { LocalVoicePreview } from './LocalVoicePreview';
+import { useVoicePack, VoicePackDownload } from './VoicePackDownload';
 
 const languages = [...DICTATION_LANGUAGES].sort((a, b) =>
   SPEECH_LOCALES[a][0].localeCompare(SPEECH_LOCALES[b][0]),
@@ -70,6 +72,9 @@ export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
   } = settings;
   const { inputs, refresh } = useMicrophones();
   const off = engine === 'off';
+  const whisper = useVoicePack('whisper');
+  const installed = whisper.pack?.status === 'ready';
+  const managed = whisper.pack?.status === 'managed';
   return (
     <>
       <SettingsRow
@@ -113,6 +118,35 @@ export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
           </select>
         }
       />
+      {managed ? (
+        <SettingsRow
+          title="Transcription"
+          description="Configured outside Voice settings on your AnimaOS computer."
+        />
+      ) : installed ? (
+        <SettingsRow
+          title={whisper.model.title}
+          description={
+            off
+              ? 'Installed for audio files. Dictation is off.'
+              : engine === 'browser'
+                ? 'Installed. Dictation still uses your browser.'
+                : 'Installed · Works offline. Test it in More voice options.'
+          }
+          control={
+            engine === 'browser' && (
+              <Button
+                className="ui-button"
+                onClick={() => saveVoiceSettings({ dictationEngine: 'local' })}
+              >
+                Use Whisper
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <VoicePackDownload {...whisper} />
+      )}
       {!off && (
         <>
           <SettingsRow
@@ -239,7 +273,7 @@ export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
             <p className="sk-note">
               Press Ctrl or ⌘ + Shift + D to start dictation. Esc cancels.
             </p>
-            {engine !== 'browser' && (
+            {engine !== 'browser' && (installed || managed) && (
               <LocalVoicePreview
                 key={JSON.stringify([microphoneId, language])}
                 onMicrophoneReady={refresh}

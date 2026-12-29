@@ -1,4 +1,9 @@
 import type { DaemonClient } from './client.js';
+import {
+  readVoiceJson,
+  requestVoicePack,
+  type VoicePackStatus,
+} from './voice-pack.js';
 
 export type SpeechAvailabilityReason =
   | 'available'
@@ -56,20 +61,9 @@ export function isMingVoice(value: unknown): value is MingVoice {
   return MING_VOICES.some((voice) => voice === value);
 }
 
-const LOCAL_MODELS = {
-  kokoro: 'Kokoro-82M-v1.0',
-  ming: 'Ming-3.0-TTS-0.5B',
-} as const;
-type LocalEngine = keyof typeof LOCAL_MODELS;
-interface LocalStatus<E extends LocalEngine> {
-  model: (typeof LOCAL_MODELS)[E];
-  status: 'not_installed' | 'installing' | 'ready' | 'unavailable';
-  downloadBytes: number;
-  downloadedBytes: number;
-}
-
-export type KokoroStatus = LocalStatus<'kokoro'>;
-export type MingStatus = LocalStatus<'ming'>;
+type LocalEngine = 'kokoro' | 'ming';
+export type KokoroStatus = VoicePackStatus<'kokoro'>;
+export type MingStatus = VoicePackStatus<'ming'>;
 
 function assertLocalVoice(engine: LocalEngine, voice: unknown) {
   const valid = engine === 'ming' ? isMingVoice : isKokoroVoice;
@@ -110,77 +104,26 @@ export function speechTextIsValid(text: string): boolean {
 export class SpeechClient {
   constructor(private readonly client: DaemonClient) {}
 
-  private async readJson(path: string, init: RequestInit): Promise<unknown> {
-    const response = await this.client.requestBoundedBlob(path, init, {
-      maxBytes: 4096,
-      contentType: 'application/json',
-    });
-    try {
-      return JSON.parse(await response.text());
-    } catch {
-      throw new Error('Invalid speech response');
-    }
-  }
-
-  private async readLocalStatus<E extends LocalEngine>(
-    engine: E,
-    init: RequestInit,
-  ): Promise<LocalStatus<E>> {
-    const model = LOCAL_MODELS[engine];
-    const value = await this.readJson(`/api/voice/${engine}`, {
-      ...init,
-      redirect: 'error',
-    });
-    if (
-      !closedRecord(value, [
-        'model',
-        'status',
-        'downloadBytes',
-        'downloadedBytes',
-      ]) ||
-      value.model !== model ||
-      (value.status !== 'not_installed' &&
-        value.status !== 'installing' &&
-        value.status !== 'ready' &&
-        value.status !== 'unavailable') ||
-      typeof value.downloadBytes !== 'number' ||
-      !Number.isSafeInteger(value.downloadBytes) ||
-      value.downloadBytes < (value.status === 'unavailable' ? 0 : 1) ||
-      typeof value.downloadedBytes !== 'number' ||
-      !Number.isSafeInteger(value.downloadedBytes) ||
-      value.downloadedBytes < 0 ||
-      value.downloadedBytes > value.downloadBytes
-    )
-      throw new Error('Invalid speech response');
-    const { status, downloadBytes, downloadedBytes } = value;
-    return { model, status, downloadBytes, downloadedBytes };
-  }
-
   kokoroStatus(options: SpeechRequestOptions = {}): Promise<KokoroStatus> {
-    return this.readLocalStatus('kokoro', { signal: options.signal });
+    return requestVoicePack(this.client, 'kokoro', options.signal, 'status');
   }
 
   async installKokoro(
     consent: true,
     options: SpeechRequestOptions = {},
   ): Promise<KokoroStatus> {
-    if (consent !== true) throw new Error('Invalid speech operation');
-    return this.readLocalStatus(
-      'kokoro',
-      jsonPost({ consent }, options.signal),
-    );
+    return requestVoicePack(this.client, 'kokoro', options.signal, { consent });
   }
 
   mingStatus(options: SpeechRequestOptions = {}): Promise<MingStatus> {
-    return this.readLocalStatus('ming', { signal: options.signal });
+    return requestVoicePack(this.client, 'ming', options.signal, 'status');
   }
 
   async installMing(
     consent: true,
     options: SpeechRequestOptions = {},
   ): Promise<MingStatus> {
-    if (consent !== true) throw new Error('Invalid speech operation');
-    return this.readLocalStatus('ming', jsonPost({ consent }, options.signal));
+    return requestVoicePack(this.client, 'ming', options.signal, { consent });
   }
 
   async capabilities(
@@ -188,9 +131,12 @@ export class SpeechClient {
     sessionId: string,
     options: SpeechRequestOptions = {},
   ): Promise<SpeechCapabilities> {
-    const value = await this.readJson(speechPath(agentId, sessionId), {
-      signal: options.signal,
-    });
+    const value = await readVoiceJson(
+      this.client,
+      speechPath(agentId, sessionId),
+      { signal: options.signal },
+      'Invalid speech response',
+    );
     if (
       !closedRecord(value, [
         'version',

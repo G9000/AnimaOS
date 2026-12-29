@@ -8,7 +8,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import type { KokoroStatus, MingStatus } from '@animaos/sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { daemon } from '../../lib/daemon-api';
 import {
   markSpokenInput,
@@ -139,6 +139,15 @@ function Conversation({ messages }: { messages: ChatMessage[] }) {
     />
   );
 }
+
+beforeEach(() => {
+  vi.spyOn(daemon.voice, 'whisperStatus').mockResolvedValue({
+    model: 'whisper-base',
+    status: 'managed',
+    downloadBytes: 0,
+    downloadedBytes: 0,
+  });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

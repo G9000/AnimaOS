@@ -11,7 +11,7 @@ use std::{
 use tokio::io::{AsyncWriteExt, BufWriter};
 
 #[derive(Clone, Copy)]
-pub(super) struct Asset {
+pub(crate) struct Asset {
     pub source: &'static str,
     pub name: &'static str,
     pub size: usize,
@@ -19,7 +19,7 @@ pub(super) struct Asset {
 }
 
 impl Asset {
-    pub(super) fn path(&self, directory: &Path) -> PathBuf {
+    pub(crate) fn path(&self, directory: &Path) -> PathBuf {
         directory.join(self.name.rsplit('/').next().unwrap_or(self.name))
     }
 
@@ -28,11 +28,11 @@ impl Asset {
         (entry.is_file() && entry.len() == self.size as u64).then_some(entry)
     }
 
-    fn verify(&self, directory: &Path) -> bool {
+    pub(crate) fn verify(&self, directory: &Path) -> bool {
         matches_file(&self.path(directory), self.size as u64, self.digest)
     }
 
-    pub(super) fn read(&self, directory: &Path) -> Result<Vec<u8>, ServiceError> {
+    pub(crate) fn read(&self, directory: &Path) -> Result<Vec<u8>, ServiceError> {
         self.metadata(directory).ok_or(ServiceError::Unavailable)?;
         let mut bytes = Vec::with_capacity(self.size + 1);
         std::fs::File::open(self.path(directory))

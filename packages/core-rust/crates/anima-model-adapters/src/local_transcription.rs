@@ -26,6 +26,11 @@ const IDLE: Duration = Duration::from_secs(300);
 pub struct WhisperLanguage([u8; 2]);
 
 impl WhisperLanguage {
+    #[cfg(feature = "whisper")]
+    pub(super) fn code(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("validated ASCII language code")
+    }
+
     pub fn parse(code: &str) -> Option<Self> {
         match code {
             "ar" | "de" | "en" | "es" | "fr" | "hi" | "id" | "it" | "ja" | "ko" | "ms" | "nl"

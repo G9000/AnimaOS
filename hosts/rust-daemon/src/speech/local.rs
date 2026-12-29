@@ -17,10 +17,10 @@ use std::{
 use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
-pub(super) type Worker<T> = Arc<Mutex<Option<(Instant, T)>>>;
+pub(crate) type Worker<T> = Arc<Mutex<Option<(Instant, T)>>>;
 
 // Refresh the idle deadline only after the previous physical operation has ended.
-pub(super) fn keep_warm<T: Send + 'static>(worker: &Worker<T>, slot: &mut Option<(Instant, T)>) {
+pub(crate) fn keep_warm<T: Send + 'static>(worker: &Worker<T>, slot: &mut Option<(Instant, T)>) {
     let Some((last, _)) = slot else { return };
     let stamp = Instant::now();
     *last = stamp;
@@ -94,13 +94,14 @@ pub(crate) enum VoicePackState {
     Installing,
     Ready,
     Unavailable,
+    Managed,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct VoicePackStatus {
     model: &'static str,
-    pub(super) status: VoicePackState,
+    pub(crate) status: VoicePackState,
     download_bytes: usize,
     downloaded_bytes: usize,
 }
@@ -120,16 +121,35 @@ impl Model {
         }
     }
 
-    fn total(self) -> usize {
-        self.files().iter().map(|file| file.size).sum()
-    }
-
-    fn status(self, status: VoicePackState, downloaded_bytes: usize) -> VoicePackStatus {
-        VoicePackStatus {
-            model: match self {
+    fn spec(self) -> PackSpec {
+        PackSpec {
+            name: match self {
                 Self::Kokoro => "Kokoro-82M-v1.0",
                 Self::Ming => "Ming-3.0-TTS-0.5B",
             },
+            files: self.files(),
+        }
+    }
+
+    pub(crate) fn unavailable(self) -> VoicePackStatus {
+        self.spec().unavailable()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PackSpec {
+    pub(crate) name: &'static str,
+    pub(crate) files: &'static [Asset],
+}
+
+impl PackSpec {
+    fn total(self) -> usize {
+        self.files.iter().map(|file| file.size).sum()
+    }
+
+    pub(crate) fn status(self, status: VoicePackState, downloaded_bytes: usize) -> VoicePackStatus {
+        VoicePackStatus {
+            model: self.name,
             status,
             download_bytes: self.total(),
             downloaded_bytes,
@@ -142,8 +162,8 @@ impl Model {
 }
 
 pub(crate) struct VoicePack {
-    pub(super) directory: PathBuf,
-    model: Model,
+    pub(crate) directory: PathBuf,
+    model: PackSpec,
     installing: Mutex<()>,
     received: AtomicUsize,
     verification: Arc<Mutex<Verification>>,
@@ -151,6 +171,10 @@ pub(crate) struct VoicePack {
 
 impl VoicePack {
     pub(super) fn new(model: Model, directory: PathBuf) -> Self {
+        Self::from_spec(model.spec(), directory)
+    }
+
+    pub(crate) fn from_spec(model: PackSpec, directory: PathBuf) -> Self {
         Self {
             model,
             directory,
@@ -162,7 +186,7 @@ impl VoicePack {
 
     pub(crate) async fn status(&self) -> VoicePackStatus {
         let model = self.model;
-        let files = model.files();
+        let files = model.files;
         if files.is_empty() {
             return model.unavailable();
         }
@@ -182,7 +206,7 @@ impl VoicePack {
     }
 
     pub(crate) async fn install(&self) -> Result<VoicePackStatus, ServiceError> {
-        let files = self.model.files();
+        let files = self.model.files;
         if files.is_empty() {
             return Err(ServiceError::Unavailable);
         }

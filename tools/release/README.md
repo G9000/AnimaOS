@@ -13,6 +13,16 @@ The app identity is `dev.animaos.anima`, and the displayed product is **Anima**.
 | macOS Apple Silicon | `Anima.app` and an arm64 DMG                            |
 | macOS Intel         | `Anima.app` and an x64 DMG                              |
 
+The embedded Whisper engine requires a C++ toolchain, CMake and libclang at
+build time. On Windows, the Bun build scripts can find CMake in Visual Studio
+Build Tools. Set `CMAKE` to its executable and `LIBCLANG_PATH` to the directory
+containing libclang if discovery fails. Build from this repository so Cargo
+loads `.cargo/config.toml`. The Whisper CMake hook restores MSVC release
+optimization when the Rust build supplies only runtime flags.
+
+The installers and portable archives include the Whisper license notice.
+Model weights are downloaded separately from Voice settings.
+
 Both Windows builds use the shared C runtime. Install the
 [Microsoft Visual C++ v14 Redistributable for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170)
 on the test VM before trying either package. The ZIP and per-user setup wizard

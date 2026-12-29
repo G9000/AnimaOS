@@ -7,6 +7,7 @@ authors.workspace = true
 
 [features]
 kokoro = ["dep:loqui-g2p", "dep:ort"]
+whisper = ["dep:whisper-rs"]
 
 [dependencies]
 anima-service-adapters = { path = "../anima-service-adapters" }
@@ -23,6 +24,7 @@ sha2 = "0.10"
 tracing = "0.1"
 tiktoken-rs = "0.12.1"
 tokio = { version = "1", features = ["macros", "sync", "time", "process", "io-util"] }
+whisper-rs = { version = "=0.16.0", default-features = false, optional = true }
 zeroize = "1.9"
 
 [dev-dependencies]

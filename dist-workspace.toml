@@ -25,6 +25,7 @@ github-custom-runners = { aarch64-apple-darwin = "macos-15" }
 unix-archive = ".tar.gz"
 # The archive format to use for windows builds (defaults .zip)
 windows-archive = ".zip"
+include = ["packages/core-rust/crates/anima-model-adapters/WHISPER-NOTICE"]
 # Checksums to generate for each App
 checksum = "sha256"
 # GitHub already offers the source archive

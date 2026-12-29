@@ -1,4 +1,7 @@
 //! Explicit, ephemeral owner draft operations. No operation payload is persisted.
+mod whisper;
+
+use crate::speech::local::{VoicePackState, VoicePackStatus};
 use crate::{
     app::SharedDaemonState,
     attachments::{
@@ -13,6 +16,7 @@ use crate::{
     sessions::{SessionKind, SessionOrigin},
 };
 use anima_core::CancelSignal;
+use anima_model_adapters::{LocalTranscriptionAdapter, WhisperLanguage};
 use anima_service_adapters::audio_content::{
     validate_transcript_text, AudioValidationError, TranscriptionAvailability, TranscriptionError,
     TranscriptionPort, WavAudio,
@@ -48,15 +52,23 @@ pub(crate) enum VoiceSource {
 
 pub(crate) struct MicrophoneInput {
     pub(crate) body: axum::body::Body,
-    pub(crate) language: Option<anima_model_adapters::WhisperLanguage>,
+    pub(crate) language: Option<WhisperLanguage>,
+}
+
+#[derive(Clone)]
+enum Backend {
+    Configured {
+        availability: TranscriptionAvailability,
+        port: Option<Arc<dyn TranscriptionPort>>,
+    },
+    FasterWhisper(Option<Arc<LocalTranscriptionAdapter>>),
+    Whisper(Arc<whisper::Whisper>),
 }
 
 #[derive(Clone)]
 pub(crate) struct VoiceService {
+    backend: Backend,
     pub(crate) local: bool,
-    port: Option<Arc<dyn TranscriptionPort>>,
-    local_adapter: Option<Arc<anima_model_adapters::LocalTranscriptionAdapter>>,
-    availability: TranscriptionAvailability,
     operations: Operations,
     reader: SourceReader,
     read_slots: Arc<tokio::sync::Semaphore>,
@@ -137,51 +149,111 @@ impl VoiceService {
         availability: TranscriptionAvailability,
         port: Option<Arc<dyn TranscriptionPort>>,
     ) -> Self {
+        Self::new(Backend::Configured { availability, port })
+    }
+    fn new(backend: Backend) -> Self {
         Self {
-            local: false,
-            port,
-            local_adapter: None,
-            availability,
+            local: !matches!(backend, Backend::Configured { .. }),
+            backend,
             operations: Arc::new(Mutex::new(HashMap::new())),
             reader: Arc::new(read_attachment_bytes),
             read_slots: shared_read_slots(),
             budget: OPERATION_BUDGET,
         }
     }
-    pub(crate) fn configured_local(
-        adapter: Option<anima_model_adapters::LocalTranscriptionAdapter>,
-    ) -> Self {
-        let adapter = adapter.map(Arc::new);
-        let mut service = Self::configured(
-            TranscriptionAvailability::UnsupportedConfiguration,
-            adapter
-                .clone()
-                .map(|adapter| adapter as Arc<dyn TranscriptionPort>),
-        );
-        service.local = true;
-        service.local_adapter = adapter;
-        service
+    pub(crate) fn configured_local(adapter: Option<LocalTranscriptionAdapter>) -> Self {
+        Self::new(Backend::FasterWhisper(adapter.map(Arc::new)))
+    }
+
+    pub(crate) fn with_whisper(root: Option<PathBuf>) -> Self {
+        Self::new(Backend::Whisper(Arc::new(whisper::Whisper::new(root))))
+    }
+
+    pub(crate) fn model(&self) -> &'static str {
+        match self.backend {
+            Backend::Whisper(_) => whisper::PACK.name,
+            Backend::FasterWhisper(_) => "faster-whisper",
+            Backend::Configured { .. } => "whisper-1",
+        }
+    }
+
+    pub(crate) async fn whisper_status(&self) -> VoicePackStatus {
+        match &self.backend {
+            Backend::Whisper(model) => model.status().await,
+            _ => whisper::PACK.status(VoicePackState::Managed, 0),
+        }
+    }
+
+    pub(crate) async fn install_whisper(
+        &self,
+    ) -> Result<VoicePackStatus, crate::speech::ServiceError> {
+        match &self.backend {
+            Backend::Whisper(model) => model.install().await,
+            _ => Err(crate::speech::ServiceError::Unavailable),
+        }
     }
 
     pub(crate) async fn check_local(&self, operation: uuid::Uuid) -> Result<(), VoiceError> {
-        let adapter = self.local_adapter.clone().ok_or(VoiceError::Unavailable)?;
+        let backend = self.backend.clone();
         self.run_operation(
             Self::key("", "", operation),
             move |cancel, deadline| async move {
-                adapter
-                    .check_ready(cancel, deadline)
-                    .await
-                    .map_err(transcription_error)?;
-                Ok(String::new())
+                match backend {
+                    Backend::FasterWhisper(Some(adapter)) => adapter
+                        .check_ready(cancel, deadline)
+                        .await
+                        .map(|()| String::new())
+                        .map_err(transcription_error),
+                    Backend::Whisper(model) => model
+                        .run(None, cancel, deadline)
+                        .await
+                        .map_err(transcription_error),
+                    _ => Err(VoiceError::Unavailable),
+                }
             },
         )
         .await
         .map(|_| ())
     }
-    pub(crate) fn availability(&self) -> TranscriptionAvailability {
-        self.port
-            .as_ref()
-            .map_or(self.availability, |port| port.availability())
+    pub(crate) async fn availability(&self) -> TranscriptionAvailability {
+        match &self.backend {
+            Backend::Configured { availability, port } => {
+                port.as_ref().map_or(*availability, |p| p.availability())
+            }
+            Backend::FasterWhisper(adapter) => adapter
+                .as_ref()
+                .map_or(TranscriptionAvailability::UnsupportedConfiguration, |p| {
+                    p.availability()
+                }),
+            Backend::Whisper(model) => model.availability().await,
+        }
+    }
+
+    async fn transcribe_audio(
+        &self,
+        audio: WavAudio,
+        language: Option<WhisperLanguage>,
+        cancel: &CancelSignal,
+        deadline: Instant,
+    ) -> Result<String, VoiceError> {
+        let text = match &self.backend {
+            Backend::Whisper(model) => {
+                model
+                    .run(Some((audio, language)), cancel.clone(), deadline)
+                    .await
+            }
+            Backend::FasterWhisper(Some(adapter)) => {
+                adapter
+                    .transcribe_with_language(audio, language, cancel.clone(), deadline)
+                    .await
+            }
+            Backend::Configured {
+                port: Some(port), ..
+            } if language.is_none() => port.transcribe(audio, cancel.clone(), deadline).await,
+            _ => return Err(VoiceError::Unavailable),
+        }
+        .map_err(transcription_error)?;
+        validate_transcript_text(&text).map_err(transcription_error)
     }
     fn key(agent: &str, session: &str, operation: uuid::Uuid) -> OperationKey {
         OperationKey {
@@ -381,10 +453,9 @@ impl VoiceService {
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<String, VoiceError> {
-        if !self.local || self.availability() != TranscriptionAvailability::Available {
+        if !self.local || self.availability().await != TranscriptionAvailability::Available {
             return Err(VoiceError::Unavailable);
         }
-        let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
         let bytes = axum::body::to_bytes(
             input.body,
             anima_service_adapters::audio_content::MAX_AUDIO_INPUT_BYTES,
@@ -392,18 +463,8 @@ impl VoiceService {
         .await
         .map_err(|_| VoiceError::AudioTooLarge)?;
         let audio = parse_wav(bytes.to_vec())?;
-        let text = match input.language {
-            Some(language) => {
-                self.local_adapter
-                    .as_ref()
-                    .ok_or(VoiceError::Unavailable)?
-                    .transcribe_with_language(audio, Some(language), cancel.clone(), deadline)
-                    .await
-            }
-            None => port.transcribe(audio, cancel.clone(), deadline).await,
-        }
-        .map_err(transcription_error)?;
-        validate_transcript_text(&text).map_err(transcription_error)
+        self.transcribe_audio(audio, input.language, cancel, deadline)
+            .await
     }
 
     async fn perform(
@@ -415,10 +476,9 @@ impl VoiceService {
         cancel: &CancelSignal,
         deadline: Instant,
     ) -> Result<String, VoiceError> {
-        if self.availability() != TranscriptionAvailability::Available {
+        if self.availability().await != TranscriptionAvailability::Available {
             return Err(VoiceError::Unavailable);
         }
-        let port = self.port.as_ref().ok_or(VoiceError::Unavailable)?;
         let (root, created, store) = {
             let guard = state.read().await;
             check_scope(&guard, agent, session)?;
@@ -475,11 +535,7 @@ impl VoiceService {
         if Instant::now() >= deadline {
             return Err(VoiceError::TimedOut);
         }
-        let text = port
-            .transcribe(audio, cancel.clone(), deadline)
-            .await
-            .map_err(transcription_error)?;
-        let text = validate_transcript_text(&text).map_err(transcription_error)?;
+        let text = self.transcribe_audio(audio, None, cancel, deadline).await?;
         // Recheck the private immutable record and current physical source.
         let current = store
             .get_attachment(agent, attachment)

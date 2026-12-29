@@ -1,2 +1,7 @@
 [build]
 target-dir = "target/cargo"
+
+[env]
+# Keep the embedded Whisper engine portable between build and playback machines.
+GGML_NATIVE = "OFF"
+"CMAKE_PROJECT_whisper.cpp_INCLUDE" = { value = ".cargo/whisper-msvc.cmake", relative = true }

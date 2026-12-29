@@ -3,6 +3,7 @@ import type { VoiceCapabilities } from '@animaos/sdk';
 import type { AttachmentDraft } from '../../lib/attachments';
 import { daemon } from '../../lib/daemon-api';
 import { localVoiceFailure } from '../../lib/local-voice';
+import { useWhisperRevision } from '../../lib/voice-settings';
 import { revealInvisible } from '../../lib/skills';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
@@ -109,6 +110,12 @@ export function NativeTranscription({
     };
   }, [cancel]);
   const selectedAttachmentId = selected?.id;
+  const activeCapability = capability?.boundary === current ? capability : null;
+  const revision = useWhisperRevision(
+    Boolean(selectedAttachmentId) &&
+      !disabled &&
+      !activeCapability?.value.available,
+  );
   useEffect(() => {
     const controller = new AbortController();
     if (selectedAttachmentId && !disabled) {
@@ -122,8 +129,10 @@ export function NativeTranscription({
             sessionId,
             { signal: controller.signal },
           );
-          if (live(current) && !controller.signal.aborted)
+          if (live(current) && !controller.signal.aborted) {
+            if (revision) setNotice(null);
             setCapability({ boundary: current, sessionId, value });
+          }
         } catch {
           if (live(current) && !controller.signal.aborted)
             setNotice({ boundary: current, text: UNAVAILABLE.unavailable });
@@ -134,9 +143,16 @@ export function NativeTranscription({
       controller.abort();
       cancel();
     };
-  }, [current, disabled, selectedAttachmentId, scopeRef, live, cancel]);
+  }, [
+    current,
+    disabled,
+    selectedAttachmentId,
+    scopeRef,
+    live,
+    cancel,
+    revision,
+  ]);
 
-  const activeCapability = capability?.boundary === current ? capability : null;
   const local = activeCapability?.value.provider === 'local';
   const activePreview = preview?.boundary === current ? preview : null;
   const activeNotice = notice?.boundary === current ? notice.text : null;
@@ -229,16 +245,43 @@ export function NativeTranscription({
       </select>
       {selected && (
         <>
-          {activeCapability && <p className="mt-2">
-            {local ? 'Whisper processes this recording on the daemon machine. Review the transcript before adding it to your draft.' : <>The selected audio will be sent to OpenAI for transcription. OpenAI
-            API charges may apply. This uses the daemon’s configured OpenAI API
-            account. Review the transcript before adding it to your draft.</>}
-          </p>}
+          {activeCapability && (
+            <p className="mt-2">
+              {local ? (
+                'Whisper processes this recording on the daemon machine. Review the transcript before adding it to your draft.'
+              ) : (
+                <>
+                  The selected audio will be sent to OpenAI for transcription.
+                  OpenAI API charges may apply. This uses the daemon’s
+                  configured OpenAI API account. Review the transcript before
+                  adding it to your draft.
+                </>
+              )}
+            </p>
+          )}
           {!activeCapability && !activeNotice && !disabled && (
             <p role="status">Checking transcription availability…</p>
           )}
           {activeCapability && !activeCapability.value.available && (
-            <p role="status">{local && activeCapability.value.reason === 'unsupported_configuration' ? 'Configure the local Whisper model directory and Python executable on the daemon.' : UNAVAILABLE[activeCapability.value.reason]}</p>
+            <p role="status">
+              {activeCapability.value.model === 'whisper-base' ? (
+                <>
+                  {activeCapability.value.reason === 'disabled'
+                    ? 'Download Whisper for offline transcription in '
+                    : 'Check your Whisper installation in '}
+                  <a className="underline" href="#/you/microphone">
+                    Voice settings
+                  </a>
+                  .
+                </>
+              ) : local &&
+                activeCapability.value.reason ===
+                  'unsupported_configuration' ? (
+                'Configure the local Whisper model directory and Python executable on the daemon.'
+              ) : (
+                UNAVAILABLE[activeCapability.value.reason]
+              )}
+            </p>
           )}
           {activeCapability?.value.available &&
             !busy &&
@@ -265,7 +308,9 @@ export function NativeTranscription({
                   setPreview(null);
                   setNotice({
                     boundary: current,
-                    text: local ? 'Local transcription stopped.' : 'Stopped waiting locally. Remote processing and API charges may still occur.',
+                    text: local
+                      ? 'Local transcription stopped.'
+                      : 'Stopped waiting locally. Remote processing and API charges may still occur.',
                   });
                 }}
               >

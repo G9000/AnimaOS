@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readPreferredVoice } from '../lib/voice-preference';
+import { daemon } from '../lib/daemon-api';
 import { readVoiceSettings, saveVoiceSettings } from '../lib/voice-settings';
 import { ProfileVoice } from './ProfileVoice';
 
@@ -36,12 +37,21 @@ function stubSpeech() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
 
 describe('ProfileVoice', () => {
-  beforeEach(() => saveVoiceSettings({ playbackEngine: 'browser' }));
+  beforeEach(() => {
+    saveVoiceSettings({ playbackEngine: 'browser' });
+    vi.spyOn(daemon.voice, 'whisperStatus').mockResolvedValue({
+      model: 'whisper-base',
+      status: 'managed',
+      downloadBytes: 0,
+      downloadedBytes: 0,
+    });
+  });
 
   it('keeps input and playback separately reachable with advanced settings folded', async () => {
     stubSpeech();
@@ -204,11 +214,11 @@ describe('ProfileVoice', () => {
     expect(cancel).toHaveBeenCalled();
   });
 
-  it('says so and disables preview where the browser has no voices', () => {
+  it('says so and disables preview where the browser has no voices', async () => {
     vi.stubGlobal('speechSynthesis', undefined);
     render(<ProfileVoice agentName="Nova" />);
     expect(
-      screen.getByText('Speech playback is unavailable in this browser'),
+      await screen.findByText('Speech playback is unavailable in this browser'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: /Preview/ })).toBeDisabled();
   });

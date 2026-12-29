@@ -1,4 +1,8 @@
 import type { DaemonClient } from './client.js';
+import { requestVoicePack, type VoicePackStatus } from './voice-pack.js';
+
+export type WhisperStatus = VoicePackStatus<'whisper'>;
+type VoiceModel = 'whisper-1' | 'faster-whisper' | WhisperStatus['model'];
 
 export type VoiceAvailabilityReason =
   | 'available'
@@ -9,7 +13,7 @@ export type VoiceAvailabilityReason =
 export interface VoiceCapabilities {
   version: 1;
   provider: 'openai' | 'local';
-  model: 'whisper-1' | 'faster-whisper';
+  model: VoiceModel;
   available: boolean;
   reason: VoiceAvailabilityReason;
 }
@@ -24,7 +28,7 @@ export interface VoiceTranscription {
   operationId: string;
   attachmentId: string;
   provider: 'openai' | 'local';
-  model: 'whisper-1' | 'faster-whisper';
+  model: VoiceModel;
   text: string;
 }
 export interface VoiceRequestOptions {
@@ -33,17 +37,41 @@ export interface VoiceRequestOptions {
 
 /** Local microphone hints only. Omit the hint for automatic language detection. */
 export const DICTATION_LANGUAGES = [
-  'ar', 'de', 'en', 'es', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'ms', 'nl',
-  'pl', 'pt', 'ru', 'sv', 'ta', 'th', 'tl', 'tr', 'uk', 'vi', 'zh',
+  'ar',
+  'de',
+  'en',
+  'es',
+  'fr',
+  'hi',
+  'id',
+  'it',
+  'ja',
+  'ko',
+  'ms',
+  'nl',
+  'pl',
+  'pt',
+  'ru',
+  'sv',
+  'ta',
+  'th',
+  'tl',
+  'tr',
+  'uk',
+  'vi',
+  'zh',
 ] as const;
 export type DictationLanguage = (typeof DICTATION_LANGUAGES)[number];
 export interface DictationOptions extends VoiceRequestOptions {
   language?: DictationLanguage;
 }
 
-function validModel(provider: unknown, model: unknown): boolean {
-  return (provider === 'openai' && model === 'whisper-1') ||
-    (provider === 'local' && model === 'faster-whisper');
+function validModel(provider: unknown, model: unknown): model is VoiceModel {
+  return (
+    (provider === 'openai' && model === 'whisper-1') ||
+    (provider === 'local' &&
+      (model === 'faster-whisper' || model === 'whisper-base'))
+  );
 }
 
 const UUID_V4 =
@@ -60,6 +88,19 @@ const REASONS: readonly VoiceAvailabilityReason[] = [
 export class VoiceClient {
   constructor(private readonly client: DaemonClient) {}
 
+  whisperStatus(options: VoiceRequestOptions = {}): Promise<WhisperStatus> {
+    return requestVoicePack(this.client, 'whisper', options.signal, 'status');
+  }
+
+  installWhisper(
+    consent: true,
+    options: VoiceRequestOptions = {},
+  ): Promise<WhisperStatus> {
+    return requestVoicePack(this.client, 'whisper', options.signal, {
+      consent,
+    });
+  }
+
   async capabilities(
     agentId: string,
     sessionId: string,
@@ -69,12 +110,19 @@ export class VoiceClient {
   }
 
   /** Owner-only configuration probe for drafts without a session. */
-  previewCapabilities(options: VoiceRequestOptions = {}): Promise<VoiceCapabilities> {
+  previewCapabilities(
+    options: VoiceRequestOptions = {},
+  ): Promise<VoiceCapabilities> {
     return this.readCapabilities('/api/voice/local/capabilities', options);
   }
 
-  private async readCapabilities(path: string, options: VoiceRequestOptions): Promise<VoiceCapabilities> {
-    const value = await this.client.requestJson<unknown>(path, { signal: options.signal });
+  private async readCapabilities(
+    path: string,
+    options: VoiceRequestOptions,
+  ): Promise<VoiceCapabilities> {
+    const value = await this.client.requestJson<unknown>(path, {
+      signal: options.signal,
+    });
     const item = closedRecord(value, [
       'version',
       'provider',
@@ -94,26 +142,57 @@ export class VoiceClient {
     return item as unknown as VoiceCapabilities;
   }
 
-  async dictate(agentId: string, sessionId: string, operationId: string, wav: Blob, options: DictationOptions = {}): Promise<string> {
+  async dictate(
+    agentId: string,
+    sessionId: string,
+    operationId: string,
+    wav: Blob,
+    options: DictationOptions = {},
+  ): Promise<string> {
     assertOperationId(operationId);
-    return this.microphoneTranscript(`${voicePath(agentId, sessionId)}/dictation/${operationId}`, wav, options);
+    return this.microphoneTranscript(
+      `${voicePath(agentId, sessionId)}/dictation/${operationId}`,
+      wav,
+      options,
+    );
   }
 
-  async previewLocal(operationId: string, wav: Blob, options: DictationOptions = {}): Promise<string> {
-    return this.microphoneTranscript(localPreviewPath(operationId), wav, options);
+  async previewLocal(
+    operationId: string,
+    wav: Blob,
+    options: DictationOptions = {},
+  ): Promise<string> {
+    return this.microphoneTranscript(
+      localPreviewPath(operationId),
+      wav,
+      options,
+    );
   }
 
-  async checkLocal(operationId: string, options: VoiceRequestOptions = {}): Promise<void> {
-    await this.client.requestJson<unknown>(`${localPreviewPath(operationId)}/check`, {
-      method: 'POST', signal: options.signal,
-    });
+  async checkLocal(
+    operationId: string,
+    options: VoiceRequestOptions = {},
+  ): Promise<void> {
+    await this.client.requestJson<unknown>(
+      `${localPreviewPath(operationId)}/check`,
+      {
+        method: 'POST',
+        signal: options.signal,
+      },
+    );
   }
 
   async cancelPreview(operationId: string): Promise<void> {
-    await this.client.requestJson<unknown>(localPreviewPath(operationId), { method: 'DELETE' });
+    await this.client.requestJson<unknown>(localPreviewPath(operationId), {
+      method: 'DELETE',
+    });
   }
 
-  private async microphoneTranscript(path: string, wav: Blob, options: DictationOptions): Promise<string> {
+  private async microphoneTranscript(
+    path: string,
+    wav: Blob,
+    options: DictationOptions,
+  ): Promise<string> {
     if (wav.type !== 'audio/wav' || wav.size > 4 * 1024 * 1024 || !wav.size)
       throw new Error('Invalid microphone recording');
     if (options.language !== undefined) {
@@ -121,11 +200,18 @@ export class VoiceClient {
         throw new Error('Invalid dictation language');
       path += `?language=${options.language}`;
     }
-    const text = await this.client.requestJson<unknown>(
-      path,
-      { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: options.signal },
-    );
-    if (typeof text !== 'string' || !text.trim() || text.includes('\0') || new TextEncoder().encode(text).length > 16 * 1024)
+    const text = await this.client.requestJson<unknown>(path, {
+      method: 'POST',
+      headers: { 'content-type': 'audio/wav' },
+      body: wav,
+      signal: options.signal,
+    });
+    if (
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.includes('\0') ||
+      new TextEncoder().encode(text).length > 16 * 1024
+    )
       throw new Error('Invalid dictation response');
     return text.trim();
   }
@@ -185,7 +271,7 @@ export class VoiceClient {
       operationId: input.operationId,
       attachmentId: input.attachmentId,
       provider: input.provider,
-      model: input.provider === 'local' ? 'faster-whisper' : 'whisper-1',
+      model: item.model,
       text: item.text.trim(),
     };
   }

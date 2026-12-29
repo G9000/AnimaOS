@@ -23,6 +23,8 @@ mod stream;
 mod token_estimate;
 mod transcription;
 mod transport;
+#[cfg(feature = "whisper")]
+mod whisper;
 
 pub use adapter::ProviderModelAdapter;
 pub use attachments::{image_reference_text, model_supports_images};
@@ -45,6 +47,8 @@ pub use token_estimate::ModelTokenEstimator;
 mod local_transcription;
 pub use local_transcription::{LocalTranscriptionAdapter, WhisperLanguage};
 pub use transcription::OpenAiTranscriptionAdapter;
+#[cfg(feature = "whisper")]
+pub use whisper::WhisperEngine;
 
 #[derive(Clone)]
 pub struct ProviderCredential {

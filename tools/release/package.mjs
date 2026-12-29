@@ -106,6 +106,15 @@ export function configuration(
     binariesDir: dirname(binary),
     outDir: output,
     icons: [join(assets, 'anima-512.png')],
+    resources: [
+      {
+        src: join(
+          ROOT,
+          'packages/core-rust/crates/anima-model-adapters/WHISPER-NOTICE',
+        ),
+        target: 'WHISPER-NOTICE.txt',
+      },
+    ],
   };
   if (platform === 'win32') {
     config.windows = { allowDowngrades: false };
@@ -117,9 +126,10 @@ export function configuration(
       displayLanguageSelector: false,
       // Deliberately no appdataPaths: uninstall always retains personal data.
     };
-    config.resources = [
-      { src: join(assets, 'anima.ico'), target: 'anima.ico' },
-    ];
+    config.resources.push({
+      src: join(assets, 'anima.ico'),
+      target: 'anima.ico',
+    });
   } else if (platform === 'darwin') {
     config.macos = { backgroundApp: true, minimumSystemVersion: '11.0' };
   } else {

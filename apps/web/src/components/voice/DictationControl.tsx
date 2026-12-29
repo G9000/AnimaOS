@@ -68,18 +68,27 @@ type InputProps = DictationControlProps & { settings: VoiceSettings };
 function DictationInput(props: InputProps) {
   const { settings, scope, disabled, compact } = props;
   const [showHelp, setShowHelp] = useState(false);
-  const { engine, retry } = useDictationEngine(
+  const { engine, retry, setRecording } = useDictationEngine(
     settings.dictationEngine,
     scope,
     disabled,
   );
   if (engine === 'off') return null;
-  if (engine === 'browser' || engine === 'local') {
+  if (engine === 'browser' || engine === 'installable' || engine === 'local') {
     return (
       <MicrophoneButton
         key={String(disabled)}
         {...props}
-        local={engine === 'local'}
+        local={engine === 'local' || settings.dictationEngine === 'local'}
+        installable={engine === 'installable'}
+        onStart={() => {
+          setRecording(true);
+          props.onStart?.();
+        }}
+        onFinish={(discard) => {
+          setRecording(false);
+          props.onFinish?.(discard);
+        }}
       />
     );
   }
@@ -89,11 +98,11 @@ function DictationInput(props: InputProps) {
   const message =
     engine === 'unknown'
       ? 'Could not check local dictation.'
-      : 'Local Whisper is unavailable. Check the model in Profile.';
+      : 'Local Whisper is unavailable. Check the model in Voice settings.';
   const help = showHelp && !checking && !disabled && (
     <div className="voice-capture-bar" role="alert">
       <span>{message}</span>
-      <a href="#/you/voice">Voice settings</a>
+      <a href="#/you/microphone">Voice settings</a>
       <button type="button" onClick={() => setShowHelp(false)}>
         Dismiss
       </button>
@@ -125,6 +134,7 @@ function MicrophoneButton({
   scope,
   settings,
   local,
+  installable,
   compact = false,
   prominent = false,
   disabled = false,
@@ -135,7 +145,7 @@ function MicrophoneButton({
   onTranscript,
   onInterim,
   onPushToTalkStop,
-}: InputProps & { local: boolean }) {
+}: InputProps & { local: boolean; installable: boolean }) {
   const { pushToTalk, language } = settings;
   const button = useRef<HTMLButtonElement>(null);
   const heldBy = useRef<number | 'keyboard' | null>(null);
@@ -150,7 +160,8 @@ function MicrophoneButton({
   });
   const whisper = useLocalDictation(scope, onTranscript, settings);
   const dictation = local ? whisper : browser;
-  const { state, interim, error, supported } = dictation;
+  const { state, interim, error } = dictation;
+  const supported = dictation.supported && !(installable && local);
   const active = state !== 'idle';
 
   function begin(hold: number | 'keyboard' | null = null, retry = false) {
@@ -259,13 +270,15 @@ function MicrophoneButton({
 
   if (!supported) {
     if (!scope) return null;
-    const help = local
-      ? 'Microphone capture unavailable'
-      : 'Browser dictation unavailable';
+    const help = installable
+      ? 'Download Whisper for offline dictation'
+      : local
+        ? 'Microphone capture unavailable'
+        : 'Browser dictation unavailable';
     return (
       <a
         className={compact ? 'composer-icon' : undefined}
-        href="#/you/voice"
+        href="#/you/microphone"
         title={help + '. Open voice settings'}
         aria-label={help + '. Open voice settings'}
       >
@@ -318,10 +331,12 @@ function MicrophoneButton({
   const panel = offerBrowser ? (
     <div className="voice-capture-bar" role="alert">
       <span>
-        Local dictation is unavailable here. Your browser may send audio to its
-        online speech service.
+        {installable
+          ? 'Download Whisper for offline dictation.'
+          : 'Local dictation is unavailable here.'}{' '}
+        Your browser may send audio to its online speech service.
       </span>
-      <a href="#/you/voice">Voice settings</a>
+      <a href="#/you/microphone">Voice settings</a>
       <button
         type="button"
         onClick={() => {
@@ -365,6 +380,7 @@ function MicrophoneButton({
   ) : error ? (
     <div className="voice-capture-bar" role="alert">
       <span>{error}</span>
+      {local && whisper.retry && <a href="#/you/microphone">Voice settings</a>}
       {local && whisper.retry && (
         <button type="button" onClick={() => begin(null, true)}>
           Retry transcription
