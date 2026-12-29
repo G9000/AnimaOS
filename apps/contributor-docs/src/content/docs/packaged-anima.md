@@ -117,11 +117,11 @@ Before the new supervisor starts its server, it copies the files in `data/` to `
 
 There is no command to go back after an update has succeeded, and an older version refuses data whose format is newer than it knows. To go back, quit Anima and restore a copy of `~/.animaos-swarm/` made before the update, together with the older program.
 
-Updates are disabled until the owner replaces the placeholder public key in `hosts/anima/release-key.pub` (it currently starts with `untrusted comment: PLACEHOLDER`). Until then a build reports "Updates are not configured for this build" and people reinstall with the installer.
+Portable builds use the public key in `hosts/anima/release-key.pub`. Older builds that report “Updates are not configured for this build” need a one-time reinstall from a release that includes the key. Native installations use the matching installer.
 
 ## Releasing
 
-Push a tag such as `v0.2.0`. `dist-workspace.toml` configures cargo-dist 0.32.0; the Release workflow builds both targets (embedding the web console), signs the macOS binary, and after publishing, `.github/workflows/sign-release.yml` signs each archive with minisign using `tools/release/sign-assets.sh`. The pipeline, signing keys, repository secrets, signature convention, tag protection and the dry-release checklist are in [`tools/release/README.md`](https://github.com/G9000/animaos/blob/main/tools/release/README.md).
+Follow the [release checklist](https://github.com/G9000/animaos/blob/main/tools/release/README.md) before tagging. When enabled, the Release workflow builds both portable targets and signs the macOS binary. The `release` environment requires owner approval on a `v*` tag. After approval, `.github/workflows/sign-release.yml` uses `tools/release/sign-assets.sh` to sign the archives. The workflow verifies both signatures before publication.
 
 The portable Windows update and rollback were [rehearsed locally](https://github.com/G9000/animaos/blob/main/tools/task-eval/everyday/pilot/windows-update.md) with two builds. Not yet verified: an update between two published releases, and a real CI release run (the owner's dry release).
 

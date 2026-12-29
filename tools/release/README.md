@@ -222,7 +222,7 @@ public key match. Preflight reads the archives without extracting or executing
 the contents. The signed check requires a valid signature and a prehashed,
 version- and platform-specific trusted comment on each archive.
 
-Run the offline regressions even while the public key is a placeholder.
+Run the offline regressions before a release.
 With Minisign and Bash on PATH, the Python suite also signs two dummy archives
 with a temporary key, checks their trusted comments and rejects a changed
 archive even with a fresh checksum. This check needs no release credentials.
@@ -283,29 +283,26 @@ dist plan
 The updater installs an archive only if its minisign signature verifies against the
 public key compiled into the running binary (`hosts/anima/release-key.pub`).
 
-The committed file is a placeholder. Until the real public key replaces it,
-`anima update` and the background check report "Updates are not configured for this
-build". Updates are disabled by design until then. A binary built with the
-placeholder can never update itself, so people on such a build reinstall with the
-installer.
+Use the existing release key for routine releases. Before approving a signing
+job, compare the full public key in the tagged commit with a trusted copy of
+`anima-release.pub`. The first line is an untrusted comment. The key is on the
+second line. Older portable builds that shipped with the placeholder need a
+one-time reinstall.
 
-The updater expects an Ed25519 key. Use `-E` with Minisign 2.x to select that
-format. With Minisign 0.12 or earlier, omit `-E` because Ed25519 is the default.
+Generate a key only for a new distribution or a planned key rotation. Work in
+a private directory outside the checkout. The updater requires Ed25519. Use `-E`
+with Minisign 2.x and omit it with Minisign 0.12 or earlier.
 
 ```sh
 brew install minisign      # Windows: scoop install minisign
 minisign -G -E -p anima-release.pub -s anima-release.key
 ```
 
-Choose a strong password when asked. Then:
-
-1. Replace `hosts/anima/release-key.pub` with `anima-release.pub` (both lines:
-   `untrusted comment: …` and the key). Commit it before cutting the first release
-   that should be able to update.
-2. Keep `anima-release.key` and its password in your password manager and an offline
-   backup. Releases signed with any other key are refused. Replacing the key means
-   shipping a build that trusts the new key, so people still on older builds have to
-   reinstall.
+1. Choose a strong password. Keep the encrypted `anima-release.key` and its
+   password separate, with a secure offline backup. Never commit either secret.
+2. Copy only the two lines of `anima-release.pub` to `hosts/anima/release-key.pub`.
+   Commit the public key and configure the matching environment secrets below.
+   Builds that trust a previous key need a reinstall to accept the new signer.
 
 ### 2. The code-signing certificate (macOS)
 
@@ -341,12 +338,11 @@ Set all of these before the first tag.
 The `CODESIGN_*` secrets go under Settings → Secrets and variables → Actions →
 Repository secrets.
 
-The signing job runs in a GitHub Environment named `release`. Create it under
-Settings → Environments → New environment, add **Required reviewers** (yourself), and
-under **Deployment branches and tags** allow only tags matching `v*`. Add the two
-`MINISIGN_*` secrets there as environment secrets, not repository secrets. Then no
-release is signed until a reviewer approves the job, and no other workflow or branch
-can read the key.
+The signing job uses the `release` environment. Under **Settings → Environments**,
+require the release owner's approval, disable administrator bypass and allow only
+**tags** matching `v*`. Keep both `MINISIGN_*` secrets in this environment.
+Before approving any job, inspect the tag's commit, workflow and signing script.
+Any approved job using this environment can access its secrets.
 
 ### 4. A tag ruleset
 
@@ -410,7 +406,7 @@ bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- c
 1. Set `version` in the root `Cargo.toml` under `[workspace.package]`, for example
    `0.2.0`. Then run `bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo check -p anima` to update `Cargo.lock`.
 2. Run `python -I tools/release/preflight.py --tag v0.2.0` and `dist plan`.
-   Resolve every failure, including a placeholder key, before creating any tag.
+   Resolve every failure before creating a tag.
 3. Commit and push the reviewed release changes, then push the matching tag.
 4. Watch the **Release** workflow in GitHub Actions. Review the `custom-sign-release`
    job in the protected `release` environment. Verify the published assets after
@@ -450,8 +446,8 @@ covers the updater itself.
 
 Portable build:
 
-1. Before the first release, check that `release-key.pub` holds the real public key. A
-   build with the placeholder can never update itself.
+1. Verify both archives against `hosts/anima/release-key.pub` with the signed
+   preflight before publishing.
 2. Install the first release with `anima-installer.ps1`. Create two chats, a schedule
    and a connection, change the permission mode and turn on **Start at login**. Quit,
    copy `~/.animaos-swarm`, then start again.

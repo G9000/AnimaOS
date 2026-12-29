@@ -8,8 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::UpdateError;
 
-/// The minisign public key releases are signed with. While this is the committed
-/// placeholder, [`release_key_configured`] is false and nothing verifies.
+/// Minisign public key used to verify portable release archives.
 pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../release-key.pub");
 
 /// The largest binary we take out of an archive (a guard against decompression bombs).

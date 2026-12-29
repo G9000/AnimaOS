@@ -2,9 +2,8 @@
 //!
 //! An update is installed only after its archive matches the published SHA-256 *and*
 //! its detached minisign signature verifies against [`RELEASE_PUBLIC_KEY`], the key
-//! compiled into this binary. Until a real key is committed, [`check`] reports
-//! [`UpdateError::NotConfigured`] and callers show "Updates are not configured for
-//! this build".
+//! compiled into this binary. If the key is missing or invalid, [`check`] returns
+//! [`UpdateError::NotConfigured`] before contacting GitHub.
 //! Native installer builds instead require a matching installer upgrade, keeping
 //! package metadata and the installed application bundle together.
 

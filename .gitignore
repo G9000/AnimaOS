@@ -60,6 +60,7 @@ test-output
 
 .env
 .env.local
+anima-release.key
 target/
 
 # Disposable agent scratch
