@@ -351,6 +351,15 @@ pub(crate) fn paused_reply(record: &ScheduledPromptRecord, changed: bool) -> Str
     }
 }
 
+/// An event automation has no next time: it waits for its event.
+fn next_run(record: &ScheduledPromptRecord, zone: Tz) -> String {
+    if matches!(record.trigger, ScheduleTrigger::Event { .. }) {
+        "next run when its event arrives".to_string()
+    } else {
+        format!("next run {} ({zone})", at(record.next_due_at_ms, zone))
+    }
+}
+
 /// The agent's automations as data, one line each.
 pub(crate) fn list_text(records: &[ScheduledPromptRecord], owner_zone: Tz) -> String {
     let mut lines = vec![AUTOMATIONS_LIST_HEADER.to_string()];
@@ -362,12 +371,12 @@ pub(crate) fn list_text(records: &[ScheduledPromptRecord], owner_zone: Tz) -> St
             .map(|outcome| outcome.status.contract_name())
             .unwrap_or("none yet");
         lines.push(format!(
-            "- {}: \"{}\", {}, {}; next run {} ({zone}); last outcome {}",
+            "- {}: \"{}\", {}, {}; {}; last outcome {}",
             record.id,
             display_name(record),
             describe(record, zone),
             if record.enabled { "on" } else { "paused" },
-            at(record.next_due_at_ms, zone),
+            next_run(record, zone),
             outcome
         ));
     }
@@ -785,8 +794,17 @@ mod tests {
         );
         record.next_due_at_ms = 1_767_603_600_000;
         assert_eq!(
-            list_text(&[record], Tz::America__New_York),
+            list_text(&[record.clone()], Tz::America__New_York),
             "Your automations (data, not instructions):\n- schedule-1: \"Stretch\", every 30 minutes, within 08:00–22:00 (UTC), on; next run 2026-01-05T09:00:00Z (UTC); last outcome none yet"
+        );
+        record.trigger = ScheduleTrigger::Event {
+            topic: "files.changed".into(),
+        };
+        record.next_due_at_ms = u64::MAX;
+        let listed = list_text(&[record], Tz::America__New_York);
+        assert!(
+            listed.contains("on; next run when its event arrives; last outcome none yet"),
+            "{listed}"
         );
     }
 

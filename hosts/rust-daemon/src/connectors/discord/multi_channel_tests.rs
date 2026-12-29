@@ -252,3 +252,36 @@ async fn wrong_channel_messages_are_rejected_and_disabling_one_connection_leaves
     drop(state);
     manager.shutdown().await;
 }
+
+#[tokio::test]
+async fn removing_a_channel_moves_its_reminders_and_turns_the_rest_off() {
+    use crate::schedules::{test_automation, ScheduleTarget, ScheduleTrigger};
+    let (manager, _, first) = setup().await;
+    {
+        let mut state = manager.state.write().await;
+        for (id, once) in [("reminder", true), ("repeating", false)] {
+            let mut record = test_automation(&first.agent_id, id);
+            record.target = ScheduleTarget::Connector {
+                connector_id: first.id.clone(),
+            };
+            if once {
+                record.trigger = ScheduleTrigger::Once { at_ms: 1 };
+            }
+            state.schedules.insert(id.into(), record);
+        }
+    }
+    manager
+        .delete(first.agent_id.clone(), first.id.clone())
+        .await
+        .unwrap();
+    {
+        let state = manager.state.read().await;
+        assert!(state.schedules["reminder"].enabled);
+        assert_eq!(
+            state.schedules["reminder"].target,
+            ScheduleTarget::Workspace
+        );
+        assert!(!state.schedules["repeating"].enabled);
+    }
+    manager.shutdown().await;
+}

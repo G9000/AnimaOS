@@ -21,6 +21,8 @@ pub(crate) struct OutcomeUndo {
     previous: ScheduledPromptRecord,
     fire: Option<FireUndo>,
     goal: Option<crate::schedules::goal_checks::GoalSettlement>,
+    /// A failed reminder's copy, queued with its notice.
+    copy: Option<crate::schedules::ScheduledOutbound>,
 }
 
 impl DaemonState {
@@ -185,6 +187,8 @@ impl DaemonState {
         let failure = outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed;
         let error_code = outcome.error_code.clone();
         schedule.last_safe_outcome = Some(outcome);
+        let streak = schedule.counters.consecutive_failures;
+        let mut notice = crate::schedules::failure::Notice::default();
         if failure {
             crate::schedules::goal_checks::stage_failure_notice(
                 self,
@@ -193,6 +197,38 @@ impl DaemonState {
                 error_code.as_deref(),
                 finished_at_ms,
             );
+            notice = crate::schedules::failure::stage_notice(
+                self,
+                &previous,
+                actor.as_deref(),
+                error_code.as_deref(),
+                streak,
+                finished_at_ms,
+            );
+        }
+        // The reminder's text still went out, so the evidence says how.
+        if let Some(event) = self
+            .schedules
+            .get_mut(schedule_id)
+            .and_then(|schedule| schedule.delivery_events.last_mut())
+            .filter(|_| notice.reminded)
+        {
+            use crate::schedules::ScheduledOutbound::{Discord, Telegram};
+            let queued = match &notice.copy {
+                Some(Telegram(item)) => Some((DeliveryChannel::Telegram, &item.id)),
+                Some(Discord(item)) => Some((DeliveryChannel::Discord, &item.id)),
+                None => None,
+            };
+            if let Some((channel, id)) = queued {
+                event.channel = channel;
+                event.outbound_id = Some(id.clone());
+                event.completed_at_ms = None;
+                event.result = DeliveryResult::Unknown;
+            } else {
+                event.channel = DeliveryChannel::Workspace;
+                event.attempted_at_ms = event.completed_at_ms;
+                event.result = DeliveryResult::Sent;
+            }
         }
         let fire = fire.map(|fire| self.schedule_fires.record_undoable(fire));
         let goal = goal_note.and_then(|note| {
@@ -231,6 +267,7 @@ impl DaemonState {
             previous,
             fire,
             goal,
+            copy: notice.copy,
         })
     }
 
@@ -239,6 +276,9 @@ impl DaemonState {
     /// Other fields keep any change made since (an owner's edit is not
     /// undone).
     pub(crate) fn undo_automation_outcome(&mut self, undo: OutcomeUndo) {
+        if let Some(copy) = &undo.copy {
+            copy.remove_from(self);
+        }
         if let Some(goal) = undo.goal {
             goal.rollback(self);
         }

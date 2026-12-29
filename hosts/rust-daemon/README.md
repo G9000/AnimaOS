@@ -618,6 +618,8 @@ separate existing operation.
   enabled, as a stop does while the daemon runs. Review the agent's actions
   before explicitly re-enabling it. Uncertain external actions are not
   automatically replayed.
+  Failed and interrupted runs are reported in the agent's main chat; a one-time
+  reminder posts its saved text there instead of its reply.
   If recovery cannot be persisted, schedule admission stays closed and retries.
   The same reconciliation handles orphaned runs after a storage failure while
   the daemon remains open; active jobs are excluded.

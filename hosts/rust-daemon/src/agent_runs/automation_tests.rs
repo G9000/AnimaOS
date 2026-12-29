@@ -129,7 +129,7 @@ async fn reminder_requested_verification_creates_one_once_followup_and_default_c
 }
 
 #[tokio::test]
-async fn reminder_verification_checks_after_due_once_and_cannot_reschedule_on_unconfirmed() {
+async fn reminder_verification_checks_after_due_once_and_cannot_reschedule() {
     let due = anima_core::primitives::now_millis() + 60_000;
     let clock = chrono::DateTime::from_timestamp_millis(due as i64)
         .unwrap()
@@ -164,7 +164,7 @@ async fn reminder_verification_checks_after_due_once_and_cannot_reschedule_on_un
             &[("id", "original")],
         )]),
         Step::Text(vec![
-            "Delivery unconfirmed: the reminder ran without a send receipt.",
+            "Posted in the main chat; I cannot tell whether you saw it.",
         ]),
     ]);
     let (coordinator, agent) = automating(
@@ -221,7 +221,16 @@ async fn reminder_verification_checks_after_due_once_and_cannot_reschedule_on_un
         evidence.contains("Single reminder status check"),
         "{evidence}"
     );
-    assert!(evidence.contains("delivery_unconfirmed"), "{evidence}");
+    // The reminder's CHECKIN_OK was replaced by its saved text, so it was
+    // sent; whether the owner saw it is still unknown.
+    assert!(
+        evidence.contains("receipt cannot be verified"),
+        "{evidence}"
+    );
+    assert!(
+        evidence.contains("\\\"status\\\":\\\"sent\\\""),
+        "{evidence}"
+    );
     assert!(
         model
             .configs()

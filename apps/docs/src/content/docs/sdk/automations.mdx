@@ -108,11 +108,11 @@ A time a daylight-saving jump skips does not fire that day, and a repeated time 
 | `remove(agentId, id)` | Delete. Fire records stay until the agent is deleted |
 | `runNow(agentId, id)` | Fire it now; its due time and switch stay, and the occurrence is recorded as manual |
 | `complete(agentId, id)` | Mark a one-time reminder done. It leaves the list a day later |
-| `snooze(agentId, id, minutes)` | Fire a one-time reminder again in 1 to 1440 minutes |
+| `snooze(agentId, id, minutes)` | Fire a one-time reminder again in 1 to 1440 minutes. If its connector was removed, it comes in the main chat |
 | `history(agentId, id, { limit? })` | Latest occurrences, newest first, at most 50 |
 | `preview({ trigger, activeHours? })` | The next fire times the daemon computes: three, or one for `once` |
 
-An `Automation` reports `enabled`, `nextDueAtMs`, `lastFiredAtMs`, `lastOutcome`, `running`, `counters` (`runs`, `failures`, `consecutiveFailures`), `createdBy` (the owner, or an agent's tool call) `preset`, and for one-time automations `doneAtMs` and `removesAtMs` (finished one-time automations are removed a day after they finish; their card in the chat stays). A history entry has an `outcome` of `silent`, `spoke`, `failed` or `stopped`. The SDK exports the limits `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_AUTOMATION_NAME_CHARS` (80) and `AUTOMATION_PREVIEW_RUNS` (3).
+An `Automation` reports `enabled`, `nextDueAtMs`, `lastFiredAtMs`, `lastOutcome`, `running`, `counters` (`runs`, `failures`, `consecutiveFailures`), `createdBy` (the owner, or an agent's tool call) `preset`, and for one-time automations `doneAtMs` and `removesAtMs` (finished one-time automations are removed a day after they finish; their card in the chat stays). A history entry has an `outcome` of `silent`, `spoke`, `failed` or `stopped`. A one-time reminder always speaks: if its run still fails after any retries, its saved text is posted instead. A repeating automation posts a notice in the main chat the first time it fails in a row. `automationMessageMeta()` marks these messages with `failed: true`. The SDK exports the limits `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_AUTOMATION_NAME_CHARS` (80) and `AUTOMATION_PREVIEW_RUNS` (3).
 
 ```typescript
 const nextRuns = await client.automations.preview({

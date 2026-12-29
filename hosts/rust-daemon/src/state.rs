@@ -9,6 +9,7 @@ mod runtime_events;
 mod session_branch;
 mod session_state;
 mod side_posts;
+pub(crate) use side_posts::SidePost;
 mod skill_state;
 mod swarm_relationships;
 mod swarm_runtime;
@@ -1089,14 +1090,38 @@ mod tests {
     }
 
     #[test]
-    fn enabled_schedule_cannot_target_a_tombstoned_connector() {
+    fn a_removed_connector_does_not_stop_startup_or_lose_a_reminder() {
         let (mut snapshot, _) = valid_connector_snapshot();
         snapshot.connectors[0].enabled = false;
         snapshot.connectors[0].deleted_at_ms = Some(20);
         snapshot.connectors[0].updated_at_ms = 20;
+        snapshot.connectors[0].pending_pairing = None;
+        snapshot.inbound.clear();
+        snapshot.outbound.clear();
+        let mut reminder = snapshot.schedules[0].clone();
+        reminder.id = "reminder".into();
+        reminder.import_idempotency_key = None;
+        reminder.active_hours = None;
+        reminder.trigger = ScheduleTrigger::Once { at_ms: 99 };
+        snapshot.schedules.push(reminder);
 
         let mut restored = DaemonState::new();
-        assert!(restored.restore_control_plane_snapshot(snapshot).is_err());
+        restored.restore_control_plane_snapshot(snapshot).unwrap();
+        let repeating = &restored.schedules["schedule-1"];
+        assert!(!repeating.enabled);
+        assert_eq!(
+            repeating
+                .last_safe_outcome
+                .as_ref()
+                .and_then(|outcome| outcome.error_code.as_deref()),
+            Some("schedule_target_unavailable")
+        );
+        let reminder = &restored.schedules["reminder"];
+        assert!(reminder.enabled);
+        assert_eq!(reminder.target, ScheduleTarget::Workspace);
+        DaemonState::new()
+            .restore_control_plane_snapshot(restored.control_plane_snapshot())
+            .expect("the repaired state restores");
     }
 
     #[test]
@@ -3242,6 +3267,7 @@ impl DaemonState {
             anima_core::primitives::now_millis(),
         );
         retired_tools::migrate(&mut snapshot);
+        crate::schedules::failure::repair_lost_targets(&mut snapshot);
         self.validate_control_plane_snapshot(&snapshot)?;
         let persist_order = Arc::clone(&self.control_plane_persist_order);
         let mut acknowledged = persist_order
@@ -4103,30 +4129,7 @@ impl DaemonState {
                 }
             }
             if let ScheduleTarget::Connector { connector_id } = &schedule.target {
-                let target = connectors
-                    .get(connector_id)
-                    .map(|connector| (connector.agent_id.as_str(), connector.is_active()))
-                    .or_else(|| {
-                        snapshot.discord_connectors.iter()
-                            .find(|connector| &connector.id == connector_id)
-                            .map(|connector| {
-                                // Replacement journals a disabled generation before the
-                                // credential store write. Preserve its schedule through a
-                                // crash; execution still requires an active connector.
-                                let replacing = !connector.enabled
-                                    && connector.deleted_at_ms.is_none()
-                                    && snapshot.discord_credential_intents.iter().any(|intent| {
-                                        intent.connector_id == connector.id
-                                            && intent.generation == connector.credential_generation
-                                            && intent.operation == crate::connectors::discord::DiscordCredentialOperation::Replace
-                                    });
-                                (
-                                    connector.agent_id.as_str(),
-                                    (connector.is_active() || replacing)
-                                        && connector.home_destination().is_some(),
-                                )
-                            })
-                    });
+                let target = crate::schedules::failure::stored_target(snapshot, connector_id);
                 let (target_agent, target_available) = target.ok_or_else(|| {
                     format!(
                         "schedule '{}' references missing connector '{connector_id}'",

@@ -38,6 +38,17 @@ describe('automationMessageMeta', () => {
     expect(automationMessageMeta({ metadata: note })).toEqual(note);
   });
 
+  it('marks a failed run, and only with a real flag', () => {
+    for (const message of [card, note]) {
+      expect(
+        automationMessageMeta({ metadata: { ...message, failed: true } }),
+      ).toEqual({ ...message, failed: true });
+      expect(
+        automationMessageMeta({ metadata: { ...message, failed: 'yes' } }),
+      ).toEqual(message);
+    }
+  });
+
   it('omits an absent destination session and message', () => {
     const { destinationSessionId, destinationMessageId, ...bare } = note;
     void destinationSessionId;

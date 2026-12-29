@@ -391,12 +391,11 @@ impl ConnectorManager {
             return Err(mapped);
         }
 
-        let (previous_connector, previous_inbound, previous_outbound, previous_schedules, persist) = {
+        let (previous_connector, previous_inbound, previous_outbound, detached, persist) = {
             let mut state = self.state.write().await;
             let previous_connector = state.connectors.get(&connector_id).cloned();
             let previous_inbound = state.inbound.clone();
             let previous_outbound = state.outbound.clone();
-            let previous_schedules = state.schedules.clone();
             let now = now_ms();
             let connector = state
                 .connectors
@@ -413,26 +412,18 @@ impl ConnectorManager {
                 record.connector_id != connector_id || record.delivery_state.is_settled()
             });
             compact_delivered_outbox(&mut state.outbound, &connector_id, now);
-            for schedule in state.schedules.values_mut() {
-                if matches!(
-                    &schedule.target,
-                    ScheduleTarget::Connector { connector_id: target } if target == &connector_id
-                ) {
-                    schedule.enabled = false;
-                    schedule.updated_at_ms = now;
-                    schedule.last_safe_outcome = Some(ScheduleSafeOutcome {
-                        status: ScheduleOutcomeStatus::Failed,
-                        occurred_at_ms: now,
-                        error_code: Some("schedule_target_unavailable".into()),
-                    });
-                }
-            }
+            let detached = crate::schedules::failure::detach_connector(
+                &mut state,
+                &connector_id,
+                "Telegram",
+                now,
+            );
             let persist = state.control_plane_persist_request();
             (
                 previous_connector,
                 previous_inbound,
                 previous_outbound,
-                previous_schedules,
+                detached,
                 persist,
             )
         };
@@ -444,7 +435,7 @@ impl ConnectorManager {
             }
             state.inbound = previous_inbound;
             state.outbound = previous_outbound;
-            state.schedules = previous_schedules;
+            detached.rollback(&mut state);
             drop(state);
             let Some(previous_token) = previous_token else {
                 self.statuses
@@ -477,6 +468,7 @@ impl ConnectorManager {
                 }
             }
         }
+        detached.publish(&*self.state.read().await);
         self.statuses.lock().await.remove(&connector_id);
         self.remove_delivery_authority(&connector_id);
         Ok(())

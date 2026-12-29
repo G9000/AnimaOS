@@ -421,6 +421,18 @@ impl ConnectorManager {
         self.statuses.lock().await.get(connector_id).copied()
     }
 
+    #[cfg(test)]
+    pub(crate) async fn set_status_for_test(
+        &self,
+        connector_id: &str,
+        status: ConnectorRuntimeStatus,
+    ) {
+        self.statuses
+            .lock()
+            .await
+            .insert(connector_id.to_string(), status);
+    }
+
     pub(super) async fn refresh_operational_status(&self, connector_id: &str) {
         let status = {
             let state = self.state.read().await;

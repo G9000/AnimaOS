@@ -768,3 +768,74 @@ async fn uncertain_delivery_credential_enters_reconciliation_without_sending() {
     );
     assert!(transport.sent.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_message_telegram_keeps_refusing_lets_newer_ones_pass() {
+    use crate::connectors::{OutboundDeliveryState, TelegramOutboundRecord};
+    for (attempts, expected) in [(2, ["old", "new"]), (3, ["new", "old"])] {
+        let state = state_with_agent();
+        let agent_id = state.read().await.list_agents()[0].state.id.clone();
+        let transport = Arc::new(FakeTransport::default());
+        let manager = manager(
+            Arc::clone(&state),
+            Arc::new(InMemoryCredentialStore::default()),
+            transport.clone(),
+        );
+        let connector = manager
+            .create(
+                agent_id.clone(),
+                TelegramBotToken::parse("42:order-token").unwrap(),
+            )
+            .await
+            .unwrap();
+        manager.stop_worker(&connector.id).await.unwrap();
+        manager
+            .accept_batch(
+                connector.id.clone(),
+                TelegramUpdateBatch {
+                    updates: vec![text_update(1, "202", "pair")],
+                    next_update_id: 2,
+                },
+            )
+            .await
+            .unwrap();
+        manager.approve_pending(connector.id.clone()).await.unwrap();
+        for (text, created_at_ms, attempts) in [("old", 1, attempts), ("new", 2, 0)] {
+            state.write().await.outbound.insert(
+                text.into(),
+                TelegramOutboundRecord {
+                    id: text.into(),
+                    connector_id: connector.id.clone(),
+                    agent_id: agent_id.clone(),
+                    room_id: connector.room_id.clone(),
+                    assistant_message_id: text.into(),
+                    text: text.into(),
+                    created_at_ms,
+                    delivered_at_ms: None,
+                    attempts,
+                    delivery_state: if attempts == 0 {
+                        OutboundDeliveryState::Pending
+                    } else {
+                        OutboundDeliveryState::Failed
+                    },
+                    message_pruned: false,
+                },
+            );
+        }
+        for _ in 0..2 {
+            assert!(manager
+                .deliver_pending_once(connector.id.clone())
+                .await
+                .unwrap());
+        }
+        let sent: Vec<_> = transport
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, text)| text.clone())
+            .collect();
+        assert_eq!(sent, expected, "after {attempts} attempts");
+        manager.shutdown().await;
+    }
+}

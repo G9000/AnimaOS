@@ -119,7 +119,9 @@ export function toastText(toast: AutomationToast): ToastText {
     };
   return {
     label: null,
-    title: `${meta.automationName} posted`,
+    title: meta.failed
+      ? `${meta.automationName} did not finish`
+      : `${meta.automationName} posted`,
     detail: `${toast.originSessionId ? 'In originating chat' : 'In main chat'} · ${time}`,
     action: 'Show',
   };

@@ -1,5 +1,8 @@
 use super::*;
 
+/// A message sends in its turn this many times; past it, newer ones go first.
+const ATTEMPTS_IN_ORDER: u32 = 3;
+
 // Claims are ephemeral ownership, never a durable delivery guarantee. The mutex
 // protects only selection and is released before transport and settlement.
 #[derive(Default)]
@@ -97,7 +100,15 @@ impl ConnectorManager {
             .outbound
             .values()
             .filter(|row| row.connector_id == connector_id && row.delivery_state.awaits_delivery())
-            .min_by_key(|row| (row.created_at_ms, &row.id))
+            // Oldest first. One that keeps being refused lets the rest pass.
+            .min_by_key(|row| {
+                let refusals = if row.attempts < ATTEMPTS_IN_ORDER {
+                    0
+                } else {
+                    row.attempts
+                };
+                (refusals, row.created_at_ms, &row.id)
+            })
             .cloned()
         else {
             return Ok(None);

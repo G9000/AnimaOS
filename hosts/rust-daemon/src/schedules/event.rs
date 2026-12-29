@@ -197,14 +197,46 @@ impl EventRegistry {
         {
             return Err(ScheduleError::Busy("Automation event queue is full"));
         }
-        // A live schedule's accepted identities never disappear: refusing new
-        // capacity cannot turn a delayed webhook retry into another effect.
-        if self.occurrences.len().saturating_add(added.len()) > MAX_EVENT_OCCURRENCES {
-            return Err(ScheduleError::Busy("Automation event history is full; delete an event automation to release its retained identities"));
+        let excess = (self.occurrences.len() + added.len()).saturating_sub(MAX_EVENT_OCCURRENCES);
+        if !self.forget_finished(excess, schedules) {
+            return Err(ScheduleError::Busy("Automation event queue is full"));
         }
         admission.accepted = added.len();
         self.occurrences.extend(added);
         Ok(admission)
+    }
+
+    /// Makes room for new events by dropping the oldest finished ones. A run's
+    /// own outcome event is never sent twice, so those go first; a webhook's
+    /// identity stays longest because its sender may still retry it. `false`,
+    /// changing nothing, when too few are finished.
+    fn forget_finished(
+        &mut self,
+        count: usize,
+        schedules: &HashMap<String, ScheduledPromptRecord>,
+    ) -> bool {
+        // An automation's latest event is still read while its run goes on.
+        let in_use = |item: &EventOccurrence| {
+            schedules
+                .get(&item.schedule_id)
+                .and_then(|schedule| schedule.last_fired.as_ref())
+                .is_some_and(|fired| fired.run_idempotency_key == item.id)
+        };
+        let finished = |native: bool| {
+            self.occurrences.iter().filter(move |item| {
+                item.claimed && !in_use(item) && item.event_id.starts_with("native:") == native
+            })
+        };
+        let drop: std::collections::BTreeSet<_> = finished(true)
+            .chain(finished(false))
+            .take(count)
+            .map(|item| item.id.clone())
+            .collect();
+        if drop.len() < count {
+            return false;
+        }
+        self.occurrences.retain(|item| !drop.contains(&item.id));
+        true
     }
 
     #[cfg(test)]
@@ -401,53 +433,84 @@ mod tests {
     }
 
     #[test]
-    fn full_history_never_forgets_a_live_schedules_earliest_webhook_identity() {
+    fn old_events_make_room_and_webhook_identities_are_kept_longest() {
         let schedules = schedules();
         let mut events = EventRegistry::default();
-        for n in 0..MAX_EVENT_OCCURRENCES {
-            events
+        let send = |events: &mut EventRegistry, id: &str| {
+            let admission = events
                 .enqueue(
                     &schedules,
                     "a",
-                    &format!("owner:e{n}"),
+                    id,
                     "files.changed",
                     serde_json::json!({}),
                     1,
                 )
                 .unwrap();
-            let id = events.pending("s").unwrap().id.clone();
-            events.claim(&id).unwrap();
+            if let Some(id) = events.pending("s").map(|item| item.id.clone()) {
+                events.claim(&id).unwrap();
+            }
+            admission
+        };
+        // Far past the limit, every event is still accepted.
+        send(&mut events, "owner:webhook");
+        for n in 0..MAX_EVENT_OCCURRENCES * 3 {
+            assert_eq!(send(&mut events, &format!("native:{n}")).accepted, 1);
         }
-        assert!(events
-            .enqueue(
-                &schedules,
-                "a",
-                "owner:overflow",
-                "files.changed",
-                serde_json::json!({}),
-                2
-            )
-            .is_err());
+        assert_eq!(events.snapshot().len(), MAX_EVENT_OCCURRENCES);
         let mut events = EventRegistry::restore(events.snapshot(), &schedules).unwrap();
-        assert_eq!(
+        assert_eq!(send(&mut events, "owner:webhook").duplicate, 1);
+
+        // With only webhooks left, the oldest identities go.
+        for n in 0..MAX_EVENT_OCCURRENCES * 2 {
+            assert_eq!(send(&mut events, &format!("owner:e{n}")).accepted, 1);
+        }
+        assert_eq!(events.snapshot().len(), MAX_EVENT_OCCURRENCES);
+        let last = format!("owner:e{}", MAX_EVENT_OCCURRENCES * 2 - 1);
+        assert_eq!(send(&mut events, &last).duplicate, 1);
+    }
+
+    #[test]
+    fn making_room_keeps_waiting_events_and_the_one_in_use() {
+        let mut schedules = schedules();
+        let mut events = EventRegistry::default();
+        let mut first = None;
+        for n in 0..MAX_EVENT_OCCURRENCES + 10 {
             events
                 .enqueue(
                     &schedules,
                     "a",
-                    "owner:e0",
+                    &format!("native:{n}"),
                     "files.changed",
                     serde_json::json!({}),
-                    3
+                    1,
                 )
-                .unwrap()
-                .duplicate,
-            1
-        );
-        assert!(events.pending("s").is_none());
+                .unwrap();
+            if n == 0 {
+                let id = events.pending("s").unwrap().id.clone();
+                schedules.get_mut("s").unwrap().last_fired =
+                    Some(crate::schedules::ScheduleLastFired {
+                        fired_at_ms: 1,
+                        scheduled_at_ms: None,
+                        run_idempotency_key: id.clone(),
+                        manual: false,
+                    });
+                first = Some(id);
+            }
+            // The newest few stay waiting.
+            if n < MAX_EVENT_OCCURRENCES {
+                let id = events.pending("s").unwrap().id.clone();
+                events.claim(&id).unwrap();
+            }
+        }
+        assert!(events.get(&first.unwrap()).is_some(), "its run may read it");
+        let waiting = events.snapshot().iter().filter(|v| !v.claimed).count();
+        assert_eq!(waiting, 10);
+        assert_eq!(events.snapshot().len(), MAX_EVENT_OCCURRENCES);
     }
 
     #[test]
-    fn native_outcomes_exclude_system_followups_and_capacity_preserves_the_source() {
+    fn native_outcomes_exclude_system_followups_and_keep_flowing_past_the_limit() {
         use crate::runs::{RunRecord, RunSource, RunStart, RunStatus};
         let mut state = crate::state::DaemonState::new();
         let mut schedule = super::super::test_automation("a", "s");
@@ -498,14 +561,21 @@ mod tests {
             let id = state.automation_events.pending("s").unwrap().id.clone();
             state.automation_events.claim(&id).unwrap();
         }
+        run.id = "one-past-the-limit".into();
+        assert_eq!(enqueue_native(&mut state, &run).unwrap().accepted, 1);
+        assert_eq!(
+            state.automation_events.snapshot().len(),
+            MAX_EVENT_OCCURRENCES
+        );
+        // A full waiting queue still refuses, and changes nothing.
+        for n in 1..MAX_PENDING_EVENTS {
+            run.id = format!("waiting-{n}");
+            enqueue_native(&mut state, &run).unwrap();
+        }
         let before = state.automation_events.snapshot();
-        let source = serde_json::to_value(&run).unwrap();
         run.id = "overflow-source".into();
         assert!(enqueue_native(&mut state, &run).is_err());
         assert_eq!(state.automation_events.snapshot(), before);
-        assert_eq!(run.status, RunStatus::Completed);
-        run.id = source["id"].as_str().unwrap().into();
-        assert_eq!(serde_json::to_value(run).unwrap(), source);
     }
 
     #[tokio::test]

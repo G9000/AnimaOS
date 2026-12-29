@@ -127,6 +127,17 @@ describe('toastText', () => {
     expect(text.action).toBe('Show');
   });
 
+  it('says when an automation did not finish', () => {
+    const text = toastText(
+      makeToast(
+        '2',
+        card({ reminder: false, automationName: 'Inbox digest', failed: true }),
+      ),
+    );
+    expect(text.title).toBe('Inbox digest did not finish');
+    expect(text.action).toBe('Show');
+  });
+
   it('words a Discord note, opening the thread only when there is one', () => {
     const text = toastText(makeToast('3', note));
     expect(text.title).toBe('Weekly review sent to Discord');

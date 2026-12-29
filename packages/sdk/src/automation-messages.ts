@@ -18,6 +18,9 @@ export interface AutomationCardMeta {
   body: string;
   /** `telegram`: a copy was also sent to Telegram. */
   delivery: 'main' | 'telegram';
+  /** The run failed or was interrupted: `body` is a notice, or a reminder's
+   *  saved text, instead of the agent's reply. */
+  failed?: true;
   runId: string;
   firedAtMs: number;
 }
@@ -29,6 +32,8 @@ export interface AutomationNoteMeta {
   /** The full text that was sent. */
   body: string;
   delivery: 'discord';
+  /** The run failed or was interrupted: a reminder's saved text was sent. */
+  failed?: true;
   /** Where it went, e.g. `#home`. */
   destinationLabel: string;
   /** The web session of that Discord channel. */
@@ -85,6 +90,7 @@ export function automationMessageMeta(
   if (!automationId || !runId || firedAtMs === null) return null;
   const automationName = text(fields, 'automationName') ?? 'Automation';
   const body = typeof fields.body === 'string' ? fields.body : '';
+  const failed = fields.failed === true ? { failed: true as const } : {};
   if (fields.kind === 'automation')
     return {
       kind: 'automation',
@@ -94,6 +100,7 @@ export function automationMessageMeta(
       reminder: fields.reminder === true,
       body,
       delivery: fields.delivery === 'telegram' ? 'telegram' : 'main',
+      ...failed,
       runId,
       firedAtMs,
     };
@@ -109,6 +116,7 @@ export function automationMessageMeta(
     destinationLabel: text(fields, 'destinationLabel') ?? 'Discord',
     ...(destinationSessionId ? { destinationSessionId } : {}),
     ...(destinationMessageId ? { destinationMessageId } : {}),
+    ...failed,
     runId,
     firedAtMs,
   };

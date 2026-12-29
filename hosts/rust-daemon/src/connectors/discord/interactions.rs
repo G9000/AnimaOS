@@ -196,14 +196,13 @@ impl DiscordManager {
         disable_schedules: bool,
     ) -> Result<(), DiscordManagerError> {
         let _txn = self.transaction.lock().await;
-        let (inbound, outbound, schedules, persist) = {
+        let (inbound, outbound, detached, persist) = {
             let mut state = self.state.write().await;
             if state.discord_connectors.get(&previous.id) != Some(previous) {
                 return Err(DiscordManagerError::Conflict);
             }
             let mut inbound = Vec::new();
             let mut outbound = Vec::new();
-            let mut schedules = Vec::new();
             if revoke_work {
                 for record in state
                     .discord_inbound
@@ -224,18 +223,21 @@ impl DiscordManager {
                     outbound.push((before, record.clone()));
                 }
             }
-            if disable_schedules {
-                for schedule in state.schedules.values_mut().filter(|s|matches!(&s.target,crate::schedules::ScheduleTarget::Connector{connector_id} if connector_id==&next.id)) {
-                    let before=schedule.clone();schedule.enabled=false;schedule.updated_at_ms=now_ms();schedules.push((before,schedule.clone()));
-                }
-            }
+            let detached = disable_schedules.then(|| {
+                crate::schedules::failure::detach_connector(
+                    &mut state,
+                    &next.id,
+                    "Discord",
+                    now_ms(),
+                )
+            });
             state
                 .discord_connectors
                 .insert(next.id.clone(), next.clone());
             (
                 inbound,
                 outbound,
-                schedules,
+                detached,
                 state.control_plane_persist_request(),
             )
         };
@@ -257,12 +259,13 @@ impl DiscordManager {
                     state.discord_outbound.insert(before.id.clone(), before);
                 }
             }
-            for (before, after) in schedules {
-                if state.schedules.get(&after.id) == Some(&after) {
-                    state.schedules.insert(before.id.clone(), before);
-                }
+            if let Some(detached) = detached {
+                detached.rollback(&mut state);
             }
             return Err(DiscordManagerError::Persistence);
+        }
+        if let Some(detached) = detached {
+            detached.publish(&*self.state.read().await);
         }
         Ok(())
     }

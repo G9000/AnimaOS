@@ -374,9 +374,11 @@ async fn discord_schedule_snapshot_validates_home_and_agent_ownership() {
         .as_mut()
         .unwrap()
         .home_channel_id = None;
-    assert!(DaemonState::new()
+    let mut repaired = DaemonState::new();
+    repaired
         .restore_control_plane_snapshot(missing_home.clone())
-        .is_err());
+        .expect("a lost Discord home does not stop startup");
+    assert!(!repaired.schedules[&record.id].enabled, "it is turned off");
     missing_home
         .schedules
         .iter_mut()
@@ -462,10 +464,10 @@ async fn discord_pending_token_replacement_restores_enabled_schedule_without_run
                     DiscordCredentialOperation::Delete
             }
         }
+        let mut repaired = DaemonState::new();
+        repaired.restore_control_plane_snapshot(unrelated).unwrap();
         assert!(
-            DaemonState::new()
-                .restore_control_plane_snapshot(unrelated)
-                .is_err(),
+            !repaired.schedules[&record.id].enabled,
             "only the exact pending Replace intent may preserve an enabled schedule"
         );
     }

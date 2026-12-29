@@ -588,7 +588,7 @@ impl DiscordManager {
             }
             manager.stop_worker(&id).await;
             let _txn = manager.transaction.lock().await;
-            let (previous, next, intent, prior_intent, inbound, outbound, schedules, persist) = {
+            let (previous, next, intent, prior_intent, inbound, outbound, detached, persist) = {
                 let mut state = manager.state.write().await;
                 if state.in_flight_runs(&agent) > 0 {
                     return Err(DiscordManagerError::Busy);
@@ -600,7 +600,10 @@ impl DiscordManager {
                     .ok_or(DiscordManagerError::NotFound)?;
                 let mut next = previous.clone();
                 next.enabled = false;
-                next.configuration_revision=next.configuration_revision.checked_add(1).ok_or(DiscordManagerError::Conflict)?;
+                next.configuration_revision = next
+                    .configuration_revision
+                    .checked_add(1)
+                    .ok_or(DiscordManagerError::Conflict)?;
                 next.deleted_at_ms = Some(now_ms());
                 next.updated_at_ms = now_ms();
                 state.discord_connectors.insert(id.clone(), next.clone());
@@ -640,10 +643,12 @@ impl DiscordManager {
                     r.delivery_state = DiscordDeliveryState::Suppressed;
                     outbound.push((before, r.clone()));
                 }
-                let mut schedules=Vec::new();
-                for schedule in state.schedules.values_mut().filter(|s|matches!(&s.target,crate::schedules::ScheduleTarget::Connector{connector_id} if connector_id==&id)) {
-                    let before=schedule.clone();schedule.enabled=false;schedule.updated_at_ms=now_ms();schedules.push((before,schedule.clone()));
-                }
+                let detached = crate::schedules::failure::detach_connector(
+                    &mut state,
+                    &id,
+                    "Discord",
+                    now_ms(),
+                );
                 (
                     previous,
                     next,
@@ -651,7 +656,7 @@ impl DiscordManager {
                     prior_intent,
                     inbound,
                     outbound,
-                    schedules,
+                    detached,
                     state.control_plane_persist_request(),
                 )
             };
@@ -679,9 +684,10 @@ impl DiscordManager {
                         state.discord_outbound.insert(before.id.clone(), before);
                     }
                 }
-                for (before,after) in schedules {if state.schedules.get(&after.id)==Some(&after){state.schedules.insert(before.id.clone(),before);}}
+                detached.rollback(&mut state);
                 return Err(DiscordManagerError::Persistence);
             }
+            detached.publish(&*manager.state.read().await);
             drop(_txn);
             manager
                 .queue_cleanup(&id, previous.credential_generation)

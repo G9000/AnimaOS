@@ -19,6 +19,9 @@ pub(crate) struct Report {
     pub(super) telegram_via_main: bool,
     pub(super) telegram_chat: Option<(String, String)>,
     pub(super) discord_authority: Option<(u64, u64, String)>,
+    /// A notice that the run failed, not the run's own words.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) failed: bool,
 }
 
 pub(super) fn validate(record: &ScheduledPromptRecord) -> Result<(), String> {
@@ -113,6 +116,19 @@ pub(super) fn stage(
             message_pruned: false,
         };
         if !state.outbound.contains_key(&item.id) {
+            if state
+                .outbound
+                .values()
+                .filter(|item| {
+                    item.connector_id == *connector_id && !item.delivery_state.is_settled()
+                })
+                .count()
+                >= crate::connectors::runtime::MAX_UNDELIVERED_OUTBOUND
+            {
+                return Err(ApiError::service_unavailable(
+                    "Telegram outbox capacity is exhausted",
+                ));
+            }
             state.outbound.insert(item.id.clone(), item.clone());
             outbound = Some(ScheduledOutbound::Telegram(item));
         }

@@ -108,6 +108,18 @@ The daemon persists each claim before execution. A drain leaves unclaimed work p
 
 Each outcome (`silent`, `spoke`, `failed`, `stopped`) goes into the fire history. A reply of exactly `CHECKIN_OK` is silent. At startup, an unfinished claim disables the schedule for owner review with `schedule_run_interrupted`, unless a saved owner stop explains the interruption.
 
+`schedules/failure.rs` decides what the owner is told when a run fails or is interrupted:
+
+- A one-time reminder always speaks. It does not get the `CHECKIN_OK` instruction, and a silent or empty reply posts its saved text. A failed run retries after 5 and 20 seconds, but only if no tool started. If it still fails, or a restart interrupted it, the saved text goes to the main chat, with a copy to its Telegram chat or Discord home when that is connected.
+- A repeating automation posts a notice in the main chat for the first failure in a row, for a failed manual run and when an interruption turns it off. Later failures in the same streak only appear in the fire history.
+- These messages carry `failed: true` in their metadata and are saved together with the outcome. Without a main chat, only the history records the failure.
+
+Removing or pausing a connector, or clearing a Discord home, moves its upcoming one-time reminders to the main chat and turns its other automations off. One message in the main chat lists both. The changes are saved with the removal.
+
+A failed Telegram send does not stop later automations. Their messages wait in the connector's queue, which holds 100. Messages send oldest first, but one that was refused three times lets newer ones pass. A connector without a working token still fails its automations with `schedule_target_unavailable`.
+
+An enabled automation can also lose its connector later, for example when a reminder is snoozed after its bot was removed. A snoozed reminder moves to the main chat. At startup, one-time reminders in that state move to the main chat and repeating ones turn off with `schedule_target_unavailable`, so they cannot stop the daemon from starting.
+
 The daemon allows 20 automations per agent, prompts up to 32 KiB and 8 simultaneous scheduled runs. For agent-created recurring schedules it checks that the next 10 fire times are at least 5 minutes apart.
 
 ## Skills and Learning

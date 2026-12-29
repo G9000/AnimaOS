@@ -26,6 +26,9 @@ pub(crate) mod delivery;
 #[cfg(test)]
 mod delivery_tests;
 pub(crate) mod event;
+pub(crate) mod failure;
+#[cfg(test)]
+mod failure_tests;
 pub(crate) mod goal_checks;
 pub(crate) mod history;
 mod main_chat;
@@ -51,6 +54,7 @@ pub(crate) use trigger::SchedulerTrigger;
 
 const CHECKIN_SENTINEL: &str = "CHECKIN_OK";
 const CHECKIN_SUFFIX: &str = "(This is a scheduled check-in. If you have nothing worth saying right now, reply with exactly CHECKIN_OK and nothing else.)";
+const REMINDER_SUFFIX: &str = "(This is a one-time reminder that is due now. Always reply with the message for the owner; it is delivered to them.)";
 const MAX_PROMPT_BYTES: usize = 32 * 1024;
 const WORKER_TICK: Duration = Duration::from_millis(250);
 const SCHEDULE_PRODUCER_SHUTTING_DOWN: &str = "Schedule producer is shutting down";
@@ -1020,10 +1024,28 @@ fn stage_main_chat_posts(
     state.stage_side_post(&record.agent_id, main_session, message)
 }
 
-#[derive(Clone)]
-enum ScheduledOutbound {
+#[derive(Clone, Debug)]
+pub(crate) enum ScheduledOutbound {
     Telegram(TelegramOutboundRecord),
     Discord(DiscordOutboundRecord),
+}
+
+impl ScheduledOutbound {
+    /// Takes a queued copy back, unless it changed since.
+    pub(crate) fn remove_from(&self, state: &mut crate::state::DaemonState) {
+        match self {
+            Self::Telegram(item) => {
+                if state.outbound.get(&item.id) == Some(item) {
+                    state.outbound.remove(&item.id);
+                }
+            }
+            Self::Discord(item) => {
+                if state.discord_outbound.get(&item.id) == Some(item) {
+                    state.discord_outbound.remove(&item.id);
+                }
+            }
+        }
+    }
 }
 
 async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRecord, now: u64) {
@@ -1130,8 +1152,17 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                     })
                     .cloned()
             };
-            let ready =
-                inner.connectors.status(connector_id).await == Some(ConnectorRuntimeStatus::Ready);
+            // A failed send or poll is no reason to skip the run: its message
+            // waits in the queue. Without a working token nothing would go.
+            let ready = matches!(
+                inner.connectors.status(connector_id).await,
+                Some(
+                    ConnectorRuntimeStatus::Ready
+                        | ConnectorRuntimeStatus::Error
+                        | ConnectorRuntimeStatus::Degraded
+                        | ConnectorRuntimeStatus::PollConflict
+                )
+            );
             let Some(connector) = connector.filter(|_| ready) else {
                 let _ = record_outcome(
                     inner,
@@ -1165,47 +1196,64 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             }
         }
     };
-    let card_record = record.clone();
-    let run_key = record
-        .last_fired
-        .as_ref()
-        .map(|fired| fired.run_idempotency_key.clone());
-    let schedule_id = record.id.clone();
-    let agent_id = record.agent_id.clone();
-    let target = record.target.clone();
-    let request = AgentRunRequest {
-        agent_id: record.agent_id.clone(),
-        content: Content {
-            text: wrap_checkin_prompt(&format!(
-                "{}{goal_context}{event_context}{verification_context}",
-                record.prompt
-            )),
-            metadata: Some(BTreeMap::from([
-                ("kind".into(), DataValue::String("checkin".into())),
-                ("id".into(), DataValue::String(record.id.clone())),
-                (
-                    "goalCheck".into(),
-                    DataValue::Bool(record.goal_check.is_some()),
-                ),
-                (
-                    "reminderVerification".into(),
-                    DataValue::Bool(record.verification_for.is_some()),
-                ),
-            ])),
-            attachments: None,
-        },
-        room,
-        idempotency_key: run_key.clone(),
-        source: RunSource::Schedule,
-        source_ref: Some(record.id.clone()),
-        parent: None,
-    };
-    // What the commit hook did, so the rollback undoes exactly that.
-    let recorded = Arc::new(std::sync::Mutex::new(
-        None::<(Option<OutcomeUndo>, Option<ScheduledOutbound>)>,
-    ));
-    let commit_recorded = Arc::clone(&recorded);
-    let result = inner
+    let must_speak = failure::must_speak(&record);
+    let input = format!(
+        "{}{goal_context}{event_context}{verification_context}",
+        record.prompt
+    );
+    let mut attempt = 0;
+    // Each pass is one run. Only a reminder that failed before any tool
+    // started runs again, under its own key.
+    let (settled, run_key) = loop {
+        let retry = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let wants_retry = Arc::clone(&retry);
+        let run_key = record.last_fired.as_ref().map(|fired| {
+            if attempt == 0 {
+                fired.run_idempotency_key.clone()
+            } else {
+                format!("{}:retry:{attempt}", fired.run_idempotency_key)
+            }
+        });
+        let card_record = record.clone();
+        let schedule_id = record.id.clone();
+        let target = record.target.clone();
+        let main_chat = main_chat.clone();
+        let telegram_chat = telegram_chat.clone();
+        let discord_destination = discord_destination.clone();
+        let request = AgentRunRequest {
+            agent_id: record.agent_id.clone(),
+            content: Content {
+                text: if must_speak {
+                    wrap_reminder_prompt(&input)
+                } else {
+                    wrap_checkin_prompt(&input)
+                },
+                metadata: Some(BTreeMap::from([
+                    ("kind".into(), DataValue::String("checkin".into())),
+                    ("id".into(), DataValue::String(record.id.clone())),
+                    (
+                        "goalCheck".into(),
+                        DataValue::Bool(record.goal_check.is_some()),
+                    ),
+                    (
+                        "reminderVerification".into(),
+                        DataValue::Bool(record.verification_for.is_some()),
+                    ),
+                ])),
+                attachments: None,
+            },
+            room: room.clone(),
+            idempotency_key: run_key.clone(),
+            source: RunSource::Schedule,
+            source_ref: Some(record.id.clone()),
+            parent: None,
+        };
+        // What the commit hook did, so the rollback undoes exactly that.
+        let recorded = Arc::new(std::sync::Mutex::new(
+            None::<(Option<OutcomeUndo>, Option<ScheduledOutbound>)>,
+        ));
+        let commit_recorded = Arc::clone(&recorded);
+        let result = inner
         .runs
         .run_with_commit_waiting(
             request,
@@ -1215,6 +1263,28 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 if !state.schedules.contains_key(&schedule_id) {
                     return Err(ApiError::not_found());
                 }
+                if must_speak
+                    && status == ScheduleOutcomeStatus::Failed
+                    && attempt < failure::RETRY_DELAYS.len()
+                    && failure::may_retry(state, outcome)
+                {
+                    wants_retry.store(true, Ordering::Relaxed);
+                    return Ok(());
+                }
+                // A reminder has no quiet outcome: a run with nothing to say
+                // delivers the saved text.
+                let wordless = must_speak
+                    && (status == ScheduleOutcomeStatus::Silent
+                        || (status == ScheduleOutcomeStatus::Spoke
+                            && result
+                                .data
+                                .as_ref()
+                                .is_some_and(|reply| reply.text.trim().is_empty())));
+                let status = if wordless {
+                    ScheduleOutcomeStatus::Spoke
+                } else {
+                    status
+                };
                 if card_record.goal_check.is_some() {
                     goal_checks::claimed(state, &card_record.agent_id, Some(&schedule_id), card_record.last_fired.as_ref().map(|f| f.run_idempotency_key.as_str()))?;
                 }
@@ -1244,7 +1314,8 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 let mut queued = None;
                 let mut outbound = None;
                 let final_silent = status == ScheduleOutcomeStatus::Silent && card_record.goal_check.as_ref().is_some_and(|c| c.claimed_checks == c.max_checks);
-                if status == ScheduleOutcomeStatus::Spoke || final_silent {
+                let reports = status == ScheduleOutcomeStatus::Spoke || final_silent;
+                if reports {
                     if let (Some(reply_id), Some(reply)) = (&outcome.reply_message_id, &result.data)
                     {
                         let report = deferred::Report {
@@ -1261,6 +1332,8 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                                 == crate::sessions::schedule_room_id(&schedule_id),
                             body: if final_silent {
                                 "This follow-up reached its check limit without a reported finding. No more checks are scheduled by this follow-up.".into()
+                            } else if wordless {
+                                failure::saved_reminder(&card_record, "")
                             } else { reply.text.clone() },
                             target: card_record.target.clone(),
                             main_chat: main_chat.clone(),
@@ -1273,6 +1346,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                                     home.room_id.clone(),
                                 )
                             }),
+                            failed: false,
                         };
                         let current = &state.schedules[&schedule_id];
                         let at = now_ms();
@@ -1294,7 +1368,10 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                                 at,
                             )?;
                         }
-                    } else if final_silent || matches!(target, ScheduleTarget::Connector { .. }) {
+                    } else if final_silent
+                        || must_speak
+                        || matches!(target, ScheduleTarget::Connector { .. })
+                    {
                         return Err(ApiError::bad_request("agent produced no assistant message"));
                     }
                 }
@@ -1325,8 +1402,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                             }
                             None if queued.is_some() => event.completed_at_ms = None,
                             None if matches!(target, ScheduleTarget::Workspace)
-                                && (checkin_outcome_status(outcome)
-                                    == ScheduleOutcomeStatus::Spoke || final_silent)
+                                && reports
                                 && outcome.reply_message_id.is_some() =>
                             {
                                 event.result = delivery::DeliveryResult::Sent;
@@ -1351,18 +1427,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 let done = recorded.lock().unwrap_or_else(|p| p.into_inner()).take();
                 if let Some((undo, outbound)) = done {
                     if let Some(outbound) = outbound {
-                        match outbound {
-                            ScheduledOutbound::Telegram(outbound) => {
-                                if state.outbound.get(&outbound.id) == Some(&outbound) {
-                                    state.outbound.remove(&outbound.id);
-                                }
-                            }
-                            ScheduledOutbound::Discord(outbound) => {
-                                if state.discord_outbound.get(&outbound.id) == Some(&outbound) {
-                                    state.discord_outbound.remove(&outbound.id);
-                                }
-                            }
-                        }
+                        outbound.remove_from(state);
                     }
                     if let Some(undo) = undo {
                         state.undo_automation_outcome(undo);
@@ -1372,7 +1437,16 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             },
         )
         .await;
-    if result.is_err() {
+        if result.is_ok() && retry.load(Ordering::Relaxed) {
+            if failure::wait_to_retry(inner, &record.id, failure::RETRY_DELAYS[attempt]).await {
+                attempt += 1;
+                continue;
+            }
+            break (false, run_key);
+        }
+        break (result.is_ok(), run_key);
+    };
+    if !settled {
         let _ = record_outcome(
             inner,
             &record.id,
@@ -1387,7 +1461,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             .state
             .read()
             .await
-            .publish_automation_updated(&agent_id, &record.id, false);
+            .publish_automation_updated(&record.agent_id, &record.id, false);
     }
 }
 
@@ -1572,9 +1646,14 @@ pub(crate) fn legacy_next_due_at_ms(
 pub(crate) fn wrap_checkin_prompt(prompt: &str) -> String {
     format!("{}\n\n{}", prompt.trim(), CHECKIN_SUFFIX)
 }
-/// The owner's prompt inside a wrapped check-in input.
+/// A one-time reminder's input: unlike a check-in, it may not stay silent.
+fn wrap_reminder_prompt(prompt: &str) -> String {
+    format!("{}\n\n{}", prompt.trim(), REMINDER_SUFFIX)
+}
+/// The owner's prompt inside a wrapped check-in or reminder input.
 pub(crate) fn unwrap_checkin_prompt(text: &str) -> &str {
     text.strip_suffix(CHECKIN_SUFFIX)
+        .or_else(|| text.strip_suffix(REMINDER_SUFFIX))
         .map(str::trim_end)
         .unwrap_or(text)
         .trim()

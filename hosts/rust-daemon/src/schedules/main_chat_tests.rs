@@ -12,7 +12,7 @@ use super::*;
 use crate::sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource};
 use crate::state::DaemonState;
 
-const MAIN_ROOM: &str = "chat:main";
+pub(super) const MAIN_ROOM: &str = "chat:main";
 
 /// Answers every model call with `text`.
 struct Says(&'static str);
@@ -45,7 +45,7 @@ impl anima_core::ModelAdapter for Says {
     }
 }
 
-async fn designate_main_chat(state: &SharedDaemonState, agent_id: &str) {
+pub(super) async fn designate_main_chat(state: &SharedDaemonState, agent_id: &str) {
     let mut record = SessionRecord::new(
         agent_id,
         MAIN_ROOM,
@@ -59,7 +59,10 @@ async fn designate_main_chat(state: &SharedDaemonState, agent_id: &str) {
     state.write().await.sessions.insert(record);
 }
 
-async fn once_due_now(service: &SchedulerService, agent_id: &str) -> ScheduledPromptRecord {
+pub(super) async fn once_due_now(
+    service: &SchedulerService,
+    agent_id: &str,
+) -> ScheduledPromptRecord {
     service
         .create(
             agent_id.into(),
@@ -76,7 +79,11 @@ async fn once_due_now(service: &SchedulerService, agent_id: &str) -> ScheduledPr
         .0
 }
 
-async fn messages_in(state: &SharedDaemonState, agent_id: &str, room: &str) -> Vec<Message> {
+pub(super) async fn messages_in(
+    state: &SharedDaemonState,
+    agent_id: &str,
+    room: &str,
+) -> Vec<Message> {
     state.read().await.agents[agent_id]
         .messages()
         .iter()
@@ -85,7 +92,7 @@ async fn messages_in(state: &SharedDaemonState, agent_id: &str, room: &str) -> V
         .collect()
 }
 
-fn meta<'m>(message: &'m Message, key: &str) -> Option<&'m DataValue> {
+pub(super) fn meta<'m>(message: &'m Message, key: &str) -> Option<&'m DataValue> {
     message.content.metadata.as_ref()?.get(key)
 }
 
@@ -171,7 +178,7 @@ async fn a_silent_run_leaves_nothing_in_the_main_chat() {
         Arc::new(Says(CHECKIN_SENTINEL)),
     ));
     designate_main_chat(&state, &agent_id).await;
-    once_due_now(&service, &agent_id).await;
+    super::tests::due_schedule(&service, &agent_id).await;
     assert_eq!(service.tick_at(now_ms()).await.unwrap(), 1);
     assert!(messages_in(&state, &agent_id, MAIN_ROOM).await.is_empty());
 }

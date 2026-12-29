@@ -37,7 +37,7 @@ use crate::history::HistoryDeletion;
 use crate::live::run_status_event;
 use crate::routes::{AgentRunEnvelope, AgentRuntimeSnapshotResponse, ApiError, TaskResultResponse};
 use crate::runs::{RunOutcome, RunSource, RunStatus};
-use crate::schedules::{ScheduleOutcomeStatus, ScheduleSafeOutcome, ScheduleTarget};
+use crate::schedules::ScheduleTarget;
 use crate::state::DaemonState;
 
 static CONNECTOR_ID_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -50,7 +50,7 @@ const POLL_CONFLICT_RETRY: Duration = Duration::from_secs(60);
 const PAIRING_CANDIDATE_TTL_MS: u64 = 10 * 60 * 1000;
 const MAX_RETAINED_TERMINAL_INBOUND: usize = 1000;
 const MAX_LIVE_INBOUND: usize = 100;
-const MAX_UNDELIVERED_OUTBOUND: usize = 100;
+pub(crate) const MAX_UNDELIVERED_OUTBOUND: usize = 100;
 
 #[async_trait]
 pub(crate) trait TelegramTransport: Send + Sync {

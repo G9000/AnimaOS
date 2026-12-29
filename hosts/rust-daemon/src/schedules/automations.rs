@@ -1378,6 +1378,13 @@ impl AutomationService {
                 }
                 let mut updated = previous.clone();
                 change(&mut updated)?;
+                // Its connector may have been removed since it fired. The main
+                // chat is always there, so the reminder still comes.
+                if updated.enabled
+                    && validate_target(&state, &agent_id, &updated.target, true).is_err()
+                {
+                    updated.target = ScheduleTarget::Workspace;
+                }
                 updated.updated_at_ms = now_ms
                     .max(updated.created_at_ms)
                     .max(previous.updated_at_ms);

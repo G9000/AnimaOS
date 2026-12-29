@@ -63,6 +63,9 @@ pub(crate) fn main_chat_message(
             DataValue::Number(report.fired_at_ms as f64),
         ),
     ]);
+    if report.failed {
+        metadata.insert("failed".into(), DataValue::Bool(true));
+    }
     let what = if let Some(check) = &record.goal_check {
         metadata.insert("goalId".into(), string(&check.goal_id));
         "Follow-up"
@@ -89,8 +92,13 @@ pub(crate) fn main_chat_message(
             } else {
                 ""
             };
+            let how = if report.failed {
+                "could not finish its run; this notice is shown here instead."
+            } else {
+                "delivered here."
+            };
             format!(
-                "[{what} \"{name}\" (automation {id}) delivered here.{copy}{done}]\n\n{reply}",
+                "[{what} \"{name}\" (automation {id}) {how}{copy}{done}]\n\n{reply}",
                 id = record.id
             )
         }
